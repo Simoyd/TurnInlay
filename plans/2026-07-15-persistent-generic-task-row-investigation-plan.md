@@ -40,6 +40,12 @@ After repeated target/idle switching:
 - Result: six requested remount cycles produced twelve actual target/idle switches before completion; the Scout row retained `↳ 1 toolcall · 4.0s`, so the generic-row stop condition did not occur.
 - Next narrowing: request one real Scout Task with explicit background scheduling and let the existing immediate-stop detector judge only the rendered row shape.
 
+After requesting background scheduling through the normal built-in launch:
+
+- Conservatively used: 4 more LLM invocations; 16 cumulative, at least 34 remaining.
+- Result: the selected sidecar's normal launch scrub kept the experimental feature disabled, the exposed Task schema omitted `background`, and the model used a normal foreground Scout Task that retained `↳ 1 toolcall · 3.7s`; the generic-row stop condition did not occur.
+- Next narrowing: a Live Smoke-only dedicated launch of the same selected artifact, retaining generated Basic authentication and isolated state while explicitly enabling the experimental flag. Runtime product launch policy remains unchanged.
+
 ## UI Affordance Precedent Brief
 
 - **Comparable/local precedent:** Zellij SampleHost removes inactive pane controls from their `Panel`, `Decorator`, or `ContentControl` parent while preserving each control/session instance; DebugHost has a same-instance detach/remount probe.
@@ -275,6 +281,7 @@ Do not fabricate duration, infer child identity from description/order, expose r
 - [x] Emulate one inactive-control detach/remount during an exact Task and retry within the remaining budget.
 - [x] Emulate repeated target/idle switching during one exact Task and retry within the remaining budget.
 - [ ] Run one explicitly background-scheduled Scout Task and stop on the first matching generic completed row.
+- [ ] Validate and independently review the dedicated authenticated-sidecar Live Smoke route before provider use.
 - [ ] Stop all live work on the first matching completed generic Task row and report only reproduction basics.
 - [ ] Obtain one fresh-row `background` / `task_id` classification from the operator.
 - [ ] Compare same-process `/new` with a full process restart using newly invoked Tasks.
@@ -291,7 +298,8 @@ Do not fabricate duration, infer child identity from description/order, expose r
 | Compaction versus tab switching | Both occurred near reported behavior | Controlled A/B sequence with fresh foreground Tasks | Do not attribute by timing alone | Blocked on manual reproduction | Run baseline, compaction-only, then tab-only |
 | Portable Zellij Task Truth | Current hidden diagnostics omit exact Task binding/rejection facts | Reproduce in DebugHost or explicitly promote a safe SampleHost diagnostic extension | Existing `Ctrl+Alt+Shift+D` is supplemental only | Blocked / no implementation authorized | Prefer DebugHost only if it reproduces naturally |
 | Product behavior decision | Background Task parity may be desired | Explicit human promotion after background classification is proven | Keep current foreground-only policy | Not requested | No action in this plan |
-| Live provider use | Reproduction requires real parent/child model turns | User authorized up to 50 total LLM invocations | None; stop at first match | Authorized; conservatively 12 used, at least 38 remain | Run one background-scheduled Scout Task |
+| Live provider use | Reproduction requires real parent/child model turns | User authorized up to 50 total LLM invocations | None; stop at first match | Authorized; conservatively 16 used, at least 34 remain | Validate the dedicated background-enabled route, then run one Scout Task |
+| Dedicated sidecar security | Experimental flag must not weaken selected-artifact, loopback, state isolation, auth, or disposal guarantees | Live Smoke-only direct launch using existing resolver, generated credentials, authenticated client factory, and exact cleanup | Do not alter Runtime's inherited-environment scrub or use an unauthenticated endpoint | Pending validation/review | Build, test, commit, then run one independent security/lifecycle review |
 | Live Smoke harness | Immediate stop and inactive-workspace emulation require mechanical row detection, cancellation, and same-instance remount | Live Smoke-only code/tests/docs changes are explicitly authorized | Do not alter product presentation or acceptance behavior | Resolved | Immediate stop `64fbc4c`; detach/remount `24ffe73`; repeated cycles `d1f2f87`; each validated and committed before provider use |
 | Product implementation | Current request excludes diagnosis and repair | Later explicit implementation prompt after reproduction | None | Blocked by scope | Reproduce and stop |
 
@@ -300,12 +308,13 @@ Do not fabricate duration, infer child identity from description/order, expose r
 - Source inspection: passed for the cited current tree.
 - Independent read-only root-cause coverage: completed with `comprehensive-incomplete` verdict.
 - Product code and public contracts: unchanged; no product repair is included.
-- Focused Live Smoke tests: passed, 16/16, including bounded repeated-switch parsing and same-target headless detach/remount proof.
+- Focused Live Smoke tests: passed, 17/17, including explicit dedicated-sidecar flag/environment isolation.
 - Live Smoke project build: passed with 0 warnings and 0 errors.
 - Full solution build: passed with 0 warnings and 0 errors; the selected current-RID sidecar was ensured through the repository build route.
 - Immediate-stop canonical fast suite: passed, 2,293 tests with four Windows-only skips.
 - Detach/remount canonical fast suite: passed, 2,295 tests with four Windows-only skips.
 - Repeated-switch canonical fast suite: passed, 2,296 tests with four Windows-only skips.
+- Dedicated background-sidecar canonical fast suite: passed, 2,297 tests with four Windows-only skips.
 - CLI help smoke: passed and lists the explicit `--stop-on-generic-task` flag.
 - Pre-provider harness candidate: committed as `64fbc4c` (`test: stop live smoke on generic Task row`).
 - Pre-provider detach/remount candidate: committed as `24ffe73` (`test: emulate hidden Task control lifecycle`).
@@ -315,8 +324,9 @@ Do not fabricate duration, infer child identity from description/order, expose r
 - Live Smoke mounted-control baseline: passed operationally; one exact Scout Task completed with `1 toolcall · 3.7s` and did not reproduce the generic row.
 - Live Smoke single inactive-control cycle: passed operationally; the target detached during the Task, remounted after completion with `1 toolcall · 3.2s`, and did not reproduce the generic row.
 - Live Smoke repeated-switch reproduction: passed operationally; twelve actual control switches occurred and the row completed with `1 toolcall · 4.0s`, without reproducing the generic row.
-- Live Smoke background-scheduled Task reproduction: pending.
+- Live Smoke background request through normal launch: passed operationally but remained foreground because the feature flag was intentionally scrubbed; row completed with `1 toolcall · 3.7s`.
+- Live Smoke dedicated background-enabled route and reproduction: pending validation/review.
 
 ## Current Next Action
 
-Submit one authorized prompt that explicitly asks the primary agent to schedule a Scout Task with `background=true`. If the completed generic Task row appears, abort immediately and report the minimal reproduction sequence without diagnosis.
+Validate, commit, and independently review the dedicated authenticated-sidecar Live Smoke route. Then submit one authorized background Scout prompt; if the completed generic Task row appears, abort immediately and report the minimal reproduction sequence without diagnosis.

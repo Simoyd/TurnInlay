@@ -14,6 +14,7 @@ internal sealed record LiveSmokeOptions(
     bool StopOnGenericTask,
     bool DetachControlDuringTask,
     int TaskRemountCycles,
+    bool EnableBackgroundSubagents,
     string SourceProfileRoot,
     string OutputRoot,
     string? SidecarRoot)
@@ -29,6 +30,7 @@ internal sealed record LiveSmokeOptions(
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
         var stopOnGenericTask = false;
         var detachControlDuringTask = false;
+        var enableBackgroundSubagents = false;
         for (var index = 0; index < args.Count; index++)
         {
             var argument = args[index];
@@ -47,6 +49,18 @@ internal sealed record LiveSmokeOptions(
                 }
 
                 stopOnGenericTask = true;
+                continue;
+            }
+
+            if (argument == "--enable-background-subagents")
+            {
+                if (enableBackgroundSubagents)
+                {
+                    error = "--enable-background-subagents may be supplied only once.";
+                    return false;
+                }
+
+                enableBackgroundSubagents = true;
                 continue;
             }
 
@@ -143,6 +157,7 @@ internal sealed record LiveSmokeOptions(
             stopOnGenericTask,
             detachControlDuringTask,
             taskRemountCycles,
+            enableBackgroundSubagents,
             Path.GetFullPath(sourceProfile.Trim()),
             Path.GetFullPath(outputRoot.Trim()),
             string.IsNullOrWhiteSpace(sidecarRoot) ? null : Path.GetFullPath(sidecarRoot.Trim()));
@@ -178,6 +193,7 @@ internal sealed record LiveSmokeOptions(
             false,
             false,
             0,
+            false,
             Path.Combine(home, ".local", "state", "opencodeavalonia", "source-dev"),
             Path.Combine(Environment.CurrentDirectory, "artifacts", "live-smoke"),
             null);

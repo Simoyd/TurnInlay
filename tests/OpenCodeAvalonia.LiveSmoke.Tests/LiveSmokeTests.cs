@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using OpenCodeAvalonia.Controls;
@@ -30,6 +31,7 @@ public sealed class LiveSmokeTests
         Assert.False(options.StopOnGenericTask);
         Assert.False(options.DetachControlDuringTask);
         Assert.Equal(0, options.TaskRemountCycles);
+        Assert.False(options.EnableBackgroundSubagents);
     }
 
     [Fact]
@@ -83,6 +85,27 @@ public sealed class LiveSmokeTests
             out _,
             out var boundError));
         Assert.Contains("0 through 20", boundError, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void BackgroundSubagentFlagIsExplicitAndAppliedOnlyToTheDedicatedLaunch()
+    {
+        Assert.True(LiveSmokeOptions.TryParse(
+            ["--prompt", "Inspect", "--enable-background-subagents"],
+            out var options,
+            out var error), error);
+        Assert.True(options.EnableBackgroundSubagents);
+
+        var startInfo = new ProcessStartInfo();
+        Assert.False(startInfo.Environment.ContainsKey(Program.BackgroundSubagentsEnvironmentVariable));
+        Program.EnableBackgroundSubagents(startInfo);
+        Assert.Equal("true", startInfo.Environment[Program.BackgroundSubagentsEnvironmentVariable]);
+
+        Assert.False(LiveSmokeOptions.TryParse(
+            ["--enable-background-subagents", "--prompt", "Inspect", "--enable-background-subagents"],
+            out _,
+            out var duplicateError));
+        Assert.Contains("may be supplied only once", duplicateError, StringComparison.Ordinal);
     }
 
     [Fact]

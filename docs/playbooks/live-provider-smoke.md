@@ -35,6 +35,8 @@ Append `--detach-control-during-task` only for an authorized inactive-workspace 
 
 Add `--task-remount-cycles <0..20>` with detach mode to emulate repeated workspace switching while that same Task remains active. Each cycle remounts the target briefly and returns to the idle control; after the requested cycles, the target stays detached until Task completion.
 
+Append `--enable-background-subagents` only for an explicitly authorized experimental background-Task observation. Live Smoke still resolves the repo-selected current-RID custom artifact and preserves the private run-local profile, generated Basic authentication, loopback endpoint, stream diagnostics, and process disposal, but starts one dedicated non-shared sidecar so the experimental environment flag can be applied after the normal inherited-environment scrub. Product Runtime launch policy is unchanged.
+
 The ensure step uses the same selected-source/current-RID artifact route as DebugHost. It does not accept official sidecars or ambient `PATH` executables.
 
 Use `--sidecar-root <path>` only for an exact repo-selected custom artifact. Other options are listed by:

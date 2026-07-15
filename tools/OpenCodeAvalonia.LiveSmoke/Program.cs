@@ -11,6 +11,8 @@ namespace OpenCodeAvalonia.LiveSmoke;
 
 internal static class Program
 {
+    internal const string BackgroundSubagentsEnvironmentVariable = "OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS";
+
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
         WriteIndented = true,
@@ -90,6 +92,7 @@ internal static class Program
             stoppedOnGenericTask,
             options.DetachControlDuringTask,
             options.TaskRemountCycles,
+            options.EnableBackgroundSubagents,
             profile?.ConfigFileCount ?? 0,
             profile is not null,
             submission,
@@ -132,6 +135,7 @@ internal static class Program
         var tokens = new LiveSmokeDiagnosticTokenMap();
         LiveSmokeDiagnosticCollector? diagnosticCollector = null;
         IOpenCodeSession? session = null;
+        IOpenCodeServerProcess? dedicatedSidecar = null;
         var submitted = false;
         window.Show();
 
@@ -140,19 +144,9 @@ internal static class Program
             using var timeoutCts = new CancellationTokenSource(options.Timeout);
             var cancellationToken = timeoutCts.Token;
             Console.Error.WriteLine("Initializing selected sidecar/runtime.");
-            session = await OpenCodeRuntime.StartSessionAsync(
-                new OpenCodeRuntimeConfiguration
-                {
-                    WorkspacePath = options.WorkspacePath,
-                    CreateSessionOnStart = true,
-                    RestoreLatestAutosaveOnStart = false,
-                    SessionTitle = "OpenCodeAvalonia Live Smoke",
-                    PreferredAgent = options.Agent,
-                    PreferredModel = new OpenCodeModelSelection(options.ProviderId, options.ModelId, options.Variant),
-                },
-                profile.RuntimeStorageRoot,
-                OpenCodePersistenceOptions.Disabled,
-                cancellationToken);
+            var runtimeStart = await StartRuntimeAsync(options, profile, cancellationToken);
+            session = runtimeStart.Session;
+            dedicatedSidecar = runtimeStart.DedicatedSidecar;
             Console.Error.WriteLine("Verifying exact live catalog target.");
             var selection = LiveSmokeValidation.RequireExactSelection(
                 session.Capabilities,
@@ -271,20 +265,126 @@ internal static class Program
         }
         finally
         {
-            if (session is not null)
+            try
+            {
+                if (session is not null)
+                {
+                    try
+                    {
+                        await uiHost.ResetAsync(CancellationToken.None);
+                    }
+                    finally
+                    {
+                        await session.DisposeAsync();
+                    }
+                }
+            }
+            finally
             {
                 try
                 {
-                    await uiHost.ResetAsync(CancellationToken.None);
+                    if (dedicatedSidecar is not null)
+                    {
+                        await dedicatedSidecar.DisposeAsync();
+                    }
                 }
                 finally
                 {
-                    await session.DisposeAsync();
+                    await uiHost.CloseAsync();
                 }
             }
-
-            await uiHost.CloseAsync();
         }
+    }
+
+    private static async Task<LiveSmokeRuntimeStart> StartRuntimeAsync(
+        LiveSmokeOptions options,
+        PreparedLiveSmokeProfile profile,
+        CancellationToken cancellationToken)
+    {
+        var configuration = new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = options.WorkspacePath,
+            CreateSessionOnStart = true,
+            RestoreLatestAutosaveOnStart = false,
+            SessionTitle = "OpenCodeAvalonia Live Smoke",
+            PreferredAgent = options.Agent,
+            PreferredModel = new OpenCodeModelSelection(options.ProviderId, options.ModelId, options.Variant),
+        };
+        if (!options.EnableBackgroundSubagents)
+        {
+            var session = await OpenCodeRuntime.StartSessionAsync(
+                configuration,
+                profile.RuntimeStorageRoot,
+                OpenCodePersistenceOptions.Disabled,
+                cancellationToken);
+            return new LiveSmokeRuntimeStart(session, null);
+        }
+
+        Console.Error.WriteLine("Starting a dedicated authenticated selected sidecar with background subagents enabled.");
+        var launch = await OpenCodeServerProcess.CreateLaunchAsync(
+            new OpenCodeSidecarLeaseRequest(
+                options.WorkspacePath,
+                "127.0.0.1",
+                0,
+                PureMode: false,
+                StreamDiagnosticsEnabled: true,
+                StreamDiagnosticsSchemaMarker: OpenCodeRuntimeStreamDiagnostics.SchemaMarker,
+                SidecarEnvironmentRoot: Path.Combine(profile.EnvironmentRoot, "sidecar-state")),
+            cancellationToken);
+        EnableBackgroundSubagents(launch.StartInfo);
+        var sidecar = await OpenCodeServerProcess.StartAsync(launch, cancellationToken);
+        OpenCodeRuntimeSession? runtime = null;
+        HttpClient? initialClient = null;
+        try
+        {
+            HttpClient CreateClient(Uri endpoint)
+            {
+                var client = new HttpClient
+                {
+                    BaseAddress = endpoint,
+                    Timeout = Timeout.InfiniteTimeSpan,
+                };
+                OpenCodeSidecarConnectionSecurity.ApplyAuthorization(client, launch.Credentials);
+                client.DefaultRequestHeaders.Add("x-opencode-directory", Uri.EscapeDataString(options.WorkspacePath));
+                return client;
+            }
+
+            initialClient = CreateClient(sidecar.Endpoint);
+            runtime = new OpenCodeRuntimeSession(
+                configuration,
+                initialClient,
+                profile.RuntimeStorageRoot,
+                OpenCodePersistenceOptions.Disabled,
+                httpClientFactory: CreateClient);
+            await runtime.InitializeAsync(cancellationToken);
+            return new LiveSmokeRuntimeStart(runtime, sidecar);
+        }
+        catch
+        {
+            try
+            {
+                if (runtime is not null)
+                {
+                    await runtime.DisposeAsync();
+                }
+                else
+                {
+                    initialClient?.Dispose();
+                }
+            }
+            finally
+            {
+                await sidecar.DisposeAsync();
+            }
+
+            throw;
+        }
+    }
+
+    internal static void EnableBackgroundSubagents(System.Diagnostics.ProcessStartInfo startInfo)
+    {
+        ArgumentNullException.ThrowIfNull(startInfo);
+        startInfo.Environment[BackgroundSubagentsEnvironmentVariable] = "true";
     }
 
     private static async Task<LiveSmokeObservationResult> ObserveUntilTerminalAsync(
@@ -545,6 +645,7 @@ internal static class Program
         writer.WriteLine("  --stop-on-generic-task     Stop when a completed generic Task row has no activity summary");
         writer.WriteLine("  --detach-control-during-task Swap to an idle control until the first exact Task finishes");
         writer.WriteLine("  --task-remount-cycles <0..20> Extra target/idle cycles while that Task is active");
+        writer.WriteLine("  --enable-background-subagents Use a dedicated authenticated sidecar with the experimental flag");
         writer.WriteLine("  --source-profile <path>    Default: ~/.local/state/opencodeavalonia/source-dev");
         writer.WriteLine("  --out <path>               Default: ./artifacts/live-smoke");
         writer.WriteLine("  --sidecar-root <path>      Optional exact selected custom sidecar root/executable");
@@ -577,6 +678,7 @@ internal sealed record LiveSmokeEvidence(
     bool StoppedOnGenericTask,
     bool DetachControlDuringTaskRequested,
     int TaskRemountCyclesRequested,
+    bool EnableBackgroundSubagentsRequested,
     int CopiedConfigFileCount,
     bool AuthCopiedAndVerified,
     LiveSmokeSubmissionEvidence? Submission,
@@ -585,3 +687,7 @@ internal sealed record LiveSmokeEvidence(
 internal sealed record LiveSmokeObservationResult(
     OpenCodeMessage? LatestAssistant,
     bool StoppedOnGenericTask);
+
+internal sealed record LiveSmokeRuntimeStart(
+    IOpenCodeSession Session,
+    IOpenCodeServerProcess? DedicatedSidecar);
