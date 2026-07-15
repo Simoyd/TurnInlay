@@ -150,9 +150,13 @@ try {
     $liveSmokeRoot = Join-Path $evidenceCleanupRepo "artifacts/live-smoke"
     $liveSmokeRun = Join-Path $liveSmokeRoot "run/environment"
     $otherArtifact = Join-Path $evidenceCleanupRepo "artifacts/opencode-sidecars/cache.bin"
-    New-Item -ItemType Directory -Path $liveSmokeRun, (Split-Path -Parent $otherArtifact) -Force | Out-Null
+    $otherLspArtifact = Join-Path $evidenceCleanupRepo "artifacts/oca-lsp/keep.txt"
+    $liveSmokeSiblingArtifact = Join-Path $evidenceCleanupRepo "artifacts/live-smoke-sibling/keep.txt"
+    New-Item -ItemType Directory -Path $liveSmokeRun, (Split-Path -Parent $otherArtifact), (Split-Path -Parent $otherLspArtifact), (Split-Path -Parent $liveSmokeSiblingArtifact) -Force | Out-Null
     [System.IO.File]::WriteAllText((Join-Path $liveSmokeRun "auth.json"), "sensitive")
     [System.IO.File]::WriteAllText($otherArtifact, "keep")
+    [System.IO.File]::WriteAllText($otherLspArtifact, "keep-lsp")
+    [System.IO.File]::WriteAllText($liveSmokeSiblingArtifact, "keep-sibling")
 
     $externalEvidenceTarget = Join-Path $testRoot "live-smoke-external-target"
     New-Item -ItemType Directory -Path $externalEvidenceTarget | Out-Null
@@ -191,7 +195,11 @@ try {
     $evidenceCleanupResult = Remove-WorkflowLiveSmokeEvidence $evidenceCleanupRepo
     Assert-Equal "deleted ignored repo-owned sensitive evidence: artifacts/live-smoke" $evidenceCleanupResult "Published Live Smoke cleanup reported the wrong result."
     Assert-True (-not (Test-Path -LiteralPath $liveSmokeRoot)) "Published Live Smoke evidence was not removed."
+    Assert-True (Test-Path -LiteralPath (Join-Path $evidenceCleanupRepo "artifacts")) "Live Smoke cleanup removed the ignored artifacts parent."
     Assert-True (Test-Path -LiteralPath $otherArtifact) "Live Smoke cleanup removed an unrelated ignored artifact."
+    Assert-Equal "keep" ([System.IO.File]::ReadAllText($otherArtifact)) "Live Smoke cleanup changed an unrelated sidecar artifact."
+    Assert-Equal "keep-lsp" ([System.IO.File]::ReadAllText($otherLspArtifact)) "Live Smoke cleanup changed an unrelated LSP artifact."
+    Assert-Equal "keep-sibling" ([System.IO.File]::ReadAllText($liveSmokeSiblingArtifact)) "Live Smoke cleanup changed a similarly named sibling artifact."
     Assert-True (Test-Path -LiteralPath $unknownArtifact) "Live Smoke cleanup removed an unrelated untracked artifact."
     if ($evidenceSymlinkCreated) {
         Assert-True (Test-Path -LiteralPath $externalMarker) "Live Smoke cleanup followed a symbolic link outside the task worktree."
@@ -200,6 +208,21 @@ try {
         Assert-WorkflowCleanupArtifactsSafe $evidenceCleanupRepo | Out-Null
     } "Unknown artifacts must still block worktree removal after sensitive evidence cleanup."
     Assert-Equal "none" (Remove-WorkflowLiveSmokeEvidence $evidenceCleanupRepo) "Absent Live Smoke evidence should be a cleanup no-op."
+
+    $rootEvidenceSymlinkCreated = $false
+    try {
+        [System.IO.Directory]::CreateSymbolicLink($liveSmokeRoot, $externalEvidenceTarget) | Out-Null
+        $rootEvidenceSymlinkCreated = $true
+    }
+    catch {
+        Write-Host "[workflow-tests:skip] Live Smoke root-link proof unavailable: $($_.Exception.Message)"
+    }
+    if ($rootEvidenceSymlinkCreated) {
+        Assert-Equal "deleted ignored repo-owned sensitive evidence: artifacts/live-smoke" (Remove-WorkflowLiveSmokeEvidence $evidenceCleanupRepo) "Root-link Live Smoke cleanup reported the wrong result."
+        Assert-True (-not (Test-Path -LiteralPath $liveSmokeRoot)) "Live Smoke root link was not removed."
+        Assert-True (Test-Path -LiteralPath $externalMarker) "Live Smoke cleanup followed a root symbolic link outside the task worktree."
+        Assert-True (Test-Path -LiteralPath $otherArtifact) "Root-link Live Smoke cleanup removed an artifact sibling."
+    }
 
     Remove-Item -LiteralPath $unknownArtifact
     $nestedEvidenceRepo = Join-Path $liveSmokeRoot "nested-repository"
@@ -213,6 +236,15 @@ try {
         Remove-WorkflowLiveSmokeEvidence $evidenceCleanupRepo | Out-Null
     } "Nested Git repositories must block complete Live Smoke evidence deletion."
     Assert-True (Test-Path -LiteralPath (Join-Path $nestedEvidenceRepo ".git")) "Nested Git repository protection was bypassed."
+
+    Remove-Item -LiteralPath $nestedEvidenceRepo -Recurse -Force
+    $nestedGitFile = Join-Path $liveSmokeRoot "nested-git-file/.git"
+    New-Item -ItemType Directory -Path (Split-Path -Parent $nestedGitFile) -Force | Out-Null
+    [System.IO.File]::WriteAllText($nestedGitFile, "gitdir: elsewhere")
+    Assert-Throws {
+        Remove-WorkflowLiveSmokeEvidence $evidenceCleanupRepo | Out-Null
+    } "Nested Git metadata files must block complete Live Smoke evidence deletion."
+    Assert-True (Test-Path -LiteralPath $nestedGitFile) "Nested Git metadata file protection was bypassed."
 
     $submoduleSource = Join-Path $testRoot "evidence-submodule-source"
     New-Item -ItemType Directory -Path $submoduleSource | Out-Null
@@ -426,8 +458,11 @@ try {
 
         $junctionExternalTarget = Join-Path $testRoot "junction-evidence-external"
         $junctionExternalMarker = Join-Path $junctionExternalTarget "keep.txt"
+        $junctionSiblingArtifact = Join-Path $junctionEvidenceRepo "artifacts/opencode-sidecars/keep.txt"
         New-Item -ItemType Directory -Path $junctionExternalTarget | Out-Null
+        New-Item -ItemType Directory -Path (Split-Path -Parent $junctionSiblingArtifact) -Force | Out-Null
         [System.IO.File]::WriteAllText($junctionExternalMarker, "keep")
+        [System.IO.File]::WriteAllText($junctionSiblingArtifact, "keep-sibling")
         $junctionEvidencePath = Join-Path (Join-Path $junctionEvidenceRepo "artifacts") "live-smoke"
         New-Item -ItemType Directory -Path $junctionEvidencePath -Force | Out-Null
         $junctionEvidenceLink = Join-Path $junctionEvidencePath "external-junction"
@@ -440,6 +475,17 @@ try {
         Assert-Equal "deleted ignored repo-owned sensitive evidence: artifacts/live-smoke" (Remove-WorkflowLiveSmokeEvidence $junctionEvidenceRepo) "Published Live Smoke junction cleanup reported the wrong result."
         Assert-True (-not (Test-Path -LiteralPath $junctionEvidencePath)) "Published Live Smoke junction evidence was not removed."
         Assert-True (Test-Path -LiteralPath $junctionExternalMarker) "Live Smoke cleanup followed a junction outside the task worktree."
+        Assert-True (Test-Path -LiteralPath $junctionSiblingArtifact) "Live Smoke junction cleanup removed an artifact sibling."
+
+        & cmd /c mklink /J $junctionEvidencePath $junctionExternalTarget | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            throw "Unable to create Live Smoke root-junction test fixture."
+        }
+        $junctions.Add($junctionEvidencePath)
+        Assert-Equal "deleted ignored repo-owned sensitive evidence: artifacts/live-smoke" (Remove-WorkflowLiveSmokeEvidence $junctionEvidenceRepo) "Root-junction Live Smoke cleanup reported the wrong result."
+        Assert-True (-not (Test-Path -LiteralPath $junctionEvidencePath)) "Live Smoke root junction was not removed."
+        Assert-True (Test-Path -LiteralPath $junctionExternalMarker) "Live Smoke cleanup followed a root junction outside the task worktree."
+        Assert-True (Test-Path -LiteralPath $junctionSiblingArtifact) "Root-junction Live Smoke cleanup removed an artifact sibling."
 
         $worktreeParent = Join-Path $testRoot "worktrees"
         $protectedRoot = Join-Path $testRoot "protected"

@@ -2,7 +2,7 @@
 
 Date: 2026-07-14
 
-Status: Complete — implementation, available validation, independent review, and local task-branch handoff complete; native fixed-drive Windows workflow-harness execution remains blocked as recorded below
+Status: Reopened during push closeout — live execution exposed ignored-parent deletion broadening; exact-path hotfix and republish are in progress
 
 ## Goal
 
@@ -57,6 +57,9 @@ After a successful authorized closeout, the helper proves remote containment, de
 - **Passed before the final effective-access/submodule-gate edits:** canonical fast suite, 2,285 passed with four Windows-only skips. After those narrow edits, the full suite had one unrelated runtime snapshot race and the Runtime test-project rerun had two different shared-sidecar timing failures; all three exact reruns passed. The latest complete fast run is therefore honestly `failed` on unrelated intermittent runtime tests rather than claimed green.
 - **Passed after review remediation:** `Risk=RuntimeSidecar`, 54/54.
 - **Passed after final remediation:** Windows PowerShell 5.1 parser validation for the four touched workflow scripts and `tests/WorkflowScripts.Tests.ps1`.
+- **Failed during first live closeout:** `git clean -fdX -- artifacts/live-smoke` selected and removed the ignored `artifacts/` parent; the exact-path invariant was not met even though no tracked or external path was affected.
+- **Passed for hotfix candidate:** Windows PowerShell 5.1 parsed the touched helper/tests and directly executed `Remove-WorkflowLiveSmokeEvidence` against a repository-local mocked Git boundary; `artifacts/live-smoke` was removed while a sibling cache and its content remained unchanged. A second direct execution proved a nested `.git` metadata file blocks before mutation.
+- **Blocked for hotfix candidate:** the complete Git-backed PowerShell harness and native fixed-drive junction lane remain unavailable for the environment reason above; the hotfix therefore requires independent source/mechanism review before emergency republish.
 
 ## Independent Review Ledger
 
@@ -65,3 +68,4 @@ After a successful authorized closeout, the helper proves remote containment, de
 - Targeted review of `06c7aae` found two residual P1 mechanisms plus one test-policy regression. Cleanup tracked status still observed untracked-only submodule state, Unix any-mode-bit checks did not prove effective executable access, and the attempted `%TEMP%` Windows fixture route violated repository-local write policy. The final candidate adds `--ignore-submodules=untracked` while preserving tracked submodule blocking and final recursive artifact classification, tests untracked/dirty/unknown submodule sequencing, uses libc `access(X_OK)` for effective Unix access with production-predicate fallback coverage, and restores every workflow fixture under the checkout's ignored `artifacts/` tree. Fixed-drive junction coverage now runs only from an authorized native fixed-drive checkout and otherwise reports the explicit skip/blocker.
 - Targeted review of `eb93a40` verified every Bun finding and cleanup submodule sequencing, then found the Windows fixed-drive test gate still constructed `DriveInfo` for a UNC root before reaching its skip. The final gate now constructs `DriveInfo` only after a drive-letter-root check; UNC, mapped/network, invalid, and unavailable roots route to the explicit repository-local skip without external writes.
 - Final cleanup re-review `session-id-0263` verified the UNC gate and all prior cleanup remediations at `0d654d1` with no remaining P0/P1 finding. Final Bun re-review `session-id-0262` verified every Bun discovery, executable-access, precedence, system-location, and child-only environment finding at `eb93a40` with no remaining P0/P1 finding.
+- **Push-closeout incident:** after `99ec687` reached `origin/dev`, the first guarded cleanup invocation printed `Removing artifacts/` and removed the whole ignored disposable `artifacts/` directory. No tracked files or external paths were affected and Live Smoke evidence was removed, but sibling disposable caches were removed contrary to the exact-path contract. Root-cause review `session-id-0261` identified Git's `-X` ignored-parent traversal collapse. The hotfix replaces `git clean` with exact-path .NET directory deletion after parent/reparse/nested-Git preflight and strengthens sibling-preservation coverage; the blocked full PowerShell harness remains an explicit publication risk.

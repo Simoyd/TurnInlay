@@ -936,7 +936,8 @@ function Remove-WorkflowLiveSmokeEvidence {
     }
 
     $relativePath = "artifacts/live-smoke"
-    $evidencePath = Join-Path (Join-Path $repoRoot "artifacts") "live-smoke"
+    $artifactsPath = Join-Path $repoRoot "artifacts"
+    $evidencePath = Join-Path $artifactsPath "live-smoke"
     if (-not (Test-Path -LiteralPath $evidencePath)) {
         return "none"
     }
@@ -961,9 +962,94 @@ function Remove-WorkflowLiveSmokeEvidence {
         }
     }
 
-    Invoke-WorkflowGit @("clean", "-fdX", "--", $relativePath) $repoRoot $Stage "Unable to remove ignored Live Smoke evidence after successful publication." | Out-Null
+    $reparsePoint = [System.IO.FileAttributes]::ReparsePoint
+    $directory = [System.IO.FileAttributes]::Directory
+    try {
+        $artifactsAttributes = [System.IO.File]::GetAttributes($artifactsPath)
+    }
+    catch {
+        Stop-Workflow $Stage "Unable to inspect the artifacts parent before Live Smoke cleanup." @{
+            artifactsPath = $artifactsPath
+            error = $_.Exception.Message
+        }
+    }
+
+    if (($artifactsAttributes -band $reparsePoint) -ne 0) {
+        Stop-Workflow $Stage "Artifacts parent is a reparse point; refusing Live Smoke cleanup." @{
+            artifactsPath = $artifactsPath
+        }
+    }
+
+    try {
+        $evidenceAttributes = [System.IO.File]::GetAttributes($evidencePath)
+    }
+    catch {
+        Stop-Workflow $Stage "Unable to inspect the exact Live Smoke evidence target." @{
+            evidencePath = $evidencePath
+            error = $_.Exception.Message
+        }
+    }
+
+    if (($evidenceAttributes -band $reparsePoint) -eq 0) {
+        $pending = New-Object System.Collections.Stack
+        $pending.Push($evidencePath)
+        while ($pending.Count -gt 0) {
+            $current = [string]$pending.Pop()
+            try {
+                $children = [System.IO.Directory]::GetFileSystemEntries($current)
+            }
+            catch {
+                Stop-Workflow $Stage "Unable to inspect Live Smoke evidence before deletion." @{
+                    evidencePath = $evidencePath
+                    currentPath = $current
+                    error = $_.Exception.Message
+                }
+            }
+
+            foreach ($childPath in $children) {
+                if ([string]::Equals(
+                        [System.IO.Path]::GetFileName($childPath),
+                        ".git",
+                        [System.StringComparison]::OrdinalIgnoreCase)) {
+                    Stop-Workflow $Stage "Nested Git repository metadata blocks Live Smoke cleanup." @{
+                        nestedGitPath = $childPath
+                    }
+                }
+
+                try {
+                    $childAttributes = [System.IO.File]::GetAttributes($childPath)
+                }
+                catch {
+                    Stop-Workflow $Stage "Unable to inspect a Live Smoke evidence entry before deletion." @{
+                        evidencePath = $evidencePath
+                        childPath = $childPath
+                        error = $_.Exception.Message
+                    }
+                }
+
+                if (($childAttributes -band $reparsePoint) -ne 0) {
+                    continue
+                }
+
+                if (($childAttributes -band $directory) -ne 0) {
+                    $pending.Push($childPath)
+                }
+            }
+        }
+    }
+
+    try {
+        [System.IO.Directory]::Delete($evidencePath, $true)
+    }
+    catch {
+        Stop-Workflow $Stage "Unable to remove the exact Live Smoke evidence tree." @{
+            evidencePath = $evidencePath
+            error = $_.Exception.Message
+        }
+    }
+
     if (Test-Path -LiteralPath $evidencePath) {
-        Stop-Workflow $Stage "Live Smoke evidence remains after guarded Git cleanup; refusing to continue worktree deletion." @{
+        Stop-Workflow $Stage "Live Smoke evidence remains after guarded exact-path cleanup; refusing to continue worktree deletion." @{
             evidencePath = $evidencePath
         }
     }
