@@ -25,8 +25,8 @@ Preserve the evidence and complete the corrected diagnosis for portable Zellij S
 ### Corrected Provider Prompt Ledger
 
 - Authorized: 50 newly submitted parent prompts.
-- Used: 9 budget units: eight submitted parent prompts plus one completed provider-backed compaction action.
-- Remaining: 41 budget units.
+- Used: 10 budget units: nine submitted parent prompts plus one completed provider-backed compaction action.
+- Remaining: 40 budget units.
 - First corrected run: one normal foreground Scout Task, six requested remount cycles producing twelve SampleHost-style workspace switches, target left inactive through completion, then remounted. Result was healthy: `Scout Task — Check top-level AGENTS — Completed` with `↳ 1 toolcall · 3.5s`, one exact lifecycle, one bound Task, and a 3,526 ms final summary (`artifacts/live-smoke/20260715-203516554-8f13f2b1`).
 - First-run limitation: the alternate workspace control was host-managed but had no runtime session. The next harness candidate attaches a second normal shared-sidecar runtime session to that control without submitting another prompt.
 - Second corrected run: both workspace controls had normal shared-sidecar runtime sessions; six requested cycles produced fourteen switches. Result remained healthy with exact foreground origin and `↳ 1 toolcall · 4.0s` (`artifacts/live-smoke/20260715-204753317-033d7475`).
@@ -38,6 +38,8 @@ Preserve the evidence and complete the corrected diagnosis for portable Zellij S
 - First compaction-sequence attempt was inconclusive before compaction: the setup Scout requested approval for `external_directory /*`, remained in `waitingForTool`, and timed out after 600 seconds. One setup parent prompt was submitted; compaction and the observation prompt were not reached (`artifacts/live-smoke/20260715-210810060-f0e57ef5`). No approval was granted or bypassed. Retry with exact authorized in-workspace file paths and explicit no-glob/no-other-path constraints.
 - Successful compaction sequence: two foreground setup Tasks completed while mounted, the normal Compact action completed, and three new foreground Tasks ran while the target stayed inactive through its full turn. Remount retained the compaction summary plus five exact lifecycles/bound Tasks with final durations of 5,290 ms, 4,391 ms, 3,343 ms, 11,593 ms, and 7,391 ms; no generic row appeared (`artifacts/live-smoke/20260715-211938405-84cf1bd0`).
 - Compaction plus inactive-workspace execution is healthy in this bounded sequence. The next distinct candidate tests same-child resume (`task_id`) while inactive because moving one child's current `taskOrigin` can affect prior invocation binding differently from unrelated fresh child sessions.
+- Same-child resume sequence: one new foreground Scout Task completed, then the parent resumed that exact child with a nonblank `task_id` while the workspace remained inactive. Remount retained two exact bound Tasks with 3,574 ms and 2,948 ms summaries after fourteen switches; no generic row appeared (`artifacts/live-smoke/20260715-212152760-1e876989`).
+- The next stress candidate increases hidden event churn with ten sequential fresh foreground Tasks and the maximum twenty requested remount cycles before classifying the natural Linux selected-sidecar path as saturated.
 
 ## Diagnostic Follow-up Authorization
 
