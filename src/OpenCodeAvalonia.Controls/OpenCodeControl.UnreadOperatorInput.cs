@@ -16,135 +16,136 @@ public partial class OpenCodeControl
         Question,
     }
 
-    private readonly record struct UnreadOperatorInputIdentity(UnreadOperatorInputKind Kind, string Key);
+    private readonly record struct UnreadOperatorInputIdentity(
+        UnreadOperatorInputKind Kind,
+        string SessionId,
+        string RequestId);
 
     private void ObserveUnreadOperatorInputFromSession(IOpenCodeSession session)
     {
-        var nextIdentity = ResolveUnreadOperatorInputIdentity(session);
-        var completedTurnKey = nextIdentity is { Kind: UnreadOperatorInputKind.CompletedTurn }
-            ? nextIdentity.Value.Key
-            : ResolveLatestCompletedTurnKey(session);
-        var pendingIdentity = nextIdentity is { Kind: UnreadOperatorInputKind.Approval or UnreadOperatorInputKind.Question }
-            ? nextIdentity
-            : null;
+        var actionablePending = ResolveActionablePendingSnapshot(session);
+        var visiblePendingIdentities = actionablePending.Identities.ToHashSet();
+        var presentPendingIdentities = OpenCodeControlSubmissionRules.ResolvePresentPendingIdentities(session);
+        var completedTurnKey = ResolveLatestCompletedTurnKey(session);
 
         if (!_hasObservedUnreadOperatorInputBaseline)
         {
             _hasObservedUnreadOperatorInputBaseline = true;
-            _lastObservedUnreadOperatorInputKey = nextIdentity?.Key;
-            _lastObservedPendingOperatorInputKey = pendingIdentity?.Key;
             _lastObservedCompletedTurnOperatorInputKey = completedTurnKey;
 
-            if (pendingIdentity is { } initialPending && AllowsUnreadOperatorInput(initialPending.Kind))
+            foreach (var identity in visiblePendingIdentities)
             {
-                SetHasUnreadOperatorInput(true, initialPending.Key);
-                ScheduleUnreadOperatorInputClearIfSurfaceFocused();
+                _observedPendingOperatorInputIdentities.Add(identity);
+                _unreadPendingOperatorInputIdentities.Add(identity);
             }
 
+            UpdateVisibleUnreadOperatorInput(session, actionablePending);
             return;
         }
 
-        if (nextIdentity is { } gatedIdentity && !AllowsUnreadOperatorInput(gatedIdentity.Kind))
+        _unreadPendingOperatorInputIdentities.RemoveWhere(identity => !presentPendingIdentities.Contains(identity));
+        if (!IsInteractive)
         {
-            _lastObservedUnreadOperatorInputKey = nextIdentity?.Key;
-            _lastObservedPendingOperatorInputKey = pendingIdentity?.Key;
+            _unreadPendingOperatorInputIdentities.RemoveWhere(identity => !visiblePendingIdentities.Contains(identity));
+        }
+
+        foreach (var identity in visiblePendingIdentities)
+        {
+            if (_observedPendingOperatorInputIdentities.Add(identity))
+            {
+                _unreadPendingOperatorInputIdentities.Add(identity);
+            }
+        }
+
+        if (visiblePendingIdentities.Count > 0)
+        {
+            if (!AllowsOperatorInput)
+            {
+                _lastObservedCompletedTurnOperatorInputKey = completedTurnKey;
+                _unreadCompletedTurnOperatorInputKey = null;
+            }
+            else if (completedTurnKey is not null
+                && !string.Equals(_lastObservedCompletedTurnOperatorInputKey, completedTurnKey, StringComparison.Ordinal))
+            {
+                _lastObservedCompletedTurnOperatorInputKey = completedTurnKey;
+                _unreadCompletedTurnOperatorInputKey = completedTurnKey;
+            }
+            else if (string.Equals(
+                _visibleUnreadCompletedTurnOperatorInputKey,
+                completedTurnKey,
+                StringComparison.Ordinal))
+            {
+                // Pending input suppresses a completion that was already exposed. Only a
+                // completion first observed while pending remains latent until resolution.
+                _unreadCompletedTurnOperatorInputKey = null;
+            }
+        }
+        else if (!AllowsOperatorInput)
+        {
             _lastObservedCompletedTurnOperatorInputKey = completedTurnKey;
-            SetHasUnreadOperatorInput(false);
-            return;
+            _unreadCompletedTurnOperatorInputKey = null;
         }
-
-        var resolvedPendingOperatorInputKey = pendingIdentity is null
-            ? _lastObservedPendingOperatorInputKey
-            : null;
-        if (resolvedPendingOperatorInputKey is not null)
+        else if (completedTurnKey is null)
         {
-            _lastObservedPendingOperatorInputKey = null;
+            _unreadCompletedTurnOperatorInputKey = null;
         }
-
-        if (nextIdentity is null)
+        else if (IsSessionReadyForCompletedTurnAcknowledgement(session)
+            && !string.Equals(_lastObservedCompletedTurnOperatorInputKey, completedTurnKey, StringComparison.Ordinal))
         {
-            if (resolvedPendingOperatorInputKey is not null)
-            {
-                _lastObservedUnreadOperatorInputKey = null;
-            }
-
-            SetHasUnreadOperatorInput(false);
-            return;
+            _lastObservedCompletedTurnOperatorInputKey = completedTurnKey;
+            _unreadCompletedTurnOperatorInputKey = completedTurnKey;
         }
 
-        if (nextIdentity.Value.Kind == UnreadOperatorInputKind.CompletedTurn
-            && !IsSessionReadyForCompletedTurnAcknowledgement(session))
-        {
-            if (resolvedPendingOperatorInputKey is not null)
-            {
-                _lastObservedUnreadOperatorInputKey = null;
-            }
-
-            if (string.Equals(_activeUnreadOperatorInputKey, resolvedPendingOperatorInputKey, StringComparison.Ordinal))
-            {
-                SetHasUnreadOperatorInput(false);
-            }
-
-            return;
-        }
-
-        if (resolvedPendingOperatorInputKey is not null
-            && nextIdentity.Value.Kind == UnreadOperatorInputKind.CompletedTurn
-            && string.Equals(_lastObservedCompletedTurnOperatorInputKey, nextIdentity.Value.Key, StringComparison.Ordinal))
-        {
-            _lastObservedUnreadOperatorInputKey = nextIdentity.Value.Key;
-            SetHasUnreadOperatorInput(false);
-            return;
-        }
-
-        if (pendingIdentity is { } nextPending)
-        {
-            _lastObservedPendingOperatorInputKey = nextPending.Key;
-        }
-
-        if (string.Equals(_lastObservedUnreadOperatorInputKey, nextIdentity.Value.Key, StringComparison.Ordinal))
-        {
-            if (nextIdentity.Value.Kind == UnreadOperatorInputKind.CompletedTurn)
-            {
-                _lastObservedCompletedTurnOperatorInputKey = nextIdentity.Value.Key;
-            }
-
-            ScheduleUnreadOperatorInputClearIfSurfaceFocused();
-            return;
-        }
-
-        _lastObservedUnreadOperatorInputKey = nextIdentity.Value.Key;
-        if (nextIdentity.Value.Kind == UnreadOperatorInputKind.CompletedTurn)
-        {
-            _lastObservedCompletedTurnOperatorInputKey = nextIdentity.Value.Key;
-        }
-
-        SetHasUnreadOperatorInput(true, nextIdentity.Value.Key);
-        ScheduleUnreadOperatorInputClearIfSurfaceFocused();
+        UpdateVisibleUnreadOperatorInput(session, actionablePending);
     }
 
     private void ResetUnreadOperatorInputObservation()
     {
         _hasObservedUnreadOperatorInputBaseline = false;
-        _lastObservedUnreadOperatorInputKey = null;
-        _lastObservedPendingOperatorInputKey = null;
+        _observedPendingOperatorInputIdentities.Clear();
+        _unreadPendingOperatorInputIdentities.Clear();
+        _visibleUnreadPendingOperatorInputIdentities.Clear();
         _lastObservedCompletedTurnOperatorInputKey = null;
+        _unreadCompletedTurnOperatorInputKey = null;
+        _visibleUnreadCompletedTurnOperatorInputKey = null;
+        _unreadOperatorInputClearIdentity = null;
+        _unreadOperatorInputGeneration++;
+        _unreadOperatorInputClearTimer.Stop();
         SetHasUnreadOperatorInput(false);
     }
 
-    private void SetHasUnreadOperatorInput(bool value, string? key = null)
+    private void UpdateVisibleUnreadOperatorInput(IOpenCodeSession session, OpenCodeActionablePendingSnapshot actionablePending)
     {
-        _unreadOperatorInputGeneration++;
-        _unreadOperatorInputClearTimer.Stop();
-        if (value)
+        var nextVisiblePending = actionablePending.Identities
+            .Where(_unreadPendingOperatorInputIdentities.Contains)
+            .ToHashSet();
+        var nextVisibleCompletedTurn = nextVisiblePending.Count == 0
+            && AllowsOperatorInput
+            && string.Equals(_unreadCompletedTurnOperatorInputKey, ResolveLatestCompletedTurnKey(session), StringComparison.Ordinal)
+            && (IsSessionReadyForCompletedTurnAcknowledgement(session)
+                || string.Equals(_visibleUnreadCompletedTurnOperatorInputKey, _unreadCompletedTurnOperatorInputKey, StringComparison.Ordinal))
+                ? _unreadCompletedTurnOperatorInputKey
+                : null;
+
+        if (_visibleUnreadPendingOperatorInputIdentities.SetEquals(nextVisiblePending)
+            && string.Equals(_visibleUnreadCompletedTurnOperatorInputKey, nextVisibleCompletedTurn, StringComparison.Ordinal))
         {
-            _activeUnreadOperatorInputKey = key;
-        }
-        else
-        {
-            _activeUnreadOperatorInputKey = null;
+            ScheduleUnreadOperatorInputClearIfSurfaceFocused();
+            return;
         }
 
+        _visibleUnreadPendingOperatorInputIdentities.Clear();
+        _visibleUnreadPendingOperatorInputIdentities.UnionWith(nextVisiblePending);
+        _visibleUnreadCompletedTurnOperatorInputKey = nextVisibleCompletedTurn;
+        _unreadOperatorInputGeneration++;
+        _unreadOperatorInputClearTimer.Stop();
+        _unreadOperatorInputClearIdentity = null;
+        SetHasUnreadOperatorInput(nextVisiblePending.Count > 0 || nextVisibleCompletedTurn is not null);
+        ScheduleUnreadOperatorInputClearIfSurfaceFocused();
+    }
+
+    private void SetHasUnreadOperatorInput(bool value)
+    {
         if (_hasUnreadOperatorInput == value)
         {
             return;
@@ -182,77 +183,108 @@ public partial class OpenCodeControl
 
     private void ScheduleUnreadOperatorInputClearIfSurfaceFocused()
     {
-        if (!HasUnreadOperatorInput
-            || !_isAttachedToVisualTree
-            || !CanAcknowledgeUnreadOperatorInput(_activeSession))
+        var identity = ResolveFocusedUnreadOperatorInputIdentity(_activeSession);
+        if (!HasUnreadOperatorInput || !_isAttachedToVisualTree || identity is null)
         {
             _unreadOperatorInputClearTimer.Stop();
+            _unreadOperatorInputClearIdentity = null;
             return;
         }
 
         if (_unreadOperatorInputClearTimer.IsEnabled
             && _unreadOperatorInputClearGeneration == _unreadOperatorInputGeneration)
         {
-            return;
+            if (_unreadOperatorInputClearIdentity == identity)
+            {
+                return;
+            }
         }
 
         _unreadOperatorInputClearTimer.Stop();
 
         _unreadOperatorInputClearGeneration = _unreadOperatorInputGeneration;
+        _unreadOperatorInputClearIdentity = identity;
         _unreadOperatorInputClearTimer.Start();
     }
 
     private void CancelUnreadOperatorInputClearTimer()
     {
         _unreadOperatorInputClearTimer.Stop();
+        _unreadOperatorInputClearIdentity = null;
     }
 
     private void OnUnreadOperatorInputClearTimerTick(object? sender, EventArgs e)
     {
         _unreadOperatorInputClearTimer.Stop();
-        if (HasUnreadOperatorInput
-            && _unreadOperatorInputClearGeneration == _unreadOperatorInputGeneration
-            && CanAcknowledgeUnreadOperatorInput(_activeSession))
+        var identity = _unreadOperatorInputClearIdentity;
+        _unreadOperatorInputClearIdentity = null;
+        if (identity is not { } target
+            || !HasUnreadOperatorInput
+            || _unreadOperatorInputClearGeneration != _unreadOperatorInputGeneration
+            || !CanAcknowledgeUnreadOperatorInput(_activeSession, target))
         {
-            SetHasUnreadOperatorInput(false);
+            return;
+        }
+
+        if (target.Kind == UnreadOperatorInputKind.CompletedTurn)
+        {
+            if (string.Equals(_unreadCompletedTurnOperatorInputKey, target.RequestId, StringComparison.Ordinal))
+            {
+                _unreadCompletedTurnOperatorInputKey = null;
+            }
+        }
+        else
+        {
+            _unreadPendingOperatorInputIdentities.Remove(ToPendingIdentity(target));
+        }
+
+        if (_activeSession is not null)
+        {
+            UpdateVisibleUnreadOperatorInput(_activeSession, ResolveActionablePendingSnapshot(_activeSession));
         }
     }
 
-    private bool CanAcknowledgeUnreadOperatorInput(IOpenCodeSession? session)
+    private UnreadOperatorInputIdentity? ResolveFocusedUnreadOperatorInputIdentity(IOpenCodeSession? session)
     {
-        if (session is null || string.IsNullOrWhiteSpace(_activeUnreadOperatorInputKey))
+        if (session is null)
+        {
+            return null;
+        }
+
+        var actionablePending = ResolveActionablePendingSnapshot(session);
+        if (actionablePending.Approval is { } approval)
+        {
+            var identity = OpenCodeControlSubmissionRules.CreatePendingIdentity(approval);
+            if (_visibleUnreadPendingOperatorInputIdentities.Contains(identity) && _approvalCard.IsKeyboardFocusWithin)
+            {
+                return ToUnreadIdentity(identity);
+            }
+        }
+
+        if (actionablePending.Question is { } question)
+        {
+            var identity = OpenCodeControlSubmissionRules.CreatePendingIdentity(question);
+            if (_visibleUnreadPendingOperatorInputIdentities.Contains(identity) && _questionCard.IsKeyboardFocusWithin)
+            {
+                return ToUnreadIdentity(identity);
+            }
+        }
+
+        return _visibleUnreadCompletedTurnOperatorInputKey is { } completedTurnKey
+            && IsSessionReadyForCompletedTurnAcknowledgement(session)
+            && _composerTextBox.IsFocused
+            ? new UnreadOperatorInputIdentity(UnreadOperatorInputKind.CompletedTurn, session.SessionId, completedTurnKey)
+            : null;
+    }
+
+    private bool CanAcknowledgeUnreadOperatorInput(IOpenCodeSession? session, UnreadOperatorInputIdentity identity)
+    {
+        if (session is null)
         {
             return false;
         }
 
-        if (session.PendingApproval is { } approval)
-        {
-            return AllowsUnreadOperatorInput(UnreadOperatorInputKind.Approval)
-                && string.Equals(_activeUnreadOperatorInputKey, CreateApprovalOperatorInputKey(approval), StringComparison.Ordinal)
-                && _approvalCard.IsKeyboardFocusWithin;
-        }
-
-        if (session.PendingQuestion is { } question)
-        {
-            return AllowsUnreadOperatorInput(UnreadOperatorInputKind.Question)
-                && string.Equals(_activeUnreadOperatorInputKey, CreateQuestionOperatorInputKey(question), StringComparison.Ordinal)
-                && _questionCard.IsKeyboardFocusWithin;
-        }
-
-        return AllowsUnreadOperatorInput(UnreadOperatorInputKind.CompletedTurn)
-            && string.Equals(_activeUnreadOperatorInputKey, ResolveLatestCompletedTurnKey(session), StringComparison.Ordinal)
-            && IsSessionReadyForCompletedTurnAcknowledgement(session)
-            && _composerTextBox.IsFocused;
-    }
-
-    private bool AllowsUnreadOperatorInput(UnreadOperatorInputKind kind)
-    {
-        return kind switch
-        {
-            UnreadOperatorInputKind.CompletedTurn => AllowsOperatorInput,
-            UnreadOperatorInputKind.Approval or UnreadOperatorInputKind.Question => IsInteractive,
-            _ => false,
-        };
+        return ResolveFocusedUnreadOperatorInputIdentity(session) == identity;
     }
 
     private static bool IsSessionReadyForCompletedTurnAcknowledgement(IOpenCodeSession session)
@@ -262,32 +294,32 @@ public partial class OpenCodeControl
             && session.PendingQuestion is null;
     }
 
-    private static UnreadOperatorInputIdentity? ResolveUnreadOperatorInputIdentity(IOpenCodeSession session)
+    private OpenCodeActionablePendingSnapshot ResolveActionablePendingSnapshot(IOpenCodeSession session)
     {
-        if (session.PendingApproval is { } approval)
-        {
-            return new UnreadOperatorInputIdentity(UnreadOperatorInputKind.Approval, CreateApprovalOperatorInputKey(approval));
-        }
-
-        if (session.PendingQuestion is { } question)
-        {
-            return new UnreadOperatorInputIdentity(UnreadOperatorInputKind.Question, CreateQuestionOperatorInputKey(question));
-        }
-
-        var completedTurnKey = ResolveLatestCompletedTurnKey(session);
-        return completedTurnKey is null
-            ? null
-            : new UnreadOperatorInputIdentity(UnreadOperatorInputKind.CompletedTurn, completedTurnKey);
+        return OpenCodeControlSubmissionRules.ResolveActionablePendingSnapshot(
+            session,
+            IsInteractive,
+            AllowsMonitorChildSessionApprovalActions);
     }
 
-    private static string CreateApprovalOperatorInputKey(OpenCodeApprovalRequest approval)
+    private static UnreadOperatorInputIdentity ToUnreadIdentity(OpenCodePendingInteractionIdentity identity)
     {
-        return $"approval:{approval.SessionId}:{approval.RequestId}";
+        return new UnreadOperatorInputIdentity(
+            identity.Kind == OpenCodePendingInteractionKind.Approval
+                ? UnreadOperatorInputKind.Approval
+                : UnreadOperatorInputKind.Question,
+            identity.SessionId,
+            identity.RequestId);
     }
 
-    private static string CreateQuestionOperatorInputKey(OpenCodeQuestionRequest question)
+    private static OpenCodePendingInteractionIdentity ToPendingIdentity(UnreadOperatorInputIdentity identity)
     {
-        return $"question:{question.SessionId}:{question.RequestId}";
+        return new OpenCodePendingInteractionIdentity(
+            identity.Kind == UnreadOperatorInputKind.Approval
+                ? OpenCodePendingInteractionKind.Approval
+                : OpenCodePendingInteractionKind.Question,
+            identity.SessionId,
+            identity.RequestId);
     }
 
     private static string? ResolveLatestCompletedTurnKey(IOpenCodeSession session)

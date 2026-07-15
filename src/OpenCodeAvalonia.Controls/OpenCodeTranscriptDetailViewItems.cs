@@ -232,6 +232,17 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
             return false;
         }
 
+        if (Reference is not null && !IsMatchingRecallReference(Reference, range.Reference))
+        {
+            _messages = Array.Empty<OpenCodeMessageViewItem>();
+            _fallbackLoaded = false;
+            IsRecallLoading = false;
+            RecallErrorText = "Compacted range recall returned a different compaction row.";
+            RecallNoticeText = null;
+            RaiseRecallStateChanged();
+            return false;
+        }
+
         _messages = MessageFactory(range.Messages);
         _fallbackLoaded = true;
         IsRecallLoading = false;
@@ -241,6 +252,19 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
             : range.Notice.Trim();
         RaiseRecallStateChanged();
         return true;
+    }
+
+    private static bool IsMatchingRecallReference(OpenCodeCompactionRangeReference expected, OpenCodeCompactionRangeReference actual)
+    {
+        return string.Equals(expected.MarkerId, actual.MarkerId, StringComparison.Ordinal)
+               && OptionalEchoMatches(expected.TailStartMessageId, actual.TailStartMessageId)
+               && OptionalEchoMatches(expected.SourceMessageId, actual.SourceMessageId);
+    }
+
+    private static bool OptionalEchoMatches(string? expected, string? actual)
+    {
+        return string.IsNullOrWhiteSpace(expected)
+               || (!string.IsNullOrWhiteSpace(actual) && string.Equals(expected, actual, StringComparison.Ordinal));
     }
 
     public bool ApplyFallbackRecallFailure(int generation, string message)

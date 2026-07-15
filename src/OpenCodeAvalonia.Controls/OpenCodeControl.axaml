@@ -847,7 +847,7 @@
                     </ItemsControl.ItemTemplate>
                   </ItemsControl>
                   <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="{DynamicResource OpenCodeControlComposerCardActionGap}">
-                    <Button x:Name="QuestionRejectButton" Classes="ocaChrome ghost" Click="OnQuestionRejectClick" Content="Dismiss" automation:AutomationProperties.Name="Dismiss question" />
+                    <Button x:Name="QuestionRejectButton" Classes="ocaChrome ghost" Click="OnQuestionRejectClick" CommandParameter="{Binding}" Content="Dismiss" automation:AutomationProperties.Name="Dismiss question" />
                     <Button x:Name="QuestionSubmitButton" Classes="ocaChrome primary" Click="OnQuestionSubmitClick" Content="Submit answers" automation:AutomationProperties.Name="Submit question answers" />
                   </StackPanel>
                 </StackPanel>

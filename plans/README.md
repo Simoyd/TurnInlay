@@ -11,6 +11,7 @@ Plans are dated execution records. They are not automatically current authority 
 | Compaction archive projection restoration | `plans/2026-04-30-compaction-archive-restore-plan.md` |
 | Compaction replay/summary projection correction | `plans/2026-04-30-compaction-replay-summary-projection-plan.md` |
 | Multiple compaction archive projection correction | `plans/2026-04-30-multiple-compaction-archives-plan.md` |
+| Multiple compaction region-local expansion correction | `plans/2026-07-06-compaction-region-expansion-max-confidence-plan.md` |
 | Compaction archive nested summary/replay prompt correction | `plans/2026-05-01-compaction-archive-nested-summary-prompt-plan.md` |
 | Compaction archive carry-forward correction | `plans/2026-05-01-compaction-archive-carry-forward-correction-plan.md` |
 | Compaction convergence fixes | `plans/2026-05-01-compaction-convergence-fixes-plan.md` |
@@ -37,6 +38,7 @@ Plans are dated execution records. They are not automatically current authority 
 | Portable versioned extracted app packaging | `plans/2026-06-07-portable-versioned-packaging-plan.md`; framework-dependent installed-.NET cleanup route in `plans/2026-06-08-framework-dependent-portable-package-plan.md`; current locked runtime asset layout cleanup in `plans/2026-06-08-portable-runtime-layout-plan.md` |
 | Transcript copy side-action bottom alignment | `plans/2026-05-01-transcript-copy-bottom-align-plan.md` |
 | Transcript message context actions and undo visual parity | `plans/2026-06-04-message-context-actions-undo-plan.md` |
+| Runtime session-level fork at current tail | `plans/2026-06-23-fork-at-end-plan.md` |
 | Transcript activity and todo output parity | `plans/2026-06-09-transcript-activity-todo-parity-plan.md` |
 | Transcript tool/task/todo replacement doodads | `plans/2026-06-10-transcript-tool-row-replacement-plan.md` |
 | Reasoning-line OpenCode CLI parity planning | `plans/2026-07-10-reasoning-lines-cli-parity-max-confidence-plan.md` |
@@ -95,7 +97,7 @@ Plans are dated execution records. They are not automatically current authority 
 | Working block bottom-gap spacing | `plans/2026-05-20-working-block-bottom-gap-plan.md` |
 | Send/streaming latency patch planning | `plans/2026-05-19-send-streaming-latency-plan.md` |
 | Prompt/result error lockup investigation | `plans/2026-05-25-prompt-error-lockup-investigation-plan.md` |
-| OpenCodeControl unread operator-input attention dot | `plans/2026-06-11-unread-turn-attention-dot-plan.md` |
+| OpenCodeControl unread operator-input attention dot | Base implementation record in `plans/2026-06-11-unread-turn-attention-dot-plan.md`; current max-confidence follow-up for missing parent-routed and controlled-monitor approval workspace dots in `plans/2026-07-10-workspace-approval-unread-dot-plan.md` |
 | Runtime persistence boundary investigation | `plans/2026-05-28-runtime-persistence-boundary-investigation-plan.md` |
 | Managed sidecar process containment planning | `plans/2026-05-28-managed-sidecar-containment-plan.md` |
 | Mapped-drive global event routing fix | `plans/2026-05-25-mapped-drive-event-routing-plan.md` |
@@ -149,7 +151,7 @@ Older files under `plans/` preserve execution evidence. When they conflict with 
 | Remaining code reduction | `plans/2026-04-27-code-reduction-deknot-options-plan.md` plus the post-route gap ledger | Treat `/turns` as landed for the current-RID dev slice, and do not route work toward session-scoped event cursor replay as a retained repo obligation. |
 | Visible context sample path | `plans/2026-04-27-visible-context-history-remediation-plan.md` for semantics, plus current sidecar decisions for runtime proof | Official-sidecar validation text in the plan body is historical only. |
 | Provider-only staged context | `docs/reference/control-contract.md` and the post-route gap ledger | Staged-context plans are advanced/custom-artifact history, not the sample/debug context button path. |
-| Compaction collapse | `docs/reference/transcript-projection.md`, `docs/reference/control-contract.md`, and `plans/2026-04-28-post-route-boundary-gap-check-plan.md` | Fake fixture, prompt-first, and pre-`/turns` plans are historical; use the transcript projection reference before dated compaction plans. |
+| Compaction collapse | `docs/reference/transcript-projection.md`, `docs/reference/control-contract.md`, `plans/2026-04-28-post-route-boundary-gap-check-plan.md`, and current multiple-compaction region-local expansion planning in `plans/2026-07-06-compaction-region-expansion-max-confidence-plan.md` | Fake fixture, prompt-first, and pre-`/turns` plans are historical; use the transcript projection reference before dated compaction plans. |
 | Live compaction summary UI | `docs/reference/transcript-projection.md` plus `plans/2026-05-01-compaction-convergence-fixes-plan.md`, `plans/2026-05-01-compaction-archive-carry-forward-correction-plan.md`, and `plans/2026-05-01-compaction-archive-nested-summary-prompt-plan.md` for execution history | `plans/2026-04-30-compaction-normal-message-plan.md` and earlier minimal-trigger/self-nesting wording are superseded for projection shape. Current behavior is summarized in `docs/reference/transcript-projection.md`. |
 | Virtualized compaction recall UI | `plans/2026-04-28-virtualized-compaction-recall-plan.md` plus `plans/2026-04-28-virtualized-compaction-recall-gap-analysis-plan.md` | Local compacted detail is primary; runtime recall is a row-local secondary source only when safe local archive detail is absent, and neither normal UI nor direct public recall appends recalled messages to the transcript, but row-local runtime-recall tests, snapshot import/reprojection proof, and slow-risk validation remain incomplete. |
 | Overflow compaction rendering | `plans/2026-04-28-compaction-overflow-raw-rendering-plan.md` plus the post-route gap ledger | Raw overflow rendering is closed for complete route facts; snapshot reprojection remains separate. |

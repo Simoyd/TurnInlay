@@ -205,6 +205,8 @@ console.log("markdown");
 
         public string? LastRoutedQuestionRejectRequestId { get; private set; }
 
+        public string? LastQuestionRejectRequestId { get; private set; }
+
         public OpenCodePromptSubmission? LastPromptSubmission { get; private set; }
 
         public OpenCodePromptSubmission? LastActiveRunPromptSubmission { get; private set; }
@@ -1186,11 +1188,11 @@ var value = {index};
             RaiseChanged(OpenCodeSessionChangeKind.Transcript);
         }
 
-        public void ReplacePendingApproval(string requestId)
+        public void ReplacePendingApproval(string requestId, string? requestSessionId = null)
         {
             PendingApproval = new OpenCodeApprovalRequest(
                 requestId,
-                SessionId,
+                requestSessionId ?? SessionId,
                 "edit",
                 ["src/**"],
                 "call-edge",
@@ -1268,11 +1270,11 @@ var value = {index};
             RaiseChanged(OpenCodeSessionChangeKind.TaskProgress);
         }
 
-        public void ReplacePendingQuestion(string requestId)
+        public void ReplacePendingQuestion(string requestId, string? requestSessionId = null)
         {
             PendingQuestion = new OpenCodeQuestionRequest(
                 requestId,
-                SessionId,
+                requestSessionId ?? SessionId,
                 [
                     new OpenCodeQuestionPrompt(
                         "Continue",
@@ -1283,6 +1285,41 @@ var value = {index};
                 ],
                 "call-edge-question",
                 Messages.LastOrDefault()?.Id);
+            State = OpenCodeSessionState.WaitingForApproval;
+            StatusText = "Waiting for input";
+            RaiseChanged(OpenCodeSessionChangeKind.Question);
+        }
+
+        public void ReplaceRoutedPendingApproval(string childSessionId, string requestId)
+        {
+            RoutedChildApproval = new OpenCodeApprovalRequest(
+                requestId,
+                childSessionId,
+                "edit",
+                ["src/**"],
+                "call-child",
+                "msg-child",
+                new Dictionary<string, string>());
+            State = OpenCodeSessionState.WaitingForApproval;
+            StatusText = "Waiting for approval";
+            RaiseChanged(OpenCodeSessionChangeKind.Approval);
+        }
+
+        public void ReplaceRoutedPendingQuestion(string childSessionId, string requestId)
+        {
+            RoutedChildQuestion = new OpenCodeQuestionRequest(
+                requestId,
+                childSessionId,
+                [
+                    new OpenCodeQuestionPrompt(
+                        "Continue",
+                        "How should I continue?",
+                        [new OpenCodeQuestionOption("continue", "Proceed with the task")],
+                        false,
+                        false),
+                ],
+                "call-child-question",
+                "msg-child-question");
             State = OpenCodeSessionState.WaitingForApproval;
             StatusText = "Waiting for input";
             RaiseChanged(OpenCodeSessionChangeKind.Question);
@@ -1553,8 +1590,8 @@ var value = {index};
             ApprovalDecisionCount++;
             LastApprovalDecision = decision;
             PendingApproval = null;
-            State = OpenCodeSessionState.Ready;
-            StatusText = "Ready";
+            State = PendingQuestion is null ? OpenCodeSessionState.Ready : OpenCodeSessionState.WaitingForApproval;
+            StatusText = PendingQuestion is null ? "Ready" : "Waiting for input";
             RaiseChanged(OpenCodeSessionChangeKind.Approval);
             return Task.CompletedTask;
         }
@@ -1616,6 +1653,8 @@ var value = {index};
         {
             LastQuestionResponse = response;
             PendingQuestion = null;
+            State = PendingApproval is null ? OpenCodeSessionState.Ready : OpenCodeSessionState.WaitingForApproval;
+            StatusText = PendingApproval is null ? "Ready" : "Waiting for approval";
             RaiseChanged(OpenCodeSessionChangeKind.Question);
             return Task.CompletedTask;
         }
@@ -1630,7 +1669,10 @@ var value = {index};
 
         public Task RejectQuestionAsync(string requestId, CancellationToken cancellationToken = default)
         {
+            LastQuestionRejectRequestId = requestId;
             PendingQuestion = null;
+            State = PendingApproval is null ? OpenCodeSessionState.Ready : OpenCodeSessionState.WaitingForApproval;
+            StatusText = PendingApproval is null ? "Ready" : "Waiting for approval";
             RaiseChanged(OpenCodeSessionChangeKind.Question);
             return Task.CompletedTask;
         }

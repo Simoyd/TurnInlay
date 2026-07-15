@@ -489,7 +489,10 @@ public partial class OpenCodeControl
         {
             PublishPendingInteractionStateIfChanged(activeSession, force: false);
 
-            var approval = IsInteractive ? OpenCodeControlSubmissionRules.ResolvePendingApproval(activeSession) : null;
+            var approval = OpenCodeControlSubmissionRules.ResolveActionablePendingSnapshot(
+                activeSession,
+                IsInteractive,
+                allowMonitorChildSessionApprovalActions: false).Approval;
             var approvalRequestId = CreatePublishedPendingRequestKey(approval?.SessionId, approval?.RequestId);
             if (_lastPublishedApprovalRequestId != approvalRequestId)
             {
@@ -515,7 +518,10 @@ public partial class OpenCodeControl
         {
             PublishPendingInteractionStateIfChanged(activeSession, force: false);
 
-            var question = IsInteractive ? OpenCodeControlSubmissionRules.ResolvePendingQuestion(activeSession) : null;
+            var question = OpenCodeControlSubmissionRules.ResolveActionablePendingSnapshot(
+                activeSession,
+                IsInteractive,
+                allowMonitorChildSessionApprovalActions: false).Question;
             var questionRequestId = CreatePublishedPendingRequestKey(question?.SessionId, question?.RequestId);
             if (_lastPublishedQuestionRequestId != questionRequestId)
             {

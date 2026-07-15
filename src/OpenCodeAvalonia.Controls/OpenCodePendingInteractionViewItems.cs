@@ -7,15 +7,21 @@ internal sealed class OpenCodeQuestionRequestViewItem
 
 {
 
-    private OpenCodeQuestionRequestViewItem(string requestId, IReadOnlyList<OpenCodeQuestionPromptViewItem> prompts)
+    private OpenCodeQuestionRequestViewItem(string sessionId, string requestId, IReadOnlyList<OpenCodeQuestionPromptViewItem> prompts)
 
     {
+
+        SessionId = sessionId;
 
         RequestId = requestId;
 
         Prompts = prompts;
 
     }
+
+
+
+    public string SessionId { get; }
 
 
 
@@ -36,6 +42,8 @@ internal sealed class OpenCodeQuestionRequestViewItem
     {
 
         return new OpenCodeQuestionRequestViewItem(
+
+            request.SessionId,
 
             request.RequestId,
 

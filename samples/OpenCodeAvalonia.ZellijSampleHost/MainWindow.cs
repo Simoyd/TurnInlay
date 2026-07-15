@@ -748,6 +748,7 @@ public sealed class MainWindow : Window
         pane.ControlledSubagentSourcePaneId = null;
         pane.SubagentSessionReference = null;
         pane.Control.InteractionMode = OpenCodeControlInteractionMode.Interactive;
+        pane.Control.AllowMonitorChildSessionApprovalActions = false;
         pane.Control.AllowUserInput = true;
         pane.Control.FeatureToggles = OpenCodeFeatureToggles.Default;
     }
@@ -2214,15 +2215,15 @@ public sealed class MainWindow : Window
         slot.IsStarted = false;
         slot.StartupFailed = false;
         slot.StartupFailureKind = ZellijSampleStartupFailureKind.None;
+        slot.Control.AllowMonitorChildSessionApprovalActions = false;
         slot.Control.InteractionMode = OpenCodeControlInteractionMode.Monitor;
-        slot.Control.AllowMonitorChildSessionApprovalActions = true;
     }
 
     private static void ConfigureSubagentSlotControl(ZellijSamplePane slot)
     {
+        slot.Control.AllowMonitorChildSessionApprovalActions = slot.SubagentSessionReference is not null;
         slot.Control.InteractionMode = OpenCodeControlInteractionMode.Monitor;
         slot.Control.AllowUserInput = false;
-        slot.Control.AllowMonitorChildSessionApprovalActions = true;
         slot.Control.FeatureToggles = slot.Control.FeatureToggles with
         {
             ShowAgentPicker = false,

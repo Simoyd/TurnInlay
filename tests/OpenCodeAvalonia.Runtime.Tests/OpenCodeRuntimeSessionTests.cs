@@ -11794,6 +11794,13 @@ public sealed class OpenCodeRuntimeSessionTests
 
         var range = await ((IOpenCodeCompactionRecallSession)session).RecallCompactedRangeAsync(new OpenCodeCompactionRangeReference("marker-1", "tail-1", "msg-compact"));
         Assert.Equal("Loaded archive", range.Notice);
+        Assert.Equal("marker-1", range.Reference.MarkerId);
+        Assert.Equal("tail-1", range.Reference.TailStartMessageId);
+        Assert.Equal("msg-compact", range.Reference.SourceMessageId);
+        Assert.NotNull(server.LastCompactedRangePathAndQuery);
+        Assert.Contains("marker=marker-1", server.LastCompactedRangePathAndQuery, StringComparison.Ordinal);
+        Assert.Contains("tail_start_id=tail-1", server.LastCompactedRangePathAndQuery, StringComparison.Ordinal);
+        Assert.Contains("message_id=msg-compact", server.LastCompactedRangePathAndQuery, StringComparison.Ordinal);
         Assert.Contains(range.Messages, message => message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "archived turn"));
         Assert.True(session.Capabilities.SupportsCompactionRecall);
         Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, session.Capabilities.CompactionRecallRouteState);
@@ -11801,13 +11808,9 @@ public sealed class OpenCodeRuntimeSessionTests
         var fork = await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Fork);
         Assert.Equal("ses-fork", fork.SessionReference?.SessionId);
         Assert.Equal(session.SessionId, fork.SessionReference?.ParentSessionId);
-        Assert.Equal("msg-user", fork.SessionReference?.SourceMessageId);
+        Assert.Null(fork.SessionReference?.SourceMessageId);
         Assert.Equal($"/session/{session.SessionId}/fork", server.LastRuntimeActionPath);
-        Assert.NotNull(server.LastRuntimeActionBodyJson);
-        using (var forkBody = JsonDocument.Parse(server.LastRuntimeActionBodyJson!))
-        {
-            Assert.Equal("msg-user", forkBody.RootElement.GetProperty("messageID").GetString());
-        }
+        Assert.Null(server.LastRuntimeActionBodyJson);
 
         await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Compact);
         Assert.Equal("POST", server.LastRuntimeActionMethod);
@@ -11830,6 +11833,66 @@ public sealed class OpenCodeRuntimeSessionTests
         await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Unshare);
         Assert.Equal("DELETE", server.LastRuntimeActionMethod);
         Assert.Equal($"/session/{session.SessionId}/share", server.LastRuntimeActionPath);
+    }
+
+    [Fact]
+    public async Task RuntimeCompactedRangeRecallUsesRequestedMarkerSpecificPayload()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetCompactedRangePayload("marker-2", new
+        {
+            reference = new { markerID = "marker-2", tailStartID = "tail-2", messageID = "msg-compact-2" },
+            messages = new[] { server.CreateAssistantMessage("msg-archive-2", "second archive") },
+        });
+        server.SetCompactedRangePayload("marker-3", new
+        {
+            reference = new { markerID = "marker-3", tailStartID = "tail-3", messageID = "msg-compact-3" },
+            messages = new[] { server.CreateAssistantMessage("msg-archive-3", "third archive") },
+        });
+        await using var session = await server.CreateSessionAsync();
+
+        var range = await ((IOpenCodeCompactionRecallSession)session).RecallCompactedRangeAsync(new OpenCodeCompactionRangeReference("marker-3", "tail-3", "msg-compact-3"));
+
+        Assert.Equal("marker-3", range.Reference.MarkerId);
+        Assert.Equal("tail-3", range.Reference.TailStartMessageId);
+        Assert.Equal("msg-compact-3", range.Reference.SourceMessageId);
+        Assert.Equal("third archive", Assert.Single(range.Messages).Parts.OfType<OpenCodeTextMessagePart>().Single().Text);
+        Assert.NotNull(server.LastCompactedRangePathAndQuery);
+        Assert.Contains("marker=marker-3", server.LastCompactedRangePathAndQuery, StringComparison.Ordinal);
+        Assert.DoesNotContain("marker=marker-2", server.LastCompactedRangePathAndQuery, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task RuntimeCompactedRangeRecallRejectsMismatchedReferenceEcho()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetCompactedRangePayload(new
+        {
+            reference = new { markerID = "marker-other", tailStartID = "tail-1", messageID = "msg-compact" },
+            messages = new[] { server.CreateAssistantMessage("msg-archive", "wrong archive") },
+        });
+        await using var session = await server.CreateSessionAsync();
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            ((IOpenCodeCompactionRecallSession)session).RecallCompactedRangeAsync(new OpenCodeCompactionRangeReference("marker-1", "tail-1", "msg-compact")));
+
+        Assert.Contains("different compaction row", error.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task RuntimeCompactedRangeRecallRequiresReferenceEchoForRequestedIdentity()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetCompactedRangePayload(new
+        {
+            messages = new[] { server.CreateAssistantMessage("msg-archive", "archive without echo") },
+        });
+        await using var session = await server.CreateSessionAsync();
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            ((IOpenCodeCompactionRecallSession)session).RecallCompactedRangeAsync(new OpenCodeCompactionRangeReference("marker-1", "tail-1", "msg-compact")));
+
+        Assert.Contains("echo", error.Message, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -12050,6 +12113,51 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.NotNull(server.LastRuntimeActionBodyJson);
         using var undo = JsonDocument.Parse(server.LastRuntimeActionBodyJson!);
         Assert.Equal("msg-003", undo.RootElement.GetProperty("messageID").GetString());
+    }
+
+    [Fact]
+    public async Task RuntimeForkWithoutSourceAtLiveTailPostsNoMessageBoundary()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-001", "first fork point"),
+            server.CreateAssistantMessage("msg-002", "answer"),
+            server.CreateUserMessage("msg-003", "latest fork point"),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+
+        var result = await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Fork);
+
+        Assert.Equal("ses-fork", result.SessionReference?.SessionId);
+        Assert.Null(result.SessionReference?.SourceMessageId);
+        Assert.Equal($"/session/{session.SessionId}/fork", server.LastRuntimeActionPath);
+        Assert.Equal("POST", server.LastRuntimeActionMethod);
+        Assert.Null(server.LastRuntimeActionBodyJson);
+    }
+
+    [Fact]
+    public async Task RuntimeForkWithoutSourceAfterRevertUsesRevertBoundary()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetRevertMessageId("msg-003");
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-001", "visible fork point"),
+            server.CreateAssistantMessage("msg-002", "answer"),
+            server.CreateUserMessage("msg-003", "hidden reverted fork point"),
+            server.CreateAssistantMessage("msg-004", "hidden answer"),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+
+        var result = await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Fork);
+
+        Assert.Equal("ses-fork", result.SessionReference?.SessionId);
+        Assert.Null(result.SessionReference?.SourceMessageId);
+        Assert.Equal($"/session/{session.SessionId}/fork", server.LastRuntimeActionPath);
+        Assert.NotNull(server.LastRuntimeActionBodyJson);
+        using var fork = JsonDocument.Parse(server.LastRuntimeActionBodyJson!);
+        Assert.Equal("msg-003", fork.RootElement.GetProperty("messageID").GetString());
     }
 
     [Fact]
@@ -15392,6 +15500,7 @@ public sealed class OpenCodeRuntimeSessionTests
         private JsonElement _sessionCatalogPayload;
         private JsonElement _childrenPayload;
         private JsonElement _compactedRangePayload;
+        private readonly Dictionary<string, JsonElement> _compactedRangePayloadsByMarker = new(StringComparer.Ordinal);
         private string _sessionTitle = "New session - 2026-04-24T18:30:00.000Z";
         private string? _revertMessageId;
         private Uri? _shareUri;
@@ -15534,6 +15643,8 @@ public sealed class OpenCodeRuntimeSessionTests
         public string? LastRuntimeActionMethod { get; private set; }
 
         public string? LastRuntimeActionBodyJson { get; private set; }
+
+        public string? LastCompactedRangePathAndQuery { get; private set; }
 
         public string? LastPermissionReplyBodyJson { get; private set; }
 
@@ -16402,6 +16513,14 @@ public sealed class OpenCodeRuntimeSessionTests
             }
         }
 
+        public void SetCompactedRangePayload(string markerId, object payload)
+        {
+            lock (_sync)
+            {
+                _compactedRangePayloadsByMarker[markerId] = SerializeToElement(payload);
+            }
+        }
+
         public void PushEvent(string type, object properties)
         {
             BroadcastEvent(new
@@ -17105,12 +17224,19 @@ public sealed class OpenCodeRuntimeSessionTests
             {
                 lock (_sync)
                 {
+                    LastCompactedRangePathAndQuery = request.RequestUri?.PathAndQuery ?? path;
                     if (!_compactionRecallRouteSupported)
                     {
                         return new HttpResponseMessage(HttpStatusCode.NotFound)
                         {
                             Content = new StringContent(path),
                         };
+                    }
+
+                    var markerId = GetQueryValue(request.RequestUri, "marker");
+                    if (!string.IsNullOrWhiteSpace(markerId) && _compactedRangePayloadsByMarker.TryGetValue(markerId, out var markerPayload))
+                    {
+                        return JsonResponse(markerPayload.Clone());
                     }
 
                     return JsonResponse(_compactedRangePayload.Clone());
