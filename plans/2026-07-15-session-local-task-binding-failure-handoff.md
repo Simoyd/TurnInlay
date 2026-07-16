@@ -2,7 +2,13 @@
 
 Date: 2026-07-15
 
-Status: Active root-cause handoff; no product fix is selected or authorized by this record
+Status: Historical investigation handoff; superseded for current repair routing
+
+## Supersession Note
+
+A full dump of the still-broken Zellij SampleHost process proved the exact root cause after this handoff was written: the pong Runtime's managed-global subscriber queue reached its hardcoded capacity of 64, `OpenCodeGlobalEventHub` faulted and stopped that subscriber, and `OpenCodeRuntimeSession` silently retained the faulted subscription. The same dump showed the ChildSessions route remained `Supported` and retained queue entries included current-session, diagnostic/catalog, and unrelated same-directory traffic.
+
+Use `plans/2026-07-15-global-event-subscriber-overflow-repair-plan.md` as the current authority for evidence, reasoning, scope, and the selected no-fallback repair. The ranked theories and proposed diagnosis strategy below are retained only as historical investigation context and must not guide implementation.
 
 ## Purpose
 
