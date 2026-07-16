@@ -1,4 +1,9 @@
+using System.Diagnostics;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using OpenCodeAvalonia.Controls;
 using OpenCodeAvalonia.Core;
+using OpenCodeAvalonia.Runtime;
 using Xunit;
 
 namespace OpenCodeAvalonia.LiveSmoke.Tests;
@@ -24,6 +29,203 @@ public sealed class LiveSmokeTests
         Assert.Equal("gpt-5.6-luna", options.ModelId);
         Assert.Equal("low", options.Variant);
         Assert.Equal("Inspect the current behavior", options.Prompt);
+        Assert.Null(options.InactiveWorkspacePrompt);
+        Assert.Null(options.SetupPrompt);
+        Assert.False(options.CompactAfterSetup);
+        Assert.False(options.StopOnGenericTask);
+        Assert.False(options.DetachControlDuringTask);
+        Assert.Equal(0, options.TaskRemountCycles);
+        Assert.False(options.EnableBackgroundSubagents);
+    }
+
+    [Fact]
+    public void StopOnGenericTaskFlagIsExplicitAndMayAppearWithoutAValue()
+    {
+        Assert.True(LiveSmokeOptions.TryParse(
+            ["--stop-on-generic-task", "--prompt", "Inspect the current behavior"],
+            out var options,
+            out var error), error);
+
+        Assert.True(options.StopOnGenericTask);
+        Assert.False(LiveSmokeOptions.TryParse(
+            ["--prompt", "Inspect", "--stop-on-generic-task", "--stop-on-generic-task"],
+            out _,
+            out var duplicateError));
+        Assert.Contains("may be supplied only once", duplicateError, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DetachControlDuringTaskFlagIsExplicitAndMayAppearWithoutAValue()
+    {
+        Assert.True(LiveSmokeOptions.TryParse(
+            ["--prompt", "Inspect the current behavior", "--detach-control-during-task"],
+            out var options,
+            out var error), error);
+
+        Assert.True(options.DetachControlDuringTask);
+        Assert.False(LiveSmokeOptions.TryParse(
+            ["--detach-control-during-task", "--prompt", "Inspect", "--detach-control-during-task"],
+            out _,
+            out var duplicateError));
+        Assert.Contains("may be supplied only once", duplicateError, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TaskRemountCyclesAreBoundedAndRequireDetachMode()
+    {
+        Assert.True(LiveSmokeOptions.TryParse(
+            ["--prompt", "Inspect", "--detach-control-during-task", "--task-remount-cycles", "6"],
+            out var options,
+            out var error), error);
+        Assert.Equal(6, options.TaskRemountCycles);
+
+        Assert.False(LiveSmokeOptions.TryParse(
+            ["--prompt", "Inspect", "--task-remount-cycles", "6"],
+            out _,
+            out var dependencyError));
+        Assert.Contains("requires --detach-control-during-task", dependencyError, StringComparison.Ordinal);
+        Assert.False(LiveSmokeOptions.TryParse(
+            ["--prompt", "Inspect", "--detach-control-during-task", "--task-remount-cycles", "21"],
+            out _,
+            out var boundError));
+        Assert.Contains("0 through 20", boundError, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void InactiveWorkspacePromptRequiresDetachMode()
+    {
+        Assert.True(LiveSmokeOptions.TryParse(
+            ["--prompt", "Inspect target", "--detach-control-during-task", "--inactive-workspace-prompt", "Inspect alternate"],
+            out var options,
+            out var error), error);
+        Assert.Equal("Inspect alternate", options.InactiveWorkspacePrompt);
+
+        Assert.False(LiveSmokeOptions.TryParse(
+            ["--prompt", "Inspect target", "--inactive-workspace-prompt", "Inspect alternate"],
+            out _,
+            out var dependencyError));
+        Assert.Contains("requires --detach-control-during-task", dependencyError, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void CompactAfterSetupRequiresExplicitSetupPrompt()
+    {
+        Assert.True(LiveSmokeOptions.TryParse(
+            ["--prompt", "Observe", "--setup-prompt", "Prepare context", "--compact-after-setup"],
+            out var options,
+            out var error), error);
+        Assert.Equal("Prepare context", options.SetupPrompt);
+        Assert.True(options.CompactAfterSetup);
+
+        Assert.False(LiveSmokeOptions.TryParse(
+            ["--prompt", "Observe", "--compact-after-setup"],
+            out _,
+            out var dependencyError));
+        Assert.Contains("requires --setup-prompt", dependencyError, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void BackgroundSubagentFlagIsExplicitAndAppliedOnlyToTheDedicatedLaunch()
+    {
+        Assert.True(LiveSmokeOptions.TryParse(
+            ["--prompt", "Inspect", "--enable-background-subagents"],
+            out var options,
+            out var error), error);
+        Assert.True(options.EnableBackgroundSubagents);
+
+        var startInfo = new ProcessStartInfo();
+        Assert.False(startInfo.Environment.ContainsKey(Program.BackgroundSubagentsEnvironmentVariable));
+        Program.EnableBackgroundSubagents(startInfo);
+        Assert.Equal("true", startInfo.Environment[Program.BackgroundSubagentsEnvironmentVariable]);
+
+        Assert.False(LiveSmokeOptions.TryParse(
+            ["--enable-background-subagents", "--prompt", "Inspect", "--enable-background-subagents"],
+            out _,
+            out var duplicateError));
+        Assert.Contains("may be supplied only once", duplicateError, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task DedicatedLeasePublishesCredentialsProvenanceAndLiveProcessAuthority()
+    {
+        var credentials = OpenCodeSidecarConnectionCredentials.CreateForTesting("live-smoke", "private-password");
+        var provenance = new OpenCodeRuntimeDiagnosticSidecarProvenance(
+            "release-artifact",
+            "linux-x64",
+            "source-commit",
+            StampSourceMatched: true,
+            ExecutableHashMatched: true,
+            OpenCodeRuntimeStreamDiagnostics.SchemaMarker,
+            DiagnosticEnabled: true,
+            SourceLaunchDisabled: true,
+            "version",
+            "launch");
+        var running = true;
+        var provider = new LiveSmokeDedicatedSidecarLeaseProvider(
+            new Uri("http://127.0.0.1:54321"),
+            credentials,
+            provenance,
+            () => running);
+
+        await using var lease = await provider.AcquireAsync(
+            new OpenCodeSidecarLeaseRequest("/workspace", "127.0.0.1", 0, PureMode: false),
+            CancellationToken.None);
+        Assert.Same(credentials, lease.Credentials);
+        Assert.Same(provenance, lease.Provenance);
+        Assert.True(lease.IsRunning());
+        Assert.DoesNotContain("private-password", credentials.Redact("private-password"), StringComparison.Ordinal);
+
+        running = false;
+        Assert.False(lease.IsRunning());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => provider.AcquireAsync(
+            new OpenCodeSidecarLeaseRequest("/workspace", "127.0.0.1", 0, PureMode: false),
+            CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task ReproductionAbortIsBoundedWhenCancellationNeverCompletes()
+    {
+        var stopwatch = Stopwatch.StartNew();
+        var neverCompletes = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var aborted = await LiveSmokeReproductionStop.TryAbortAsync(
+            _ => neverCompletes.Task,
+            CancellationToken.None,
+            TimeSpan.FromMilliseconds(20));
+
+        Assert.False(aborted);
+        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(1));
+    }
+
+    [Fact]
+    public async Task ReproductionCleanupTerminatesProcessFirstAndRetainsLaterFailures()
+    {
+        var order = new List<string>();
+        var neverCompletes = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var failures = await LiveSmokeReproductionStop.CleanupAsync(
+            () =>
+            {
+                order.Add("sidecar");
+                return Task.CompletedTask;
+            },
+            () =>
+            {
+                order.Add("reset");
+                return neverCompletes.Task;
+            },
+            () =>
+            {
+                order.Add("session");
+                throw new InvalidOperationException("dispose failed");
+            },
+            () =>
+            {
+                order.Add("close");
+                return Task.CompletedTask;
+            },
+            TimeSpan.FromMilliseconds(20));
+
+        Assert.Equal(["sidecar", "reset", "session", "close"], order);
+        Assert.Equal(["control-reset", "session-dispose"], failures);
     }
 
     [Fact]
@@ -60,6 +262,63 @@ public sealed class LiveSmokeTests
             "openai",
             "gpt-5.6-luna",
             "medium"));
+    }
+
+    [Theory]
+    [InlineData("Tool — task: Check workspace", " — Completed", false, true)]
+    [InlineData("Tool — task", "— Completed", false, true)]
+    [InlineData("Tool — task: Check workspace", " — Running", false, false)]
+    [InlineData("Tool — task: Check workspace", " — Completed", true, false)]
+    [InlineData("Scout Task — Check workspace", " — Completed", false, false)]
+    [InlineData("Tool — tasker: Check workspace", " — Completed", false, false)]
+    public void GenericTaskStopConditionMatchesOnlyCompletedRowsWithoutSummary(
+        string body,
+        string status,
+        bool hasActivitySummary,
+        bool expected)
+    {
+        Assert.Equal(
+            expected,
+            LiveSmokeValidation.IsCompletedGenericTaskWithoutActivitySummary(body, status, hasActivitySummary));
+    }
+
+    [Fact]
+    public async Task UiHostPrunesPaneHostThenHydratesSameTargetControlInNewHost()
+    {
+        using var headless = HeadlessUnitTestSession.StartNew(typeof(LiveSmokeApp), AvaloniaTestIsolationLevel.PerTest);
+        await headless.Dispatch(async () =>
+        {
+            var target = new OpenCodeControl { StartupMode = OpenCodeControlStartupMode.HostManaged };
+            var window = new Window { Width = 900, Height = 700 };
+            var host = new LiveSmokeUiHost(window, target);
+            window.Show();
+
+            Assert.True(host.IsTargetControlMounted);
+            var root = Assert.IsType<Grid>(window.Content);
+            var firstTargetHost = Assert.IsType<Border>(target.Parent);
+            Assert.Same(root, firstTargetHost.Parent);
+
+            await host.ShowInactiveWorkspaceAsync(CancellationToken.None);
+            Assert.False(host.IsTargetControlMounted);
+            Assert.True(host.DetachedDuringTask);
+            Assert.Equal(1, host.ControlSwitchCount);
+            Assert.Null(target.Parent);
+            Assert.Null(firstTargetHost.Parent);
+            var idleHost = Assert.IsType<Border>(Assert.Single(root.Children));
+            Assert.IsType<OpenCodeControl>(idleHost.Child);
+
+            await host.ShowTargetWorkspaceAsync(CancellationToken.None);
+            Assert.True(host.IsTargetControlMounted);
+            Assert.Equal(2, host.ControlSwitchCount);
+            Assert.Null(idleHost.Parent);
+            var secondTargetHost = Assert.IsType<Border>(target.Parent);
+            Assert.NotSame(firstTargetHost, secondTargetHost);
+            Assert.Same(root, secondTargetHost.Parent);
+            Assert.Same(target, secondTargetHost.Child);
+
+            await host.CloseAsync();
+            return true;
+        }, CancellationToken.None);
     }
 
     [Fact]

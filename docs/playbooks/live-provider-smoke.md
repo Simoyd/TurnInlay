@@ -1,6 +1,6 @@
 # Live Provider Headless Smoke
 
-`tools/OpenCodeAvalonia.LiveSmoke` is a manual, opt-in real-provider observation utility. It starts the repo-selected current-RID custom sidecar, attaches a real runtime session to a rendered Avalonia.Headless `OpenCodeControl`, submits one explicitly supplied parent prompt, and writes ignored local evidence under `artifacts/live-smoke/`.
+`tools/OpenCodeAvalonia.LiveSmoke` is a manual, opt-in real-provider observation utility. It starts the repo-selected current-RID custom sidecar, attaches a real runtime session to a rendered Avalonia.Headless `OpenCodeControl`, submits one explicitly supplied parent prompt, and writes ignored local evidence under `artifacts/live-smoke/`. An explicitly requested `--stop-on-generic-task` observation can abort the active run as soon as the rendered control shows a completed generic `Tool — task:` row without an activity summary.
 
 It is not a semantic pass/fail test, CI test, model-response evaluator, scorecard, replay fixture, golden-answer harness, or substitute for the canonical fast/slow suites. It records actual provider/runtime/control behavior without requiring response wording, tool use, child Tasks, secondary lines, or a prescribed event sequence.
 
@@ -29,6 +29,18 @@ dotnet run --project tools/OpenCodeAvalonia.LiveSmoke/OpenCodeAvalonia.LiveSmoke
   --variant low
 ```
 
+Append `--stop-on-generic-task` only when the authorized observation must abort on the first completed generic Task row without an activity summary.
+
+Append `--detach-control-during-task` only for an authorized inactive-workspace reproduction. The harness starts a second normal runtime session for the alternate workspace control, waits for the target session's first exact active foreground Task, and emulates the SampleHost render lifecycle under a persistent pane grid: it detaches the target control from its pane `Border`, prunes that pane host, creates and hydrates the alternate workspace host, keeps both sessions/controls alive while the target is detached, then creates a new target placeholder host and hydrates it with the same target control only after the entire parent turn returns to terminal ready state. This permits later Task rows and parent activity to occur while the target workspace remains inactive. It adds no product UI and submits no prompt to the alternate session.
+
+Add `--task-remount-cycles <0..20>` with detach mode to emulate repeated workspace switching while the parent turn remains active. Each cycle prunes the current pane host, commits the other workspace's placeholder, and hydrates that newly created host with the existing workspace control; after the requested cycles, the target stays detached until parent-turn completion.
+
+Add `--inactive-workspace-prompt "<exact authorized prompt>"` with detach mode only when the authorized observation requires concurrent provider activity in both SampleHost-style workspace sessions. The alternate prompt is submitted exactly once through the alternate session's independently verified exact run target; it is recorded in sensitive local evidence and increases the parent-submission count by one.
+
+Add `--setup-prompt "<exact authorized prompt>" --compact-after-setup` only for an explicitly authorized compaction narrowing. Live Smoke submits the setup prompt once to the mounted target session, waits for that turn to return to terminal ready state, executes the target session's normal Compact runtime action, captures the compacted state, and only then submits the primary observation prompt. The setup submission and provider-backed compaction each consume authorization budget and are recorded in sensitive local evidence. Do not combine this mode with the first tab-only reproduction attempt.
+
+Append `--enable-background-subagents` only for an explicitly authorized experimental background-Task observation. Live Smoke still resolves the repo-selected current-RID custom artifact and preserves the private run-local profile, generated Basic authentication, loopback endpoint, stream diagnostics, credential redaction, process-liveness checks, and process disposal, but starts one dedicated non-shared sidecar so the experimental environment flag can be applied after the normal inherited-environment scrub. The dedicated process is supplied to Runtime through its normal lease contract; product Runtime launch policy is unchanged.
+
 The ensure step uses the same selected-source/current-RID artifact route as DebugHost. It does not accept official sidecars or ambient `PATH` executables.
 
 Use `--sidecar-root <path>` only for an exact repo-selected custom artifact. Other options are listed by:
@@ -49,10 +61,10 @@ The command returns operational success when all of these are true:
 
 1. the live catalog contains exact primary-selectable `build` and exact `openai/gpt-5.6-luna` with `low`;
 2. the runtime retains that exact current run target;
-3. the single prompt submission is accepted and the runtime returns to a terminal ready state after observed run activity;
+3. the single prompt submission is accepted and either the runtime returns to a terminal ready state after observed run activity or the explicitly requested generic-Task stop condition is rendered and the active run is aborted;
 4. rendered frames can be captured from the real control.
 
-Response metadata, visible text, child lifecycle/activity state, and event provenance are observations, not semantic acceptance criteria. A run can complete even if the response is empty, the requested behavior does not occur, or a child Task is not created. Such evidence is operationally valid but may be inconclusive for the question being investigated.
+Response metadata, visible text, child lifecycle/activity state, and event provenance are observations, not semantic acceptance criteria. Without `--stop-on-generic-task`, a run can complete even if the response is empty, the requested behavior does not occur, or a child Task is not created. With that flag, only the exact rendered mechanical symptom—completed generic Task body plus absent activity-summary row—causes early termination; model response meaning is never evaluated.
 
 The JSON uses run-scoped opaque tokens for diagnostic identifiers and excludes prompt/output text from runtime event projections, tool inputs/outputs, paths, raw SSE payloads, auth, and the token map. Child-message diagnostics retain only part/tool/status/title-presence and identifier-presence shapes plus bounded provenance classifications; optional Task IDs are represented only as absent/blank/nonblank/non-string/duplicate shape. The top-level requested prompt, terminal response text, bounded visible text, screenshots, and copied environment remain sensitive local evidence.
 

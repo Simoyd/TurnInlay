@@ -33,27 +33,105 @@ internal sealed record LiveSmokeRenderProof(
     int PixelWidth,
     int PixelHeight,
     string ScreenshotFileName,
+    bool CompletedGenericTaskWithoutActivitySummary,
     IReadOnlyList<string> VisibleText);
 
 internal sealed class LiveSmokeUiHost
 {
     private readonly Window _window;
+    private readonly Grid _paneGrid;
     private readonly OpenCodeControl _control;
+    private readonly OpenCodeControl _idleControl;
+    private Border _activePaneHost;
 
     internal LiveSmokeUiHost(Window window, OpenCodeControl control)
     {
         _window = window;
         _control = control;
+        _idleControl = new OpenCodeControl
+        {
+            StartupMode = OpenCodeControlStartupMode.HostManaged,
+            HeaderTitle = "Live Smoke Idle Workspace",
+        };
+        _paneGrid = new Grid();
+        _activePaneHost = CreatePaneHost(control);
+        _paneGrid.Children.Add(_activePaneHost);
+        _window.Content = _paneGrid;
     }
+
+    internal bool IsTargetControlMounted => ReferenceEquals(_activePaneHost.Parent, _paneGrid)
+        && ReferenceEquals(_activePaneHost.Child, _control);
+
+    internal bool DetachedDuringTask { get; private set; }
+
+    internal int ControlSwitchCount { get; private set; }
 
     internal void Attach(IOpenCodeSession session)
     {
         _control.Session = session;
     }
 
-    internal Task ResetAsync(CancellationToken cancellationToken)
+    internal void AttachIdleWorkspace(IOpenCodeSession session)
     {
-        return _control.ResetAsync(cancellationToken);
+        _idleControl.Session = session;
+    }
+
+    internal async Task ResetAsync(CancellationToken cancellationToken)
+    {
+        await _control.ResetAsync(cancellationToken);
+        await _idleControl.ResetAsync(cancellationToken);
+    }
+
+    internal async Task ShowInactiveWorkspaceAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        Border paneHost;
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            paneHost = await Dispatcher.UIThread.InvokeAsync(() => CommitWorkspacePlaceholder(targetWorkspace: false, cancellationToken));
+        }
+        else
+        {
+            paneHost = CommitWorkspacePlaceholder(targetWorkspace: false, cancellationToken);
+        }
+
+        await PumpAsync(2);
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            await Dispatcher.UIThread.InvokeAsync(() => HydrateWorkspace(paneHost, _idleControl, cancellationToken));
+        }
+        else
+        {
+            HydrateWorkspace(paneHost, _idleControl, cancellationToken);
+        }
+
+        await PumpAsync(2);
+    }
+
+    internal async Task ShowTargetWorkspaceAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        Border paneHost;
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            paneHost = await Dispatcher.UIThread.InvokeAsync(() => CommitWorkspacePlaceholder(targetWorkspace: true, cancellationToken));
+        }
+        else
+        {
+            paneHost = CommitWorkspacePlaceholder(targetWorkspace: true, cancellationToken);
+        }
+
+        await PumpAsync(2);
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            await Dispatcher.UIThread.InvokeAsync(() => HydrateWorkspace(paneHost, _control, cancellationToken));
+        }
+        else
+        {
+            HydrateWorkspace(paneHost, _control, cancellationToken);
+        }
+
+        await PumpAsync(2);
     }
 
     internal async Task<LiveSmokeRenderProof> CaptureAsync(
@@ -61,11 +139,17 @@ internal sealed class LiveSmokeUiHost
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (!IsTargetControlMounted)
+        {
+            throw new InvalidOperationException("The target OpenCodeControl must be mounted before capturing its rendered frame.");
+        }
+
         await PumpAsync(2);
         var visibleText = ReadVisibleText(_control)
             .Take(200)
             .Select(static text => text.Length <= 500 ? text : text[..500] + "…")
             .ToArray();
+        var completedGenericTaskWithoutActivitySummary = HasCompletedGenericTaskWithoutActivitySummary(_control);
         var bitmap = _window.CaptureRenderedFrame();
         if (bitmap is null)
         {
@@ -89,14 +173,77 @@ internal sealed class LiveSmokeUiHost
                 bitmap.PixelSize.Width,
                 bitmap.PixelSize.Height,
                 Path.GetFileName(screenshotPath),
+                completedGenericTaskWithoutActivitySummary,
                 visibleText);
         }
     }
 
     internal async Task CloseAsync()
     {
-        await _control.ResetAsync();
+        await ResetAsync(CancellationToken.None);
         _window.Close();
+    }
+
+    private Border CommitWorkspacePlaceholder(bool targetWorkspace, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (targetWorkspace == IsTargetControlMounted)
+        {
+            return _activePaneHost;
+        }
+
+        DetachControl(_activePaneHost.Child);
+        _paneGrid.Children.Remove(_activePaneHost);
+        _activePaneHost = CreatePaneHost(new TextBlock
+        {
+            Text = targetWorkspace ? "Hydrating target workspace" : "Hydrating idle workspace",
+        });
+        _paneGrid.Children.Add(_activePaneHost);
+        DetachedDuringTask |= !targetWorkspace;
+        ControlSwitchCount++;
+        return _activePaneHost;
+    }
+
+    private void HydrateWorkspace(Border paneHost, OpenCodeControl control, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!ReferenceEquals(_activePaneHost, paneHost) || !ReferenceEquals(paneHost.Parent, _paneGrid))
+        {
+            throw new InvalidOperationException("The Live Smoke workspace placeholder was replaced before hydration completed.");
+        }
+
+        DetachControl(control);
+        paneHost.Child = control;
+    }
+
+    private static Border CreatePaneHost(Control child)
+    {
+        return new Border
+        {
+            Focusable = false,
+            Child = child,
+        };
+    }
+
+    private static void DetachControl(Control? control)
+    {
+        if (control is null)
+        {
+            return;
+        }
+
+        switch (control.Parent)
+        {
+            case Panel parentPanel:
+                parentPanel.Children.Remove(control);
+                break;
+            case Decorator parentDecorator when ReferenceEquals(parentDecorator.Child, control):
+                parentDecorator.Child = null;
+                break;
+            case ContentControl parentContentControl when ReferenceEquals(parentContentControl.Content, control):
+                parentContentControl.Content = null;
+                break;
+        }
     }
 
     private static IEnumerable<string> ReadVisibleText(Control root)
@@ -127,6 +274,29 @@ internal sealed class LiveSmokeUiHost
             && control.Opacity > 0.01
             && control.GetVisualAncestors().OfType<Control>()
                 .All(ancestor => ancestor.IsVisible && ancestor.Opacity > 0.01);
+    }
+
+    private static bool HasCompletedGenericTaskWithoutActivitySummary(Control root)
+    {
+        foreach (var button in root.GetVisualDescendants().OfType<Button>()
+                     .Where(static button => button.Name == "ToolDetailToggleButton" && IsEffectivelyVisible(button)))
+        {
+            var textBlocks = button.GetVisualDescendants().OfType<TextBlock>()
+                .Where(IsEffectivelyVisible)
+                .ToArray();
+            var body = textBlocks.FirstOrDefault(static block => Grid.GetRow(block) == 0 && Grid.GetColumn(block) == 1)?.Text;
+            var status = textBlocks.FirstOrDefault(static block => Grid.GetRow(block) == 0 && Grid.GetColumn(block) == 2)?.Text;
+            var hasActivitySummary = textBlocks.Any(static block =>
+                Grid.GetRow(block) == 1
+                && Grid.GetColumn(block) == 1
+                && !string.IsNullOrWhiteSpace(block.Text));
+            if (LiveSmokeValidation.IsCompletedGenericTaskWithoutActivitySummary(body, status, hasActivitySummary))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static async Task PumpAsync(int passes)

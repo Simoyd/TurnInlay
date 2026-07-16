@@ -6,11 +6,18 @@ internal sealed record LiveSmokeOptions(
     bool ShowHelp,
     string WorkspacePath,
     string Prompt,
+    string? InactiveWorkspacePrompt,
+    string? SetupPrompt,
+    bool CompactAfterSetup,
     string Agent,
     string ProviderId,
     string ModelId,
     string Variant,
     TimeSpan Timeout,
+    bool StopOnGenericTask,
+    bool DetachControlDuringTask,
+    int TaskRemountCycles,
+    bool EnableBackgroundSubagents,
     string SourceProfileRoot,
     string OutputRoot,
     string? SidecarRoot)
@@ -24,6 +31,10 @@ internal sealed record LiveSmokeOptions(
         error = null;
 
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
+        var stopOnGenericTask = false;
+        var detachControlDuringTask = false;
+        var enableBackgroundSubagents = false;
+        var compactAfterSetup = false;
         for (var index = 0; index < args.Count; index++)
         {
             var argument = args[index];
@@ -31,6 +42,54 @@ internal sealed record LiveSmokeOptions(
             {
                 options = CreateDefaults(showHelp: true);
                 return true;
+            }
+
+            if (argument == "--stop-on-generic-task")
+            {
+                if (stopOnGenericTask)
+                {
+                    error = "--stop-on-generic-task may be supplied only once.";
+                    return false;
+                }
+
+                stopOnGenericTask = true;
+                continue;
+            }
+
+            if (argument == "--enable-background-subagents")
+            {
+                if (enableBackgroundSubagents)
+                {
+                    error = "--enable-background-subagents may be supplied only once.";
+                    return false;
+                }
+
+                enableBackgroundSubagents = true;
+                continue;
+            }
+
+            if (argument == "--detach-control-during-task")
+            {
+                if (detachControlDuringTask)
+                {
+                    error = "--detach-control-during-task may be supplied only once.";
+                    return false;
+                }
+
+                detachControlDuringTask = true;
+                continue;
+            }
+
+            if (argument == "--compact-after-setup")
+            {
+                if (compactAfterSetup)
+                {
+                    error = "--compact-after-setup may be supplied only once.";
+                    return false;
+                }
+
+                compactAfterSetup = true;
+                continue;
             }
 
             if (!KnownOptions.Contains(argument))
@@ -66,6 +125,8 @@ internal sealed record LiveSmokeOptions(
         var sourceProfile = Read(values, "--source-profile", defaults.SourceProfileRoot);
         var outputRoot = Read(values, "--out", defaults.OutputRoot);
         var sidecarRoot = ReadOptional(values, "--sidecar-root");
+        var inactiveWorkspacePrompt = ReadOptional(values, "--inactive-workspace-prompt");
+        var setupPrompt = ReadOptional(values, "--setup-prompt");
 
         if (string.IsNullOrWhiteSpace(workspace)
             || string.IsNullOrWhiteSpace(agent)
@@ -90,15 +151,46 @@ internal sealed record LiveSmokeOptions(
             return false;
         }
 
+        if (!TryReadBoundedInt(values, "--task-remount-cycles", defaults.TaskRemountCycles, 0, 20, out var taskRemountCycles, out error))
+        {
+            error ??= "A bounded numeric option was invalid.";
+            return false;
+        }
+
+        if (taskRemountCycles > 0 && !detachControlDuringTask)
+        {
+            error = "--task-remount-cycles requires --detach-control-during-task.";
+            return false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(inactiveWorkspacePrompt) && !detachControlDuringTask)
+        {
+            error = "--inactive-workspace-prompt requires --detach-control-during-task.";
+            return false;
+        }
+
+        if (compactAfterSetup && string.IsNullOrWhiteSpace(setupPrompt))
+        {
+            error = "--compact-after-setup requires --setup-prompt.";
+            return false;
+        }
+
         options = new LiveSmokeOptions(
             false,
             Path.GetFullPath(workspace.Trim()),
             prompt.Trim(),
+            string.IsNullOrWhiteSpace(inactiveWorkspacePrompt) ? null : inactiveWorkspacePrompt.Trim(),
+            string.IsNullOrWhiteSpace(setupPrompt) ? null : setupPrompt.Trim(),
+            compactAfterSetup,
             agent.Trim(),
             model[..separator].Trim(),
             model[(separator + 1)..].Trim(),
             variant.Trim(),
             TimeSpan.FromSeconds(timeoutSeconds),
+            stopOnGenericTask,
+            detachControlDuringTask,
+            taskRemountCycles,
+            enableBackgroundSubagents,
             Path.GetFullPath(sourceProfile.Trim()),
             Path.GetFullPath(outputRoot.Trim()),
             string.IsNullOrWhiteSpace(sidecarRoot) ? null : Path.GetFullPath(sidecarRoot.Trim()));
@@ -113,6 +205,9 @@ internal sealed record LiveSmokeOptions(
         "--model",
         "--variant",
         "--timeout-seconds",
+        "--task-remount-cycles",
+        "--inactive-workspace-prompt",
+        "--setup-prompt",
         "--source-profile",
         "--out",
         "--sidecar-root",
@@ -125,11 +220,18 @@ internal sealed record LiveSmokeOptions(
             showHelp,
             "/home/operator/source/repos/chat",
             string.Empty,
+            null,
+            null,
+            false,
             "build",
             "openai",
             "gpt-5.6-luna",
             "low",
             TimeSpan.FromMinutes(3),
+            false,
+            false,
+            0,
+            false,
             Path.Combine(home, ".local", "state", "opencodeavalonia", "source-dev"),
             Path.Combine(Environment.CurrentDirectory, "artifacts", "live-smoke"),
             null);

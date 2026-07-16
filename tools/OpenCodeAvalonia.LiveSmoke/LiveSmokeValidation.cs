@@ -64,6 +64,32 @@ internal static class LiveSmokeValidation
                 .Where(text => !string.IsNullOrWhiteSpace(text)));
     }
 
+    internal static bool IsCompletedGenericTaskWithoutActivitySummary(
+        string? bodyText,
+        string? statusText,
+        bool hasActivitySummary)
+    {
+        if (hasActivitySummary || string.IsNullOrWhiteSpace(bodyText))
+        {
+            return false;
+        }
+
+        const string genericTaskPrefix = "Tool — task";
+        var normalizedBody = bodyText.Trim();
+        if (!normalizedBody.StartsWith(genericTaskPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var suffix = normalizedBody[genericTaskPrefix.Length..];
+        if (suffix.Length > 0 && suffix[0] != ':')
+        {
+            return false;
+        }
+
+        return string.Equals(statusText?.Trim(), "— Completed", StringComparison.OrdinalIgnoreCase);
+    }
+
     private static bool IsExactModel(OpenCodeModelSelection actual, OpenCodeModelSelection expected)
     {
         return string.Equals(actual.ProviderId, expected.ProviderId, StringComparison.Ordinal)
