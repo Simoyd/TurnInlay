@@ -19,7 +19,7 @@ The old Windows checkout and `/mnt/c/...` view are not supported active dev work
 
 The agent runtime metadata is authoritative for platform mode. In the declared Linux `/home/operator/source/repos/...` checkout, the agent already knows it is running in WSL and must not execute extra platform-detection commands.
 
-All agent-run commands in this context must be WSL-native Linux processes. Never invoke Windows interop executables such as `powershell.exe`, `pwsh.exe`, `cmd.exe`, Windows `git.exe`/`dotnet.exe`, or any other `.exe`; map the checkout into Windows/UNC/drive paths; probe Windows tools, PATH, registry, or install locations; build wrappers around Windows commands; or trigger Windows-hosted CI to compensate for missing WSL tooling. If a required native tool is unavailable in WSL, record the check as `blocked` or `not run`.
+All agent-run commands in this context must be WSL-native Linux processes. Never invoke Windows interop executables such as `powershell.exe`, `pwsh.exe`, `cmd.exe`, Windows `git.exe`/`dotnet.exe`, or any other `.exe`; map the checkout into Windows/UNC/drive paths; probe or install Windows/WSL tools; inspect Windows PATH, registry, or install locations; build wrappers around Windows commands; or dispatch Windows-hosted CI. If a required native tool is unavailable in WSL, record the check as `blocked` or `not run`; machine-level installation and Windows CI remain operator handoffs outside the repo task.
 
 An already-installed WSL-native `pwsh` is permitted only when a current repo route requires it; it is not permission to invoke Windows PowerShell. Windows-only launch, lifecycle, packaging, and UI procedures in this playbook are operator references for a separate Windows-native human context, never agent routes from WSL.
 

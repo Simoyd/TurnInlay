@@ -22,18 +22,19 @@ Make the repository's supplied WSL execution context an explicit, fail-closed ag
 | --- | --- | --- |
 | Done | Add the authoritative WSL-native boundary | `AGENTS.md` |
 | Done | Record current workflow truth | `docs/architecture/current-state.md` |
-| Done | Align helper, validation, diagnostics, and docs-maintenance playbooks | `docs/playbooks/agent-workflow-scripts.md`, `test-selection.md`, `debug-host-live-diagnostics.md`, `docs-maintenance.md` |
-| Done | Align front-door and sample guidance | `README.md`, `samples/OpenCodeAvalonia.ZellijSampleHost/README.md` |
+| Done | Align helper, validation, diagnostics, visual-validation, and docs-maintenance playbooks | `docs/playbooks/agent-workflow-scripts.md`, `test-selection.md`, `debug-host-live-diagnostics.md`, `ui-snapshot-vision.md`, `docs-maintenance.md` |
+| Done | Align front-door, release, sample, and active-plan routing guidance | `README.md`, `docs/reference/release-readiness.md`, `samples/OpenCodeAvalonia.ZellijSampleHost/README.md`, `plans/README.md` |
 | Done | Preserve exact authorization only for native WSL app launches | `AGENTS.md`, `README.md`, `test-selection.md`, `debug-host-live-diagnostics.md` |
 | Done | Run initial docs hygiene and agreement scans | `git diff --check` passed; changed-file scope and stale authorization wording reviewed |
-| Pending | Freeze and independently review the coherent candidate | One local provisional commit followed by one read-only comprehensive workflow-policy review |
-| Pending | Reconcile findings and create the final local handoff | Update this ledger, rerun affected docs checks, and commit any accepted corrections/review evidence |
+| Done | Freeze and independently review the coherent candidate | Provisional commit `d4c77068`; comprehensive review `WSLBOUNDARY-IR-D4C77068-R1` found four P1 consistency gaps and no P0/P2 findings |
+| Done | Reconcile the four accepted P1 findings | Removed CI/tool-install exceptions, split diagnostics discovery by actor/context, aligned release/visual front doors, and added active-plan routing |
+| Pending | Targeted re-review and final local handoff | Re-review WSL-P1-01 through WSL-P1-04, rerun affected docs checks, and commit review evidence plus any accepted corrections |
 
 ## Review Ledger
 
 | Scope | Reviewer | Status | Synthesis |
 | --- | --- | --- | --- |
-| Cross-document WSL execution authority, Windows operator handoff, native-launch authorization preservation, and stale contradictory current guidance | Pending | Pending | Pending |
+| Cross-document WSL execution authority, Windows operator handoff, native-launch authorization preservation, and stale contradictory current guidance | `WSLBOUNDARY-IR-D4C77068-R1` | Four P1 findings accepted | Conditional CI/tool-install wording, diagnostics actor crossing, missed release/visual front doors, and missing plan routing required correction; no P0/P2 findings |
 
 ## Validation
 

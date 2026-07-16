@@ -40,26 +40,37 @@ The DebugHost debug log prints the endpoint, token, a general diagnostics `Invok
 
 ## Discover The Active Endpoint
 
-Before asking the user for the port or for `Copy JSON`, agents should read the locator file written by the running DebugHost diagnostics server:
+Discovery follows the launch context; do not cross from WSL into Windows temp storage or process state.
+
+### Authorized WSL-Native Launch
+
+After exact authorization for a WSL-native DebugHost launch, a WSL agent may read only the Linux locator written under `Path.GetTempPath()`, for example:
+
+```text
+/tmp/OpenCodeAvalonia/debug-host-diagnostics.json
+```
+
+The WSL-native discovery flow is:
+
+1. Read that Linux locator if it exists.
+2. Verify `processId` belongs to a native running DebugHost process when practical.
+3. Call `healthUrl` with `Authorization: Bearer <token>` through an already-installed WSL-native HTTP client and require HTTP `200` before using the endpoint.
+4. Use `snapshotUrl` or `diagnosticWindowsLatestUrl` from the locator instead of assuming port `51234`. Use `taskTruthLatestUrl` or `taskTruthExportUrl` for child-task join failures rather than the general snapshot URL.
+5. If the locator is missing, stale, invalid, the native HTTP client is unavailable, or the health check fails, report the route as `blocked` or ask the operator for a sanitized DebugHost export. Do not install tooling or fall back to Windows.
+
+### Windows-Native Operator Launch
+
+For a DebugHost launched through `debug-windows.cmd`, the Windows-native operator reads the locator at:
 
 ```text
 %TEMP%\OpenCodeAvalonia\debug-host-diagnostics.json
 ```
 
-On non-Windows hosts this is the same relative path under `Path.GetTempPath()`, for example `/tmp/OpenCodeAvalonia/debug-host-diagnostics.json`.
+The operator verifies the Windows process and `healthUrl`, uses the locator URLs for capture, and supplies a sanitized export or copied JSON when agent analysis is needed. A WSL agent never maps Windows temp storage, probes the Windows process, invokes a Windows HTTP client, or treats the Windows locator as WSL-readable state.
 
-The locator is debug-only per-user temp state. It includes `processId`, `startedAtUtc`, `endpoint`, `healthUrl`, `snapshotUrl`, `diagnosticWindowsLatestUrl`, `taskTruthLatestUrl`, `taskTruthExportUrl`, `tokenMode`, `token`, `configuredPort`, `selectedPort`, and `fallbackUsed`. The bearer token is intentionally present only in this locator so local agents can authenticate without asking the user; do not paste or store the locator as normal exported diagnostics.
+The locator is debug-only per-user temp state. It includes `processId`, `startedAtUtc`, `endpoint`, `healthUrl`, `snapshotUrl`, `diagnosticWindowsLatestUrl`, `taskTruthLatestUrl`, `taskTruthExportUrl`, `tokenMode`, `token`, `configuredPort`, `selectedPort`, and `fallbackUsed`. The bearer token is intentionally present only in this locator for same-native-context authentication; do not paste or store the locator as normal exported diagnostics, and do not pass a Windows locator/token to a WSL agent.
 
-Discovery flow:
-
-1. Read the locator file if it exists.
-2. Verify `processId` still belongs to a running DebugHost process when the platform makes that practical.
-3. Call `healthUrl` with `Authorization: Bearer <token>` and require HTTP `200` before using the endpoint.
-4. Use `snapshotUrl` or `diagnosticWindowsLatestUrl` from the locator instead of assuming port `51234`.
-   Use `taskTruthLatestUrl` or `taskTruthExportUrl` for child-task join failures rather than the general snapshot URL.
-5. If the locator is missing, stale, invalid, or the health check fails, then ask the user for DebugHost `Copy JSON` output or the live diagnostics log line.
-
-DebugHost deletes the locator on clean diagnostics server stop only when the file still matches the current process and endpoint. Stale locators can remain after crashes; agents must treat `processId` and `/debug/health` as the freshness checks.
+DebugHost deletes the locator on clean diagnostics server stop only when the file still matches the current process and endpoint. Stale locators can remain after crashes; the actor performing discovery must treat `processId` and `/debug/health` as the freshness checks within that same native context.
 
 ## Endpoints
 
@@ -80,13 +91,19 @@ DebugHost deletes the locator on clean diagnostics server stop only when the fil
 - `GET /debug/task-truth/latest`
 - `GET /debug/task-truth/export`
 
-Example:
+Authorized WSL-native example, only when native `curl` is already installed:
+
+```bash
+curl --fail --header 'Authorization: Bearer <token>' 'http://127.0.0.1:<port>/debug/diagnostic-snapshot?includeText=true&includeToolInputs=false&historyLimit=300'
+```
+
+Windows-native operator example:
 
 ```powershell
 Invoke-WebRequest -Headers @{Authorization='Bearer <token>'} 'http://127.0.0.1:<port>/debug/diagnostic-snapshot?includeText=true&includeToolInputs=false&historyLimit=300'
 ```
 
-If local HTTP is not reachable from the agent harness, use DebugHost's `Copy JSON` button and paste the resulting JSON.
+If WSL-native local HTTP is not reachable from the agent harness, report it as blocked or ask the operator to use DebugHost's `Copy JSON` button and provide a sanitized export. Do not cross into Windows networking or tooling to reach an operator-launched endpoint.
 
 For child-task/session join failures, prefer the Debug Log header action `Copy Task Truth JSON` or the task-truth endpoints instead of the general `Copy JSON` button. `Copy Task Truth JSON` is enabled only when diagnostics HTTP is enabled for the DebugHost process; when diagnostics HTTP is disabled, the button stays disabled and the handler refuses capture. It is no-text by design and excludes prompts, outputs, paths, filenames, raw ids, provider/model/agent/account values, titles/display titles, summaries, diagnostics key/value text, tool inputs, raw payloads, secrets, headers, tokens, environment variables, and status/exception text. Task-truth endpoint and copy failures report generic failure text rather than serializing or logging exception messages.
 
@@ -94,8 +111,10 @@ For child-task/session join failures, prefer the Debug Log header action `Copy T
 
 Use this route when live `task Running` chips exist but the chip is not navigable or expanded task details do not show `Open child session`.
 
+This runbook is operator-owned end to end when DebugHost was launched from Windows. The WSL agent may analyze supplied sanitized captures but does not perform Windows locator, process, health, or endpoint steps.
+
 1. Operator manually launches DebugHost from the assigned task worktree under diagnosis, not protected-root `dev`, using a separate Windows-native context. A WSL agent never runs the GUI launch command through interop.
-2. Enable diagnostics HTTP and verify freshness with the locator file plus `GET /debug/health` before capture. Confirm the locator `endpoint` belongs to the running DebugHost process and that `taskTruthLatestUrl`/`taskTruthExportUrl` are present.
+2. Operator enables diagnostics HTTP and verifies freshness with the Windows locator file plus `GET /debug/health` before capture. Confirm the locator `endpoint` belongs to the running DebugHost process and that `taskTruthLatestUrl`/`taskTruthExportUrl` are present.
 3. Capture T0 baseline with `GET /debug/task-truth/latest` or `Copy Task Truth JSON` before submitting the task trigger.
 4. T1: operator submits one short non-secret foreground-task trigger. Do not store or paste the prompt text.
 5. T2: capture when the first visible `task` chip or task detail appears.
