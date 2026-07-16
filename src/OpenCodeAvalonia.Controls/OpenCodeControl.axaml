@@ -693,7 +693,8 @@
                                    <SelectableTextBlock Classes="transcriptSelectableHitArea" FontSize="12" Foreground="{StaticResource OpenCodeControlErrorTextBrush}" Text="{Binding CompactionSummary.RecallErrorText}" TextWrapping="Wrap" />
                                   <Button Classes="ocaChrome ghost" Click="OnRetryCompactionRecallClick" CommandParameter="{Binding CompactionSummary}" Content="Retry" IsVisible="{Binding CompactionSummary.CanRetryRecall}" automation:AutomationProperties.Name="Retry compacted transcript recall" />
                                 </StackPanel>
-                                <ItemsControl ItemsSource="{Binding CompactionSummary.Messages}"
+                                 <ItemsControl Classes="archiveMaterializedRegion"
+                                                ItemsSource="{Binding CompactionSummary.Messages}"
                                                ItemTemplate="{StaticResource TranscriptMessageTemplate}"
                                               HorizontalAlignment="Stretch"
                                               ClipToBounds="False" />
@@ -726,6 +727,44 @@
                            automation:AutomationProperties.Name="Completed turn agent and model" />
              </StackPanel>
           </DataTemplate>
+          <DataTemplate x:Key="ArchiveReadOnlyMessageTemplate" x:DataType="controls:OpenCodeMessageViewItem">
+            <SelectableTextBlock Classes="transcriptSelectableHitArea"
+                                 Margin="{DynamicResource OpenCodeControlTranscriptContentLaneMargin}"
+                                 Padding="{DynamicResource OpenCodeControlTranscriptTextPadding}"
+                                 Text="{Binding PlainText}"
+                                 TextWrapping="Wrap" />
+          </DataTemplate>
+          <DataTemplate x:Key="ArchiveDescriptorTemplate" x:DataType="controls:OpenCodeMessageViewItem">
+            <StackPanel Margin="{DynamicResource OpenCodeControlTranscriptContentLaneMargin}"
+                        Spacing="{DynamicResource OpenCodeControlTranscriptDisclosureSpacing}"
+                        DataContext="{Binding ArchiveDescriptorSummary}">
+              <Button x:Name="ArchiveDescriptorToggleButton"
+                      Classes="ocaChrome toolDetailToggle"
+                      CommandParameter="{Binding}"
+                      Click="OnTranscriptDetailToggleClick"
+                      PointerPressed="OnTranscriptDetailTogglePointerPressed"
+                      KeyDown="OnTranscriptDetailToggleKeyDown"
+                      automation:AutomationProperties.Name="Compaction summary details">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{DynamicResource OpenCodeControlTranscriptToggleContentGap}">
+                  <TextBlock Width="{DynamicResource OpenCodeControlReasoningMarkerWidth}" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding ToggleGlyph}" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="1" FontStyle="Italic" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding DisplayText}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                </Grid>
+              </Button>
+              <StackPanel IsVisible="{Binding IsExpanded}" Spacing="{DynamicResource OpenCodeControlTranscriptChildBlockSpacing}" automation:AutomationProperties.Name="Compaction summary detail region">
+                <TextBlock IsVisible="{Binding IsRecallLoading}" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="Loading compacted range..." />
+                <SelectableTextBlock Classes="transcriptSelectableHitArea" IsVisible="{Binding HasRecallNotice}" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding RecallNoticeText}" TextWrapping="Wrap" />
+                <SelectableTextBlock Classes="transcriptSelectableHitArea" IsVisible="{Binding ShowEmptyRecallState}" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding EmptyRecallText}" TextWrapping="Wrap" />
+                <StackPanel IsVisible="{Binding HasRecallError}" Orientation="Horizontal" Spacing="{DynamicResource OpenCodeControlTranscriptToggleContentGap}">
+                  <SelectableTextBlock Classes="transcriptSelectableHitArea" FontSize="12" Foreground="{StaticResource OpenCodeControlErrorTextBrush}" Text="{Binding RecallErrorText}" TextWrapping="Wrap" />
+                  <Button Classes="ocaChrome ghost" Click="OnRetryCompactionRecallClick" CommandParameter="{Binding}" Content="Retry" IsVisible="{Binding CanRetryRecall}" automation:AutomationProperties.Name="Retry compacted transcript recall" />
+                </StackPanel>
+                <ItemsControl Classes="archiveMaterializedRegion"
+                              ItemsSource="{Binding Messages}"
+                              ItemTemplate="{StaticResource ArchiveReadOnlyMessageTemplate}"
+                              HorizontalAlignment="Stretch" />
+              </StackPanel>
+            </StackPanel>
+          </DataTemplate>
         </ScrollViewer.Resources>
         <Border x:Name="TranscriptScrollContentPaddingHost"
                 Padding="{DynamicResource OpenCodeControlTranscriptStartPadding}"
@@ -733,8 +772,15 @@
           <ItemsRepeater x:Name="TranscriptItems"
                          Classes="ocaChrome"
                          ItemsSource="{Binding Messages}"
-                         ItemTemplate="{StaticResource TranscriptMessageTemplate}"
                          HorizontalAlignment="Stretch">
+            <ItemsRepeater.ItemTemplate>
+              <DataTemplate x:DataType="controls:OpenCodeMessageViewItem">
+                <Grid>
+                  <ContentControl Content="{Binding}" ContentTemplate="{StaticResource TranscriptMessageTemplate}" IsVisible="{Binding IsNotArchiveDescriptor}" />
+                  <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ArchiveDescriptorTemplate}" IsVisible="{Binding IsArchiveDescriptor}" />
+                </Grid>
+              </DataTemplate>
+            </ItemsRepeater.ItemTemplate>
             <ItemsRepeater.Layout>
               <NonVirtualizingStackLayout Orientation="Vertical" />
             </ItemsRepeater.Layout>

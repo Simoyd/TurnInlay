@@ -525,7 +525,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     }
 
     [Fact]
-    public async Task SharedManagedSessionsAutosaveIndependentlyUnderOneStorageRoot()
+    public async Task SharedManagedSessionsWriteIndependentBodyFreeAutosavesUnderOneStorageRoot()
     {
         var storageRoot = CreateTemporaryDirectory();
         var workspace = CreateTemporaryDirectory();
@@ -538,34 +538,41 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             {
                 WorkspacePath = workspace,
                 CreateSessionOnStart = true,
+                RestoreLatestAutosaveOnStart = false,
             }, storageRoot, CreateEnabledPersistenceOptions(1));
             await using var second = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
             {
                 WorkspacePath = workspace,
                 CreateSessionOnStart = true,
+                RestoreLatestAutosaveOnStart = false,
             }, storageRoot, CreateEnabledPersistenceOptions(1));
 
             await first.InitializeAsync();
             await second.InitializeAsync();
             await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+            Assert.NotEqual(first.SessionId, second.SessionId);
 
             server.SetMessages(first.SessionId, [server.CreateAssistantMessage("msg-first", "FIRST AUTOSAVE")]);
             server.SetMessages(second.SessionId, [server.CreateAssistantMessage("msg-second", "SECOND AUTOSAVE")]);
-            server.PushGlobalEvent(workspace, "message.updated", new { sessionID = first.SessionId });
-            server.PushGlobalEvent(workspace, "message.updated", new { sessionID = second.SessionId });
+            await InvokeRefreshAllAsync(first, OpenCodeSessionChangeKind.Transcript, "reconciliation", direct: false);
+            Assert.True(HasText(first, "FIRST AUTOSAVE"));
+            await InvokeRefreshAllAsync(second, OpenCodeSessionChangeKind.Transcript, "reconciliation", direct: false);
 
-            await WaitUntilAsync(() => HasText(first, "FIRST AUTOSAVE") && HasText(second, "SECOND AUTOSAVE"), TimeSpan.FromSeconds(3));
+            await WaitUntilAsync(() => HasText(second, "SECOND AUTOSAVE"), TimeSpan.FromSeconds(3));
             await WaitUntilAsync(
-                () => ReadLatestAutosaveJson(storageRoot, workspace, first.SessionId)?.Contains("FIRST AUTOSAVE", StringComparison.Ordinal) == true
-                    && ReadLatestAutosaveJson(storageRoot, workspace, second.SessionId)?.Contains("SECOND AUTOSAVE", StringComparison.Ordinal) == true,
+                () => ReadLatestAutosaveJson(storageRoot, workspace, first.SessionId) is not null
+                    && ReadLatestAutosaveJson(storageRoot, workspace, second.SessionId) is not null,
                 TimeSpan.FromSeconds(3));
 
             var firstJson = Assert.Single(Directory.GetFiles(GetSessionAutosaveDirectory(storageRoot, workspace, first.SessionId), "snapshot-*.json"));
             var secondJson = Assert.Single(Directory.GetFiles(GetSessionAutosaveDirectory(storageRoot, workspace, second.SessionId), "snapshot-*.json"));
-            Assert.Contains("FIRST AUTOSAVE", File.ReadAllText(firstJson), StringComparison.Ordinal);
-            Assert.DoesNotContain("SECOND AUTOSAVE", File.ReadAllText(firstJson), StringComparison.Ordinal);
-            Assert.Contains("SECOND AUTOSAVE", File.ReadAllText(secondJson), StringComparison.Ordinal);
-            Assert.DoesNotContain("FIRST AUTOSAVE", File.ReadAllText(secondJson), StringComparison.Ordinal);
+            using var firstSnapshot = JsonDocument.Parse(File.ReadAllText(firstJson));
+            using var secondSnapshot = JsonDocument.Parse(File.ReadAllText(secondJson));
+            Assert.Equal(2, firstSnapshot.RootElement.GetProperty("schemaVersion").GetInt32());
+            Assert.Equal(first.SessionId, firstSnapshot.RootElement.GetProperty("sessionId").GetString());
+            Assert.Equal(second.SessionId, secondSnapshot.RootElement.GetProperty("sessionId").GetString());
+            Assert.DoesNotContain("FIRST AUTOSAVE", firstSnapshot.RootElement.GetRawText(), StringComparison.Ordinal);
+            Assert.DoesNotContain("SECOND AUTOSAVE", secondSnapshot.RootElement.GetRawText(), StringComparison.Ordinal);
             Assert.Equal(2, leaseProvider.ActiveLeaseCount);
         }
         finally
@@ -706,7 +713,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             await Task.WhenAll(sessions.Select(session =>
                 InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.All, "reconciliation", direct: false))).WaitAsync(TimeSpan.FromSeconds(8));
 
-            Assert.True(server.SlowRouteRequestCount >= sessions.Length * 4);
+            Assert.True(server.SlowRouteRequestCount >= sessions.Length * 3);
             Assert.InRange(server.MaxConcurrentSlowRouteRequests, 1, OpenCodeSlowLaneLimiter.DefaultLimit);
         }
         finally
@@ -4220,7 +4227,8 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                 "ses-alias");
             Assert.False(Directory.Exists(upperAutosaveDirectory));
             var autosaveJson = File.ReadAllText(Assert.Single(Directory.GetFiles(selectedAutosaveDirectory, "snapshot-*.json")));
-            Assert.Contains("ALIAS AUTOSAVE", autosaveJson, StringComparison.Ordinal);
+            Assert.DoesNotContain("ALIAS AUTOSAVE", autosaveJson, StringComparison.Ordinal);
+            Assert.Contains("\"schemaVersion\": 2", autosaveJson, StringComparison.Ordinal);
             Assert.Contains("z:\\\\home\\\\operator", autosaveJson, StringComparison.Ordinal);
         }
         finally
@@ -6492,6 +6500,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                             tailStartID = (string?)null,
                             archiveDescriptors = Array.Empty<object>(),
                             tail,
+                            turns = Array.Empty<object>(),
                             counts = new
                             {
                                 descriptors = 0,
@@ -6499,6 +6508,10 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                                 parts = partCount,
                                 textUnits = messagesJson.Length,
                                 decodedBytes = Encoding.UTF8.GetByteCount(messagesJson),
+                                turns = 0,
+                                turnIdentities = 0,
+                                turnTextUnits = 2,
+                                turnDecodedBytes = 2,
                             },
                         });
                     }

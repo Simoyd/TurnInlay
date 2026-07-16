@@ -9,6 +9,10 @@ namespace OpenCodeAvalonia.Runtime;
 
 public sealed partial class OpenCodeRuntimeSession
 {
+    private const int SnapshotSerializedLimitBytes = 8 * 1024 * 1024;
+    private const int SnapshotPresentationStateLimit = 2_048;
+    private const int SnapshotPresentationKeyLimit = 1_024;
+
     public async Task<OpenCodeSessionSnapshot> ExportSnapshotAsync(CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
@@ -20,6 +24,7 @@ public sealed partial class OpenCodeRuntimeSession
             EnsureActiveSession();
             if (TryBuildStableSnapshotForCurrentState(State, out var snapshot))
             {
+                EnsureSnapshotSerializedSize(snapshot);
                 return snapshot;
             }
 
@@ -31,12 +36,14 @@ public sealed partial class OpenCodeRuntimeSession
             var notices = _lastRecoverableSnapshot.RestoreNotices
                 .Append(CreateInterruptedNotice(State))
                 .ToReadOnly();
-            return _lastRecoverableSnapshot with
+            var interruptedSnapshot = _lastRecoverableSnapshot with
             {
                 CapturedAtUtc = DateTimeOffset.UtcNow,
                 CapturedState = State,
                 RestoreNotices = notices,
             };
+            EnsureSnapshotSerializedSize(interruptedSnapshot);
+            return interruptedSnapshot;
         }
         finally
         {
@@ -54,9 +61,11 @@ public sealed partial class OpenCodeRuntimeSession
         var prepared = await Task.Run(() => PrepareSnapshotImport(snapshot), cancellationToken).ConfigureAwait(false);
         snapshot = prepared.Snapshot;
 
-        await EnsureActiveSessionAsync(cancellationToken).ConfigureAwait(false);
-        cancellationToken.ThrowIfCancellationRequested();
         EnsureCanImportSnapshot();
+        if (!PathsEqual(snapshot.WorkspacePath, _normalizedWorkspacePath))
+        {
+            throw new InvalidOperationException("The snapshot workspace does not match the active workspace.");
+        }
 
         using var sessionDocument = await SendAndReadBoundedDocumentAsync(
             HttpMethod.Get,
@@ -70,22 +79,25 @@ public sealed partial class OpenCodeRuntimeSession
             throw new InvalidOperationException("The snapshot source session belongs to a different workspace.");
         }
 
-        await _transcriptWindowOperationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-        LiveMessageSnapshot candidate;
-        try
-        {
-            candidate = await FetchTranscriptWindowSnapshotAsync(snapshot.SessionId, cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            _transcriptWindowOperationLock.Release();
-        }
+        var candidate = await LoadTranscriptWindowSnapshotAsync(snapshot.SessionId, cancellationToken).ConfigureAwait(false);
 
         if (candidate.Window is not { Status: OpenCodeTranscriptWindowStatus.Complete } candidateWindow
             || !string.Equals(candidateWindow.SourceGeneration, snapshot.SourceGeneration, StringComparison.Ordinal))
         {
             throw new InvalidOperationException("The snapshot source generation is missing, stale, or was recreated.");
         }
+
+        var statusTask = LoadSessionStatusAsync(cancellationToken, snapshot.SessionId);
+        var approvalTask = LoadPendingApprovalAsync(
+            cancellationToken,
+            suppressRoutedChildApprovalReuse: true,
+            targetSessionId: snapshot.SessionId,
+            allowPersistedReuse: false);
+        var questionTask = LoadPendingQuestionAsync(cancellationToken, snapshot.SessionId);
+        await Task.WhenAll(statusTask, approvalTask, questionTask).ConfigureAwait(false);
+        var stagedStatus = statusTask.Result;
+        var stagedApprovals = approvalTask.Result;
+        var stagedQuestions = questionTask.Result;
 
         CancelEventLoopForSessionChange();
         await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -94,9 +106,22 @@ public sealed partial class OpenCodeRuntimeSession
             ResetRestoredState();
             ClearWorkBoundaries();
             ApplySessionInfo(sessionInfo);
+            var noticeMessages = CreateNoticeMessages(prepared.Notices);
             _liveMessages = candidate.Messages;
-            _livePartIdsByMessageId = candidate.PartIdsByMessageId;
+            _localPresentationMessages = noticeMessages;
+            _livePartIdsByMessageId = candidate.PartIdsByMessageId.ToDictionary(
+                pair => pair.Key,
+                pair => pair.Value.ToList(),
+                StringComparer.Ordinal);
             TranscriptWindow = candidateWindow;
+            WorkBoundaries = candidate.WorkBoundaries ?? Array.Empty<OpenCodeTranscriptWorkBoundary>();
+            SetRouteState(RuntimeRoute.CompactionRecall, OpenCodeRuntimeRouteSupport.Supported, notify: false);
+            SetRouteState(
+                RuntimeRoute.AuthoritativeWorkBoundary,
+                candidate.WorkBoundaryFactsValid
+                    ? OpenCodeRuntimeRouteSupport.Supported
+                    : OpenCodeRuntimeRouteSupport.Unknown,
+                notify: false);
             _preferredModel = snapshot.PreferredModel is null
                 ? null
                 : new OpenCodeModelSelection(
@@ -108,9 +133,16 @@ public sealed partial class OpenCodeRuntimeSession
             _hasExplicitPreferredAgent = _preferredAgent is not null;
             UpdateTitle(snapshot.Title ?? sessionInfo.Title);
             LastError = snapshot.LastError;
+            _livePendingApproval = stagedApprovals.Active;
+            _liveRoutedChildPendingApprovals = SelectSafeRoutedChildApprovals(stagedApprovals.Requests);
+            _livePendingQuestion = stagedQuestions.Active;
+            _liveRoutedChildPendingQuestions = SelectSafeRoutedChildQuestions(stagedQuestions.Requests);
+            RefreshRoutedChildPendingInteractionOrder();
             RebuildCombinedState();
             UpdateCapabilitiesFromMessages(Messages);
             SetState(OpenCodeSessionState.Ready, snapshot.StatusText);
+            _ = ApplyStatus(stagedStatus, out _);
+            RebuildCombinedState();
         }
         finally
         {
@@ -142,24 +174,37 @@ public sealed partial class OpenCodeRuntimeSession
                     OpenCodeSessionSnapshot.CurrentSchemaVersion));
         }
 
-        RequireText(snapshot.SessionId, "SessionId");
-        RequireText(snapshot.WorkspacePath, "WorkspacePath");
-        RequireText(snapshot.SourceGeneration, "SourceGeneration");
         if (snapshot.RestoredState != OpenCodeSessionState.Ready)
         {
             throw new InvalidDataException("Body-free snapshot schema 2 restores only a ready source reference.");
         }
 
-        if ((snapshot.Messages?.Count ?? 0) > 0
-            || (snapshot.ToolActivities?.Count ?? 0) > 0
+        EnsureSnapshotSerializedSize(snapshot);
+        snapshot = snapshot with
+        {
+            Messages = snapshot.Messages ?? Array.Empty<OpenCodeMessage>(),
+            ToolActivities = snapshot.ToolActivities ?? Array.Empty<OpenCodeToolActivity>(),
+            Capabilities = snapshot.Capabilities ?? OpenCodeSessionCapabilities.Empty,
+            WorkBoundaries = snapshot.WorkBoundaries ?? Array.Empty<OpenCodeTranscriptWorkBoundary>(),
+            RestoreNotices = snapshot.RestoreNotices ?? Array.Empty<OpenCodeSnapshotNotice>(),
+            CheckpointReferences = snapshot.CheckpointReferences ?? Array.Empty<OpenCodeSnapshotCheckpointReference>(),
+        };
+        ValidateSnapshotStructure(snapshot);
+        ValidateSnapshotOwnedMetadataSafety(snapshot);
+        if (snapshot.Messages.Count > 0
+            || snapshot.ToolActivities.Count > 0
+            || HasSnapshotCapabilities(snapshot.Capabilities)
             || snapshot.PendingApproval is not null
             || snapshot.PendingQuestion is not null
-            || (snapshot.WorkBoundaries?.Count ?? 0) > 0)
+            || snapshot.WorkBoundaries.Count > 0)
         {
             throw new InvalidDataException("Body-free snapshot schema 2 cannot contain transcript or actionable state.");
         }
 
-        var notices = SanitizeSnapshotNotices(snapshot.RestoreNotices ?? Array.Empty<OpenCodeSnapshotNotice>());
+        RequireText(snapshot.SessionId, "SessionId");
+        RequireText(snapshot.WorkspacePath, "WorkspacePath");
+        RequireText(snapshot.SourceGeneration, "SourceGeneration");
+        var notices = SanitizeSnapshotNotices(BuildImportNotices(snapshot));
         return new SnapshotImportPlan(snapshot, Array.Empty<OpenCodeTranscriptWorkBoundary>(), notices);
     }
 
@@ -491,11 +536,70 @@ public sealed partial class OpenCodeRuntimeSession
         if (snapshot.TranscriptPresentationState is not null)
         {
             RequireNotNull(snapshot.TranscriptPresentationState.DetailExpansionStates, "TranscriptPresentationState.DetailExpansionStates");
+            if (snapshot.TranscriptPresentationState.DetailExpansionStates.Count > SnapshotPresentationStateLimit)
+            {
+                throw new InvalidDataException("Snapshot transcript presentation state exceeds the safe entry limit.");
+            }
+
             foreach (var state in snapshot.TranscriptPresentationState.DetailExpansionStates)
             {
                 RequireNotNull(state, "TranscriptPresentationState.DetailExpansionStates[]");
                 RequireText(state.DetailKey, "TranscriptPresentationState.DetailExpansionStates[].DetailKey");
+                if (state.DetailKey.Length > SnapshotPresentationKeyLimit)
+                {
+                    throw new InvalidDataException("Snapshot transcript presentation key exceeds the safe length limit.");
+                }
             }
+        }
+    }
+
+    private static void EnsureSnapshotSerializedSize(OpenCodeSessionSnapshot snapshot)
+    {
+        using var stream = new SizeLimitedWriteStream(SnapshotSerializedLimitBytes);
+        try
+        {
+            JsonSerializer.Serialize(stream, snapshot, SnapshotJsonOptions);
+        }
+        catch (SnapshotSizeLimitExceededException)
+        {
+            throw new InvalidDataException("Snapshot exceeds the safe 8 MiB serialized limit.");
+        }
+    }
+
+    private sealed class SnapshotSizeLimitExceededException : Exception;
+
+    private sealed class SizeLimitedWriteStream(int maxBytes) : Stream
+    {
+        private long _length;
+
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => _length;
+        public override long Position { get => _length; set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            Add(count);
+        }
+
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            Add(buffer.Length);
+        }
+
+        private void Add(int count)
+        {
+            if (_length + count > maxBytes)
+            {
+                throw new SnapshotSizeLimitExceededException();
+            }
+
+            _length += count;
         }
     }
 
@@ -689,22 +793,9 @@ public sealed partial class OpenCodeRuntimeSession
                && ValidatePromptMessageIds(collapse.ReplayPromptMessageIds, messagesById, indexById, startIndex, finalIndex);
     }
 
-    private IReadOnlyList<OpenCodeSnapshotNotice> BuildImportNotices(OpenCodeSessionSnapshot snapshot, bool droppedWorkBoundaryFacts)
+    private IReadOnlyList<OpenCodeSnapshotNotice> BuildImportNotices(OpenCodeSessionSnapshot snapshot)
     {
         var notices = snapshot.RestoreNotices.ToList();
-        if (droppedWorkBoundaryFacts)
-        {
-            notices.Add(new OpenCodeSnapshotNotice(
-                "work-boundary-facts-dropped",
-                "Imported work-boundary facts were missing, stale, or inconsistent with the restored transcript. Raw transcript messages were restored instead."));
-        }
-
-        if (!PathsEqual(snapshot.WorkspacePath, _normalizedWorkspacePath))
-        {
-            notices.Add(new OpenCodeSnapshotNotice(
-                "workspace-mismatch",
-                $"The snapshot workspace '{snapshot.WorkspacePath}' does not match the active workspace '{_normalizedWorkspacePath}'. Relative restore fidelity may be reduced, but the import still succeeded."));
-        }
 
         var unresolvedReferences = snapshot.CheckpointReferences.Count(reference => !IsCheckpointReferenceUsable(reference, snapshot.WorkspacePath));
         if (unresolvedReferences > 0)
@@ -888,6 +979,15 @@ public sealed partial class OpenCodeRuntimeSession
             return null;
         }
 
+        try
+        {
+            EnsureSnapshotSerializedSize(snapshot);
+        }
+        catch (InvalidDataException)
+        {
+            return null;
+        }
+
         _lastRecoverableSnapshot = snapshot;
         return snapshot;
     }
@@ -979,6 +1079,11 @@ public sealed partial class OpenCodeRuntimeSession
             {
                 if (TryCreateFileCheckpointReference(part, message.Id, out var reference))
                 {
+                    if (reference.Target.Length > 4_096 || references.Count >= 4_096)
+                    {
+                        throw new InvalidDataException("Snapshot checkpoint references exceed the safe limit.");
+                    }
+
                     references.Add(reference);
                 }
             }
@@ -1493,11 +1598,11 @@ public sealed partial class OpenCodeRuntimeSession
         return null;
     }
 
-    private static async Task<OpenCodeSessionSnapshot?> TryReadSnapshotAsync(string filePath, CancellationToken cancellationToken)
+    private async Task<OpenCodeSessionSnapshot?> TryReadSnapshotAsync(string filePath, CancellationToken cancellationToken)
     {
         try
         {
-            if (new FileInfo(filePath).Length > 8 * 1024 * 1024)
+            if (new FileInfo(filePath).Length > SnapshotSerializedLimitBytes)
             {
                 return null;
             }
@@ -1515,7 +1620,11 @@ public sealed partial class OpenCodeRuntimeSession
             {
                 return null;
             }
-            return snapshot;
+
+            var prepared = PrepareSnapshotImport(snapshot);
+            return PathsEqual(prepared.Snapshot.WorkspacePath, _normalizedWorkspacePath)
+                ? prepared.Snapshot
+                : null;
         }
         catch (Exception ex) when (ex is IOException or JsonException or InvalidDataException or UnauthorizedAccessException)
         {
@@ -1532,10 +1641,12 @@ public sealed partial class OpenCodeRuntimeSession
 
         try
         {
-            var fingerprint = JsonSerializer.Serialize(snapshot with
+            var fingerprintSnapshot = snapshot with
             {
                 CapturedAtUtc = DateTimeOffset.UnixEpoch,
-            }, SnapshotJsonOptions);
+            };
+            EnsureSnapshotSerializedSize(fingerprintSnapshot);
+            var fingerprint = JsonSerializer.Serialize(fingerprintSnapshot, SnapshotJsonOptions);
             if (string.Equals(_lastAutosaveFingerprint, fingerprint, StringComparison.Ordinal))
             {
                 return;
@@ -1554,6 +1665,7 @@ public sealed partial class OpenCodeRuntimeSession
             {
                 CapturedAtUtc = DateTimeOffset.UtcNow,
             };
+            EnsureSnapshotSerializedSize(persistedSnapshot);
             var filePath = Path.Combine(
                 autosaveDirectory,
                 $"snapshot-{persistedSnapshot.CapturedAtUtc.UtcDateTime:yyyyMMddTHHmmssfffffffZ}.json");

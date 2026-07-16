@@ -2,7 +2,9 @@ namespace OpenCodeAvalonia.Controls;
 
 internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
 {
-    private const int MaxSlots = 256;
+    private const int MaxSlots = 64;
+    private const int MaxMarkdownCodeUnitsPerSlot = 1_000_000;
+    private const long MaxEstimatedSlotBytes = 32L * 1024 * 1024;
     private readonly object _gate = new();
     private readonly Dictionary<OpenCodeStreamingMarkdownRenderKey, RenderSlot> _slots = new();
     private readonly Action<string, Action> _renderAvailable;
@@ -23,6 +25,11 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
         if (string.IsNullOrWhiteSpace(markdown))
         {
             return OpenCodeMarkdownRenderer.CreatePlainStreamingFallback(markdown);
+        }
+
+        if (markdown.Length > MaxMarkdownCodeUnitsPerSlot)
+        {
+            return OpenCodeMarkdownRenderer.CreatePlainStreamingFallback(markdown[..MaxMarkdownCodeUnitsPerSlot]);
         }
 
         StartRequest? startRequest = null;
@@ -62,13 +69,41 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
         return completed ?? OpenCodeMarkdownRenderer.CreatePlainStreamingFallback(markdown);
     }
 
-    public void Clear()
+    public Task ClearAsync()
     {
+        Task[] operations;
         lock (_gate)
         {
             _epoch++;
+            operations = _slots.Values
+                .Select(static slot => slot.Operation)
+                .Where(static operation => operation is not null)
+                .Cast<Task>()
+                .ToArray();
             _slots.Clear();
         }
+
+        return operations.Length == 0 ? Task.CompletedTask : Task.WhenAll(operations);
+    }
+
+    public Task RemoveAsync(string messageId)
+    {
+        Task[] operations;
+        lock (_gate)
+        {
+            var keys = _slots.Keys.Where(key => string.Equals(key.MessageId, messageId, StringComparison.Ordinal)).ToArray();
+            operations = keys
+                .Select(key => _slots[key].Operation)
+                .Where(static operation => operation is not null)
+                .Cast<Task>()
+                .ToArray();
+            foreach (var key in keys)
+            {
+                _slots.Remove(key);
+            }
+        }
+
+        return operations.Length == 0 ? Task.CompletedTask : Task.WhenAll(operations);
     }
 
     private StartRequest CreateStartRequest(OpenCodeStreamingMarkdownRenderKey key, RenderSlot slot)
@@ -86,7 +121,16 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
             return;
         }
 
-        _ = Task.Run(() => RenderInBackground(request.Value));
+        lock (_gate)
+        {
+            if (_slots.TryGetValue(request.Value.Key, out var slot)
+                && slot.IsInFlight
+                && slot.InFlightGeneration == request.Value.Generation
+                && slot.Epoch == request.Value.Epoch)
+            {
+                slot.Operation = Task.Run(() => RenderInBackground(request.Value));
+            }
+        }
     }
 
     private void RenderInBackground(StartRequest request)
@@ -121,6 +165,7 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
             }
 
             slot.IsInFlight = false;
+            slot.Operation = null;
             slot.InFlightText = null;
             slot.InFlightGeneration = 0;
 
@@ -163,24 +208,31 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
 
     private void TrimSlotsLocked()
     {
-        if (_slots.Count <= MaxSlots)
+        if (_slots.Count <= MaxSlots && EstimateSlotBytesLocked() <= MaxEstimatedSlotBytes)
         {
             return;
         }
 
         foreach (var key in _slots
-                     .Where(static pair => !pair.Value.IsInFlight && string.Equals(pair.Value.CompletedText, pair.Value.LatestText, StringComparison.Ordinal))
+                     .Where(static pair => !pair.Value.IsInFlight)
                      .OrderBy(static pair => pair.Value.LastAccess)
                      .Select(static pair => pair.Key)
                      .ToArray())
         {
-            if (_slots.Count <= MaxSlots)
+            if (_slots.Count <= MaxSlots && EstimateSlotBytesLocked() <= MaxEstimatedSlotBytes)
             {
                 break;
             }
 
             _slots.Remove(key);
         }
+    }
+
+    private long EstimateSlotBytesLocked()
+    {
+        return _slots.Values.Sum(static slot =>
+            ((slot.LatestText?.Length ?? 0L) + (slot.InFlightText?.Length ?? 0L) + (slot.CompletedText?.Length ?? 0L)) * 2L
+            + 1_024L);
     }
 
     private readonly record struct OpenCodeStreamingMarkdownRenderKey(string MessageId, int BlockOrdinal);
@@ -215,5 +267,7 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
         public long LastAccess { get; set; }
 
         public OpenCodeMarkdownParseResult? CompletedResult { get; set; }
+
+        public Task? Operation { get; set; }
     }
 }

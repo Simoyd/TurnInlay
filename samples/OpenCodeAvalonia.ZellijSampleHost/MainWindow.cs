@@ -4303,7 +4303,8 @@ public sealed class MainWindow : Window
 
             if (willRebuildPaneGrid
                 || !assignmentsByPaneId.TryGetValue(slot.Key, out var assignment)
-                || ShouldKeepPanePlaceholder(FindPane(assignment.Pane.Id)))
+                || ShouldKeepPanePlaceholder(FindPane(assignment.Pane.Id))
+                || !ReferenceEquals(control, FindPane(assignment.Pane.Id).Control))
             {
                 controls.Add(control);
             }

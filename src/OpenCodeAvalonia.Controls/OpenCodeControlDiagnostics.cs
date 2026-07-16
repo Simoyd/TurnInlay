@@ -199,7 +199,6 @@ internal sealed record OpenCodeCompactionCollapseDiagnosticView(
     string CompactionMessageId,
     string SummaryMessageId,
     OpenCodeRedactedTextDiagnosticView SummaryPreview,
-    OpenCodeRedactedTextDiagnosticView FullSummary,
     IReadOnlyList<string> PreCompactionMessageIds,
     IReadOnlyList<string> PostCompactionMessageIds,
     IReadOnlyList<string> SyntheticPromptMessageIds,

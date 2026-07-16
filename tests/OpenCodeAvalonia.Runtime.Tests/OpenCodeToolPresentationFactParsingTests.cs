@@ -697,7 +697,7 @@ public sealed class OpenCodeToolPresentationFactParsingTests
         Assert.False(strippedPartChild.TaskOriginAmbiguous);
         Assert.Null(strippedCapabilityChild.TaskOrigin);
         Assert.False(strippedCapabilityChild.TaskOriginAmbiguous);
-        Assert.Equal(1, stripped.SchemaVersion);
+        Assert.Equal(OpenCodeSessionSnapshot.CurrentSchemaVersion, stripped.SchemaVersion);
     }
 
     private static OpenCodeToolMessagePart ParseDuplicateWebSearch(string partQuery, string stateQuery)

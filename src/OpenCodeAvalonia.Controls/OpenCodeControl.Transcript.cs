@@ -1144,6 +1144,11 @@ public partial class OpenCodeControl
 
     private void OnCopyCodeBlockClick(object? sender, RoutedEventArgs e)
     {
+        if (IsArchiveMaterializedActionSource(sender))
+        {
+            return;
+        }
+
         RunUiAction(async () =>
         {
             if (sender is not Button button || button.CommandParameter is not OpenCodeTextBlockViewItem block || !block.CanCopyCode)
@@ -1162,6 +1167,11 @@ public partial class OpenCodeControl
 
     private void OnCopyTextBlockClick(object? sender, RoutedEventArgs e)
     {
+        if (IsArchiveMaterializedActionSource(sender))
+        {
+            return;
+        }
+
         RunUiAction(async () =>
         {
             if (sender is not Button button)
@@ -1197,6 +1207,11 @@ public partial class OpenCodeControl
 
     private void OnCopyToolFieldClick(object? sender, RoutedEventArgs e)
     {
+        if (IsArchiveMaterializedActionSource(sender))
+        {
+            return;
+        }
+
         RunUiAction(async () =>
         {
             if (sender is not Button button
@@ -1217,6 +1232,11 @@ public partial class OpenCodeControl
 
     private void OnOpenExternalClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
+        if (IsArchiveMaterializedActionSource(sender))
+        {
+            return;
+        }
+
         RunUiAction(async () =>
         {
             if (sender is not Button button || !TryCreateExternalRequest(button.CommandParameter, out var request, out var messageId))
@@ -1230,6 +1250,11 @@ public partial class OpenCodeControl
 
     private void OnRichProseLinkOpenRequested(object? sender, OpenCodeRichProseLinkRequestedEventArgs e)
     {
+        if (IsArchiveMaterializedActionSource(sender))
+        {
+            return;
+        }
+
         RunUiAction(async () =>
         {
             if (!TryCreateExternalRequest(e.Target, out var request, out var messageId))
@@ -1243,6 +1268,11 @@ public partial class OpenCodeControl
 
     private void OnRichProseLinkContextMenuOpened(object? sender, EventArgs e)
     {
+        if (IsArchiveMaterializedActionSource(sender))
+        {
+            return;
+        }
+
         if (sender is SelectableRichProseText richText)
         {
             CloseTranscriptContextMenusExcept(richText.ContextMenu);
@@ -1251,6 +1281,11 @@ public partial class OpenCodeControl
 
     private void OnRichProseLinkCopyRequested(object? sender, OpenCodeRichProseLinkCopyRequestedEventArgs e)
     {
+        if (IsArchiveMaterializedActionSource(sender))
+        {
+            return;
+        }
+
         RunUiAction(async () =>
         {
             if (string.IsNullOrWhiteSpace(e.Text) || string.IsNullOrWhiteSpace(e.MessageId))
@@ -1340,7 +1375,8 @@ public partial class OpenCodeControl
 
     private void OnChildSessionClick(object? sender, RoutedEventArgs e)
     {
-        if (sender is not Button { CommandParameter: OpenCodeSessionReference reference })
+        if (IsArchiveMaterializedActionSource(sender)
+            || sender is not Button { CommandParameter: OpenCodeSessionReference reference })
         {
             return;
         }
@@ -1349,6 +1385,12 @@ public partial class OpenCodeControl
         RaiseOnUiThread(
             SessionNavigationRequested,
             new OpenCodeSessionNavigationRequestedEventArgs(new OpenCodeSessionNavigationRequest(reference, OpenCodeSessionNavigationDirection.Specific, "child-session")));
+    }
+
+    private static bool IsArchiveMaterializedActionSource(object? sender)
+    {
+        return sender is Visual visual
+               && visual.GetVisualAncestors().OfType<Control>().Any(static ancestor => ancestor.Classes.Contains("archiveMaterializedRegion"));
     }
 
     private void OnRetryCompactionRecallClick(object? sender, RoutedEventArgs e)

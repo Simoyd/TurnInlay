@@ -202,8 +202,10 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
         coordinator.GetOrSchedule("msg", 0, "# stale");
         var stale = await renderer.WaitForStartAsync("# stale");
 
-        coordinator.Clear();
+        var drain = coordinator.ClearAsync();
+        Assert.False(drain.IsCompleted);
         stale.Complete();
+        await drain;
 
         await Task.Delay(50);
 
@@ -238,11 +240,13 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
         coordinator.GetOrSchedule("msg", 0, "# same");
         var stale = await renderer.WaitForStartAsync("# same", occurrence: 1);
 
-        coordinator.Clear();
+        var drain = coordinator.ClearAsync();
+        Assert.False(drain.IsCompleted);
+        stale.Complete();
+        await drain;
         coordinator.GetOrSchedule("msg", 0, "# same");
         var fresh = await renderer.WaitForStartAsync("# same", occurrence: 2);
 
-        stale.Complete();
         await Task.Delay(50);
 
         Assert.Empty(Snapshot(completedMessages));

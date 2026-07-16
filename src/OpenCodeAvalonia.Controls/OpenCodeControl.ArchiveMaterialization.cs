@@ -1,10 +1,12 @@
 using Avalonia.Threading;
+using System.Collections.Concurrent;
 using OpenCodeAvalonia.Core;
 
 namespace OpenCodeAvalonia.Controls;
 
 public partial class OpenCodeControl
 {
+    private const long MaxSourceArchiveReservationBytes = 192L * 1024 * 1024;
     private sealed class ArchiveMaterializationScope : IDisposable
     {
         public ArchiveMaterializationScope(
@@ -53,10 +55,113 @@ public partial class OpenCodeControl
     }
 
     private readonly SemaphoreSlim _archiveTransitionGate = new(1, 1);
-    private static readonly SemaphoreSlim SourceArchiveCoordinatorGate = new(1, 1);
-    private static readonly Dictionary<string, WeakReference<OpenCodeControl>> SourceArchiveOwners = new(StringComparer.Ordinal);
+    private static readonly object SourceArchiveCoordinatorSync = new();
+    private static readonly Dictionary<string, SourceArchiveCoordinator> SourceArchiveCoordinators = new(StringComparer.Ordinal);
+    private static readonly ConcurrentDictionary<string, WeakReference<OpenCodeControl>> SourceArchiveOwners = new(StringComparer.Ordinal);
     private ArchiveMaterializationScope? _activeArchiveScope;
+    private Task? _archivePreSyncDrainTask;
     private long _archiveTransitionGeneration;
+
+    private sealed class SourceArchiveCoordinator
+    {
+        public SemaphoreSlim Gate { get; } = new(1, 1);
+
+        public int LeaseCount { get; set; }
+
+        public long ReservedBytes { get; set; }
+    }
+
+    private sealed class SourceArchiveCoordinatorLease : IDisposable
+    {
+        private readonly string _sourceGeneration;
+        private readonly long _reservationBytes;
+        private SourceArchiveCoordinator? _coordinator;
+
+        public SourceArchiveCoordinatorLease(string sourceGeneration, SourceArchiveCoordinator coordinator, long reservationBytes)
+        {
+            _sourceGeneration = sourceGeneration;
+            _reservationBytes = reservationBytes;
+            _coordinator = coordinator;
+        }
+
+        public void Dispose()
+        {
+            var coordinator = Interlocked.Exchange(ref _coordinator, null);
+            if (coordinator is null)
+            {
+                return;
+            }
+
+            coordinator.Gate.Release();
+            lock (SourceArchiveCoordinatorSync)
+            {
+                coordinator.LeaseCount--;
+                coordinator.ReservedBytes -= _reservationBytes;
+                if (coordinator.LeaseCount == 0
+                    && SourceArchiveCoordinators.TryGetValue(_sourceGeneration, out var current)
+                    && ReferenceEquals(current, coordinator))
+                {
+                    SourceArchiveCoordinators.Remove(_sourceGeneration);
+                    coordinator.Gate.Dispose();
+                }
+            }
+        }
+    }
+
+    private static async Task<SourceArchiveCoordinatorLease> AcquireSourceArchiveCoordinatorAsync(string sourceGeneration, long reservationBytes = 0)
+    {
+        SourceArchiveCoordinator coordinator;
+        lock (SourceArchiveCoordinatorSync)
+        {
+            if (!SourceArchiveCoordinators.TryGetValue(sourceGeneration, out coordinator!))
+            {
+                coordinator = new SourceArchiveCoordinator();
+                SourceArchiveCoordinators.Add(sourceGeneration, coordinator);
+            }
+
+            coordinator.LeaseCount++;
+        }
+
+        var gateAcquired = false;
+        try
+        {
+            await coordinator.Gate.WaitAsync().ConfigureAwait(false);
+            gateAcquired = true;
+            lock (SourceArchiveCoordinatorSync)
+            {
+                if (reservationBytes < 0
+                    || reservationBytes > MaxSourceArchiveReservationBytes - coordinator.ReservedBytes)
+                {
+                    throw new InvalidDataException("The compacted range exceeds the safe per-source presentation reservation.");
+                }
+
+                coordinator.ReservedBytes += reservationBytes;
+            }
+
+            return new SourceArchiveCoordinatorLease(sourceGeneration, coordinator, reservationBytes);
+        }
+        catch
+        {
+            if (gateAcquired)
+            {
+                coordinator.Gate.Release();
+            }
+
+            lock (SourceArchiveCoordinatorSync)
+            {
+                coordinator.LeaseCount--;
+                if (coordinator.LeaseCount == 0
+                    && SourceArchiveCoordinators.TryGetValue(sourceGeneration, out var current)
+                    && ReferenceEquals(current, coordinator))
+                {
+                    SourceArchiveCoordinators.Remove(sourceGeneration);
+                    coordinator.Gate.Dispose();
+                }
+            }
+
+            throw;
+        }
+    }
 
     private void RequestArchiveMaterializationTransition(OpenCodeCompactionSummaryViewItem summary)
     {
@@ -69,9 +174,24 @@ public partial class OpenCodeControl
         long generation)
     {
         Task operation = Task.CompletedTask;
-        await SourceArchiveCoordinatorGate.WaitAsync().ConfigureAwait(false);
-        try
+        if (string.IsNullOrWhiteSpace(summary.SourceGeneration))
         {
+            return;
+        }
+
+        if (summary.Descriptor is not { } requestedDescriptor)
+        {
+            return;
+        }
+
+        var reservationBytes = checked(
+            requestedDescriptor.DecodedBytes * 4L
+            + requestedDescriptor.TextCodeUnits * 2L
+            + requestedDescriptor.MessageCount * 512L
+            + requestedDescriptor.PartCount * 256L);
+
+        {
+            using var sourceLease = await AcquireSourceArchiveCoordinatorAsync(summary.SourceGeneration, reservationBytes).ConfigureAwait(false);
             await _archiveTransitionGate.WaitAsync().ConfigureAwait(false);
             try
             {
@@ -116,10 +236,6 @@ public partial class OpenCodeControl
             {
                 _archiveTransitionGate.Release();
             }
-        }
-        finally
-        {
-            SourceArchiveCoordinatorGate.Release();
         }
 
         await operation.ConfigureAwait(false);
@@ -188,7 +304,7 @@ public partial class OpenCodeControl
             && ownerReference.TryGetTarget(out var owner)
             && ReferenceEquals(owner, this))
         {
-            SourceArchiveOwners.Remove(scope.SourceGeneration);
+            SourceArchiveOwners.TryRemove(scope.SourceGeneration, out _);
         }
 
         try
@@ -200,44 +316,96 @@ public partial class OpenCodeControl
         }
         finally
         {
-            await Dispatcher.UIThread.InvokeAsync(scope.Summary.ResetVolatileState);
+            Task renderDrain = Task.CompletedTask;
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                renderDrain = _viewModel.RetireMessageRenderStatesAsync(scope.Summary.Messages.Select(static message => message.Id));
+                scope.Summary.ResetVolatileState();
+            });
+            await renderDrain.ConfigureAwait(false);
             scope.Dispose();
         }
     }
 
     private void CancelActiveArchiveMaterialization()
     {
-        Volatile.Read(ref _activeArchiveScope)?.Cancel();
-    }
-
-    private void RevalidateActiveArchiveMaterialization()
-    {
         var scope = Volatile.Read(ref _activeArchiveScope);
-        if (scope is null
-            || _activeSession is IOpenCodeTranscriptWindowSession currentSession
-            && ReferenceEquals(currentSession, scope.Session)
-            && IsCurrentDescriptor(currentSession.TranscriptWindow, scope.SourceGeneration, scope.WindowRevision, scope.Descriptor))
+        if (scope is null)
         {
             return;
         }
 
+        scope.Summary.ResetVolatileState();
+        scope.Cancel();
+    }
+
+    private void RevalidateActiveArchiveMaterialization()
+    {
+        var drain = BeginArchiveDrainIfInvalid(out _);
+        if (drain is not null)
+        {
+            RunUiAction(() => CompleteStandaloneArchiveDrainAsync(drain));
+        }
+    }
+
+    private async Task CompleteStandaloneArchiveDrainAsync(Task drain)
+    {
+        try
+        {
+            await drain.ConfigureAwait(false);
+        }
+        finally
+        {
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (ReferenceEquals(_archivePreSyncDrainTask, drain))
+                {
+                    _archivePreSyncDrainTask = null;
+                }
+            });
+        }
+    }
+
+    private Task? BeginArchiveDrainIfInvalid(out bool started)
+    {
+        started = false;
+        var scope = Volatile.Read(ref _activeArchiveScope);
+        if (scope is null
+            || _isAttachedToVisualTree
+            && IsEffectivelyVisible
+            && EffectiveFeatureToggles().ShowCompactionRecall
+            && _activeSession?.Capabilities.SupportsCompactionRecall == true
+            && _activeSession is IOpenCodeTranscriptWindowSession currentSession
+            && ReferenceEquals(currentSession, scope.Session)
+            && IsCurrentDescriptor(currentSession.TranscriptWindow, scope.SourceGeneration, scope.WindowRevision, scope.Descriptor))
+        {
+            return null;
+        }
+
+        scope.Summary.ResetVolatileState();
         Interlocked.Increment(ref _archiveTransitionGeneration);
         scope.Cancel();
-        RunUiAction(DrainArchiveMaterializationAsync);
+        if (_archivePreSyncDrainTask is not null)
+        {
+            return _archivePreSyncDrainTask;
+        }
+
+        started = true;
+        return _archivePreSyncDrainTask = DrainArchiveMaterializationAsync();
     }
 
     public async Task DrainArchiveMaterializationAsync()
     {
         Interlocked.Increment(ref _archiveTransitionGeneration);
-        await SourceArchiveCoordinatorGate.WaitAsync().ConfigureAwait(false);
-        try
+        var sourceGeneration = Volatile.Read(ref _activeArchiveScope)?.SourceGeneration;
+        if (string.IsNullOrWhiteSpace(sourceGeneration))
         {
             await DrainArchiveMaterializationCoreAsync().ConfigureAwait(false);
+            return;
         }
-        finally
-        {
-            SourceArchiveCoordinatorGate.Release();
-        }
+
+        using var sourceLease = await AcquireSourceArchiveCoordinatorAsync(sourceGeneration).ConfigureAwait(false);
+        await DrainArchiveMaterializationCoreAsync().ConfigureAwait(false);
     }
 
     private async Task DrainArchiveMaterializationCoreAsync()

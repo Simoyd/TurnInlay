@@ -1545,6 +1545,15 @@ public sealed partial class OpenCodeControlTests
             var initialMessages = ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages").ToArray();
             Assert.Equal(2, initialMessages.Length);
             var archiveRow = initialMessages[0];
+            Assert.True(ReadBoolProperty(archiveRow, "IsArchiveDescriptor"));
+            Assert.False(ReadBoolProperty(archiveRow, "CanCopy"));
+            Assert.False(ReadBoolProperty(archiveRow, "CanRetry"));
+            Assert.False(ReadBoolProperty(archiveRow, "CanFork"));
+            Assert.False(ReadBoolProperty(archiveRow, "CanRevert"));
+            Assert.False(ReadBoolProperty(archiveRow, "HasDiagnostics"));
+            Assert.DoesNotContain(
+                window.GetVisualDescendants().OfType<Grid>().Where(grid => grid.Name == "TranscriptMessageGroup"),
+                group => ReferenceEquals(group.DataContext, archiveRow));
             var compactionBlock = Assert.Single(ReadTranscriptBlocks(archiveRow), block => string.Equals(ReadEnumName(block, "Kind"), "CompactionSummary", StringComparison.Ordinal));
             var compaction = ReadProperty<object>(compactionBlock, "CompactionSummary");
             Assert.Equal(descriptor, ReadProperty<OpenCodeCompactionArchiveDescriptor>(compaction, "Descriptor"));
@@ -1601,6 +1610,10 @@ public sealed partial class OpenCodeControlTests
             await control.DrainArchiveMaterializationAsync();
 
             Assert.Empty(ReadProperty<IEnumerable<object>>(summary, "Messages"));
+            var coordinators = typeof(OpenCodeControl).GetField(
+                "SourceArchiveCoordinators",
+                BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+            Assert.Equal(0, ReadProperty<int>(coordinators, "Count"));
             window.Close();
             await fakeSession.DisposeAsync();
             return true;

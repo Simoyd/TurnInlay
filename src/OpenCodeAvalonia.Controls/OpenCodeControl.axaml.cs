@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Globalization;
+using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
@@ -709,6 +710,7 @@ public partial class OpenCodeControl : UserControl
         {
             SetAndRaise(FeatureTogglesProperty, ref _featureToggles, value ?? OpenCodeFeatureToggles.Default);
             QueueSyncFromSession(OpenCodeControlSyncScope.Transcript | OpenCodeControlSyncScope.Capabilities);
+            RevalidateActiveArchiveMaterialization();
         }
     }
 
@@ -889,7 +891,19 @@ public partial class OpenCodeControl : UserControl
     {
         cancellationToken.ThrowIfCancellationRequested();
         CancelAutomaticStartup();
-        await DrainArchiveMaterializationAsync().ConfigureAwait(false);
+        Task renderDrain;
+        if (Dispatcher.UIThread.CheckAccess())
+        {
+            renderDrain = _viewModel.DetachAndRetireAllRenderStatesAsync();
+        }
+        else
+        {
+            Task? dispatchedRenderDrain = null;
+            await Dispatcher.UIThread.InvokeAsync(() => dispatchedRenderDrain = _viewModel.DetachAndRetireAllRenderStatesAsync());
+            renderDrain = dispatchedRenderDrain!;
+        }
+
+        await Task.WhenAll(DrainArchiveMaterializationAsync(), renderDrain).ConfigureAwait(false);
 
         (IOpenCodeSession? Session, bool OwnsSession) previous;
         if (Dispatcher.UIThread.CheckAccess())
@@ -1358,7 +1372,16 @@ public partial class OpenCodeControl : UserControl
 
         var snapshot = await snapshotSession.ExportSnapshotAsync(cancellationToken).ConfigureAwait(false);
         var presentationState = await Dispatcher.UIThread.InvokeAsync(_viewModel.ExportTranscriptPresentationState);
-        return snapshot with { TranscriptPresentationState = presentationState };
+        var decorated = snapshot with
+        {
+            TranscriptPresentationState = OpenCodeControlViewModel.PrepareTranscriptPresentationStateImport(presentationState),
+        };
+        if (JsonSerializer.SerializeToUtf8Bytes(decorated).Length > 8 * 1024 * 1024)
+        {
+            throw new InvalidDataException("Snapshot exceeds the safe 8 MiB serialized limit after adding presentation state.");
+        }
+
+        return decorated;
     }
 
     public async Task ImportSessionSnapshotAsync(OpenCodeSessionSnapshot snapshot, CancellationToken cancellationToken = default)
@@ -1369,8 +1392,10 @@ public partial class OpenCodeControl : UserControl
             throw new NotSupportedException("The active session does not support snapshot import.");
         }
 
-        await snapshotSession.ImportSnapshotAsync(snapshot, cancellationToken).ConfigureAwait(false);
-        await Dispatcher.UIThread.InvokeAsync(() => _viewModel.ImportTranscriptPresentationState(snapshot.TranscriptPresentationState));
+        var presentationState = OpenCodeControlViewModel.PrepareTranscriptPresentationStateImport(snapshot.TranscriptPresentationState);
+        var preparedSnapshot = snapshot with { TranscriptPresentationState = presentationState };
+        await snapshotSession.ImportSnapshotAsync(preparedSnapshot, cancellationToken).ConfigureAwait(false);
+        await Dispatcher.UIThread.InvokeAsync(() => _viewModel.ImportTranscriptPresentationState(presentationState));
     }
 
     private void InitializeComponent()

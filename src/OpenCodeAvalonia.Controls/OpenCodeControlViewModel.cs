@@ -992,7 +992,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     {
         _detailExpansionOverrides.Clear();
         ResetTranscriptExpansionState();
-        ClearRenderCaches();
+        _ = ClearRenderCaches();
         InvalidateMessageRenderStates();
         if (state is null)
         {
@@ -1050,6 +1050,35 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         }
 
         ApplyExpansionOverridesToMessages();
+    }
+
+    internal static OpenCodeTranscriptPresentationState? PrepareTranscriptPresentationStateImport(
+        OpenCodeTranscriptPresentationState? state)
+    {
+        if (state is null)
+        {
+            return null;
+        }
+
+        if (state.DetailExpansionStates is null || state.DetailExpansionStates.Count > 2_048)
+        {
+            throw new InvalidDataException("Transcript presentation state exceeds the safe entry limit.");
+        }
+
+        var prepared = new OpenCodeTranscriptDetailExpansionState[state.DetailExpansionStates.Count];
+        for (var index = 0; index < state.DetailExpansionStates.Count; index++)
+        {
+            var entry = state.DetailExpansionStates[index]
+                        ?? throw new InvalidDataException("Transcript presentation state contains a null entry.");
+            if (string.IsNullOrWhiteSpace(entry.DetailKey) || entry.DetailKey.Length > 1_024)
+            {
+                throw new InvalidDataException("Transcript presentation state contains an invalid detail key.");
+            }
+
+            prepared[index] = entry;
+        }
+
+        return new OpenCodeTranscriptPresentationState(prepared);
     }
 
     private void ResetTranscriptExpansionState()
@@ -1510,7 +1539,9 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             ReplacementContext = OpenCodeTranscriptToolReplacementContext.Create(session, projected, CanShowTaskProgress(toggles, capabilities), sessionBoundTasks),
         };
         var suppressEmptyAssistantNoticeMessageId = ResolveLiveEmptyAssistantNoticeSuppressionMessageId(projected, sessionState);
-        var streamingMarkdownMessageId = ResolveStreamingMarkdownMessageId(projected, sessionState, renderOptions);
+        var streamingMarkdownMessageId = session is IOpenCodeTranscriptWindowSession
+            ? null
+            : ResolveStreamingMarkdownMessageId(projected, sessionState, renderOptions);
         ResetTranscriptSupplementStateIfSessionChanged(session.SessionId);
         ClearTodoProjectionBlocks();
         var beforeTail = Messages.LastOrDefault();
@@ -1567,7 +1598,9 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             ReplacementContext = OpenCodeTranscriptToolReplacementContext.Create(session, projected, CanShowTaskProgress(toggles, capabilities), sessionBoundTasks),
         };
         var suppressEmptyAssistantNoticeMessageId = ResolveLiveEmptyAssistantNoticeSuppressionMessageId(projected, sessionState);
-        var streamingMarkdownMessageId = ResolveStreamingMarkdownMessageId(projected, sessionState, renderOptions);
+        var streamingMarkdownMessageId = session is IOpenCodeTranscriptWindowSession
+            ? null
+            : ResolveStreamingMarkdownMessageId(projected, sessionState, renderOptions);
         var beforeTail = Messages.LastOrDefault();
         var beforeTailId = beforeTail?.Id;
         var beforeTailFingerprint = beforeTail?.HasRenderState == true ? (int?)beforeTail.RenderFingerprint : null;
@@ -2170,6 +2203,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
 
         foreach (var staleId in _messagesById.Keys.Where(id => !projectedIds.Contains(id)).ToArray())
         {
+            _ = RetireMessageRenderStatesAsync([staleId]);
             _messagesById.Remove(staleId);
         }
 

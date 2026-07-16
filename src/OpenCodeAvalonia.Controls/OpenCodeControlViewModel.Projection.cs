@@ -60,8 +60,33 @@ internal sealed partial class OpenCodeControlViewModel
     {
         if (session is IOpenCodeTranscriptWindowSession { TranscriptWindow: { } window })
         {
-            if (!window.IsArchiveEligible
-                || !string.Equals(window.SessionId, session.SessionId, StringComparison.Ordinal))
+            if (!string.Equals(window.SessionId, session.SessionId, StringComparison.Ordinal))
+            {
+                return Array.Empty<OpenCodeMessage>();
+            }
+
+            var partCount = window.Tail.Sum(static message => message.Parts.Count);
+            var markdownBlockEstimate = window.Tail.Sum(static message => message.Parts.Count(static part =>
+                part is OpenCodeTextMessagePart or OpenCodeReasoningMessagePart));
+            var inlineNodeEstimate = window.Tail.Sum(static message => message.Parts.Sum(static part => part switch
+            {
+                OpenCodeTextMessagePart text => Math.Max(1L, ((long)text.Text.Length + 63L) / 64L),
+                OpenCodeReasoningMessagePart reasoning => Math.Max(1L, ((long)reasoning.Text.Length + 63L) / 64L),
+                _ => 1L,
+            }));
+            if (window.ArchiveDescriptors.Count + window.Tail.Count + partCount > 32_768
+                || markdownBlockEstimate > 16_384
+                || inlineNodeEstimate > 65_536)
+            {
+                return CreatePlainTextTailFallback(window.Tail);
+            }
+
+            if (window.Status == OpenCodeTranscriptWindowStatus.Stale)
+            {
+                return window.Tail;
+            }
+
+            if (!window.IsArchiveEligible)
             {
                 return Array.Empty<OpenCodeMessage>();
             }
@@ -79,6 +104,28 @@ internal sealed partial class OpenCodeControlViewModel
         }
 
         return ProjectMessagesForWorkBoundaries(source, workBoundaries, renderOptions);
+    }
+
+    private static IReadOnlyList<OpenCodeMessage> CreatePlainTextTailFallback(IReadOnlyList<OpenCodeMessage> tail)
+    {
+        return tail.Select(message => message with
+        {
+            Parts =
+            [
+                new OpenCodeTextMessagePart(string.Join(
+                    Environment.NewLine,
+                    message.Parts.Select(static part => part switch
+                    {
+                        OpenCodeTextMessagePart text => text.Text,
+                        OpenCodeReasoningMessagePart reasoning => reasoning.Text,
+                        OpenCodeToolMessagePart tool => tool.Summary ?? tool.Title ?? tool.ErrorText ?? tool.ToolName,
+                        OpenCodeFileMessagePart file => file.FileName ?? file.Target,
+                        OpenCodeChildSessionMessagePart child => child.Reference.DisplayTitle,
+                        _ => string.Empty,
+                    }).Where(static text => !string.IsNullOrWhiteSpace(text)))),
+            ],
+            AvailableActions = OpenCodeMessageActionAvailability.Copy,
+        }).ToArray();
     }
 
     private static bool IsBoundedLegacyTail(IReadOnlyList<OpenCodeMessage> source)

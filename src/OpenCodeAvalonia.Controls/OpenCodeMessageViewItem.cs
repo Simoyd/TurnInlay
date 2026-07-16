@@ -44,6 +44,12 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
     public IReadOnlyList<string> TextSegments => _textSegments;
     public IReadOnlyList<OpenCodeTextBlockViewItem> TextBlocks => _textBlocks;
     public IReadOnlyList<OpenCodeTranscriptBlockViewItem> Blocks => _blocks;
+    public OpenCodeCompactionSummaryViewItem? ArchiveDescriptorSummary => Blocks.Count == 1
+        && Blocks[0].CompactionSummary?.Descriptor is not null
+            ? Blocks[0].CompactionSummary
+            : null;
+    public bool IsArchiveDescriptor => ArchiveDescriptorSummary is not null;
+    public bool IsNotArchiveDescriptor => !IsArchiveDescriptor;
     public int TranscriptBracketColumn => Blocks.Count == 1 && Blocks[0].IsCompactionSummary
         ? 0
         : Blocks.Count == 1 && Blocks[0].IsWorking
@@ -130,6 +136,9 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
         OnPropertyChanged(nameof(TextSegments));
         OnPropertyChanged(nameof(TextBlocks));
         OnPropertyChanged(nameof(Blocks));
+        OnPropertyChanged(nameof(ArchiveDescriptorSummary));
+        OnPropertyChanged(nameof(IsArchiveDescriptor));
+        OnPropertyChanged(nameof(IsNotArchiveDescriptor));
         OnPropertyChanged(nameof(TranscriptBracketColumn));
         OnPropertyChanged(nameof(ReasoningSegments));
         OnPropertyChanged(nameof(ToolSegments));

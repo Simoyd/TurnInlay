@@ -163,7 +163,6 @@ internal static class OpenCodeControlDiagnosticSnapshotBuilder
                 compaction.CompactionMessageId,
                 compaction.SummaryMessageId,
                 OpenCodeDiagnosticTextRedactor.RedactText(compaction.SummaryPreview, options)!,
-                OpenCodeDiagnosticTextRedactor.RedactText(compaction.FullSummary, options)!,
                 compaction.PreCompactionMessageIds.ToArray(),
                 compaction.PostCompactionMessageIds.ToArray(),
                 compaction.SyntheticPromptMessageIds.ToArray(),

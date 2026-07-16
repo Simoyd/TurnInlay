@@ -681,7 +681,16 @@ public sealed record OpenCodeTranscriptWindowCounts(
     int MessageCount,
     int PartCount,
     int TextCodeUnits,
-    int DecodedBytes);
+    int DecodedBytes)
+{
+    public int TurnCount { get; init; }
+
+    public int TurnIdentityCount { get; init; }
+
+    public int TurnTextCodeUnits { get; init; }
+
+    public int TurnDecodedBytes { get; init; }
+}
 
 public sealed record OpenCodeCompactionArchiveDescriptor(
     string ArchiveId,
@@ -926,11 +935,11 @@ public sealed record OpenCodeTranscriptWorkBoundary(
                               && !string.IsNullOrWhiteSpace(FinalOutputMessageId);
 }
 
+[method: JsonConstructor]
 public sealed record OpenCodeTranscriptCompactionCollapse(
     string CompactionMessageId,
     string SummaryMessageId,
     string SummaryPreview,
-    string FullSummary,
     IReadOnlyList<string> PreCompactionMessageIds,
     IReadOnlyList<string> PostCompactionMessageIds,
     IReadOnlyList<string> SyntheticPromptMessageIds,
@@ -938,9 +947,33 @@ public sealed record OpenCodeTranscriptCompactionCollapse(
     string? RecallMarkerId,
     string? RecallTailStartMessageId)
 {
+    public OpenCodeTranscriptCompactionCollapse(
+        string compactionMessageId,
+        string summaryMessageId,
+        string summaryPreview,
+        string fullSummary,
+        IReadOnlyList<string> preCompactionMessageIds,
+        IReadOnlyList<string> postCompactionMessageIds,
+        IReadOnlyList<string> syntheticPromptMessageIds,
+        IReadOnlyList<string> replayPromptMessageIds,
+        string? recallMarkerId,
+        string? recallTailStartMessageId)
+        : this(
+            compactionMessageId,
+            summaryMessageId,
+            summaryPreview,
+            preCompactionMessageIds,
+            postCompactionMessageIds,
+            syntheticPromptMessageIds,
+            replayPromptMessageIds,
+            recallMarkerId,
+            recallTailStartMessageId)
+    {
+        _ = fullSummary;
+    }
+
     public bool IsComplete => !string.IsNullOrWhiteSpace(CompactionMessageId)
                               && !string.IsNullOrWhiteSpace(SummaryMessageId)
-                              && !string.IsNullOrWhiteSpace(FullSummary)
                               && !string.IsNullOrWhiteSpace(SummaryPreview);
 }
 

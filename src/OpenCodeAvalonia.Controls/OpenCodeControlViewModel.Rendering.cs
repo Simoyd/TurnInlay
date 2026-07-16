@@ -7,13 +7,17 @@ internal sealed partial class OpenCodeControlViewModel
 {
     private const int MaxMessageRenderCacheEntries = 256;
     private const int MaxMarkdownRenderCacheEntries = 128;
+    private const long MaxMessageRenderCacheEstimatedBytes = 32L * 1024 * 1024;
+    private const long MaxMarkdownRenderCacheEstimatedBytes = 16L * 1024 * 1024;
     private readonly Dictionary<string, OpenCodeMessageRenderCacheEntry> _messageRenderCache = new(StringComparer.Ordinal);
     private readonly Dictionary<string, LinkedListNode<string>> _messageRenderCacheNodes = new(StringComparer.Ordinal);
     private readonly LinkedList<string> _messageRenderCacheLru = new();
-    private readonly Dictionary<string, OpenCodeMarkdownParseResult> _markdownRenderCache = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, OpenCodeMarkdownRenderCacheEntry> _markdownRenderCache = new(StringComparer.Ordinal);
     private readonly Dictionary<string, LinkedListNode<string>> _markdownRenderCacheNodes = new(StringComparer.Ordinal);
     private readonly LinkedList<string> _markdownRenderCacheLru = new();
     private readonly OpenCodeStreamingMarkdownRenderCoordinator _streamingMarkdownRenderCoordinator;
+    private long _messageRenderCacheEstimatedBytes;
+    private long _markdownRenderCacheEstimatedBytes;
 
     public event EventHandler? StreamingMarkdownRenderAvailable;
 
@@ -41,7 +45,10 @@ internal sealed partial class OpenCodeControlViewModel
             useStreamingMarkdown ? GetOrScheduleStreamingMarkdownParseResult : GetOrCreateMarkdownParseResult,
             RestoreToolExpansionOverride,
             RestoreTranscriptDetailExpansionOverride);
-        _messageRenderCache[message.Id] = new OpenCodeMessageRenderCacheEntry(fingerprint, useStreamingMarkdown, renderState);
+        RemoveMessageRenderCacheEntry(message.Id);
+        var estimatedBytes = EstimateMessageRenderBytes(message);
+        _messageRenderCache[message.Id] = new OpenCodeMessageRenderCacheEntry(fingerprint, useStreamingMarkdown, renderState, estimatedBytes);
+        _messageRenderCacheEstimatedBytes += estimatedBytes;
         TouchRenderCache(message.Id);
         TrimRenderCache();
         return renderState;
@@ -73,15 +80,17 @@ internal sealed partial class OpenCodeControlViewModel
         }
     }
 
-    private void ClearRenderCaches()
+    private Task ClearRenderCaches()
     {
         _messageRenderCache.Clear();
         _messageRenderCacheNodes.Clear();
         _messageRenderCacheLru.Clear();
+        _messageRenderCacheEstimatedBytes = 0;
         _markdownRenderCache.Clear();
         _markdownRenderCacheNodes.Clear();
         _markdownRenderCacheLru.Clear();
-        _streamingMarkdownRenderCoordinator.Clear();
+        _markdownRenderCacheEstimatedBytes = 0;
+        return _streamingMarkdownRenderCoordinator.ClearAsync();
     }
 
     private OpenCodeMarkdownParseResult GetOrCreateMarkdownParseResult(OpenCodeMarkdownRenderRequest request)
@@ -90,11 +99,13 @@ internal sealed partial class OpenCodeControlViewModel
         if (_markdownRenderCache.TryGetValue(markdown, out var cached))
         {
             TouchMarkdownRenderCache(markdown);
-            return cached;
+            return cached.Result;
         }
 
         var rendered = OpenCodeMarkdownRenderer.Render(markdown);
-        _markdownRenderCache[markdown] = rendered;
+        var estimatedBytes = EstimateMarkdownRenderBytes(markdown, rendered);
+        _markdownRenderCache[markdown] = new OpenCodeMarkdownRenderCacheEntry(rendered, estimatedBytes);
+        _markdownRenderCacheEstimatedBytes += estimatedBytes;
         TouchMarkdownRenderCache(markdown);
         TrimMarkdownRenderCache();
         return rendered;
@@ -110,7 +121,7 @@ internal sealed partial class OpenCodeControlViewModel
         Dispatcher.UIThread.Post(() =>
         {
             // UI thread required: invalidates render caches and raises a control sync request that mutates bound state.
-            _messageRenderCache.Remove(messageId);
+            RemoveMessageRenderCacheEntry(messageId);
             if (_messageRenderCacheNodes.Remove(messageId, out var node))
             {
                 _messageRenderCacheLru.Remove(node);
@@ -146,12 +157,14 @@ internal sealed partial class OpenCodeControlViewModel
 
     private void TrimRenderCache()
     {
-        while (_messageRenderCache.Count > MaxMessageRenderCacheEntries && _messageRenderCacheLru.First is not null)
+        while ((_messageRenderCache.Count > MaxMessageRenderCacheEntries
+                || _messageRenderCacheEstimatedBytes > MaxMessageRenderCacheEstimatedBytes)
+               && _messageRenderCacheLru.First is not null)
         {
             var evictedId = _messageRenderCacheLru.First.Value;
             _messageRenderCacheLru.RemoveFirst();
             _messageRenderCacheNodes.Remove(evictedId);
-            _messageRenderCache.Remove(evictedId);
+            RemoveMessageRenderCacheEntry(evictedId);
         }
     }
 
@@ -169,13 +182,79 @@ internal sealed partial class OpenCodeControlViewModel
 
     private void TrimMarkdownRenderCache()
     {
-        while (_markdownRenderCache.Count > MaxMarkdownRenderCacheEntries && _markdownRenderCacheLru.First is not null)
+        while ((_markdownRenderCache.Count > MaxMarkdownRenderCacheEntries
+                || _markdownRenderCacheEstimatedBytes > MaxMarkdownRenderCacheEstimatedBytes)
+               && _markdownRenderCacheLru.First is not null)
         {
             var evicted = _markdownRenderCacheLru.First.Value;
             _markdownRenderCacheLru.RemoveFirst();
             _markdownRenderCacheNodes.Remove(evicted);
-            _markdownRenderCache.Remove(evicted);
+            if (_markdownRenderCache.Remove(evicted, out var entry))
+            {
+                _markdownRenderCacheEstimatedBytes -= entry.EstimatedBytes;
+            }
         }
+    }
+
+    internal Task RetireMessageRenderStatesAsync(IEnumerable<string> messageIds)
+    {
+        var drains = new List<Task>();
+        foreach (var messageId in messageIds.Distinct(StringComparer.Ordinal))
+        {
+            RemoveMessageRenderCacheEntry(messageId);
+            if (_messageRenderCacheNodes.Remove(messageId, out var node))
+            {
+                _messageRenderCacheLru.Remove(node);
+            }
+
+            drains.Add(_streamingMarkdownRenderCoordinator.RemoveAsync(messageId));
+        }
+
+        _markdownRenderCache.Clear();
+        _markdownRenderCacheNodes.Clear();
+        _markdownRenderCacheLru.Clear();
+        _markdownRenderCacheEstimatedBytes = 0;
+        return drains.Count == 0 ? Task.CompletedTask : Task.WhenAll(drains);
+    }
+
+    internal Task DetachAndRetireAllRenderStatesAsync()
+    {
+        var messageIds = Messages.Select(static message => message.Id).ToArray();
+        InvalidateMessageRenderStates();
+        var retired = RetireMessageRenderStatesAsync(messageIds);
+        var cleared = ClearRenderCaches();
+        return retired.IsCompletedSuccessfully && cleared.IsCompletedSuccessfully
+            ? Task.CompletedTask
+            : Task.WhenAll(retired, cleared);
+    }
+
+    private void RemoveMessageRenderCacheEntry(string messageId)
+    {
+        if (_messageRenderCache.Remove(messageId, out var entry))
+        {
+            _messageRenderCacheEstimatedBytes -= entry.EstimatedBytes;
+        }
+    }
+
+    private static long EstimateMessageRenderBytes(OpenCodeMessage message)
+    {
+        var textUnits = message.Id.Length + message.Parts.Sum(static part => part switch
+        {
+            OpenCodeTextMessagePart text => text.Text.Length,
+            OpenCodeReasoningMessagePart reasoning => reasoning.Text.Length,
+            OpenCodeFileMessagePart file => file.Target.Length + file.MimeType.Length + (file.FileName?.Length ?? 0),
+            OpenCodeToolMessagePart tool => tool.ToolName.Length + (tool.Title?.Length ?? 0) + (tool.Summary?.Length ?? 0)
+                                                + (tool.ErrorText?.Length ?? 0) + (tool.Input?.Length ?? 0),
+            _ => 0,
+        });
+        return checked(textUnits * 8L + message.Parts.Count * 2_048L + 2_048L);
+    }
+
+    private static long EstimateMarkdownRenderBytes(string markdown, OpenCodeMarkdownParseResult result)
+    {
+        var derivedNodes = result.Blocks.Sum(static block =>
+            block.CodeLines.Count + block.Links.Count + (block.RichLine?.Spans.Count ?? 0) + 1);
+        return checked(markdown.Length * 8L + result.Blocks.Count * 2_048L + derivedNodes * 512L + 2_048L);
     }
 
 }

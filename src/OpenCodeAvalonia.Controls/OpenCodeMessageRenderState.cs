@@ -34,7 +34,13 @@ internal readonly record struct OpenCodeMessageRenderOptions(
     }
 }
 
-internal sealed record OpenCodeMessageRenderCacheEntry(int Fingerprint, bool UsesStreamingMarkdown, OpenCodeMessageRenderState RenderState);
+internal sealed record OpenCodeMessageRenderCacheEntry(
+    int Fingerprint,
+    bool UsesStreamingMarkdown,
+    OpenCodeMessageRenderState RenderState,
+    long EstimatedBytes);
+
+internal sealed record OpenCodeMarkdownRenderCacheEntry(OpenCodeMarkdownParseResult Result, long EstimatedBytes);
 
 internal readonly record struct OpenCodeMarkdownRenderRequest(string MessageId, int BlockOrdinal, string Markdown);
 

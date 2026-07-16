@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using OpenCodeAvalonia.Core;
 
@@ -8,6 +9,7 @@ namespace OpenCodeAvalonia.Runtime;
 
 public sealed partial class OpenCodeRuntimeSession
 {
+    private const int TransportErrorBodyLimitBytes = 64 * 1024;
     private HttpClient CreateHttpClient(Uri endpoint, OpenCodeSidecarConnectionCredentials? credentials)
     {
         var client = _httpClientFactory?.Invoke(endpoint) ?? new HttpClient
@@ -265,8 +267,21 @@ public sealed partial class OpenCodeRuntimeSession
         int maxBytes,
         CancellationToken cancellationToken)
     {
+        return await SendAndReadOptionalBoundedDocumentAsync(method, path, maxBytes, null, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<JsonDocument?> SendAndReadOptionalBoundedDocumentAsync(
+        HttpMethod method,
+        string path,
+        int maxBytes,
+        object? body,
+        CancellationToken cancellationToken)
+    {
         EnsureServerLeaseRunning();
-        using var request = new HttpRequestMessage(method, path);
+        using var request = new HttpRequestMessage(method, path)
+        {
+            Content = body is null ? null : JsonContent.Create(body),
+        };
         using var response = await _httpClient!.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
         if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
         {
@@ -389,7 +404,7 @@ public sealed partial class OpenCodeRuntimeSession
             return;
         }
 
-        var rawBody = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        var rawBody = await ReadBoundedTextAsync(response.Content, TransportErrorBodyLimitBytes, cancellationToken).ConfigureAwait(false);
         var body = OpenCodeSidecarConnectionSecurity.RedactSensitiveText(rawBody, credentials) ?? rawBody ?? string.Empty;
         throw new InvalidOperationException(
             string.Format(
@@ -397,6 +412,39 @@ public sealed partial class OpenCodeRuntimeSession
                 "OpenCode request failed with status {0}: {1}",
                 (int)response.StatusCode,
                 body));
+    }
+
+    private static async Task<string> ReadBoundedTextAsync(
+        HttpContent content,
+        int maxBytes,
+        CancellationToken cancellationToken)
+    {
+        var contentLength = content.Headers.ContentLength;
+        if (contentLength.HasValue && contentLength.Value > maxBytes)
+        {
+            return "Response body exceeded the safe error-detail limit.";
+        }
+
+        await using var stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        using var buffer = new MemoryStream(Math.Min(maxBytes, 8 * 1024));
+        var chunk = new byte[8 * 1024];
+        while (true)
+        {
+            var read = await stream.ReadAsync(chunk.AsMemory(), cancellationToken).ConfigureAwait(false);
+            if (read == 0)
+            {
+                break;
+            }
+
+            if (buffer.Length + read > maxBytes)
+            {
+                return "Response body exceeded the safe error-detail limit.";
+            }
+
+            await buffer.WriteAsync(chunk.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+        }
+
+        return Encoding.UTF8.GetString(buffer.GetBuffer(), 0, checked((int)buffer.Length));
     }
 
     private string? RedactSensitiveTransportText(string? value)

@@ -631,6 +631,14 @@ public sealed partial class OpenCodeRuntimeSession
         OpenCodeCompactionArchiveDescriptor descriptor,
         string expectedSourceGeneration)
     {
+        if (descriptor.MessageCount > TranscriptWindowMessageLimit
+            || descriptor.PartCount > TranscriptWindowPartLimit
+            || descriptor.TextCodeUnits > TranscriptWindowTextLimit
+            || descriptor.DecodedBytes > TranscriptWindowBodyLimitBytes)
+        {
+            throw new InvalidDataException("OpenCode compacted transcript descriptor exceeds the safe recall limits.");
+        }
+
         if (root.ValueKind != JsonValueKind.Object)
         {
             throw new InvalidDataException("OpenCode compacted transcript range recall must return an object.");
@@ -651,19 +659,45 @@ public sealed partial class OpenCodeRuntimeSession
         var parsedPartCount = 0;
         if (messagesElement.ValueKind == JsonValueKind.Array)
         {
+            if (messagesElement.GetArrayLength() > TranscriptWindowMessageLimit)
+            {
+                throw new InvalidDataException("OpenCode compacted transcript range exceeds the safe message limit.");
+            }
+
             foreach (var item in messagesElement.EnumerateArray())
             {
-                var parsed = ParseMessageWithPartIds(item);
-                parsedMessages.Add(parsed.Message);
                 var rawPartCount = item.TryGetProperty("parts", out var rawParts) && rawParts.ValueKind == JsonValueKind.Array
                     ? rawParts.GetArrayLength()
                     : 0;
                 parsedPartCount = checked(parsedPartCount + rawPartCount);
-                if (parsedMessages.Count > TranscriptWindowMessageLimit
-                    || parsedPartCount > TranscriptWindowPartLimit)
+                if (parsedPartCount > TranscriptWindowPartLimit)
                 {
                     throw new InvalidDataException("OpenCode compacted transcript range exceeds the safe message or part limit.");
                 }
+
+                if (item.TryGetProperty("info", out var info) && info.ValueKind == JsonValueKind.Object)
+                {
+                    _ = RequireBoundedIdentity(GetOptionalString(info, "id"), "archive message ID");
+                }
+
+                if (rawParts.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var rawPart in rawParts.EnumerateArray())
+                    {
+                        var rawPartId = GetOptionalString(rawPart, "id");
+                        if (rawPartId is not null)
+                        {
+                            _ = RequireBoundedIdentity(rawPartId, "archive part ID");
+                        }
+                    }
+                }
+
+                var parsed = ParseMessageWithPartIds(item);
+                foreach (var parsedPartId in parsed.PartIds)
+                {
+                    _ = RequireBoundedIdentity(parsedPartId, "archive part ID");
+                }
+                parsedMessages.Add(parsed.Message);
             }
         }
 
@@ -698,10 +732,19 @@ public sealed partial class OpenCodeRuntimeSession
         }
 
         var messagesRaw = messagesElement.GetRawText();
+        var messagesBytes = Encoding.UTF8.GetByteCount(messagesRaw);
+        var normalizedEstimate = messagesBytes * 2L + parsedMessages.Count * 512L + parsedPartCount * 256L;
+        if (messagesRaw.Length > TranscriptWindowTextLimit
+            || messagesBytes > TranscriptWindowBodyLimitBytes
+            || normalizedEstimate > TranscriptWindowNormalizedLimitBytes)
+        {
+            throw new InvalidDataException("OpenCode compacted transcript range exceeds the safe normalized-memory limit.");
+        }
+
         if (descriptor.MessageCount != parsedMessages.Count
             || descriptor.PartCount != parsedPartCount
             || descriptor.TextCodeUnits != messagesRaw.Length
-            || descriptor.DecodedBytes != Encoding.UTF8.GetByteCount(messagesRaw))
+            || descriptor.DecodedBytes != messagesBytes)
         {
             throw new InvalidDataException("OpenCode compacted transcript range counts did not match its archive descriptor.");
         }
@@ -735,7 +778,8 @@ public sealed partial class OpenCodeRuntimeSession
     private static bool RequiredEchoMatches(string? expected, string? actual)
     {
         return string.IsNullOrWhiteSpace(expected)
-               || (!string.IsNullOrWhiteSpace(actual) && string.Equals(expected, actual, StringComparison.Ordinal));
+            ? string.IsNullOrWhiteSpace(actual)
+            : !string.IsNullOrWhiteSpace(actual) && string.Equals(expected, actual, StringComparison.Ordinal);
     }
 
     private static OpenCodeRuntimeActionResult ParseRuntimeActionResult(

@@ -4,12 +4,21 @@ Date: 2026-07-15
 
 ## Status
 
-- Frozen plan: **Plan v5**, terminal targeted remediation verified.
+- Frozen plan: **Plan v5**, terminal targeted remediation verified; implementation closeout is active.
 - Planning state: **planning-saturated**; targeted reviewer `session-id-0247` found no material findings under PV4-01 through PV4-15 coverage.
-- Implementation state: in progress after the explicit 2026-07-15 implementation request; Phase 0 passed its conditional feasibility gate and Phase 1 is active.
-- Confidence: high on the host owner graph and reduced architecture; source atomicity, exact artifact behavior, managed/native attribution, and Windows responsiveness remain later evidence.
-- Next action: implement the durable selected-sidecar maintenance admission/lease boundary, bounded legacy index, projection, and routes without bypassing mandatory stop conditions.
-- Manual blocker/bypass ledger: **5 open later implementation/closeout resources; no bypass accepted**.
+- Implementation state: Phases 1-4 are implemented; Core/Runtime focused tests and the Runtime fast project are green, and upstream remediation commit `3b475cb33cd8c9de28f066ad6cffa24e0bfa727b` is published for final provenance/artifact validation.
+- Confidence: high on source behavior and deterministic Runtime coverage; exact remediated artifact behavior, final cumulative review, managed/native attribution, and Windows responsiveness remain outstanding.
+- Next action: force-build the exact selected source, run exact selected-artifact and broad validation, remove the ten superseded legacy Controls tests, then freeze and review the final candidate.
+- Manual blocker/bypass ledger: **4 open implementation/closeout resources; no bypass accepted**.
+
+## Current Implementation Evidence
+
+- Upstream remediation is frozen and published at `3b475cb33cd8c9de28f066ad6cffa24e0bfa727b`; focused transcript-window tests pass **9/9 with 85 assertions** under a 30-second test timeout.
+- Upstream `packages/opencode` and `packages/core` typechecks remain blocked only by the documented unrelated baseline errors in `src/mcp/index.ts`, `src/tool/task.ts`, `test/session/compaction.test.ts`, and `test/environment.test.ts`.
+- Runtime primary session coverage passes **377/377**; Runtime fast passes **1,267**, with **4 Windows-only skips** and **0 failures**.
+- Focused descriptor-template, body materialization/drain, source reservation release, and serial A→B transport coverage passes. The Controls fast project passes **544**, with **10 superseded legacy body-bearing tests still skipped and pending source deletion**.
+- The first canonical solution run found one deterministic JSON-constructor ambiguity and one Avalonia headless isolation failure. The constructor was fixed and its exact Core test passes; the exact SampleHost rerun passes and remains classified as an intermittent validation result until the canonical suite is rerun.
+- SidecarEnsure focused validation first failed closed at the intended provenance gate before publication; no local-only gitlink commit or artifact bypass was used. The exact commit is now published and the aligned rerun is pending.
 
 ## Goal
 
@@ -81,7 +90,7 @@ Human decision: none.
 | --- | --- | --- |
 | User requirements captured in Plan v1 and conversation handoff | Locked outcome | Full host data/UI eviction, current tail plus at most one archive, no viewport-virtualization substitute. |
 | `AGENTS.md` | Repo authority | Selected custom-sidecar-only path, reusable product under `src/`, host-owned shell, preview APIs not shape-locked. |
-| `docs/architecture/current-state.md` | Current truth | Selected gitlink is published transcript-window commit `788875bf61cb0aa612f63a069d5eef4e747b099e`; final route-specific selected-artifact proof is in progress. |
+| `docs/architecture/current-state.md` | Current truth | Selected candidate gitlink is published transcript-window remediation commit `3b475cb33cd8c9de28f066ad6cffa24e0bfa727b`; final route-specific selected-artifact proof is in progress. |
 | `docs/reference/control-contract.md` | Current contract | `Messages`, direct recall, and snapshot v1 expose/retain full bodies and require migration. |
 | `docs/reference/transcript-projection.md` | Projection authority | Runtime keeps full live history and Controls embeds local archive details today. |
 | Current Core/Runtime/Controls/SampleHost source | Direct static evidence | Owner graph below is present. |
@@ -497,8 +506,8 @@ Stop and re-plan or ask the named conditional decision if:
 - [x] Froze implementation state as not started and received the later explicit implementation request.
 - [x] Completed Phase 0 atomicity/exclusivity feasibility review `session-id-0246`: synchronized projection is transaction-atomic; durable indexing needs new admission/lease/direct-writer coverage and bounded part paging.
 - [x] Implement Phase 1 selected-sidecar projection, indexing, bounded routes, focused proof, publication, and reachable gitlink selection.
-- [ ] Implement Phase 2 Core/Runtime bounded-window ownership and body-free snapshots.
-- [x] Implement Phase 3 Controls residency, hard eviction, action draining, per-source exclusivity, and parity UI; focused lifecycle and complete Controls validation pass with ten superseded body-bearing archive tests explicitly retired.
+- [x] Implement Phase 2 Core/Runtime bounded-window ownership and body-free snapshots; Runtime primary and fast coverage pass.
+- [ ] Complete Phase 3 closeout for Controls residency, hard eviction, action draining, per-source exclusivity, and parity UI; current descriptor/materialization replacement coverage passes, but ten superseded legacy body-bearing test methods still need source deletion before clean completion.
 - [x] Implement Phase 4 SampleHost actual-detach draining; the SampleHost suite passes with exact pre-detach drain selection across stable, refresh, rebuild, hidden, placeholder, and reparent paths.
 - [ ] Complete Phase 5 provenance, docs, exact-artifact, automated validation, review, and local handoff.
 
@@ -506,8 +515,8 @@ Stop and re-plan or ask the named conditional decision if:
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Upstream source publication | R11, R12 | Approved upstream branch/ref, publication authorization/credentials, and remote reachability | External mutation required explicit authorization | None | Authorized in implementation thread | Resolved | Published `788875bf61cb0aa612f63a069d5eef4e747b099e` on `origin/avalonia/compaction-memory-windowing`; parent gitlink records it. |
-| Exact selected route artifact | R2, R5, R10, R11 | Current-RID `1.16.2-avalonia.dev` artifact stamped to the published source commit | Final broad artifact matrix still requires validation time | No bypass; focused selected-artifact smoke is real runtime proof | Not applicable | Partially resolved | Proven for Linux current RID by selected-sidecar startup/prompt/stream/cancel smoke; run remaining required route and broad sidecar lanes. |
+| Upstream source publication | R11, R12 | Explicit authorization and credentials to publish remediation commit `3b475cb33cd8c9de28f066ad6cffa24e0bfa727b` to the approved upstream branch | External mutation required new authorization; prior authorization covered only `788875bf61cb0aa612f63a069d5eef4e747b099e` | None; no local-only parent gitlink commit | Authorized in current thread | Resolved | Published and verified exact equality at `origin/avalonia/compaction-memory-windowing`. |
+| Exact selected route artifact | R2, R5, R10, R11 | Current-RID `1.16.2-avalonia.dev` artifact stamped to published remediation commit `3b475cb33cd8c9de28f066ad6cffa24e0bfa727b` | Requires force-build and live route validation after publication | No bypass; source/fake-server proof remains supplemental | Not applicable | In progress | Force-build the exact selected source and run the route-specific and broad `Risk=RuntimeSidecar` lanes. |
 | Reported legacy conversation | Final claim for original data | Operator-controlled sanitized copy or explicit bounded-index/profile checkpoint | Real database is private runtime state and not authorized | Synthetic fixture proves mechanics only | Pending only if final claim includes that database | Open for implementation closeout | Ask scoped checkpoint after automated candidate passes or retain limitation. |
 | Windows managed/native/profile and visual proof | Final 20 GiB/responsiveness/UI claim | Explicit operator authorization and manual QA checkpoint | GUI launch is prohibited by default; no candidate exists | Automated ownership proof cannot substitute | Not requested; no acceptance inferred | Open for implementation closeout | Request exact run only after automated final candidate passes. |
 | Representative component-limit fit | R6, R9 | Phase-specific deterministic fixtures and final profiling | Max-confidence forbids builds/tests/profiling | None; limits may tighten, raising requires decision | Not needed; engineering evidence pending | Open for owning implementation phases | Run each gate only after its component exists; stop if representative data does not fit. |
