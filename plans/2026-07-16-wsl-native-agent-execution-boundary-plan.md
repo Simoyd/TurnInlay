@@ -1,7 +1,7 @@
 # WSL-Native Agent Execution Boundary Plan
 
 Date: 2026-07-16
-Status: Active
+Status: Completed
 
 ## Outcome
 
@@ -28,20 +28,23 @@ Make the repository's supplied WSL execution context an explicit, fail-closed ag
 | Done | Run initial docs hygiene and agreement scans | `git diff --check` passed; changed-file scope and stale authorization wording reviewed |
 | Done | Freeze and independently review the coherent candidate | Provisional commit `d4c77068`; comprehensive review `WSLBOUNDARY-IR-D4C77068-R1` found four P1 consistency gaps and no P0/P2 findings |
 | Done | Reconcile the four accepted P1 findings | Removed CI/tool-install exceptions, split diagnostics discovery by actor/context, aligned release/visual front doors, and added active-plan routing |
-| Pending | Targeted re-review and final local handoff | Re-review WSL-P1-01 through WSL-P1-04, rerun affected docs checks, and commit review evidence plus any accepted corrections |
+| Done | Targeted re-review of all accepted findings | `WSLBOUNDARY-RR-7338BEEA-R2` verified WSL-P1-01 through WSL-P1-04 resolved with no remaining P0/P1 hard risk |
+| Done | Final docs validation and local handoff | Whitespace, conflict-marker, stale authorization/interop wording, plan-routing, review-receipt, changed-file, and unresolved-conflict checks passed; the commit containing this ledger is the durable local handoff |
 
 ## Review Ledger
 
 | Scope | Reviewer | Status | Synthesis |
 | --- | --- | --- | --- |
-| Cross-document WSL execution authority, Windows operator handoff, native-launch authorization preservation, and stale contradictory current guidance | `WSLBOUNDARY-IR-D4C77068-R1` | Four P1 findings accepted | Conditional CI/tool-install wording, diagnostics actor crossing, missed release/visual front doors, and missing plan routing required correction; no P0/P2 findings |
+| Cross-document WSL execution authority, Windows operator handoff, native-launch authorization preservation, and stale contradictory current guidance | `WSLBOUNDARY-IR-D4C77068-R1` (`session-id-0228`) | Four P1 findings accepted | Conditional CI/tool-install wording, diagnostics actor crossing, missed release/visual front doors, and missing plan routing required correction; no P0/P2 findings |
+| Targeted remediation review of WSL-P1-01 through WSL-P1-04 and native-launch authorization | `WSLBOUNDARY-RR-7338BEEA-R2` (`session-id-0228`) | Verified | All four findings resolved; native WSL exact-launch authorization preserved; no remaining P0/P1 hard risk |
 
-## Validation
+## Validation Results
 
-- Docs hygiene: `git diff --check`.
-- Conflict-marker scan across Markdown.
-- Targeted current-doc scans for Windows-from-WSL and authorization-exception wording.
-- Final status, changed-file, task diff, staged diff, and unresolved-conflict review.
+- Docs hygiene: `passed` — working-tree and committed base-to-candidate `git diff --check` reported no errors.
+- Conflict-marker scan across Markdown: `passed` — no matches.
+- Targeted current-doc scans for Windows-from-WSL, conditional Windows CI/tool-install wording, and authorization exceptions: `passed` — no current-authority matches.
+- Active-plan routing and both review receipts: `passed`.
+- Final status, changed-file, task diff, staged diff, and unresolved-conflict review: `passed` for the final task commit scope.
 - Product build/tests: `not applicable` because this task changes documentation policy only and does not alter product code, contracts, build/test files, runtime behavior, or sidecar expectations.
 
 ## Manual Blocker And Bypass Ledger
