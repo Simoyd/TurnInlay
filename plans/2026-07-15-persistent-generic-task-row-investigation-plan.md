@@ -2,7 +2,9 @@
 
 Date: 2026-07-15
 
-Status: Corrected Linux selected-sidecar path saturated; Windows managed-WSL/operator evidence decision required; product repair is not authorized
+Status: Historical broad investigation; current root-cause routing is `plans/2026-07-15-session-local-task-binding-failure-handoff.md`
+
+Current routing note: the later correctly parented pong reproduction supersedes this file as the active diagnosis route. Preserve this file for earlier Live Smoke and lookalike evidence, but do not use its Day Trading cross-parent resume or Windows-managed-WSL narrowing as the current root-cause direction.
 
 ## Goal
 
@@ -498,4 +500,4 @@ Do not fabricate duration, infer child identity from description/order, expose r
 
 ## Current Next Action
 
-Ask whether to proceed with an explicitly authorized Windows portable managed-WSL manual/operator reproduction route, or instead classify one fresh actual generic row from redacted `background`, `task_id`, output-wording, and execution-target facts. Do not spend more provider budget on the saturated Linux selected-sidecar topology.
+Follow `plans/2026-07-15-session-local-task-binding-failure-handoff.md`: review the pane-local process-state theories and build an automated deterministic reproducer for the correctly parented completed pong child before selecting any repair.
