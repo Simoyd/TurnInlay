@@ -536,15 +536,7 @@ function Confirm-WorkflowProtectedRootSubmoduleAfterCleanup {
         [string]$ExpectedRemote = $script:AgentWorkflowDefaultSubmoduleRemote
     )
 
-    $rootBranch = Get-WorkflowBranch $ProtectedRoot
-    $rootStatus = Get-WorkflowStatusShort $ProtectedRoot
-    if ($rootBranch -ne "dev" -or -not [string]::IsNullOrWhiteSpace($rootStatus)) {
-        Stop-Workflow $Stage "Protected root is not clean on local dev after task-worktree cleanup; refusing automatic submodule repair." @{
-            protectedRoot = $ProtectedRoot
-            branch = $rootBranch
-            status = $rootStatus
-        }
-    }
+    Assert-WorkflowProtectedRootReadyForCleanup $ProtectedRoot $Stage | Out-Null
 
     Align-WorkflowProtectedRootSubmodule $ProtectedRoot $ExpectedRemote $Stage | Out-Null
 
@@ -1960,6 +1952,8 @@ function Assert-WorkflowRecoveryPublicationReady {
     param(
         [string]$TaskRoot,
         [string]$ExpectedBranch,
+        [string]$CoordinatorRoot,
+        [string]$ExpectedOriginDevCommit,
         [string]$Stage = "recovery-publication-preflight"
     )
 
@@ -1968,6 +1962,12 @@ function Assert-WorkflowRecoveryPublicationReady {
         Stop-Workflow $Stage "Recovery task path is not its own Git top-level before publication review." @{
             taskWorktree = $TaskRoot
             actualGitRoot = $actualRoot
+        }
+    }
+    if (-not (Test-WorkflowRegisteredWorktree $CoordinatorRoot $TaskRoot $Stage)) {
+        Stop-Workflow $Stage "Recovery task path is not a registered worktree of the protected-root coordinator." @{
+            taskWorktree = $TaskRoot
+            coordinatorRoot = $CoordinatorRoot
         }
     }
     $actualBranch = Get-WorkflowBranch $TaskRoot
@@ -1986,6 +1986,14 @@ function Assert-WorkflowRecoveryPublicationReady {
         }
     }
     Assert-WorkflowNoUnmergedPaths $TaskRoot
+    $taskOriginDev = Invoke-WorkflowGit @("rev-parse", "origin/dev") $TaskRoot $Stage "Unable to read task-worktree origin/dev before recovery publication."
+    if (-not [string]::Equals($taskOriginDev, $ExpectedOriginDevCommit, [System.StringComparison]::OrdinalIgnoreCase)) {
+        Stop-Workflow $Stage "Task-worktree origin/dev does not equal the freshly fetched coordinator commit." @{
+            taskWorktree = $TaskRoot
+            taskOriginDev = $taskOriginDev
+            coordinatorOriginDev = $ExpectedOriginDevCommit
+        }
+    }
     if (-not (Test-WorkflowGitSuccess @("merge-base", "--is-ancestor", "HEAD", "origin/dev") $TaskRoot)) {
         Stop-Workflow $Stage "Recovery task HEAD is not contained by origin/dev; refusing upstream publication." @{
             taskWorktree = $TaskRoot

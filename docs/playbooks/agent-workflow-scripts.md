@@ -98,7 +98,7 @@ Use `worktree-flow` for the detailed closeout procedure. Repo-specific non-negot
 - never remove Live Smoke evidence before containment, from the protected root, through a broad `artifacts/` deletion, or when the exact path is tracked/not ignored; unknown artifacts remain blockers
 - if normal removal refuses a still-registered worktree that had an initialized clean submodule, retry exactly once with `git worktree remove --force`; this standing authorization does not permit repeated force for locks or raw recursive deletion
 - after task cleanup, verify/restore protected-root `upstream/opencode` registration and recorded-gitlink alignment before deleting the local task branch
-- recovery proves exact task root/branch, tracked cleanliness, conflict absence, and parent containment before upstream publication
+- recovery proves exact task root/branch, protected-root worktree registration, tracked cleanliness, conflict absence, exact equality with the freshly fetched coordinator `origin/dev`, and parent containment before upstream publication
 - before task-submodule deinitialization/removal, clear a workflow-owned proof namespace, explicitly fetch every configured-fork head there, and require every local branch tip to be reachable from that fresh proof; never trust configured/stale remote-tracking refs
 - require the protected root to be clean on ancestor local `dev` before removing the task worktree or performing post-cleanup alignment; otherwise retain the task worktree
 - when the protected-root target gitlink changed, initialize the root submodule when needed, fetch and verify that exact upstream commit from an approved task branch before fast-forwarding parent `dev`, then align with `--no-fetch`

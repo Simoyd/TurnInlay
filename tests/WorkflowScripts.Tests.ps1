@@ -287,23 +287,34 @@ try {
     Assert-Equal $upstreamCandidateTwo (Invoke-TestGit $protectedUninitializedSubmodule @("rev-parse", "HEAD")) "Initially uninitialized protected-root submodule did not align to the prefetched gitlink."
 
     Invoke-TestGit $parentTask @("fetch", "origin") | Out-Null
-    Assert-Equal "exact branch clean and contained by origin/dev" (Assert-WorkflowRecoveryPublicationReady $parentTask "dev" "fixture-recovery-ready") "Contained clean recovery task was not accepted."
+    $recoveryTask = Join-Path $publicationFixture "registered-recovery-task"
+    Invoke-TestGit $parentTask @("worktree", "add", "--quiet", "-b", "ai/recovery-fixture", $recoveryTask, $parentCandidate) | Out-Null
+    Assert-Equal "exact branch clean and contained by origin/dev" (Assert-WorkflowRecoveryPublicationReady $recoveryTask "ai/recovery-fixture" $parentTask $parentCandidate "fixture-recovery-ready") "Registered contained clean recovery task was not accepted."
     Assert-Throws {
-        Assert-WorkflowRecoveryPublicationReady $parentTask "ai/wrong-branch" "fixture-recovery-wrong-branch" | Out-Null
+        Assert-WorkflowRecoveryPublicationReady $recoveryTask "ai/wrong-branch" $parentTask $parentCandidate "fixture-recovery-wrong-branch" | Out-Null
     } "Recovery publication must reject a task worktree on the wrong branch."
-    [System.IO.File]::WriteAllText((Join-Path $parentTask "recovery-dirty.txt"), "dirty")
-    Invoke-TestGit $parentTask @("add", "--", "recovery-dirty.txt") | Out-Null
+    [System.IO.File]::WriteAllText((Join-Path $recoveryTask "recovery-dirty.txt"), "dirty")
+    Invoke-TestGit $recoveryTask @("add", "--", "recovery-dirty.txt") | Out-Null
     Assert-Throws {
-        Assert-WorkflowRecoveryPublicationReady $parentTask "dev" "fixture-recovery-dirty" | Out-Null
+        Assert-WorkflowRecoveryPublicationReady $recoveryTask "ai/recovery-fixture" $parentTask $parentCandidate "fixture-recovery-dirty" | Out-Null
     } "Recovery publication must reject tracked task-worktree changes."
-    Invoke-TestGit $parentTask @("reset", "--hard", $parentCandidate) | Out-Null
-    New-TestCommit $parentTask "recovery-uncontained.txt" "recovery-uncontained" | Out-Null
+    Invoke-TestGit $recoveryTask @("reset", "--hard", $parentCandidate) | Out-Null
+    New-TestCommit $recoveryTask "recovery-uncontained.txt" "recovery-uncontained" | Out-Null
     $upstreamRefsBeforeRejectedRecovery = Invoke-TestGit $upstreamRemote @("show-ref")
     Assert-Throws {
-        Assert-WorkflowRecoveryPublicationReady $parentTask "dev" "fixture-recovery-uncontained" | Out-Null
+        Assert-WorkflowRecoveryPublicationReady $recoveryTask "ai/recovery-fixture" $parentTask $parentCandidate "fixture-recovery-uncontained" | Out-Null
     } "Recovery publication must reject a task HEAD not contained by origin/dev."
     Assert-Equal $upstreamRefsBeforeRejectedRecovery (Invoke-TestGit $upstreamRemote @("show-ref")) "Rejected recovery preflight changed upstream remote refs."
-    Invoke-TestGit $parentTask @("reset", "--hard", $parentCandidate) | Out-Null
+    Invoke-TestGit $recoveryTask @("reset", "--hard", $parentCandidate) | Out-Null
+
+    $standaloneRecoveryTask = Join-Path $publicationFixture "standalone-recovery-task"
+    Invoke-TestGit $publicationFixture @("-c", "protocol.file.allow=always", "clone", "--quiet", $parentRemoteUri, $standaloneRecoveryTask) | Out-Null
+    Invoke-TestGit $standaloneRecoveryTask @("switch", "--quiet", "-c", "ai/recovery-standalone") | Out-Null
+    $upstreamRefsBeforeStandaloneRecovery = Invoke-TestGit $upstreamRemote @("show-ref")
+    Assert-Throws {
+        Assert-WorkflowRecoveryPublicationReady $standaloneRecoveryTask "ai/recovery-standalone" $parentTask $parentCandidate "fixture-recovery-standalone" | Out-Null
+    } "A same-shaped standalone repository must not receive recovery publication authority."
+    Assert-Equal $upstreamRefsBeforeStandaloneRecovery (Invoke-TestGit $upstreamRemote @("show-ref")) "Rejected standalone recovery preflight changed upstream remote refs."
 
     Invoke-TestGit $parentTask @("rm", "--cached", "-f", "--", "upstream/opencode") | Out-Null
     Invoke-TestGit $parentTask @("commit", "--quiet", "-m", "remove final gitlink fixture") | Out-Null
@@ -347,6 +358,33 @@ try {
         Confirm-WorkflowProtectedRootSubmoduleAfterCleanup $wrongBranchUninitializedRoot "fixture-wrong-branch-uninitialized-post-cleanup" $upstreamRemoteUri | Out-Null
     } "Post-cleanup verification must not initialize a non-dev protected-root submodule."
     Assert-True (-not (Test-Path -LiteralPath (Join-Path (Join-Path $wrongBranchUninitializedRoot "upstream/opencode") ".git"))) "Wrong-branch post-cleanup verification initialized the protected-root submodule."
+
+    $divergentDevRoot = Join-Path $publicationFixture "protected-root-divergent-dev"
+    Invoke-TestGit $publicationFixture @("-c", "protocol.file.allow=always", "clone", "--quiet", $parentRemoteUri, $divergentDevRoot) | Out-Null
+    Invoke-TestGit $divergentDevRoot @("config", "user.name", "Workflow Script Tests") | Out-Null
+    Invoke-TestGit $divergentDevRoot @("config", "user.email", "workflow-tests@example.invalid") | Out-Null
+    Invoke-TestGit $divergentDevRoot @("config", "protocol.file.allow", "always") | Out-Null
+    Invoke-TestGit $divergentDevRoot @("submodule", "update", "--init", "--", "upstream/opencode") | Out-Null
+    Invoke-TestGit $divergentDevRoot @("reset", "--hard", $parentBase) | Out-Null
+    Invoke-TestGit $divergentDevRoot @("submodule", "update", "--init", "--", "upstream/opencode") | Out-Null
+    New-TestCommit $divergentDevRoot "local-divergence.txt" "local-divergence" | Out-Null
+    $divergentDevSubmodule = Join-Path $divergentDevRoot "upstream/opencode"
+    $divergentDevSubmoduleHead = Invoke-TestGit $divergentDevSubmodule @("rev-parse", "HEAD")
+    Assert-Throws {
+        Confirm-WorkflowProtectedRootSubmoduleAfterCleanup $divergentDevRoot "fixture-divergent-dev-post-cleanup" $upstreamRemoteUri | Out-Null
+    } "Post-cleanup verification must not align a clean non-ancestor local dev root."
+    Assert-Equal $divergentDevSubmoduleHead (Invoke-TestGit $divergentDevSubmodule @("rev-parse", "HEAD")) "Non-ancestor post-cleanup verification mutated an initialized protected-root submodule."
+
+    $divergentDevUninitializedRoot = Join-Path $publicationFixture "protected-root-divergent-dev-uninitialized"
+    Invoke-TestGit $publicationFixture @("-c", "protocol.file.allow=always", "clone", "--quiet", $parentRemoteUri, $divergentDevUninitializedRoot) | Out-Null
+    Invoke-TestGit $divergentDevUninitializedRoot @("config", "user.name", "Workflow Script Tests") | Out-Null
+    Invoke-TestGit $divergentDevUninitializedRoot @("config", "user.email", "workflow-tests@example.invalid") | Out-Null
+    Invoke-TestGit $divergentDevUninitializedRoot @("reset", "--hard", $parentBase) | Out-Null
+    New-TestCommit $divergentDevUninitializedRoot "local-divergence.txt" "local-divergence" | Out-Null
+    Assert-Throws {
+        Confirm-WorkflowProtectedRootSubmoduleAfterCleanup $divergentDevUninitializedRoot "fixture-divergent-dev-uninitialized-post-cleanup" $upstreamRemoteUri | Out-Null
+    } "Post-cleanup verification must not initialize a clean non-ancestor local dev root."
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path (Join-Path $divergentDevUninitializedRoot "upstream/opencode") ".git"))) "Non-ancestor post-cleanup verification initialized the protected-root submodule."
 
     $remoteAheadCommit = New-TestCommit $taskSubmodule "remote-ahead.txt" "remote-ahead"
     Invoke-TestGit $taskSubmodule @("push", "--quiet", "origin", "HEAD:refs/heads/avalonia/publication-fixture") | Out-Null
@@ -581,6 +619,7 @@ try {
     New-TestCommit $cleanupSuperproject "state.txt" "superproject-base" | Out-Null
     Invoke-TestGit $cleanupSuperproject @("-c", "protocol.file.allow=always", "submodule", "add", "--", $cleanupSubmoduleSource, "upstream/opencode") | Out-Null
     Invoke-TestGit $cleanupSuperproject @("commit", "--quiet", "-m", "add cleanup submodule") | Out-Null
+    Invoke-TestGit $cleanupSuperproject @("update-ref", "refs/remotes/origin/dev", "HEAD") | Out-Null
 
     $cleanupTaskRoot = Join-Path $cleanupWorktreeParent "cleanup-task"
     Invoke-TestGit $cleanupSuperproject @("worktree", "add", "--quiet", "-b", "ai/cleanup-fixture", $cleanupTaskRoot) | Out-Null

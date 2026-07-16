@@ -275,7 +275,7 @@ if (-not [string]::IsNullOrWhiteSpace($ExpectedOriginDevCommit) -and -not $origi
 
 $upstreamPublication = "not available; task worktree is absent or no longer a Git repository"
 if ((Test-Path -LiteralPath $taskRoot -PathType Container) -and (Test-WorkflowGitSuccess @("rev-parse", "--show-toplevel") $taskRoot)) {
-    Assert-WorkflowRecoveryPublicationReady $taskRoot $TaskBranch "recovery-publication-preflight" | Out-Null
+    Assert-WorkflowRecoveryPublicationReady $taskRoot $TaskBranch $ProtectedRoot $originDev "recovery-publication-preflight" | Out-Null
     $publication = Ensure-WorkflowOutgoingSubmoduleGitlinksPublished $taskRoot $ExpectedSubmoduleRemote $UpstreamBranch "origin/dev" "HEAD" "recovery-gitlink-publication"
     $upstreamPublication = $publication.State
 }
