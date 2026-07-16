@@ -49,6 +49,8 @@ internal static class Program
 
     internal static Action<string>? BeforeNormalizedArchiveValidationForTesting { get; set; }
 
+    internal static Action<string>? AfterNormalizedArchiveValidationForTesting { get; set; }
+
     internal static Func<string>? CurrentRuntimeIdentifierForTesting { get; set; }
 
     internal static Func<bool>? IsWindowsHostForTesting { get; set; }
@@ -602,12 +604,12 @@ internal static class Program
             checkoutIdentity.Discriminator).ConfigureAwait(false);
         try
         {
-            var linuxSourceArchive = await MapWindowsPathForWslAsync(wslPath, selectedDistro, git, sourceArchive).ConfigureAwait(false);
-            await PrepareWslBuildWorkspaceAsync(wslPath, selectedDistro, workspaceRoot, sourceRoot, outputRoot, linuxSourceArchive, buildInputProof).ConfigureAwait(false);
+            var linuxSourceArchive = await MapWindowsPathForWslAsync(wslPath, selectedDistro, git, sourceArchive.Path).ConfigureAwait(false);
+            await PrepareWslBuildWorkspaceAsync(wslPath, selectedDistro, workspaceRoot, sourceRoot, outputRoot, linuxSourceArchive, sourceArchive.Sha256, buildInputProof).ConfigureAwait(false);
         }
         finally
         {
-            File.Delete(sourceArchive);
+            File.Delete(sourceArchive.Path);
         }
 
         // Tool probing is deliberately after exact-object archive normalization and
@@ -1044,7 +1046,7 @@ internal static class Program
         return value.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? value[prefix.Length..].Trim() : null;
     }
 
-    private static async Task<string> ExportAndNormalizeTrackedUpstreamSourceArchiveAsync(
+    private static async Task<ValidatedSourceArchive> ExportAndNormalizeTrackedUpstreamSourceArchiveAsync(
         string repoRoot,
         GitTool git,
         string upstreamRoot,
@@ -1073,8 +1075,8 @@ internal static class Program
                 Fail("Git archive did not produce the exact parent-gitlink tracked-source export for managed WSL sidecar auto-build.");
             }
 
-            NormalizeTrackedSourceArchive(sourceArchivePath, normalizedArchivePath, proof);
-            return normalizedArchivePath;
+            var archiveSha256 = NormalizeTrackedSourceArchive(sourceArchivePath, normalizedArchivePath, proof);
+            return new ValidatedSourceArchive(normalizedArchivePath, archiveSha256);
         }
         finally
         {
@@ -1086,7 +1088,7 @@ internal static class Program
         }
     }
 
-    private static void NormalizeTrackedSourceArchive(string sourceArchivePath, string normalizedArchivePath, SidecarBuildInputProof proof)
+    private static string NormalizeTrackedSourceArchive(string sourceArchivePath, string normalizedArchivePath, SidecarBuildInputProof proof)
     {
         var temporaryPath = normalizedArchivePath + ".tmp";
         File.Delete(temporaryPath);
@@ -1140,6 +1142,7 @@ internal static class Program
 
             BeforeNormalizedArchiveValidationForTesting?.Invoke(temporaryPath);
 
+            string archiveSha256;
             using (var normalizedArchive = new FileStream(temporaryPath, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
                 var normalizedLayout = ReadAndValidateTrackedSourceArchive(normalizedArchive, proof.ParentGitlink);
@@ -1150,9 +1153,14 @@ internal static class Program
 
                 normalizedArchive.Position = 0;
                 _ = ReadSelectedProofArchiveFiles(normalizedArchive, normalizedLayout, proof, expectNormalized: true);
+                normalizedArchive.Position = 0;
+                archiveSha256 = Convert.ToHexString(SHA256.HashData(normalizedArchive));
             }
 
+            AfterNormalizedArchiveValidationForTesting?.Invoke(temporaryPath);
+
             File.Move(temporaryPath, normalizedArchivePath, overwrite: false);
+            return archiveSha256;
         }
         finally
         {
@@ -1404,6 +1412,7 @@ internal static class Program
         string sourceRoot,
         string outputRoot,
         string linuxSourceArchive,
+        string expectedArchiveSha256,
         SidecarBuildInputProof proof)
     {
         var script = string.Join("\n", new[]
@@ -1417,6 +1426,7 @@ internal static class Program
             "source=$2",
             "output=$3",
             "archive=$4",
+            "expected_archive_hash=$5",
             "case \"$workspace\" in /mnt|/mnt/*|'') fail 'Managed WSL sidecar build workspace must be WSL-local, not /mnt/<drive>.' ;; esac",
             "case \"$source\" in \"$workspace\"/*) ;; *) fail 'Managed WSL sidecar source path escaped workspace.' ;; esac",
             "case \"$output\" in \"$workspace\"/*) ;; *) fail 'Managed WSL sidecar output path escaped workspace.' ;; esac",
@@ -1436,10 +1446,55 @@ internal static class Program
             "mkdir -p -- \"$source.tmp\" \"$output\"",
             "check_no_symlink_prefix \"$source.tmp\"",
             "check_no_symlink_prefix \"$output\"",
-            "tar -xf \"$archive\" -C \"$source.tmp\"",
+            "archive_copy=$workspace/.tracked-source.$$.tar",
+            "check_no_symlink_prefix \"$archive_copy\"",
+            "rm -f -- \"$archive_copy\"",
+            "/usr/bin/python3 -I -S - \"$archive\" \"$archive_copy\" \"$expected_archive_hash\" <<'__OCA_IMMUTABLE_ARCHIVE_COPY__'",
+            "import hashlib, os, stat, sys",
+            "source_path, destination_path, expected_hash = sys.argv[1:4]",
+            "source_fd = os.open(source_path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC)",
+            "destination_fd = -1",
+            "try:",
+            "    source_stat = os.fstat(source_fd)",
+            "    if not stat.S_ISREG(source_stat.st_mode) or source_stat.st_size <= 0:",
+            "        raise RuntimeError('tracked source archive is not a nonempty regular file')",
+            "    destination_fd = os.open(destination_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)",
+            "    digest = hashlib.sha256()",
+            "    copied = 0",
+            "    while True:",
+            "        chunk = os.read(source_fd, 65536)",
+            "        if not chunk:",
+            "            break",
+            "        digest.update(chunk)",
+            "        view = memoryview(chunk)",
+            "        while view:",
+            "            written = os.write(destination_fd, view)",
+            "            if written <= 0:",
+            "                raise RuntimeError('tracked source archive immutable copy failed')",
+            "            view = view[written:]",
+            "        copied += len(chunk)",
+            "    if copied != source_stat.st_size or digest.hexdigest().lower() != expected_hash.lower():",
+            "        raise RuntimeError('tracked source archive hash mismatch after validation')",
+            "    os.fsync(destination_fd)",
+            "except:",
+            "    if destination_fd >= 0:",
+            "        os.close(destination_fd)",
+            "        destination_fd = -1",
+            "    try:",
+            "        os.unlink(destination_path)",
+            "    except FileNotFoundError:",
+            "        pass",
+            "    raise",
+            "finally:",
+            "    if destination_fd >= 0:",
+            "        os.close(destination_fd)",
+            "    os.close(source_fd)",
+            "__OCA_IMMUTABLE_ARCHIVE_COPY__",
+            "tar --no-same-owner --no-same-permissions -xf \"$archive_copy\" -C \"$source.tmp\"",
+            "rm -f -- \"$archive_copy\"",
             "materialize_archive_symlinks \"$source.tmp\"",
             "if find \"$source.tmp\" -type l -print -quit | grep -q .; then fail 'Tracked source archive contains symlinks; refusing managed WSL sidecar auto-build input.'; fi",
-            "shift 4",
+            "shift 5",
             "while [ \"$#\" -gt 0 ]; do [ \"$#\" -ge 2 ] || fail 'Managed WSL selected-source verification arguments are incomplete.'; relative=$1; expected=$2; shift 2; case \"$relative\" in /*|*\\\\*|''|*//* ) fail 'Managed WSL selected-source verification path is unsafe.' ;; esac; case \"/$relative/\" in */../*|*/./*) fail 'Managed WSL selected-source verification path is unsafe.' ;; esac; materialized=\"$source.tmp/$relative\"; [ -f \"$materialized\" ] && [ ! -L \"$materialized\" ] || fail 'Managed WSL selected-source materialization is missing a required regular file.'; actual=$(sha256sum -- \"$materialized\") || fail 'Unable to hash managed WSL selected-source materialization.'; actual=${actual%% *}; [ \"$actual\" = \"$expected\" ] || fail 'Managed WSL selected-source materialization does not match normalized exact-object proof.'; done",
             "check_no_symlink_prefix \"$source\"",
             "check_no_symlink_prefix \"$source.old\"",
@@ -1454,7 +1509,7 @@ internal static class Program
 
         var arguments = new List<string>
         {
-            "--exec", "/bin/bash", "-lc", script, "oca-managed-wsl-prepare", workspaceRoot, sourceRoot, outputRoot, linuxSourceArchive,
+            "--exec", "/bin/bash", "-lc", script, "oca-managed-wsl-prepare", workspaceRoot, sourceRoot, outputRoot, linuxSourceArchive, expectedArchiveSha256,
         };
         foreach (var relativePath in proof.SelectedSourceFilePaths)
         {
@@ -4948,6 +5003,8 @@ Options:
         string ExecutablePath,
         ManagedWslPackageBuildProvenance Provenance);
 
+    private sealed record ValidatedSourceArchive(string Path, string Sha256);
+
     private sealed record ManagedWslPackageBuildProvenance(
         string Kind,
         string? SidecarIdentityHash,
@@ -5105,6 +5162,7 @@ internal sealed record CommandLineOptions(
         index++;
         return args[index];
     }
+
 }
 
 internal sealed record SidecarLayout(string DistName, string AssetName, string ExecutableName);

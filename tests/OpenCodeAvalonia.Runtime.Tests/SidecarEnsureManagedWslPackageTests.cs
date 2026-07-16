@@ -445,8 +445,13 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Assert.Contains(scripts, script => script.Contains("$HOME/.cache", StringComparison.Ordinal));
         Assert.Contains(wslArguments, argument => argument.Contains("/opencodeavalonia/dev-builds/", StringComparison.Ordinal));
         Assert.DoesNotContain(wslArguments, argument => argument.Contains("/opencode-avalonia/", StringComparison.Ordinal));
-        Assert.Contains(scripts, script => script.Contains("tar -xf", StringComparison.Ordinal));
-        var prepareScript = Assert.Single(scripts.Where(static script => script.Contains("tar -xf \"$archive\" -C \"$source.tmp\"", StringComparison.Ordinal)));
+        Assert.Contains(scripts, script => script.Contains("tar --no-same-owner --no-same-permissions -xf", StringComparison.Ordinal));
+        var prepareScript = Assert.Single(scripts.Where(static script => script.Contains("tar --no-same-owner --no-same-permissions -xf \"$archive_copy\" -C \"$source.tmp\"", StringComparison.Ordinal)));
+        Assert.Contains("os.O_NOFOLLOW", prepareScript, StringComparison.Ordinal);
+        Assert.Contains("os.O_NONBLOCK", prepareScript, StringComparison.Ordinal);
+        Assert.Contains("os.fstat(source_fd)", prepareScript, StringComparison.Ordinal);
+        Assert.Contains("stat.S_ISREG", prepareScript, StringComparison.Ordinal);
+        Assert.Contains("digest.hexdigest().lower() != expected_hash.lower()", prepareScript, StringComparison.Ordinal);
         Assert.Contains("materialize_archive_symlinks()", prepareScript, StringComparison.Ordinal);
         Assert.Contains("readlink -- \"$link\"", prepareScript, StringComparison.Ordinal);
         Assert.Contains("realpath -m", prepareScript, StringComparison.Ordinal);
@@ -455,7 +460,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Assert.Contains("done < \"$list\"", prepareScript, StringComparison.Ordinal);
         Assert.DoesNotContain("< <(", prepareScript, StringComparison.Ordinal);
         Assert.True(
-            prepareScript.IndexOf("tar -xf \"$archive\" -C \"$source.tmp\"", StringComparison.Ordinal) < prepareScript.IndexOf("materialize_archive_symlinks \"$source.tmp\"", StringComparison.Ordinal),
+            prepareScript.IndexOf("tar --no-same-owner --no-same-permissions -xf \"$archive_copy\" -C \"$source.tmp\"", StringComparison.Ordinal) < prepareScript.IndexOf("materialize_archive_symlinks \"$source.tmp\"", StringComparison.Ordinal),
             prepareScript);
         Assert.True(
             prepareScript.IndexOf("materialize_archive_symlinks \"$source.tmp\"", StringComparison.Ordinal) < prepareScript.IndexOf("Tracked source archive contains symlinks", StringComparison.Ordinal),
@@ -555,6 +560,29 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
             ResetProgramTestHooks();
         }
 
+        Assert.Equal(0, runner.BunProbeCount);
+        Assert.Equal(0, runner.InstallCommandCount);
+        Assert.Equal(0, runner.BuildCommandCount);
+    }
+
+    [Fact]
+    public async Task ManagedWslArchiveHandoffRejectsReplacementAfterValidationBeforeAnyBunProcess()
+    {
+        using var repo = FakeSidecarEnsureRepo.Create(root, "post-validation-replacement");
+        var runner = new RecordingSidecarEnsureProcessRunner(repo);
+        InstallProgramTestHooks(runner);
+        Program.AfterNormalizedArchiveValidationForTesting = ReplaceUnrelatedArchivePayload;
+        try
+        {
+            Assert.Equal(1, await Program.Main(
+                ["--target-dir", Path.Combine(root, "post-validation-replacement-app"), "--repo-root", repo.Root, "--managed-wsl-package-only"]));
+        }
+        finally
+        {
+            ResetProgramTestHooks();
+        }
+
+        Assert.Equal(0, runner.PrepareVerificationCount);
         Assert.Equal(0, runner.BunProbeCount);
         Assert.Equal(0, runner.InstallCommandCount);
         Assert.Equal(0, runner.BuildCommandCount);
@@ -2043,6 +2071,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Assert.Contains("ResolveWslExe", helper, StringComparison.Ordinal);
         Assert.Contains("verified WSL launch context", helper, StringComparison.Ordinal);
         Assert.Contains("ValidateResolvedManagedWslDistro(resolved.Distro)", helper, StringComparison.Ordinal);
+        Assert.Contains("ApplyWslHostEnvironmentAllowlist(startInfo)", helper, StringComparison.Ordinal);
         Assert.Contains("VerifiedSidecarLaunchTicket.Create", helper, StringComparison.Ordinal);
         Assert.Contains("StartInteractive(startInfo, ticket)", helper, StringComparison.Ordinal);
         Assert.DoesNotContain("resolve-current", helper, StringComparison.Ordinal);
@@ -2067,6 +2096,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Assert.DoesNotContain("exec \"$sidecar\" \"$@\"", helper, StringComparison.Ordinal);
         Assert.DoesNotContain("Start-Process", helper, StringComparison.OrdinalIgnoreCase);
         AssertScriptOrder(helper, "ValidateResolvedManagedWslDistro(resolved.Distro)", "var wslExe = ResolveWslExe()");
+        AssertScriptOrder(helper, "ApplyWslHostEnvironmentAllowlist(startInfo)", "startInfo.ArgumentList.Add(\"--distribution\")");
 
         AssertScriptOrder(
             devScript,
@@ -2376,6 +2406,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Program.ProcessRunnerForTesting = null;
         Program.ExactGitObjectReaderForTesting = null;
         Program.BeforeNormalizedArchiveValidationForTesting = null;
+        Program.AfterNormalizedArchiveValidationForTesting = null;
         Program.CurrentRuntimeIdentifierForTesting = null;
         Program.IsWindowsHostForTesting = null;
         Program.TempPathForTesting = null;
@@ -2723,9 +2754,12 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
                 return Success(request.Arguments[^1] + "\n");
             }
 
-            if (script.Contains("tar -xf \"$archive\" -C \"$source.tmp\"", StringComparison.Ordinal))
+            if (script.Contains("tar --no-same-owner --no-same-permissions -xf \"$archive_copy\" -C \"$source.tmp\"", StringComparison.Ordinal))
             {
-                ValidatePreparedArchive(request);
+                if (!ValidatePreparedArchive(request))
+                {
+                    return new ProcessResult(7, string.Empty, "tracked source archive hash mismatch after validation");
+                }
                 PrepareVerificationCount++;
                 return Success(string.Empty);
             }
@@ -2839,14 +2873,21 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
             });
         }
 
-        private void ValidatePreparedArchive(ProcessRequest request)
+        private bool ValidatePreparedArchive(ProcessRequest request)
         {
             var marker = Array.IndexOf(request.Arguments.ToArray(), "oca-managed-wsl-prepare");
             Assert.True(marker >= 0);
             PreparedWorkspaceRoots.Add(request.Arguments[marker + 1]);
             var archivePath = request.Arguments[marker + 4];
+            if (!string.Equals(
+                    request.Arguments[marker + 5],
+                    Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(archivePath))),
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
             var expectedHashes = new Dictionary<string, string>(StringComparer.Ordinal);
-            for (var index = marker + 5; index < request.Arguments.Count; index += 2)
+            for (var index = marker + 6; index < request.Arguments.Count; index += 2)
             {
                 expectedHashes.Add(request.Arguments[index], request.Arguments[index + 1]);
             }
@@ -2881,6 +2922,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
             }
 
             Assert.Equal(expectedHashes.Keys.OrderBy(static path => path), preparedSourceFiles.Keys.OrderBy(static path => path));
+            return true;
         }
     }
 

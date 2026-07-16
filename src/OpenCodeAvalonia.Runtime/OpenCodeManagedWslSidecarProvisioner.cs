@@ -196,6 +196,7 @@ internal sealed class OpenCodeManagedWslProcessCommandRunner : IOpenCodeManagedW
 internal static class OpenCodeManagedWslSidecarProvisioner
 {
     private const int ManifestSchemaVersion = 2;
+    private const int MaxManifestBytes = 1024 * 1024;
     private const int MaxArchiveEntryCount = 32;
     private const long MaxArchiveUncompressedBytes = 512L * 1024L * 1024L;
     private const string ManifestEnvironmentOverride = "OPENCODE_AVALONIA_WSL_PACKAGE_ASSET_ROOT";
@@ -312,7 +313,24 @@ internal static class OpenCodeManagedWslSidecarProvisioner
             throw new FileNotFoundException("The managed WSL sidecar package archive was not found.", archivePath);
         }
 
-        using var document = JsonDocument.Parse(File.ReadAllText(manifestPath));
+        using var manifestStream = new FileStream(
+            manifestPath,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.Read | FileShare.Delete,
+            bufferSize: 4096,
+            FileOptions.SequentialScan);
+        if (manifestStream.Length <= 0 || manifestStream.Length > MaxManifestBytes)
+        {
+            throw new InvalidOperationException($"Managed WSL sidecar manifest '{manifestPath}' exceeds its safe size limit.");
+        }
+
+        using var document = JsonDocument.Parse(manifestStream, new JsonDocumentOptions
+        {
+            AllowTrailingCommas = false,
+            CommentHandling = JsonCommentHandling.Disallow,
+            MaxDepth = 32,
+        });
         var root = document.RootElement;
         if (HasIntProperty(root, "schemaVersion", 1))
         {
@@ -338,7 +356,14 @@ internal static class OpenCodeManagedWslSidecarProvisioner
         var archive = root.GetProperty("archive");
         RequireString(archive, "fileName", Path.GetFileName(archivePath), manifestPath);
         var expectedArchiveHash = GetRequiredString(archive, "sha256", manifestPath);
-        var actualArchiveHash = GetFileSha256(archivePath);
+        using var archiveStream = new FileStream(
+            archivePath,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.Read | FileShare.Delete,
+            bufferSize: 64 * 1024,
+            FileOptions.SequentialScan);
+        var actualArchiveHash = Convert.ToHexString(SHA256.HashData(archiveStream));
         if (!string.Equals(expectedArchiveHash, actualArchiveHash, StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException($"Managed WSL sidecar archive '{archivePath}' does not match manifest SHA-256.");
@@ -353,7 +378,8 @@ internal static class OpenCodeManagedWslSidecarProvisioner
         }
 
         var expectedExecutableHash = GetRequiredString(executable, "sha256", manifestPath);
-        ValidateArchiveEntries(archivePath, executableRelativePath, expectedExecutableHash);
+        archiveStream.Position = 0;
+        ValidateArchiveEntries(archiveStream, archivePath, executableRelativePath, expectedExecutableHash);
 
         var buildProvenance = ValidateBuildProvenance(root, manifestPath);
         var stampJson = CreateStampJson(asset, version, expectedExecutableHash, buildProvenance);
@@ -372,13 +398,22 @@ internal static class OpenCodeManagedWslSidecarProvisioner
 
     internal static void ValidateArchiveEntries(string archivePath, string executableRelativePath, string expectedExecutableSha256)
     {
+        using var file = File.OpenRead(archivePath);
+        ValidateArchiveEntries(file, archivePath, executableRelativePath, expectedExecutableSha256);
+    }
+
+    private static void ValidateArchiveEntries(
+        Stream archiveStream,
+        string archivePath,
+        string executableRelativePath,
+        string expectedExecutableSha256)
+    {
         var seenTargets = new HashSet<string>(StringComparer.Ordinal);
         var directoryTargets = new HashSet<string>(StringComparer.Ordinal);
         var fileTargets = new HashSet<string>(StringComparer.Ordinal);
         var entryCount = 0;
         long totalBytes = 0;
-        using var file = File.OpenRead(archivePath);
-        using var gzip = new GZipStream(file, CompressionMode.Decompress);
+        using var gzip = new GZipStream(archiveStream, CompressionMode.Decompress, leaveOpen: true);
         using var reader = new TarReader(gzip, leaveOpen: false);
         TarEntry? entry;
         while ((entry = reader.GetNextEntry(copyData: false)) is not null)
@@ -442,6 +477,7 @@ internal static class OpenCodeManagedWslSidecarProvisioner
             ShellPathSegment(packageAsset.ArchiveSha256.ToLowerInvariant()),
             ShellPathSegment(packageAsset.BuildProvenance.Digest));
         var stamp = packageAsset.StampJson.Replace("'", "'\\''", StringComparison.Ordinal);
+        var archiveCopyVerifier = OpenCodeManagedWslRunnerSupervisor.ShellQuote(ImmutableArchiveCopyPython);
         return string.Join(
             "\n",
             "set -eu",
@@ -467,8 +503,6 @@ internal static class OpenCodeManagedWslSidecarProvisioner
             "check_no_symlink_prefix \"$target\"",
             "check_no_symlink_prefix \"$exe\"",
             "check_no_symlink_prefix \"$stamp\"",
-            "archive_hash=$(sha256sum -- \"$archive\" | cut -d ' ' -f 1)",
-            "[ \"$archive_hash\" = '" + packageAsset.ArchiveSha256.ToLowerInvariant() + "' ] || [ \"$archive_hash\" = '" + packageAsset.ArchiveSha256.ToUpperInvariant() + "' ] || fail 'Managed WSL sidecar package archive hash mismatch inside WSL.'",
             "mkdir -p \"$cache_root\"",
             "check_no_symlink_prefix \"$cache_root\"",
             "chmod 700 \"$cache_root\"",
@@ -482,7 +516,12 @@ internal static class OpenCodeManagedWslSidecarProvisioner
             "check_no_symlink_prefix \"$old\"",
             "rm -rf -- \"$stage\"",
             "mkdir -p \"$stage\"",
-            "tar -xzf \"$archive\" -C \"$stage\"",
+            "chmod 700 \"$stage\"",
+            "archive_copy_verifier=" + archiveCopyVerifier,
+            "staged_archive=$stage/package.tar.gz",
+            "/usr/bin/python3 -I -S -c \"$archive_copy_verifier\" \"$archive\" \"$staged_archive\" '" + packageAsset.ArchiveSha256.ToLowerInvariant() + "'",
+            "tar --no-same-owner --no-same-permissions -xzf \"$staged_archive\" -C \"$stage\"",
+            "rm -f -- \"$staged_archive\"",
             "[ -f \"$stage/" + packageAsset.ExecutableRelativePath + "\" ] || fail 'Managed WSL sidecar archive did not extract the expected executable.'",
             "actual_hash=$(sha256sum -- \"$stage/" + packageAsset.ExecutableRelativePath + "\" | cut -d ' ' -f 1)",
             "[ \"$actual_hash\" = '" + packageAsset.ExecutableSha256.ToLowerInvariant() + "' ] || [ \"$actual_hash\" = '" + packageAsset.ExecutableSha256.ToUpperInvariant() + "' ] || fail 'Managed WSL sidecar executable hash mismatch after extraction.'",
@@ -503,6 +542,49 @@ internal static class OpenCodeManagedWslSidecarProvisioner
             "rm -rf -- \"$old\"",
             "printf '%s\\n%s\\n' '__OCA_EXECUTABLE_PATH__' \"$exe\"");
     }
+
+    private const string ImmutableArchiveCopyPython = """
+import hashlib, os, stat, sys
+
+source_path, destination_path, expected_hash = sys.argv[1:4]
+source = os.open(source_path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC)
+destination = -1
+try:
+    source_stat = os.fstat(source)
+    if not stat.S_ISREG(source_stat.st_mode) or source_stat.st_size <= 0:
+        raise RuntimeError("package archive is not a nonempty regular file")
+    destination = os.open(destination_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    digest = hashlib.sha256()
+    copied = 0
+    while True:
+        chunk = os.read(source, 65536)
+        if not chunk:
+            break
+        digest.update(chunk)
+        view = memoryview(chunk)
+        while view:
+            written = os.write(destination, view)
+            if written <= 0:
+                raise RuntimeError("package archive immutable copy failed")
+            view = view[written:]
+        copied += len(chunk)
+    if copied != source_stat.st_size or digest.hexdigest().lower() != expected_hash.lower():
+        raise RuntimeError("package archive hash mismatch inside WSL")
+    os.fsync(destination)
+except:
+    if destination >= 0:
+        os.close(destination)
+        destination = -1
+    try:
+        os.unlink(destination_path)
+    except FileNotFoundError:
+        pass
+    raise
+finally:
+    if destination >= 0:
+        os.close(destination)
+    os.close(source)
+""";
 
     internal static string CreatePreflightScript()
     {

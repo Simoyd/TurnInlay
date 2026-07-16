@@ -23,6 +23,7 @@ import base64, fcntl, hashlib, json, os, stat, sys
 
 MAX_STAMP = 1024 * 1024
 MAX_SCALAR = 4096
+MAX_DEPTH = 32
 
 def fail(message):
     raise RuntimeError(message)
@@ -35,25 +36,29 @@ def object_no_duplicates(pairs):
         result[key] = value
     return result
 
-def check_scalars(value):
+def check_scalars(value, depth=0):
+    if depth > MAX_DEPTH:
+        fail("JSON depth exceeds verifier limit")
     if isinstance(value, str):
         if len(value) > MAX_SCALAR:
             fail("oversized JSON string")
     elif isinstance(value, list):
         for item in value:
-            check_scalars(item)
+            check_scalars(item, depth + 1)
     elif isinstance(value, dict):
         for key, item in value.items():
             if len(key) > MAX_SCALAR:
                 fail("oversized JSON property name")
-            check_scalars(item)
+            check_scalars(item, depth + 1)
 
 def decode_json(encoded):
     if len(encoded) > 16384:
         fail("expected facts are oversized")
     padding = "=" * ((4 - len(encoded) % 4) % 4)
     raw = base64.urlsafe_b64decode((encoded + padding).encode("ascii"))
-    return json.loads(raw.decode("utf-8", "strict"), object_pairs_hook=object_no_duplicates)
+    value = json.loads(raw.decode("utf-8", "strict"), object_pairs_hook=object_no_duplicates)
+    check_scalars(value)
+    return value
 
 def open_parent_no_follow(path):
     if not path.startswith("/"):
@@ -96,8 +101,11 @@ parent, executable_name = open_parent_no_follow(candidate)
 try:
     if executable_name != expected["executableName"]:
         fail("executable name mismatch")
-    stamp_fd = os.open("opencode-dev-sidecar.stamp.json", os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=parent)
+    stamp_fd = os.open("opencode-dev-sidecar.stamp.json", os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=parent)
     try:
+        stamp_stat = os.fstat(stamp_fd)
+        if not stat.S_ISREG(stamp_stat.st_mode) or stamp_stat.st_size <= 0 or stamp_stat.st_size > MAX_STAMP:
+            fail("stamp is not a bounded nonempty regular file")
         stamp_bytes = read_bounded(stamp_fd)
     finally:
         os.close(stamp_fd)
@@ -107,7 +115,7 @@ try:
     stamped_hash = stamp_doc.get("appLocal", stamp_doc.get("cache", {})).get("executableSha256")
     if stamp_doc["schemaVersion"] != expected["schemaVersion"] or identity["devVersion"] != expected["devVersion"] or identity["runtimeIdentifier"] != expected["runtimeIdentifier"] or identity["parentGitlink"] != expected["parentGitlink"] or identity["upstreamCommit"] != expected["upstreamCommit"] or identity["executableName"] != expected["executableName"] or stamped_hash.lower() != expected["executableSha256"].lower():
         fail("provenance stamp mismatch")
-    source = os.open(executable_name, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=parent)
+    source = os.open(executable_name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=parent)
 finally:
     os.close(parent)
 
@@ -386,7 +394,7 @@ os.execve(sealed_path, [sealed_path] + sidecar_args, os.environ)
             "sidecar_is_verified_image() { target_pid=$1; target_exe=$(readlink \"/proc/$target_pid/exe\" 2>/dev/null || true); case \"$target_exe\" in /memfd:opencodeavalonia-sidecar*|memfd:opencodeavalonia-sidecar*) return 0 ;; esac; target_cmdline=$(tr '\\0' '\\n' < \"/proc/$target_pid/cmdline\" 2>/dev/null || true); printf '%s\\n' \"$target_cmdline\" | grep -E '^/proc/self/fd/[0-9]+$' >/dev/null 2>&1; }",
             "classify_target_group() { cleanup_status=no-live-target; cleanup_evidence=no-sidecar-launched; [ -n \"${sidecar_pid:-}\" ] || return 2; [ -n \"${sidecar_pgid:-}\" ] || { cleanup_status=uncertain; cleanup_evidence=missing-sidecar-pgid; return 1; }; [ \"$sidecar_pgid\" = \"$sidecar_pid\" ] || { cleanup_status=uncertain; cleanup_evidence=sidecar-pgid-mismatch; return 1; }; if ! kill -0 \"$sidecar_pid\" 2>/dev/null && ! group_has_live_members; then cleanup_status=no-live-target; cleanup_evidence=target-group-not-running; return 2; fi; current_start=$(awk '{print $22}' \"/proc/$sidecar_pid/stat\" 2>/dev/null || true); [ -n \"$current_start\" ] || { if ! group_has_live_members; then cleanup_status=no-live-target; cleanup_evidence=target-group-not-running; return 2; fi; cleanup_status=uncertain; cleanup_evidence=target-process-metadata-unavailable; return 1; }; [ -n \"${sidecar_start:-}\" ] || { cleanup_status=uncertain; cleanup_evidence=missing-sidecar-start; return 1; }; [ \"$current_start\" = \"$sidecar_start\" ] || { cleanup_status=uncertain; cleanup_evidence=target-start-mismatch; return 1; }; sidecar_is_verified_image \"$sidecar_pid\" || { cleanup_status=uncertain; cleanup_evidence=target-executable-is-not-sealed-image; return 1; }; cleanup_status=live-owned-target; cleanup_evidence=pid-start-pgid-sealed-image-verified; return 0; }",
             "wait_for_group_exit() { i=0; while group_has_live_members && [ $i -lt " + RunnerTerminatePollCount + " ]; do i=$((i + 1)); sleep 0.1; done; ! group_has_live_members; }",
-            "stop_owned_group() { classify_target_group; stop_evidence=$cleanup_evidence; stop_uncertain=0; case \"$cleanup_status\" in no-live-target) return 0 ;; uncertain) [ -n \"${sidecar_pid:-}\" ] && [ -n \"${sidecar_pgid:-}\" ] && [ \"$sidecar_pgid\" = \"$sidecar_pid\" ] && group_has_live_members || return 1; stop_uncertain=1 ;; esac; kill -TERM -\"$sidecar_pgid\" 2>/dev/null || true; if wait_for_group_exit; then if [ \"$stop_uncertain\" = \"1\" ]; then cleanup_status=uncertain; cleanup_evidence=term-stopped-in-memory-group-after-$stop_evidence; return 1; else cleanup_status=cleanup-success; cleanup_evidence=term-stopped-owned-group; return 0; fi; fi; kill -KILL -\"$sidecar_pgid\" 2>/dev/null || true; if wait_for_group_exit; then if [ \"$stop_uncertain\" = \"1\" ]; then cleanup_status=uncertain; cleanup_evidence=kill-stopped-in-memory-group-after-$stop_evidence; return 1; else cleanup_status=cleanup-success; cleanup_evidence=kill-stopped-owned-group; return 0; fi; fi; cleanup_status=uncertain; cleanup_evidence=owned-group-survived-kill-after-$stop_evidence; return 1; }",
+            "stop_owned_group() { classify_target_group; stop_evidence=$cleanup_evidence; case \"$cleanup_status\" in no-live-target) return 0 ;; uncertain) return 1 ;; esac; kill -TERM -\"$sidecar_pgid\" 2>/dev/null || true; if wait_for_group_exit; then cleanup_status=cleanup-success; cleanup_evidence=term-stopped-owned-group; return 0; fi; kill -KILL -\"$sidecar_pgid\" 2>/dev/null || true; if wait_for_group_exit; then cleanup_status=cleanup-success; cleanup_evidence=kill-stopped-owned-group; return 0; fi; cleanup_status=uncertain; cleanup_evidence=owned-group-survived-kill-after-$stop_evidence; return 1; }",
             "mark_cleanup_uncertain() { { printf 'cleanup_status=%s\\n' \"$cleanup_status\"; printf 'cleanup_evidence=%s\\n' \"$cleanup_evidence\"; } >> \"$metadata\" 2>/dev/null || true; }",
             "stop_log_readers() { [ -n \"${stdout_tail:-}\" ] && kill \"$stdout_tail\" 2>/dev/null || true; [ -n \"${stderr_tail:-}\" ] && kill \"$stderr_tail\" 2>/dev/null || true; [ -n \"${stdout_reader:-}\" ] && kill \"$stdout_reader\" 2>/dev/null || true; [ -n \"${stderr_reader:-}\" ] && kill \"$stderr_reader\" 2>/dev/null || true; [ -n \"${stdout_tail:-}\" ] && wait \"$stdout_tail\" 2>/dev/null || true; [ -n \"${stderr_tail:-}\" ] && wait \"$stderr_tail\" 2>/dev/null || true; [ -n \"${stdout_reader:-}\" ] && wait \"$stdout_reader\" 2>/dev/null || true; [ -n \"${stderr_reader:-}\" ] && wait \"$stderr_reader\" 2>/dev/null || true; }",
             "cleanup_resources() { cleanup_succeeded=0; if stop_owned_group; then cleanup_succeeded=1; else mark_cleanup_uncertain; fi; stop_log_readers; rm -f -- \"$stdout_pipe\" \"$stderr_pipe\"; [ \"$cleanup_succeeded\" = \"1\" ] && rm -f -- \"$metadata\" \"$stdout_log\" \"$stderr_log\"; }",
@@ -406,7 +414,7 @@ os.execve(sealed_path, [sealed_path] + sidecar_args, os.environ)
             "while IFS= read -r line; do handle_line \"$line\"; done < \"$stderr_pipe\" & stderr_reader=$!",
             "tail -n +1 -f \"$stdout_log\" > \"$stdout_pipe\" & stdout_tail=$!",
             "tail -n +1 -f \"$stderr_log\" > \"$stderr_pipe\" & stderr_tail=$!",
-            "( set +e; while IFS= read -r _; do :; done; cleanup_resources; kill -TERM $$ 2>/dev/null || true ) <&3 & liveness_reader=$!",
+            "( set +e; while IFS= read -r _; do :; done; kill -TERM $$ 2>/dev/null || true ) <&3 & liveness_reader=$!",
             "wait \"$sidecar_pid\"",
         };
 

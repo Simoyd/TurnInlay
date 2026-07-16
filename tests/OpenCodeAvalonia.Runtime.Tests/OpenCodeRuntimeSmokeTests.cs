@@ -2016,22 +2016,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
     public void ManagedWslProvenanceOutputRequiresActualExecutableHash()
     {
         var asset = new OpenCodeRuntimeSidecarAsset("linux-x64", "opencode-linux-x64-baseline.tar.gz", "opencode");
-        var stamp = JsonSerializer.Serialize(new Dictionary<string, object?>
-        {
-            ["schemaVersion"] = 1,
-            ["identity"] = new Dictionary<string, object?>
-            {
-                ["devVersion"] = OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
-                ["runtimeIdentifier"] = asset.RuntimeIdentifier,
-                ["parentGitlink"] = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
-                ["upstreamCommit"] = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
-                ["executableName"] = asset.ExecutableName,
-            },
-            ["appLocal"] = new Dictionary<string, object?>
-            {
-                ["executableSha256"] = "ABC123",
-            },
-        });
+        var stamp = CreateExactProvenanceStamp(asset, OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion, "ABC123");
 
         var exception = Assert.Throws<InvalidOperationException>(() =>
             OpenCodeRuntimeSidecarResolver.ValidateManagedWslProvenanceOutput(
@@ -2052,22 +2037,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
     {
         var asset = new OpenCodeRuntimeSidecarAsset("linux-x64", "opencode-linux-x64-baseline.tar.gz", "opencode");
         var executableHash = "ABC123";
-        var stamp = JsonSerializer.Serialize(new Dictionary<string, object?>
-        {
-            ["schemaVersion"] = 1,
-            ["identity"] = new Dictionary<string, object?>
-            {
-                ["devVersion"] = OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
-                ["runtimeIdentifier"] = asset.RuntimeIdentifier,
-                ["parentGitlink"] = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
-                ["upstreamCommit"] = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
-                ["executableName"] = asset.ExecutableName,
-            },
-            ["appLocal"] = new Dictionary<string, object?>
-            {
-                ["executableSha256"] = executableHash,
-            },
-        });
+        var stamp = CreateExactProvenanceStamp(asset, OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion, executableHash);
 
         var provenance = OpenCodeRuntimeSidecarResolver.ValidateManagedWslProvenanceOutput(
             asset,
@@ -2575,6 +2545,54 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
         return OperatingSystem.IsWindows() ? fullPath.ToUpperInvariant() : fullPath;
     }
 
+    private static string CreateExactProvenanceStamp(OpenCodeRuntimeSidecarAsset asset, string version, string executableHash)
+    {
+        var sha = new string('a', 64);
+        var identity = new Dictionary<string, object?>
+        {
+            ["schemaVersion"] = 1,
+            ["devVersion"] = version,
+            ["runtimeIdentifier"] = asset.RuntimeIdentifier,
+            ["configuration"] = "Debug",
+            ["parentGitlink"] = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
+            ["upstreamCommit"] = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
+            ["upstreamPackageVersion"] = "test",
+            ["distName"] = "opencode-test",
+            ["executableName"] = asset.ExecutableName,
+            ["installCommand"] = "test install",
+            ["buildCommand"] = "test build",
+            ["normalization"] = new Dictionary<string, object?>
+            {
+                ["sourceLockSha256"] = sha,
+                ["planFingerprint"] = sha,
+                ["pins"] = Array.Empty<object>(),
+                ["sourceManifests"] = Array.Empty<object>(),
+                ["changedFiles"] = Array.Empty<object>(),
+                ["normalizerSourceSha256"] = sha,
+            },
+            ["inputs"] = new Dictionary<string, object?>
+            {
+                ["rootPackageJsonSha256"] = sha,
+                ["opencodePackageJsonSha256"] = sha,
+                ["bunLockSha256"] = sha,
+                ["upstreamBuildScriptSha256"] = sha,
+                ["ensureScriptSha256"] = sha,
+                ["ensureToolProjectSha256"] = sha,
+            },
+        };
+        var identityJson = JsonSerializer.Serialize(identity);
+        return JsonSerializer.Serialize(new Dictionary<string, object?>
+        {
+            ["schemaVersion"] = 1,
+            ["identity"] = identity,
+            ["identityHash"] = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identityJson))),
+            ["appLocal"] = new Dictionary<string, object?>
+            {
+                ["executableSha256"] = executableHash,
+            },
+        });
+    }
+
     private sealed class SidecarProvenanceTestDirectory : IDisposable
     {
         private SidecarProvenanceTestDirectory(string directoryPath, string executablePath)
@@ -2608,26 +2626,9 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
 
         public void WriteStamp(OpenCodeRuntimeSidecarAsset asset, string version, string executableHash)
         {
-            var stamp = new Dictionary<string, object?>
-            {
-                ["schemaVersion"] = 1,
-                ["identity"] = new Dictionary<string, object?>
-                {
-                    ["devVersion"] = version,
-                    ["runtimeIdentifier"] = asset.RuntimeIdentifier,
-                    ["parentGitlink"] = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
-                    ["upstreamCommit"] = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
-                    ["executableName"] = asset.ExecutableName,
-                },
-                ["appLocal"] = new Dictionary<string, object?>
-                {
-                    ["executableSha256"] = executableHash,
-                },
-            };
-
             File.WriteAllText(
                 Path.Combine(DirectoryPath, "opencode-dev-sidecar.stamp.json"),
-                JsonSerializer.Serialize(stamp));
+                CreateExactProvenanceStamp(asset, version, executableHash));
         }
 
         public void Dispose()

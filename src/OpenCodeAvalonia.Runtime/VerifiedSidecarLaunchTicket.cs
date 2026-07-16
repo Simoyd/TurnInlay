@@ -333,7 +333,38 @@ internal sealed class VerifiedSidecarLaunchTicket : IDisposable
                 throw CreateLinuxException("openat", $"Rejected Linux sidecar file '{name}' because it is missing, unreadable, or a link");
             }
 
+            if (fstat(fd, out var status) != 0 || (status.Mode & 0xF000) != 0x8000)
+            {
+                _ = close(fd);
+                throw new InvalidOperationException($"Rejected Linux sidecar file '{name}' because it is not a regular file.");
+            }
+
             return new SafeFileHandle((IntPtr)fd, ownsHandle: true);
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct LinuxStat
+        {
+            public ulong Device;
+            public ulong Inode;
+            public ulong HardLinkCount;
+            public uint Mode;
+            public uint UserId;
+            public uint GroupId;
+            public int Padding;
+            public ulong SpecialDevice;
+            public long Size;
+            public long BlockSize;
+            public long BlockCount;
+            public long AccessSeconds;
+            public long AccessNanoseconds;
+            public long ModificationSeconds;
+            public long ModificationNanoseconds;
+            public long ChangeSeconds;
+            public long ChangeNanoseconds;
+            public long Reserved0;
+            public long Reserved1;
+            public long Reserved2;
         }
 
         [DllImport("libc", SetLastError = true)]
@@ -341,6 +372,12 @@ internal sealed class VerifiedSidecarLaunchTicket : IDisposable
 
         [DllImport("libc", SetLastError = true)]
         private static extern int openat(int dirfd, string pathname, int flags, uint mode);
+
+        [DllImport("libc", SetLastError = true)]
+        private static extern int fstat(int fd, out LinuxStat status);
+
+        [DllImport("libc", SetLastError = true)]
+        private static extern int close(int fd);
 
         [DllImport("libc", SetLastError = true)]
         private static extern int memfd_create(string name, uint flags);

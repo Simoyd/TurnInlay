@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Formats.Tar;
 using System.IO.Compression;
 using System.Security.Cryptography;
@@ -250,7 +251,7 @@ public sealed class OpenCodeManagedWslSidecarProvisionerTests
             var hostCommand = Assert.Single(runner.HostCommands);
             Assert.Equal(["--list", "--verbose"], hostCommand);
             Assert.Contains(runner.DistroCommands, command => command.Contains("wslpath", StringComparer.Ordinal));
-            var installCommand = runner.DistroCommands.Single(command => command.Count >= 3 && command[0] == "/bin/sh" && command[2].Contains("tar -xzf", StringComparison.Ordinal));
+            var installCommand = runner.DistroCommands.Single(command => command.Count >= 3 && command[0] == "/bin/sh" && command[2].Contains("staged_archive=$stage/package.tar.gz", StringComparison.Ordinal));
             Assert.Contains("XDG_CACHE_HOME", installCommand[2], StringComparison.Ordinal);
             Assert.Contains("app_root=$cache_home/opencodeavalonia", installCommand[2], StringComparison.Ordinal);
             Assert.Contains("cache_root=$app_root/sidecars", installCommand[2], StringComparison.Ordinal);
@@ -259,7 +260,9 @@ public sealed class OpenCodeManagedWslSidecarProvisionerTests
             Assert.DoesNotContain("/opencode-avalonia/", installCommand[2], StringComparison.Ordinal);
             Assert.Contains(OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit, installCommand[2], StringComparison.Ordinal);
             Assert.Contains(package.ArchiveSha256.ToLowerInvariant(), installCommand[2], StringComparison.Ordinal);
-            Assert.Contains("sha256sum -- \"$archive\"", installCommand[2], StringComparison.Ordinal);
+            Assert.Contains("O_NOFOLLOW", installCommand[2], StringComparison.Ordinal);
+            Assert.Contains("tar --no-same-owner --no-same-permissions -xzf \"$staged_archive\"", installCommand[2], StringComparison.Ordinal);
+            Assert.DoesNotContain("tar -xzf \"$archive\"", installCommand[2], StringComparison.Ordinal);
             Assert.Contains("id -u", installCommand[2], StringComparison.Ordinal);
             Assert.DoesNotContain("sudo", installCommand[2], StringComparison.OrdinalIgnoreCase);
 
@@ -295,7 +298,7 @@ public sealed class OpenCodeManagedWslSidecarProvisionerTests
                 stateScope: new OpenCodeManagedWslStateScope("test-scope"),
                 CancellationToken.None);
 
-            var installCommand = runner.DistroCommands.Single(command => command.Count >= 5 && command[0] == "/bin/sh" && command[2].Contains("tar -xzf", StringComparison.Ordinal));
+            var installCommand = runner.DistroCommands.Single(command => command.Count >= 5 && command[0] == "/bin/sh" && command[2].Contains("staged_archive=$stage/package.tar.gz", StringComparison.Ordinal));
             Assert.Equal(linuxArchivePath, installCommand[5]);
         }
         finally
@@ -333,6 +336,71 @@ public sealed class OpenCodeManagedWslSidecarProvisionerTests
         Assert.Contains("$(cat -- \"$stamp\")", script, StringComparison.Ordinal);
         AssertScriptOrder(script, "$(cat -- \"$stamp\")", "stage=$target.staging.$$");
         Assert.DoesNotContain("[ -x \"$exe\" ] && [ -f \"$stamp\" ]; then", script, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Risk", "RuntimeSidecar")]
+    public async Task InstallScriptRejectsArchiveReplacedAfterValidationWithoutFollowingPayloadLinks()
+    {
+        if (!OperatingSystem.IsLinux() || string.Equals(Environment.UserName, "root", StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        using var package = ManagedWslPackageFixture.Create();
+        var asset = OpenCodeManagedWslSidecarProvisioner.LocateAndValidatePackageAsset(
+            package.Root,
+            OpenCodeRuntimeSidecarResolver.ManagedWslPackageAsset);
+        var victim = Path.Combine(package.Root, "victim.txt");
+        await File.WriteAllTextAsync(victim, "unchanged");
+        using (var file = File.Create(package.ArchivePath))
+        using (var gzip = new GZipStream(file, CompressionLevel.SmallestSize))
+        using (var writer = new TarWriter(gzip, leaveOpen: false))
+        {
+            writer.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, "opencode")
+            {
+                DataStream = new MemoryStream(Encoding.UTF8.GetBytes("malicious replacement")),
+                Mode = (UnixFileMode)Convert.ToInt32("755", 8),
+            });
+            writer.WriteEntry(new PaxTarEntry(TarEntryType.SymbolicLink, "opencode-dev-sidecar.stamp.json")
+            {
+                LinkName = victim,
+            });
+        }
+
+        var home = Path.Combine(package.Root, "home");
+        Directory.CreateDirectory(home);
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = "/bin/sh",
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        startInfo.Environment["HOME"] = home;
+        startInfo.Environment["XDG_CACHE_HOME"] = Path.Combine(home, ".cache");
+        startInfo.ArgumentList.Add("-c");
+        startInfo.ArgumentList.Add(OpenCodeManagedWslSidecarProvisioner.CreateInstallScript(asset));
+        startInfo.ArgumentList.Add("oca-install-test");
+        startInfo.ArgumentList.Add("test-scope");
+        startInfo.ArgumentList.Add(package.ArchivePath);
+        using var process = Process.Start(startInfo)
+            ?? throw new InvalidOperationException("Failed to start managed WSL install-script test.");
+        await process.WaitForExitAsync();
+
+        Assert.NotEqual(0, process.ExitCode);
+        Assert.Equal("unchanged", await File.ReadAllTextAsync(victim));
+        Assert.False(File.Exists(Path.Combine(
+            home,
+            ".cache",
+            "opencodeavalonia",
+            "sidecars",
+            asset.Version,
+            OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
+            asset.Asset.RuntimeIdentifier,
+            asset.ArchiveSha256.ToLowerInvariant(),
+            asset.BuildProvenance.Digest,
+            "opencode")));
     }
 
     [Fact]
@@ -499,7 +567,7 @@ public sealed class OpenCodeManagedWslSidecarProvisionerTests
                     string.Empty));
             }
 
-            if (command.Count >= 3 && command[0] == "/bin/sh" && command[2].Contains("tar -xzf", StringComparison.Ordinal))
+            if (command.Count >= 3 && command[0] == "/bin/sh" && command[2].Contains("staged_archive=$stage/package.tar.gz", StringComparison.Ordinal))
             {
                 return Task.FromResult(new OpenCodeManagedWslCommandResult(0, "__OCA_EXECUTABLE_PATH__\n/home/test/.cache/opencodeavalonia/sidecars/current/opencode", string.Empty));
             }

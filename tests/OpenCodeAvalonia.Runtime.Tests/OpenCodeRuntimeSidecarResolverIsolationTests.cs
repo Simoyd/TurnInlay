@@ -39,19 +39,7 @@ public sealed class OpenCodeRuntimeSidecarResolverIsolationTests : IDisposable
 
         var executableHash = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(executablePath)));
         var stampPath = Path.Combine(Path.GetDirectoryName(executablePath)!, "opencode-dev-sidecar.stamp.json");
-        await File.WriteAllTextAsync(stampPath, JsonSerializer.Serialize(new
-        {
-            schemaVersion = 1,
-            identity = new
-            {
-                devVersion = OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
-                runtimeIdentifier = asset.RuntimeIdentifier,
-                parentGitlink = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
-                upstreamCommit = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
-                executableName = asset.ExecutableName,
-            },
-            appLocal = new { executableSha256 = executableHash },
-        }));
+        await File.WriteAllTextAsync(stampPath, CreateCompleteStampJson(asset, executableHash));
 
         var resolved = await OpenCodeRuntimeSidecarResolver.ResolveFromRootAsync(
             sidecarRoot,
@@ -240,6 +228,56 @@ public sealed class OpenCodeRuntimeSidecarResolverIsolationTests : IDisposable
         Assert.Contains("only once", error.Message, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    [Trait("Risk", "RuntimeSidecar")]
+    public async Task LinuxLaunchTicketRejectsIncompleteBuildIdentityAndConflictingHashes()
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return;
+        }
+
+        Assert.True(OpenCodeRuntimeSidecarResolver.TryGetCurrentAsset(out var asset));
+        var executablePath = Path.Combine(root, asset.ExecutableName);
+        await WriteExecutableAsync(executablePath, "#!/bin/sh\nexit 0\n");
+        var executableHash = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(executablePath)));
+        var stampPath = Path.Combine(root, "opencode-dev-sidecar.stamp.json");
+        await File.WriteAllTextAsync(stampPath, JsonSerializer.Serialize(new
+        {
+            schemaVersion = 1,
+            identity = new
+            {
+                devVersion = OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
+                runtimeIdentifier = asset.RuntimeIdentifier,
+                parentGitlink = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
+                upstreamCommit = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
+                executableName = asset.ExecutableName,
+            },
+            appLocal = new { executableSha256 = executableHash },
+        }));
+
+        var incomplete = Assert.Throws<InvalidOperationException>(() => VerifiedSidecarLaunchTicket.Create(
+            asset,
+            executablePath,
+            OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion));
+        Assert.Contains("build identity", incomplete.Message, StringComparison.OrdinalIgnoreCase);
+
+        using var complete = JsonDocument.Parse(CreateCompleteStampJson(asset, executableHash));
+        var completeRoot = JsonSerializer.Deserialize<Dictionary<string, object?>>(complete.RootElement.GetRawText())!;
+        completeRoot["cache"] = new
+        {
+            version = OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
+            executableSha256 = new string('0', 64),
+        };
+        await File.WriteAllTextAsync(stampPath, JsonSerializer.Serialize(completeRoot));
+
+        var conflict = Assert.Throws<InvalidOperationException>(() => VerifiedSidecarLaunchTicket.Create(
+            asset,
+            executablePath,
+            OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion));
+        Assert.Contains("conflicting", conflict.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
     private static async Task WriteExecutableAsync(string path, string content)
     {
         if (!OperatingSystem.IsLinux())
@@ -259,19 +297,54 @@ public sealed class OpenCodeRuntimeSidecarResolverIsolationTests : IDisposable
         executableHash ??= Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(executablePath)));
         await File.WriteAllTextAsync(
             Path.Combine(Path.GetDirectoryName(executablePath)!, "opencode-dev-sidecar.stamp.json"),
-            JsonSerializer.Serialize(new
+            CreateCompleteStampJson(asset, executableHash));
+    }
+
+    private static string CreateCompleteStampJson(OpenCodeRuntimeSidecarAsset asset, string executableHash)
+    {
+        var sha = new string('A', 64);
+        var identity = new
+        {
+            schemaVersion = 1,
+            devVersion = OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
+            runtimeIdentifier = asset.RuntimeIdentifier,
+            configuration = "Release",
+            parentGitlink = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
+            upstreamCommit = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
+            upstreamPackageVersion = "1.16.2",
+            distName = "opencode-linux-x64",
+            executableName = asset.ExecutableName,
+            installCommand = "bun install --frozen-lockfile",
+            buildCommand = "bun run build",
+            normalization = new
             {
                 schemaVersion = 1,
-                identity = new
-                {
-                    devVersion = OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
-                    runtimeIdentifier = asset.RuntimeIdentifier,
-                    parentGitlink = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
-                    upstreamCommit = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
-                    executableName = asset.ExecutableName,
-                },
-                appLocal = new { executableSha256 = executableHash },
-            }));
+                sourceLockSha256 = sha,
+                planFingerprint = sha,
+                normalizerSourceSha256 = sha,
+                pins = Array.Empty<object>(),
+                sourceManifests = Array.Empty<object>(),
+                changedFiles = Array.Empty<object>(),
+            },
+            inputs = new
+            {
+                rootPackageJsonSha256 = sha,
+                opencodePackageJsonSha256 = sha,
+                bunLockSha256 = sha,
+                upstreamBuildScriptSha256 = sha,
+                ensureScriptSha256 = sha,
+                ensureToolProjectSha256 = sha,
+            },
+        };
+        var identityElement = JsonSerializer.Deserialize<JsonElement>(JsonSerializer.Serialize(identity));
+        var identityHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(identityElement))));
+        return JsonSerializer.Serialize(new
+        {
+            schemaVersion = 1,
+            identityHash,
+            identity = identityElement,
+            appLocal = new { executableSha256 = executableHash },
+        });
     }
 
     public void Dispose()

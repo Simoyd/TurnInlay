@@ -1088,7 +1088,7 @@ public sealed partial class OpenCodeRuntimeSession
             }
             else
             {
-                client = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false });
+                client = OpenCodeSidecarConnectionSecurity.CreateNoRedirectHttpClient(endpoint);
             }
 
             client.BaseAddress = endpoint;

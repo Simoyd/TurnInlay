@@ -766,11 +766,10 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
 
         public OpenCodeGlobalEventHub GetOrCreateGlobalEventHub(Uri endpoint, Func<bool> processIsRunning)
         {
-            var isManagedWsl = Key.TargetBucket.AcquisitionKind == OpenCodeRuntimeAcquisitionKind.ManagedWsl;
             return GlobalEventHub ??= new OpenCodeGlobalEventHub(
                 endpoint,
                 credentials: Credentials,
-                isEndpointRunning: isManagedWsl ? processIsRunning : null);
+                isEndpointRunning: processIsRunning);
         }
 
         public WorkspaceLeaseState AcquireWorkspace(string normalizedWorkspacePath)

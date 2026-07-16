@@ -500,7 +500,11 @@ internal static class OpenCodeRuntimeSidecarResolver
                 $"Rejected custom sidecar because provenance stamp '{stampPath}' does not match the required fork identity, RID, version, or executable hash.");
         }
 
-        if (expectedBuildProvenance is not null)
+        if (expectedBuildProvenance is null)
+        {
+            ValidateExactBuildIdentity(root, identity, stampPath, version);
+        }
+        else
         {
             if (!root.TryGetProperty("buildProvenance", out var actualBuildProvenance)
                 || !string.Equals(JsonSerializer.Serialize(actualBuildProvenance), expectedBuildProvenance.CanonicalJson, StringComparison.Ordinal))
@@ -529,12 +533,13 @@ internal static class OpenCodeRuntimeSidecarResolver
 
     private static string GetStampedExecutableHash(JsonElement root, string stampPath)
     {
+        string? selected = null;
         if (root.TryGetProperty("appLocal", out var appLocal)
             && appLocal.TryGetProperty("executableSha256", out var appLocalHash)
             && appLocalHash.ValueKind == JsonValueKind.String
             && !string.IsNullOrWhiteSpace(appLocalHash.GetString()))
         {
-            return appLocalHash.GetString()!;
+            selected = appLocalHash.GetString()!;
         }
 
         if (root.TryGetProperty("cache", out var cache)
@@ -542,10 +547,105 @@ internal static class OpenCodeRuntimeSidecarResolver
             && cacheHash.ValueKind == JsonValueKind.String
             && !string.IsNullOrWhiteSpace(cacheHash.GetString()))
         {
-            return cacheHash.GetString()!;
+            var cacheValue = cacheHash.GetString()!;
+            if (selected is not null && !string.Equals(selected, cacheValue, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException($"Sidecar provenance stamp '{stampPath}' contains conflicting cache and app-local executable hashes.");
+            }
+
+            selected ??= cacheValue;
         }
 
-        throw new InvalidOperationException($"Sidecar provenance stamp '{stampPath}' does not include an executable hash.");
+        return selected
+               ?? throw new InvalidOperationException($"Sidecar provenance stamp '{stampPath}' does not include an executable hash.");
+    }
+
+    private static void ValidateExactBuildIdentity(
+        JsonElement root,
+        JsonElement identity,
+        string stampPath,
+        string version)
+    {
+        if (!identity.TryGetProperty("schemaVersion", out var identitySchema)
+            || !identitySchema.TryGetInt32(out var identitySchemaValue)
+            || identitySchemaValue != 1)
+        {
+            throw new InvalidOperationException($"Sidecar provenance stamp '{stampPath}' is missing the exact build identity schema.");
+        }
+
+        foreach (var property in new[]
+                 {
+                     "configuration",
+                     "upstreamPackageVersion",
+                     "distName",
+                     "installCommand",
+                     "buildCommand",
+                 })
+        {
+            _ = GetRequiredString(identity, property, stampPath);
+        }
+
+        if (!identity.TryGetProperty("normalization", out var normalization)
+            || normalization.ValueKind != JsonValueKind.Object
+            || !identity.TryGetProperty("inputs", out var inputs)
+            || inputs.ValueKind != JsonValueKind.Object)
+        {
+            throw new InvalidOperationException($"Sidecar provenance stamp '{stampPath}' is missing normalization or build-input identity.");
+        }
+
+        RequireSha256(normalization, "sourceLockSha256", stampPath);
+        RequireSha256(normalization, "planFingerprint", stampPath);
+        RequireSha256(normalization, "normalizerSourceSha256", stampPath);
+        foreach (var property in new[] { "pins", "sourceManifests", "changedFiles" })
+        {
+            if (!normalization.TryGetProperty(property, out var value) || value.ValueKind != JsonValueKind.Array)
+            {
+                throw new InvalidOperationException($"Sidecar provenance stamp '{stampPath}' is missing normalization field '{property}'.");
+            }
+        }
+
+        foreach (var property in new[]
+                 {
+                     "rootPackageJsonSha256",
+                     "opencodePackageJsonSha256",
+                     "bunLockSha256",
+                     "upstreamBuildScriptSha256",
+                     "ensureScriptSha256",
+                     "ensureToolProjectSha256",
+                 })
+        {
+            RequireSha256(inputs, property, stampPath);
+        }
+
+        var identityHash = GetRequiredString(root, "identityHash", stampPath);
+        if (identityHash.Length != 64 || identityHash.Any(static character => !Uri.IsHexDigit(character)))
+        {
+            throw new InvalidOperationException($"Sidecar provenance stamp '{stampPath}' contains an invalid identity hash.");
+        }
+
+        var canonicalIdentity = JsonSerializer.Serialize(identity);
+        var actualIdentityHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonicalIdentity)));
+        if (!string.Equals(identityHash, actualIdentityHash, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException($"Sidecar provenance stamp '{stampPath}' identity hash does not bind its complete build identity.");
+        }
+
+        if (root.TryGetProperty("cache", out var cache)
+            && (!cache.TryGetProperty("version", out var cacheVersion)
+                || cacheVersion.ValueKind != JsonValueKind.String
+                || !string.Equals(cacheVersion.GetString(), version, StringComparison.Ordinal)))
+        {
+            throw new InvalidOperationException($"Sidecar provenance stamp '{stampPath}' cache identity does not match the exact development version.");
+        }
+    }
+
+    private static void RequireSha256(JsonElement owner, string propertyName, string stampPath)
+    {
+        var value = GetRequiredString(owner, propertyName, stampPath);
+        if (value.Length != 64 || value.Any(static character => !Uri.IsHexDigit(character)))
+        {
+            throw new InvalidOperationException($"Sidecar provenance stamp '{stampPath}' field '{propertyName}' is not an exact SHA-256 value.");
+        }
     }
 
     private static string GetRequiredString(JsonElement element, string propertyName, string stampPath)
@@ -568,13 +668,25 @@ internal static class OpenCodeRuntimeSidecarResolver
 
     private static JsonDocument ReadBoundedStamp(string stampPath)
     {
-        var info = new FileInfo(stampPath);
-        if (info.Length <= 0 || info.Length > MaxStampBytes)
+        using var stream = new FileStream(
+            stampPath,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.Read | FileShare.Delete,
+            bufferSize: 4096,
+            FileOptions.SequentialScan);
+        var length = stream.Length;
+        if (length <= 0 || length > MaxStampBytes)
         {
             throw new InvalidOperationException($"Sidecar provenance stamp '{stampPath}' exceeds its safe size limit.");
         }
 
-        var bytes = File.ReadAllBytes(stampPath);
+        var bytes = new byte[checked((int)length)];
+        stream.ReadExactly(bytes);
+        if (stream.Length != length || stream.ReadByte() != -1)
+        {
+            throw new InvalidOperationException($"Sidecar provenance stamp '{stampPath}' changed while it was read.");
+        }
         JsonDocument document;
         try
         {

@@ -20,6 +20,8 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
 {
     private readonly IOpenCodeManagedSidecarProcessHandle _process;
     private const int StartupHealthProbeTimeoutSeconds = 10;
+    private const int MaxProcessOutputLineCharacters = 16 * 1024;
+    private const int MaxRetainedOutputLineCount = 32;
 
     internal OpenCodeServerProcess(IOpenCodeManagedSidecarProcessHandle process, Uri endpoint)
     {
@@ -317,6 +319,7 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         var managedWslRunnerLaunch = OpenCodeManagedWslRunnerSupervisor.IsRunnerLaunch(startInfo);
         var ready = new TaskCompletionSource<Uri>(TaskCreationOptions.RunContinuationsAsynchronously);
         var output = new StringBuilder();
+        var observedOutputLines = 0;
 
         void HandleOutput(string? line)
         {
@@ -325,10 +328,15 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
                 return;
             }
 
-            var redactedLine = OpenCodeSidecarConnectionSecurity.RedactSensitiveText(line, credentials) ?? line;
-            lock (output)
+            var lineNumber = Interlocked.Increment(ref observedOutputLines);
+            if (lineNumber <= MaxRetainedOutputLineCount + 1)
             {
-                output.AppendLine(redactedLine);
+                lock (output)
+                {
+                    output.AppendLine(lineNumber <= MaxRetainedOutputLineCount
+                        ? "[sidecar output content omitted]"
+                        : "[additional sidecar output omitted]");
+                }
             }
 
             if (TryReadEndpointFromStartupLine(line, managedWslRunnerLaunch, out var endpoint))
@@ -429,9 +437,42 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
     {
         try
         {
-            while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line)
+            var buffer = new char[4096];
+            var line = new StringBuilder(Math.Min(MaxProcessOutputLineCharacters, buffer.Length));
+            var truncated = false;
+            while (true)
             {
-                handleOutput(line);
+                var read = await reader.ReadAsync(buffer).ConfigureAwait(false);
+                if (read == 0)
+                {
+                    if (line.Length > 0 || truncated)
+                    {
+                        handleOutput(truncated ? line + " [truncated]" : line.ToString());
+                    }
+
+                    break;
+                }
+
+                for (var index = 0; index < read; index++)
+                {
+                    var character = buffer[index];
+                    if (character == '\n')
+                    {
+                        handleOutput(truncated ? line + " [truncated]" : line.ToString().TrimEnd('\r'));
+                        line.Clear();
+                        truncated = false;
+                        continue;
+                    }
+
+                    if (line.Length < MaxProcessOutputLineCharacters)
+                    {
+                        line.Append(character);
+                    }
+                    else
+                    {
+                        truncated = true;
+                    }
+                }
             }
         }
         catch (ObjectDisposedException)
@@ -490,11 +531,7 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(StartupHealthProbeTimeoutSeconds));
-        using var client = new HttpClient
-        {
-            BaseAddress = endpoint,
-            Timeout = Timeout.InfiniteTimeSpan,
-        };
+        using var client = OpenCodeSidecarConnectionSecurity.CreateNoRedirectHttpClient(endpoint);
         OpenCodeSidecarConnectionSecurity.ApplyAuthorization(client, credentials);
 
         HttpResponseMessage response;
@@ -502,11 +539,14 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, "/global/health");
             response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
-            if (response.RequestMessage?.RequestUri is { } actual
-                && !string.Equals(actual.PathAndQuery, "/global/health", StringComparison.Ordinal))
+            try
+            {
+                OpenCodeSidecarConnectionSecurity.EnsureExactResponseUri(new Uri(endpoint, "/global/health"), response);
+            }
+            catch
             {
                 response.Dispose();
-                throw new InvalidOperationException("Authenticated OpenCode sidecar startup health probe redirected unexpectedly.");
+                throw;
             }
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)

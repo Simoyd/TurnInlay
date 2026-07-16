@@ -49,6 +49,7 @@ public sealed class OpenCodeRuntimeSessionRunner : IAsyncDisposable
     private readonly Func<OpenCodeRuntimeConfiguration, string?, OpenCodePersistenceOptions?, CancellationToken, Task<IOpenCodeSession>> _sessionFactory;
     private readonly SemaphoreSlim _lifecycleLock = new(1, 1);
     private readonly object _sync = new();
+    private readonly BoundedSemanticObserverLane<OpenCodeRuntimeSessionRunnerNotificationEventArgs> _observerLane;
     private IOpenCodeSession? _session;
     private bool _disposed;
     private bool _detached;
@@ -80,6 +81,11 @@ public sealed class OpenCodeRuntimeSessionRunner : IAsyncDisposable
         _storageRoot = storageRoot;
         _persistenceOptions = persistenceOptions;
         _sessionFactory = sessionFactory;
+        _observerLane = new BoundedSemanticObserverLane<OpenCodeRuntimeSessionRunnerNotificationEventArgs>(
+            32,
+            static notification => notification.Kind.ToString(),
+            static (_, next) => next,
+            DispatchNotificationObservers);
     }
 
     public IOpenCodeSession? Session
@@ -190,6 +196,7 @@ public sealed class OpenCodeRuntimeSessionRunner : IAsyncDisposable
             }
 
             _disposed = true;
+            _observerLane.Stop();
             lock (_sync)
             {
                 session = _session;
@@ -275,7 +282,7 @@ public sealed class OpenCodeRuntimeSessionRunner : IAsyncDisposable
 
         if (notification is not null)
         {
-            NotificationRaised?.Invoke(this, notification);
+            _observerLane.Publish(notification);
         }
     }
 
@@ -418,7 +425,27 @@ public sealed class OpenCodeRuntimeSessionRunner : IAsyncDisposable
     {
         foreach (var notification in notifications)
         {
-            NotificationRaised?.Invoke(this, notification);
+            _observerLane.Publish(notification);
+        }
+    }
+
+    private void DispatchNotificationObservers(OpenCodeRuntimeSessionRunnerNotificationEventArgs args)
+    {
+        var handlers = NotificationRaised?.GetInvocationList();
+        if (handlers is null)
+        {
+            return;
+        }
+
+        foreach (var handler in handlers.Cast<EventHandler<OpenCodeRuntimeSessionRunnerNotificationEventArgs>>())
+        {
+            try
+            {
+                handler(this, args);
+            }
+            catch
+            {
+            }
         }
     }
 

@@ -12,6 +12,7 @@ namespace OpenCodeAvalonia.Runtime.Tests;
 
 public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 {
+    private const string ActiveSessionDeletedErrorForTest = "The active OpenCode session was deleted. Retained transcript state remains inspectable, but this Runtime cannot recreate the deleted session.";
     [Fact]
     public async Task BuiltInRuntimeStartupAcquiresSidecarLease()
     {
@@ -3919,13 +3920,12 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         var secondDeliveredDiagnostic = await secondDelivered;
         Assert.Equal(1, secondDeliveredDiagnostic.SubscriberCount);
 
-        var missingSessionDiagnostic = globalHubDiagnostics.WaitForAsync(
-            entry => entry.EventType == "session.compacted"
-                && entry.Action == "ignored"
-                && entry.ReceiveState == "missing-session-id",
-            TimeSpan.FromSeconds(3));
         server.PushGlobalEvent(workspace, "session.compacted", new { compacted = true });
-        await missingSessionDiagnostic;
+        await WaitUntilAsync(() => first.State == OpenCodeSessionState.Faulted, TimeSpan.FromSeconds(3));
+        Assert.Contains(first.ExportDiagnosticSnapshot().Events, entry =>
+            entry.Kind == "global-hub"
+            && entry.Action == "protocol-or-transport-terminal"
+            && entry.ReceiveState == "fail-closed");
         Assert.Empty(server.EventRequestPaths);
     }
 
@@ -4395,6 +4395,87 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     }
 
     [Fact]
+    public async Task BlockedChangedObserverDoesNotStallManagedGlobalEventProcessing()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-blocked-changed-observer");
+        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            CreateSessionOnStart = true,
+        });
+        await session.InitializeAsync();
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+        await Task.Delay(50);
+
+        var observerEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseObserver = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        session.Changed += (_, args) =>
+        {
+            if (args.HasChange(OpenCodeSessionChangeKind.Transcript))
+            {
+                observerEntered.TrySetResult();
+                releaseObserver.Task.GetAwaiter().GetResult();
+            }
+        };
+
+        try
+        {
+            server.SetMessages(session.SessionId, [server.CreateAssistantMessage("msg_block_observer_1", "BLOCK OBSERVER FIRST")]);
+            server.PushGlobalEvent(workspace, "message.updated", new { sessionID = session.SessionId });
+            await observerEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+
+            server.SetMessages(session.SessionId, [server.CreateAssistantMessage("msg_block_observer_2", "BLOCK OBSERVER SECOND")]);
+            server.PushGlobalEvent(workspace, "message.updated", new { sessionID = session.SessionId });
+
+            await WaitUntilAsync(() => HasText(session, "BLOCK OBSERVER SECOND"), TimeSpan.FromSeconds(3));
+        }
+        finally
+        {
+            releaseObserver.TrySetResult();
+        }
+    }
+
+    [Fact]
+    public async Task BlockedCatalogObserverDoesNotStallManagedSessionDelivery()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-blocked-catalog-observer");
+        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            CreateSessionOnStart = true,
+        });
+        await session.InitializeAsync();
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+
+        var observerEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseObserver = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        ((IOpenCodeSessionCatalogSession)session).SessionCatalogInvalidated += (_, _) =>
+        {
+            observerEntered.TrySetResult();
+            releaseObserver.Task.GetAwaiter().GetResult();
+        };
+
+        try
+        {
+            server.PushGlobalEvent(workspace, "session.created", new { sessionID = "ses-catalog-blocked" });
+            await observerEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+
+            server.SetMessages(session.SessionId, [server.CreateAssistantMessage("msg_catalog_observer", "CATALOG OBSERVER DELIVERY")]);
+            server.PushGlobalEvent(workspace, "message.updated", new { sessionID = session.SessionId });
+
+            await WaitUntilAsync(() => HasText(session, "CATALOG OBSERVER DELIVERY"), TimeSpan.FromSeconds(3));
+        }
+        finally
+        {
+            releaseObserver.TrySetResult();
+        }
+    }
+
+    [Fact]
     public async Task ActiveSessionGlobalEventMatchesMappedDriveAliasByDirectory()
     {
         using var server = new MultiSessionOpenCodeServer();
@@ -4584,7 +4665,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     }
 
     [Fact]
-    public async Task GlobalHubDiagnosticsRecordMissingDirectoryUnsupportedEventAndParseErrorsMetadataOnly()
+    public async Task GlobalHubUnsupportedEventStaysDiagnosticAndMissingSelectedDirectoryTerminatesMetadataOnly()
     {
         using var server = new MultiSessionOpenCodeServer();
         var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
@@ -4598,29 +4679,26 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         await session.InitializeAsync();
         await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
 
+        server.PushGlobalEvent(workspace, "message.unknown", new { sessionID = session.SessionId });
+        await WaitUntilAsync(
+            () => session.ExportDiagnosticSnapshot().Events.Any(entry => entry.Kind == "global-hub" && entry.ReceiveState == "unsupported-event"),
+            TimeSpan.FromSeconds(3));
+
         server.PushGlobalEnvelope(null, new
         {
             type = "message.updated",
-            properties = new { sessionID = session.SessionId },
+            properties = new { sessionID = session.SessionId, privateValue = "must-not-retain" },
         });
-        server.PushGlobalEvent(workspace, "message.unknown", new { sessionID = session.SessionId });
-        server.PushGlobalRaw("{not-json");
 
         await WaitUntilAsync(
-            () => session.ExportDiagnosticSnapshot().Events.Any(entry => entry.Kind == "global-hub" && entry.ReceiveState == "missing-directory")
-                && session.ExportDiagnosticSnapshot().Events.Any(entry => entry.Kind == "global-hub" && entry.ReceiveState == "unsupported-event")
-                && session.ExportDiagnosticSnapshot().Events.Any(entry => entry.Kind == "global-hub" && entry.ReceiveState == "parse-or-envelope-error")
+            () => session.ExportDiagnosticSnapshot().Events.Any(entry => entry.Kind == "global-hub" && entry.Action == "protocol-or-transport-terminal")
                 && session.State == OpenCodeSessionState.Faulted,
             TimeSpan.FromSeconds(3));
 
-        Assert.Contains(session.ExportDiagnosticSnapshot().Events, entry =>
-            entry.Kind == "global-hub"
-            && entry.DirectoryHeaderPresent == false
-            && entry.DirectoryMatched is null);
         Assert.Equal(OpenCodeSessionState.Faulted, session.State);
 
         var json = JsonSerializer.Serialize(session.ExportDiagnosticSnapshot(includeRawPayload: true));
-        Assert.DoesNotContain("{not-json", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("must-not-retain", json, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -4743,6 +4821,133 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     }
 
     [Fact]
+    public async Task GlobalHubCatalogSaturationCoalescesWorkspaceInvalidations()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-catalog-saturation");
+        await using var hub = new OpenCodeGlobalEventHub(server.Endpoint, server.CreateClient);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var observed = new ConcurrentQueue<OpenCodeGlobalEventCatalogSignal>();
+        await using var subscription = await hub.SubscribeCatalogAsync(
+            workspace,
+            (signal, cancellationToken) =>
+            {
+                observed.Enqueue(signal);
+                entered.TrySetResult();
+                return release.Task.WaitAsync(cancellationToken);
+            },
+            CancellationToken.None);
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+
+        try
+        {
+            server.PushGlobalEvent(workspace, "session.created", new { sessionID = "ses-catalog-0" });
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            for (var index = 1; index <= 32; index++)
+            {
+                server.PushGlobalEvent(workspace, "session.updated", new { sessionID = $"ses-catalog-{index}" });
+            }
+
+            await Task.Delay(100);
+            release.TrySetResult();
+            await WaitUntilAsync(() => observed.Count == 5, TimeSpan.FromSeconds(3));
+
+            Assert.Equal(5, observed.Count);
+            Assert.Contains(observed, signal => signal.EventType == "session.updated" && signal.SessionId is null);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+    }
+
+    [Fact]
+    public async Task GlobalHubCountsDroppedDiagnosticsFromBlockedObserver()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-diagnostic-overflow");
+        await using var hub = new OpenCodeGlobalEventHub(server.Endpoint, server.CreateClient);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        hub.DiagnosticRecorded += _ =>
+        {
+            entered.TrySetResult();
+            release.Task.GetAwaiter().GetResult();
+        };
+        await using var subscription = await hub.SubscribeAsync(
+            workspace,
+            "ses-diagnostic-overflow",
+            (_, _) => Task.CompletedTask,
+            CancellationToken.None);
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+
+        try
+        {
+            server.PushGlobalEvent(workspace, "message.unknown", new { sessionID = "ses-diagnostic-overflow" });
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            for (var index = 0; index < 400; index++)
+            {
+                server.PushGlobalEvent(workspace, "message.unknown", new { sessionID = "ses-diagnostic-overflow", index });
+            }
+
+            await WaitUntilAsync(() => hub.GetQueueSnapshot().DiagnosticDropCount > 0, TimeSpan.FromSeconds(5));
+            Assert.True(hub.GetQueueSnapshot().DiagnosticDropCount > 0);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+    }
+
+    [Fact]
+    public async Task GlobalHubRetainsUnreadTerminalQueueAccounting()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-terminal-accounting");
+        await using var hub = new OpenCodeGlobalEventHub(server.Endpoint, server.CreateClient);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var subscription = await hub.SubscribeAsync(
+            workspace,
+            "ses-terminal-accounting",
+            async (_, cancellationToken) =>
+            {
+                entered.TrySetResult();
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            },
+            CancellationToken.None);
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+
+        server.PushGlobalEvent(workspace, "message.updated", new { sessionID = "ses-terminal-accounting", index = -1 });
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        for (var index = 0; index < 16; index++)
+        {
+            server.PushGlobalEvent(workspace, "message.updated", new { sessionID = "ses-terminal-accounting", index });
+        }
+
+        await WaitUntilAsync(
+            () => hub.GetQueueSnapshot().Subscribers.Any(item => item.SessionId == "ses-terminal-accounting" && item.PendingItems >= 16),
+            TimeSpan.FromSeconds(3));
+        server.PushGlobalEnvelope(null, new
+        {
+            type = "message.updated",
+            properties = new { sessionID = "ses-terminal-accounting" },
+        });
+
+        await Assert.ThrowsAnyAsync<Exception>(() => subscription.Completion.WaitAsync(TimeSpan.FromSeconds(3)));
+        await WaitUntilAsync(
+            () => hub.GetQueueSnapshot().Subscribers.Any(item =>
+                item.SessionId == "ses-terminal-accounting"
+                && item.TerminalReason is not null
+                && item.UnreadAtTerminal >= 16),
+            TimeSpan.FromSeconds(3));
+        var terminal = Assert.Single(hub.GetQueueSnapshot().Subscribers, item => item.SessionId == "ses-terminal-accounting");
+        Assert.Equal(0, terminal.PendingItems);
+        Assert.Equal(0, terminal.PendingLogicalBytes);
+        Assert.True(terminal.UnreadAtTerminal >= 16);
+    }
+
+    [Fact]
     public async Task GlobalHubConflictingSnapshotsFailClosedAndStaleSnapshotCannotOverrideLifecycle()
     {
         using var server = new MultiSessionOpenCodeServer();
@@ -4820,6 +5025,163 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                 },
             });
         }
+    }
+
+    [Fact]
+    public async Task GlobalHubLifecycleTombstonesRejectStaleSnapshotRouteResurrection()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-route-tombstones");
+        await using var hub = new OpenCodeGlobalEventHub(server.Endpoint, server.CreateClient);
+        var parentDeliveries = new ConcurrentQueue<string>();
+        await using var parent = await hub.SubscribeAsync(
+            workspace,
+            "ses-parent",
+            (delivery, _) =>
+            {
+                if (delivery.EventType is not null)
+                {
+                    parentDeliveries.Enqueue(delivery.EventType);
+                }
+
+                return Task.CompletedTask;
+            },
+            CancellationToken.None);
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+        await Task.Delay(50);
+        parentDeliveries.Clear();
+
+        var staleObservation = hub.CaptureRouteObservation();
+        hub.ReplaceChildRoutes(workspace, "ses-parent", ["ses-child"], staleObservation);
+        server.PushGlobalEvent(workspace, "session.updated", new
+        {
+            sessionID = "ses-child",
+            info = new { id = "ses-child", directory = workspace },
+        });
+        await WaitUntilAsync(() => parentDeliveries.Contains("session.updated"), TimeSpan.FromSeconds(3));
+        parentDeliveries.Clear();
+
+        hub.ReplaceChildRoutes(workspace, "ses-parent", ["ses-child"], staleObservation);
+        PushChildTool("after-root-transition");
+        await Task.Delay(150);
+        Assert.Empty(parentDeliveries);
+
+        server.PushGlobalEvent(workspace, "session.updated", new
+        {
+            sessionID = "ses-child",
+            info = new { id = "ses-child", parentID = "ses-parent", directory = workspace },
+        });
+        await WaitUntilAsync(() => parentDeliveries.Contains("session.updated"), TimeSpan.FromSeconds(3));
+        parentDeliveries.Clear();
+        var beforeDelete = hub.CaptureRouteObservation();
+        server.PushGlobalEvent(workspace, "session.deleted", new
+        {
+            sessionID = "ses-child",
+            info = new { id = "ses-child", parentID = "ses-parent", directory = workspace },
+        });
+        await WaitUntilAsync(() => parentDeliveries.Contains("session.deleted"), TimeSpan.FromSeconds(3));
+        parentDeliveries.Clear();
+
+        hub.ReplaceChildRoutes(workspace, "ses-parent", ["ses-child"], beforeDelete);
+        PushChildTool("after-delete");
+        await Task.Delay(150);
+        Assert.Empty(parentDeliveries);
+
+        void PushChildTool(string suffix)
+        {
+            server.PushGlobalEvent(workspace, "message.part.updated", new
+            {
+                sessionID = "ses-child",
+                part = new
+                {
+                    id = $"part-{suffix}",
+                    messageID = $"message-{suffix}",
+                    sessionID = "ses-child",
+                    type = "tool",
+                    callID = $"call-{suffix}",
+                    tool = "glob",
+                    state = new { status = "running" },
+                },
+            });
+        }
+    }
+
+    [Fact]
+    public async Task GlobalDisposedLatchesCurrentAndLateProductAndCatalogSubscribers()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-global-disposed");
+        await using var hub = new OpenCodeGlobalEventHub(server.Endpoint, server.CreateClient);
+        await using var product = await hub.SubscribeAsync(workspace, "ses-global-disposed", (_, _) => Task.CompletedTask, CancellationToken.None);
+        await using var catalog = await hub.SubscribeCatalogAsync(workspace, (_, _) => Task.CompletedTask, CancellationToken.None);
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+
+        server.PushGlobalEnvelope(workspace, new { type = "global.disposed", properties = new { } });
+
+        await Assert.ThrowsAnyAsync<Exception>(() => product.Completion.WaitAsync(TimeSpan.FromSeconds(3)));
+        await Assert.ThrowsAnyAsync<Exception>(() => catalog.Completion.WaitAsync(TimeSpan.FromSeconds(3)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => hub.SubscribeAsync(workspace, "ses-late", (_, _) => Task.CompletedTask, CancellationToken.None));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => hub.SubscribeCatalogAsync(workspace, (_, _) => Task.CompletedTask, CancellationToken.None));
+        Assert.Equal(1, server.GlobalEventRequestPaths.Count);
+    }
+
+    [Fact]
+    public async Task GlobalHubTreatsSelectedSessionErrorWithoutPropertiesAsTerminal()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-session-error-properties");
+        await using var hub = new OpenCodeGlobalEventHub(server.Endpoint, server.CreateClient);
+        await using var subscription = await hub.SubscribeAsync(
+            workspace,
+            "ses-session-error-properties",
+            (_, _) => Task.CompletedTask,
+            CancellationToken.None);
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+
+        server.PushGlobalEnvelope(workspace, new { type = "session.error" });
+
+        await Assert.ThrowsAnyAsync<Exception>(() => subscription.Completion.WaitAsync(TimeSpan.FromSeconds(3)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => hub.SubscribeAsync(
+            workspace,
+            "ses-late",
+            (_, _) => Task.CompletedTask,
+            CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task ActiveSessionDeletionRetainsTranscriptAndClearsActionableState()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-active-delete");
+        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            CreateSessionOnStart = true,
+        });
+        await session.InitializeAsync();
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+        server.SetMessages(session.SessionId, [server.CreateAssistantMessage("msg-before-delete", "RETAIN AFTER DELETE")]);
+        server.PushGlobalEvent(workspace, "message.updated", new { sessionID = session.SessionId });
+        await WaitUntilAsync(() => HasText(session, "RETAIN AFTER DELETE"), TimeSpan.FromSeconds(3));
+        var retainedSessionId = session.SessionId;
+
+        server.PushGlobalEvent(workspace, "session.deleted", new
+        {
+            sessionID = session.SessionId,
+            info = new { id = session.SessionId, directory = workspace },
+        });
+
+        await WaitUntilAsync(() => session.State == OpenCodeSessionState.Faulted, TimeSpan.FromSeconds(3));
+        Assert.Equal(retainedSessionId, session.SessionId);
+        Assert.True(HasText(session, "RETAIN AFTER DELETE"));
+        Assert.Null(session.PendingApproval);
+        Assert.Null(session.PendingQuestion);
+        Assert.Empty(session.ToolActivities);
+        Assert.Empty(session.TodoItems);
+        Assert.Empty(session.Capabilities.ChildSessions);
+        Assert.All(session.Messages, message => Assert.Equal(OpenCodeMessageActionAvailability.None, message.AvailableActions));
+        Assert.Equal(ActiveSessionDeletedErrorForTest, session.LastError);
     }
 
     [Fact]
@@ -4920,6 +5282,10 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         await first.InitializeAsync();
         await second.InitializeAsync();
         await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+        await WaitUntilAsync(
+            () => firstInvalidations.Any(item => item.Kind == OpenCodeSessionCatalogInvalidationKind.ServerConnected)
+                && secondInvalidations.Any(item => item.Kind == OpenCodeSessionCatalogInvalidationKind.ServerConnected),
+            TimeSpan.FromSeconds(3));
         var firstConnectedCount = firstInvalidations.Count(item => item.Kind == OpenCodeSessionCatalogInvalidationKind.ServerConnected);
         var secondConnectedCount = secondInvalidations.Count(item => item.Kind == OpenCodeSessionCatalogInvalidationKind.ServerConnected);
 
@@ -5188,14 +5554,17 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 
         await session.InitializeAsync();
         await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+        Assert.Equal(1, server.TranscriptWindowRequestCount);
 
         server.SetMessages(session.SessionId, [server.CreateAssistantMessage("msg_reconnect", "RECONNECTED")]);
         server.CloseGlobalEventStreams();
 
         await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count >= 2, TimeSpan.FromSeconds(5));
         await WaitUntilAsync(() => HasText(session, "RECONNECTED"), TimeSpan.FromSeconds(3));
+        await Task.Delay(150);
 
         Assert.Equal(0, server.LastEventIdRequestCount);
+        Assert.Equal(2, server.TranscriptWindowRequestCount);
         Assert.Empty(server.EventRequestPaths);
     }
 
@@ -5901,6 +6270,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         private int _unauthorizedRequestCount;
         private int _permissionRequestCount;
         private int _questionRequestCount;
+        private int _transcriptWindowRequestCount;
         private int _activeSlowRouteRequestCount;
         private int _maxConcurrentSlowRouteRequests;
         private int _slowRouteRequestCount;
@@ -5951,6 +6321,8 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         public int PermissionRequestCount => Volatile.Read(ref _permissionRequestCount);
 
         public int QuestionRequestCount => Volatile.Read(ref _questionRequestCount);
+
+        public int TranscriptWindowRequestCount => Volatile.Read(ref _transcriptWindowRequestCount);
 
         public int ActiveSlowRouteRequestCount => Volatile.Read(ref _activeSlowRouteRequestCount);
 
@@ -6673,6 +7045,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 
                 if (request.Method == HttpMethod.Get && suffix == "/transcript_window")
                 {
+                    Interlocked.Increment(ref _transcriptWindowRequestCount);
                     lock (_sync)
                     {
                         var messagesJson = _messagesBySession.TryGetValue(sessionId, out var messages)

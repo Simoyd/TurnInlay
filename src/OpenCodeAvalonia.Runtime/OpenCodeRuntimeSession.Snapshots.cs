@@ -67,7 +67,26 @@ public sealed partial class OpenCodeRuntimeSession
             throw new InvalidOperationException("The snapshot workspace does not match the active workspace.");
         }
 
-        using var sessionDocument = await SendAndReadBoundedDocumentAsync(
+        await _sessionLifecycleLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var previousSessionId = SessionId;
+        var switchedSubscription = false;
+        var eventApplicationLockAcquired = false;
+        try
+        {
+            await _eventApplicationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+            eventApplicationLockAcquired = true;
+            var retiredEventSubscription = DetachEventLoopForSessionChange();
+            if (retiredEventSubscription is not null)
+            {
+                await retiredEventSubscription.DisposeAsync().ConfigureAwait(false);
+            }
+
+            SessionId = snapshot.SessionId;
+            _refreshGeneration++;
+            await StartEventLoopIfNeededAsync(cancellationToken).ConfigureAwait(false);
+            switchedSubscription = true;
+
+            using var sessionDocument = await SendAndReadBoundedDocumentAsync(
             HttpMethod.Get,
             $"/session/{Uri.EscapeDataString(snapshot.SessionId)}",
             64 * 1024,
@@ -99,7 +118,6 @@ public sealed partial class OpenCodeRuntimeSession
         var stagedApprovals = approvalTask.Result;
         var stagedQuestions = questionTask.Result;
 
-        CancelEventLoopForSessionChange();
         await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -149,17 +167,58 @@ public sealed partial class OpenCodeRuntimeSession
             _stateLock.Release();
         }
 
-        await StartEventLoopIfNeededAsync(cancellationToken).ConfigureAwait(false);
         await CaptureRecoverableBoundaryAsync(cancellationToken).ConfigureAwait(false);
 
-            NotifyChanged(
-                OpenCodeSessionChangeKind.Transcript
+        NotifyChanged(
+                 OpenCodeSessionChangeKind.Transcript
                 | OpenCodeSessionChangeKind.Approval
                 | OpenCodeSessionChangeKind.Question
                 | OpenCodeSessionChangeKind.State
                 | OpenCodeSessionChangeKind.ToolActivity
-                | OpenCodeSessionChangeKind.Capabilities
-                | OpenCodeSessionChangeKind.Title);
+                 | OpenCodeSessionChangeKind.Capabilities
+                 | OpenCodeSessionChangeKind.Title);
+        }
+        catch
+        {
+            if (switchedSubscription)
+            {
+                var failedSubscription = DetachEventLoopForSessionChange();
+                if (failedSubscription is not null)
+                {
+                    try
+                    {
+                        await failedSubscription.DisposeAsync().ConfigureAwait(false);
+                    }
+                    catch
+                    {
+                    }
+                }
+            }
+
+            SessionId = previousSessionId;
+            _refreshGeneration++;
+            if (!string.IsNullOrWhiteSpace(previousSessionId))
+            {
+                try
+                {
+                    await StartEventLoopIfNeededAsync(CancellationToken.None).ConfigureAwait(false);
+                }
+                catch
+                {
+                }
+            }
+
+            throw;
+        }
+        finally
+        {
+            if (eventApplicationLockAcquired)
+            {
+                _eventApplicationLock.Release();
+            }
+
+            _sessionLifecycleLock.Release();
+        }
     }
 
     private SnapshotImportPlan PrepareSnapshotImport(OpenCodeSessionSnapshot snapshot)
@@ -1765,30 +1824,31 @@ public sealed partial class OpenCodeRuntimeSession
 
         var targetSessionId = string.IsNullOrWhiteSpace(request.SessionId) ? SessionId : request.SessionId.Trim();
         var record = CreateApprovalHistoryRecord(request with { SessionId = targetSessionId }, decision);
-        var existingRecords = await LoadApprovalHistoryRecordsAsync(targetSessionId, cancellationToken).ConfigureAwait(false);
-        var records = existingRecords
-            .Where(existing => !string.Equals(existing.RequestId, record.RequestId, StringComparison.Ordinal))
-            .Append(record)
-            .OrderBy(existing => existing.RecordedAtUtc)
-            .ThenBy(existing => existing.RequestId, StringComparer.Ordinal)
-            .ToReadOnly();
-
-        if (string.Equals(targetSessionId, SessionId, StringComparison.Ordinal))
-        {
-            lock (_approvalHistorySync)
-            {
-                _approvalHistory = records;
-            }
-        }
-
-        var filePath = GetSessionApprovalHistoryFilePath(targetSessionId);
-        if (filePath is null || !CanPersistApprovalHistory())
-        {
-            return;
-        }
-
+        await _approvalHistoryOperationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            var existingRecords = await LoadApprovalHistoryRecordsAsync(targetSessionId, cancellationToken).ConfigureAwait(false);
+            var records = existingRecords
+                .Where(existing => !string.Equals(existing.RequestId, record.RequestId, StringComparison.Ordinal))
+                .Append(record)
+                .OrderBy(existing => existing.RecordedAtUtc)
+                .ThenBy(existing => existing.RequestId, StringComparer.Ordinal)
+                .ToReadOnly();
+
+            if (string.Equals(targetSessionId, SessionId, StringComparison.Ordinal))
+            {
+                lock (_approvalHistorySync)
+                {
+                    _approvalHistory = records;
+                }
+            }
+
+            var filePath = GetSessionApprovalHistoryFilePath(targetSessionId);
+            if (filePath is null || !CanPersistApprovalHistory())
+            {
+                return;
+            }
+
             var directory = Path.GetDirectoryName(filePath);
             if (string.IsNullOrWhiteSpace(directory))
             {
@@ -1810,6 +1870,13 @@ public sealed partial class OpenCodeRuntimeSession
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException or InvalidDataException)
         {
+            LastError = $"Approval history persistence failed: {ex.Message}";
+            NotifyChanged(OpenCodeSessionChangeKind.Error);
+            throw new InvalidOperationException(LastError, ex);
+        }
+        finally
+        {
+            _approvalHistoryOperationLock.Release();
         }
     }
 

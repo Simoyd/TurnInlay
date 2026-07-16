@@ -17,6 +17,33 @@ namespace OpenCodeAvalonia.Runtime.Tests;
 
 public sealed class OpenCodeRuntimeSessionTests
 {
+    [Fact]
+    public async Task ConcurrentDisposeWaitsForTheSingleOwnedDisposal()
+    {
+        using var server = new FakeOpenCodeServer();
+        var session = await server.CreateSessionAsync();
+        var stateLock = Assert.IsType<SemaphoreSlim>(typeof(OpenCodeRuntimeSession)
+            .GetField("_stateLock", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(session));
+        await stateLock.WaitAsync();
+
+        var firstDispose = session.DisposeAsync().AsTask();
+        var secondDispose = session.DisposeAsync().AsTask();
+        try
+        {
+            await Task.Delay(100);
+            Assert.False(firstDispose.IsCompleted);
+            Assert.False(secondDispose.IsCompleted);
+        }
+        finally
+        {
+            stateLock.Release();
+        }
+
+        await Task.WhenAll(firstDispose, secondDispose).WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(OpenCodeSessionState.Disposed, session.State);
+    }
+
     [Theory]
     [MemberData(nameof(ManagedWslDistroNameTestCases.All), MemberType = typeof(ManagedWslDistroNameTestCases))]
     public void RuntimeSessionAppliesExactManagedWslDistroGrammarBeforeStartup(string distro, bool expected)
@@ -5041,6 +5068,10 @@ public sealed class OpenCodeRuntimeSessionTests
         {
             await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
 
+            await WaitUntilAsync(
+                () => sawTranscriptWithPrompt && sawStateAfterPrompt,
+                TimeSpan.FromSeconds(3));
+
             Assert.True(sawTranscriptWithPrompt, "The optimistic submitted prompt should be visible in the transcript notification before the prompt request is released.");
             Assert.True(sawStateAfterPrompt, "The submit path should notify state no earlier than the submitted prompt becoming visible.");
             Assert.False(sawSubmittingStateBeforePrompt, "The runtime must not notify Submitting prompt... before the submitted prompt row is visible.");
@@ -5066,7 +5097,7 @@ public sealed class OpenCodeRuntimeSessionTests
             await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
             var completedRefreshesBefore = session.ExportDiagnosticSnapshot().Refreshes.Count(entry => entry.Phase == "complete");
             server.SetStatus(session.SessionId, new { type = "idle" });
-            server.PushEvent("session.idle", new { sessionID = session.SessionId });
+            server.PushEvent("session.updated", new { sessionID = session.SessionId });
 
             await WaitUntilAsync(
                 () => session.ExportDiagnosticSnapshot().Refreshes.Count(entry => entry.Phase == "complete") > completedRefreshesBefore,
@@ -5169,7 +5200,7 @@ public sealed class OpenCodeRuntimeSessionTests
             await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
             var completedRefreshesBefore = session.ExportDiagnosticSnapshot().Refreshes.Count(entry => entry.Phase == "complete");
             server.SetStatus(session.SessionId, new { type = "idle" });
-            server.PushEvent("session.idle", new { sessionID = session.SessionId });
+            server.PushEvent("session.updated", new { sessionID = session.SessionId });
 
             await WaitUntilAsync(
                 () => session.ExportDiagnosticSnapshot().Refreshes.Count(entry => entry.Phase == "complete") > completedRefreshesBefore,
@@ -7329,16 +7360,16 @@ public sealed class OpenCodeRuntimeSessionTests
         try
         {
             var cancelTask = session.CancelAsync(cancellation.Token);
-            await WaitUntilAsync(
-                () => server.AbortRequestCount == 1,
-                TimeSpan.FromSeconds(3));
-
-            cancellation.Cancel();
             await Task.Delay(100);
             Assert.False(cancelTask.IsCompleted);
+            Assert.Equal(0, server.AbortRequestCount);
 
             stateLock.Release();
             stateLockHeld = false;
+            await WaitUntilAsync(
+                () => server.AbortRequestCount == 1,
+                TimeSpan.FromSeconds(3));
+            cancellation.Cancel();
             await cancelTask;
         }
         catch
@@ -7917,6 +7948,42 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task LiveSessionInfoEventFencesOlderInFlightSessionInfoResponse()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        server.SetSessionTitle("STALE TITLE");
+        var sessionInfoGate = server.DelayNextSessionInfoRequest();
+        server.PushEvent("session.created", new { sessionID = session.SessionId });
+
+        try
+        {
+            await sessionInfoGate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            server.SetSessionTitle("LIVE TITLE");
+            server.PushEvent("session.updated", new
+            {
+                sessionID = session.SessionId,
+                info = new
+                {
+                    id = session.SessionId,
+                    title = "LIVE TITLE",
+                    directory = Path.GetTempPath(),
+                },
+            });
+            await WaitUntilAsync(() => session.Title == "LIVE TITLE", TimeSpan.FromSeconds(3));
+
+            sessionInfoGate.Release();
+            await Task.Delay(250);
+
+            Assert.Equal("LIVE TITLE", session.Title);
+        }
+        finally
+        {
+            sessionInfoGate.Release();
+        }
+    }
+
+    [Fact]
     public async Task StageContextCreatesSessionAndDoesNotSubmitPrompt()
     {
         using var server = new FakeOpenCodeServer();
@@ -7960,6 +8027,69 @@ public sealed class OpenCodeRuntimeSessionTests
         using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
         Assert.Equal("visible user prompt", prompt.RootElement.GetProperty("parts")[0].GetProperty("text").GetString());
         Assert.Equal(new OpenCodeStagedContextStatus(1, 23, 6), stagedStatusSession.StagedContextStatus);
+    }
+
+    [Fact]
+    public async Task StageContextMismatchedSuccessUsesOneExactSetReconciliation()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync(createSessionOnStart: false);
+        var stagedSession = Assert.IsAssignableFrom<IOpenCodeStagedContextSession>(session);
+        var stagedStatusSession = Assert.IsAssignableFrom<IOpenCodeStagedContextStatusSession>(session);
+        server.ReturnMismatchedStagedContextResponse();
+
+        await stagedSession.StageContextAsync(new OpenCodeStagedContext("exact hidden context")
+        {
+            Id = "ctx-exact",
+            Label = "Exact context",
+        });
+
+        Assert.Equal(2, server.CountRequests($"/session/{session.SessionId}/context/stage"));
+        Assert.Equal(new OpenCodeStagedContextStatus(1, 20, 5), stagedStatusSession.StagedContextStatus);
+    }
+
+    [Fact]
+    public async Task StageContextCallerCancellationAfterSendReconcilesExactAppliedSetWithoutRetry()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync(createSessionOnStart: false);
+        var stagedSession = Assert.IsAssignableFrom<IOpenCodeStagedContextSession>(session);
+        var stagedStatusSession = Assert.IsAssignableFrom<IOpenCodeStagedContextStatusSession>(session);
+        var gate = server.DelayNextStagedContextRequest();
+        using var cancellation = new CancellationTokenSource();
+        var stageTask = stagedSession.StageContextAsync(
+            new OpenCodeStagedContext("cancelled after send") { Id = "ctx-cancelled" },
+            cancellation.Token);
+
+        await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+        cancellation.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => stageTask);
+
+        Assert.Equal(2, server.CountRequests($"/session/{session.SessionId}/context/stage"));
+        Assert.Equal(new OpenCodeStagedContextStatus(1, 20, 5), stagedStatusSession.StagedContextStatus);
+        await stagedSession.StageContextAsync(new OpenCodeStagedContext("second exact context") { Id = "ctx-second" });
+        Assert.Equal(2, stagedStatusSession.StagedContextStatus.Count);
+    }
+
+    [Fact]
+    public async Task ClearStagedContextCallerCancellationAfterSendReconcilesExactAppliedSetWithoutRetry()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync(createSessionOnStart: false);
+        var stagedSession = Assert.IsAssignableFrom<IOpenCodeStagedContextSession>(session);
+        var stagedStatusSession = Assert.IsAssignableFrom<IOpenCodeStagedContextStatusSession>(session);
+        await stagedSession.StageContextAsync(new OpenCodeStagedContext("clear after send") { Id = "ctx-clear" });
+        var gate = server.DelayNextStagedContextRequest();
+        using var cancellation = new CancellationTokenSource();
+        var clearTask = stagedSession.ClearStagedContextAsync("ctx-clear", cancellation.Token);
+
+        await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+        cancellation.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => clearTask);
+
+        Assert.Equal(1, server.CountRequests($"/session/{session.SessionId}/context/stage/ctx-clear"));
+        Assert.Equal(2, server.CountRequests($"/session/{session.SessionId}/context/stage"));
+        Assert.Equal(OpenCodeStagedContextStatus.Empty, stagedStatusSession.StagedContextStatus);
     }
 
     [Fact]
@@ -12817,6 +12947,82 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task ApprovalCancellationAfterSendReconcilesAbsenceAndAllowsLaterRequestIdReuse()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        server.SetPermissions(session.SessionId, [server.CreateApproval("perm-reused", "edit", "call-first", "msg-first")]);
+        server.PushEvent("permission.asked", new { sessionID = session.SessionId });
+        await WaitUntilAsync(() => session.PendingApproval?.RequestId == "perm-reused", TimeSpan.FromSeconds(3));
+        var gate = server.DelayNextPermissionReplyRequest();
+        using var cancellation = new CancellationTokenSource();
+        var responseTask = session.RespondToApprovalAsync(
+            new OpenCodeApprovalDecision("perm-reused", OpenCodeApprovalReply.Once),
+            cancellation.Token);
+
+        await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+        cancellation.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => responseTask);
+
+        Assert.Equal(1, server.PermissionReplyCount);
+        Assert.Null(session.PendingApproval);
+        server.SetPermissions(session.SessionId, [server.CreateApproval("perm-reused", "read", "call-second", "msg-second")]);
+        server.PushEvent("permission.asked", new { sessionID = session.SessionId });
+        await WaitUntilAsync(() => session.PendingApproval?.Permission == "read", TimeSpan.FromSeconds(3));
+        await session.RespondToApprovalAsync(new OpenCodeApprovalDecision("perm-reused", OpenCodeApprovalReply.Once));
+        Assert.Equal(2, server.PermissionReplyCount);
+    }
+
+    [Fact]
+    public async Task ConcurrentApprovalResponsesHaveOnePostAndOneHistoryOwner()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        server.SetPermissions(session.SessionId, [server.CreateApproval("perm-concurrent", "edit", "call-concurrent", "msg-concurrent")]);
+        server.PushEvent("permission.asked", new { sessionID = session.SessionId });
+        await WaitUntilAsync(() => session.PendingApproval?.RequestId == "perm-concurrent", TimeSpan.FromSeconds(3));
+        var gate = server.DelayNextPermissionReplyRequest();
+        var first = session.RespondToApprovalAsync(new OpenCodeApprovalDecision("perm-concurrent", OpenCodeApprovalReply.Always));
+        await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+
+        var duplicate = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            session.RespondToApprovalAsync(new OpenCodeApprovalDecision("perm-concurrent", OpenCodeApprovalReply.Always)));
+        Assert.Contains("already been sent", duplicate.Message, StringComparison.OrdinalIgnoreCase);
+        gate.Release();
+        await first;
+
+        Assert.Equal(1, server.PermissionReplyCount);
+        Assert.Single(((IOpenCodeApprovalHistorySession)session).ApprovalHistory);
+    }
+
+    [Fact]
+    public async Task QuestionCancellationAfterSendReconcilesAbsenceAndAllowsLaterRequestIdReuse()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        server.SetQuestions(session.SessionId, [server.CreateSafeQuestion("question-reused")]);
+        server.PushEvent("question.asked", new { sessionID = session.SessionId });
+        await WaitUntilAsync(() => session.PendingQuestion?.RequestId == "question-reused", TimeSpan.FromSeconds(3));
+        var gate = server.DelayNextQuestionReplyRequest();
+        using var cancellation = new CancellationTokenSource();
+        var responseTask = session.RespondToQuestionAsync(
+            new OpenCodeQuestionResponse("question-reused", [["continue"]]),
+            cancellation.Token);
+
+        await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+        cancellation.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => responseTask);
+
+        Assert.Equal(1, server.QuestionReplyCount);
+        Assert.Null(session.PendingQuestion);
+        server.SetQuestions(session.SessionId, [server.CreateSafeQuestion("question-reused")]);
+        server.PushEvent("question.asked", new { sessionID = session.SessionId });
+        await WaitUntilAsync(() => session.PendingQuestion?.RequestId == "question-reused", TimeSpan.FromSeconds(3));
+        await session.RejectQuestionAsync("question-reused");
+        Assert.Equal(2, server.QuestionReplyCount);
+    }
+
+    [Fact]
     public async Task FailedApprovalResponseKeepsPendingStateAfterRecoveryRefresh()
     {
         using var server = new FakeOpenCodeServer();
@@ -15521,6 +15727,7 @@ public sealed class OpenCodeRuntimeSessionTests
         private readonly Dictionary<string, JsonElement> _statusBySession = new(StringComparer.Ordinal);
         private readonly Dictionary<string, JsonElement> _permissionsBySession = new(StringComparer.Ordinal);
         private readonly Dictionary<string, JsonElement> _questionsBySession = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, JsonElement> _stagedContexts = new(StringComparer.Ordinal);
         private readonly Dictionary<string, JsonElement> _todosBySession = new(StringComparer.Ordinal);
         private readonly Dictionary<string, JsonElement> _turnsBySession = new(StringComparer.Ordinal);
         private readonly Dictionary<string, JsonElement> _transcriptDescriptorsBySession = new(StringComparer.Ordinal);
@@ -15574,6 +15781,10 @@ public sealed class OpenCodeRuntimeSessionTests
         private DelayedResponseGate? _nextMessageRefreshGate;
         private DelayedResponseGate? _nextSessionInfoGate;
         private DelayedResponseGate? _nextTodoGate;
+        private DelayedResponseGate? _nextStagedContextGate;
+        private DelayedResponseGate? _nextPermissionReplyGate;
+        private DelayedResponseGate? _nextQuestionReplyGate;
+        private int _returnMismatchedStagedContextResponse;
         private string _sessionId = $"ses_{Guid.NewGuid():N}";
         private string? _nextSessionId;
 
@@ -15770,6 +15981,44 @@ public sealed class OpenCodeRuntimeSessionTests
             }
 
             return gate;
+        }
+
+        public DelayedResponseGate DelayNextStagedContextRequest()
+        {
+            var gate = new DelayedResponseGate();
+            lock (_sync)
+            {
+                _nextStagedContextGate = gate;
+            }
+
+            return gate;
+        }
+
+        public DelayedResponseGate DelayNextPermissionReplyRequest()
+        {
+            var gate = new DelayedResponseGate();
+            lock (_sync)
+            {
+                _nextPermissionReplyGate = gate;
+            }
+
+            return gate;
+        }
+
+        public DelayedResponseGate DelayNextQuestionReplyRequest()
+        {
+            var gate = new DelayedResponseGate();
+            lock (_sync)
+            {
+                _nextQuestionReplyGate = gate;
+            }
+
+            return gate;
+        }
+
+        public void ReturnMismatchedStagedContextResponse()
+        {
+            Interlocked.Exchange(ref _returnMismatchedStagedContextResponse, 1);
         }
 
         public void FailNextPermissionReply()
@@ -17179,6 +17428,42 @@ public sealed class OpenCodeRuntimeSessionTests
                 }
             }
 
+            if ((request.Method == HttpMethod.Post || request.Method == HttpMethod.Delete)
+                && (path.StartsWith($"/session/{SessionId}/context/stage", StringComparison.Ordinal)
+                    || request.Method == HttpMethod.Post
+                    && (path.StartsWith("/permission/", StringComparison.Ordinal)
+                        || path.StartsWith("/question/", StringComparison.Ordinal))))
+            {
+                var response = Handle(request);
+                DelayedResponseGate? gate;
+                lock (_sync)
+                {
+                    if (path.StartsWith($"/session/{SessionId}/context/stage", StringComparison.Ordinal))
+                    {
+                        gate = _nextStagedContextGate;
+                        _nextStagedContextGate = null;
+                    }
+                    else if (path.StartsWith("/permission/", StringComparison.Ordinal))
+                    {
+                        gate = _nextPermissionReplyGate;
+                        _nextPermissionReplyGate = null;
+                    }
+                    else
+                    {
+                        gate = _nextQuestionReplyGate;
+                        _nextQuestionReplyGate = null;
+                    }
+                }
+
+                if (gate is not null)
+                {
+                    gate.MarkStarted();
+                    await gate.WaitForReleaseAsync(cancellationToken).ConfigureAwait(false);
+                }
+
+                return response;
+            }
+
             return Handle(request);
         }
 
@@ -17632,6 +17917,7 @@ public sealed class OpenCodeRuntimeSessionTests
 
                 LastStagedContextBodyJson = request.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
                 var contextId = "ctx-test";
+                JsonElement parts = default;
                 if (!string.IsNullOrWhiteSpace(LastStagedContextBodyJson))
                 {
                     using var body = JsonDocument.Parse(LastStagedContextBodyJson);
@@ -17639,9 +17925,35 @@ public sealed class OpenCodeRuntimeSessionTests
                     {
                         contextId = id.GetString() ?? contextId;
                     }
+
+                    parts = body.RootElement.GetProperty("parts").Clone();
                 }
 
-                return JsonResponse(new { id = contextId, sessionID = SessionId, mode = "next_prompt", visibility = "provider_only", consume = "once", parts = Array.Empty<object>(), time = new { created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() } });
+                var item = SerializeToElement(new { id = contextId, sessionID = SessionId, mode = "next_prompt", visibility = "provider_only", consume = "once", parts, time = new { created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() } });
+                lock (_sync)
+                {
+                    _stagedContexts[contextId] = item;
+                }
+
+                return Interlocked.Exchange(ref _returnMismatchedStagedContextResponse, 0) == 1
+                    ? JsonResponse(new { id = contextId, sessionID = SessionId, mode = "manual", visibility = "provider_only", consume = "once", parts, time = new { created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() } })
+                    : JsonResponse(item);
+            }
+
+            if (request.Method == HttpMethod.Get && path == $"/session/{SessionId}/context/stage")
+            {
+                lock (_sync)
+                {
+                    if (!_stagedContextRouteSupported)
+                    {
+                        return new HttpResponseMessage(HttpStatusCode.NotFound)
+                        {
+                            Content = new StringContent(path),
+                        };
+                    }
+
+                    return JsonResponse(_stagedContexts.Values.Select(static item => item.Clone()).ToArray());
+                }
             }
 
             if (request.Method == HttpMethod.Post && path == $"/session/{SessionId}/message")
@@ -17754,6 +18066,18 @@ public sealed class OpenCodeRuntimeSessionTests
                 }
 
                 LastStagedContextClearPath = path;
+                lock (_sync)
+                {
+                    var prefix = $"/session/{SessionId}/context/stage/";
+                    if (path.StartsWith(prefix, StringComparison.Ordinal))
+                    {
+                        _stagedContexts.Remove(Uri.UnescapeDataString(path[prefix.Length..]));
+                    }
+                    else
+                    {
+                        _stagedContexts.Clear();
+                    }
+                }
                 return new HttpResponseMessage(HttpStatusCode.NoContent);
             }
 

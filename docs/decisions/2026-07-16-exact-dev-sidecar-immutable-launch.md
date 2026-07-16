@@ -17,6 +17,7 @@ Verification must bind the exact bytes that process creation consumes:
 - Linux opens every path component without following links, copies and hashes the executable through pinned descriptors into a sealed executable `memfd`, verifies all required write/grow/shrink/future-write seals, and executes `/proc/self/fd/<fd>`.
 - Windows retains non-reparse namespace, stamp, and executable handles through `CreateProcessW`, derives the application path from the pinned executable handle as a volume-GUID path, and preserves existing fail-closed Job Object containment.
 - Managed WSL starts one preflighted `/usr/bin/python3 -I -S` verifier that performs strict stamp verification, component-safe opens, copy/hash/seal, and descriptor execution inside the selected distro while preserving runner liveness and cleanup ownership.
+- Runtime package provisioning and SidecarEnsure tracked-source preparation open package/source archives without following links, require a nonempty regular file, copy and hash from that one descriptor into a private destination, and extract only the hash-matched private copy with owner/permission restoration disabled. Validation followed by reopening the original archive pathname is not accepted.
 
 Launch authority is a one-shot `VerifiedSidecarLaunchTicket`. Resolver output is metadata for lease planning and diagnostics, not permission to later execute a mutable pathname. Manual provider-setup launchers use in-process `launch-current` or `launch-managed-wsl` commands and never print a runnable resolved path.
 
@@ -28,4 +29,5 @@ Managed built-in sessions are event-driven through the manager-owned `/global/ev
 - `OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH` is not a supported launch lane; callers may still clear it defensively when scrubbing inherited legacy environment.
 - First-RC/current-RID wording refers to the exact stamped development identity, not a release-or-development pair.
 - Windows immutable-launch and managed-WSL live proof remain operator-owned platform checkpoints; Linux deterministic proof does not substitute for them.
+- Arbitrary sidecar stdout/stderr is not retained in startup exceptions. Bounded omission markers and structural startup/exit facts replace raw or merely redacted child output.
 - Upstream commit `91dd2fc84f8803c40efdff7c670d6ecf2aac0429` remains local-only until authorized publication closeout. Local selected-artifact proof is valid only in the retained assigned worktree until that closeout.

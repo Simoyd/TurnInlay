@@ -68,8 +68,8 @@ public sealed class OpenCodeRuntimeSessionRunnerTests
     {
         var session = new FakeSession();
         await using var runner = CreateStartedRunner(session);
-        var notifications = new List<OpenCodeRuntimeSessionRunnerNotificationEventArgs>();
-        runner.NotificationRaised += (_, args) => notifications.Add(args);
+        var notifications = new System.Collections.Concurrent.ConcurrentQueue<OpenCodeRuntimeSessionRunnerNotificationEventArgs>();
+        runner.NotificationRaised += (_, args) => notifications.Enqueue(args);
         await runner.StartAsync();
 
         session.SetState(OpenCodeSessionState.Running, "Running");
@@ -81,6 +81,8 @@ public sealed class OpenCodeRuntimeSessionRunnerTests
         session.SetState(OpenCodeSessionState.Ready, "Ready");
         session.RaiseChanged(OpenCodeSessionChangeKind.State);
         session.RaiseChanged(OpenCodeSessionChangeKind.State);
+
+        await WaitUntilAsync(() => notifications.Count == 1, TimeSpan.FromSeconds(3));
 
         var notification = Assert.Single(notifications);
         Assert.Equal(OpenCodeRuntimeSessionRunnerNotificationKind.BusyBecameReady, notification.Kind);
@@ -100,8 +102,8 @@ public sealed class OpenCodeRuntimeSessionRunnerTests
     {
         var session = new FakeSession();
         await using var runner = CreateStartedRunner(session);
-        var notifications = new List<OpenCodeRuntimeSessionRunnerNotificationEventArgs>();
-        runner.NotificationRaised += (_, args) => notifications.Add(args);
+        var notifications = new System.Collections.Concurrent.ConcurrentQueue<OpenCodeRuntimeSessionRunnerNotificationEventArgs>();
+        runner.NotificationRaised += (_, args) => notifications.Enqueue(args);
         await runner.StartAsync();
 
         session.SetState(OpenCodeSessionState.Running, "Running");
@@ -110,6 +112,8 @@ public sealed class OpenCodeRuntimeSessionRunnerTests
         session.SetState(OpenCodeSessionState.Faulted, "Provider failed", "Provider failed");
         session.RaiseChanged(OpenCodeSessionChangeKind.Error | OpenCodeSessionChangeKind.State);
         session.RaiseChanged(OpenCodeSessionChangeKind.Error | OpenCodeSessionChangeKind.State);
+
+        await WaitUntilAsync(() => notifications.Count == 1, TimeSpan.FromSeconds(3));
 
         var notification = Assert.Single(notifications);
         Assert.Equal(OpenCodeRuntimeSessionRunnerNotificationKind.BusyBecameFaultedOrErrored, notification.Kind);
@@ -121,8 +125,8 @@ public sealed class OpenCodeRuntimeSessionRunnerTests
     {
         var session = new FakeSession();
         await using var runner = CreateStartedRunner(session);
-        var notifications = new List<OpenCodeRuntimeSessionRunnerNotificationEventArgs>();
-        runner.NotificationRaised += (_, args) => notifications.Add(args);
+        var notifications = new System.Collections.Concurrent.ConcurrentQueue<OpenCodeRuntimeSessionRunnerNotificationEventArgs>();
+        runner.NotificationRaised += (_, args) => notifications.Enqueue(args);
         await runner.StartAsync();
 
         session.SetState(OpenCodeSessionState.Running, "Running");
@@ -138,6 +142,8 @@ public sealed class OpenCodeRuntimeSessionRunnerTests
         session.RaiseChanged(OpenCodeSessionChangeKind.Error | OpenCodeSessionChangeKind.State);
         session.RaiseChanged(OpenCodeSessionChangeKind.Error | OpenCodeSessionChangeKind.State);
 
+        await WaitUntilAsync(() => notifications.Count == 2, TimeSpan.FromSeconds(3));
+
         var errorNotifications = notifications
             .Where(notification => notification.Kind == OpenCodeRuntimeSessionRunnerNotificationKind.BusyBecameFaultedOrErrored)
             .ToArray();
@@ -150,8 +156,8 @@ public sealed class OpenCodeRuntimeSessionRunnerTests
     {
         var session = new FakeSession();
         await using var runner = CreateStartedRunner(session);
-        var notifications = new List<OpenCodeRuntimeSessionRunnerNotificationEventArgs>();
-        runner.NotificationRaised += (_, args) => notifications.Add(args);
+        var notifications = new System.Collections.Concurrent.ConcurrentQueue<OpenCodeRuntimeSessionRunnerNotificationEventArgs>();
+        runner.NotificationRaised += (_, args) => notifications.Enqueue(args);
         await runner.StartAsync();
         runner.Detach();
 
@@ -175,14 +181,17 @@ public sealed class OpenCodeRuntimeSessionRunnerTests
         session.RaiseChanged(OpenCodeSessionChangeKind.Question | OpenCodeSessionChangeKind.State);
         session.RaiseChanged(OpenCodeSessionChangeKind.Question | OpenCodeSessionChangeKind.State);
 
+        await WaitUntilAsync(() => notifications.Count == 2, TimeSpan.FromSeconds(3));
+
         Assert.Equal(
             [
                 OpenCodeRuntimeSessionRunnerNotificationKind.PendingApproval,
                 OpenCodeRuntimeSessionRunnerNotificationKind.PendingQuestion,
             ],
             notifications.Select(notification => notification.Kind).ToArray());
-        Assert.Same(session.PendingApproval, notifications[0].ApprovalRequest);
-        Assert.Same(session.PendingQuestion, notifications[1].QuestionRequest);
+        var notificationArray = notifications.ToArray();
+        Assert.Same(session.PendingApproval, notificationArray[0].ApprovalRequest);
+        Assert.Same(session.PendingQuestion, notificationArray[1].QuestionRequest);
     }
 
     [Fact]
@@ -190,8 +199,8 @@ public sealed class OpenCodeRuntimeSessionRunnerTests
     {
         var session = new FakeSession();
         await using var runner = CreateStartedRunner(session);
-        var notifications = new List<OpenCodeRuntimeSessionRunnerNotificationEventArgs>();
-        runner.NotificationRaised += (_, args) => notifications.Add(args);
+        var notifications = new System.Collections.Concurrent.ConcurrentQueue<OpenCodeRuntimeSessionRunnerNotificationEventArgs>();
+        runner.NotificationRaised += (_, args) => notifications.Enqueue(args);
         await runner.StartAsync();
 
         session.RaiseCatalogInvalidated(new OpenCodeSessionCatalogInvalidatedEventArgs(
@@ -206,9 +215,70 @@ public sealed class OpenCodeRuntimeSessionRunnerTests
         session.RaiseCatalogInvalidated(invalidation);
         session.RaiseCatalogInvalidated(invalidation);
 
+        await WaitUntilAsync(() => notifications.Count == 1, TimeSpan.FromSeconds(3));
+
         var notification = Assert.Single(notifications);
         Assert.Equal(OpenCodeRuntimeSessionRunnerNotificationKind.SessionCatalogInvalidated, notification.Kind);
         Assert.Same(invalidation, notification.CatalogInvalidation);
+    }
+
+    [Fact]
+    public async Task ThrowingNotificationObserverDoesNotSuppressLaterObserver()
+    {
+        var session = new FakeSession();
+        await using var runner = CreateStartedRunner(session);
+        var observed = new TaskCompletionSource<OpenCodeRuntimeSessionRunnerNotificationEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
+        runner.NotificationRaised += (_, _) => throw new InvalidOperationException("observer failure");
+        runner.NotificationRaised += (_, args) => observed.TrySetResult(args);
+        await runner.StartAsync();
+
+        session.SetState(OpenCodeSessionState.Running, "Running");
+        runner.Detach();
+        session.RaiseChanged(OpenCodeSessionChangeKind.State);
+        session.SetState(OpenCodeSessionState.Ready, "Ready");
+        session.RaiseChanged(OpenCodeSessionChangeKind.State);
+
+        var notification = await observed.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(OpenCodeRuntimeSessionRunnerNotificationKind.BusyBecameReady, notification.Kind);
+    }
+
+    [Fact]
+    public async Task BlockedNotificationObserverDoesNotBlockSessionStateProducerOrDispose()
+    {
+        var session = new FakeSession();
+        var runner = CreateStartedRunner(session);
+        var observerEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseObserver = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        runner.NotificationRaised += (_, _) =>
+        {
+            observerEntered.TrySetResult();
+            releaseObserver.Task.GetAwaiter().GetResult();
+        };
+        await runner.StartAsync();
+
+        try
+        {
+            session.SetState(OpenCodeSessionState.Running, "Running");
+            runner.Detach();
+            session.RaiseChanged(OpenCodeSessionChangeKind.State);
+            session.SetState(OpenCodeSessionState.Ready, "Ready");
+            session.RaiseChanged(OpenCodeSessionChangeKind.State);
+            await observerEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+
+            await Task.Run(() =>
+            {
+                session.SetState(OpenCodeSessionState.Running, "Running again");
+                session.RaiseChanged(OpenCodeSessionChangeKind.State);
+                session.SetState(OpenCodeSessionState.Ready, "Ready again");
+                session.RaiseChanged(OpenCodeSessionChangeKind.State);
+            }).WaitAsync(TimeSpan.FromSeconds(1));
+            await runner.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(1));
+        }
+        finally
+        {
+            releaseObserver.TrySetResult();
+            await runner.DisposeAsync();
+        }
     }
 
     private static OpenCodeRuntimeSessionRunner CreateStartedRunner(FakeSession session)
@@ -218,6 +288,15 @@ public sealed class OpenCodeRuntimeSessionRunnerTests
             null,
             null,
             (_, _, _, _) => Task.FromResult<IOpenCodeSession>(session));
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> predicate, TimeSpan timeout)
+    {
+        using var cts = new CancellationTokenSource(timeout);
+        while (!predicate())
+        {
+            await Task.Delay(10, cts.Token);
+        }
     }
 
     private sealed class FakeSession : IOpenCodeSession, IOpenCodeSessionCatalogSession

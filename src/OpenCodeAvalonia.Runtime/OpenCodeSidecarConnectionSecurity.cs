@@ -282,6 +282,27 @@ internal static class OpenCodeSidecarConnectionSecurity
         client.DefaultRequestHeaders.Authorization = credentials.Authorization;
     }
 
+    internal static HttpClient CreateNoRedirectHttpClient(Uri endpoint)
+    {
+        ArgumentNullException.ThrowIfNull(endpoint);
+        return new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false })
+        {
+            BaseAddress = endpoint,
+            Timeout = Timeout.InfiniteTimeSpan,
+        };
+    }
+
+    internal static void EnsureExactResponseUri(Uri expected, HttpResponseMessage response)
+    {
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(response);
+        var actual = response.RequestMessage?.RequestUri;
+        if (actual is not null && actual != expected)
+        {
+            throw new InvalidOperationException("OpenCode request redirected unexpectedly.");
+        }
+    }
+
     public static string? RedactSensitiveText(string? value, OpenCodeSidecarConnectionCredentials? credentials)
     {
         if (string.IsNullOrEmpty(value) || credentials is null)

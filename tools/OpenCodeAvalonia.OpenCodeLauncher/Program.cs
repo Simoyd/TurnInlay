@@ -102,6 +102,7 @@ internal static class Program
             RedirectStandardOutput = false,
             RedirectStandardError = false,
         };
+        OpenCodeSidecarConnectionSecurity.ApplyWslHostEnvironmentAllowlist(startInfo);
         startInfo.ArgumentList.Add("--distribution");
         startInfo.ArgumentList.Add(resolved.Distro);
         startInfo.ArgumentList.Add("--exec");

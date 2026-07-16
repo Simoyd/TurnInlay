@@ -1,11 +1,47 @@
 using System.Diagnostics;
 using System.Net;
+using System.Net.Sockets;
+using System.Text;
 using OpenCodeAvalonia.Runtime;
 
 namespace OpenCodeAvalonia.Runtime.Tests;
 
 public sealed class OpenCodeSidecarConnectionSecurityTests
 {
+    [Fact]
+    public async Task ProductionHttpClientDoesNotFollow307OrForwardPostBody()
+    {
+        using var source = new TcpListener(IPAddress.Loopback, 0);
+        using var target = new TcpListener(IPAddress.Loopback, 0);
+        source.Start();
+        target.Start();
+        var sourceEndpoint = Assert.IsType<IPEndPoint>(source.LocalEndpoint);
+        var targetEndpoint = Assert.IsType<IPEndPoint>(target.LocalEndpoint);
+        var targetUri = new Uri($"http://127.0.0.1:{targetEndpoint.Port}/capture");
+        var sourceTask = Task.Run(async () =>
+        {
+            using var accepted = await source.AcceptTcpClientAsync();
+            var stream = accepted.GetStream();
+            var requestBuffer = new byte[8 * 1024];
+            _ = await stream.ReadAsync(requestBuffer);
+            var responseBytes = Encoding.ASCII.GetBytes(
+                $"HTTP/1.1 307 Temporary Redirect\r\nLocation: {targetUri}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            await stream.WriteAsync(responseBytes);
+        });
+
+        using var client = OpenCodeSidecarConnectionSecurity.CreateNoRedirectHttpClient(
+            new Uri($"http://127.0.0.1:{sourceEndpoint.Port}/"));
+        using var response = await client.PostAsync("prompt", new StringContent("must-not-forward", Encoding.UTF8, "application/json"));
+        await sourceTask;
+
+        Assert.Equal(HttpStatusCode.TemporaryRedirect, response.StatusCode);
+        using var targetTimeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(250));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+        {
+            using var unexpected = await target.AcceptTcpClientAsync(targetTimeout.Token);
+        });
+    }
+
     [Theory]
     [InlineData("https://127.0.0.1:18080/")]
     [InlineData("http://user:pass@127.0.0.1:18080/")]
@@ -201,9 +237,7 @@ public sealed class OpenCodeSidecarConnectionSecurityTests
             () => OpenCodeServerProcess.StartAsync(launch, CancellationToken.None));
 
         Assert.Contains("Redacted startup output:", exception.Message, StringComparison.Ordinal);
-        Assert.Contains("Basic <redacted>", exception.Message, StringComparison.Ordinal);
-        Assert.Contains("Basic+<redacted>", exception.Message, StringComparison.Ordinal);
-        Assert.Contains("<redacted>", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("[sidecar output content omitted]", exception.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(credentials.Password, exception.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(credentials.Authorization.ToString(), exception.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(credentials.Authorization.Parameter!, exception.Message, StringComparison.Ordinal);

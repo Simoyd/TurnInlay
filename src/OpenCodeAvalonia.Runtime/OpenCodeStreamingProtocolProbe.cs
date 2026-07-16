@@ -89,7 +89,9 @@ internal sealed class OpenCodeStreamingProtocolProbe : IAsyncDisposable
         try
         {
             using var client = CreateHttpClient();
+            var expectedUri = new Uri(client.BaseAddress!, route.Path);
             using var response = await client.GetAsync(route.Path, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+            OpenCodeSidecarConnectionSecurity.EnsureExactResponseUri(expectedUri, response);
             if (!response.IsSuccessStatusCode)
             {
                 route.EndState = "faulted";
@@ -235,11 +237,8 @@ internal sealed class OpenCodeStreamingProtocolProbe : IAsyncDisposable
 
     private HttpClient CreateHttpClient()
     {
-        var client = _httpClientFactory?.Invoke(_endpoint) ?? new HttpClient
-        {
-            BaseAddress = _endpoint,
-            Timeout = Timeout.InfiniteTimeSpan,
-        };
+        var client = _httpClientFactory?.Invoke(_endpoint)
+            ?? OpenCodeSidecarConnectionSecurity.CreateNoRedirectHttpClient(_endpoint);
         client.BaseAddress ??= _endpoint;
         client.Timeout = Timeout.InfiniteTimeSpan;
         OpenCodeSidecarConnectionSecurity.ApplyAuthorization(client, _credentials);

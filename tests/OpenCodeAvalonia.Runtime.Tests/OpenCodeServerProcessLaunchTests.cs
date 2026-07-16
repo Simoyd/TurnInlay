@@ -525,9 +525,12 @@ public sealed class OpenCodeServerProcessLaunchTests
         Assert.DoesNotContain("kill -TERM -- -\"$sidecar_pgid\"", script, StringComparison.Ordinal);
         Assert.DoesNotContain("kill -KILL -- -\"$sidecar_pgid\"", script, StringComparison.Ordinal);
         Assert.Contains("kill-stopped-owned-group", script, StringComparison.Ordinal);
-        Assert.Contains("cleanup_status=uncertain; cleanup_evidence=term-stopped-in-memory-group-after-$stop_evidence; return 1", script, StringComparison.Ordinal);
-        Assert.Contains("cleanup_status=uncertain; cleanup_evidence=kill-stopped-in-memory-group-after-$stop_evidence; return 1", script, StringComparison.Ordinal);
+        Assert.Contains("case \"$cleanup_status\" in no-live-target) return 0 ;; uncertain) return 1 ;; esac", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("stopped-in-memory-group", script, StringComparison.Ordinal);
         Assert.Contains("while IFS= read -r _", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("while IFS= read -r _; do :; done; cleanup_resources", script, StringComparison.Ordinal);
+        Assert.Contains("O_NONBLOCK | os.O_NOFOLLOW", script, StringComparison.Ordinal);
+        Assert.Contains("MAX_DEPTH = 32", script, StringComparison.Ordinal);
         Assert.Contains("exec 3<&0", script, StringComparison.Ordinal);
         Assert.Contains("3<&- </dev/null >\"$stdout_log\" 2>\"$stderr_log\"", script, StringComparison.Ordinal);
         Assert.Contains("while IFS= read -r line; do handle_line \"$line\"; done < \"$stdout_pipe\" & stdout_reader=$!", script, StringComparison.Ordinal);
@@ -568,7 +571,8 @@ public sealed class OpenCodeServerProcessLaunchTests
         Assert.Contains("kill \"$stdout_tail\"", script, StringComparison.Ordinal);
         Assert.Contains("wait \"$stdout_tail\"", script, StringComparison.Ordinal);
         Assert.Contains("( set +e; while IFS= read -r _", script, StringComparison.Ordinal);
-        Assert.Contains("done; cleanup_resources; kill -TERM $$", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("done; cleanup_resources; kill -TERM $$", script, StringComparison.Ordinal);
+        Assert.Contains("done; kill -TERM $$", script, StringComparison.Ordinal);
         Assert.Contains(") <&3 & liveness_reader=$!", script, StringComparison.Ordinal);
         Assert.Contains("kill -TERM $$", script, StringComparison.Ordinal);
         Assert.DoesNotContain("wsl --terminate", script, StringComparison.OrdinalIgnoreCase);
@@ -1312,8 +1316,30 @@ public sealed class OpenCodeServerProcessLaunchTests
 
         Assert.Contains("exited before startup completed", exception.Message, StringComparison.Ordinal);
         Assert.Contains("Exit code:", exception.Message, StringComparison.Ordinal);
-        Assert.Contains("<redacted>", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("[sidecar output content omitted]", exception.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(credentials.Password, exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task StartAsyncBoundsAndOmitsOversizedSensitiveProcessOutput()
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return;
+        }
+
+        const string sentinel = "PROMPT_TOOL_PROVIDER_SECRET_SENTINEL";
+        var startInfo = CreateCommonStartInfo("/usr/bin/python3");
+        startInfo.ArgumentList.Add("-c");
+        startInfo.ArgumentList.Add($"import sys; sys.stderr.write('{sentinel}' + ('x' * 1000000)); sys.exit(9)");
+        var credentials = OpenCodeSidecarConnectionCredentials.CreateForTesting("opencodeavalonia", "test-password");
+        var launch = CreateFakeServerLaunch(startInfo, credentials, expectedPort: 18080);
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => OpenCodeServerProcess.StartAsync(launch, CancellationToken.None));
+
+        Assert.DoesNotContain(sentinel, exception.Message, StringComparison.Ordinal);
+        Assert.Contains("[sidecar output content omitted]", exception.Message, StringComparison.Ordinal);
+        Assert.True(exception.Message.Length < 4096);
     }
 
     [Fact]
