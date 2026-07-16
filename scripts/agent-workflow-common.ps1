@@ -3,7 +3,9 @@ $ErrorActionPreference = "Stop"
 
 $script:AgentWorkflowDefaultWorktreeParent = "C:\Users\operator\source\repos\worktrees"
 $script:AgentWorkflowDefaultProtectedRoot = "C:\Users\operator\source\repos\OpenCodeAvalonia"
+$script:AgentWorkflowDefaultParentRemote = "https://github.com/Simoyd/OpenCodeAvalonia.git"
 $script:AgentWorkflowDefaultSubmoduleRemote = "https://github.com/Simoyd/opencode.git"
+$script:AgentWorkflowRemoteProofNamespace = "refs/agent-workflow/origin-heads"
 
 function Write-WorkflowStep {
     param([string]$Message)
@@ -534,10 +536,12 @@ function Confirm-WorkflowProtectedRootSubmoduleAfterCleanup {
         [string]$ExpectedRemote = $script:AgentWorkflowDefaultSubmoduleRemote
     )
 
+    $rootBranch = Get-WorkflowBranch $ProtectedRoot
     $rootStatus = Get-WorkflowStatusShort $ProtectedRoot
-    if (-not [string]::IsNullOrWhiteSpace($rootStatus)) {
-        Stop-Workflow $Stage "Protected root is not clean after task-worktree cleanup; refusing automatic submodule repair." @{
+    if ($rootBranch -ne "dev" -or -not [string]::IsNullOrWhiteSpace($rootStatus)) {
+        Stop-Workflow $Stage "Protected root is not clean on local dev after task-worktree cleanup; refusing automatic submodule repair." @{
             protectedRoot = $ProtectedRoot
+            branch = $rootBranch
             status = $rootStatus
         }
     }
@@ -1262,22 +1266,96 @@ function Get-WorkflowSubmodulePath {
     return Join-Path $RepoRoot "upstream\opencode"
 }
 
+function ConvertFrom-WorkflowOutputLines {
+    param([string]$Output)
+
+    if ([string]::IsNullOrWhiteSpace($Output)) {
+        return @()
+    }
+
+    return @($Output -split "`r?`n" | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+}
+
+function Get-WorkflowOptionalBooleanConfigValues {
+    param(
+        [string]$RepoRoot,
+        [string]$Key,
+        [string]$Stage
+    )
+
+    $git = Resolve-WorkflowGit
+    $result = Invoke-WorkflowNativeResult $git @("-c", "core.safecrlf=false", "config", "--bool", "--get-all", $Key) $RepoRoot
+    if ($result.ExitCode -eq 1) {
+        return @()
+    }
+    if ($result.ExitCode -ne 0) {
+        Stop-Workflow $Stage "Unable to inspect Git push-safety configuration." @{
+            key = $Key
+            command = $result.Command
+            exitCode = $result.ExitCode
+            output = $result.Output
+        }
+    }
+
+    return @(ConvertFrom-WorkflowOutputLines $result.Output)
+}
+
+function Assert-WorkflowRemoteFetchAuthority {
+    param(
+        [string]$RepoRoot,
+        [string]$ExpectedRemote,
+        [string]$Stage = "remote-fetch-authority"
+    )
+
+    $fetchUrls = @(ConvertFrom-WorkflowOutputLines (Invoke-WorkflowGit @("remote", "get-url", "--all", "origin") $RepoRoot $Stage "Unable to resolve the effective origin fetch URL."))
+    if ($fetchUrls.Count -ne 1 -or -not [string]::Equals($fetchUrls[0], $ExpectedRemote, [System.StringComparison]::Ordinal)) {
+        Stop-Workflow $Stage "The effective origin fetch destination is not the one pinned for this workflow." @{
+            expectedRemote = $ExpectedRemote
+            effectiveFetchUrls = $(if ($fetchUrls.Count -eq 0) { "<none>" } else { $fetchUrls -join ", " })
+            repoRoot = $RepoRoot
+        }
+    }
+
+    return $fetchUrls[0]
+}
+
+function Assert-WorkflowRemotePushAuthority {
+    param(
+        [string]$RepoRoot,
+        [string]$ExpectedRemote,
+        [string]$Stage = "remote-push-authority"
+    )
+
+    Assert-WorkflowRemoteFetchAuthority $RepoRoot $ExpectedRemote $Stage | Out-Null
+    $pushUrls = @(ConvertFrom-WorkflowOutputLines (Invoke-WorkflowGit @("remote", "get-url", "--push", "--all", "origin") $RepoRoot $Stage "Unable to resolve the effective origin push URL."))
+    if ($pushUrls.Count -ne 1 -or -not [string]::Equals($pushUrls[0], $ExpectedRemote, [System.StringComparison]::Ordinal)) {
+        Stop-Workflow $Stage "The effective origin push destination is not the one pinned for this workflow." @{
+            expectedRemote = $ExpectedRemote
+            effectivePushUrls = $(if ($pushUrls.Count -eq 0) { "<none>" } else { $pushUrls -join ", " })
+            repoRoot = $RepoRoot
+        }
+    }
+
+    $mirrorValues = @(Get-WorkflowOptionalBooleanConfigValues $RepoRoot "remote.origin.mirror" $Stage)
+    $followTagValues = @(Get-WorkflowOptionalBooleanConfigValues $RepoRoot "push.followTags" $Stage)
+    if ($mirrorValues -contains "true" -or $followTagValues -contains "true") {
+        Stop-Workflow $Stage "Git push configuration could widen an exact workflow refspec." @{
+            remoteOriginMirror = $(if ($mirrorValues.Count -eq 0) { "<unset>" } else { $mirrorValues -join ", " })
+            pushFollowTags = $(if ($followTagValues.Count -eq 0) { "<unset>" } else { $followTagValues -join ", " })
+            repoRoot = $RepoRoot
+        }
+    }
+
+    return $pushUrls[0]
+}
+
 function Assert-WorkflowSubmoduleRemote {
     param(
         [string]$SubmoduleRoot,
         [string]$ExpectedRemote = $script:AgentWorkflowDefaultSubmoduleRemote
     )
 
-    $remote = Invoke-WorkflowGit @("remote", "get-url", "origin") $SubmoduleRoot "submodule-remote" "Unable to read upstream/opencode origin remote."
-    if ($remote -ne $ExpectedRemote) {
-        Stop-Workflow "submodule-remote" "upstream/opencode origin remote is not the configured fork remote." @{
-            expectedRemote = $ExpectedRemote
-            actualRemote = $remote
-            submoduleRoot = $SubmoduleRoot
-        }
-    }
-
-    return $remote
+    return Assert-WorkflowRemoteFetchAuthority $SubmoduleRoot $ExpectedRemote "submodule-remote"
 }
 
 function Test-WorkflowRemoteBranchExists {
@@ -1420,7 +1498,12 @@ function Assert-WorkflowSubmoduleBranchesRecoverable {
     )
 
     Assert-WorkflowSubmoduleRemote $SubmoduleRoot $ExpectedRemote | Out-Null
-    Invoke-WorkflowGit @("fetch", "--prune", "origin") $SubmoduleRoot "$Stage-fetch" "Unable to refresh upstream/opencode remote refs before cleanup recoverability review." | Out-Null
+    $proofNamespace = $script:AgentWorkflowRemoteProofNamespace
+    $oldProofRefs = Invoke-WorkflowGit @("for-each-ref", $proofNamespace, "--format=%(refname)") $SubmoduleRoot $Stage "Unable to inspect the workflow-owned remote-proof namespace before cleanup review."
+    foreach ($ref in @(ConvertFrom-WorkflowOutputLines $oldProofRefs)) {
+        Invoke-WorkflowGit @("update-ref", "-d", $ref) $SubmoduleRoot $Stage "Unable to clear a stale workflow-owned remote-proof ref before cleanup review." | Out-Null
+    }
+    Invoke-WorkflowGit @("fetch", "--quiet", "--no-tags", "origin", "+refs/heads/*:${proofNamespace}/*") $SubmoduleRoot "$Stage-fetch" "Unable to fetch authoritative upstream/opencode remote heads before cleanup recoverability review." | Out-Null
 
     $branchText = Invoke-WorkflowGit @("for-each-ref", "refs/heads", "--format=%(refname:short)%09%(objectname)") $SubmoduleRoot $Stage "Unable to enumerate local upstream/opencode branches before cleanup."
     if ([string]::IsNullOrWhiteSpace($branchText)) {
@@ -1440,7 +1523,7 @@ function Assert-WorkflowSubmoduleBranchesRecoverable {
             }
         }
 
-        $containingRefs = Invoke-WorkflowGit @("for-each-ref", "refs/remotes/origin", "--contains", $parts[1], "--format=%(refname:short)") $SubmoduleRoot $Stage "Unable to prove local upstream/opencode branch recoverability before cleanup."
+        $containingRefs = Invoke-WorkflowGit @("for-each-ref", $proofNamespace, "--contains", $parts[1], "--format=%(refname)") $SubmoduleRoot $Stage "Unable to prove local upstream/opencode branch recoverability before cleanup."
         if ([string]::IsNullOrWhiteSpace($containingRefs)) {
             $unrecoverable += "$($parts[0])@$($parts[1])"
         }
@@ -1569,8 +1652,9 @@ function Publish-WorkflowUpstreamCommit {
     }
 
     if ($shouldPush) {
+        Assert-WorkflowRemotePushAuthority $SubmoduleRoot $ExpectedRemote "$Stage-push-authority" | Out-Null
         Write-WorkflowStep "Publishing exact upstream/opencode commit to task branch $BranchName."
-        Invoke-WorkflowGit @("push", "origin", "${Commit}:refs/heads/$BranchName") $SubmoduleRoot "$Stage-push" "Unable to publish the exact upstream task commit for gitlink fetchability." | Out-Null
+        Invoke-WorkflowGit @("-c", "push.followTags=false", "-c", "remote.origin.mirror=false", "push", "origin", "${Commit}:refs/heads/$BranchName") $SubmoduleRoot "$Stage-push" "Unable to publish the exact upstream task commit for gitlink fetchability." | Out-Null
         Invoke-WorkflowGit @("fetch", "origin", "refs/heads/${BranchName}:refs/remotes/origin/${BranchName}") $SubmoduleRoot "$Stage-fetch-published" "Unable to fetch the published upstream task branch." | Out-Null
     }
 
@@ -1602,6 +1686,13 @@ function Ensure-WorkflowOutgoingSubmoduleGitlinksPublished {
 
     $state = Get-WorkflowCloseoutGitlinkState $RepoRoot $BaseRef $HeadRef $Stage
     if ([string]::IsNullOrWhiteSpace($state.HeadGitlink)) {
+        if (-not [string]::IsNullOrWhiteSpace($state.BaseGitlink) -or $state.RequiredGitlinks.Count -gt 0) {
+            Stop-Workflow $Stage "The final parent commit removes upstream/opencode after the reviewed history selected a gitlink; refusing automatic publication/closeout." @{
+                baseGitlink = $state.BaseGitlink
+                outgoingGitlinks = $(if ($state.RequiredGitlinks.Count -eq 0) { "<none>" } else { $state.RequiredGitlinks -join ", " })
+                next = "Treat submodule removal as an explicit separately reviewed workflow change rather than this publication route."
+            }
+        }
         return [pscustomobject]@{
             ChangedFromBase = $false
             HeadGitlink = $null
@@ -1632,6 +1723,16 @@ function Ensure-WorkflowOutgoingSubmoduleGitlinksPublished {
 
     Invoke-WorkflowGit @("fetch", "origin") $submoduleRoot "$Stage-fetch" "Unable to fetch the configured upstream fork before gitlink reachability review." | Out-Null
     Invoke-WorkflowGit @("fetch", "--prune", "origin", "+refs/heads/avalonia/*:refs/remotes/origin/avalonia/*") $submoduleRoot "$Stage-fetch-approved" "Unable to fetch approved upstream task branches before gitlink reachability review." | Out-Null
+    foreach ($gitlink in $state.RequiredGitlinks) {
+        if (-not (Test-WorkflowGitSuccess @("merge-base", "--is-ancestor", $gitlink, $state.HeadGitlink) $submoduleRoot)) {
+            Stop-Workflow $Stage "An outgoing gitlink is not an ancestor of the final parent-recorded upstream commit." @{
+                outgoingGitlink = $gitlink
+                finalGitlink = $state.HeadGitlink
+                next = "Publish the separate safe lineage explicitly or replace the parent history through a repository-authorized clean route before closeout."
+            }
+        }
+    }
+
     $unpublished = @()
     foreach ($gitlink in $state.RequiredGitlinks) {
         $refs = Get-WorkflowApprovedOriginRefsContainingCommit $submoduleRoot $gitlink $Stage
@@ -1648,16 +1749,6 @@ function Ensure-WorkflowOutgoingSubmoduleGitlinksPublished {
             Branch = $null
             State = "all required gitlinks already reachable from approved upstream task branches"
             Pushed = $false
-        }
-    }
-
-    foreach ($gitlink in $unpublished) {
-        if (-not (Test-WorkflowGitSuccess @("merge-base", "--is-ancestor", $gitlink, $state.HeadGitlink) $submoduleRoot)) {
-            Stop-Workflow $Stage "An unpublished outgoing gitlink is not an ancestor of the final parent-recorded upstream commit." @{
-                unpublishedGitlink = $gitlink
-                finalGitlink = $state.HeadGitlink
-                next = "Publish the separate safe lineage explicitly or replace the parent history through a repository-authorized clean route before closeout."
-            }
         }
     }
 
@@ -1839,6 +1930,70 @@ function Sync-WorkflowProtectedRootToOriginDev {
     Invoke-WorkflowGit @("merge", "--ff-only", "origin/dev") $ProtectedRoot "$Stage-ff" "Unable to fast-forward protected root local dev to origin/dev." | Out-Null
     $alignment = Align-WorkflowProtectedRootSubmodule $ProtectedRoot $ExpectedRemote "$Stage-submodule-align"
     return "fast-forwarded to $RemoteCommit; $prefetch; $alignment"
+}
+
+function Assert-WorkflowProtectedRootReadyForCleanup {
+    param(
+        [string]$ProtectedRoot,
+        [string]$Stage = "cleanup-protected-root"
+    )
+
+    $rootBranch = Get-WorkflowBranch $ProtectedRoot
+    $rootStatus = Get-WorkflowStatusShort $ProtectedRoot
+    if ($rootBranch -ne "dev" -or -not [string]::IsNullOrWhiteSpace($rootStatus)) {
+        Stop-Workflow $Stage "Protected root must be clean on local dev before task-worktree removal." @{
+            protectedRoot = $ProtectedRoot
+            branch = $rootBranch
+            status = $rootStatus
+        }
+    }
+    if (-not (Test-WorkflowGitSuccess @("merge-base", "--is-ancestor", "dev", "origin/dev") $ProtectedRoot)) {
+        Stop-Workflow $Stage "Protected root local dev is not an ancestor of origin/dev; refusing task-worktree removal." @{
+            protectedRoot = $ProtectedRoot
+        }
+    }
+
+    return "clean local dev; ancestor of origin/dev"
+}
+
+function Assert-WorkflowRecoveryPublicationReady {
+    param(
+        [string]$TaskRoot,
+        [string]$ExpectedBranch,
+        [string]$Stage = "recovery-publication-preflight"
+    )
+
+    $actualRoot = Get-WorkflowRepoRoot $TaskRoot
+    if (-not (Test-PathEqual $actualRoot $TaskRoot)) {
+        Stop-Workflow $Stage "Recovery task path is not its own Git top-level before publication review." @{
+            taskWorktree = $TaskRoot
+            actualGitRoot = $actualRoot
+        }
+    }
+    $actualBranch = Get-WorkflowBranch $TaskRoot
+    if ($actualBranch -ne $ExpectedBranch) {
+        Stop-Workflow $Stage "Recovery task branch does not match the requested branch before publication review." @{
+            taskWorktree = $TaskRoot
+            expectedBranch = $ExpectedBranch
+            actualBranch = $actualBranch
+        }
+    }
+    $trackedStatus = Get-WorkflowTrackedStatusShort $TaskRoot
+    if (-not [string]::IsNullOrWhiteSpace($trackedStatus)) {
+        Stop-Workflow $Stage "Recovery task worktree has tracked changes before publication review." @{
+            taskWorktree = $TaskRoot
+            status = $trackedStatus
+        }
+    }
+    Assert-WorkflowNoUnmergedPaths $TaskRoot
+    if (-not (Test-WorkflowGitSuccess @("merge-base", "--is-ancestor", "HEAD", "origin/dev") $TaskRoot)) {
+        Stop-Workflow $Stage "Recovery task HEAD is not contained by origin/dev; refusing upstream publication." @{
+            taskWorktree = $TaskRoot
+            branch = $ExpectedBranch
+        }
+    }
+
+    return "exact branch clean and contained by origin/dev"
 }
 
 function Write-WorkflowSummary {

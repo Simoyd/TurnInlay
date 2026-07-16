@@ -140,6 +140,7 @@ try {
 
     $publicationFixture = Join-Path $testRoot "upstream-publication"
     $upstreamRemote = Join-Path $publicationFixture "upstream-remote.git"
+    $unauthorizedRemote = Join-Path $publicationFixture "unauthorized-remote.git"
     $upstreamSeed = Join-Path $publicationFixture "upstream-seed"
     $parentRemote = Join-Path $publicationFixture "parent-remote.git"
     $parentTask = Join-Path $publicationFixture "parent-task"
@@ -147,11 +148,16 @@ try {
     $protectedRootUninitialized = Join-Path $publicationFixture "protected-root-uninitialized"
     New-Item -ItemType Directory -Path $publicationFixture, $upstreamSeed, $parentTask -Force | Out-Null
     $upstreamRemoteUri = "file:///" + $upstreamRemote.Replace('\', '/').TrimStart('/')
+    $unauthorizedRemoteUri = "file:///" + $unauthorizedRemote.Replace('\', '/').TrimStart('/')
     $parentRemoteUri = "file:///" + $parentRemote.Replace('\', '/').TrimStart('/')
 
     & git init --quiet --bare --initial-branch=dev $upstreamRemote
     if ($LASTEXITCODE -ne 0) {
         throw "Unable to initialize upstream publication bare remote."
+    }
+    & git init --quiet --bare --initial-branch=dev $unauthorizedRemote
+    if ($LASTEXITCODE -ne 0) {
+        throw "Unable to initialize unauthorized publication bare remote."
     }
     & git init --quiet --initial-branch=dev $upstreamSeed
     if ($LASTEXITCODE -ne 0) {
@@ -162,6 +168,45 @@ try {
     $upstreamBase = New-TestCommit $upstreamSeed "source.txt" "upstream-base"
     Invoke-TestGit $upstreamSeed @("remote", "add", "origin", $upstreamRemoteUri) | Out-Null
     Invoke-TestGit $upstreamSeed @("push", "--quiet", "origin", "HEAD:refs/heads/dev", "HEAD:refs/heads/avalonia/base") | Out-Null
+    Invoke-TestGit $upstreamSeed @("branch", "avalonia/authority-fixture", $upstreamBase) | Out-Null
+    Assert-Equal $upstreamRemoteUri (Assert-WorkflowRemotePushAuthority $upstreamSeed $upstreamRemoteUri "fixture-push-authority") "Pinned upstream push authority rejected the intended remote."
+
+    Invoke-TestGit $upstreamSeed @("config", "--add", "remote.origin.pushurl", $unauthorizedRemoteUri) | Out-Null
+    Assert-Throws {
+        Publish-WorkflowUpstreamCommit $upstreamSeed $upstreamBase "avalonia/authority-fixture" $upstreamRemoteUri "fixture-alternate-pushurl" | Out-Null
+    } "An alternate effective push URL must block before upstream publication."
+    Assert-True (-not (Test-WorkflowGitSuccess @("show-ref", "--verify", "--quiet", "refs/heads/avalonia/authority-fixture") $unauthorizedRemote)) "Alternate push URL received an unauthorized upstream branch."
+    Invoke-TestGit $upstreamSeed @("config", "--unset-all", "remote.origin.pushurl") | Out-Null
+
+    Invoke-TestGit $upstreamSeed @("config", "--add", "remote.origin.pushurl", $upstreamRemoteUri) | Out-Null
+    Invoke-TestGit $upstreamSeed @("config", "--add", "remote.origin.pushurl", $unauthorizedRemoteUri) | Out-Null
+    Assert-Throws {
+        Assert-WorkflowRemotePushAuthority $upstreamSeed $upstreamRemoteUri "fixture-multiple-pushurls" | Out-Null
+    } "Multiple effective push URLs must block publication."
+    Invoke-TestGit $upstreamSeed @("config", "--unset-all", "remote.origin.pushurl") | Out-Null
+
+    $pushInsteadOfKey = "url.$unauthorizedRemoteUri.pushInsteadOf"
+    Invoke-TestGit $upstreamSeed @("config", $pushInsteadOfKey, $upstreamRemoteUri) | Out-Null
+    Assert-Throws {
+        Assert-WorkflowRemotePushAuthority $upstreamSeed $upstreamRemoteUri "fixture-push-instead-of" | Out-Null
+    } "pushInsteadOf rewriting must block publication to a different effective destination."
+    Invoke-TestGit $upstreamSeed @("config", "--unset-all", $pushInsteadOfKey) | Out-Null
+
+    Invoke-TestGit $upstreamSeed @("config", "remote.origin.mirror", "true") | Out-Null
+    Assert-Throws {
+        Assert-WorkflowRemotePushAuthority $upstreamSeed $upstreamRemoteUri "fixture-mirror-push" | Out-Null
+    } "Mirror push configuration must block exact-ref publication."
+    Invoke-TestGit $upstreamSeed @("config", "--unset-all", "remote.origin.mirror") | Out-Null
+
+    Invoke-TestGit $upstreamSeed @("tag", "-a", "authority-leak", "-m", "must not publish") | Out-Null
+    Invoke-TestGit $upstreamSeed @("config", "push.followTags", "true") | Out-Null
+    Assert-Throws {
+        Publish-WorkflowUpstreamCommit $upstreamSeed $upstreamBase "avalonia/authority-fixture" $upstreamRemoteUri "fixture-follow-tags" | Out-Null
+    } "Follow-tags configuration must block before exact upstream publication."
+    Assert-True (-not (Test-WorkflowGitSuccess @("show-ref", "--verify", "--quiet", "refs/tags/authority-leak") $upstreamRemote)) "Follow-tags configuration leaked an annotated tag to the approved remote."
+    Invoke-TestGit $upstreamSeed @("config", "--unset-all", "push.followTags") | Out-Null
+    Invoke-TestGit $upstreamSeed @("tag", "-d", "authority-leak") | Out-Null
+    Invoke-TestGit $upstreamSeed @("branch", "-D", "avalonia/authority-fixture") | Out-Null
 
     & git init --quiet --initial-branch=dev $parentTask
     if ($LASTEXITCODE -ne 0) {
@@ -178,6 +223,7 @@ try {
         throw "Unable to initialize parent publication bare remote."
     }
     Invoke-TestGit $parentTask @("remote", "add", "origin", $parentRemoteUri) | Out-Null
+    Assert-Equal $parentRemoteUri (Assert-WorkflowRemotePushAuthority $parentTask $parentRemoteUri "fixture-parent-push-authority") "Pinned parent push authority rejected the intended remote."
     Invoke-TestGit $parentTask @("push", "--quiet", "origin", "HEAD:refs/heads/dev") | Out-Null
     Invoke-TestGit $parentTask @("update-ref", "refs/remotes/origin/dev", $parentBase) | Out-Null
 
@@ -216,6 +262,17 @@ try {
     Assert-True (-not [string]::IsNullOrWhiteSpace((Get-WorkflowApprovedOriginRefsContainingCommit $taskSubmodule $upstreamCandidateOne))) "Intermediate outgoing gitlink was not reachable after final upstream publication."
     Assert-True (-not [string]::IsNullOrWhiteSpace((Get-WorkflowApprovedOriginRefsContainingCommit $taskSubmodule $upstreamCandidateTwo))) "Final outgoing gitlink was not reachable after publication."
 
+    $equalPublication = Publish-WorkflowUpstreamCommit $taskSubmodule $upstreamCandidateTwo "avalonia/publication-fixture" $upstreamRemoteUri "fixture-remote-equal"
+    Assert-True (-not $equalPublication.Pushed) "Equal upstream task branch should be a publication no-op."
+    Assert-Equal "remote branch already equals commit" $equalPublication.State "Equal upstream publication state was misclassified."
+
+    Invoke-TestGit $taskSubmodule @("branch", "avalonia/behind", $upstreamCandidateTwo) | Out-Null
+    Invoke-TestGit $taskSubmodule @("push", "--quiet", "origin", "${upstreamCandidateOne}:refs/heads/avalonia/behind") | Out-Null
+    $behindPublication = Publish-WorkflowUpstreamCommit $taskSubmodule $upstreamCandidateTwo "avalonia/behind" $upstreamRemoteUri "fixture-remote-behind"
+    Assert-True $behindPublication.Pushed "Remote-behind upstream task branch was not fast-forwarded."
+    Assert-Equal "fast-forwarded remote branch" $behindPublication.State "Remote-behind publication state was misclassified."
+    Assert-Equal $upstreamCandidateTwo (Invoke-TestGit $upstreamRemote @("rev-parse", "refs/heads/avalonia/behind")) "Remote-behind publication did not select the exact final gitlink."
+
     Invoke-TestGit $parentTask @("push", "--quiet", "origin", "HEAD:refs/heads/dev") | Out-Null
     $rootSync = Sync-WorkflowProtectedRootToOriginDev $protectedRoot $parentCandidate $upstreamRemoteUri "fixture-root-sync"
     Assert-True $rootSync.Contains("prefetched and verified target gitlink") "Protected-root sync did not report explicit changed-gitlink prefetch."
@@ -228,6 +285,68 @@ try {
     Assert-True $uninitializedRootSync.Contains("prefetched and verified target gitlink") "Initially uninitialized protected-root sync did not prefetch and verify the changed gitlink before fast-forward."
     Assert-Equal $parentCandidate (Invoke-TestGit $protectedRootUninitialized @("rev-parse", "HEAD")) "Initially uninitialized protected root did not fast-forward to the parent candidate."
     Assert-Equal $upstreamCandidateTwo (Invoke-TestGit $protectedUninitializedSubmodule @("rev-parse", "HEAD")) "Initially uninitialized protected-root submodule did not align to the prefetched gitlink."
+
+    Invoke-TestGit $parentTask @("fetch", "origin") | Out-Null
+    Assert-Equal "exact branch clean and contained by origin/dev" (Assert-WorkflowRecoveryPublicationReady $parentTask "dev" "fixture-recovery-ready") "Contained clean recovery task was not accepted."
+    Assert-Throws {
+        Assert-WorkflowRecoveryPublicationReady $parentTask "ai/wrong-branch" "fixture-recovery-wrong-branch" | Out-Null
+    } "Recovery publication must reject a task worktree on the wrong branch."
+    [System.IO.File]::WriteAllText((Join-Path $parentTask "recovery-dirty.txt"), "dirty")
+    Invoke-TestGit $parentTask @("add", "--", "recovery-dirty.txt") | Out-Null
+    Assert-Throws {
+        Assert-WorkflowRecoveryPublicationReady $parentTask "dev" "fixture-recovery-dirty" | Out-Null
+    } "Recovery publication must reject tracked task-worktree changes."
+    Invoke-TestGit $parentTask @("reset", "--hard", $parentCandidate) | Out-Null
+    New-TestCommit $parentTask "recovery-uncontained.txt" "recovery-uncontained" | Out-Null
+    $upstreamRefsBeforeRejectedRecovery = Invoke-TestGit $upstreamRemote @("show-ref")
+    Assert-Throws {
+        Assert-WorkflowRecoveryPublicationReady $parentTask "dev" "fixture-recovery-uncontained" | Out-Null
+    } "Recovery publication must reject a task HEAD not contained by origin/dev."
+    Assert-Equal $upstreamRefsBeforeRejectedRecovery (Invoke-TestGit $upstreamRemote @("show-ref")) "Rejected recovery preflight changed upstream remote refs."
+    Invoke-TestGit $parentTask @("reset", "--hard", $parentCandidate) | Out-Null
+
+    Invoke-TestGit $parentTask @("rm", "--cached", "-f", "--", "upstream/opencode") | Out-Null
+    Invoke-TestGit $parentTask @("commit", "--quiet", "-m", "remove final gitlink fixture") | Out-Null
+    Assert-Throws {
+        Ensure-WorkflowOutgoingSubmoduleGitlinksPublished $parentTask $upstreamRemoteUri $null $parentCandidate "HEAD" "fixture-final-gitlink-removal" | Out-Null
+    } "Final removal must not discard gitlinks selected by outgoing parent history."
+    Invoke-TestGit $parentTask @("reset", "--hard", $parentCandidate) | Out-Null
+
+    Invoke-TestGit $upstreamSeed @("switch", "--quiet", "-C", "avalonia/unrelated", $upstreamBase) | Out-Null
+    $publishedUnrelated = New-TestCommit $upstreamSeed "published-unrelated.txt" "published-unrelated"
+    Invoke-TestGit $upstreamSeed @("push", "--quiet", "origin", "HEAD:refs/heads/avalonia/unrelated") | Out-Null
+    Invoke-TestGit $parentTask @("update-index", "--add", "--cacheinfo", "160000,$publishedUnrelated,upstream/opencode") | Out-Null
+    Invoke-TestGit $parentTask @("commit", "--quiet", "-m", "select published unrelated gitlink") | Out-Null
+    Invoke-TestGit $parentTask @("update-index", "--add", "--cacheinfo", "160000,$upstreamCandidateTwo,upstream/opencode") | Out-Null
+    Invoke-TestGit $parentTask @("commit", "--quiet", "-m", "restore final related gitlink") | Out-Null
+    Assert-Throws {
+        Ensure-WorkflowOutgoingSubmoduleGitlinksPublished $parentTask $upstreamRemoteUri $null $parentCandidate "HEAD" "fixture-published-unrelated-lineage" | Out-Null
+    } "An already-published unrelated intermediate gitlink must still fail lineage review."
+    Invoke-TestGit $parentTask @("reset", "--hard", $parentCandidate) | Out-Null
+
+    $wrongBranchRoot = Join-Path $publicationFixture "protected-root-wrong-branch"
+    Invoke-TestGit $publicationFixture @("-c", "protocol.file.allow=always", "clone", "--quiet", $parentRemoteUri, $wrongBranchRoot) | Out-Null
+    Invoke-TestGit $wrongBranchRoot @("config", "protocol.file.allow", "always") | Out-Null
+    Invoke-TestGit $wrongBranchRoot @("submodule", "update", "--init", "--", "upstream/opencode") | Out-Null
+    Invoke-TestGit $wrongBranchRoot @("switch", "--quiet", "-c", "other") | Out-Null
+    $wrongBranchSubmodule = Join-Path $wrongBranchRoot "upstream/opencode"
+    Invoke-TestGit $wrongBranchSubmodule @("checkout", "--quiet", $upstreamBase) | Out-Null
+    $wrongBranchSubmoduleHead = Invoke-TestGit $wrongBranchSubmodule @("rev-parse", "HEAD")
+    Assert-Throws {
+        Assert-WorkflowProtectedRootReadyForCleanup $wrongBranchRoot "fixture-wrong-branch-cleanup-readiness" | Out-Null
+    } "A non-dev protected root must block task-worktree cleanup."
+    Assert-Throws {
+        Confirm-WorkflowProtectedRootSubmoduleAfterCleanup $wrongBranchRoot "fixture-wrong-branch-post-cleanup" $upstreamRemoteUri | Out-Null
+    } "Post-cleanup verification must not repair a non-dev protected root."
+    Assert-Equal $wrongBranchSubmoduleHead (Invoke-TestGit $wrongBranchSubmodule @("rev-parse", "HEAD")) "Wrong-branch post-cleanup verification mutated the protected-root submodule."
+
+    $wrongBranchUninitializedRoot = Join-Path $publicationFixture "protected-root-wrong-branch-uninitialized"
+    Invoke-TestGit $publicationFixture @("-c", "protocol.file.allow=always", "clone", "--quiet", $parentRemoteUri, $wrongBranchUninitializedRoot) | Out-Null
+    Invoke-TestGit $wrongBranchUninitializedRoot @("switch", "--quiet", "-c", "other") | Out-Null
+    Assert-Throws {
+        Confirm-WorkflowProtectedRootSubmoduleAfterCleanup $wrongBranchUninitializedRoot "fixture-wrong-branch-uninitialized-post-cleanup" $upstreamRemoteUri | Out-Null
+    } "Post-cleanup verification must not initialize a non-dev protected-root submodule."
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path (Join-Path $wrongBranchUninitializedRoot "upstream/opencode") ".git"))) "Wrong-branch post-cleanup verification initialized the protected-root submodule."
 
     $remoteAheadCommit = New-TestCommit $taskSubmodule "remote-ahead.txt" "remote-ahead"
     Invoke-TestGit $taskSubmodule @("push", "--quiet", "origin", "HEAD:refs/heads/avalonia/publication-fixture") | Out-Null
@@ -245,10 +364,15 @@ try {
     Assert-Throws {
         Publish-WorkflowUpstreamCommit $taskSubmodule $localDiverged "avalonia/diverged" $upstreamRemoteUri "fixture-diverged" | Out-Null
     } "Diverged upstream task branch must block instead of force-publishing."
+    Invoke-TestGit $taskSubmodule @("update-ref", "refs/remotes/origin/stale-local-proof", $localDiverged) | Out-Null
+    Invoke-TestGit $taskSubmodule @("config", "--unset-all", "remote.origin.fetch") | Out-Null
+    Invoke-TestGit $taskSubmodule @("config", "--add", "remote.origin.fetch", "+refs/heads/dev:refs/remotes/origin/dev") | Out-Null
     Assert-Throws {
         Assert-WorkflowSubmoduleBranchesRecoverable $taskSubmodule $upstreamRemoteUri "fixture-unpublished-cleanup-guard" | Out-Null
-    } "Cleanup must preserve a local upstream branch whose tip is not remotely recoverable."
+    } "Cleanup must ignore stale configured remote-tracking refs and preserve a local upstream branch whose tip is not remotely recoverable."
     Assert-True (Test-WorkflowGitSuccess @("show-ref", "--verify", "--quiet", "refs/heads/avalonia/diverged") $taskSubmodule) "Cleanup recoverability review removed the unpublished local upstream branch."
+    Invoke-TestGit $taskSubmodule @("config", "--unset-all", "remote.origin.fetch") | Out-Null
+    Invoke-TestGit $taskSubmodule @("config", "--add", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*") | Out-Null
     Invoke-TestGit $taskSubmodule @("switch", "--quiet", "avalonia/publication-fixture") | Out-Null
     Invoke-TestGit $taskSubmodule @("reset", "--hard", $upstreamCandidateTwo) | Out-Null
     Invoke-TestGit $taskSubmodule @("branch", "-D", "avalonia/diverged") | Out-Null

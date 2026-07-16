@@ -232,9 +232,11 @@ Include:
 
 The closeout owner must enumerate every distinct `upstream/opencode` gitlink in the outgoing parent history. If any are not reachable from approved `origin/avalonia/...` refs, publish the exact final local task branch only when all unpublished gitlinks are ancestors of that final commit. Classify the remote branch as absent, equal, behind, already-ahead-containing, or diverged; create/fast-forward/no-op as appropriate and block on divergence without force. Verify all outgoing gitlinks after publication, then push the parent tip to `origin/dev`.
 
+Both upstream and parent publication require exactly one effective fetch URL and one effective push URL equal to their pinned repositories. Multiple or rewritten push destinations, mirror mode, and follow-tags mode block before mutation. Pushes explicitly disable mirror/follow-tags behavior and name only the intended branch refspec. Every outgoing gitlink, whether already published or local-only, must be an ancestor of the final selected gitlink; final submodule removal is outside this automatic route and fails closed.
+
 Before the parent fast-forward, protected-root sync must initialize the root submodule when needed, then explicitly fetch and verify the changed target gitlink from an approved task branch. It aligns with `--no-fetch` only after the parent update. This avoids depending on another worktree's object store or a late implicit fetch.
 
-Before deinitializing or removing the task-worktree submodule, cleanup must fetch/prune the configured fork and prove that every local upstream branch tip is reachable from an `origin/*` ref. Any unrecoverable branch blocks cleanup and preserves the assigned worktree; closeout must report that blocker rather than discard or implicitly publish unrelated local source.
+Before deinitializing or removing the task-worktree submodule, cleanup clears a workflow-owned proof namespace, explicitly fetches all configured-fork heads there, and proves that every local upstream branch tip is reachable from that fresh namespace. Configured or stale `origin/*` refs are not proof. Any unrecoverable branch blocks cleanup and preserves the assigned worktree; closeout must report that blocker rather than discard or implicitly publish unrelated local source. Cleanup also blocks before removal when the protected root is not clean on ancestor local `dev`, and post-cleanup verification never repairs a wrong-branch root.
 
 ## Failure Reporting Contract
 When the submodule publication process fails, report `Blocked` or `Incomplete` with this flat ledger:

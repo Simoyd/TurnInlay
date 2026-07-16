@@ -220,6 +220,9 @@ function Remove-RecoveryWorktree {
         }
     }
 
+    $rootCleanupReadiness = Assert-WorkflowProtectedRootReadyForCleanup $ProtectedRoot "recovery-protected-root"
+    Write-WorkflowStep "Recovery protected-root cleanup readiness: $rootCleanupReadiness"
+
     $liveSmokeCleanup = Remove-WorkflowLiveSmokeEvidence $Root "recovery-live-smoke"
     Write-WorkflowStep "Recovery Live Smoke evidence cleanup: $liveSmokeCleanup"
 
@@ -260,6 +263,7 @@ $taskRoot = ConvertTo-FullPath $TaskWorktree
 Assert-RecoveryTaskPathShape $taskRoot $TaskBranch $WorktreeParent $ProtectedRoot
 
 Assert-RecoveryCoordinator $ProtectedRoot
+Assert-WorkflowRemoteFetchAuthority $ProtectedRoot $script:AgentWorkflowDefaultParentRemote "recovery-parent-remote-authority" | Out-Null
 Invoke-WorkflowGit @("fetch", "origin") $ProtectedRoot "recovery-fetch" "Unable to fetch origin before closeout recovery." | Out-Null
 $originDev = Invoke-WorkflowGit @("rev-parse", "origin/dev") $ProtectedRoot "recovery-origin-dev" "Unable to read origin/dev."
 if (-not [string]::IsNullOrWhiteSpace($ExpectedOriginDevCommit) -and -not $originDev.StartsWith($ExpectedOriginDevCommit, [System.StringComparison]::OrdinalIgnoreCase)) {
@@ -271,6 +275,7 @@ if (-not [string]::IsNullOrWhiteSpace($ExpectedOriginDevCommit) -and -not $origi
 
 $upstreamPublication = "not available; task worktree is absent or no longer a Git repository"
 if ((Test-Path -LiteralPath $taskRoot -PathType Container) -and (Test-WorkflowGitSuccess @("rev-parse", "--show-toplevel") $taskRoot)) {
+    Assert-WorkflowRecoveryPublicationReady $taskRoot $TaskBranch "recovery-publication-preflight" | Out-Null
     $publication = Ensure-WorkflowOutgoingSubmoduleGitlinksPublished $taskRoot $ExpectedSubmoduleRemote $UpstreamBranch "origin/dev" "HEAD" "recovery-gitlink-publication"
     $upstreamPublication = $publication.State
 }

@@ -111,6 +111,9 @@ function Remove-CompletedTaskWorktree {
         }
     }
 
+    $rootCleanupReadiness = Assert-WorkflowProtectedRootReadyForCleanup $ProtectedRoot "cleanup-protected-root"
+    Write-WorkflowStep "Protected-root cleanup readiness: $rootCleanupReadiness"
+
     $liveSmokeCleanup = Remove-WorkflowLiveSmokeEvidence $TaskRoot "cleanup-live-smoke"
     Write-WorkflowStep "Live Smoke evidence cleanup: $liveSmokeCleanup"
 
@@ -145,6 +148,7 @@ function Remove-CompletedTaskWorktree {
 }
 
 $context = Assert-WorkflowTaskWorktree (Get-Location).Path $WorktreeParent $ProtectedRoot
+Assert-WorkflowRemoteFetchAuthority $context.RepoRoot $script:AgentWorkflowDefaultParentRemote "parent-remote-authority" | Out-Null
 Assert-WorkflowExpectedSubmoduleRemote $ExpectedSubmoduleRemote | Out-Null
 if (-not [string]::IsNullOrWhiteSpace($context.Status)) {
     Stop-Workflow "preflight-status" "Task worktree must be clean before merge-to-dev closeout. Commit or remove changes first." @{
@@ -196,13 +200,17 @@ else {
 
 }
 
+if ($closeoutDecision.ShouldPush) {
+    Assert-WorkflowRemotePushAuthority $context.RepoRoot $script:AgentWorkflowDefaultParentRemote "parent-push-authority" | Out-Null
+}
+
 Write-WorkflowStep "Ensuring every outgoing upstream/opencode gitlink is reachable from an approved task branch."
 $gitlinkPublication = Ensure-WorkflowOutgoingSubmoduleGitlinksPublished $context.RepoRoot $ExpectedSubmoduleRemote $UpstreamBranch "origin/dev" "HEAD" "gitlink-publication"
 
 if ($closeoutDecision.ShouldPush) {
-
+    Assert-WorkflowRemotePushAuthority $context.RepoRoot $script:AgentWorkflowDefaultParentRemote "parent-push-authority-final" | Out-Null
     Write-WorkflowStep "Fast-forward pushing finalized task branch to origin/dev."
-    Invoke-WorkflowGit @("push", "origin", "HEAD:dev") $context.RepoRoot "push-origin-dev" "Unable to fast-forward push the finalized task branch to origin/dev."
+    Invoke-WorkflowGit @("-c", "push.followTags=false", "-c", "remote.origin.mirror=false", "push", "origin", "HEAD:refs/heads/dev") $context.RepoRoot "push-origin-dev" "Unable to fast-forward push the finalized task branch to origin/dev."
     Invoke-WorkflowGit @("fetch", "origin") $context.RepoRoot "fetch-after-push" "Unable to fetch origin after push."
     $pushState = "pushed task-ahead tip to origin/dev"
 }

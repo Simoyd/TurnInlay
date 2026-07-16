@@ -84,7 +84,9 @@ Use `worktree-flow` for the detailed closeout procedure. Repo-specific non-negot
 
 - merge/push closeout requires explicit authorization or a bare `push it` after this agent created a task-branch commit
 - final validation completes before any automatic upstream publication
+- each actual upstream or parent push resolves to one pinned effective fetch/push URL, rejects URL rewriting/multiplicity plus mirror/follow-tags widening, and names exactly one branch refspec with mirror/follow-tags disabled
 - every distinct outgoing `upstream/opencode` gitlink must be reachable from an approved `Simoyd/opencode` `avalonia/...` branch before the parent push; automatic closeout creates/fast-forwards/no-ops the exact final branch and blocks on ambiguity or divergence without force
+- every outgoing gitlink must belong to the final selected lineage; final submodule removal and already-published unrelated intermediate lineages fail closed
 - target is remote `origin/dev` unless the user explicitly names another allowed ref
 - update remote `dev` only by fast-forward push from the finalized task branch, for example `git push origin HEAD:dev`
 - classify both ancestry directions: equal/already-contained tips need no push, task-ahead tips may push, and true divergence stops for task-worktree intent review/integration
@@ -96,7 +98,9 @@ Use `worktree-flow` for the detailed closeout procedure. Repo-specific non-negot
 - never remove Live Smoke evidence before containment, from the protected root, through a broad `artifacts/` deletion, or when the exact path is tracked/not ignored; unknown artifacts remain blockers
 - if normal removal refuses a still-registered worktree that had an initialized clean submodule, retry exactly once with `git worktree remove --force`; this standing authorization does not permit repeated force for locks or raw recursive deletion
 - after task cleanup, verify/restore protected-root `upstream/opencode` registration and recorded-gitlink alignment before deleting the local task branch
-- before task-submodule deinitialization/removal, fetch/prune the configured fork and require every local branch tip to be reachable from an `origin/*` ref; retain the worktree when any local source is not remotely recoverable
+- recovery proves exact task root/branch, tracked cleanliness, conflict absence, and parent containment before upstream publication
+- before task-submodule deinitialization/removal, clear a workflow-owned proof namespace, explicitly fetch every configured-fork head there, and require every local branch tip to be reachable from that fresh proof; never trust configured/stale remote-tracking refs
+- require the protected root to be clean on ancestor local `dev` before removing the task worktree or performing post-cleanup alignment; otherwise retain the task worktree
 - when the protected-root target gitlink changed, initialize the root submodule when needed, fetch and verify that exact upstream commit from an approved task branch before fast-forwarding parent `dev`, then align with `--no-fetch`
 
 For docs-only changes that do not alter code/build/test/runtime/public contracts, use `docs/playbooks/docs-maintenance.md` and record why product build/tests are not applicable. For code/runtime changes, use `docs/playbooks/test-selection.md`.
