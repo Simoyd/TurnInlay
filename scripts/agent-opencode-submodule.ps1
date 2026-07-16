@@ -69,6 +69,7 @@ function Get-OpenCodeBranchForPublish {
 }
 
 $context = Assert-WorkflowTaskWorktree (Get-Location).Path $WorktreeParent $ProtectedRoot
+Assert-WorkflowExpectedSubmoduleRemote $ExpectedRemote | Out-Null
 
 if ($Action -eq "Init") {
     $submoduleRoot = Initialize-OpenCodeSubmodule $context.RepoRoot
@@ -145,7 +146,7 @@ if ($Action -eq "PrepareBranch") {
         upstreamCommit = $head
         submoduleRoot = $submoduleRoot
         remote = $ExpectedRemote
-        next = "Make upstream source edits, validate, commit inside upstream/opencode, then run PublishCurrent."
+        next = "Make upstream source edits, commit inside upstream/opencode, record the gitlink in a local parent candidate, and validate locally. PublishCurrent is optional before an authorized parent closeout."
     }
     return
 }
@@ -153,15 +154,6 @@ if ($Action -eq "PrepareBranch") {
 if ($Action -eq "PublishCurrent") {
     $submoduleRoot = Get-ExistingOpenCodeSubmodule $context.RepoRoot
     $publishBranch = Get-OpenCodeBranchForPublish $submoduleRoot
-    $currentBranch = Get-WorkflowBranch $submoduleRoot
-    if ([string]::IsNullOrWhiteSpace($currentBranch) -or $currentBranch -ne $publishBranch) {
-        Stop-Workflow "submodule-branch" "PublishCurrent requires upstream/opencode to be on the exact avalonia/... branch being published; detached HEAD publication is refused." @{
-            currentBranch = $currentBranch
-            publishBranch = $publishBranch
-            submoduleRoot = $submoduleRoot
-            next = "Run PrepareBranch before edits, or switch to the intended local upstream task branch after verifying lineage."
-        }
-    }
     $trackedStatus = Invoke-WorkflowGit @("status", "--short", "--untracked-files=no") $submoduleRoot "submodule-status" "Unable to inspect upstream/opencode tracked status."
     if (-not [string]::IsNullOrWhiteSpace($trackedStatus)) {
         Stop-Workflow "submodule-status" "upstream/opencode has uncommitted tracked changes. Commit the upstream source change before publication." @{
@@ -171,29 +163,7 @@ if ($Action -eq "PublishCurrent") {
     }
 
     $commit = Invoke-WorkflowGit @("rev-parse", "HEAD") $submoduleRoot "submodule-head" "Unable to read upstream/opencode HEAD."
-    Invoke-WorkflowGit @("fetch", "origin") $submoduleRoot "submodule-fetch" "Unable to fetch upstream/opencode origin before publication."
-    if (Test-WorkflowRemoteBranchExists $submoduleRoot $publishBranch) {
-        $remoteRef = "origin/$publishBranch"
-        if (-not (Test-WorkflowGitSuccess @("merge-base", "--is-ancestor", $remoteRef, "HEAD") $submoduleRoot)) {
-            Stop-Workflow "remote-branch-collision" "Remote upstream task branch is not an ancestor of local HEAD; refusing non-fast-forward publication." @{
-                remote = $ExpectedRemote
-                branch = $publishBranch
-                localCommit = $commit
-                remoteRef = $remoteRef
-            }
-        }
-    }
-
-    Write-WorkflowStep "Pushing upstream/opencode task branch for gitlink fetchability."
-    Invoke-WorkflowGit @("push", "-u", "origin", "HEAD:refs/heads/$publishBranch") $submoduleRoot "submodule-push" "Unable to push the upstream task branch for gitlink fetchability."
-    Invoke-WorkflowGit @("fetch", "origin", $publishBranch) $submoduleRoot "submodule-fetch-published" "Unable to fetch the published upstream task branch."
-    if (-not (Test-WorkflowGitSuccess @("merge-base", "--is-ancestor", $commit, "origin/$publishBranch") $submoduleRoot)) {
-        Stop-Workflow "submodule-reachability" "Published branch does not contain the exact upstream commit." @{
-            branch = $publishBranch
-            commit = $commit
-            remote = $ExpectedRemote
-        }
-    }
+    $publication = Publish-WorkflowUpstreamCommit $submoduleRoot $commit $publishBranch $ExpectedRemote "submodule-publication"
 
     Write-WorkflowSuccess "upstream/opencode commit is published for parent gitlink fetchability."
     Write-WorkflowSummary @{
@@ -203,6 +173,7 @@ if ($Action -eq "PublishCurrent") {
         parentBranch = $context.Branch
         parentWorktree = $context.RepoRoot
         parentBranchPushed = "no"
+        publicationState = $publication.State
         sidecarProof = "not proven by this script; run supported current-RID sidecar validation or capability-gate runtime consumers"
     }
     return
@@ -211,10 +182,10 @@ if ($Action -eq "PublishCurrent") {
 if ($Action -eq "VerifyGitlink") {
     $submoduleRoot = Initialize-OpenCodeSubmodule $context.RepoRoot
     $gitlink = Invoke-WorkflowGit @("rev-parse", "HEAD:upstream/opencode") $context.RepoRoot "gitlink" "Unable to read parent gitlink."
-    Invoke-WorkflowGit @("fetch", "origin") $submoduleRoot "submodule-fetch" "Unable to fetch upstream/opencode origin for gitlink reachability."
-    $contains = Get-WorkflowOriginRefsContainingCommit $submoduleRoot $gitlink
+    Invoke-WorkflowGit @("fetch", "--prune", "origin", "+refs/heads/avalonia/*:refs/remotes/origin/avalonia/*") $submoduleRoot "submodule-fetch" "Unable to fetch approved upstream/opencode task branches for gitlink reachability."
+    $contains = Get-WorkflowApprovedOriginRefsContainingCommit $submoduleRoot $gitlink
     if ([string]::IsNullOrWhiteSpace($contains)) {
-        Stop-Workflow "gitlink-reachability" "Parent gitlink is not reachable from any fetched upstream/opencode remote branch." @{
+        Stop-Workflow "gitlink-reachability" "Parent gitlink is not reachable from any approved fetched upstream/opencode task branch." @{
             parentGitlink = $gitlink
             remote = $ExpectedRemote
             next = "Publish a safe avalonia/... upstream task branch or stop before merging the parent branch to origin/dev."

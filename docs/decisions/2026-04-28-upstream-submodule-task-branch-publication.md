@@ -3,26 +3,27 @@
 Date: 2026-04-28
 
 ## Quick Rule
-If an OpenCodeAvalonia task needs an upstream OpenCode source change, make and commit that change inside this thread's assigned `upstream/opencode` submodule checkout, push only a safe task-scoped `avalonia/...` branch to `Simoyd/opencode` for gitlink fetchability, then commit the parent repo gitlink plus docs/plan notes locally. Do not push the parent task branch or merge any default branch unless the user explicitly authorizes the normal parent-repo flow.
+If an OpenCodeAvalonia task needs an upstream OpenCode source change, commit it on a clean local task-scoped `avalonia/...` branch, record that gitlink in a local parent candidate, and build/test locally without publication. When the user later authorizes merge-to-dev or says bare `push it`, validate first, automatically publish or verify every outgoing gitlink on the exact safe `Simoyd/opencode` task branch, then update parent `origin/dev`. Never push the parent `ai/...` branch for bare `push it`.
 
 ## Decision
-When OpenCodeAvalonia work requires source changes in the `upstream/opencode` submodule, agents may push a task-scoped branch from that submodule checkout to the configured `Simoyd/opencode` fork solely so the parent OpenCodeAvalonia gitlink is fetchable by other worktrees, fresh clones, and CI.
+When OpenCodeAvalonia work requires source changes in the `upstream/opencode` submodule, the retained assigned worktree may contain a local parent validation commit whose gitlink is still local-only. This is the committed provenance SidecarEnsure requires and is not a remote handoff.
 
-This is a standing authorization for the narrow upstream submodule publication step. Agents do not need to ask again before pushing a safe, task-scoped `avalonia/...` submodule branch to `Simoyd/opencode` for gitlink fetchability, and they should not avoid upstream OpenCode source work merely because it crosses the submodule boundary.
+A later explicit merge-to-dev or bare `push it` instruction is standing authorization for the narrow upstream submodule publication step inside that closeout. Once closeout is authorized, agents do not ask again before publishing the exact clean task-scoped `avalonia/...` branch needed for outgoing gitlink fetchability.
 
 This is the clean push boundary:
 
-- push the upstream OpenCode submodule task branch to `Simoyd/opencode`
+- do not push during implementation/testing merely to unlock local validation
+- during authorized closeout, push the exact upstream OpenCode submodule task branch to `Simoyd/opencode` before the parent update
 - do not push the OpenCodeAvalonia parent task branch unless explicitly requested
 - do not merge either repo's default/integration branch unless explicitly requested
-- do not use alternate handoff mechanisms such as local-only commits, bundles, vendored patches, subtree, monorepo copy, release-artifact-first, or hidden custom refs
+- do not use alternate remote handoff mechanisms such as bundles, vendored patches, subtree, monorepo copy, release-artifact-first, or hidden custom refs
 
 This workflow exists because a parent repo gitlink records only a submodule commit SHA. If that SHA exists only in one agent's local submodule checkout, another worktree cannot reliably fetch it. Pushing the submodule commit to a normal branch on the configured fork makes the SHA available without merging the upstream work into the fork's main/default branch.
 
 ## Operating Principle
 The submodule boundary is a normal implementation boundary, not a permission barrier.
 
-Agents should proceed with upstream OpenCode work when the task requires a runtime seam, server route, event, capability snapshot, command resolver, compose resolver, tool descriptor, or other generic OpenCode-side hook. The expected path is to initialize `upstream/opencode` in the assigned parent task worktree, make the smallest additive upstream change, commit it in the submodule, publish the task-scoped upstream branch for fetchability, then commit the parent gitlink and OpenCodeAvalonia integration changes locally.
+Agents should proceed with upstream OpenCode work when the task requires a runtime seam, server route, event, capability snapshot, command resolver, compose resolver, tool descriptor, or other generic OpenCode-side hook. The expected path is to initialize `upstream/opencode` in the assigned parent task worktree, make the smallest additive upstream change, commit it on a local task branch, commit the parent gitlink and integration changes locally, validate from that exact parent candidate, and defer publication to authorized closeout.
 
 Agents should stop only for concrete process failures, unsafe state, or missing credentials. When they stop, the output must make the failed boundary obvious enough to improve this process. Do not report a vague submodule blocker.
 
@@ -37,11 +38,12 @@ There are also two separate durable commits:
 - upstream submodule commit: the OpenCode source change
 - parent OpenCodeAvalonia commit: the updated gitlink plus C# runtime/control changes, tests, docs, and plan notes
 
-The parent commit is not complete if only the submodule source changed. The upstream source change is not safely consumable by other agents if the submodule commit is local-only. Runtime-consuming source changes are not supported merely because source exists; the custom sidecar artifact must contain the change or the feature must be capability-gated/fail-closed.
+The parent candidate is incomplete if only the submodule source changed. While its gitlink remains local-only, the assigned worktree must be retained and the candidate must not be represented as remotely recoverable. Runtime-consuming source changes are not supported merely because source exists; the custom sidecar artifact must contain the change or the feature must be capability-gated/fail-closed.
 
 ## Scope Of Authorization
 Agents are authorized to push an upstream submodule branch only when all of these are true:
 
+- The user has authorized merge-to-dev or issued bare `push it`, or explicitly requested that exact upstream publication.
 - The work is an OpenCodeAvalonia task being performed in the current thread's assigned OpenCodeAvalonia task worktree.
 - The upstream source edit is made inside that worktree's own `upstream/opencode` checkout.
 - The upstream source change has been committed locally in the submodule.
@@ -171,28 +173,16 @@ git -C upstream/opencode rev-parse HEAD
 
 Do not commit generated artifacts, secrets, unrelated edits, or local caches unless they are required upstream source artifacts and intentionally reviewed.
 
-7. Push the submodule task branch to `Simoyd/opencode` for fetchability.
+7. Record the upstream commit in a local parent candidate before final build/test.
 
 ```powershell
-git -C upstream/opencode push -u origin HEAD:refs/heads/avalonia/<task-slug>
+git add upstream/opencode <aligned-parent-files>
+git commit -m "<parent candidate message>"
 ```
 
-This is the only routine push allowed by this decision. It publishes the upstream source commit so the parent gitlink can be fetched elsewhere. It does not publish the parent OpenCodeAvalonia task branch.
+SidecarEnsure reads `HEAD:upstream/opencode`, not the parent index. The local parent candidate is therefore required for exact-gitlink provenance. Remote publication is not required for this commit or for local validation. Keep the assigned worktree and local upstream branch intact while the gitlink is unpublished.
 
-If this push fails for credentials, remote policy, network, branch collision, or hook reasons, report it as a process failure with the exact command, remote URL, branch name, local upstream commit, and error text. Do not rewrite the solution to avoid the upstream change unless the user explicitly changes the product direction.
-
-8. Verify the exact upstream commit is reachable from the configured submodule remote.
-
-```powershell
-$upstreamCommit = git -C upstream/opencode rev-parse HEAD
-git -C upstream/opencode fetch origin avalonia/<task-slug>
-git -C upstream/opencode merge-base --is-ancestor $upstreamCommit origin/avalonia/<task-slug>
-git -C upstream/opencode branch -r --contains $upstreamCommit
-```
-
-The parent repo must not be merged to `origin/dev` with a gitlink pointing at an upstream commit that is not reachable from `Simoyd/opencode`.
-
-9. If OpenCodeAvalonia runtime code depends on the upstream change, build or refresh the current-RID custom sidecar from that exact upstream commit.
+8. If OpenCodeAvalonia runtime code depends on the upstream change, build or refresh the current-RID custom sidecar from that exact local parent commit.
 
 For the local/dev implementation path, current-RID app-local custom sidecar proof is sufficient. Published multi-RID release artifacts are not required unless the task explicitly claims downstream release support.
 
@@ -210,7 +200,7 @@ scripts/ensure-opencode-dev-sidecar.ps1
 
 The sidecar proof must establish that the running custom sidecar contains the upstream commit and exposes the new route/event/behavior. Source tests and fake-server .NET tests are not enough for runtime availability claims.
 
-10. Implement parent OpenCodeAvalonia changes.
+9. Implement and commit the remaining parent OpenCodeAvalonia changes.
 
 Examples:
 
@@ -222,27 +212,29 @@ Examples:
 - live custom sidecar smoke or `Risk=RuntimeSidecar` coverage when a runtime route is claimed
 - docs/plan source-vs-artifact matrix
 
-11. Commit the parent repo gitlink and related changes locally.
+10. Run final local validation before any publication.
 
-```powershell
-git status --short
-git add upstream/opencode <parent-files>
-git commit -m "<parent message>"
-```
+Validation failure must not leave a newly published upstream branch. Fix and rerun locally, or report the local candidate and exact failure while retaining the worktree.
 
-The parent commit must include the changed `upstream/opencode` gitlink. If the parent source depends on the upstream change, the parent commit must also include tests/docs/plan notes explaining the source-vs-artifact state.
-
-12. Final local handoff must report all relevant pieces.
+11. A local-only handoff must report all relevant pieces.
 
 Include:
 
-- upstream branch name pushed to `Simoyd/opencode`
+- local upstream branch name and whether it is published
 - upstream commit hash
 - parent OpenCodeAvalonia task branch
 - parent OpenCodeAvalonia commit hash
 - sidecar artifact proof state
 - validation run
-- whether the parent branch remains local or was merged to `origin/dev`
+- whether the parent branch remains local or authorized closeout was requested
+
+12. During authorized closeout, publish/verify upstream before the parent update.
+
+The closeout owner must enumerate every distinct `upstream/opencode` gitlink in the outgoing parent history. If any are not reachable from approved `origin/avalonia/...` refs, publish the exact final local task branch only when all unpublished gitlinks are ancestors of that final commit. Classify the remote branch as absent, equal, behind, already-ahead-containing, or diverged; create/fast-forward/no-op as appropriate and block on divergence without force. Verify all outgoing gitlinks after publication, then push the parent tip to `origin/dev`.
+
+Before the parent fast-forward, protected-root sync must initialize the root submodule when needed, then explicitly fetch and verify the changed target gitlink from an approved task branch. It aligns with `--no-fetch` only after the parent update. This avoids depending on another worktree's object store or a late implicit fetch.
+
+Before deinitializing or removing the task-worktree submodule, cleanup must fetch/prune the configured fork and prove that every local upstream branch tip is reachable from an `origin/*` ref. Any unrecoverable branch blocks cleanup and preserves the assigned worktree; closeout must report that blocker rather than discard or implicitly publish unrelated local source.
 
 ## Failure Reporting Contract
 When the submodule publication process fails, report `Blocked` or `Incomplete` with this flat ledger:
@@ -263,10 +255,11 @@ Use this report to improve the process. Do not bury the failure under generic Gi
 
 ## Agent Anti-Stall Rules
 - Do not avoid upstream OpenCode source edits solely because they require touching `upstream/opencode`.
-- Do not stop to ask for permission before the authorized task-scoped `Simoyd/opencode` branch push when this decision's conditions are met.
+- Do not ask for or perform an upstream push merely to run local build/test; make the local parent candidate instead.
+- After explicit closeout authorization, do not stop to ask again before the safe task-scoped `Simoyd/opencode` publication this decision requires.
 - Do not replace a needed upstream route/event/capability seam with fragile parent-side scraping only to avoid a submodule commit.
-- Do not leave a local-only submodule commit as the handoff when the parent gitlink needs that commit.
-- Do not call the task complete until the upstream commit is pushed or the publication failure is reported with the failure ledger above.
+- Do retain the assigned worktree and report the unpublished state when a local handoff contains a local-only gitlink.
+- Do not call remote closeout complete until every outgoing upstream commit is reachable or publication failure is reported with the failure ledger above.
 - Do keep changes additive, generic, and merge-friendly so the fork remains easy to rebase.
 - Do keep the parent OpenCodeAvalonia task branch local unless the normal merge-to-`origin/dev` procedure is explicitly requested.
 
@@ -281,9 +274,7 @@ git -C upstream/opencode fetch origin
 git -C upstream/opencode branch -r --contains $gitlinkCommit
 ```
 
-If no remote branch contains the gitlink commit, stop. Do not publish an unfetchable gitlink to `origin/dev`.
-
-If the upstream commit is local and safe to publish, push the task-scoped submodule branch under this decision and re-run the reachability check. If the push is rejected, credentials are unavailable, the branch target is ambiguous, or the upstream content is unsafe, report `Blocked`.
+If no approved remote task branch contains an outgoing gitlink, authorized closeout automatically publishes the exact safe final task branch and re-runs reachability checks. If the push is rejected, credentials are unavailable, branch identity is ambiguous, the remote branch diverged, or the upstream content is unsafe, stop before the parent push and report `Blocked`.
 
 ## Artifact Intake Gate Still Applies
 Pushing the upstream submodule branch only solves source commit reachability. It does not prove runtime support.
@@ -297,7 +288,7 @@ When OpenCodeAvalonia product/runtime/control code calls or advertises a new ups
 Do not hardcode support for a new upstream seam merely because the source submodule has the code.
 
 ## Common Failure Modes
-- Parent commit records a local-only submodule commit; other worktrees cannot fetch it.
+- Parent local candidate is mistaken for a remotely recoverable handoff while its gitlink remains local-only.
 - Upstream branch is pushed to the wrong remote; `.gitmodules` still points to `Simoyd/opencode`.
 - Upstream branch is force-pushed or deleted later; future clones may lose access after garbage collection.
 - Parent runtime code claims support for a route that only exists in source, not in the built sidecar.
@@ -323,7 +314,7 @@ Stop and report `Blocked` when any of these occur:
 ## Explicitly Rejected Alternatives
 Do not use these as normal handoff mechanisms:
 
-- Local-only submodule commits: not fetchable by other worktrees or CI.
+- Local-only submodule commits as remote handoff: they are valid only for retained assigned-worktree validation and are not fetchable by other worktrees or CI until authorized closeout publishes them.
 - Pushing the OpenCodeAvalonia parent task branch: does not make the submodule commit fetchable.
 - Bundle or patch handoff: useful only for emergency/manual transfer, not clean for gitlinks.
 - Vendored patch files: duplicate source truth and still require an apply step.
@@ -341,7 +332,7 @@ If OpenCodeAvalonia runtime behavior depends on that upstream commit, the curren
 Use this shape for completed upstream submodule work:
 
 ```text
-Implemented <feature>. The upstream OpenCode source change is committed at <upstream-sha> and pushed for fetchability on `Simoyd/opencode` branch `<upstream-branch>`. The parent OpenCodeAvalonia gitlink and adapter/docs/tests are committed on branch `<parent-branch>` at `<parent-sha>`. Sidecar proof: <current-RID app-local custom proof / override proof / fail-closed only / blocked>. Validation: <commands and results>. The parent branch has not been pushed or merged unless explicitly stated.
+Implemented <feature>. The upstream OpenCode source change is committed at <upstream-sha> on `<upstream-branch>` with publication state `<local-only / pushed and verified>`. The parent OpenCodeAvalonia gitlink and adapter/docs/tests are committed on branch `<parent-branch>` at `<parent-sha>`. Sidecar proof: <current-RID app-local custom proof / override proof / fail-closed only / blocked>. Validation: <commands and results>. Parent closeout state: <local-only retained worktree / pushed to origin/dev with root-sync and cleanup result>.
 ```
 
 Use this shape for blocked upstream submodule work:

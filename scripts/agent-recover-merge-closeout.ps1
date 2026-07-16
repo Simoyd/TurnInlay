@@ -10,7 +10,11 @@ param(
 
     [string]$WorktreeParent = "C:\Users\operator\source\repos\worktrees",
 
-    [string]$ProtectedRoot = "C:\Users\operator\source\repos\OpenCodeAvalonia"
+    [string]$ProtectedRoot = "C:\Users\operator\source\repos\OpenCodeAvalonia",
+
+    [string]$ExpectedSubmoduleRemote = "https://github.com/Simoyd/opencode.git",
+
+    [string]$UpstreamBranch
 )
 
 . (Join-Path $PSScriptRoot "agent-workflow-common.ps1")
@@ -43,24 +47,8 @@ function Assert-RecoveryCoordinator {
 function Sync-RecoveryRoot {
     param([string]$Root)
 
-    $rootBranch = Get-WorkflowBranch $Root
-    $rootStatus = Get-WorkflowStatusShort $Root
-    Invoke-WorkflowGit @("fetch", "origin") $Root "recovery-root-fetch" "Unable to fetch origin in protected root." | Out-Null
-    if ($rootBranch -ne "dev" -or -not [string]::IsNullOrWhiteSpace($rootStatus)) {
-        return "skipped: branch=$rootBranch status=$rootStatus"
-    }
-
-    if (-not (Test-WorkflowGitSuccess @("merge-base", "--is-ancestor", "dev", "origin/dev") $Root)) {
-        return "skipped: local dev not ancestor of origin/dev"
-    }
-
-    Invoke-WorkflowGit @("merge", "--ff-only", "origin/dev") $Root "recovery-root-ff" "Unable to fast-forward protected root local dev." | Out-Null
-    $submoduleStatus = Invoke-WorkflowGit @("submodule", "status", "--", "upstream/opencode") $Root "recovery-root-submodule-status" "Unable to inspect protected root submodule status."
-    if ($submoduleStatus.StartsWith("+") -or $submoduleStatus.StartsWith("-")) {
-        Invoke-WorkflowGit @("submodule", "update", "--init", "--", "upstream/opencode") $Root "recovery-root-submodule-update" "Unable to align protected root upstream/opencode." | Out-Null
-    }
-
-    return "fast-forwarded"
+    $remoteCommit = Invoke-WorkflowGit @("rev-parse", "--short=12", "origin/dev") $Root "recovery-root-commit" "Unable to read origin/dev before protected-root recovery sync."
+    return Sync-WorkflowProtectedRootToOriginDev $Root $remoteCommit $ExpectedSubmoduleRemote "recovery-root-sync"
 }
 
 function Assert-RecoveryTaskPathShape {
@@ -174,7 +162,8 @@ function Remove-RecoveryWorktree {
         [string]$Branch,
         [string]$CoordinatorRoot,
         [string]$WorktreeParent,
-        [string]$ProtectedRoot
+        [string]$ProtectedRoot,
+        [string]$ExpectedSubmoduleRemote
     )
 
     if (-not (Test-Path -LiteralPath $Root -PathType Container)) {
@@ -248,11 +237,15 @@ function Remove-RecoveryWorktree {
             }
         }
 
+
+        $branchRecovery = Assert-WorkflowSubmoduleBranchesRecoverable $submoduleRoot $ExpectedSubmoduleRemote "recovery-submodule-branches"
+        Write-WorkflowStep "Recovery submodule branch recoverability: $branchRecovery"
+
         Invoke-WorkflowGit @("-C", $Root, "submodule", "deinit", "-f", "--", "upstream/opencode") $CoordinatorRoot "recovery-submodule-deinit" "Unable to deinitialize upstream/opencode in the task worktree." | Out-Null
     }
 
     $removal = Remove-WorkflowTaskWorktree $Root $CoordinatorRoot $hadInitializedSubmodule
-    $rootCleanupVerification = Complete-WorkflowTaskWorktreeRemovalAttempt $removal $Root $ProtectedRoot $WorktreeParent "recovery-worktree-remove"
+    $rootCleanupVerification = Complete-WorkflowTaskWorktreeRemovalAttempt $removal $Root $ProtectedRoot $WorktreeParent "recovery-worktree-remove" $ExpectedSubmoduleRemote
 
     Invoke-WorkflowGit @("worktree", "prune") $CoordinatorRoot "recovery-prune" "Unable to prune worktree metadata." | Out-Null
     return [pscustomobject]@{
@@ -262,6 +255,7 @@ function Remove-RecoveryWorktree {
 }
 
 Assert-WorkflowBranchName $TaskBranch "ai/"
+Assert-WorkflowExpectedSubmoduleRemote $ExpectedSubmoduleRemote | Out-Null
 $taskRoot = ConvertTo-FullPath $TaskWorktree
 Assert-RecoveryTaskPathShape $taskRoot $TaskBranch $WorktreeParent $ProtectedRoot
 
@@ -275,8 +269,14 @@ if (-not [string]::IsNullOrWhiteSpace($ExpectedOriginDevCommit) -and -not $origi
     }
 }
 
+$upstreamPublication = "not available; task worktree is absent or no longer a Git repository"
+if ((Test-Path -LiteralPath $taskRoot -PathType Container) -and (Test-WorkflowGitSuccess @("rev-parse", "--show-toplevel") $taskRoot)) {
+    $publication = Ensure-WorkflowOutgoingSubmoduleGitlinksPublished $taskRoot $ExpectedSubmoduleRemote $UpstreamBranch "origin/dev" "HEAD" "recovery-gitlink-publication"
+    $upstreamPublication = $publication.State
+}
+
 $rootSync = Sync-RecoveryRoot $ProtectedRoot
-$cleanupResult = Remove-RecoveryWorktree $taskRoot $TaskBranch $ProtectedRoot $WorktreeParent $ProtectedRoot
+$cleanupResult = Remove-RecoveryWorktree $taskRoot $TaskBranch $ProtectedRoot $WorktreeParent $ProtectedRoot $ExpectedSubmoduleRemote
 $cleanup = $cleanupResult.Cleanup
 $rootCleanupVerification = $cleanupResult.RootVerification
 if (Test-WorkflowGitSuccess @("show-ref", "--verify", "--quiet", "refs/heads/$TaskBranch") $ProtectedRoot) {
@@ -292,5 +292,6 @@ Write-WorkflowSummary @{
     taskWorktree = $taskRoot
     rootSync = $rootSync
     rootCleanupVerification = $rootCleanupVerification
+    upstreamPublication = $upstreamPublication
     cleanup = $cleanup
 }

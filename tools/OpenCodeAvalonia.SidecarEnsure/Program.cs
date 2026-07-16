@@ -215,7 +215,7 @@ internal static class Program
             "Unable to read upstream/opencode HEAD.").ConfigureAwait(false);
         if (!string.Equals(parentGitlink, upstreamCommit, StringComparison.Ordinal))
         {
-            Fail($"upstream/opencode HEAD '{upstreamCommit}' does not match parent gitlink '{parentGitlink}'. Run git submodule update --init upstream/opencode.");
+            Fail($"upstream/opencode HEAD '{upstreamCommit}' does not match the gitlink recorded by parent HEAD '{parentGitlink}'. If the upstream commit is the intended clean local candidate, commit the updated parent gitlink locally before building; remote publication is not required. Otherwise run git submodule update --init upstream/opencode.");
         }
 
         var buildInputProof = await CreateStrictSidecarBuildInputProofAsync(
@@ -536,7 +536,7 @@ internal static class Program
             "Unable to read upstream/opencode HEAD for managed WSL sidecar auto-build.").ConfigureAwait(false);
         if (!string.Equals(parentGitlink, upstreamCommit, StringComparison.Ordinal))
         {
-            Fail($"upstream/opencode HEAD '{upstreamCommit}' does not match parent gitlink '{parentGitlink}'. Run git submodule update --init upstream/opencode.");
+            Fail($"upstream/opencode HEAD '{upstreamCommit}' does not match the gitlink recorded by parent HEAD '{parentGitlink}'. If the upstream commit is the intended clean local candidate, commit the updated parent gitlink locally before building; remote publication is not required. Otherwise run git submodule update --init upstream/opencode.");
         }
     }
 

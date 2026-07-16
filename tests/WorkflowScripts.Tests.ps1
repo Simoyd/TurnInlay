@@ -112,8 +112,8 @@ try {
     } "Missing refs must fail closed."
 
     $decisionCases = @(
-        @{ Relationship = "Equal"; ShouldPush = $false; RequiresPublicationProof = $false; RequiresValidation = $false; StopForDivergence = $false },
-        @{ Relationship = "TaskContained"; ShouldPush = $false; RequiresPublicationProof = $false; RequiresValidation = $false; StopForDivergence = $false },
+        @{ Relationship = "Equal"; ShouldPush = $false; RequiresPublicationProof = $true; RequiresValidation = $false; StopForDivergence = $false },
+        @{ Relationship = "TaskContained"; ShouldPush = $false; RequiresPublicationProof = $true; RequiresValidation = $false; StopForDivergence = $false },
         @{ Relationship = "TaskAhead"; ShouldPush = $true; RequiresPublicationProof = $true; RequiresValidation = $true; StopForDivergence = $false },
         @{ Relationship = "Diverged"; ShouldPush = $false; RequiresPublicationProof = $false; RequiresValidation = $false; StopForDivergence = $true }
     )
@@ -134,6 +134,125 @@ try {
     Assert-Throws {
         Assert-WorkflowChangedGitlinkProofState $true "Blocked" "0123456789012345678901234567890123456789" | Out-Null
     } "Blocked sidecar posture must fail closed."
+    Assert-Throws {
+        Assert-WorkflowExpectedSubmoduleRemote "https://example.invalid/not-approved.git" | Out-Null
+    } "Automatic publication must not accept an arbitrary caller-selected upstream remote."
+
+    $publicationFixture = Join-Path $testRoot "upstream-publication"
+    $upstreamRemote = Join-Path $publicationFixture "upstream-remote.git"
+    $upstreamSeed = Join-Path $publicationFixture "upstream-seed"
+    $parentRemote = Join-Path $publicationFixture "parent-remote.git"
+    $parentTask = Join-Path $publicationFixture "parent-task"
+    $protectedRoot = Join-Path $publicationFixture "protected-root"
+    $protectedRootUninitialized = Join-Path $publicationFixture "protected-root-uninitialized"
+    New-Item -ItemType Directory -Path $publicationFixture, $upstreamSeed, $parentTask -Force | Out-Null
+    $upstreamRemoteUri = "file:///" + $upstreamRemote.Replace('\', '/').TrimStart('/')
+    $parentRemoteUri = "file:///" + $parentRemote.Replace('\', '/').TrimStart('/')
+
+    & git init --quiet --bare --initial-branch=dev $upstreamRemote
+    if ($LASTEXITCODE -ne 0) {
+        throw "Unable to initialize upstream publication bare remote."
+    }
+    & git init --quiet --initial-branch=dev $upstreamSeed
+    if ($LASTEXITCODE -ne 0) {
+        throw "Unable to initialize upstream publication seed repository."
+    }
+    Invoke-TestGit $upstreamSeed @("config", "user.name", "Workflow Script Tests") | Out-Null
+    Invoke-TestGit $upstreamSeed @("config", "user.email", "workflow-tests@example.invalid") | Out-Null
+    $upstreamBase = New-TestCommit $upstreamSeed "source.txt" "upstream-base"
+    Invoke-TestGit $upstreamSeed @("remote", "add", "origin", $upstreamRemoteUri) | Out-Null
+    Invoke-TestGit $upstreamSeed @("push", "--quiet", "origin", "HEAD:refs/heads/dev", "HEAD:refs/heads/avalonia/base") | Out-Null
+
+    & git init --quiet --initial-branch=dev $parentTask
+    if ($LASTEXITCODE -ne 0) {
+        throw "Unable to initialize upstream publication parent repository."
+    }
+    Invoke-TestGit $parentTask @("config", "user.name", "Workflow Script Tests") | Out-Null
+    Invoke-TestGit $parentTask @("config", "user.email", "workflow-tests@example.invalid") | Out-Null
+    Invoke-TestGit $parentTask @("-c", "protocol.file.allow=always", "submodule", "add", "--quiet", $upstreamRemoteUri, "upstream/opencode") | Out-Null
+    Invoke-TestGit $parentTask @("commit", "--quiet", "-m", "parent-base") | Out-Null
+    $parentBase = Invoke-TestGit $parentTask @("rev-parse", "HEAD")
+
+    & git init --quiet --bare --initial-branch=dev $parentRemote
+    if ($LASTEXITCODE -ne 0) {
+        throw "Unable to initialize parent publication bare remote."
+    }
+    Invoke-TestGit $parentTask @("remote", "add", "origin", $parentRemoteUri) | Out-Null
+    Invoke-TestGit $parentTask @("push", "--quiet", "origin", "HEAD:refs/heads/dev") | Out-Null
+    Invoke-TestGit $parentTask @("update-ref", "refs/remotes/origin/dev", $parentBase) | Out-Null
+
+    Invoke-TestGit $publicationFixture @("-c", "protocol.file.allow=always", "clone", "--quiet", $parentRemoteUri, $protectedRoot) | Out-Null
+    Invoke-TestGit $protectedRoot @("config", "fetch.recurseSubmodules", "false") | Out-Null
+    Invoke-TestGit $protectedRoot @("-c", "protocol.file.allow=always", "submodule", "update", "--init", "--", "upstream/opencode") | Out-Null
+    $protectedSubmodule = Join-Path $protectedRoot "upstream/opencode"
+    Assert-Equal $upstreamBase (Invoke-TestGit $protectedSubmodule @("rev-parse", "HEAD")) "Protected-root fixture did not start at the base upstream gitlink."
+
+    Invoke-TestGit $publicationFixture @("-c", "protocol.file.allow=always", "clone", "--quiet", $parentRemoteUri, $protectedRootUninitialized) | Out-Null
+    Invoke-TestGit $protectedRootUninitialized @("config", "fetch.recurseSubmodules", "false") | Out-Null
+    Invoke-TestGit $protectedRootUninitialized @("config", "protocol.file.allow", "always") | Out-Null
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path (Join-Path $protectedRootUninitialized "upstream/opencode") ".git"))) "Uninitialized protected-root fixture unexpectedly initialized its submodule."
+
+    $taskSubmodule = Join-Path $parentTask "upstream/opencode"
+    Invoke-TestGit $taskSubmodule @("config", "user.name", "Workflow Script Tests") | Out-Null
+    Invoke-TestGit $taskSubmodule @("config", "user.email", "workflow-tests@example.invalid") | Out-Null
+    Invoke-TestGit $taskSubmodule @("switch", "--quiet", "-c", "avalonia/publication-fixture") | Out-Null
+    $upstreamCandidateOne = New-TestCommit $taskSubmodule "candidate-one.txt" "candidate-one"
+    Invoke-TestGit $parentTask @("add", "--", "upstream/opencode") | Out-Null
+    Invoke-TestGit $parentTask @("commit", "--quiet", "-m", "select candidate one") | Out-Null
+    $upstreamCandidateTwo = New-TestCommit $taskSubmodule "candidate-two.txt" "candidate-two"
+    Invoke-TestGit $parentTask @("add", "--", "upstream/opencode") | Out-Null
+    Invoke-TestGit $parentTask @("commit", "--quiet", "-m", "select candidate two") | Out-Null
+    $parentCandidate = Invoke-TestGit $parentTask @("rev-parse", "HEAD")
+
+    $gitlinkState = Get-WorkflowCloseoutGitlinkState $parentTask "origin/dev" "HEAD" "fixture-gitlink-state"
+    Assert-True $gitlinkState.ChangedFromBase "Changed local upstream gitlinks were not detected."
+    Assert-Equal 2 $gitlinkState.RequiredGitlinks.Count "Outgoing parent history did not retain both distinct upstream gitlinks."
+    Assert-True (-not (Test-WorkflowGitSuccess @("cat-file", "-e", "${upstreamCandidateTwo}^{commit}") $protectedSubmodule)) "Protected-root fixture unexpectedly had the unpublished target commit before prefetch."
+
+    $publication = Ensure-WorkflowOutgoingSubmoduleGitlinksPublished $parentTask $upstreamRemoteUri $null "origin/dev" "HEAD" "fixture-publication"
+    Assert-True $publication.Pushed "Local-only upstream commit was not published during authorized closeout preparation."
+    Assert-Equal "avalonia/publication-fixture" $publication.Branch "Automatic closeout did not resolve the unique exact local upstream task branch."
+    Assert-Equal $upstreamCandidateTwo (Invoke-TestGit $upstreamRemote @("rev-parse", "refs/heads/avalonia/publication-fixture")) "Published upstream task branch did not select the final gitlink."
+    Assert-True (-not [string]::IsNullOrWhiteSpace((Get-WorkflowApprovedOriginRefsContainingCommit $taskSubmodule $upstreamCandidateOne))) "Intermediate outgoing gitlink was not reachable after final upstream publication."
+    Assert-True (-not [string]::IsNullOrWhiteSpace((Get-WorkflowApprovedOriginRefsContainingCommit $taskSubmodule $upstreamCandidateTwo))) "Final outgoing gitlink was not reachable after publication."
+
+    Invoke-TestGit $parentTask @("push", "--quiet", "origin", "HEAD:refs/heads/dev") | Out-Null
+    $rootSync = Sync-WorkflowProtectedRootToOriginDev $protectedRoot $parentCandidate $upstreamRemoteUri "fixture-root-sync"
+    Assert-True $rootSync.Contains("prefetched and verified target gitlink") "Protected-root sync did not report explicit changed-gitlink prefetch."
+    Assert-Equal $parentCandidate (Invoke-TestGit $protectedRoot @("rev-parse", "HEAD")) "Protected root did not fast-forward to the parent candidate."
+    Assert-Equal $upstreamCandidateTwo (Invoke-TestGit $protectedSubmodule @("rev-parse", "HEAD")) "Protected-root submodule did not align to the newly fetched gitlink."
+    Assert-True ((Invoke-TestGit $protectedRoot @("submodule", "status", "--", "upstream/opencode")).StartsWith(" ")) "Protected-root submodule was not cleanly aligned after sync."
+
+    $uninitializedRootSync = Sync-WorkflowProtectedRootToOriginDev $protectedRootUninitialized $parentCandidate $upstreamRemoteUri "fixture-uninitialized-root-sync"
+    $protectedUninitializedSubmodule = Join-Path $protectedRootUninitialized "upstream/opencode"
+    Assert-True $uninitializedRootSync.Contains("prefetched and verified target gitlink") "Initially uninitialized protected-root sync did not prefetch and verify the changed gitlink before fast-forward."
+    Assert-Equal $parentCandidate (Invoke-TestGit $protectedRootUninitialized @("rev-parse", "HEAD")) "Initially uninitialized protected root did not fast-forward to the parent candidate."
+    Assert-Equal $upstreamCandidateTwo (Invoke-TestGit $protectedUninitializedSubmodule @("rev-parse", "HEAD")) "Initially uninitialized protected-root submodule did not align to the prefetched gitlink."
+
+    $remoteAheadCommit = New-TestCommit $taskSubmodule "remote-ahead.txt" "remote-ahead"
+    Invoke-TestGit $taskSubmodule @("push", "--quiet", "origin", "HEAD:refs/heads/avalonia/publication-fixture") | Out-Null
+    Invoke-TestGit $taskSubmodule @("reset", "--hard", $upstreamCandidateTwo) | Out-Null
+    $remoteAheadPublication = Publish-WorkflowUpstreamCommit $taskSubmodule $upstreamCandidateTwo "avalonia/publication-fixture" $upstreamRemoteUri "fixture-remote-ahead"
+    Assert-True (-not $remoteAheadPublication.Pushed) "Remote-ahead branch containing the exact gitlink should be a publication no-op."
+    Assert-Equal "remote branch already contains commit" $remoteAheadPublication.State "Remote-ahead publication state was misclassified."
+    Assert-Equal $remoteAheadCommit (Invoke-TestGit $upstreamRemote @("rev-parse", "refs/heads/avalonia/publication-fixture")) "Remote-ahead publication rewound the upstream task branch."
+
+    Invoke-TestGit $upstreamSeed @("switch", "--quiet", "-C", "avalonia/diverged", $upstreamBase) | Out-Null
+    New-TestCommit $upstreamSeed "remote-diverged.txt" "remote-diverged" | Out-Null
+    Invoke-TestGit $upstreamSeed @("push", "--quiet", "origin", "HEAD:refs/heads/avalonia/diverged") | Out-Null
+    Invoke-TestGit $taskSubmodule @("switch", "--quiet", "-C", "avalonia/diverged", $upstreamBase) | Out-Null
+    $localDiverged = New-TestCommit $taskSubmodule "local-diverged.txt" "local-diverged"
+    Assert-Throws {
+        Publish-WorkflowUpstreamCommit $taskSubmodule $localDiverged "avalonia/diverged" $upstreamRemoteUri "fixture-diverged" | Out-Null
+    } "Diverged upstream task branch must block instead of force-publishing."
+    Assert-Throws {
+        Assert-WorkflowSubmoduleBranchesRecoverable $taskSubmodule $upstreamRemoteUri "fixture-unpublished-cleanup-guard" | Out-Null
+    } "Cleanup must preserve a local upstream branch whose tip is not remotely recoverable."
+    Assert-True (Test-WorkflowGitSuccess @("show-ref", "--verify", "--quiet", "refs/heads/avalonia/diverged") $taskSubmodule) "Cleanup recoverability review removed the unpublished local upstream branch."
+    Invoke-TestGit $taskSubmodule @("switch", "--quiet", "avalonia/publication-fixture") | Out-Null
+    Invoke-TestGit $taskSubmodule @("reset", "--hard", $upstreamCandidateTwo) | Out-Null
+    Invoke-TestGit $taskSubmodule @("branch", "-D", "avalonia/diverged") | Out-Null
+    Assert-Equal "all local upstream branch tips reachable from origin" (Assert-WorkflowSubmoduleBranchesRecoverable $taskSubmodule $upstreamRemoteUri "fixture-published-cleanup-guard") "Cleanup recoverability review did not accept remotely contained local branches."
 
     $evidenceCleanupRepo = Join-Path $testRoot "live-smoke-cleanup"
     New-Item -ItemType Directory -Path $evidenceCleanupRepo | Out-Null
@@ -352,7 +471,7 @@ try {
     Assert-True (-not (Test-Path -LiteralPath $cleanupTaskRoot)) "Guarded cleanup left the task worktree directory behind."
     Assert-True (-not (Test-WorkflowRegisteredWorktree $cleanupSuperproject $cleanupTaskRoot)) "Guarded cleanup left task worktree metadata registered."
 
-    $rootVerification = Confirm-WorkflowProtectedRootSubmoduleAfterCleanup $cleanupSuperproject
+    $rootVerification = Confirm-WorkflowProtectedRootSubmoduleAfterCleanup $cleanupSuperproject "post-cleanup-root-submodule" $cleanupSubmoduleSource
     Assert-Equal "clean; upstream/opencode aligned" $rootVerification "Protected-root submodule verification did not succeed after cleanup."
     $rootSubmoduleStatus = Invoke-TestGit $cleanupSuperproject @("submodule", "status", "--", "upstream/opencode")
     Assert-True ($rootSubmoduleStatus.StartsWith(" ")) "Protected-root submodule was not initialized and aligned after cleanup verification."
@@ -385,7 +504,7 @@ try {
     $removalBlockerThrown = $false
     try {
         & {
-            Complete-WorkflowTaskWorktreeRemovalAttempt $initializedLockedResult $initializedLockedRoot $cleanupSuperproject $cleanupWorktreeParent
+            Complete-WorkflowTaskWorktreeRemovalAttempt $initializedLockedResult $initializedLockedRoot $cleanupSuperproject $cleanupWorktreeParent "cleanup-worktree-remove" $cleanupSubmoduleSource
         } *>&1 | ForEach-Object { $removalBlockerOutput += $_.ToString() }
     }
     catch {
@@ -413,7 +532,7 @@ try {
     Assert-True ($staleRegistrationResult.PathStillExists -eq $false) "Stale-registration fixture unexpectedly retained its physical path."
     Assert-True $staleRegistrationResult.StillRegistered "Locked stale worktree registration was unexpectedly pruned."
     Assert-Throws {
-        Complete-WorkflowTaskWorktreeRemovalAttempt $staleRegistrationResult $staleRegistrationRoot $cleanupSuperproject $cleanupWorktreeParent | Out-Null
+        Complete-WorkflowTaskWorktreeRemovalAttempt $staleRegistrationResult $staleRegistrationRoot $cleanupSuperproject $cleanupWorktreeParent "cleanup-worktree-remove" $cleanupSubmoduleSource | Out-Null
     } "Stale worktree registration must block cleanup completion and branch deletion."
     Invoke-TestGit $cleanupSuperproject @("worktree", "unlock", $staleRegistrationRoot) | Out-Null
     Invoke-TestGit $cleanupSuperproject @("worktree", "prune", "--expire", "now") | Out-Null

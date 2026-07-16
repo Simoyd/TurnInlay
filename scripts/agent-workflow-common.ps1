@@ -530,7 +530,8 @@ function Remove-WorkflowTaskWorktree {
 function Confirm-WorkflowProtectedRootSubmoduleAfterCleanup {
     param(
         [string]$ProtectedRoot,
-        [string]$Stage = "post-cleanup-root-submodule"
+        [string]$Stage = "post-cleanup-root-submodule",
+        [string]$ExpectedRemote = $script:AgentWorkflowDefaultSubmoduleRemote
     )
 
     $rootStatus = Get-WorkflowStatusShort $ProtectedRoot
@@ -541,21 +542,7 @@ function Confirm-WorkflowProtectedRootSubmoduleAfterCleanup {
         }
     }
 
-    $submoduleStatus = Invoke-WorkflowGit @("submodule", "status", "--", "upstream/opencode") $ProtectedRoot $Stage "Unable to inspect protected-root upstream/opencode after task-worktree cleanup."
-    if ([string]::IsNullOrWhiteSpace($submoduleStatus)) {
-        Stop-Workflow $Stage "Protected-root upstream/opencode status is unavailable after task-worktree cleanup." @{
-            protectedRoot = $ProtectedRoot
-        }
-    }
-    elseif ($submoduleStatus.StartsWith("-", [System.StringComparison]::Ordinal)) {
-        Invoke-WorkflowGit @("submodule", "update", "--init", "--", "upstream/opencode") $ProtectedRoot $Stage "Unable to restore protected-root upstream/opencode registration after task-worktree cleanup." | Out-Null
-    }
-    elseif ($submoduleStatus.StartsWith("+", [System.StringComparison]::Ordinal) -or $submoduleStatus.StartsWith("U", [System.StringComparison]::Ordinal)) {
-        Stop-Workflow $Stage "Protected-root upstream/opencode is not aligned to the recorded gitlink after task-worktree cleanup." @{
-            protectedRoot = $ProtectedRoot
-            submoduleStatus = $submoduleStatus
-        }
-    }
+    Align-WorkflowProtectedRootSubmodule $ProtectedRoot $ExpectedRemote $Stage | Out-Null
 
     $finalRootStatus = Get-WorkflowStatusShort $ProtectedRoot
     $finalSubmoduleStatus = Invoke-WorkflowGit @("submodule", "status", "--", "upstream/opencode") $ProtectedRoot $Stage "Unable to verify protected-root upstream/opencode after cleanup repair."
@@ -580,13 +567,14 @@ function Complete-WorkflowTaskWorktreeRemovalAttempt {
         [string]$TaskRoot,
         [string]$ProtectedRoot,
         [string]$WorktreeParent,
-        [string]$Stage = "cleanup-worktree-remove"
+        [string]$Stage = "cleanup-worktree-remove",
+        [string]$ExpectedSubmoduleRemote = $script:AgentWorkflowDefaultSubmoduleRemote
     )
 
     $rootVerification = $null
     $rootVerificationError = $null
     try {
-        $rootVerification = Confirm-WorkflowProtectedRootSubmoduleAfterCleanup $ProtectedRoot
+        $rootVerification = Confirm-WorkflowProtectedRootSubmoduleAfterCleanup $ProtectedRoot "post-cleanup-root-submodule" $ExpectedSubmoduleRemote
     }
     catch {
         $rootVerificationError = $_.Exception.Message
@@ -708,7 +696,7 @@ function Get-WorkflowCloseoutDecision {
         "Equal" {
             return [pscustomobject]@{
                 ShouldPush = $false
-                RequiresPublicationProof = $false
+                RequiresPublicationProof = $true
                 RequiresValidation = $false
                 StopForDivergence = $false
             }
@@ -716,7 +704,7 @@ function Get-WorkflowCloseoutDecision {
         "TaskContained" {
             return [pscustomobject]@{
                 ShouldPush = $false
-                RequiresPublicationProof = $false
+                RequiresPublicationProof = $true
                 RequiresValidation = $false
                 StopForDivergence = $false
             }
@@ -1301,13 +1289,556 @@ function Test-WorkflowRemoteBranchExists {
     return Test-WorkflowGitSuccess @("ls-remote", "--exit-code", "--heads", "origin", $RemoteBranch) $RepoRoot
 }
 
-function Get-WorkflowOriginRefsContainingCommit {
+function Assert-WorkflowExpectedSubmoduleRemote {
     param(
-        [string]$RepoRoot,
-        [string]$Commit
+        [string]$ExpectedRemote,
+        [string]$Stage = "submodule-remote-authority"
     )
 
-    return Invoke-WorkflowGit @("for-each-ref", "refs/remotes/origin", "--contains", $Commit, "--format=%(refname:short)") $RepoRoot "origin-ref-contains" "Unable to inspect origin refs containing the requested commit."
+    if (-not [string]::Equals($ExpectedRemote, $script:AgentWorkflowDefaultSubmoduleRemote, [System.StringComparison]::Ordinal)) {
+        Stop-Workflow $Stage "The automatic upstream publication route is pinned to the configured Simoyd/opencode fork." @{
+            configuredRemote = $script:AgentWorkflowDefaultSubmoduleRemote
+            requestedRemote = $ExpectedRemote
+        }
+    }
+
+    return $ExpectedRemote
+}
+
+function Get-WorkflowSubmoduleGitlink {
+    param(
+        [string]$RepoRoot,
+        [string]$Ref = "HEAD",
+        [string]$Stage = "gitlink"
+    )
+
+    $object = "${Ref}:upstream/opencode"
+    if (-not (Test-WorkflowGitSuccess @("cat-file", "-e", $object) $RepoRoot)) {
+        return $null
+    }
+
+    return Invoke-WorkflowGit @("rev-parse", $object) $RepoRoot $Stage "Unable to read upstream/opencode gitlink from '$Ref'."
+}
+
+function Get-WorkflowOutgoingSubmoduleGitlinks {
+    param(
+        [string]$RepoRoot,
+        [string]$BaseRef = "origin/dev",
+        [string]$HeadRef = "HEAD",
+        [string]$Stage = "outgoing-gitlinks"
+    )
+
+    $commitsText = Invoke-WorkflowGit @("rev-list", "--reverse", "${BaseRef}..${HeadRef}") $RepoRoot $Stage "Unable to enumerate outgoing parent commits for submodule publication review."
+    $links = New-Object System.Collections.Generic.List[string]
+    $seen = @{}
+    if ([string]::IsNullOrWhiteSpace($commitsText)) {
+        return $links.ToArray()
+    }
+
+    foreach ($commit in ($commitsText -split "`r?`n")) {
+        if ([string]::IsNullOrWhiteSpace($commit)) {
+            continue
+        }
+
+        $entry = Invoke-WorkflowGit @("ls-tree", $commit, "--", "upstream/opencode") $RepoRoot $Stage "Unable to inspect an outgoing parent commit's upstream/opencode gitlink."
+        if ([string]::IsNullOrWhiteSpace($entry)) {
+            continue
+        }
+
+        $match = [System.Text.RegularExpressions.Regex]::Match($entry, '^160000\s+commit\s+([0-9a-fA-F]{40,64})\s+upstream/opencode$')
+        if (-not $match.Success) {
+            Stop-Workflow $Stage "Outgoing upstream/opencode tree entry has an unexpected shape." @{
+                parentCommit = $commit
+                treeEntry = $entry
+            }
+        }
+
+        $gitlink = $match.Groups[1].Value.ToLowerInvariant()
+        if (-not $seen.ContainsKey($gitlink)) {
+            $seen[$gitlink] = $true
+            $links.Add($gitlink)
+        }
+    }
+
+    return $links.ToArray()
+}
+
+function Get-WorkflowCloseoutGitlinkState {
+    param(
+        [string]$RepoRoot,
+        [string]$BaseRef = "origin/dev",
+        [string]$HeadRef = "HEAD",
+        [string]$Stage = "gitlink-state"
+    )
+
+    $baseGitlink = Get-WorkflowSubmoduleGitlink $RepoRoot $BaseRef $Stage
+    $headGitlink = Get-WorkflowSubmoduleGitlink $RepoRoot $HeadRef $Stage
+    $required = New-Object System.Collections.Generic.List[string]
+    $seen = @{}
+    foreach ($gitlink in @(Get-WorkflowOutgoingSubmoduleGitlinks $RepoRoot $BaseRef $HeadRef $Stage)) {
+        if (-not $seen.ContainsKey($gitlink)) {
+            $seen[$gitlink] = $true
+            $required.Add($gitlink)
+        }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($headGitlink) -and -not $seen.ContainsKey($headGitlink)) {
+        $seen[$headGitlink] = $true
+        $required.Add($headGitlink)
+    }
+
+    $changed = $false
+    foreach ($gitlink in $required) {
+        if ([string]::IsNullOrWhiteSpace($baseGitlink) -or -not [string]::Equals($gitlink, $baseGitlink, [System.StringComparison]::OrdinalIgnoreCase)) {
+            $changed = $true
+            break
+        }
+    }
+
+    return [pscustomobject]@{
+        BaseGitlink = $baseGitlink
+        HeadGitlink = $headGitlink
+        RequiredGitlinks = $required.ToArray()
+        ChangedFromBase = $changed
+    }
+}
+
+function Get-WorkflowApprovedOriginRefsContainingCommit {
+    param(
+        [string]$SubmoduleRoot,
+        [string]$Commit,
+        [string]$Stage = "approved-origin-reachability"
+    )
+
+    return Invoke-WorkflowGit @("for-each-ref", "refs/remotes/origin/avalonia", "--contains", $Commit, "--format=%(refname:short)") $SubmoduleRoot $Stage "Unable to inspect approved upstream task branches containing the requested commit."
+}
+
+function Assert-WorkflowSubmoduleBranchesRecoverable {
+    param(
+        [string]$SubmoduleRoot,
+        [string]$ExpectedRemote = $script:AgentWorkflowDefaultSubmoduleRemote,
+        [string]$Stage = "cleanup-submodule-branches"
+    )
+
+    Assert-WorkflowSubmoduleRemote $SubmoduleRoot $ExpectedRemote | Out-Null
+    Invoke-WorkflowGit @("fetch", "--prune", "origin") $SubmoduleRoot "$Stage-fetch" "Unable to refresh upstream/opencode remote refs before cleanup recoverability review." | Out-Null
+
+    $branchText = Invoke-WorkflowGit @("for-each-ref", "refs/heads", "--format=%(refname:short)%09%(objectname)") $SubmoduleRoot $Stage "Unable to enumerate local upstream/opencode branches before cleanup."
+    if ([string]::IsNullOrWhiteSpace($branchText)) {
+        return "no local upstream branches"
+    }
+
+    $unrecoverable = @()
+    foreach ($line in ($branchText -split "`r?`n")) {
+        if ([string]::IsNullOrWhiteSpace($line)) {
+            continue
+        }
+
+        $parts = $line -split "`t", 2
+        if ($parts.Count -ne 2 -or [string]::IsNullOrWhiteSpace($parts[0]) -or [string]::IsNullOrWhiteSpace($parts[1])) {
+            Stop-Workflow $Stage "A local upstream/opencode branch entry had an unexpected shape." @{
+                branchEntry = $line
+            }
+        }
+
+        $containingRefs = Invoke-WorkflowGit @("for-each-ref", "refs/remotes/origin", "--contains", $parts[1], "--format=%(refname:short)") $SubmoduleRoot $Stage "Unable to prove local upstream/opencode branch recoverability before cleanup."
+        if ([string]::IsNullOrWhiteSpace($containingRefs)) {
+            $unrecoverable += "$($parts[0])@$($parts[1])"
+        }
+    }
+
+    if ($unrecoverable.Count -gt 0) {
+        Stop-Workflow $Stage "Local upstream/opencode branch tips are not reachable from the configured remote; refusing task-worktree cleanup." @{
+            submoduleRoot = $SubmoduleRoot
+            remote = $ExpectedRemote
+            unrecoverableBranches = ($unrecoverable -join ", ")
+            next = "Publish or otherwise preserve the reported task-scoped source through an explicitly authorized route, then rerun closeout recovery."
+        }
+    }
+
+    return "all local upstream branch tips reachable from origin"
+}
+
+function Resolve-WorkflowUpstreamPublicationBranch {
+    param(
+        [string]$SubmoduleRoot,
+        [string]$Commit,
+        [string]$PreferredBranch,
+        [string]$Stage = "submodule-publication-branch"
+    )
+
+    if (-not [string]::IsNullOrWhiteSpace($PreferredBranch)) {
+        Assert-WorkflowBranchName $PreferredBranch "avalonia/" $Stage
+        $preferredRef = "refs/heads/$PreferredBranch"
+        if (-not (Test-WorkflowGitSuccess @("show-ref", "--verify", "--quiet", $preferredRef) $SubmoduleRoot)) {
+            Stop-Workflow $Stage "The requested upstream publication branch does not exist locally." @{
+                branch = $PreferredBranch
+                commit = $Commit
+            }
+        }
+        $preferredTip = Invoke-WorkflowGit @("rev-parse", $preferredRef) $SubmoduleRoot $Stage "Unable to read the requested upstream publication branch."
+        if (-not [string]::Equals($preferredTip, $Commit, [System.StringComparison]::OrdinalIgnoreCase)) {
+            Stop-Workflow $Stage "The requested upstream publication branch tip does not equal the parent-recorded gitlink." @{
+                branch = $PreferredBranch
+                branchTip = $preferredTip
+                parentGitlink = $Commit
+            }
+        }
+        return $PreferredBranch
+    }
+
+    $candidateText = Invoke-WorkflowGit @("for-each-ref", "refs/heads/avalonia", "--points-at", $Commit, "--format=%(refname:short)") $SubmoduleRoot $Stage "Unable to resolve a local upstream task branch for the parent-recorded gitlink."
+    $candidates = @()
+    if (-not [string]::IsNullOrWhiteSpace($candidateText)) {
+        $candidates = @($candidateText -split "`r?`n" | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    }
+    if ($candidates.Count -ne 1) {
+        Stop-Workflow $Stage "Automatic publication requires exactly one local avalonia/... branch whose tip equals the parent-recorded gitlink." @{
+            parentGitlink = $Commit
+            candidateBranches = $(if ($candidates.Count -eq 0) { "<none>" } else { $candidates -join ", " })
+            next = "Create/retain one exact task-scoped avalonia/... branch or rerun closeout with the explicit upstream branch after verifying lineage."
+        }
+    }
+
+    Assert-WorkflowBranchName $candidates[0] "avalonia/" $Stage
+    return $candidates[0]
+}
+
+function Publish-WorkflowUpstreamCommit {
+    param(
+        [string]$SubmoduleRoot,
+        [string]$Commit,
+        [string]$BranchName,
+        [string]$ExpectedRemote = $script:AgentWorkflowDefaultSubmoduleRemote,
+        [string]$Stage = "submodule-publication"
+    )
+
+    Assert-WorkflowSubmoduleRemote $SubmoduleRoot $ExpectedRemote | Out-Null
+    Assert-WorkflowBranchName $BranchName "avalonia/" $Stage
+    if (-not (Test-WorkflowGitSuccess @("cat-file", "-e", "${Commit}^{commit}") $SubmoduleRoot)) {
+        Stop-Workflow $Stage "The exact upstream commit is unavailable in the assigned submodule checkout." @{
+            commit = $Commit
+            branch = $BranchName
+        }
+    }
+
+    $localRef = "refs/heads/$BranchName"
+    if (-not (Test-WorkflowGitSuccess @("show-ref", "--verify", "--quiet", $localRef) $SubmoduleRoot)) {
+        Stop-Workflow $Stage "The exact upstream task branch is unavailable locally." @{
+            commit = $Commit
+            branch = $BranchName
+        }
+    }
+    $localTip = Invoke-WorkflowGit @("rev-parse", $localRef) $SubmoduleRoot $Stage "Unable to read the local upstream task branch tip."
+    if (-not [string]::Equals($localTip, $Commit, [System.StringComparison]::OrdinalIgnoreCase)) {
+        Stop-Workflow $Stage "The local upstream task branch tip does not equal the commit selected for publication." @{
+            commit = $Commit
+            branch = $BranchName
+            branchTip = $localTip
+        }
+    }
+
+    Invoke-WorkflowGit @("fetch", "origin") $SubmoduleRoot "$Stage-fetch" "Unable to fetch the configured upstream fork before publication." | Out-Null
+    $remoteRef = "refs/remotes/origin/$BranchName"
+    $shouldPush = $false
+    $state = "already reachable"
+    if (-not (Test-WorkflowRemoteBranchExists $SubmoduleRoot $BranchName)) {
+        $shouldPush = $true
+        $state = "created remote branch"
+    }
+    else {
+        Invoke-WorkflowGit @("fetch", "origin", "refs/heads/${BranchName}:refs/remotes/origin/${BranchName}") $SubmoduleRoot "$Stage-fetch-branch" "Unable to fetch the existing upstream task branch before ancestry classification." | Out-Null
+        $remoteTip = Invoke-WorkflowGit @("rev-parse", $remoteRef) $SubmoduleRoot $Stage "Unable to read the fetched upstream task branch tip."
+        if ([string]::Equals($remoteTip, $Commit, [System.StringComparison]::OrdinalIgnoreCase)) {
+            $state = "remote branch already equals commit"
+        }
+        elseif (Test-WorkflowGitSuccess @("merge-base", "--is-ancestor", $remoteRef, $Commit) $SubmoduleRoot) {
+            $shouldPush = $true
+            $state = "fast-forwarded remote branch"
+        }
+        elseif (Test-WorkflowGitSuccess @("merge-base", "--is-ancestor", $Commit, $remoteRef) $SubmoduleRoot) {
+            $state = "remote branch already contains commit"
+        }
+        else {
+            Stop-Workflow $Stage "The upstream task branch has diverged; refusing non-fast-forward publication." @{
+                branch = $BranchName
+                localCommit = $Commit
+                remoteCommit = $remoteTip
+                remote = $ExpectedRemote
+            }
+        }
+    }
+
+    if ($shouldPush) {
+        Write-WorkflowStep "Publishing exact upstream/opencode commit to task branch $BranchName."
+        Invoke-WorkflowGit @("push", "origin", "${Commit}:refs/heads/$BranchName") $SubmoduleRoot "$Stage-push" "Unable to publish the exact upstream task commit for gitlink fetchability." | Out-Null
+        Invoke-WorkflowGit @("fetch", "origin", "refs/heads/${BranchName}:refs/remotes/origin/${BranchName}") $SubmoduleRoot "$Stage-fetch-published" "Unable to fetch the published upstream task branch." | Out-Null
+    }
+
+    if (-not (Test-WorkflowGitSuccess @("merge-base", "--is-ancestor", $Commit, $remoteRef) $SubmoduleRoot)) {
+        Stop-Workflow $Stage "The approved upstream task branch does not contain the exact commit after publication." @{
+            branch = $BranchName
+            commit = $Commit
+            remote = $ExpectedRemote
+        }
+    }
+
+    return [pscustomobject]@{
+        Branch = $BranchName
+        Commit = $Commit
+        State = $state
+        Pushed = $shouldPush
+    }
+}
+
+function Ensure-WorkflowOutgoingSubmoduleGitlinksPublished {
+    param(
+        [string]$RepoRoot,
+        [string]$ExpectedRemote = $script:AgentWorkflowDefaultSubmoduleRemote,
+        [string]$PreferredBranch,
+        [string]$BaseRef = "origin/dev",
+        [string]$HeadRef = "HEAD",
+        [string]$Stage = "gitlink-publication"
+    )
+
+    $state = Get-WorkflowCloseoutGitlinkState $RepoRoot $BaseRef $HeadRef $Stage
+    if ([string]::IsNullOrWhiteSpace($state.HeadGitlink)) {
+        return [pscustomobject]@{
+            ChangedFromBase = $false
+            HeadGitlink = $null
+            RequiredGitlinks = @()
+            Branch = $null
+            State = "not applicable; upstream/opencode gitlink absent"
+            Pushed = $false
+        }
+    }
+
+    Invoke-WorkflowGit @("submodule", "update", "--init", "--", "upstream/opencode") $RepoRoot "$Stage-init" "Unable to initialize upstream/opencode at the parent-recorded gitlink before publication review." | Out-Null
+    $submoduleRoot = Get-WorkflowSubmodulePath $RepoRoot
+    Assert-WorkflowSubmoduleRemote $submoduleRoot $ExpectedRemote | Out-Null
+    $trackedStatus = Invoke-WorkflowGit @("status", "--short", "--untracked-files=no") $submoduleRoot "$Stage-status" "Unable to inspect upstream/opencode tracked status before publication."
+    if (-not [string]::IsNullOrWhiteSpace($trackedStatus)) {
+        Stop-Workflow $Stage "upstream/opencode has uncommitted tracked changes; refusing publication." @{
+            submoduleRoot = $submoduleRoot
+            status = $trackedStatus
+        }
+    }
+    $submoduleHead = Invoke-WorkflowGit @("rev-parse", "HEAD") $submoduleRoot "$Stage-head" "Unable to read upstream/opencode HEAD before publication."
+    if (-not [string]::Equals($submoduleHead, $state.HeadGitlink, [System.StringComparison]::OrdinalIgnoreCase)) {
+        Stop-Workflow $Stage "The assigned submodule checkout does not match the parent-recorded gitlink." @{
+            parentGitlink = $state.HeadGitlink
+            submoduleHead = $submoduleHead
+        }
+    }
+
+    Invoke-WorkflowGit @("fetch", "origin") $submoduleRoot "$Stage-fetch" "Unable to fetch the configured upstream fork before gitlink reachability review." | Out-Null
+    Invoke-WorkflowGit @("fetch", "--prune", "origin", "+refs/heads/avalonia/*:refs/remotes/origin/avalonia/*") $submoduleRoot "$Stage-fetch-approved" "Unable to fetch approved upstream task branches before gitlink reachability review." | Out-Null
+    $unpublished = @()
+    foreach ($gitlink in $state.RequiredGitlinks) {
+        $refs = Get-WorkflowApprovedOriginRefsContainingCommit $submoduleRoot $gitlink $Stage
+        if ([string]::IsNullOrWhiteSpace($refs)) {
+            $unpublished += $gitlink
+        }
+    }
+
+    if ($unpublished.Count -eq 0) {
+        return [pscustomobject]@{
+            ChangedFromBase = $state.ChangedFromBase
+            HeadGitlink = $state.HeadGitlink
+            RequiredGitlinks = $state.RequiredGitlinks
+            Branch = $null
+            State = "all required gitlinks already reachable from approved upstream task branches"
+            Pushed = $false
+        }
+    }
+
+    foreach ($gitlink in $unpublished) {
+        if (-not (Test-WorkflowGitSuccess @("merge-base", "--is-ancestor", $gitlink, $state.HeadGitlink) $submoduleRoot)) {
+            Stop-Workflow $Stage "An unpublished outgoing gitlink is not an ancestor of the final parent-recorded upstream commit." @{
+                unpublishedGitlink = $gitlink
+                finalGitlink = $state.HeadGitlink
+                next = "Publish the separate safe lineage explicitly or replace the parent history through a repository-authorized clean route before closeout."
+            }
+        }
+    }
+
+    $branch = Resolve-WorkflowUpstreamPublicationBranch $submoduleRoot $state.HeadGitlink $PreferredBranch "$Stage-branch"
+    $publication = Publish-WorkflowUpstreamCommit $submoduleRoot $state.HeadGitlink $branch $ExpectedRemote $Stage
+
+    foreach ($gitlink in $state.RequiredGitlinks) {
+        $refs = Get-WorkflowApprovedOriginRefsContainingCommit $submoduleRoot $gitlink $Stage
+        if ([string]::IsNullOrWhiteSpace($refs)) {
+            Stop-Workflow $Stage "An outgoing parent gitlink remains unreachable after upstream publication." @{
+                gitlink = $gitlink
+                publishedBranch = $branch
+                remote = $ExpectedRemote
+            }
+        }
+    }
+
+    return [pscustomobject]@{
+        ChangedFromBase = $state.ChangedFromBase
+        HeadGitlink = $state.HeadGitlink
+        RequiredGitlinks = $state.RequiredGitlinks
+        Branch = $publication.Branch
+        State = $publication.State
+        Pushed = $publication.Pushed
+    }
+}
+
+function Prepare-WorkflowProtectedRootSubmoduleForTarget {
+    param(
+        [string]$ProtectedRoot,
+        [string]$TargetRef = "origin/dev",
+        [string]$ExpectedRemote = $script:AgentWorkflowDefaultSubmoduleRemote,
+        [string]$Stage = "root-submodule-prefetch"
+    )
+
+    $targetGitlink = Get-WorkflowSubmoduleGitlink $ProtectedRoot $TargetRef $Stage
+    if ([string]::IsNullOrWhiteSpace($targetGitlink)) {
+        return "not applicable; target has no upstream/opencode gitlink"
+    }
+
+    $submoduleStatus = Invoke-WorkflowGit @("submodule", "status", "--", "upstream/opencode") $ProtectedRoot $Stage "Unable to inspect protected-root upstream/opencode before fast-forward."
+    if ([string]::IsNullOrWhiteSpace($submoduleStatus) -or $submoduleStatus.StartsWith("U", [System.StringComparison]::Ordinal)) {
+        Stop-Workflow $Stage "Protected-root upstream/opencode state is unavailable or conflicted before fast-forward." @{
+            protectedRoot = $ProtectedRoot
+            submoduleStatus = $submoduleStatus
+        }
+    }
+    if ($submoduleStatus.StartsWith("-", [System.StringComparison]::Ordinal)) {
+        Invoke-WorkflowGit @("submodule", "update", "--init", "--", "upstream/opencode") $ProtectedRoot $Stage "Unable to initialize protected-root upstream/opencode before changed-gitlink prefetch." | Out-Null
+        $submoduleStatus = Invoke-WorkflowGit @("submodule", "status", "--", "upstream/opencode") $ProtectedRoot $Stage "Unable to verify protected-root upstream/opencode after initialization."
+        if ([string]::IsNullOrWhiteSpace($submoduleStatus) -or
+            $submoduleStatus.StartsWith("-", [System.StringComparison]::Ordinal) -or
+            $submoduleStatus.StartsWith("U", [System.StringComparison]::Ordinal)) {
+            Stop-Workflow $Stage "Protected-root upstream/opencode did not initialize cleanly before changed-gitlink prefetch." @{
+                protectedRoot = $ProtectedRoot
+                submoduleStatus = $submoduleStatus
+            }
+        }
+    }
+
+    $submoduleRoot = Get-WorkflowSubmodulePath $ProtectedRoot
+    $trackedStatus = Invoke-WorkflowGit @("status", "--short", "--untracked-files=no") $submoduleRoot $Stage "Unable to inspect protected-root upstream/opencode before prefetch."
+    if (-not [string]::IsNullOrWhiteSpace($trackedStatus)) {
+        Stop-Workflow $Stage "Protected-root upstream/opencode has tracked changes; refusing prefetch/alignment." @{
+            submoduleRoot = $submoduleRoot
+            status = $trackedStatus
+        }
+    }
+    Assert-WorkflowSubmoduleRemote $submoduleRoot $ExpectedRemote | Out-Null
+    Invoke-WorkflowGit @("fetch", "--prune", "origin", "+refs/heads/avalonia/*:refs/remotes/origin/avalonia/*") $submoduleRoot $Stage "Unable to fetch approved upstream task branches before parent fast-forward." | Out-Null
+    if (-not (Test-WorkflowGitSuccess @("cat-file", "-e", "${targetGitlink}^{commit}") $submoduleRoot)) {
+        Stop-Workflow $Stage "The target parent gitlink is unavailable after fetching the configured upstream fork." @{
+            targetGitlink = $targetGitlink
+            remote = $ExpectedRemote
+            protectedRoot = $ProtectedRoot
+        }
+    }
+    $containingRefs = Get-WorkflowApprovedOriginRefsContainingCommit $submoduleRoot $targetGitlink $Stage
+    if ([string]::IsNullOrWhiteSpace($containingRefs)) {
+        Stop-Workflow $Stage "The target parent gitlink is not reachable from an approved upstream task branch after prefetch." @{
+            targetGitlink = $targetGitlink
+            remote = $ExpectedRemote
+            protectedRoot = $ProtectedRoot
+        }
+    }
+
+    return "prefetched and verified target gitlink $targetGitlink"
+}
+
+function Align-WorkflowProtectedRootSubmodule {
+    param(
+        [string]$ProtectedRoot,
+        [string]$ExpectedRemote = $script:AgentWorkflowDefaultSubmoduleRemote,
+        [string]$Stage = "root-submodule-align"
+    )
+
+    $targetGitlink = Get-WorkflowSubmoduleGitlink $ProtectedRoot "HEAD" $Stage
+    if ([string]::IsNullOrWhiteSpace($targetGitlink)) {
+        return "not applicable; root has no upstream/opencode gitlink"
+    }
+    $submoduleStatus = Invoke-WorkflowGit @("submodule", "status", "--", "upstream/opencode") $ProtectedRoot $Stage "Unable to inspect protected-root upstream/opencode alignment."
+    if ([string]::IsNullOrWhiteSpace($submoduleStatus) -or $submoduleStatus.StartsWith("U", [System.StringComparison]::Ordinal)) {
+        Stop-Workflow $Stage "Protected-root upstream/opencode state is unavailable or conflicted." @{
+            protectedRoot = $ProtectedRoot
+            submoduleStatus = $submoduleStatus
+        }
+    }
+
+    if ($submoduleStatus.StartsWith("-", [System.StringComparison]::Ordinal)) {
+        Invoke-WorkflowGit @("submodule", "update", "--init", "--", "upstream/opencode") $ProtectedRoot $Stage "Unable to initialize protected-root upstream/opencode at the recorded gitlink." | Out-Null
+    }
+    elseif ($submoduleStatus.StartsWith("+", [System.StringComparison]::Ordinal)) {
+        $submoduleRoot = Get-WorkflowSubmodulePath $ProtectedRoot
+        $trackedStatus = Invoke-WorkflowGit @("status", "--short", "--untracked-files=no") $submoduleRoot $Stage "Unable to inspect protected-root upstream/opencode before alignment."
+        if (-not [string]::IsNullOrWhiteSpace($trackedStatus)) {
+            Stop-Workflow $Stage "Protected-root upstream/opencode has tracked changes; refusing alignment." @{
+                submoduleRoot = $submoduleRoot
+                status = $trackedStatus
+            }
+        }
+        Assert-WorkflowSubmoduleRemote $submoduleRoot $ExpectedRemote | Out-Null
+        Invoke-WorkflowGit @("fetch", "--prune", "origin", "+refs/heads/avalonia/*:refs/remotes/origin/avalonia/*") $submoduleRoot $Stage "Unable to fetch approved upstream task branches before protected-root alignment." | Out-Null
+        if (-not (Test-WorkflowGitSuccess @("cat-file", "-e", "${targetGitlink}^{commit}") $submoduleRoot)) {
+            Stop-Workflow $Stage "The protected-root recorded gitlink is unavailable after fetching the configured upstream fork." @{
+                targetGitlink = $targetGitlink
+                remote = $ExpectedRemote
+            }
+        }
+        $containingRefs = Get-WorkflowApprovedOriginRefsContainingCommit $submoduleRoot $targetGitlink $Stage
+        if ([string]::IsNullOrWhiteSpace($containingRefs)) {
+            Stop-Workflow $Stage "The protected-root recorded gitlink is not reachable from an approved upstream task branch." @{
+                targetGitlink = $targetGitlink
+                remote = $ExpectedRemote
+            }
+        }
+        Invoke-WorkflowGit @("submodule", "update", "--init", "--no-fetch", "--", "upstream/opencode") $ProtectedRoot $Stage "Unable to align protected-root upstream/opencode to the prefetched gitlink." | Out-Null
+    }
+
+    $finalStatus = Invoke-WorkflowGit @("submodule", "status", "--", "upstream/opencode") $ProtectedRoot $Stage "Unable to verify protected-root upstream/opencode after alignment."
+    $submoduleRoot = Get-WorkflowSubmodulePath $ProtectedRoot
+    $actualHead = Invoke-WorkflowGit @("rev-parse", "HEAD") $submoduleRoot $Stage "Unable to read protected-root upstream/opencode HEAD after alignment."
+    if (-not $finalStatus.StartsWith(" ", [System.StringComparison]::Ordinal) -or
+        -not [string]::Equals($actualHead, $targetGitlink, [System.StringComparison]::OrdinalIgnoreCase)) {
+        Stop-Workflow $Stage "Protected-root upstream/opencode is not aligned to the recorded gitlink." @{
+            targetGitlink = $targetGitlink
+            submoduleHead = $actualHead
+            submoduleStatus = $finalStatus
+        }
+    }
+
+    return "aligned to $targetGitlink"
+}
+
+function Sync-WorkflowProtectedRootToOriginDev {
+    param(
+        [string]$ProtectedRoot,
+        [string]$RemoteCommit,
+        [string]$ExpectedRemote = $script:AgentWorkflowDefaultSubmoduleRemote,
+        [string]$Stage = "root-sync"
+    )
+
+    $rootBranch = Get-WorkflowBranch $ProtectedRoot
+    $rootStatus = Get-WorkflowStatusShort $ProtectedRoot
+    Invoke-WorkflowGit @("fetch", "origin") $ProtectedRoot "$Stage-fetch" "Unable to fetch origin in protected root during post-push review." | Out-Null
+    if ($rootBranch -ne "dev" -or -not [string]::IsNullOrWhiteSpace($rootStatus)) {
+        return "skipped: branch=$rootBranch status=$rootStatus"
+    }
+    if (-not (Test-WorkflowGitSuccess @("merge-base", "--is-ancestor", "dev", "origin/dev") $ProtectedRoot)) {
+        return "skipped: local dev not ancestor of origin/dev"
+    }
+
+    $currentGitlink = Get-WorkflowSubmoduleGitlink $ProtectedRoot "dev" $Stage
+    $targetGitlink = Get-WorkflowSubmoduleGitlink $ProtectedRoot "origin/dev" $Stage
+    $prefetch = "not needed; gitlink unchanged"
+    if (-not [string]::Equals($currentGitlink, $targetGitlink, [System.StringComparison]::OrdinalIgnoreCase)) {
+        $prefetch = Prepare-WorkflowProtectedRootSubmoduleForTarget $ProtectedRoot "origin/dev" $ExpectedRemote "$Stage-submodule-prefetch"
+    }
+
+    Invoke-WorkflowGit @("merge", "--ff-only", "origin/dev") $ProtectedRoot "$Stage-ff" "Unable to fast-forward protected root local dev to origin/dev." | Out-Null
+    $alignment = Align-WorkflowProtectedRootSubmodule $ProtectedRoot $ExpectedRemote "$Stage-submodule-align"
+    return "fast-forwarded to $RemoteCommit; $prefetch; $alignment"
 }
 
 function Write-WorkflowSummary {

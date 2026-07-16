@@ -19,7 +19,9 @@ param(
 
     [string]$ProtectedRoot = "C:\Users\operator\source\repos\OpenCodeAvalonia",
 
-    [string]$ExpectedSubmoduleRemote = "https://github.com/Simoyd/opencode.git"
+    [string]$ExpectedSubmoduleRemote = "https://github.com/Simoyd/opencode.git",
+
+    [string]$UpstreamBranch
 )
 
 . (Join-Path $PSScriptRoot "agent-workflow-common.ps1")
@@ -70,57 +72,6 @@ function Get-ShortWorkflowCommit {
     return Invoke-WorkflowGit @("rev-parse", "--short=12", $Ref) $RepoRoot $Stage "Unable to read commit '$Ref'."
 }
 
-function Test-GitlinkChangedFromOriginDev {
-    param([string]$RepoRoot)
-
-    if (-not (Test-WorkflowGitSuccess @("cat-file", "-e", "HEAD:upstream/opencode") $RepoRoot)) {
-        return $false
-    }
-    if (-not (Test-WorkflowGitSuccess @("cat-file", "-e", "origin/dev:upstream/opencode") $RepoRoot)) {
-        return $true
-    }
-
-    $headGitlink = Invoke-WorkflowGit @("rev-parse", "HEAD:upstream/opencode") $RepoRoot "gitlink" "Unable to read HEAD upstream/opencode gitlink."
-    $originGitlink = Invoke-WorkflowGit @("rev-parse", "origin/dev:upstream/opencode") $RepoRoot "origin-gitlink" "Unable to read origin/dev upstream/opencode gitlink."
-    return ($headGitlink -ne $originGitlink)
-}
-
-function Assert-FastPathGitlinkState {
-    param(
-        [string]$RepoRoot,
-        [string]$ExpectedRemote,
-        [string]$ProofState
-    )
-
-    if (-not (Test-GitlinkChangedFromOriginDev $RepoRoot)) {
-        return "NotApplicable; upstream/opencode gitlink unchanged"
-    }
-
-    if ($ProofState -ne "Proven" -and $ProofState -ne "CapabilityGated") {
-        Stop-FastPath "sidecar-proof" "Changed upstream/opencode gitlink requires explicit Proven or CapabilityGated sidecar posture for fast-path closeout." @{
-            sidecarProofState = $ProofState
-            resume = "Use scripts/agent-merge-to-dev.ps1 with the correct -SidecarProofState after recording proof, or rerun fastpath with -SidecarProofState Proven|CapabilityGated."
-        }
-    }
-
-    Write-WorkflowStep "Changed upstream/opencode gitlink detected; verifying remote reachability."
-    Invoke-WorkflowGit @("submodule", "update", "--init", "--", "upstream/opencode") $RepoRoot "submodule-init" "Unable to initialize upstream/opencode for gitlink reachability verification." | Out-Null
-    $submoduleRoot = Get-WorkflowSubmodulePath $RepoRoot
-    Assert-WorkflowSubmoduleRemote $submoduleRoot $ExpectedRemote | Out-Null
-    $gitlink = Invoke-WorkflowGit @("rev-parse", "HEAD:upstream/opencode") $RepoRoot "gitlink" "Unable to read changed upstream/opencode gitlink."
-    Invoke-WorkflowGit @("fetch", "origin") $submoduleRoot "submodule-fetch" "Unable to fetch upstream/opencode origin for gitlink reachability." | Out-Null
-    $contains = Get-WorkflowOriginRefsContainingCommit $submoduleRoot $gitlink
-    if ([string]::IsNullOrWhiteSpace($contains)) {
-        Stop-FastPath "gitlink-reachability" "Changed upstream/opencode gitlink is not reachable from the configured submodule remote." @{
-            parentGitlink = $gitlink
-            remote = $ExpectedRemote
-            resume = "Publish or fetchably expose the submodule commit, verify reachability, then rerun fastpath."
-        }
-    }
-
-    return "$ProofState; upstream/opencode gitlink $gitlink reachable"
-}
-
 function Assert-CleanupCoordinator {
     param([string]$Root)
 
@@ -165,25 +116,7 @@ function Sync-FastPathProtectedRoot {
     )
 
     $script:FastPathState.rootSyncAttempted = "yes"
-    $rootBranch = Get-WorkflowBranch $Root
-    $rootStatus = Get-WorkflowStatusShort $Root
-    Invoke-WorkflowGit @("fetch", "origin") $Root "root-fetch" "Unable to fetch origin in protected root during post-push review." | Out-Null
-
-    if ($rootBranch -ne "dev" -or -not [string]::IsNullOrWhiteSpace($rootStatus)) {
-        return "skipped: branch=$rootBranch status=$rootStatus"
-    }
-
-    if (-not (Test-WorkflowGitSuccess @("merge-base", "--is-ancestor", "dev", "origin/dev") $Root)) {
-        return "skipped: local dev not ancestor of origin/dev"
-    }
-
-    Invoke-WorkflowGit @("merge", "--ff-only", "origin/dev") $Root "root-ff" "Unable to fast-forward protected root local dev to origin/dev." | Out-Null
-    $submoduleStatus = Invoke-WorkflowGit @("submodule", "status", "--", "upstream/opencode") $Root "root-submodule-status" "Unable to inspect protected root submodule status."
-    if ($submoduleStatus.StartsWith("+") -or $submoduleStatus.StartsWith("-")) {
-        Invoke-WorkflowGit @("submodule", "update", "--init", "--", "upstream/opencode") $Root "root-submodule-update" "Unable to align protected root upstream/opencode to the recorded gitlink." | Out-Null
-    }
-
-    return "fast-forwarded to $RemoteCommit"
+    return Sync-WorkflowProtectedRootToOriginDev $Root $RemoteCommit $ExpectedSubmoduleRemote "root-sync"
 }
 
 function Remove-FastPathWorktree {
@@ -195,7 +128,8 @@ function Remove-FastPathWorktree {
         [int]$RetryDelaySeconds,
         [string]$ExpectedOriginDev,
         [string]$WorktreeParent,
-        [string]$ProtectedRoot
+        [string]$ProtectedRoot,
+        [string]$ExpectedSubmoduleRemote
     )
 
     $script:FastPathState.cleanupAttempted = "yes"
@@ -231,11 +165,14 @@ function Remove-FastPathWorktree {
             }
         }
 
+        $branchRecovery = Assert-WorkflowSubmoduleBranchesRecoverable $submoduleRoot $ExpectedSubmoduleRemote "cleanup-submodule-branches"
+        Write-WorkflowStep "Submodule branch recoverability: $branchRecovery"
+
         Invoke-WorkflowGit @("-C", $TaskRoot, "submodule", "deinit", "-f", "--", "upstream/opencode") $CoordinatorRoot "cleanup-submodule-deinit" "Unable to deinitialize upstream/opencode in the completed task worktree." | Out-Null
     }
 
     $removal = Remove-WorkflowTaskWorktree $TaskRoot $CoordinatorRoot $hadInitializedSubmodule $RetryCount $RetryDelaySeconds
-    $rootCleanupVerification = Complete-WorkflowTaskWorktreeRemovalAttempt $removal $TaskRoot $ProtectedRoot $WorktreeParent "cleanup-worktree-remove"
+    $rootCleanupVerification = Complete-WorkflowTaskWorktreeRemovalAttempt $removal $TaskRoot $ProtectedRoot $WorktreeParent "cleanup-worktree-remove" $ExpectedSubmoduleRemote
 
     Invoke-WorkflowGit @("worktree", "prune") $CoordinatorRoot "cleanup-prune" "Unable to prune stale worktree metadata." | Out-Null
     return [pscustomobject]@{
@@ -251,6 +188,7 @@ if ([string]::IsNullOrWhiteSpace($taskWorktreeLocation)) {
     }
 }
 $context = Assert-WorkflowTaskWorktree $taskWorktreeLocation $WorktreeParent $ProtectedRoot
+Assert-WorkflowExpectedSubmoduleRemote $ExpectedSubmoduleRemote | Out-Null
 $script:FastPathState.taskBranch = $context.Branch
 $script:FastPathState.taskWorktree = $context.RepoRoot
 $protectedRootScript = Join-Path $ProtectedRoot "scripts\agent-merge-to-dev-fastpath.ps1"
@@ -303,8 +241,19 @@ if ($closeoutDecision.StopForDivergence) {
     }
 }
 
+$gitlinkAssessment = Get-WorkflowCloseoutGitlinkState $context.RepoRoot "origin/dev" "HEAD" "gitlink-state"
+if ($closeoutDecision.ShouldPush -and $gitlinkAssessment.ChangedFromBase -and $SidecarProofState -ne "Proven" -and $SidecarProofState -ne "CapabilityGated") {
+    Stop-FastPath "sidecar-proof" "Changed upstream/opencode gitlink requires explicit Proven or CapabilityGated sidecar posture for fast-path closeout." @{
+        sidecarProofState = $SidecarProofState
+        resume = "Use scripts/agent-merge-to-dev.ps1 with the correct -SidecarProofState after recording proof, or rerun fastpath with -SidecarProofState Proven|CapabilityGated."
+    }
+}
+
+Write-WorkflowStep "Ensuring every outgoing upstream/opencode gitlink is reachable from an approved task branch."
+$gitlinkPublication = Ensure-WorkflowOutgoingSubmoduleGitlinksPublished $context.RepoRoot $ExpectedSubmoduleRemote $UpstreamBranch "origin/dev" "HEAD" "gitlink-publication"
+
 if ($closeoutDecision.ShouldPush) {
-    $sidecarProofSummary = Assert-FastPathGitlinkState $context.RepoRoot $ExpectedSubmoduleRemote $SidecarProofState
+    $sidecarProofSummary = $(if ($gitlinkAssessment.ChangedFromBase) { $SidecarProofState } else { "NotApplicable; upstream/opencode gitlink unchanged" })
     Write-WorkflowStep "Fast-forward pushing prepared task branch to origin/dev."
     $script:FastPathState.pushAttempted = "yes"
     Invoke-WorkflowGit @("push", "origin", "HEAD:dev") $context.RepoRoot "push-origin-dev" "Unable to fast-forward push the finalized task branch to origin/dev."
@@ -320,7 +269,7 @@ $remoteCommit = Get-ShortWorkflowCommit $context.RepoRoot "origin/dev" "remote-c
 $script:FastPathState.originDev = $remoteCommit
 
 $rootSyncState = Sync-FastPathProtectedRoot $ProtectedRoot $remoteCommit
-$cleanupResult = Remove-FastPathWorktree $context.RepoRoot $context.Branch $ProtectedRoot $CleanupRetryCount $CleanupRetryDelaySeconds $remoteCommit $WorktreeParent $ProtectedRoot
+$cleanupResult = Remove-FastPathWorktree $context.RepoRoot $context.Branch $ProtectedRoot $CleanupRetryCount $CleanupRetryDelaySeconds $remoteCommit $WorktreeParent $ProtectedRoot $ExpectedSubmoduleRemote
 $cleanupState = $cleanupResult.Cleanup
 $rootCleanupVerification = $cleanupResult.RootVerification
 if (Test-WorkflowGitSuccess @("show-ref", "--verify", "--quiet", "refs/heads/$($context.Branch)") $ProtectedRoot) {
@@ -338,6 +287,7 @@ Write-WorkflowSummary @{
     taskBranch = $context.Branch
     taskWorktree = $context.RepoRoot
     validation = "caller-supplied: $PriorValidationEvidence"
+    upstreamPublication = $gitlinkPublication.State
     sidecarProofState = $sidecarProofSummary
     rootSync = $rootSyncState
     rootCleanupVerification = $rootCleanupVerification

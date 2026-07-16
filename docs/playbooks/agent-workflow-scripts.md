@@ -25,10 +25,10 @@ WSL agents should prefer the native Git flow described by `worktree-flow` unless
 | --- | --- | --- | --- |
 | `scripts/agent-start-task-worktree.ps1` | Create a task worktree/branch | Write task start only when verified for current path model | Fetches remote refs and creates a branch/worktree. Historical versions hardcoded Windows paths; do not treat as WSL authority without validation. |
 | `scripts/agent-commit-task.ps1` | Guarded local task-branch commit | Write task handoff only | Stages requested paths or all changes and creates a local commit. Never use from protected root, `dev`, `main`, unresolved conflicts, secrets, or unrelated changes. |
-| `scripts/agent-opencode-submodule.ps1` | Initialize/prepare/publish/verify `upstream/opencode` task state | Upstream write task only | Can initialize/update/fetch/push upstream submodule state. Source reachability is not runtime sidecar proof. |
-| `scripts/agent-merge-to-dev.ps1` | Convenience merge-to-`origin/dev` closeout | Authorized merge/push closeout only | Classifies both ancestry directions; equal/already-contained tips skip publication, task-ahead tips validate/push, divergence stops for intent review; then root-sync/cleanup runs. Guarded cleanup may retry once with Git force only for a clean registered worktree that had an initialized submodule. Do not run as a probe. |
-| `scripts/agent-merge-to-dev-fastpath.ps1` | Strict prepared-branch closeout | Authorized fast-path closeout only | Requires prior validation; equal/already-contained tips skip publication, task-ahead tips push, and divergence stops without integration. Uses the same narrow Git-force cleanup rule and post-cleanup root-submodule verification. |
-| `scripts/agent-recover-merge-closeout.ps1` | Recover after a successful push when root sync/cleanup was interrupted | Interrupted closeout recovery only | Completes safe root sync/worktree cleanup after proving pushed commit and reachability, including the same narrow Git-force cleanup rule. |
+| `scripts/agent-opencode-submodule.ps1` | Initialize/prepare/publish/verify `upstream/opencode` task state | Upstream write task only | Local implementation does not require `PublishCurrent`; the action remains an explicit/manual publication route and shares the exact-SHA non-force classification used by closeout. Source reachability is not runtime sidecar proof. |
+| `scripts/agent-merge-to-dev.ps1` | Convenience merge-to-`origin/dev` closeout | Authorized merge/push closeout only | Runs/accepts validation before external publication, publishes or verifies all outgoing gitlinks on the exact safe upstream task branch, pushes task-ahead parent tips, explicitly prefetches changed protected-root gitlinks, then aligns/cleans up. Divergence stops for intent review. |
+| `scripts/agent-merge-to-dev-fastpath.ps1` | Strict prepared-branch closeout | Authorized fast-path closeout only | Requires prior validation, performs the same automatic upstream publication and protected-root prefetch/alignment, pushes task-ahead parent tips, and stops on divergence without integration. |
+| `scripts/agent-recover-merge-closeout.ps1` | Recover after a successful push when root sync/cleanup was interrupted | Interrupted closeout recovery only | Re-verifies/publishes the current task gitlink when the worktree remains, explicitly fetches changed root-submodule commits, and completes guarded root sync/worktree cleanup. |
 | `scripts/dotnet-test-measured.ps1` | Measure `dotnet test` elapsed time | Write-mode validation only | Runs tests and writes normal build/test outputs. |
 | `scripts/run-slow-tests-with-sidecar.sh` | Sidecar-aware slow-suite validation from WSL/Linux | Write-mode validation only | Builds DebugHost without launching it, provisions/verifies the current-RID app-local custom sidecar, then runs the slow-suite test filter with `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` set. Can initialize `upstream/opencode`, require Bun/Git/network/cache availability, and write normal build/test/sidecar artifacts. |
 
@@ -50,9 +50,9 @@ Then run all reads, edits, validation, docs updates, and commits from that task 
 
 ## Upstream OpenCode Work
 
-Upstream work still starts from the assigned parent OpenCodeAvalonia task worktree. Initialize or update `upstream/opencode` inside that task worktree only. If upstream source edits are needed, create the local upstream commit, publish that exact task-scoped `avalonia/...` commit through `agent-opencode-submodule.ps1 -Action PublishCurrent`, and only then commit the parent repo gitlink plus docs/plan updates. The generic upstream `/commit` command is local-commit-only and does not replace `PublishCurrent`.
+Upstream work still starts from the assigned parent OpenCodeAvalonia task worktree. Initialize or update `upstream/opencode` inside that task worktree only. If upstream source edits are needed, create a clean local commit on a task-scoped `avalonia/...` branch, update the parent gitlink and aligned pins/docs, and create a local parent candidate before SidecarEnsure validation because SidecarEnsure reads `HEAD:upstream/opencode`. Do not publish merely to unlock build/test. Retain the assigned worktree while its gitlink is local-only.
 
-Publishing an upstream `avalonia/...` branch for gitlink fetchability is allowed only through the existing upstream submodule publication policy in `docs/decisions/2026-04-28-upstream-submodule-task-branch-publication.md` or an explicit user request. A reachable upstream source commit is not live sidecar artifact proof.
+Publishing an upstream `avalonia/...` branch for gitlink fetchability is allowed only through the publication policy or an explicit user request. Bare `push it`/merge-to-dev closeout validates first, then automatically publishes the exact final task branch if any outgoing gitlink is not already reachable from approved `origin/avalonia/...` refs. A reachable upstream source commit is not live sidecar artifact proof.
 
 ## Sidecar-Aware Slow Suite Helper
 
@@ -83,6 +83,8 @@ Managed WSL packages use manifest schema 2. Selected-source builds carry exact `
 Use `worktree-flow` for the detailed closeout procedure. Repo-specific non-negotiables remain:
 
 - merge/push closeout requires explicit authorization or a bare `push it` after this agent created a task-branch commit
+- final validation completes before any automatic upstream publication
+- every distinct outgoing `upstream/opencode` gitlink must be reachable from an approved `Simoyd/opencode` `avalonia/...` branch before the parent push; automatic closeout creates/fast-forwards/no-ops the exact final branch and blocks on ambiguity or divergence without force
 - target is remote `origin/dev` unless the user explicitly names another allowed ref
 - update remote `dev` only by fast-forward push from the finalized task branch, for example `git push origin HEAD:dev`
 - classify both ancestry directions: equal/already-contained tips need no push, task-ahead tips may push, and true divergence stops for task-worktree intent review/integration
@@ -94,6 +96,8 @@ Use `worktree-flow` for the detailed closeout procedure. Repo-specific non-negot
 - never remove Live Smoke evidence before containment, from the protected root, through a broad `artifacts/` deletion, or when the exact path is tracked/not ignored; unknown artifacts remain blockers
 - if normal removal refuses a still-registered worktree that had an initialized clean submodule, retry exactly once with `git worktree remove --force`; this standing authorization does not permit repeated force for locks or raw recursive deletion
 - after task cleanup, verify/restore protected-root `upstream/opencode` registration and recorded-gitlink alignment before deleting the local task branch
+- before task-submodule deinitialization/removal, fetch/prune the configured fork and require every local branch tip to be reachable from an `origin/*` ref; retain the worktree when any local source is not remotely recoverable
+- when the protected-root target gitlink changed, initialize the root submodule when needed, fetch and verify that exact upstream commit from an approved task branch before fast-forwarding parent `dev`, then align with `--no-fetch`
 
 For docs-only changes that do not alter code/build/test/runtime/public contracts, use `docs/playbooks/docs-maintenance.md` and record why product build/tests are not applicable. For code/runtime changes, use `docs/playbooks/test-selection.md`.
 
