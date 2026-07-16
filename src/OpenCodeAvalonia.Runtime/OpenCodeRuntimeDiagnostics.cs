@@ -249,7 +249,6 @@ internal sealed record OpenCodeRuntimeDiagnosticSidecarProvenance(
     bool ExecutableHashMatched,
     string DiagnosticSchemaMarker,
     bool DiagnosticEnabled,
-    bool SourceLaunchDisabled,
     string VersionLabel,
     string? LaunchLabel)
 {
@@ -263,7 +262,6 @@ internal sealed record OpenCodeRuntimeDiagnosticSidecarProvenance(
             ExecutableHashMatched: false,
             diagnosticSchemaMarker,
             diagnosticEnabled,
-            SourceLaunchDisabled: !OpenCodeRuntimeStreamDiagnostics.IsDevSourceLaunchEnabled(),
             "unknown",
             null);
     }

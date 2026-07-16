@@ -4,7 +4,7 @@ Date: 2026-05-03
 
 ## Status
 
-Accepted. Supersession note: the 2026-06-08 OpenCode `v1.16.2` update branch changes the selected identities to release `1.16.2-avalonia.20260608.1` and stamped dev `1.16.2-avalonia.dev`; shared topology must still use only the repo-selected validated custom sidecar identity. Current-status note: WU9 later completed the conservative provider/account/config classification for first RC; it did not add provider auth, account/OAuth behavior, config mutation, credential storage, or provider-settings support.
+Accepted. Supersession note: `docs/decisions/2026-07-16-exact-dev-sidecar-immutable-launch.md` narrows shared topology to exact stamped dev `1.16.2-avalonia.dev` and immutable one-shot execution. Current-status note: provider/account/config classification remains conservative; this decision does not add provider auth, account/OAuth behavior, config mutation, credential storage, or provider-settings support.
 
 ## Context
 
@@ -23,13 +23,13 @@ Each `OpenCodeControl` remains one active session surface. This decision does no
 ## Required Shape
 
 - The shared manager belongs under `src/OpenCodeAvalonia.Runtime`, not under `samples/`.
-- Built-in startup must continue to require the repo-selected validated custom sidecar identity for this repo version, currently release `1.16.2-avalonia.20260608.1` or stamped dev `1.16.2-avalonia.dev`; official sidecars, old official caches, ambient `PATH`, arbitrary custom suffixes, and arbitrary external endpoints remain unsupported fallbacks.
+- Built-in startup must continue to require exact stamped dev `1.16.2-avalonia.dev` at the repo-pinned source commit/RID/name/hash and consume it through immutable one-shot launch authority; release-version-only artifacts, official sidecars, old official caches, ambient `PATH`, arbitrary custom suffixes, and arbitrary external endpoints remain unsupported fallbacks.
 - Built-in shared startup must use the sidecar startup and connection security posture in `docs/decisions/2026-05-04-sidecar-startup-connection-security.md`: loopback-only launch, generated internal Basic auth, endpoint validation, and no unauthenticated retry.
 - `ServerEndpoint` remains an advanced external-server escape hatch, not the normal shared-sidecar mechanism and not a bypass around custom sidecar validation.
 - Sidecar startup should be coalesced so concurrent controls wait on the same compatible launch instead of racing multiple processes.
 - Runtime sessions should hold reference-counted leases; failed built-in startup after lease acquisition, `ResetAsync()`, or `ShutdownAsync()` releases the control's lease and must not terminate a shared server while another compatible control still uses it.
 - Each shared lease entry owns a synchronized manager-created global-event hub so concurrent compatible acquires cannot race into duplicate `/global/event` stream owners for the same lease key/process.
-- Session state, approvals, questions, cancellation, capabilities, polling, diagnostics, and errors must remain session-scoped even when the process is shared.
+- Session state, approvals, questions, cancellation, capabilities, diagnostics, and errors must remain session-scoped even when the process is shared. Managed sessions are event-driven and do not own periodic polling; polling remains advanced external-endpoint-only.
 - Duplicate controls attached to the same upstream session must have an explicit policy before being advertised as supported, either blocked as conflicting writable sessions or serialized as a deliberate mirrored-session mode.
 - Same-workspace sharing was the safer first implementation slice and is now landed. Cross-workspace one-process sharing is now implemented for the built-in runtime path by excluding workspace path from process lease identity while keeping normal request-scoped directory routing, per-workspace lease/bootstrap state, manager-owned global-event directory-first demux with same-session authoritative-session-id mismatch tolerance, explicit workspace filtering for route-backed catalog/get/children rows, and active-session request scoping for approvals/questions/cancellation.
 - Shared topology is orthogonal to first-RC current-RID scope: it does not authorize multi-RID sidecar publication, package-managed sidecar acquisition, or release-grade sidecar distribution claims.

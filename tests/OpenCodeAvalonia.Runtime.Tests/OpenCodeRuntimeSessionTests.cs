@@ -3067,14 +3067,14 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
-    public async Task WatchdogKeepAliveRestartsWhenPriorPollingTaskCompletesDuringRequest()
+    public async Task AdvancedPollingKeepAliveRestartsWhenPriorTaskCompletesDuringRequest()
     {
         using var server = new FakeOpenCodeServer();
         await using var session = await server.CreateSessionAsync();
         var priorPollingTask = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         SetPrivateField(session, "_pollingTask", priorPollingTask.Task);
 
-        InvokeEnsurePollingLoop(session);
+        InvokeEnsureAdvancedPollingLoop(session);
         Assert.Same(priorPollingTask.Task, GetPrivateField<Task>(session, "_pollingTask"));
 
         priorPollingTask.SetResult();
@@ -3087,7 +3087,7 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
-    public async Task WatchdogTranscriptStatusRepairDoesNotAutosaveBodyOnlyChanges()
+    public async Task AdvancedPollingTranscriptStatusRepairDoesNotAutosaveBodyOnlyChanges()
     {
         var storageRoot = CreateTemporaryDirectory();
 
@@ -3106,7 +3106,7 @@ public sealed class OpenCodeRuntimeSessionTests
                 session,
                 OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.State,
                 CancellationToken.None,
-                "watchdog",
+                "advanced-polling",
                 direct: true);
 
             await WaitUntilAsync(
@@ -7959,7 +7959,7 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.NotNull(server.LastPromptBodyJson);
         using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
         Assert.Equal("visible user prompt", prompt.RootElement.GetProperty("parts")[0].GetProperty("text").GetString());
-        Assert.Equal(OpenCodeStagedContextStatus.Empty, stagedStatusSession.StagedContextStatus);
+        Assert.Equal(new OpenCodeStagedContextStatus(1, 23, 6), stagedStatusSession.StagedContextStatus);
     }
 
     [Fact]
@@ -15363,10 +15363,10 @@ public sealed class OpenCodeRuntimeSessionTests
         return Assert.IsAssignableFrom<Task>(method!.Invoke(session, new object?[] { kind, cancellationToken, source, direct, 0L, null, 0, null, null }));
     }
 
-    private static void InvokeEnsurePollingLoop(OpenCodeRuntimeSession session)
+    private static void InvokeEnsureAdvancedPollingLoop(OpenCodeRuntimeSession session)
     {
         var method = typeof(OpenCodeRuntimeSession).GetMethod(
-            "EnsurePollingLoop",
+            "EnsureAdvancedPollingLoop",
             BindingFlags.Instance | BindingFlags.NonPublic);
         Assert.NotNull(method);
         method!.Invoke(session, Array.Empty<object?>());
@@ -17754,7 +17754,7 @@ public sealed class OpenCodeRuntimeSessionTests
                 }
 
                 LastStagedContextClearPath = path;
-                return JsonResponse(new { ok = true });
+                return new HttpResponseMessage(HttpStatusCode.NoContent);
             }
 
             if (request.Method == HttpMethod.Post && path == $"/session/{SessionId}/command")

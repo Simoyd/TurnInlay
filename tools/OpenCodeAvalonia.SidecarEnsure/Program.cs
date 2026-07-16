@@ -13,8 +13,6 @@ namespace OpenCodeAvalonia.SidecarEnsure;
 internal static class Program
 {
     private const string DefaultDevVersion = "1.16.2-avalonia.dev";
-    private const string CustomReleaseVersion = "1.16.2-avalonia.20260608.1";
-    private const string CustomReleaseRepository = "Simoyd/opencode";
     private const string ExpectedForkSourceCommit = "91dd2fc84f8803c40efdff7c670d6ecf2aac0429";
     private const string StampFileName = "opencode-dev-sidecar.stamp.json";
     private const string ManagedWslPackageManifestFileName = "opencode-wsl-sidecar.manifest.json";
@@ -385,13 +383,12 @@ internal static class Program
 
     private static void ValidateManagedWslPackageVersion(string version)
     {
-        if (string.Equals(version, DefaultDevVersion, StringComparison.Ordinal)
-            || string.Equals(version, CustomReleaseVersion, StringComparison.Ordinal))
+        if (string.Equals(version, DefaultDevVersion, StringComparison.Ordinal))
         {
             return;
         }
 
-        Fail($"Managed WSL sidecar package version '{version}' is not one of the repo-selected custom sidecar versions '{CustomReleaseVersion}' or '{DefaultDevVersion}'.");
+        Fail($"Managed WSL sidecar package version '{version}' is not the repo-selected exact dev sidecar version '{DefaultDevVersion}'.");
     }
 
     private static async Task<ManagedWslPackageSource> ResolveManagedWslPackageSourceAsync(
@@ -1593,7 +1590,6 @@ internal static class Program
                 || !root.TryGetProperty("identity", out var identity)
                 || !HasStringProperty(identity, "version", version)
                 || !HasStringProperty(identity, "runtimeIdentifier", ManagedWslRuntimeIdentifier)
-                || !HasStringProperty(identity, "releaseRepository", CustomReleaseRepository)
                 || !HasStringProperty(identity, "expectedForkSourceCommit", expectedForkSourceCommit)
                 || !root.TryGetProperty("archive", out var archive)
                 || !HasStringProperty(archive, "fileName", layout.AssetName)
@@ -1743,7 +1739,6 @@ internal static class Program
             {
                 ["version"] = version,
                 ["runtimeIdentifier"] = ManagedWslRuntimeIdentifier,
-                ["releaseRepository"] = CustomReleaseRepository,
                 ["expectedForkSourceCommit"] = expectedForkSourceCommit,
             },
             ["archive"] = new Dictionary<string, object?>

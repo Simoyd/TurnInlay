@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 using System.Text.Json;
 using OpenCodeAvalonia.Core;
 
@@ -15,6 +16,142 @@ internal static class OpenCodeManagedWslRunnerSupervisor
     internal const int RunnerTerminatePollIntervalMilliseconds = 100;
     internal const int RunnerTerminatePollCount = RunnerTerminateThenKillBudgetMilliseconds / RunnerTerminatePollIntervalMilliseconds;
     internal const int ParentGracefulShutdownTimeoutMilliseconds = RunnerTerminateThenKillBudgetMilliseconds + 2000;
+    private const int ExpectedSha256Characters = 64;
+
+    internal const string VerifiedExecPython = """
+import base64, fcntl, hashlib, json, os, stat, sys
+
+MAX_STAMP = 1024 * 1024
+MAX_SCALAR = 4096
+
+def fail(message):
+    raise RuntimeError(message)
+
+def object_no_duplicates(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            fail("duplicate JSON property: " + key)
+        result[key] = value
+    return result
+
+def check_scalars(value):
+    if isinstance(value, str):
+        if len(value) > MAX_SCALAR:
+            fail("oversized JSON string")
+    elif isinstance(value, list):
+        for item in value:
+            check_scalars(item)
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            if len(key) > MAX_SCALAR:
+                fail("oversized JSON property name")
+            check_scalars(item)
+
+def decode_json(encoded):
+    if len(encoded) > 16384:
+        fail("expected facts are oversized")
+    padding = "=" * ((4 - len(encoded) % 4) % 4)
+    raw = base64.urlsafe_b64decode((encoded + padding).encode("ascii"))
+    return json.loads(raw.decode("utf-8", "strict"), object_pairs_hook=object_no_duplicates)
+
+def open_parent_no_follow(path):
+    if not path.startswith("/"):
+        fail("candidate path must be absolute")
+    components = [item for item in path.split("/") if item]
+    if not components:
+        fail("candidate path is invalid")
+    parent = os.open("/", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        for component in components[:-1]:
+            if component in (".", ".."):
+                fail("dot path components are forbidden")
+            next_fd = os.open(component, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=parent)
+            os.close(parent)
+            parent = next_fd
+        return parent, components[-1]
+    except:
+        os.close(parent)
+        raise
+
+def read_bounded(fd):
+    chunks = []
+    total = 0
+    while True:
+        chunk = os.read(fd, min(65536, MAX_STAMP + 1 - total))
+        if not chunk:
+            break
+        chunks.append(chunk)
+        total += len(chunk)
+        if total > MAX_STAMP:
+            fail("stamp is oversized")
+    if total == 0:
+        fail("stamp is empty")
+    return b"".join(chunks)
+
+expected = decode_json(sys.argv[1])
+candidate = sys.argv[2]
+sidecar_args = sys.argv[3:]
+parent, executable_name = open_parent_no_follow(candidate)
+try:
+    if executable_name != expected["executableName"]:
+        fail("executable name mismatch")
+    stamp_fd = os.open("opencode-dev-sidecar.stamp.json", os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=parent)
+    try:
+        stamp_bytes = read_bounded(stamp_fd)
+    finally:
+        os.close(stamp_fd)
+    stamp_doc = json.loads(stamp_bytes.decode("utf-8", "strict"), object_pairs_hook=object_no_duplicates)
+    check_scalars(stamp_doc)
+    identity = stamp_doc["identity"]
+    stamped_hash = stamp_doc.get("appLocal", stamp_doc.get("cache", {})).get("executableSha256")
+    if stamp_doc["schemaVersion"] != expected["schemaVersion"] or identity["devVersion"] != expected["devVersion"] or identity["runtimeIdentifier"] != expected["runtimeIdentifier"] or identity["parentGitlink"] != expected["parentGitlink"] or identity["upstreamCommit"] != expected["upstreamCommit"] or identity["executableName"] != expected["executableName"] or stamped_hash.lower() != expected["executableSha256"].lower():
+        fail("provenance stamp mismatch")
+    source = os.open(executable_name, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=parent)
+finally:
+    os.close(parent)
+
+try:
+    source_stat = os.fstat(source)
+    if not stat.S_ISREG(source_stat.st_mode) or source_stat.st_size <= 0 or source_stat.st_mode & 0o111 == 0:
+        fail("candidate is not a nonempty executable regular file")
+    if not hasattr(os, "memfd_create"):
+        fail("memfd_create is unavailable")
+    sealed = os.memfd_create("opencodeavalonia-sidecar", os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING)
+    digest = hashlib.sha256()
+    copied = 0
+    while True:
+        chunk = os.read(source, 65536)
+        if not chunk:
+            break
+        digest.update(chunk)
+        view = memoryview(chunk)
+        while view:
+            written = os.write(sealed, view)
+            if written <= 0:
+                fail("sealed copy write failed")
+            view = view[written:]
+        copied += len(chunk)
+    if copied != source_stat.st_size or digest.hexdigest().lower() != expected["executableSha256"].lower():
+        fail("candidate executable hash mismatch")
+finally:
+    os.close(source)
+
+required_names = ("F_SEAL_SEAL", "F_SEAL_SHRINK", "F_SEAL_GROW", "F_SEAL_WRITE")
+if any(not hasattr(fcntl, name) for name in required_names) or not hasattr(fcntl, "F_ADD_SEALS") or not hasattr(fcntl, "F_GET_SEALS"):
+    fail("required memfd seals are unavailable")
+required_seals = sum(getattr(fcntl, name) for name in required_names) | getattr(fcntl, "F_SEAL_FUTURE_WRITE", 0x0010)
+os.fchmod(sealed, 0o500)
+fcntl.fcntl(sealed, fcntl.F_ADD_SEALS, required_seals)
+actual_seals = fcntl.fcntl(sealed, fcntl.F_GET_SEALS)
+if actual_seals & required_seals != required_seals:
+    fail("required memfd seals were not applied")
+os.set_inheritable(sealed, True)
+sealed_path = "/proc/self/fd/" + str(sealed)
+if not os.path.exists(sealed_path):
+    fail("/proc/self/fd is unavailable")
+os.execve(sealed_path, [sealed_path] + sidecar_args, os.environ)
+""";
 
     internal static (ProcessStartInfo StartInfo, string Description) CreateLaunch(
         string distro,
@@ -26,7 +163,9 @@ internal static class OpenCodeManagedWslRunnerSupervisor
         OpenCodeSidecarConnectionCredentials credentials,
         bool streamDiagnosticsEnabled,
         string? wslExecutablePath = null,
-        OpenCodeManagedWslStateScope? managedWslStateScope = null)
+        OpenCodeManagedWslStateScope? managedWslStateScope = null,
+        string? expectedExecutableSha256 = null,
+        int expectedStampSchemaVersion = 1)
     {
         if (!OpenCodeManagedWslWorkspaceInput.IsSupportedManagedUbuntuDistroName(distro))
         {
@@ -45,9 +184,22 @@ internal static class OpenCodeManagedWslRunnerSupervisor
             throw new InvalidOperationException("Managed WSL runner launch requires an absolute Linux sidecar path.");
         }
 
+        expectedExecutableSha256 ??= new string('0', ExpectedSha256Characters);
+        if (expectedExecutableSha256.Length != ExpectedSha256Characters
+            || expectedExecutableSha256.Any(static character => !Uri.IsHexDigit(character)))
+        {
+            throw new InvalidOperationException("Managed WSL runner launch requires an exact SHA-256 executable identity.");
+        }
+
+        if (expectedStampSchemaVersion is not (1 or 2))
+        {
+            throw new InvalidOperationException("Managed WSL runner launch requires a supported exact stamp schema version.");
+        }
+
         var normalized = OpenCodeSidecarConnectionSecurity.NormalizeBuiltInRequest(
             new OpenCodeSidecarLeaseRequest("/", hostname, port, pureMode, OpenCodeRuntimeAcquisitionKind.ManagedWsl, OpenCodeRuntimeTargetKind.WslDistro, distro));
         var launchId = "oca-" + Guid.NewGuid().ToString("N");
+        var expectedFacts = EncodeExpectedFacts(expectedStampSchemaVersion, expectedExecutableSha256);
         var startInfo = new ProcessStartInfo
         {
             FileName = string.IsNullOrWhiteSpace(wslExecutablePath)
@@ -81,6 +233,7 @@ internal static class OpenCodeManagedWslRunnerSupervisor
         startInfo.ArgumentList.Add(CreateRunnerScript());
         startInfo.ArgumentList.Add("oca-managed-wsl-runner");
         startInfo.ArgumentList.Add(linuxExecutablePath);
+        startInfo.ArgumentList.Add(expectedFacts);
         startInfo.ArgumentList.Add(normalized.Hostname);
         startInfo.ArgumentList.Add(normalized.Port.ToString());
         startInfo.ArgumentList.Add(normalized.PureMode ? "1" : "0");
@@ -162,11 +315,12 @@ internal static class OpenCodeManagedWslRunnerSupervisor
             "set -eu",
             "fail() { printf '%s\\n' \"$1\" >&2; exit 1; }",
             "sidecar=$1",
-            "hostname=$2",
-            "port=$3",
-            "pure=$4",
-            "diagnostics=$5",
-            "launch_id=$6",
+            "expected_facts=$2",
+            "hostname=$3",
+            "port=$4",
+            "pure=$5",
+            "diagnostics=$6",
+            "launch_id=$7",
             "case \"$sidecar\" in /*) ;; *) fail 'Managed WSL runner requires an absolute sidecar path.' ;; esac",
             "case \"$hostname\" in 127.0.0.1|localhost|::1) ;; *) fail 'Managed WSL runner requires loopback hostname.' ;; esac",
             "case \"$port\" in ''|*[!0-9]*) fail 'Managed WSL runner requires a numeric port.' ;; esac",
@@ -174,6 +328,8 @@ internal static class OpenCodeManagedWslRunnerSupervisor
             "case \"$pure\" in 0|1) ;; *) fail 'Managed WSL runner pure flag is invalid.' ;; esac",
             "case \"$diagnostics\" in 0|1) ;; *) fail 'Managed WSL runner diagnostics flag is invalid.' ;; esac",
             "case \"$launch_id\" in oca-[A-Za-z0-9]*) ;; *) fail 'Managed WSL runner launch id is invalid.' ;; esac",
+            "case \"$expected_facts\" in ''|*[!A-Za-z0-9_-]*) fail 'Managed WSL runner expected provenance facts are invalid.' ;; esac",
+            "[ -x /usr/bin/python3 ] || fail 'Managed WSL runner requires executable /usr/bin/python3.'",
             "umask 077",
             "state_environment_label=${" + StateEnvironmentLabelEnvironmentVariable + ":-}",
             "case \"$state_environment_label\" in ''|.|..|*[!A-Za-z0-9._-]*) fail 'Managed WSL runner state environment label is invalid.' ;; esac",
@@ -221,14 +377,14 @@ internal static class OpenCodeManagedWslRunnerSupervisor
             ": > \"$stderr_log\"",
             ": > \"$metadata\"",
             "ready_sent=0",
-            "sidecar_resolved=$(readlink -f \"$sidecar\" 2>/dev/null || true)",
+            "verifier=" + ShellQuote(VerifiedExecPython),
             "validate_endpoint() { endpoint=$1; case \"$endpoint\" in http://127.0.0.1:*|http://localhost:*|http://\\[::1\\]:*) ;; *) return 1 ;; esac; case \"$endpoint\" in *:\"$port\"|*:\"$port\"/) ;; *) return 1 ;; esac; return 0; }",
             "json_escape() { printf '%s' \"$1\" | sed 's/\\\\/\\\\\\\\/g; s/\"/\\\\\"/g'; }",
             "emit_ready() { endpoint=$1; [ \"$ready_sent\" = \"0\" ] || return 0; validate_endpoint \"$endpoint\" || return 0; escaped=$(json_escape \"$endpoint\"); printf '%s {\"endpoint\":\"%s\"}\\n' '" + ReadyMarker + "' \"$escaped\"; ready_sent=1; }",
             "handle_line() { line=$1; case \"$line\" in *'opencode server listening on '*) endpoint=${line##*opencode server listening on }; emit_ready \"$endpoint\" ;; esac; printf '%s %s\\n' '" + ChildOutputPrefix + "' \"$line\"; }",
             "group_has_live_members() { [ -n \"${sidecar_pgid:-}\" ] || return 1; awk -v pgid=\"$sidecar_pgid\" 'BEGIN { found=0 } { rest=$0; sub(/^[0-9]+ \\([^)]*\\) /, \"\", rest); split(rest, f, \" \" ); if (f[1] != \"Z\" && f[3] == pgid) found=1 } END { exit found ? 0 : 1 }' /proc/[0-9]*/stat 2>/dev/null; }",
-            "sidecar_command_matches() { current_cmdline=$(tr '\\0' '\\n' < \"/proc/$sidecar_pid/cmdline\" 2>/dev/null || true); printf '%s\\n' \"$current_cmdline\" | grep -Fx -- \"$sidecar\" >/dev/null 2>&1 && return 0; [ -n \"$sidecar_resolved\" ] && printf '%s\\n' \"$current_cmdline\" | grep -Fx -- \"$sidecar_resolved\" >/dev/null 2>&1; }",
-            "classify_target_group() { cleanup_status=no-live-target; cleanup_evidence=no-sidecar-launched; [ -n \"${sidecar_pid:-}\" ] || return 2; [ -n \"${sidecar_pgid:-}\" ] || { cleanup_status=uncertain; cleanup_evidence=missing-sidecar-pgid; return 1; }; [ \"$sidecar_pgid\" = \"$sidecar_pid\" ] || { cleanup_status=uncertain; cleanup_evidence=sidecar-pgid-mismatch; return 1; }; if ! kill -0 \"$sidecar_pid\" 2>/dev/null && ! group_has_live_members; then cleanup_status=no-live-target; cleanup_evidence=target-group-not-running; return 2; fi; current_start=$(awk '{print $22}' \"/proc/$sidecar_pid/stat\" 2>/dev/null || true); [ -n \"$current_start\" ] || { if ! group_has_live_members; then cleanup_status=no-live-target; cleanup_evidence=target-group-not-running; return 2; fi; cleanup_status=uncertain; cleanup_evidence=target-process-metadata-unavailable; return 1; }; [ -n \"${sidecar_start:-}\" ] || { cleanup_status=uncertain; cleanup_evidence=missing-sidecar-start; return 1; }; [ \"$current_start\" = \"$sidecar_start\" ] || { cleanup_status=uncertain; cleanup_evidence=target-start-mismatch; return 1; }; current_exe=$(readlink -f \"/proc/$sidecar_pid/exe\" 2>/dev/null || true); cleanup_status=live-owned-target; cleanup_evidence=pid-start-pgid-verified; if [ -n \"$current_exe\" ] && [ -n \"${sidecar_exe:-}\" ] && [ \"$current_exe\" != \"$sidecar_exe\" ]; then if sidecar_command_matches; then cleanup_evidence=pid-start-pgid-and-script-cmdline-verified; else cleanup_evidence=pid-start-pgid-verified-exe-different; fi; fi; return 0; }",
+            "sidecar_is_verified_image() { target_pid=$1; target_exe=$(readlink \"/proc/$target_pid/exe\" 2>/dev/null || true); case \"$target_exe\" in /memfd:opencodeavalonia-sidecar*|memfd:opencodeavalonia-sidecar*) return 0 ;; esac; target_cmdline=$(tr '\\0' '\\n' < \"/proc/$target_pid/cmdline\" 2>/dev/null || true); printf '%s\\n' \"$target_cmdline\" | grep -E '^/proc/self/fd/[0-9]+$' >/dev/null 2>&1; }",
+            "classify_target_group() { cleanup_status=no-live-target; cleanup_evidence=no-sidecar-launched; [ -n \"${sidecar_pid:-}\" ] || return 2; [ -n \"${sidecar_pgid:-}\" ] || { cleanup_status=uncertain; cleanup_evidence=missing-sidecar-pgid; return 1; }; [ \"$sidecar_pgid\" = \"$sidecar_pid\" ] || { cleanup_status=uncertain; cleanup_evidence=sidecar-pgid-mismatch; return 1; }; if ! kill -0 \"$sidecar_pid\" 2>/dev/null && ! group_has_live_members; then cleanup_status=no-live-target; cleanup_evidence=target-group-not-running; return 2; fi; current_start=$(awk '{print $22}' \"/proc/$sidecar_pid/stat\" 2>/dev/null || true); [ -n \"$current_start\" ] || { if ! group_has_live_members; then cleanup_status=no-live-target; cleanup_evidence=target-group-not-running; return 2; fi; cleanup_status=uncertain; cleanup_evidence=target-process-metadata-unavailable; return 1; }; [ -n \"${sidecar_start:-}\" ] || { cleanup_status=uncertain; cleanup_evidence=missing-sidecar-start; return 1; }; [ \"$current_start\" = \"$sidecar_start\" ] || { cleanup_status=uncertain; cleanup_evidence=target-start-mismatch; return 1; }; sidecar_is_verified_image \"$sidecar_pid\" || { cleanup_status=uncertain; cleanup_evidence=target-executable-is-not-sealed-image; return 1; }; cleanup_status=live-owned-target; cleanup_evidence=pid-start-pgid-sealed-image-verified; return 0; }",
             "wait_for_group_exit() { i=0; while group_has_live_members && [ $i -lt " + RunnerTerminatePollCount + " ]; do i=$((i + 1)); sleep 0.1; done; ! group_has_live_members; }",
             "stop_owned_group() { classify_target_group; stop_evidence=$cleanup_evidence; stop_uncertain=0; case \"$cleanup_status\" in no-live-target) return 0 ;; uncertain) [ -n \"${sidecar_pid:-}\" ] && [ -n \"${sidecar_pgid:-}\" ] && [ \"$sidecar_pgid\" = \"$sidecar_pid\" ] && group_has_live_members || return 1; stop_uncertain=1 ;; esac; kill -TERM -\"$sidecar_pgid\" 2>/dev/null || true; if wait_for_group_exit; then if [ \"$stop_uncertain\" = \"1\" ]; then cleanup_status=uncertain; cleanup_evidence=term-stopped-in-memory-group-after-$stop_evidence; return 1; else cleanup_status=cleanup-success; cleanup_evidence=term-stopped-owned-group; return 0; fi; fi; kill -KILL -\"$sidecar_pgid\" 2>/dev/null || true; if wait_for_group_exit; then if [ \"$stop_uncertain\" = \"1\" ]; then cleanup_status=uncertain; cleanup_evidence=kill-stopped-in-memory-group-after-$stop_evidence; return 1; else cleanup_status=cleanup-success; cleanup_evidence=kill-stopped-owned-group; return 0; fi; fi; cleanup_status=uncertain; cleanup_evidence=owned-group-survived-kill-after-$stop_evidence; return 1; }",
             "mark_cleanup_uncertain() { { printf 'cleanup_status=%s\\n' \"$cleanup_status\"; printf 'cleanup_evidence=%s\\n' \"$cleanup_evidence\"; } >> \"$metadata\" 2>/dev/null || true; }",
@@ -236,15 +392,16 @@ internal static class OpenCodeManagedWslRunnerSupervisor
             "cleanup_resources() { cleanup_succeeded=0; if stop_owned_group; then cleanup_succeeded=1; else mark_cleanup_uncertain; fi; stop_log_readers; rm -f -- \"$stdout_pipe\" \"$stderr_pipe\"; [ \"$cleanup_succeeded\" = \"1\" ] && rm -f -- \"$metadata\" \"$stdout_log\" \"$stderr_log\"; }",
             "cleanup() { status=$?; set +e; trap - EXIT INT TERM HUP; cleanup_resources; [ -n \"${liveness_reader:-}\" ] && kill \"$liveness_reader\" 2>/dev/null || true; [ -n \"${liveness_reader:-}\" ] && wait \"$liveness_reader\" 2>/dev/null || true; exit $status; }",
             "trap cleanup EXIT INT TERM HUP",
-            "setsid -- \"$sidecar\" serve --hostname \"$hostname\" --port \"$port\" --print-logs $([ \"$pure\" = \"1\" ] && printf '%s' --pure) 3<&- </dev/null >\"$stdout_log\" 2>\"$stderr_log\" &",
+            "setsid -- /usr/bin/python3 -I -S -c \"$verifier\" \"$expected_facts\" \"$sidecar\" serve --hostname \"$hostname\" --port \"$port\" --print-logs $([ \"$pure\" = \"1\" ] && printf '%s' --pure) 3<&- </dev/null >\"$stdout_log\" 2>\"$stderr_log\" &",
             "sidecar_pid=$!",
             "sidecar_pgid=$sidecar_pid",
             "sidecar_start=$(awk '{print $22}' \"/proc/$sidecar_pid/stat\" 2>/dev/null || true)",
             "sidecar_exe=$(readlink -f \"/proc/$sidecar_pid/exe\" 2>/dev/null || true)",
             "[ -n \"$sidecar_start\" ] || fail 'Managed WSL runner could not read sidecar process metadata.'",
             "[ -n \"$sidecar_exe\" ] || fail 'Managed WSL runner could not read sidecar executable metadata.'",
-            "if [ -n \"$sidecar_resolved\" ] && [ \"$sidecar_exe\" != \"$sidecar_resolved\" ] && ! sidecar_command_matches; then fail 'Managed WSL runner sidecar executable metadata mismatch.'; fi",
-            "{ printf 'launch_id=%s\\n' \"$launch_id\"; printf 'sidecar_path=%s\\n' \"$sidecar\"; printf 'sidecar_pid=%s\\n' \"$sidecar_pid\"; printf 'sidecar_pgid=%s\\n' \"$sidecar_pgid\"; printf 'sidecar_start=%s\\n' \"$sidecar_start\"; printf 'hostname=%s\\n' \"$hostname\"; printf 'port=%s\\n' \"$port\"; printf 'pure=%s\\n' \"$pure\"; printf 'diagnostics=%s\\n' \"$diagnostics\"; } > \"$metadata\"",
+            "image_wait=0; while ! sidecar_is_verified_image \"$sidecar_pid\" && kill -0 \"$sidecar_pid\" 2>/dev/null && [ \"$image_wait\" -lt 200 ]; do image_wait=$((image_wait + 1)); sleep 0.01; done",
+            "sidecar_is_verified_image \"$sidecar_pid\" || fail 'Managed WSL runner sidecar executable is not the sealed verified image.'",
+            "{ printf 'launch_id=%s\\n' \"$launch_id\"; printf 'sidecar_source_path=%s\\n' \"$sidecar\"; printf 'sidecar_executable_identity=%s\\n' \"$sidecar_exe\"; printf 'sidecar_expected_facts=%s\\n' \"$expected_facts\"; printf 'sidecar_pid=%s\\n' \"$sidecar_pid\"; printf 'sidecar_pgid=%s\\n' \"$sidecar_pgid\"; printf 'sidecar_start=%s\\n' \"$sidecar_start\"; printf 'hostname=%s\\n' \"$hostname\"; printf 'port=%s\\n' \"$port\"; printf 'pure=%s\\n' \"$pure\"; printf 'diagnostics=%s\\n' \"$diagnostics\"; } > \"$metadata\"",
             "while IFS= read -r line; do handle_line \"$line\"; done < \"$stdout_pipe\" & stdout_reader=$!",
             "while IFS= read -r line; do handle_line \"$line\"; done < \"$stderr_pipe\" & stderr_reader=$!",
             "tail -n +1 -f \"$stdout_log\" > \"$stdout_pipe\" & stdout_tail=$!",
@@ -254,5 +411,28 @@ internal static class OpenCodeManagedWslRunnerSupervisor
         };
 
         return string.Join("\n", lines) + "\n";
+    }
+
+    internal static string EncodeExpectedFacts(
+        int schemaVersion,
+        string executableSha256,
+        string executableName = "opencode")
+    {
+        var json = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            schemaVersion,
+            devVersion = OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
+            runtimeIdentifier = "linux-x64",
+            parentGitlink = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
+            upstreamCommit = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
+            executableName,
+            executableSha256 = executableSha256.ToUpperInvariant(),
+        });
+        return Convert.ToBase64String(json).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+    }
+
+    internal static string ShellQuote(string value)
+    {
+        return "'" + value.Replace("'", "'\\''", StringComparison.Ordinal) + "'";
     }
 }

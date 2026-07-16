@@ -150,14 +150,13 @@ public sealed class LiveSmokeTests
     {
         var credentials = OpenCodeSidecarConnectionCredentials.CreateForTesting("live-smoke", "private-password");
         var provenance = new OpenCodeRuntimeDiagnosticSidecarProvenance(
-            "release-artifact",
+            "dev-artifact",
             "linux-x64",
             "source-commit",
             StampSourceMatched: true,
             ExecutableHashMatched: true,
             OpenCodeRuntimeStreamDiagnostics.SchemaMarker,
             DiagnosticEnabled: true,
-            SourceLaunchDisabled: true,
             "version",
             "launch");
         var running = true;

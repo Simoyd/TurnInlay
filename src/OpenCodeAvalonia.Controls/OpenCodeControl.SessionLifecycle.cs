@@ -182,6 +182,14 @@ public partial class OpenCodeControl
             startedDispatcherQueue: null,
             messageCount: sender is IOpenCodeSession session ? session.Messages.Count : null);
         QueueSyncFromSession(scope);
+
+        if (e.Kind.HasFlag(OpenCodeSessionChangeKind.Approval)
+            && sender is IOpenCodeSession approvalSession
+            && ReferenceEquals(approvalSession, _activeSession))
+        {
+            var approvalHistoryLoadVersion = InvalidateApprovalHistoryLoads();
+            _ = LoadApprovalHistoryForSessionAsync(approvalSession, approvalHistoryLoadVersion);
+        }
     }
 
     private void OnAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
@@ -1367,8 +1375,6 @@ public partial class OpenCodeControl
                 {
                     await originatingSession.RespondToApprovalAsync(decision, cancellationToken).ConfigureAwait(false);
                 }
-
-                await RecordApprovalDecisionForReviewAsync(originatingSession, request, decision, cancellationToken).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (invocation.Value.CancellationToken.IsCancellationRequested)

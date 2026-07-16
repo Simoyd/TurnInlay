@@ -1608,6 +1608,10 @@ var value = {index};
         {
             ApprovalDecisionCount++;
             LastApprovalDecision = decision;
+            if (PendingApproval is { } request)
+            {
+                RecordApprovalDecision(request, decision);
+            }
             PendingApproval = null;
             State = PendingQuestion is null ? OpenCodeSessionState.Ready : OpenCodeSessionState.WaitingForApproval;
             StatusText = PendingQuestion is null ? "Ready" : "Waiting for input";
@@ -1619,6 +1623,7 @@ var value = {index};
         {
             RoutedApprovalDecisionCount++;
             LastRoutedApprovalDecision = decision;
+            RecordApprovalDecision(request, decision);
             RoutedChildApproval = null;
             State = OpenCodeSessionState.Ready;
             StatusText = "Ready";
@@ -1626,18 +1631,7 @@ var value = {index};
             return Task.CompletedTask;
         }
 
-        public async Task<IReadOnlyList<OpenCodeApprovalHistoryRecord>> LoadApprovalHistoryAsync(CancellationToken cancellationToken = default)
-        {
-            LoadApprovalHistoryStarted?.TrySetResult(true);
-            if (LoadApprovalHistoryRelease is { } release)
-            {
-                return await release.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
-            }
-
-            return ApprovalHistory;
-        }
-
-        public Task RecordApprovalDecisionAsync(OpenCodeApprovalRequest request, OpenCodeApprovalDecision decision, CancellationToken cancellationToken = default)
+        private void RecordApprovalDecision(OpenCodeApprovalRequest request, OpenCodeApprovalDecision decision)
         {
             var status = decision.Reply switch
             {
@@ -1665,7 +1659,17 @@ var value = {index};
                 .Where(existing => !string.Equals(existing.RequestId, request.RequestId, StringComparison.Ordinal))
                 .Append(record)
                 .ToArray();
-            return Task.CompletedTask;
+        }
+
+        public async Task<IReadOnlyList<OpenCodeApprovalHistoryRecord>> LoadApprovalHistoryAsync(CancellationToken cancellationToken = default)
+        {
+            LoadApprovalHistoryStarted?.TrySetResult(true);
+            if (LoadApprovalHistoryRelease is { } release)
+            {
+                return await release.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            return ApprovalHistory;
         }
 
         public Task RespondToQuestionAsync(OpenCodeQuestionResponse response, CancellationToken cancellationToken = default)

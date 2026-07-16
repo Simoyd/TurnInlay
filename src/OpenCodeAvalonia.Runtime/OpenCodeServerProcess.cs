@@ -66,8 +66,6 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
             return await CreateManagedWslLaunchAsync(request, cancellationToken).ConfigureAwait(false);
         }
 
-        var devSourceLaunchEnabled = IsDevSourceLaunchEnabled();
-        Exception? supportedLaunchFailure = null;
         var credentials = OpenCodeSidecarConnectionCredentials.Generate();
 
         try
@@ -93,72 +91,44 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
                     supportedSidecar.IdentityKind,
                     supportedSidecar.SelectedIdentity.ExpectedForkSourceCommit),
                 new OpenCodeRuntimeDiagnosticSidecarProvenance(
-                    supportedSidecar.IdentityKind == OpenCodeRuntimeSidecarIdentityKind.Release ? "release-artifact" : "dev-artifact",
+                    "dev-artifact",
                     supportedSidecar.Asset.RuntimeIdentifier,
                     supportedSidecar.SelectedIdentity.ExpectedForkSourceCommit,
                     supportedSidecar.StampSourceMatched,
                     supportedSidecar.ExecutableHashMatched,
                     request.StreamDiagnosticsSchemaMarker,
                     request.StreamDiagnosticsEnabled,
-                    !devSourceLaunchEnabled,
                     supportedSidecar.Version,
-                    CreateLaunchLabel()),
-                credentials);
+                     CreateLaunchLabel()),
+                credentials,
+                LaunchTicketFactory: () => VerifiedSidecarLaunchTicket.Create(
+                    supportedSidecar.Asset,
+                    supportedSidecar.ExecutablePath,
+                    supportedSidecar.Version));
         }
         catch (OperationCanceledException)
         {
             throw;
         }
-        catch (Exception ex) when (devSourceLaunchEnabled)
-        {
-            supportedLaunchFailure = ex;
-        }
         catch (Exception ex)
         {
             throw new InvalidOperationException(
-                "Failed to resolve a supported custom OpenCodeAvalonia sidecar. Official anomalyco/opencode sidecars, old runtime caches, and ambient PATH executables are not supported fallbacks. Run the DebugHost build to produce the repo-recorded custom sidecar, or set OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT to a validated custom fork artifact.",
+                "Failed to resolve the exact stamped OpenCodeAvalonia dev sidecar. Release-version, source-launch, old-cache, official, and ambient PATH fallbacks are not supported.",
                 ex);
         }
-
-        var upstreamLaunch = TryCreateUpstreamLaunch(request.NormalizedWorkspacePath, request.Hostname, request.Port, request.PureMode, credentials, request.StreamDiagnosticsEnabled, request.SidecarEnvironmentRoot);
-        if (upstreamLaunch is not null)
-        {
-            return new OpenCodeSidecarLaunch(
-                upstreamLaunch.Value.StartInfo,
-                upstreamLaunch.Value.Description,
-                OpenCodeSidecarLeaseKeyFactory.Create(
-                    request,
-                    Path.GetFullPath(upstreamLaunch.Value.StartInfo.FileName) + "|" + upstreamLaunch.Value.StartInfo.WorkingDirectory,
-                    OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
-                    OpenCodeRuntimeSidecarIdentityKind.Dev,
-                    OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit),
-                new OpenCodeRuntimeDiagnosticSidecarProvenance(
-                    "source-launch",
-                    OpenCodeRuntimeSidecarResolver.CurrentRuntimeIdentifierLabel,
-                    OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
-                    StampSourceMatched: false,
-                    ExecutableHashMatched: false,
-                    request.StreamDiagnosticsSchemaMarker,
-                    request.StreamDiagnosticsEnabled,
-                    SourceLaunchDisabled: false,
-                    OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
-                    CreateLaunchLabel()),
-                credentials);
-        }
-
-        var sourceLaunchFailure = new InvalidOperationException(
-            "The explicit development source-launch fallback was enabled, but no repo-local custom fork checkout could be resolved. The runtime never falls back to official sidecars or ambient PATH opencode executables because that bypasses the custom sidecar artifact boundary.");
-        throw new AggregateException(
-            "Both the custom sidecar path and the explicit custom fork source-launch fallback failed to start.",
-            supportedLaunchFailure!,
-            sourceLaunchFailure);
     }
 
     internal static async Task<OpenCodeServerProcess> StartAsync(
         OpenCodeSidecarLaunch launch,
         CancellationToken cancellationToken)
     {
-        var process = await StartProcessAsync(launch.StartInfo, launch.Description, launch.Credentials, cancellationToken).ConfigureAwait(false);
+        using var launchTicket = launch.LaunchTicketFactory?.Invoke();
+        var process = await StartProcessAsync(
+            launch.StartInfo,
+            launch.Description,
+            launch.Credentials,
+            launchTicket,
+            cancellationToken).ConfigureAwait(false);
         try
         {
             _ = OpenCodeSidecarConnectionSecurity.ValidateBuiltInEndpoint(
@@ -213,7 +183,9 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         OpenCodeSidecarConnectionCredentials credentials,
         bool streamDiagnosticsEnabled,
         string? wslExecutablePath = null,
-        OpenCodeManagedWslStateScope? managedWslStateScope = null)
+        OpenCodeManagedWslStateScope? managedWslStateScope = null,
+        string? expectedExecutableSha256 = null,
+        int expectedStampSchemaVersion = 1)
     {
         return OpenCodeManagedWslRunnerSupervisor.CreateLaunch(
             distro,
@@ -225,7 +197,9 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
             credentials,
             streamDiagnosticsEnabled,
             wslExecutablePath,
-            managedWslStateScope);
+            managedWslStateScope,
+            expectedExecutableSha256,
+            expectedStampSchemaVersion);
     }
 
     private static async Task<OpenCodeSidecarLaunch> CreateManagedWslLaunchAsync(
@@ -253,7 +227,9 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
             launchRequest.PureMode,
             credentials,
             launchRequest.StreamDiagnosticsEnabled,
-            managedWslStateScope: launchRequest.ManagedWslStateScope);
+            managedWslStateScope: launchRequest.ManagedWslStateScope,
+            expectedExecutableSha256: resolved.ExecutableSha256,
+            expectedStampSchemaVersion: resolved.StampSchemaVersion);
 
         return new OpenCodeSidecarLaunch(
             launch.StartInfo,
@@ -272,7 +248,6 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
                 resolved.ExecutableHashMatched,
                 request.StreamDiagnosticsSchemaMarker,
                 request.StreamDiagnosticsEnabled,
-                SourceLaunchDisabled: true,
                 resolved.Version,
                 CreateLaunchLabel()),
             credentials,
@@ -336,6 +311,7 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         ProcessStartInfo startInfo,
         string description,
         OpenCodeSidecarConnectionCredentials? credentials,
+        VerifiedSidecarLaunchTicket? launchTicket,
         CancellationToken cancellationToken)
     {
         var managedWslRunnerLaunch = OpenCodeManagedWslRunnerSupervisor.IsRunnerLaunch(startInfo);
@@ -364,7 +340,7 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         IOpenCodeManagedSidecarProcessHandle process;
         try
         {
-            process = OpenCodeManagedSidecarProcessLauncher.Start(startInfo, description);
+            process = OpenCodeManagedSidecarProcessLauncher.Start(startInfo, description, launchTicket);
         }
         catch (Exception ex)
         {
@@ -524,7 +500,14 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         HttpResponseMessage response;
         try
         {
-            response = await client.GetAsync("/global/health", timeout.Token).ConfigureAwait(false);
+            using var request = new HttpRequestMessage(HttpMethod.Get, "/global/health");
+            response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
+            if (response.RequestMessage?.RequestUri is { } actual
+                && !string.Equals(actual.PathAndQuery, "/global/health", StringComparison.Ordinal))
+            {
+                response.Dispose();
+                throw new InvalidOperationException("Authenticated OpenCode sidecar startup health probe redirected unexpectedly.");
+            }
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -538,7 +521,7 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
                 return;
             }
 
-            var rawBody = await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
+            var rawBody = await ReadStartupHealthErrorAsync(response.Content, timeout.Token).ConfigureAwait(false);
             var body = OpenCodeSidecarConnectionSecurity.RedactSensitiveText(rawBody, credentials) ?? rawBody ?? string.Empty;
             throw new InvalidOperationException(
                 string.Format(
@@ -549,72 +532,49 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         }
     }
 
+    private static async Task<string> ReadStartupHealthErrorAsync(HttpContent content, CancellationToken cancellationToken)
+    {
+        const int limit = 64 * 1024;
+        if (content.Headers.ContentLength is > limit)
+        {
+            return "Response body exceeded the safe error-detail limit.";
+        }
+
+        await using var stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        using var buffer = new MemoryStream(limit);
+        var chunk = new byte[8 * 1024];
+        while (true)
+        {
+            var read = await stream.ReadAsync(chunk, cancellationToken).ConfigureAwait(false);
+            if (read == 0)
+            {
+                break;
+            }
+
+            if (buffer.Length + read > limit)
+            {
+                return "Response body exceeded the safe error-detail limit.";
+            }
+
+            await buffer.WriteAsync(chunk.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+        }
+
+        try
+        {
+            return new UTF8Encoding(false, true).GetString(buffer.GetBuffer(), 0, checked((int)buffer.Length));
+        }
+        catch (DecoderFallbackException)
+        {
+            return "Response body contained invalid UTF-8.";
+        }
+    }
+
     private static string GetDiagnosticOutput(StringBuilder output)
     {
         lock (output)
         {
             return output.Length == 0 ? "(no output captured)" : output.ToString();
         }
-    }
-
-    private static (ProcessStartInfo StartInfo, string Description)? TryCreateUpstreamLaunch(
-        string workingDirectory,
-        string hostname,
-        int port,
-        bool pureMode,
-        OpenCodeSidecarConnectionCredentials credentials,
-        bool streamDiagnosticsEnabled,
-        string? sidecarEnvironmentRoot)
-    {
-        var upstreamRoot = ResolveUpstreamRoot(workingDirectory);
-        if (upstreamRoot is null)
-        {
-            return null;
-        }
-
-        var bunPath = ResolveBunPath();
-        if (bunPath is null)
-        {
-            throw new InvalidOperationException(
-                $"Found repo-local upstream checkout at '{upstreamRoot}', but Bun could not be found. Checked PATH and the default ~/.bun/bin location.");
-        }
-
-        if (!Directory.Exists(Path.Combine(upstreamRoot, "node_modules")))
-        {
-            throw new InvalidOperationException(
-                $"Found repo-local upstream checkout at '{upstreamRoot}', but dependencies are not installed. Run Bun install in that checkout first.");
-        }
-
-        var startInfo = CreateCommonStartInfo(bunPath, upstreamRoot);
-        OpenCodeSidecarConnectionSecurity.ApplyLaunchEnvironment(startInfo, credentials);
-        ApplyStreamDiagnosticsEnvironment(startInfo, streamDiagnosticsEnabled);
-        ApplySidecarStateEnvironment(startInfo, sidecarEnvironmentRoot);
-        startInfo.ArgumentList.Add("run");
-        startInfo.ArgumentList.Add("--cwd");
-        startInfo.ArgumentList.Add("packages/opencode");
-        startInfo.ArgumentList.Add("--conditions=browser");
-        startInfo.ArgumentList.Add("src/index.ts");
-        startInfo.ArgumentList.Add("serve");
-        startInfo.ArgumentList.Add("--hostname");
-        startInfo.ArgumentList.Add(hostname);
-        startInfo.ArgumentList.Add("--port");
-        startInfo.ArgumentList.Add(port.ToString());
-        startInfo.ArgumentList.Add("--print-logs");
-        if (pureMode)
-        {
-            startInfo.ArgumentList.Add("--pure");
-        }
-
-        EnsurePathContains(startInfo, Path.GetDirectoryName(bunPath)!);
-        return (startInfo, $"repo-local custom OpenCode fork checkout '{upstreamRoot}' via bun source run");
-    }
-
-    private static bool IsDevSourceLaunchEnabled()
-    {
-        var value = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH");
-        return string.Equals(value, "1", StringComparison.Ordinal)
-               || string.Equals(value, "true", StringComparison.OrdinalIgnoreCase)
-               || string.Equals(value, "yes", StringComparison.OrdinalIgnoreCase);
     }
 
     private static void ApplyStreamDiagnosticsEnvironment(ProcessStartInfo startInfo, bool enabled)
@@ -658,177 +618,6 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
             RedirectStandardError = true,
             CreateNoWindow = true,
         };
-    }
-
-    private static void EnsurePathContains(ProcessStartInfo startInfo, string pathEntry)
-    {
-        var current = startInfo.Environment.TryGetValue("PATH", out var existing)
-            ? existing ?? string.Empty
-            : Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
-        var segments = current.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (segments.Any(segment => string.Equals(segment, pathEntry, StringComparison.OrdinalIgnoreCase)))
-        {
-            startInfo.Environment["PATH"] = current;
-            return;
-        }
-
-        startInfo.Environment["PATH"] = string.IsNullOrWhiteSpace(current)
-            ? pathEntry
-            : pathEntry + Path.PathSeparator + current;
-    }
-
-    private static string? ResolveUpstreamRoot(string workingDirectory)
-    {
-        var overridePath = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT");
-        if (IsValidUpstreamRoot(overridePath))
-        {
-            return Path.GetFullPath(overridePath!);
-        }
-
-        foreach (var candidate in new[]
-                 {
-                     workingDirectory,
-                     AppContext.BaseDirectory,
-                     Environment.CurrentDirectory,
-                 })
-        {
-            var resolved = SearchForUpstreamRoot(candidate);
-            if (resolved is not null)
-            {
-                return resolved;
-            }
-        }
-
-        return null;
-    }
-
-    private static string? SearchForUpstreamRoot(string? startPath)
-    {
-        if (string.IsNullOrWhiteSpace(startPath))
-        {
-            return null;
-        }
-
-        var directory = Directory.Exists(startPath)
-            ? new DirectoryInfo(startPath)
-            : new FileInfo(startPath).Directory;
-
-        while (directory is not null)
-        {
-            var candidate = Path.Combine(directory.FullName, "upstream", "opencode");
-            if (IsValidUpstreamRoot(candidate))
-            {
-                return candidate;
-            }
-
-            directory = directory.Parent;
-        }
-
-        return null;
-    }
-
-    private static bool IsValidUpstreamRoot(string? candidate)
-    {
-        if (string.IsNullOrWhiteSpace(candidate)
-            || !File.Exists(Path.Combine(candidate, "package.json"))
-            || !File.Exists(Path.Combine(candidate, "bun.lock")))
-        {
-            return false;
-        }
-
-        // Dev-source launch is an explicit custom-fork development lane, not a way
-        // to run an official OpenCode checkout when the custom sidecar is missing.
-        return HasOpencodePackageVersion(candidate, "1.16.2")
-               && FileContains(
-                   Path.Combine(candidate, "packages", "opencode", "src", "session", "compaction.ts"),
-                   "compaction_replay",
-                   "compaction_continue")
-               && FileContains(
-                   Path.Combine(candidate, "packages", "opencode", "src", "session", "staged-context.ts"),
-                   "staged_context",
-                   "provider-only")
-               && FileContains(
-                   Path.Combine(candidate, "packages", "opencode", "src", "server", "routes", "instance", "httpapi", "groups", "session.ts"),
-                   "SessionPaths.turns",
-                   "contextStage",
-                   "compactedRange")
-               && FileContains(
-                   Path.Combine(candidate, "packages", "opencode", "src", "server", "routes", "instance", "httpapi", "groups", "diagnostics.ts"),
-                   "/debug/stream-diagnostics")
-               && FileContains(
-                   Path.Combine(candidate, "packages", "opencode", "src", "server", "routes", "instance", "httpapi", "middleware", "workspace-routing.ts"),
-                   "OPENCODE_AVALONIA_DISABLE_WORKSPACE_ROUTING",
-                   "x-opencode-directory")
-                && FileContains(
-                    Path.Combine(candidate, "packages", "core", "src", "flag", "flag.ts"),
-                    "OPENCODE_AVALONIA_DISABLE_WORKSPACE_ROUTING",
-                    "OPENCODE_AVALONIA_STREAM_DIAGNOSTICS")
-                && FileContains(
-                    Path.Combine(candidate, "packages", "core", "src", "environment.ts"),
-                    "OPENCODE_AVALONIA_ENVIRONMENT_ROOT",
-                    "scrubUserToolEnv",
-                    "isolatedPaths");
-    }
-
-    private static bool HasOpencodePackageVersion(string upstreamRoot, string expectedVersion)
-    {
-        var packageJsonPath = Path.Combine(upstreamRoot, "packages", "opencode", "package.json");
-        if (!File.Exists(packageJsonPath))
-        {
-            return false;
-        }
-
-        try
-        {
-            using var document = JsonDocument.Parse(File.ReadAllText(packageJsonPath));
-            return document.RootElement.TryGetProperty("version", out var version)
-                   && version.ValueKind == JsonValueKind.String
-                   && string.Equals(version.GetString(), expectedVersion, StringComparison.Ordinal);
-        }
-        catch (JsonException)
-        {
-            return false;
-        }
-    }
-
-    private static bool FileContains(string path, params string[] markers)
-    {
-        if (!File.Exists(path))
-        {
-            return false;
-        }
-
-        var text = File.ReadAllText(path);
-        return markers.All(marker => text.Contains(marker, StringComparison.Ordinal));
-    }
-
-    private static string? ResolveBunPath()
-    {
-        var overridePath = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_BUN_PATH");
-        if (IsExecutableFile(overridePath))
-        {
-            return Path.GetFullPath(overridePath!);
-        }
-
-        var executableName = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "bun.exe" : "bun";
-        var pathValue = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
-        foreach (var segment in pathValue.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-        {
-            var candidate = Path.Combine(segment, executableName);
-            if (IsExecutableFile(candidate))
-            {
-                return candidate;
-            }
-        }
-
-        var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var defaultCandidate = Path.Combine(userProfile, ".bun", "bin", executableName);
-        return IsExecutableFile(defaultCandidate) ? defaultCandidate : null;
-    }
-
-    private static bool IsExecutableFile(string? path)
-    {
-        return !string.IsNullOrWhiteSpace(path) && File.Exists(path);
     }
 
     public async ValueTask DisposeAsync()

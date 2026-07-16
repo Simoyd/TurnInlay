@@ -3,7 +3,9 @@ using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using OpenCodeAvalonia.Core;
 using OpenCodeAvalonia.Runtime;
 
@@ -298,16 +300,17 @@ public sealed class OpenCodeServerProcessLaunchTests
             var lcIndex = launch.StartInfo.ArgumentList.IndexOf("-lc");
             var scriptIndex = lcIndex + 1;
             var script = launch.StartInfo.ArgumentList[scriptIndex];
-            var launchId = launch.StartInfo.ArgumentList[scriptIndex + 7];
+            var launchId = launch.StartInfo.ArgumentList[scriptIndex + 8];
             Assert.Equal("/bin/sh", launch.StartInfo.ArgumentList[execIndex + 1]);
             Assert.StartsWith("set -eu\n", script, StringComparison.Ordinal);
             Assert.DoesNotContain("\r", script, StringComparison.Ordinal);
             Assert.Equal("oca-managed-wsl-runner", launch.StartInfo.ArgumentList[scriptIndex + 1]);
             Assert.Equal("/home/operator/.opencode/bin/opencode", launch.StartInfo.ArgumentList[scriptIndex + 2]);
-            Assert.Equal("127.0.0.1", launch.StartInfo.ArgumentList[scriptIndex + 3]);
-            Assert.Equal("18080", launch.StartInfo.ArgumentList[scriptIndex + 4]);
-            Assert.Equal("1", launch.StartInfo.ArgumentList[scriptIndex + 5]);
+            Assert.Matches("^[A-Za-z0-9_-]+$", launch.StartInfo.ArgumentList[scriptIndex + 3]);
+            Assert.Equal("127.0.0.1", launch.StartInfo.ArgumentList[scriptIndex + 4]);
+            Assert.Equal("18080", launch.StartInfo.ArgumentList[scriptIndex + 5]);
             Assert.Equal("1", launch.StartInfo.ArgumentList[scriptIndex + 6]);
+            Assert.Equal("1", launch.StartInfo.ArgumentList[scriptIndex + 7]);
             Assert.Matches("^oca-[0-9a-f]{32}$", launchId);
             Assert.DoesNotContain(credentials.Password, launch.StartInfo.ArgumentList);
             Assert.DoesNotContain(credentials.Authorization.ToString(), launch.StartInfo.ArgumentList);
@@ -415,9 +418,9 @@ public sealed class OpenCodeServerProcessLaunchTests
             managedWslStateScope: CreateManagedWslStateScope());
 
         var scriptIndex = launch.StartInfo.ArgumentList.IndexOf("-lc") + 1;
-        Assert.Equal(request.Port.ToString(), launch.StartInfo.ArgumentList[scriptIndex + 4]);
-        Assert.NotEqual("0", launch.StartInfo.ArgumentList[scriptIndex + 4]);
-        Assert.NotEqual("4096", launch.StartInfo.ArgumentList[scriptIndex + 4]);
+        Assert.Equal(request.Port.ToString(), launch.StartInfo.ArgumentList[scriptIndex + 5]);
+        Assert.NotEqual("0", launch.StartInfo.ArgumentList[scriptIndex + 5]);
+        Assert.NotEqual("4096", launch.StartInfo.ArgumentList[scriptIndex + 5]);
     }
 
     [Fact]
@@ -481,7 +484,9 @@ public sealed class OpenCodeServerProcessLaunchTests
         Assert.StartsWith("set -eu\n", script, StringComparison.Ordinal);
         Assert.EndsWith("\n", script, StringComparison.Ordinal);
         Assert.DoesNotContain("\r", script, StringComparison.Ordinal);
-        Assert.Contains("$sidecar\" serve --hostname \"$hostname\" --port \"$port\" --print-logs", script, StringComparison.Ordinal);
+        Assert.Contains("/usr/bin/python3 -I -S -c \"$verifier\"", script, StringComparison.Ordinal);
+        Assert.Contains("os.memfd_create", script, StringComparison.Ordinal);
+        Assert.Contains("os.execve(sealed_path", script, StringComparison.Ordinal);
         Assert.Contains("--pure", script, StringComparison.Ordinal);
         Assert.Contains(OpenCodeManagedWslRunnerSupervisor.ReadyMarker, script, StringComparison.Ordinal);
         Assert.Contains(OpenCodeManagedWslRunnerSupervisor.ChildOutputPrefix, script, StringComparison.Ordinal);
@@ -493,7 +498,8 @@ public sealed class OpenCodeServerProcessLaunchTests
         Assert.Contains("Managed WSL runner requires a concrete non-zero port.", script, StringComparison.Ordinal);
         Assert.DoesNotContain("[ \"$port\" -ge 0 ]", script, StringComparison.Ordinal);
         Assert.DoesNotContain("[ \"$port\" != \"0\" ]", script, StringComparison.Ordinal);
-        Assert.Contains("sidecar_path=%s", script, StringComparison.Ordinal);
+        Assert.Contains("sidecar_source_path=%s", script, StringComparison.Ordinal);
+        Assert.Contains("sidecar_executable_identity=%s", script, StringComparison.Ordinal);
         Assert.Contains("sidecar_pid=%s", script, StringComparison.Ordinal);
         Assert.Contains("sidecar_pgid=%s", script, StringComparison.Ordinal);
         Assert.Contains("sidecar_start=%s", script, StringComparison.Ordinal);
@@ -509,7 +515,8 @@ public sealed class OpenCodeServerProcessLaunchTests
         Assert.Contains("stop_log_readers()", script, StringComparison.Ordinal);
         Assert.Contains("cleanup_resources() { cleanup_succeeded=0; if stop_owned_group; then cleanup_succeeded=1; else mark_cleanup_uncertain; fi; stop_log_readers;", script, StringComparison.Ordinal);
         Assert.Contains("cleanup() { status=$?; set +e; trap - EXIT INT TERM HUP; cleanup_resources;", script, StringComparison.Ordinal);
-        Assert.Contains("sidecar_command_matches()", script, StringComparison.Ordinal);
+        Assert.Contains("sidecar_is_verified_image()", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("sidecar_command_matches()", script, StringComparison.Ordinal);
         Assert.DoesNotContain("grep -qx \"sidecar_pgid=$sidecar_pgid\" \"$metadata\"", script, StringComparison.Ordinal);
         Assert.DoesNotContain("stop_verified_group", script, StringComparison.Ordinal);
         Assert.DoesNotContain("stop_owned_group; rm -f", script, StringComparison.Ordinal);
@@ -546,10 +553,10 @@ public sealed class OpenCodeServerProcessLaunchTests
         Assert.DoesNotContain("export XDG_CONFIG_HOME", script, StringComparison.Ordinal);
         Assert.DoesNotContain("export OPENCODE_CONFIG_DIR", script, StringComparison.Ordinal);
         Assert.Contains("export OPENCODE_AVALONIA_ENVIRONMENT_ROOT=\"$sidecar_environment_root\"", script, StringComparison.Ordinal);
-        Assert.Contains("setsid -- \"$sidecar\" serve", script, StringComparison.Ordinal);
+        Assert.Contains("setsid -- /usr/bin/python3 -I -S -c", script, StringComparison.Ordinal);
         Assert.True(
             script.IndexOf("export OPENCODE_AVALONIA_ENVIRONMENT_ROOT=\"$sidecar_environment_root\"", StringComparison.Ordinal) <
-            script.IndexOf("setsid -- \"$sidecar\" serve", StringComparison.Ordinal));
+            script.IndexOf("setsid -- /usr/bin/python3 -I -S -c", StringComparison.Ordinal));
         Assert.Contains("verify_native_state_path \"$sidecar_config_root\" 'managed WSL config root'", script, StringComparison.Ordinal);
         Assert.Contains("verify_native_state_path \"$sidecar_data_root\" 'managed WSL data root'", script, StringComparison.Ordinal);
         Assert.Contains("verify_native_state_path \"$sidecar_cache_root\" 'managed WSL cache root'", script, StringComparison.Ordinal);
@@ -613,7 +620,7 @@ public sealed class OpenCodeServerProcessLaunchTests
                 "while :; do sleep 1; done\n");
 
             runner = StartGeneratedRunner(root, sidecar, sidecarPidPath, launchId, managedWslStateScope: scope, sidecarEnvPath: sidecarEnvPath);
-            sidecarPid = await WaitForPidFileAsync(sidecarPidPath, TimeSpan.FromSeconds(5));
+            sidecarPid = await WaitForPidFileAsync(sidecarPidPath, TimeSpan.FromSeconds(5), runner);
             await WaitUntilAsync(() => File.Exists(sidecarEnvPath), TimeSpan.FromSeconds(5));
 
             var sidecarEnv = File.ReadAllLines(sidecarEnvPath)
@@ -1679,6 +1686,23 @@ public sealed class OpenCodeServerProcessLaunchTests
         startInfo.ArgumentList.Add(OpenCodeManagedWslRunnerSupervisor.CreateRunnerScript());
         startInfo.ArgumentList.Add("oca-managed-wsl-runner");
         startInfo.ArgumentList.Add(sidecarPath);
+        var sidecarHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(sidecarPath)));
+        var executableName = Path.GetFileName(sidecarPath);
+        var stamp = JsonSerializer.Serialize(new
+        {
+            schemaVersion = 1,
+            identity = new
+            {
+                devVersion = OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
+                runtimeIdentifier = "linux-x64",
+                parentGitlink = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
+                upstreamCommit = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
+                executableName,
+            },
+            appLocal = new { executableSha256 = sidecarHash },
+        });
+        File.WriteAllText(Path.Combine(Path.GetDirectoryName(sidecarPath)!, "opencode-dev-sidecar.stamp.json"), stamp);
+        startInfo.ArgumentList.Add(OpenCodeManagedWslRunnerSupervisor.EncodeExpectedFacts(1, sidecarHash, executableName));
         startInfo.ArgumentList.Add("127.0.0.1");
         startInfo.ArgumentList.Add("18080");
         startInfo.ArgumentList.Add("0");
@@ -1726,9 +1750,21 @@ public sealed class OpenCodeServerProcessLaunchTests
         return File.Exists(binPath) ? binPath : null;
     }
 
-    private static async Task<int> WaitForPidFileAsync(string path, TimeSpan timeout)
+    private static async Task<int> WaitForPidFileAsync(string path, TimeSpan timeout, Process? owningProcess = null)
     {
-        await WaitUntilAsync(() => File.Exists(path), timeout);
+        var stopwatch = Stopwatch.StartNew();
+        while (stopwatch.Elapsed < timeout && !File.Exists(path))
+        {
+            if (owningProcess?.HasExited == true)
+            {
+                var error = await owningProcess.StandardError.ReadToEndAsync();
+                Assert.Fail($"Runner exited before publishing its sidecar pid. Exit={owningProcess.ExitCode}; stderr={error}");
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(50));
+        }
+
+        Assert.True(File.Exists(path), "Timed out waiting for sidecar pid file.");
         var text = await File.ReadAllTextAsync(path);
         var pid = int.Parse(text.Trim());
         Assert.True(pid > 1, "Linux process-group tests require a concrete non-system process id.");

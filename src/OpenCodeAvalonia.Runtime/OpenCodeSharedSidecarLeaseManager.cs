@@ -76,7 +76,8 @@ internal sealed record OpenCodeSidecarLaunch(
     OpenCodeSidecarLeaseKey LeaseKey,
     OpenCodeRuntimeDiagnosticSidecarProvenance Provenance,
     OpenCodeSidecarConnectionCredentials? Credentials,
-    int? StartupPort = null);
+    int? StartupPort = null,
+    Func<VerifiedSidecarLaunchTicket>? LaunchTicketFactory = null);
 
 internal sealed class OpenCodeSidecarLease : IAsyncDisposable
 {
@@ -635,7 +636,6 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
 
     private static OpenCodeSidecarLaunchResolutionKey CreateLaunchResolutionKey(OpenCodeSidecarLeaseRequest request, string normalizedWorkspacePath)
     {
-        var devSourceEnabled = IsDevSourceLaunchEnabled();
         return new OpenCodeSidecarLaunchResolutionKey(
             CreateTargetBucket(request),
             request.Hostname.Trim().ToLowerInvariant(),
@@ -643,7 +643,7 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
             request.PureMode,
             request.StreamDiagnosticsEnabled,
             request.StreamDiagnosticsSchemaMarker,
-            devSourceEnabled ? normalizedWorkspacePath : string.Empty,
+            string.Empty,
             Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT") ?? string.Empty,
             OpenCodeSidecarLeaseKeyFactory.CreateLaunchEnvironmentFingerprint(),
             NormalizeSidecarEnvironmentRoot(request),
@@ -668,14 +668,6 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
             request.AcquisitionKind == OpenCodeRuntimeAcquisitionKind.ManagedWsl
                 ? NormalizeManagedWslStateScope(request.ManagedWslStateScope)
                 : string.Empty);
-    }
-
-    private static bool IsDevSourceLaunchEnabled()
-    {
-        var value = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH");
-        return string.Equals(value, "1", StringComparison.Ordinal)
-               || string.Equals(value, "true", StringComparison.OrdinalIgnoreCase)
-               || string.Equals(value, "yes", StringComparison.OrdinalIgnoreCase);
     }
 
     internal static string NormalizeSidecarEnvironmentRoot(OpenCodeSidecarLeaseRequest request)
@@ -855,9 +847,6 @@ internal static class OpenCodeSidecarLeaseKeyFactory
 {
     private static readonly string[] LaunchEnvironmentKeys =
     [
-        "OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH",
-        "OPENCODE_AVALONIA_UPSTREAM_ROOT",
-        "OPENCODE_AVALONIA_BUN_PATH",
         "OPENCODE_API_KEY",
         "OPENCODE_DISABLE_AUTOCOMPACT",
         "OPENCODE_DISABLE_CLAUDE_CODE",

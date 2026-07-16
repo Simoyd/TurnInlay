@@ -1,4 +1,6 @@
 using System.Text;
+using System.Security.Cryptography;
+using System.Text.Json;
 using OpenCodeAvalonia.Runtime;
 
 namespace OpenCodeAvalonia.Runtime.Tests;
@@ -15,7 +17,7 @@ public sealed class OpenCodeRuntimeSidecarResolverIsolationTests : IDisposable
 
     [Fact]
     [Trait("Risk", "RuntimeSidecar")]
-    public async Task ResolveFromRootRunsCurrentRidVersionProbeWithIsolatedEnvironment()
+    public async Task ResolveFromRootValidatesStampWithoutExecutingCandidate()
     {
         if (OperatingSystem.IsWindows())
         {
@@ -29,59 +31,247 @@ public sealed class OpenCodeRuntimeSidecarResolverIsolationTests : IDisposable
         var capturePath = Path.Combine(root, "version-env.txt");
         await File.WriteAllTextAsync(
             executablePath,
-            "#!/bin/sh\n" +
-            "{\n" +
-            "printf 'HOME=%s\\n' \"$HOME\"\n" +
-            "printf 'USERPROFILE=%s\\n' \"${USERPROFILE:-}\"\n" +
-            "printf 'XDG_CONFIG_HOME=%s\\n' \"${XDG_CONFIG_HOME:-}\"\n" +
-            "printf 'XDG_DATA_HOME=%s\\n' \"${XDG_DATA_HOME:-}\"\n" +
-            "printf 'XDG_CACHE_HOME=%s\\n' \"${XDG_CACHE_HOME:-}\"\n" +
-            "printf 'XDG_STATE_HOME=%s\\n' \"${XDG_STATE_HOME:-}\"\n" +
-            "printf 'OPENCODE_CONFIG_DIR=%s\\n' \"${OPENCODE_CONFIG_DIR:-}\"\n" +
-            "printf 'OPENCODE_DB=%s\\n' \"${OPENCODE_DB:-}\"\n" +
-            "printf 'OPENCODE_PLUGIN_META_FILE=%s\\n' \"${OPENCODE_PLUGIN_META_FILE:-}\"\n" +
-            "printf 'OPENCODE_AVALONIA_ENVIRONMENT_ROOT=%s\\n' \"${OPENCODE_AVALONIA_ENVIRONMENT_ROOT:-}\"\n" +
-            "printf 'OPENCODE_DISABLE_AUTOUPDATE=%s\\n' \"${OPENCODE_DISABLE_AUTOUPDATE:-}\"\n" +
-            "printf 'OPENCODE_SHOULD_NOT_FLOW=%s\\n' \"${OPENCODE_SHOULD_NOT_FLOW:-unset}\"\n" +
-            "} > '" + capturePath.Replace("'", "'\\''", StringComparison.Ordinal) + "'\n" +
-            "printf '" + OpenCodeRuntimeSidecarResolver.ExpectedCustomReleaseVersion + "\\n'\n",
+            "#!/bin/sh\nprintf 'candidate executed' > '" + capturePath.Replace("'", "'\\''", StringComparison.Ordinal) + "'\n",
             new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)).ConfigureAwait(false);
         File.SetUnixFileMode(
             executablePath,
             UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 
-        var sidecarEnvironmentRoot = Path.Combine(root, "state", "sidecar-state");
-        var original = Environment.GetEnvironmentVariable("OPENCODE_SHOULD_NOT_FLOW");
-        try
+        var executableHash = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(executablePath)));
+        var stampPath = Path.Combine(Path.GetDirectoryName(executablePath)!, "opencode-dev-sidecar.stamp.json");
+        await File.WriteAllTextAsync(stampPath, JsonSerializer.Serialize(new
         {
-            Environment.SetEnvironmentVariable("OPENCODE_SHOULD_NOT_FLOW", "real-profile-value");
+            schemaVersion = 1,
+            identity = new
+            {
+                devVersion = OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
+                runtimeIdentifier = asset.RuntimeIdentifier,
+                parentGitlink = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
+                upstreamCommit = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
+                executableName = asset.ExecutableName,
+            },
+            appLocal = new { executableSha256 = executableHash },
+        }));
 
-            var resolved = await OpenCodeRuntimeSidecarResolver.ResolveFromRootAsync(
-                sidecarRoot,
-                sidecarEnvironmentRoot,
-                CancellationToken.None).ConfigureAwait(false);
+        var resolved = await OpenCodeRuntimeSidecarResolver.ResolveFromRootAsync(
+            sidecarRoot,
+            Path.Combine(root, "state", "sidecar-state"),
+            CancellationToken.None).ConfigureAwait(false);
 
-            Assert.Equal(OpenCodeRuntimeSidecarResolver.ExpectedCustomReleaseVersion, resolved.Version);
-        }
-        finally
+        Assert.Equal(OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion, resolved.Version);
+        Assert.False(File.Exists(capturePath));
+    }
+
+    [Fact]
+    [Trait("Risk", "RuntimeSidecar")]
+    public async Task LinuxLaunchTicketExecutesSealedVerifiedBytesAfterSourceMutation()
+    {
+        if (!OperatingSystem.IsLinux())
         {
-            Environment.SetEnvironmentVariable("OPENCODE_SHOULD_NOT_FLOW", original);
+            return;
         }
 
-        var capture = await File.ReadAllTextAsync(capturePath).ConfigureAwait(false);
-        Assert.DoesNotContain($"HOME={Path.Combine(sidecarEnvironmentRoot, "home")}", capture, StringComparison.Ordinal);
-        Assert.DoesNotContain($"USERPROFILE={Path.Combine(sidecarEnvironmentRoot, "home")}", capture, StringComparison.Ordinal);
-        Assert.DoesNotContain($"XDG_CONFIG_HOME={Path.Combine(sidecarEnvironmentRoot, "config")}", capture, StringComparison.Ordinal);
-        Assert.DoesNotContain($"XDG_DATA_HOME={Path.Combine(sidecarEnvironmentRoot, "data")}", capture, StringComparison.Ordinal);
-        Assert.DoesNotContain($"XDG_CACHE_HOME={Path.Combine(sidecarEnvironmentRoot, "cache")}", capture, StringComparison.Ordinal);
-        Assert.DoesNotContain($"XDG_STATE_HOME={Path.Combine(sidecarEnvironmentRoot, "state")}", capture, StringComparison.Ordinal);
-        Assert.Contains("OPENCODE_CONFIG_DIR=", capture, StringComparison.Ordinal);
-        Assert.Contains("OPENCODE_DB=", capture, StringComparison.Ordinal);
-        Assert.Contains("OPENCODE_PLUGIN_META_FILE=", capture, StringComparison.Ordinal);
-        Assert.DoesNotContain(sidecarEnvironmentRoot + Path.DirectorySeparatorChar, capture, StringComparison.Ordinal);
-        Assert.Contains($"OPENCODE_AVALONIA_ENVIRONMENT_ROOT={sidecarEnvironmentRoot}", capture, StringComparison.Ordinal);
-        Assert.Contains("OPENCODE_DISABLE_AUTOUPDATE=1", capture, StringComparison.Ordinal);
-        Assert.Contains("OPENCODE_SHOULD_NOT_FLOW=real-profile-value", capture, StringComparison.Ordinal);
+        Assert.True(OpenCodeRuntimeSidecarResolver.TryGetCurrentAsset(out var asset));
+        var executablePath = Path.Combine(root, asset.ExecutableName);
+        var resultPath = Path.Combine(root, "result.txt");
+        await WriteExecutableAsync(executablePath, "#!/bin/sh\nprintf 'verified' > \"$1\"\n");
+        await WriteStampAsync(executablePath, asset);
+
+        using var ticket = VerifiedSidecarLaunchTicket.Create(
+            asset,
+            executablePath,
+            OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion);
+
+        await WriteExecutableAsync(executablePath, "#!/bin/sh\nprintf 'mutated' > \"$1\"\n");
+        var startInfo = new System.Diagnostics.ProcessStartInfo
+        {
+            FileName = executablePath,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        startInfo.ArgumentList.Add(resultPath);
+
+        await using var process = OpenCodeManagedSidecarProcessLauncher.Start(startInfo, "sealed ticket test", ticket);
+        await process.WaitForExitAsync(CancellationToken.None);
+
+        Assert.Equal(0, process.ExitCode);
+        Assert.Equal("verified", await File.ReadAllTextAsync(resultPath));
+    }
+
+    [Fact]
+    [Trait("Risk", "RuntimeSidecar")]
+    public async Task LinuxLaunchTicketRejectsSymlinkedAncestorWithoutExecutingCandidate()
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return;
+        }
+
+        Assert.True(OpenCodeRuntimeSidecarResolver.TryGetCurrentAsset(out var asset));
+        var realDirectory = Path.Combine(root, "real");
+        var linkedDirectory = Path.Combine(root, "linked");
+        Directory.CreateDirectory(realDirectory);
+        Directory.CreateSymbolicLink(linkedDirectory, realDirectory);
+        var executablePath = Path.Combine(realDirectory, asset.ExecutableName);
+        var markerPath = Path.Combine(root, "executed.txt");
+        await WriteExecutableAsync(executablePath, "#!/bin/sh\nprintf 'executed' > '" + markerPath.Replace("'", "'\\''", StringComparison.Ordinal) + "'\n");
+        await WriteStampAsync(executablePath, asset);
+
+        Assert.ThrowsAny<Exception>(() => VerifiedSidecarLaunchTicket.Create(
+            asset,
+            Path.Combine(linkedDirectory, asset.ExecutableName),
+            OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion));
+        Assert.False(File.Exists(markerPath));
+    }
+
+    [Fact]
+    [Trait("Risk", "RuntimeSidecar")]
+    public async Task LinuxLaunchTicketRejectsDuplicateStampPropertiesWithoutExecutingCandidate()
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return;
+        }
+
+        Assert.True(OpenCodeRuntimeSidecarResolver.TryGetCurrentAsset(out var asset));
+        var executablePath = Path.Combine(root, asset.ExecutableName);
+        var markerPath = Path.Combine(root, "duplicate-stamp-executed.txt");
+        await WriteExecutableAsync(executablePath, "#!/bin/sh\nprintf 'executed' > '" + markerPath.Replace("'", "'\\''", StringComparison.Ordinal) + "'\n");
+        var executableHash = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(executablePath)));
+        await File.WriteAllTextAsync(
+            Path.Combine(root, "opencode-dev-sidecar.stamp.json"),
+            $$"""
+              {
+                "schemaVersion": 1,
+                "identity": {
+                  "devVersion": "{{OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion}}",
+                  "runtimeIdentifier": "{{asset.RuntimeIdentifier}}",
+                  "parentGitlink": "{{OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit}}",
+                  "upstreamCommit": "{{OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit}}",
+                  "executableName": "{{asset.ExecutableName}}",
+                  "executableName": "{{asset.ExecutableName}}"
+                },
+                "appLocal": { "executableSha256": "{{executableHash}}" }
+              }
+              """);
+
+        var error = Assert.Throws<InvalidOperationException>(() => VerifiedSidecarLaunchTicket.Create(
+            asset,
+            executablePath,
+            OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion));
+
+        Assert.Contains("duplicate", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.False(File.Exists(markerPath));
+    }
+
+    [Fact]
+    [Trait("Risk", "RuntimeSidecar")]
+    public async Task LinuxLaunchTicketRejectsOversizedStampWithoutExecutingCandidate()
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return;
+        }
+
+        Assert.True(OpenCodeRuntimeSidecarResolver.TryGetCurrentAsset(out var asset));
+        var executablePath = Path.Combine(root, asset.ExecutableName);
+        var markerPath = Path.Combine(root, "oversized-stamp-executed.txt");
+        await WriteExecutableAsync(executablePath, "#!/bin/sh\nprintf 'executed' > '" + markerPath.Replace("'", "'\\''", StringComparison.Ordinal) + "'\n");
+        await File.WriteAllBytesAsync(
+            Path.Combine(root, "opencode-dev-sidecar.stamp.json"),
+            new byte[OpenCodeRuntimeSidecarResolver.MaxStampBytes + 1]);
+
+        var error = Assert.Throws<InvalidOperationException>(() => VerifiedSidecarLaunchTicket.Create(
+            asset,
+            executablePath,
+            OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion));
+
+        Assert.Contains("safe size limit", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.False(File.Exists(markerPath));
+    }
+
+    [Fact]
+    [Trait("Risk", "RuntimeSidecar")]
+    public async Task LinuxLaunchTicketRejectsWrongExecutableHashWithoutExecutingCandidate()
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return;
+        }
+
+        Assert.True(OpenCodeRuntimeSidecarResolver.TryGetCurrentAsset(out var asset));
+        var executablePath = Path.Combine(root, asset.ExecutableName);
+        var markerPath = Path.Combine(root, "wrong-hash-executed.txt");
+        await WriteExecutableAsync(executablePath, "#!/bin/sh\nprintf 'executed' > '" + markerPath.Replace("'", "'\\''", StringComparison.Ordinal) + "'\n");
+        await WriteStampAsync(executablePath, asset, executableHash: new string('0', 64));
+
+        var error = Assert.Throws<InvalidOperationException>(() => VerifiedSidecarLaunchTicket.Create(
+            asset,
+            executablePath,
+            OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion));
+
+        Assert.Contains("does not match", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.False(File.Exists(markerPath));
+    }
+
+    [Fact]
+    [Trait("Risk", "RuntimeSidecar")]
+    public async Task LinuxLaunchTicketCanBeConsumedOnlyOnce()
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return;
+        }
+
+        Assert.True(OpenCodeRuntimeSidecarResolver.TryGetCurrentAsset(out var asset));
+        var executablePath = Path.Combine(root, asset.ExecutableName);
+        await WriteExecutableAsync(executablePath, "#!/bin/sh\nexit 0\n");
+        await WriteStampAsync(executablePath, asset);
+        using var ticket = VerifiedSidecarLaunchTicket.Create(
+            asset,
+            executablePath,
+            OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion);
+
+        var applicationName = ticket.ConsumeApplicationName();
+        var error = Assert.Throws<InvalidOperationException>(ticket.ConsumeApplicationName);
+
+        Assert.StartsWith("/proc/self/fd/", applicationName, StringComparison.Ordinal);
+        Assert.Contains("only once", error.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static async Task WriteExecutableAsync(string path, string content)
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            throw new PlatformNotSupportedException();
+        }
+
+        await File.WriteAllTextAsync(path, content, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+    }
+
+    private static async Task WriteStampAsync(
+        string executablePath,
+        OpenCodeRuntimeSidecarAsset asset,
+        string? executableHash = null)
+    {
+        executableHash ??= Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(executablePath)));
+        await File.WriteAllTextAsync(
+            Path.Combine(Path.GetDirectoryName(executablePath)!, "opencode-dev-sidecar.stamp.json"),
+            JsonSerializer.Serialize(new
+            {
+                schemaVersion = 1,
+                identity = new
+                {
+                    devVersion = OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
+                    runtimeIdentifier = asset.RuntimeIdentifier,
+                    parentGitlink = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
+                    upstreamCommit = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
+                    executableName = asset.ExecutableName,
+                },
+                appLocal = new { executableSha256 = executableHash },
+            }));
     }
 
     public void Dispose()

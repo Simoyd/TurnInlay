@@ -10,6 +10,9 @@ namespace OpenCodeAvalonia.Runtime;
 public sealed partial class OpenCodeRuntimeSession
 {
     private const int TransportErrorBodyLimitBytes = 64 * 1024;
+    private static readonly RuntimeHttpResponseProfile Metadata512K = new(512 * 1024, 32, 4_096, 1_572_864);
+    private static readonly RuntimeHttpResponseProfile Facts8M = new(8 * 1024 * 1024, 32, 4_096, 24 * 1024 * 1024);
+    private static readonly RuntimeHttpResponseProfile LargeBody80M = new(80 * 1024 * 1024, 64, 4_096, 192 * 1024 * 1024);
     private HttpClient CreateHttpClient(Uri endpoint, OpenCodeSidecarConnectionCredentials? credentials)
     {
         var client = _httpClientFactory?.Invoke(endpoint) ?? new HttpClient
@@ -27,7 +30,9 @@ public sealed partial class OpenCodeRuntimeSession
     private async Task EnsureHealthyAsync(CancellationToken cancellationToken)
     {
         EnsureServerLeaseRunning();
-        using var response = await _httpClient!.GetAsync("/global/health", cancellationToken).ConfigureAwait(false);
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/global/health");
+        using var response = await _httpClient!.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+        EnsureNoRedirect(request, response);
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
     }
 
@@ -79,7 +84,8 @@ public sealed partial class OpenCodeRuntimeSession
             Content = body is null ? null : JsonContent.Create(body),
         };
         AddStreamingDiagnosticCorrelationHeader(request, path);
-        using var response = await _httpClient!.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        using var response = await _httpClient!.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+        EnsureNoRedirect(request, response);
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
     }
 
@@ -91,7 +97,8 @@ public sealed partial class OpenCodeRuntimeSession
             Content = body is null ? null : JsonContent.Create(body),
         };
         AddStreamingDiagnosticCorrelationHeader(request, path);
-        using var response = await _httpClient!.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        using var response = await _httpClient!.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+        EnsureNoRedirect(request, response);
         var statusCode = response.StatusCode;
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
         return statusCode;
@@ -216,7 +223,8 @@ public sealed partial class OpenCodeRuntimeSession
         {
             Content = body is null ? null : JsonContent.Create(body),
         };
-        using var response = await _httpClient!.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        using var response = await _httpClient!.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+        EnsureNoRedirect(request, response);
         if (response.StatusCode == HttpStatusCode.NotFound)
         {
             return false;
@@ -224,6 +232,28 @@ public sealed partial class OpenCodeRuntimeSession
 
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
         return true;
+    }
+
+    private async Task<HttpStatusCode?> SendOptionalAndReturnStatusAsync(
+        HttpMethod method,
+        string path,
+        object? body,
+        CancellationToken cancellationToken)
+    {
+        EnsureServerLeaseRunning();
+        using var request = new HttpRequestMessage(method, path)
+        {
+            Content = body is null ? null : JsonContent.Create(body),
+        };
+        using var response = await _httpClient!.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+        EnsureNoRedirect(request, response);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+
+        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
+        return response.StatusCode;
     }
 
     private async Task<JsonDocument> SendAndReadDocumentAsync(
@@ -237,11 +267,10 @@ public sealed partial class OpenCodeRuntimeSession
         {
             Content = body is null ? null : JsonContent.Create(body),
         };
-        using var response = await _httpClient!.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        using var response = await _httpClient!.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+        EnsureNoRedirect(request, response);
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
-
-        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-        return await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
+        return await ReadBoundedDocumentAsync(response, ResolveResponseProfile(path), cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<JsonDocument> SendAndReadBoundedDocumentAsync(
@@ -257,8 +286,10 @@ public sealed partial class OpenCodeRuntimeSession
             Content = body is null ? null : JsonContent.Create(body),
         };
         using var response = await _httpClient!.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+        EnsureNoRedirect(request, response);
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
-        return await ReadBoundedDocumentAsync(response, maxBytes, cancellationToken).ConfigureAwait(false);
+        var selected = ResolveResponseProfile(path);
+        return await ReadBoundedDocumentAsync(response, selected with { MaxBytes = Math.Min(selected.MaxBytes, maxBytes) }, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<JsonDocument?> SendAndReadOptionalBoundedDocumentAsync(
@@ -283,28 +314,30 @@ public sealed partial class OpenCodeRuntimeSession
             Content = body is null ? null : JsonContent.Create(body),
         };
         using var response = await _httpClient!.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+        EnsureNoRedirect(request, response);
         if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
         {
             return null;
         }
 
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
-        return await ReadBoundedDocumentAsync(response, maxBytes, cancellationToken).ConfigureAwait(false);
+        var selected = ResolveResponseProfile(path);
+        return await ReadBoundedDocumentAsync(response, selected with { MaxBytes = Math.Min(selected.MaxBytes, maxBytes) }, cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task<JsonDocument> ReadBoundedDocumentAsync(
         HttpResponseMessage response,
-        int maxBytes,
+        RuntimeHttpResponseProfile profile,
         CancellationToken cancellationToken)
     {
         var contentLength = response.Content.Headers.ContentLength;
-        if (contentLength.HasValue && contentLength.Value > maxBytes)
+        if (contentLength.HasValue && contentLength.Value > profile.MaxBytes)
         {
-            throw new InvalidDataException("OpenCode response exceeds the safe transcript body limit.");
+            throw new InvalidDataException("OpenCode response exceeds its safe route body limit.");
         }
 
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-        using var buffer = new MemoryStream(Math.Min(maxBytes, 64 * 1024));
+        using var buffer = new MemoryStream(Math.Min(profile.MaxBytes, 64 * 1024));
         var chunk = new byte[64 * 1024];
         while (true)
         {
@@ -314,24 +347,39 @@ public sealed partial class OpenCodeRuntimeSession
                 break;
             }
 
-            if (buffer.Length + read > maxBytes)
+            if (buffer.Length + read > profile.MaxBytes)
             {
-                throw new InvalidDataException("OpenCode response exceeds the safe transcript body limit.");
+                throw new InvalidDataException("OpenCode response exceeds its safe route body limit.");
             }
 
             await buffer.WriteAsync(chunk.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
         }
 
         var bytes = buffer.ToArray();
-        ValidateTranscriptJsonComplexity(bytes);
-        return JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 64 });
+        ValidateResponseJsonComplexity(bytes, profile);
+        try
+        {
+            var text = new UTF8Encoding(false, true).GetString(bytes);
+            if ((long)text.Length * sizeof(char) > profile.MaxNormalizedBytes)
+            {
+                throw new InvalidDataException("OpenCode response exceeds its safe normalized-memory limit.");
+            }
+
+            var document = JsonDocument.Parse(text, new JsonDocumentOptions { MaxDepth = profile.MaxDepth });
+            ValidateResponseJsonShape(document.RootElement, profile, propertyName: null);
+            return document;
+        }
+        catch (DecoderFallbackException ex)
+        {
+            throw new InvalidDataException("OpenCode response contains invalid UTF-8.", ex);
+        }
     }
 
-    private static void ValidateTranscriptJsonComplexity(ReadOnlySpan<byte> bytes)
+    private static void ValidateResponseJsonComplexity(ReadOnlySpan<byte> bytes, RuntimeHttpResponseProfile profile)
     {
         const int maxTokens = 1_000_000;
         const int maxPropertiesAndElements = 250_000;
-        var reader = new Utf8JsonReader(bytes, new JsonReaderOptions { MaxDepth = 64 });
+        var reader = new Utf8JsonReader(bytes, new JsonReaderOptions { MaxDepth = profile.MaxDepth });
         var tokens = 0;
         var propertiesAndElements = 0;
         while (reader.Read())
@@ -377,7 +425,8 @@ public sealed partial class OpenCodeRuntimeSession
         {
             Content = body is null ? null : JsonContent.Create(body),
         };
-        using var response = await httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+        EnsureNoRedirect(request, response);
         if (response.StatusCode == HttpStatusCode.NotFound)
         {
             return null;
@@ -385,8 +434,7 @@ public sealed partial class OpenCodeRuntimeSession
 
         await EnsureSuccessAsync(response, cancellationToken, credentials).ConfigureAwait(false);
 
-        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-        return await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
+        return await ReadBoundedDocumentAsync(response, ResolveResponseProfile(path), cancellationToken).ConfigureAwait(false);
     }
 
     private async Task EnsureSuccessAsync(HttpResponseMessage response, CancellationToken cancellationToken)
@@ -444,7 +492,132 @@ public sealed partial class OpenCodeRuntimeSession
             await buffer.WriteAsync(chunk.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
         }
 
-        return Encoding.UTF8.GetString(buffer.GetBuffer(), 0, checked((int)buffer.Length));
+        try
+        {
+            return new UTF8Encoding(false, true).GetString(buffer.GetBuffer(), 0, checked((int)buffer.Length));
+        }
+        catch (DecoderFallbackException)
+        {
+            return "Response body contained invalid UTF-8.";
+        }
+    }
+
+    private static RuntimeHttpResponseProfile ResolveResponseProfile(string path)
+    {
+        var route = path.Split('?', 2)[0];
+        if (route is "/debug/stream-diagnostics" or "/permission" or "/question"
+            || route.Contains("/context/stage", StringComparison.Ordinal)
+            || route.Contains("/todo", StringComparison.Ordinal)
+            || route.StartsWith("/find/file", StringComparison.Ordinal))
+        {
+            return Metadata512K;
+        }
+
+        if (route.Contains("/transcript_window", StringComparison.Ordinal)
+            || route.Contains("/compacted_range", StringComparison.Ordinal)
+            || route.EndsWith("/message", StringComparison.Ordinal) && string.Equals(path, route, StringComparison.Ordinal))
+        {
+            return LargeBody80M;
+        }
+
+        return Facts8M;
+    }
+
+    private static void EnsureNoRedirect(HttpRequestMessage request, HttpResponseMessage response)
+    {
+        var requested = request.RequestUri;
+        var actual = response.RequestMessage?.RequestUri;
+        if (requested is null || actual is null || ReferenceEquals(response.RequestMessage, request))
+        {
+            return;
+        }
+
+        var matches = requested.IsAbsoluteUri
+            ? requested == actual
+            : string.Equals(requested.OriginalString, actual.PathAndQuery, StringComparison.Ordinal);
+        if (!matches)
+        {
+            throw new InvalidOperationException("OpenCode request redirected unexpectedly.");
+        }
+    }
+
+    private static void ValidateResponseJsonShape(
+        JsonElement element,
+        RuntimeHttpResponseProfile profile,
+        string? propertyName,
+        ResponseShapeCounter? counter = null)
+    {
+        counter ??= new ResponseShapeCounter();
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.Object:
+            {
+                var names = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var property in element.EnumerateObject())
+                {
+                    if (!names.Add(property.Name))
+                    {
+                        throw new InvalidDataException($"OpenCode response contains duplicate JSON property '{property.Name}'.");
+                    }
+
+                    ValidateResponseJsonShape(property.Value, profile, property.Name, counter);
+                }
+
+                break;
+            }
+            case JsonValueKind.Array:
+            {
+                var localLimit = string.Equals(propertyName, "parts", StringComparison.Ordinal)
+                    ? 32_768
+                    : profile.MaxItems;
+                if (element.GetArrayLength() > localLimit)
+                {
+                    throw new InvalidDataException($"OpenCode response array '{propertyName ?? "<root>"}' exceeds its safe item limit.");
+                }
+
+                counter.Items += element.GetArrayLength();
+                if (counter.Items > profile.MaxItems && profile != LargeBody80M)
+                {
+                    throw new InvalidDataException("OpenCode response exceeds its safe aggregate item limit.");
+                }
+
+                foreach (var item in element.EnumerateArray())
+                {
+                    ValidateResponseJsonShape(item, profile, propertyName, counter);
+                }
+
+                break;
+            }
+            case JsonValueKind.String:
+            {
+                var value = element.GetString() ?? string.Empty;
+                if (IsResponseIdentityProperty(propertyName) && value.Length > 4_096)
+                {
+                    throw new InvalidDataException($"OpenCode response identity '{propertyName}' exceeds its safe length limit.");
+                }
+
+                if (propertyName is "summary" or "description" or "descriptor" && value.Length > 512)
+                {
+                    throw new InvalidDataException($"OpenCode response summary '{propertyName}' exceeds its safe length limit.");
+                }
+
+                break;
+            }
+        }
+    }
+
+    private static bool IsResponseIdentityProperty(string? propertyName)
+    {
+        return propertyName is "id" or "sessionID" or "sessionId" or "messageID" or "messageId"
+            or "partID" or "partId" or "callID" or "callId" or "requestID" or "requestId"
+            or "parentID" or "parentId" or "directory";
+    }
+
+    private sealed record RuntimeHttpResponseProfile(int MaxBytes, int MaxDepth, int MaxItems, int MaxNormalizedBytes);
+
+    private sealed class ResponseShapeCounter
+    {
+        public int Items { get; set; }
     }
 
     private string? RedactSensitiveTransportText(string? value)

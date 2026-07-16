@@ -10,17 +10,6 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-function Read-LauncherOutputMap {
-    param([string[]]$Lines)
-    $map = @{}
-    foreach ($line in $Lines) {
-        $index = $line.IndexOf('=')
-        if ($index -le 0) { continue }
-        $map[$line.Substring(0, $index)] = $line.Substring($index + 1)
-    }
-    return $map
-}
-
 function Assert-SafeInstallId {
     param([string]$Value)
     if ([string]::IsNullOrWhiteSpace($Value) -or $Value -notmatch '^[a-z0-9][a-z0-9._-]{0,63}$' -or $Value.EndsWith('.', [System.StringComparison]::Ordinal) -or [string]::Equals($Value, 'source-dev', [System.StringComparison]::Ordinal)) {
@@ -43,17 +32,12 @@ function Get-PackageManifest {
     return $manifest
 }
 
-function Invoke-PackagedLauncherHelper {
-    param([string[]]$Arguments)
+function Get-PackagedLauncherHelper {
     $helper = Join-Path $PSScriptRoot "OpenCodeAvalonia.OpenCodeLauncher.exe"
     if (-not (Test-Path -Path $helper -PathType Leaf)) {
         throw "Packaged OpenCode launcher helper was not found next to this script: $helper"
     }
-    $output = & $helper @Arguments
-    if ($LASTEXITCODE -ne 0) {
-        throw "Packaged OpenCode launcher helper failed with exit code $LASTEXITCODE. Discard this package if its repo-selected sidecar assets are missing or stale."
-    }
-    return Read-LauncherOutputMap -Lines $output
+    return $helper
 }
 
 function Clear-OpenCodeEnvironment {
@@ -121,18 +105,13 @@ Clear-OpenCodeEnvironment
 $packageRoot = $PSScriptRoot
 $manifest = Get-PackageManifest -PackageRoot $packageRoot
 $profileLabel = [string]$manifest.installId
+$launcherHelper = Get-PackagedLauncherHelper
 
 if ($Target -eq "Windows") {
     $profileHome = Set-WindowsProfileEnvironment -Label $profileLabel
-    $resolved = Invoke-PackagedLauncherHelper -Arguments @("resolve-current", "--root", $packageRoot)
-    $opencode = $resolved["executablePath"]
-    if ([string]::IsNullOrWhiteSpace($opencode)) {
-        $keys = [string]::Join(",", @($resolved.Keys | Sort-Object))
-        throw "Packaged launcher helper did not return a Windows OpenCode executable path. target=$Target profileLabel=$profileLabel packageRoot=$packageRoot helperKeys=$keys executablePathKeyPresent=$($resolved.ContainsKey('executablePath'))."
-    }
     Push-Location $profileHome
     try {
-        & $opencode @OpenCodeArgs
+        & $launcherHelper launch-current --root $packageRoot -- @OpenCodeArgs
         exit $LASTEXITCODE
     }
     finally {
@@ -140,15 +119,9 @@ if ($Target -eq "Windows") {
     }
 }
 
-$managedArgs = @("resolve-managed-wsl", "--package-root", $packageRoot, "--state-label", $profileLabel)
+$managedArgs = @("launch-managed-wsl", "--package-root", $packageRoot, "--state-label", $profileLabel, "--target", $Target)
 if (-not [string]::IsNullOrWhiteSpace($Distro)) { $managedArgs += @("--distro", $Distro) }
-$managed = Invoke-PackagedLauncherHelper -Arguments $managedArgs
-$resolvedDistro = $managed["distro"]
-$linuxOpencode = $managed["linuxExecutablePath"]
-if ([string]::IsNullOrWhiteSpace($resolvedDistro) -or [string]::IsNullOrWhiteSpace($linuxOpencode) -or -not $linuxOpencode.StartsWith('/')) {
-    $keys = [string]::Join(",", @($managed.Keys | Sort-Object))
-    throw "Packaged launcher helper did not return a managed WSL distro and Linux OpenCode executable path. target=$Target profileLabel=$profileLabel packageRoot=$packageRoot helperKeys=$keys distroKeyPresent=$($managed.ContainsKey('distro')) linuxExecutablePathKeyPresent=$($managed.ContainsKey('linuxExecutablePath')) linuxExecutablePathEmpty=$([string]::IsNullOrWhiteSpace($linuxOpencode)) linuxExecutablePathRelative=$(-not [string]::IsNullOrWhiteSpace($linuxOpencode) -and -not $linuxOpencode.StartsWith('/'))."
-}
-
-& (Join-Path $PSScriptRoot "OpenCodeAvalonia.OpenCodeLauncher.exe") launch-managed-wsl --package-root $packageRoot --state-label $profileLabel --target $Target --resolved-distro $resolvedDistro --linux-executable-path $linuxOpencode -- @OpenCodeArgs
+$managedArgs += @("--")
+$managedArgs += $OpenCodeArgs
+& $launcherHelper @managedArgs
 exit $LASTEXITCODE

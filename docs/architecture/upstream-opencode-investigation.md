@@ -210,7 +210,7 @@ Implication:
 
 ## Minimal Upstream Seams Most Likely To Help Later
 - landed for the current-RID dev slice: `GET /session/{sessionID}/turns` for authoritative turn/work-boundary facts
-- current event transport is best-effort session-filtered SSE plus local filtering, unfiltered fallback, refresh/reconciliation, and polling fallback; do not treat session-scoped cursor replay as a retained OpenCodeAvalonia upstream-seam obligation unless upstream independently ships stable replay later
+- managed built-in event transport is one listener-first `/global/event` stream per shared lease with bounded protocol parsing, lossless isolated product FIFOs, exact direct/parent routing, and route reconciliation without polling/replay/resubscription recovery after terminal failure; advanced external-endpoint topology retains filtered/unfiltered per-session SSE reconnect and polling fallback. Do not treat session-scoped cursor replay as a retained OpenCodeAvalonia upstream-seam obligation unless upstream independently ships stable replay later.
 - composer draft-to-prompt-parts resolution so clients do not clone upstream file/image/context/mention semantics
 - command-resolution preview so clients do not clone template, placeholder, subtask, agent, or model override semantics
 - coherent single-session control snapshots for startup/resume without duplicating route ordering logic

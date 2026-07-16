@@ -11,11 +11,6 @@ internal static class OpenCodeRuntimeStreamDiagnostics
         return IsTruthy(Environment.GetEnvironmentVariable(EnvironmentVariableName));
     }
 
-    public static bool IsDevSourceLaunchEnabled()
-    {
-        return IsTruthy(Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH"));
-    }
-
     public static string CreateCorrelationLabel()
     {
         return "ocav-" + Guid.NewGuid().ToString("N")[..24];

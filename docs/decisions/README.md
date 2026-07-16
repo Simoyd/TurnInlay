@@ -30,13 +30,13 @@ This index routes agents to current durable decisions. Decision records are hist
 | Rich control capabilities and host overrides | `docs/decisions/2026-04-22-rich-control-capabilities-and-host-overrides.md` |
 | Upstream minimal-refactor fork strategy | `docs/decisions/2026-04-22-upstream-minimal-refactor-fork-strategy.md` |
 | Upstream OpenCode workspace policy | `docs/decisions/2026-04-24-upstream-opencode-update-workspace-policy.md` |
-| Custom sidecar only runtime policy | `docs/decisions/2026-04-27-custom-sidecar-only-runtime-policy.md`, narrowed by `docs/decisions/2026-05-03-repo-sidecar-version-lock-policy.md` |
+| Custom sidecar identity and immutable launch | `docs/decisions/2026-07-16-exact-dev-sidecar-immutable-launch.md`, narrowing `docs/decisions/2026-04-27-custom-sidecar-only-runtime-policy.md` and `docs/decisions/2026-05-03-repo-sidecar-version-lock-policy.md` |
 | Sidecar startup and connection security | `docs/decisions/2026-05-04-sidecar-startup-connection-security.md` |
 | Managed sidecar process containment | `docs/decisions/2026-05-28-managed-sidecar-process-containment.md` |
 | Shared app/process sidecar topology | `docs/decisions/2026-05-03-shared-app-process-sidecar-topology.md` |
 | Desktop parity seam posture | `docs/decisions/2026-05-03-desktop-parity-seam-decisions.md` |
 | One-step dev sidecar workflow | `docs/decisions/2026-04-27-one-step-dev-sidecar-workflow.md` |
-| Upstream runtime artifact intake gate | `docs/decisions/2026-04-27-upstream-runtime-artifact-intake-gate.md` |
+| Upstream runtime artifact intake gate | `docs/decisions/2026-04-27-upstream-runtime-artifact-intake-gate.md`, narrowed to immutable exact-dev consumption by `docs/decisions/2026-07-16-exact-dev-sidecar-immutable-launch.md` |
 | First-RC current-RID sidecar scope | `docs/decisions/2026-04-28-first-rc-current-rid-sidecar-scope.md` |
 | Upstream submodule task-branch publication | `docs/decisions/2026-04-28-upstream-submodule-task-branch-publication.md` |
 | Accessibility validation timing | `docs/decisions/2026-04-28-accessibility-post-rc-validation-policy.md` |

@@ -320,8 +320,6 @@ public partial class OpenCodeControl
             {
                 await activeSession.RespondToApprovalAsync(decision).ConfigureAwait(false);
             }
-
-            await RecordApprovalDecisionForReviewAsync(activeSession, request, decision, CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception ex)
         {

@@ -24,8 +24,8 @@ public sealed class OpenCodeManagedWslSidecarProvisionerTests
             OpenCodeRuntimeSidecarResolver.ManagedWslPackageAsset);
 
         Assert.Equal("linux-x64", asset.Asset.RuntimeIdentifier);
-        Assert.Equal(OpenCodeRuntimeSidecarResolver.ExpectedCustomReleaseVersion, asset.Version);
-        Assert.Equal(OpenCodeRuntimeSidecarIdentityKind.Release, asset.IdentityKind);
+        Assert.Equal(OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion, asset.Version);
+        Assert.Equal(OpenCodeRuntimeSidecarIdentityKind.Dev, asset.IdentityKind);
         Assert.Equal(package.ArchiveSha256, asset.ArchiveSha256, StringComparer.OrdinalIgnoreCase);
         Assert.Equal(package.ExecutableSha256, asset.ExecutableSha256, StringComparer.OrdinalIgnoreCase);
         Assert.Equal("opencode", asset.ExecutableRelativePath);
@@ -53,7 +53,6 @@ public sealed class OpenCodeManagedWslSidecarProvisionerTests
     [Trait("Risk", "RuntimeSidecar")]
     [InlineData("version", "1.16.2")]
     [InlineData("runtimeIdentifier", "linux-arm64")]
-    [InlineData("releaseRepository", "anomalyco/opencode")]
     [InlineData("expectedForkSourceCommit", "0000000000000000000000000000000000000000")]
     [InlineData("archiveSha256", "ABCDEF")]
     [InlineData("executableSha256", "ABCDEF")]
@@ -243,8 +242,8 @@ public sealed class OpenCodeManagedWslSidecarProvisionerTests
 
             Assert.Equal("Ubuntu-24.04", resolved.Distro);
             Assert.Equal("/home/test/.cache/opencodeavalonia/sidecars/current/opencode", resolved.LinuxExecutablePath);
-            Assert.Equal(OpenCodeRuntimeSidecarResolver.ExpectedCustomReleaseVersion, resolved.Version);
-            Assert.Equal(OpenCodeRuntimeSidecarIdentityKind.Release, resolved.IdentityKind);
+            Assert.Equal(OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion, resolved.Version);
+            Assert.Equal(OpenCodeRuntimeSidecarIdentityKind.Dev, resolved.IdentityKind);
             Assert.True(resolved.StampSourceMatched);
             Assert.True(resolved.ExecutableHashMatched);
 
@@ -255,8 +254,8 @@ public sealed class OpenCodeManagedWslSidecarProvisionerTests
             Assert.Contains("XDG_CACHE_HOME", installCommand[2], StringComparison.Ordinal);
             Assert.Contains("app_root=$cache_home/opencodeavalonia", installCommand[2], StringComparison.Ordinal);
             Assert.Contains("cache_root=$app_root/sidecars", installCommand[2], StringComparison.Ordinal);
-            Assert.Contains("activate_isolated_opencode_environment", installCommand[2], StringComparison.Ordinal);
-            AssertScriptOrder(installCommand[2], "__OCA_STAMP__\nactivate_isolated_opencode_environment", "actual_version=$(\"$stage/opencode\" --version");
+            Assert.DoesNotContain("--version", installCommand[2], StringComparison.Ordinal);
+            Assert.DoesNotContain("activate_isolated_opencode_environment", installCommand[2], StringComparison.Ordinal);
             Assert.DoesNotContain("/opencode-avalonia/", installCommand[2], StringComparison.Ordinal);
             Assert.Contains(OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit, installCommand[2], StringComparison.Ordinal);
             Assert.Contains(package.ArchiveSha256.ToLowerInvariant(), installCommand[2], StringComparison.Ordinal);
@@ -264,22 +263,8 @@ public sealed class OpenCodeManagedWslSidecarProvisionerTests
             Assert.Contains("id -u", installCommand[2], StringComparison.Ordinal);
             Assert.DoesNotContain("sudo", installCommand[2], StringComparison.OrdinalIgnoreCase);
 
-            var versionCommand = Assert.Single(runner.DistroCommands.Where(static command => command.Contains("--version", StringComparer.Ordinal)));
-            Assert.Equal("/bin/sh", versionCommand[0]);
-            Assert.Equal("-lc", versionCommand[1]);
-            Assert.Contains("clear_unsupported_opencode_environment", versionCommand[2], StringComparison.Ordinal);
-            Assert.DoesNotContain("sidecar_home", versionCommand[2], StringComparison.Ordinal);
-            Assert.DoesNotContain("export HOME=", versionCommand[2], StringComparison.Ordinal);
-            Assert.DoesNotContain("export XDG_CONFIG_HOME", versionCommand[2], StringComparison.Ordinal);
-            Assert.DoesNotContain("export OPENCODE_CONFIG_DIR", versionCommand[2], StringComparison.Ordinal);
-            Assert.DoesNotContain("export OPENCODE_DB", versionCommand[2], StringComparison.Ordinal);
-            Assert.DoesNotContain("export OPENCODE_PLUGIN_META_FILE", versionCommand[2], StringComparison.Ordinal);
-            Assert.Contains("export OPENCODE_AVALONIA_ENVIRONMENT_ROOT=\"$sidecar_environment_root\"", versionCommand[2], StringComparison.Ordinal);
-            Assert.Contains("export OPENCODE_DISABLE_AUTOUPDATE=1", versionCommand[2], StringComparison.Ordinal);
-            AssertScriptOrder(versionCommand[2], "activate_isolated_opencode_environment\nexec \"$@\"", "exec \"$@\"");
-            Assert.Equal("test-scope", versionCommand[4]);
-            Assert.Equal(resolved.LinuxExecutablePath, versionCommand[5]);
-            Assert.Equal("--version", versionCommand[6]);
+            Assert.DoesNotContain(runner.DistroCommands, static command =>
+                command.Count > 6 && string.Equals(command[^1], "--version", StringComparison.Ordinal));
         }
         finally
         {
@@ -526,7 +511,7 @@ public sealed class OpenCodeManagedWslSidecarProvisionerTests
                 && command[5] == "/home/test/.cache/opencodeavalonia/sidecars/current/opencode"
                 && command[6] == "--version")
             {
-                return Task.FromResult(new OpenCodeManagedWslCommandResult(0, OpenCodeRuntimeSidecarResolver.ExpectedCustomReleaseVersion, string.Empty));
+                return Task.FromResult(new OpenCodeManagedWslCommandResult(0, OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion, string.Empty));
             }
 
             if (command.Count >= 3 && command[0] == "/bin/sh" && command[2].Contains("__OCA_SHA256__", StringComparison.Ordinal))
@@ -679,9 +664,8 @@ public sealed class OpenCodeManagedWslSidecarProvisionerTests
                 ["schemaVersion"] = mutation == "legacySchema" ? 1 : 2,
                 ["identity"] = new Dictionary<string, object?>
                 {
-                    ["version"] = mutation == "version" ? value : OpenCodeRuntimeSidecarResolver.ExpectedCustomReleaseVersion,
+                    ["version"] = mutation == "version" ? value : OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
                     ["runtimeIdentifier"] = mutation == "runtimeIdentifier" ? value : "linux-x64",
-                    ["releaseRepository"] = mutation == "releaseRepository" ? value : "Simoyd/opencode",
                     ["expectedForkSourceCommit"] = mutation == "expectedForkSourceCommit" ? value : OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
                 },
                 ["archive"] = new Dictionary<string, object?>
@@ -716,10 +700,11 @@ public sealed class OpenCodeManagedWslSidecarProvisionerTests
                 ["schemaVersion"] = 2,
                 ["identity"] = new Dictionary<string, object?>
                 {
-                    ["devVersion"] = OpenCodeRuntimeSidecarResolver.ExpectedCustomReleaseVersion,
+                    ["devVersion"] = OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
                     ["runtimeIdentifier"] = "linux-x64",
                     ["parentGitlink"] = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
                     ["upstreamCommit"] = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
+                    ["executableName"] = "opencode",
                 },
                 ["appLocal"] = new Dictionary<string, object?>
                 {

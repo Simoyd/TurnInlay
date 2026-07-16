@@ -18,17 +18,6 @@ function Get-DevArtifactTargetDirectory {
     return Join-Path $artifactRoot "bin/OpenCodeAvalonia.ZellijSampleHost/debug"
 }
 
-function Read-LauncherOutputMap {
-    param([string[]]$Lines)
-    $map = @{}
-    foreach ($line in $Lines) {
-        $index = $line.IndexOf('=')
-        if ($index -le 0) { continue }
-        $map[$line.Substring(0, $index)] = $line.Substring($index + 1)
-    }
-    return $map
-}
-
 function Assert-StagedLauncherHelper {
     param([string]$TargetDirectory)
     $required = @(
@@ -54,77 +43,6 @@ function Assert-StagedLauncherHelper {
         throw "Source-dev OpenCode launcher helper is missing or incomplete under '$TargetDirectory'. Missing required helper file(s): $detail. Run run-windows.cmd from Windows PowerShell first so the source-dev staging route publishes OpenCodeAvalonia.OpenCodeLauncher.exe into the Windows-local artifact directory. This provider launcher does not build the helper from source at launch time."
     }
     return Join-Path $TargetDirectory "OpenCodeAvalonia.OpenCodeLauncher.exe"
-}
-
-function Invoke-LauncherHelper {
-    param(
-        [string]$HelperPath,
-        [string[]]$Arguments,
-        [hashtable]$Environment = @{}
-    )
-    $previousErrorActionPreference = $ErrorActionPreference
-    try {
-        $ErrorActionPreference = "Continue"
-        $output = Invoke-WithLauncherEnvironment -Environment $Environment -ScriptBlock {
-            & $HelperPath @Arguments 2>&1
-        }
-        $exitCode = $LASTEXITCODE
-    }
-    finally {
-        $ErrorActionPreference = $previousErrorActionPreference
-    }
-    if ($exitCode -ne 0) {
-        $context = Format-LauncherFailureOutput -Output $output
-        throw "Staged OpenCode launcher helper failed with exit code $exitCode. Run run-windows.cmd first if source-dev helper or sidecar artifacts are missing, stale, or incompletely staged. helper=$HelperPath Captured helper output: $context"
-    }
-    return Read-LauncherOutputMap -Lines @($output | ForEach-Object { $_.ToString() })
-}
-
-function Invoke-WithLauncherEnvironment {
-    param(
-        [hashtable]$Environment,
-        [scriptblock]$ScriptBlock
-    )
-    $saved = @{}
-    foreach ($name in $Environment.Keys) {
-        $key = [string]$name
-        $item = Get-Item -Path "Env:$key" -ErrorAction SilentlyContinue
-        if ($null -eq $item) {
-            $saved[$key] = $null
-        }
-        else {
-            $saved[$key] = $item.Value
-        }
-        if ($null -eq $Environment[$name]) {
-            Remove-Item -Path "Env:$key" -ErrorAction SilentlyContinue
-        }
-        else {
-            Set-Item -Path "Env:$key" -Value ([string]$Environment[$name])
-        }
-    }
-    try {
-        & $ScriptBlock
-    }
-    finally {
-        foreach ($name in $saved.Keys) {
-            if ($null -eq $saved[$name]) {
-                Remove-Item -Path "Env:$name" -ErrorAction SilentlyContinue
-            }
-            else {
-                Set-Item -Path "Env:$name" -Value $saved[$name]
-            }
-        }
-    }
-}
-
-function Format-LauncherFailureOutput {
-    param([object[]]$Output)
-    $text = [string]::Join("`n", @($Output | ForEach-Object { $_.ToString() }))
-    $text = $text -replace '(?i)(OPENCODE_(AUTH_CONTENT|SERVER_USERNAME|SERVER_PASSWORD)\s*=\s*)\S+', '$1<redacted>'
-    $text = $text.Trim()
-    if ([string]::IsNullOrWhiteSpace($text)) { return "<none>" }
-    if ($text.Length -gt 4096) { return $text.Substring(0, 4096) + "...<truncated>" }
-    return $text
 }
 
 function Clear-OpenCodeEnvironment {
@@ -209,16 +127,10 @@ $launcherHelper = Assert-StagedLauncherHelper -TargetDirectory $targetDirectory
 
 if ($Target -eq "Windows") {
     $profilePaths = Initialize-WindowsProfilePaths -Label $profileLabel
-    $resolved = Invoke-LauncherHelper -HelperPath $launcherHelper -Arguments @("resolve-current", "--root", $targetDirectory) -Environment @{ OPENCODE_AVALONIA_ENVIRONMENT_ROOT = $profilePaths.Root }
-    $opencode = $resolved["executablePath"]
-    if ([string]::IsNullOrWhiteSpace($opencode)) {
-        $keys = [string]::Join(",", @($resolved.Keys | Sort-Object))
-        throw "Launcher helper did not return a Windows OpenCode executable path. target=$Target profileLabel=$profileLabel root=$targetDirectory helperKeys=$keys executablePathKeyPresent=$($resolved.ContainsKey('executablePath'))."
-    }
     $profileHome = Set-WindowsProfileEnvironment -ProfilePaths $profilePaths
     Push-Location $profileHome
     try {
-        & $opencode @OpenCodeArgs
+        & $launcherHelper launch-current --root $targetDirectory -- @OpenCodeArgs
         exit $LASTEXITCODE
     }
     finally {
@@ -226,17 +138,8 @@ if ($Target -eq "Windows") {
     }
 }
 
-$managedArgs = @("resolve-managed-wsl", "--package-root", $targetDirectory, "--state-label", $profileLabel)
-if (-not [string]::IsNullOrWhiteSpace($Distro)) { $managedArgs += @("--distro", $Distro) }
-$managed = Invoke-LauncherHelper -HelperPath $launcherHelper -Arguments $managedArgs
-$resolvedDistro = $managed["distro"]
-$linuxOpencode = $managed["linuxExecutablePath"]
-if ([string]::IsNullOrWhiteSpace($resolvedDistro) -or [string]::IsNullOrWhiteSpace($linuxOpencode) -or -not $linuxOpencode.StartsWith('/')) {
-    $keys = [string]::Join(",", @($managed.Keys | Sort-Object))
-    throw "Launcher helper did not return a managed WSL distro and Linux OpenCode executable path. target=$Target profileLabel=$profileLabel root=$targetDirectory helperKeys=$keys distroKeyPresent=$($managed.ContainsKey('distro')) linuxExecutablePathKeyPresent=$($managed.ContainsKey('linuxExecutablePath')) linuxExecutablePathEmpty=$([string]::IsNullOrWhiteSpace($linuxOpencode)) linuxExecutablePathRelative=$(-not [string]::IsNullOrWhiteSpace($linuxOpencode) -and -not $linuxOpencode.StartsWith('/'))."
-}
-
-$launchArgs = @("launch-managed-wsl", "--package-root", $targetDirectory, "--state-label", $profileLabel, "--target", $Target, "--resolved-distro", $resolvedDistro, "--linux-executable-path", $linuxOpencode)
+$launchArgs = @("launch-managed-wsl", "--package-root", $targetDirectory, "--state-label", $profileLabel, "--target", $Target)
+if (-not [string]::IsNullOrWhiteSpace($Distro)) { $launchArgs += @("--distro", $Distro) }
 $launchArgs += @("--")
 $launchArgs += $OpenCodeArgs
 & $launcherHelper @launchArgs

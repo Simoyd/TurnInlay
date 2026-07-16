@@ -333,7 +333,6 @@ internal static class OpenCodeManagedWslSidecarProvisioner
         }
 
         RequireString(identity, "runtimeIdentifier", asset.RuntimeIdentifier, manifestPath);
-        RequireString(identity, "releaseRepository", OpenCodeRuntimeSidecarResolver.SelectedSidecarIdentity.ReleaseRepository, manifestPath);
         RequireString(identity, "expectedForkSourceCommit", OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit, manifestPath);
 
         var archive = root.GetProperty("archive");
@@ -446,7 +445,9 @@ internal static class OpenCodeManagedWslSidecarProvisioner
         return string.Join(
             "\n",
             "set -eu",
-            OpenCodeManagedWslProbeIsolation.CreateIsolatedEnvironmentSetupScript(),
+            "state_environment_label=$1",
+            "shift",
+            "case \"$state_environment_label\" in ''|.|..|*[!A-Za-z0-9._-]*) printf '%s\\n' 'Managed WSL sidecar state environment label is invalid.' >&2; exit 1 ;; esac",
             "archive=$1",
             "fail() { printf '%s\\n' \"$1\" >&2; exit 1; }",
             "[ \"$(id -u)\" != \"0\" ] || fail 'Managed WSL sidecar provisioning refuses to run as root.'",
@@ -490,9 +491,6 @@ internal static class OpenCodeManagedWslSidecarProvisioner
             "cat > \"$stage/opencode-dev-sidecar.stamp.json\" <<'__OCA_STAMP__'",
             stamp,
             "__OCA_STAMP__",
-            "activate_isolated_opencode_environment",
-            "actual_version=$(\"$stage/" + packageAsset.ExecutableRelativePath + "\" --version | awk '{print $1}')",
-            "[ \"$actual_version\" = '" + packageAsset.Version + "' ] || fail \"Managed WSL sidecar version mismatch: $actual_version\"",
             "check_no_symlink_prefix \"$target\"",
             "check_no_symlink_prefix \"$exe\"",
             "check_no_symlink_prefix \"$stamp\"",
@@ -762,6 +760,7 @@ internal static class OpenCodeManagedWslSidecarProvisioner
                 ["runtimeIdentifier"] = asset.RuntimeIdentifier,
                 ["parentGitlink"] = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
                 ["upstreamCommit"] = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
+                ["executableName"] = asset.ExecutableName,
             },
             ["appLocal"] = new Dictionary<string, object?>
             {

@@ -1,0 +1,31 @@
+# Exact Dev Sidecar Immutable Launch
+
+Date: 2026-07-16
+
+## Status
+
+Accepted for the current pre-RC runtime. This decision narrows the custom-sidecar, artifact-intake, current-RID, version-lock, startup-security, and containment decisions.
+
+## Decision
+
+The built-in runtime accepts exactly one repo-selected stamped development sidecar identity for the current repository state. The selected identity is version `1.16.2-avalonia.dev` at upstream/source commit `91dd2fc84f8803c40efdff7c670d6ecf2aac0429`. Release-version-only artifacts, source-launch fallback, ambient executables, arbitrary custom suffixes, and executable-path handoff after verification are unsupported.
+
+Every app-local, override, and managed-WSL artifact must prove the exact source commit, parent gitlink, RID, development version, executable name, executable hash, and required build provenance through a bounded strict-UTF-8 duplicate-safe stamp before process creation. Candidate `--version` execution is not verification authority.
+
+Verification must bind the exact bytes that process creation consumes:
+
+- Linux opens every path component without following links, copies and hashes the executable through pinned descriptors into a sealed executable `memfd`, verifies all required write/grow/shrink/future-write seals, and executes `/proc/self/fd/<fd>`.
+- Windows retains non-reparse namespace, stamp, and executable handles through `CreateProcessW`, derives the application path from the pinned executable handle as a volume-GUID path, and preserves existing fail-closed Job Object containment.
+- Managed WSL starts one preflighted `/usr/bin/python3 -I -S` verifier that performs strict stamp verification, component-safe opens, copy/hash/seal, and descriptor execution inside the selected distro while preserving runner liveness and cleanup ownership.
+
+Launch authority is a one-shot `VerifiedSidecarLaunchTicket`. Resolver output is metadata for lease planning and diagnostics, not permission to later execute a mutable pathname. Manual provider-setup launchers use in-process `launch-current` or `launch-managed-wsl` commands and never print a runnable resolved path.
+
+Managed built-in sessions are event-driven through the manager-owned `/global/event` hub. They do not own periodic polling, watchdog repair, per-session `/event` fallback, or automatic resubscription after a terminal boundary failure. Advanced host-owned `ServerEndpoint` topology retains its documented per-session SSE reconnect and active-run polling behavior.
+
+## Consequences
+
+- The old selected release identity is historical only and is not accepted by the built-in resolver.
+- `OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH` is not a supported launch lane; callers may still clear it defensively when scrubbing inherited legacy environment.
+- First-RC/current-RID wording refers to the exact stamped development identity, not a release-or-development pair.
+- Windows immutable-launch and managed-WSL live proof remain operator-owned platform checkpoints; Linux deterministic proof does not substitute for them.
+- Upstream commit `91dd2fc84f8803c40efdff7c670d6ecf2aac0429` remains local-only until authorized publication closeout. Local selected-artifact proof is valid only in the retained assigned worktree until that closeout.

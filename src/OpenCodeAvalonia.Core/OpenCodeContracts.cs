@@ -1559,11 +1559,6 @@ public interface IOpenCodeApprovalHistorySession
     IReadOnlyList<OpenCodeApprovalHistoryRecord> ApprovalHistory { get; }
 
     Task<IReadOnlyList<OpenCodeApprovalHistoryRecord>> LoadApprovalHistoryAsync(CancellationToken cancellationToken = default);
-
-    Task RecordApprovalDecisionAsync(
-        OpenCodeApprovalRequest request,
-        OpenCodeApprovalDecision decision,
-        CancellationToken cancellationToken = default);
 }
 
 [EditorBrowsable(EditorBrowsableState.Advanced)]

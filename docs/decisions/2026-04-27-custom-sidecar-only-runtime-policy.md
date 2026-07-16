@@ -6,7 +6,7 @@ Date: 2026-04-27
 
 OpenCodeAvalonia's built-in runtime path must use the repo-recorded custom OpenCode fork sidecar only.
 
-Supersession note: the 2026-06-08 OpenCode `v1.16.2` update branch changes the selected identities to release `1.16.2-avalonia.20260608.1` and stamped dev `1.16.2-avalonia.dev`; this does not change the custom-sidecar-only policy.
+Supersession note: `docs/decisions/2026-07-16-exact-dev-sidecar-immutable-launch.md` selects only stamped dev `1.16.2-avalonia.dev` at the exact repo-pinned source commit. The earlier release identity and explicit source-launch lane are historical and no longer accepted.
 
 Official `anomalyco/opencode` sidecars are no longer a supported fallback, compatibility path, cache download target, or acceptable app-local/override artifact for this repository's built-in runtime. If a valid custom sidecar cannot be resolved, startup must fail loudly.
 
@@ -15,12 +15,12 @@ This policy is now narrowed by `docs/decisions/2026-05-03-repo-sidecar-version-l
 ## Required Barriers
 
 - Resolver metadata must identify the custom fork artifact line and must not point at `anomalyco/opencode` as a default release source.
-- Resolved sidecar binaries must report the repo-selected custom version identity for the current repo version. The current selected identities are release `1.16.2-avalonia.20260608.1` and stamped dev `1.16.2-avalonia.dev`. `1.16.2-avalonia.*` identifies the custom family, but arbitrary custom suffixes are not support-equivalent unless the repo pin, provenance, and validation for that task/version explicitly select them.
+- Resolved sidecar binaries must carry the exact repo-selected stamped development identity `1.16.2-avalonia.dev`; custom-family prefixes, arbitrary suffixes, release-version-only artifacts, and version output do not establish support.
 - The exact official version `1.16.2` is invalid even when an executable exists in override, app-local, or old cache-shaped locations.
 - The runtime must not download official assets or reuse official runtime caches.
 - Selected dev sidecars must have `opencode-dev-sidecar.stamp.json` with matching RID, version, parent gitlink, upstream commit, and executable hash before launch.
 - The DebugHost Debug build remains the normal development path for producing the app-local custom sidecar from the repo-recorded `upstream/opencode` gitlink.
-- The explicit source-launch lane behind `OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH=1` is development-only and must validate that the source checkout contains the custom fork seams; it is not an official runtime fallback.
+- Source launch behind `OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH` is removed from the built-in runtime. Source is an input to SidecarEnsure artifact production and source tests, never a launch fallback.
 - `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` is an override for the repo-selected custom fork artifact, not a generic escape hatch to run arbitrary custom, official, or standalone `opencode` binaries.
 - Host-supplied `OpenCodeRuntimeConfiguration.ServerEndpoint` is an advanced external-server mode outside the built-in sidecar resolver. The sample/default path must not use it to bypass custom sidecar enforcement.
 - The promoted shared app/process sidecar manager must apply the same barriers. It may share one validated custom sidecar across compatible built-in controls, but it must not share, discover, or attach to official sidecars, old caches, ambient `PATH` executables, or arbitrary external endpoints as the normal path.

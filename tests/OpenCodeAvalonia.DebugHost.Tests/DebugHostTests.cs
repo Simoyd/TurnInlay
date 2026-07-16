@@ -1737,7 +1737,7 @@ public sealed class DebugHostTests : IClassFixture<DebugHostTests.HeadlessFixtur
             new OpenCodeRuntimeDiagnosticStreamingDeltaSummary(1, 0, 1, 0, 0, 25, 25, 25, 25, 1, 1, 0, 0, 0, 0, 1, 1, null, null),
             new OpenCodeRuntimeDiagnosticRefreshInterferenceSummary(1, 0, 0, 0, 0, 0, 0, 0, 0, 0),
             new OpenCodeRuntimeDiagnosticSseReceiveSummary("managed-global-event", "connected", false, true, true, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 1, 0, 0, 25, 1, 1, [new OpenCodeRuntimeDiagnosticEventTypeCount("message.part.delta SECRET_EVENT_TYPE_CANARY", "applied SECRET_ACTION_CANARY", 1)]),
-            new OpenCodeRuntimeDiagnosticSidecarProvenance("dev-artifact", "linux-x64", OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit, true, true, "opencode.avalonia.stream.diagnostics.v1", true, true, OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion, "launch-test"),
+            new OpenCodeRuntimeDiagnosticSidecarProvenance("dev-artifact", "linux-x64", OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit, true, true, "opencode.avalonia.stream.diagnostics.v1", true, OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion, "launch-test"),
             new OpenCodeRuntimeDiagnosticUpstreamChain(
                 "opencode.avalonia.stream.diagnostics.v1",
                 true,

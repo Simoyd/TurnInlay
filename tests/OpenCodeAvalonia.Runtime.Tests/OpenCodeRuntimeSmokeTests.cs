@@ -1903,14 +1903,13 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
 
     [Fact]
     [Trait("Risk", "RuntimeSidecar")]
-    public void CurrentRidUsesForkReleaseMetadata()
+    public void CurrentRidUsesExactLocalAssetMetadata()
     {
         Assert.True(OpenCodeRuntimeSidecarResolver.TryGetCurrentAsset(out var asset), "The supported runtime sidecar test requires known current-RID sidecar metadata.");
 
-        var uri = OpenCodeRuntimeSidecarResolver.GetAssetDownloadUri(asset);
-        Assert.Contains("Simoyd/opencode", uri.ToString(), StringComparison.Ordinal);
-        Assert.Contains("v1.16.2-avalonia.20260608.1", uri.ToString(), StringComparison.Ordinal);
-        Assert.DoesNotContain("anomalyco/opencode", uri.ToString(), StringComparison.OrdinalIgnoreCase);
+        Assert.False(string.IsNullOrWhiteSpace(asset.RuntimeIdentifier));
+        Assert.False(string.IsNullOrWhiteSpace(asset.ExecutableName));
+        Assert.Equal(OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion, OpenCodeRuntimeSidecarResolver.SelectedSidecarIdentity.DevVersion);
     }
 
     [Fact]
@@ -1919,13 +1918,8 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
     {
         var identity = OpenCodeRuntimeSidecarResolver.SelectedSidecarIdentity;
 
-        Assert.Equal("1.16.2-avalonia.", identity.VersionFamilyPrefix);
-        Assert.Equal(OpenCodeRuntimeSidecarResolver.ExpectedCustomReleaseVersion, identity.ReleaseVersion);
         Assert.Equal(OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion, identity.DevVersion);
-        Assert.Equal("Simoyd/opencode", identity.ReleaseRepository);
         Assert.Equal(OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit, identity.ExpectedForkSourceCommit);
-        Assert.Contains(OpenCodeRuntimeSidecarResolver.ExpectedCustomReleaseVersion, identity.AcceptedVersions);
-        Assert.Contains(OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion, identity.AcceptedVersions);
     }
 
     [Fact]
@@ -1936,15 +1930,15 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
         Assert.False(OpenCodeRuntimeSidecarResolver.IsCustomSidecarVersion("v1.16.2"));
         Assert.False(OpenCodeRuntimeSidecarResolver.IsCustomSidecarVersion("1.16.2-avalonia.20260608.2"));
         Assert.False(OpenCodeRuntimeSidecarResolver.IsCustomSidecarVersion("1.16.2-avalonia.local-test"));
+        Assert.False(OpenCodeRuntimeSidecarResolver.IsCustomSidecarVersion("1.16.2-avalonia.20260608.1"));
 
         Assert.True(OpenCodeRuntimeSidecarResolver.IsCustomSidecarVersion(OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion));
-        Assert.True(OpenCodeRuntimeSidecarResolver.IsCustomSidecarVersion(OpenCodeRuntimeSidecarResolver.ExpectedCustomReleaseVersion));
         Assert.Equal(
             OpenCodeRuntimeSidecarIdentityKind.Dev,
             OpenCodeRuntimeSidecarResolver.GetSelectedSidecarIdentityKind(OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion));
         Assert.Equal(
-            OpenCodeRuntimeSidecarIdentityKind.Release,
-            OpenCodeRuntimeSidecarResolver.GetSelectedSidecarIdentityKind(OpenCodeRuntimeSidecarResolver.ExpectedCustomReleaseVersion));
+            OpenCodeRuntimeSidecarIdentityKind.Unsupported,
+            OpenCodeRuntimeSidecarResolver.GetSelectedSidecarIdentityKind("1.16.2-avalonia.20260608.1"));
         Assert.Equal(
             OpenCodeRuntimeSidecarIdentityKind.Unsupported,
             OpenCodeRuntimeSidecarResolver.GetSelectedSidecarIdentityKind("1.16.2-avalonia.20260608.2"));
@@ -1952,16 +1946,17 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
 
     [Fact]
     [Trait("Risk", "RuntimeSidecar")]
-    public void ReleaseSidecarIdentityCanValidateWithoutDevStamp()
+    public void ReleaseSidecarIdentityIsRejectedWithoutExecution()
     {
         using var directory = SidecarProvenanceTestDirectory.Create();
         Assert.True(OpenCodeRuntimeSidecarResolver.TryGetCurrentAsset(out var asset));
 
-        OpenCodeRuntimeSidecarResolver.ValidateSelectedSidecarProvenance(
-            asset,
-            directory.ExecutablePath,
-            OpenCodeRuntimeSidecarResolver.ExpectedCustomReleaseVersion,
-            OpenCodeRuntimeSidecarIdentityKind.Release);
+        Assert.Throws<InvalidOperationException>(() =>
+            OpenCodeRuntimeSidecarResolver.ValidateSelectedSidecarProvenance(
+                asset,
+                directory.ExecutablePath,
+                "1.16.2-avalonia.20260608.1",
+                OpenCodeRuntimeSidecarIdentityKind.Unsupported));
     }
 
     [Fact]
@@ -1998,7 +1993,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
 
     [Fact]
     [Trait("Risk", "RuntimeSidecar")]
-    public void ManagedWslReleaseSidecarRequiresStampAndHashProvenanceOutput()
+    public void ManagedWslDevSidecarRequiresStampAndHashProvenanceOutput()
     {
         var asset = new OpenCodeRuntimeSidecarAsset("linux-x64", "opencode-linux-x64-baseline.tar.gz", "opencode");
 
@@ -2008,9 +2003,9 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
                 "Ubuntu",
                 "/home/operator/opencode",
                 "/home/operator/opencode-dev-sidecar.stamp.json",
-                OpenCodeRuntimeSidecarResolver.ExpectedCustomReleaseVersion,
+                OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
                 "__OCA_STAMP_MISSING__",
-                OpenCodeRuntimeSidecarIdentityKind.Release));
+                OpenCodeRuntimeSidecarIdentityKind.Dev));
 
         Assert.Contains("required provenance stamp", exception.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("version string validation alone is not accepted", exception.Message, StringComparison.OrdinalIgnoreCase);
@@ -2030,6 +2025,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
                 ["runtimeIdentifier"] = asset.RuntimeIdentifier,
                 ["parentGitlink"] = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
                 ["upstreamCommit"] = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
+                ["executableName"] = asset.ExecutableName,
             },
             ["appLocal"] = new Dictionary<string, object?>
             {
@@ -2065,6 +2061,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
                 ["runtimeIdentifier"] = asset.RuntimeIdentifier,
                 ["parentGitlink"] = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
                 ["upstreamCommit"] = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
+                ["executableName"] = asset.ExecutableName,
             },
             ["appLocal"] = new Dictionary<string, object?>
             {
@@ -2110,8 +2107,9 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", null);
 
             var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => OpenCodeRuntimeSidecarResolver.ResolveAsync(CancellationToken.None));
-            Assert.Contains("No valid custom OpenCodeAvalonia sidecar", exception.Message, StringComparison.Ordinal);
-            Assert.Contains("Official anomalyco/opencode sidecars are unsupported", exception.Message, StringComparison.Ordinal);
+            Assert.Contains("No exact stamped OpenCodeAvalonia dev sidecar", exception.Message, StringComparison.Ordinal);
+            Assert.Contains(OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion, exception.Message, StringComparison.Ordinal);
+            Assert.Contains(OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit, exception.Message, StringComparison.Ordinal);
         }
         finally
         {
@@ -2204,9 +2202,9 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
         Assert.Equal(currentAsset.RuntimeIdentifier, resolvedSidecar.Asset.RuntimeIdentifier);
         Assert.True(
             OpenCodeRuntimeSidecarResolver.IsCustomSidecarVersion(resolvedSidecar.Version),
-            $"{testName} resolved sidecar version '{resolvedSidecar.Version}', but RuntimeSidecar proof requires selected custom sidecar version '{OpenCodeRuntimeSidecarResolver.ExpectedCustomReleaseVersion}' or '{OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion}'.");
-        Assert.Contains(resolvedSidecar.Version, resolvedSidecar.SelectedIdentity.AcceptedVersions);
-        Assert.NotEqual(OpenCodeRuntimeSidecarIdentityKind.Unsupported, resolvedSidecar.IdentityKind);
+            $"{testName} resolved sidecar version '{resolvedSidecar.Version}', but RuntimeSidecar proof requires exact stamped dev version '{OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion}'.");
+        Assert.Equal(OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion, resolvedSidecar.Version);
+        Assert.Equal(OpenCodeRuntimeSidecarIdentityKind.Dev, resolvedSidecar.IdentityKind);
         Assert.True(File.Exists(resolvedSidecar.ExecutablePath), $"Resolved sidecar executable does not exist: '{resolvedSidecar.ExecutablePath}'.");
         AssertPathComesFromArtifactRoot(resolvedSidecar.ExecutablePath, artifactRoot);
         Assert.StartsWith("override custom sidecar", resolvedSidecar.Description, StringComparison.Ordinal);
@@ -2619,6 +2617,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
                     ["runtimeIdentifier"] = asset.RuntimeIdentifier,
                     ["parentGitlink"] = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
                     ["upstreamCommit"] = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
+                    ["executableName"] = asset.ExecutableName,
                 },
                 ["appLocal"] = new Dictionary<string, object?>
                 {

@@ -2,7 +2,7 @@
 
 Date: 2026-07-16
 
-Status: High-level investigation seed; intentionally incomplete; no product implementation is authorized by this document
+Status: Superseded by `plans/2026-07-16-lossless-global-event-runtime-convergence-max-confidence-plan.md`; retained as the original high-level investigation seed
 
 ## Purpose
 
@@ -10,9 +10,7 @@ Make managed global events the reliable steady-state trigger for Runtime converg
 
 ## Relationship To The Current Overflow Repair
 
-`plans/2026-07-15-global-event-subscriber-overflow-repair-plan.md` remains the immediate dump-proven repair for queue overflow, broad routing, and silent subscriber death.
-
-This plan is a separate broader follow-up. It does not expand or delay that repair. A full investigation must replace the vague areas below with source-backed scope before implementation begins.
+The canonical combined plan now owns both the dump-proven overflow repair and the source-backed event-driven convergence implementation. This file is historical seed evidence and must not be executed as a separate follow-up.
 
 ## Desired End State
 

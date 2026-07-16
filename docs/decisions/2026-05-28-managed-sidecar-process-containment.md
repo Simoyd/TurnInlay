@@ -10,7 +10,7 @@ For the Windows slice, `OpenCodeAvalonia.Runtime` uses direct internal Windows i
 
 Advanced host-supplied `ServerEndpoint` remains host-owned and exempt because it bypasses `OpenCodeServerProcess` and the runtime-owned process lease manager.
 
-Linux/macOS supervisor containment is not implemented by this decision. Those platforms retain the existing managed `Process` launch/dispose behavior until a later supervisor/trampoline slice is implemented and validated.
+Linux current-RID launch now binds executable identity by copying verified bytes into a sealed executable `memfd` and executing its inherited descriptor, while retaining managed `Process` lifetime/dispose behavior. This is immutable execution identity, not parent-death containment. macOS built-in launch remains unsupported by the exact-ticket policy until an equivalent immutable primitive is implemented and validated.
 
 ## Consequences
 

@@ -2,13 +2,13 @@
 
 Date: 2026-07-15
 
-Status: Active implementation plan; root cause proven from the live broken process; product implementation has not started
+Status: Superseded as an implementation route by `plans/2026-07-16-lossless-global-event-runtime-convergence-max-confidence-plan.md`; retained as sanitized incident/root-cause evidence
 
 ## Purpose
 
 Repair the pane-local Task-binding failure at its proven source: the managed global-event hub terminates a live `OpenCodeRuntimeSession` subscription when a valid event burst fills an arbitrary 64-item queue, while the Runtime neither surfaces nor clears that terminal failure.
 
-This plan replaces hypothesis-driven diagnosis with the exact process-dump evidence, source path, causal chain, and no-fallback repair selected by the user. It intentionally omits earlier disproven or unneeded theories.
+This plan preserves the exact process-dump evidence, source path, causal chain, and no-fallback repair selected by the user. The combined max-confidence plan above is the only current implementation route.
 
 ## Human Direction And Locked Outcome
 

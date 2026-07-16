@@ -24,11 +24,40 @@ internal interface IOpenCodeManagedSidecarProcessHandle : IAsyncDisposable
 
 internal static class OpenCodeManagedSidecarProcessLauncher
 {
-    public static IOpenCodeManagedSidecarProcessHandle Start(ProcessStartInfo startInfo, string description)
+    public static IOpenCodeManagedSidecarProcessHandle Start(
+        ProcessStartInfo startInfo,
+        string description,
+        VerifiedSidecarLaunchTicket? launchTicket = null)
     {
         return OperatingSystem.IsWindows()
-            ? WindowsJobContainedProcessHandle.Start(startInfo, description)
-            : SystemDiagnosticsProcessHandle.Start(startInfo);
+            ? WindowsJobContainedProcessHandle.Start(startInfo, description, launchTicket)
+            : SystemDiagnosticsProcessHandle.Start(startInfo, launchTicket);
+    }
+
+    internal static Process StartInteractive(
+        ProcessStartInfo startInfo,
+        VerifiedSidecarLaunchTicket launchTicket)
+    {
+        ArgumentNullException.ThrowIfNull(startInfo);
+        ArgumentNullException.ThrowIfNull(launchTicket);
+        if (startInfo.UseShellExecute
+            || startInfo.RedirectStandardInput
+            || startInfo.RedirectStandardOutput
+            || startInfo.RedirectStandardError)
+        {
+            throw new InvalidOperationException("Interactive sidecar launch requires inherited console input and output with UseShellExecute=false.");
+        }
+
+        startInfo.FileName = launchTicket.ConsumeApplicationName();
+        try
+        {
+            return Process.Start(startInfo)
+                ?? throw new InvalidOperationException("Failed to start the verified interactive OpenCode process.");
+        }
+        finally
+        {
+            launchTicket.CompleteProcessCreation();
+        }
     }
 }
 
@@ -51,18 +80,32 @@ internal sealed class SystemDiagnosticsProcessHandle : IOpenCodeManagedSidecarPr
 
     public StreamReader StandardError { get; }
 
-    public static SystemDiagnosticsProcessHandle Start(ProcessStartInfo startInfo)
+    public static SystemDiagnosticsProcessHandle Start(
+        ProcessStartInfo startInfo,
+        VerifiedSidecarLaunchTicket? launchTicket = null)
     {
+        if (launchTicket is not null)
+        {
+            startInfo.FileName = launchTicket.ConsumeApplicationName();
+        }
+
         var process = new Process
         {
             StartInfo = startInfo,
             EnableRaisingEvents = true,
         };
 
-        if (!process.Start())
+        try
         {
-            process.Dispose();
-            throw new InvalidOperationException("Failed to start the OpenCode server process.");
+            if (!process.Start())
+            {
+                process.Dispose();
+                throw new InvalidOperationException("Failed to start the OpenCode server process.");
+            }
+        }
+        finally
+        {
+            launchTicket?.CompleteProcessCreation();
         }
 
         return new SystemDiagnosticsProcessHandle(process);
@@ -142,7 +185,10 @@ internal sealed class WindowsJobContainedProcessHandle : IOpenCodeManagedSidecar
 
     public StreamReader StandardError { get; }
 
-    public static WindowsJobContainedProcessHandle Start(ProcessStartInfo startInfo, string description)
+    public static WindowsJobContainedProcessHandle Start(
+        ProcessStartInfo startInfo,
+        string description,
+        VerifiedSidecarLaunchTicket? launchTicket = null)
     {
         if (!OperatingSystem.IsWindows())
         {
@@ -171,7 +217,7 @@ internal sealed class WindowsJobContainedProcessHandle : IOpenCodeManagedSidecar
             standardOutput = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable);
             standardError = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable);
             environmentHandle = CreateEnvironmentBlock(startInfo);
-            var applicationName = ResolveWindowsApplicationName(startInfo);
+            var applicationName = launchTicket?.ConsumeApplicationName() ?? ResolveWindowsApplicationName(startInfo);
             var childHandles = new[]
             {
                 standardInput.ClientSafePipeHandle.DangerousGetHandle(),
@@ -280,6 +326,7 @@ internal sealed class WindowsJobContainedProcessHandle : IOpenCodeManagedSidecar
         }
         finally
         {
+            launchTicket?.CompleteProcessCreation();
             attributeList?.Dispose();
             inheritedHandleList?.Dispose();
             environmentHandle?.Dispose();

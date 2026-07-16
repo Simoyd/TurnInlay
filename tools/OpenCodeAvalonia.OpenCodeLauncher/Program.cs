@@ -17,8 +17,7 @@ internal static class Program
 
             return args[0] switch
             {
-                "resolve-current" => await ResolveCurrentAsync(args[1..]).ConfigureAwait(false),
-                "resolve-managed-wsl" => await ResolveManagedWslAsync(args[1..]).ConfigureAwait(false),
+                "launch-current" => await LaunchCurrentAsync(args[1..]).ConfigureAwait(false),
                 "launch-managed-wsl" => await LaunchManagedWslAsync(args[1..]).ConfigureAwait(false),
                 _ => FailUsage($"Unknown command '{args[0]}'."),
             };
@@ -30,42 +29,42 @@ internal static class Program
         }
     }
 
-    private static async Task<int> ResolveCurrentAsync(IReadOnlyList<string> args)
+    private static async Task<int> LaunchCurrentAsync(IReadOnlyList<string> args)
     {
         var root = ReadRequiredOption(args, "--root");
+        var openCodeArgs = ReadRemainder(args);
         var resolved = await OpenCodeRuntimeSidecarResolver.ResolveFromRootAsync(
             root,
             Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT"),
             CancellationToken.None).ConfigureAwait(false);
-        WriteKeyValue("executablePath", resolved.ExecutablePath);
-        WriteKeyValue("version", resolved.Version);
-        WriteKeyValue("runtimeIdentifier", resolved.Asset.RuntimeIdentifier);
-        return 0;
-    }
+        using var ticket = VerifiedSidecarLaunchTicket.Create(
+            resolved.Asset,
+            resolved.ExecutablePath,
+            resolved.Version);
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = resolved.ExecutablePath,
+            WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            UseShellExecute = false,
+            RedirectStandardInput = false,
+            RedirectStandardOutput = false,
+            RedirectStandardError = false,
+        };
+        var sidecarEnvironmentRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT");
+        OpenCodeSidecarConnectionSecurity.ScrubUnsupportedInheritedEnvironment(startInfo);
+        if (!string.IsNullOrWhiteSpace(sidecarEnvironmentRoot))
+        {
+            startInfo.Environment["OPENCODE_AVALONIA_ENVIRONMENT_ROOT"] = Path.GetFullPath(sidecarEnvironmentRoot);
+        }
+        startInfo.Environment["OPENCODE_DISABLE_AUTOUPDATE"] = "1";
+        foreach (var arg in openCodeArgs)
+        {
+            startInfo.ArgumentList.Add(arg);
+        }
 
-    private static async Task<int> ResolveManagedWslAsync(IReadOnlyList<string> args)
-    {
-        var packageRoot = ReadRequiredOption(args, "--package-root");
-        var stateLabel = ReadRequiredOption(args, "--state-label");
-        var distro = ReadOptionalOption(args, "--distro");
-
-        // Interactive launchers must use the package/dev-staged archive selected by the caller.
-        // Do not let development override variables redirect to an arbitrary preinstalled Linux sidecar.
-        Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_WSL_LINUX_SIDECAR_PATH", null);
-        Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_WSL_PACKAGE_ASSET_ROOT", null);
-
-        var resolved = await OpenCodeRuntimeSidecarResolver.ResolveManagedWslAsync(
-            distro,
-            packageRoot,
-            OpenCodeManagedWslProcessCommandRunner.Shared,
-            requireWindowsHost: true,
-            stateScope: new OpenCodeManagedWslStateScope(stateLabel),
-            CancellationToken.None).ConfigureAwait(false);
-        WriteKeyValue("distro", resolved.Distro);
-        WriteKeyValue("linuxExecutablePath", resolved.LinuxExecutablePath);
-        WriteKeyValue("version", resolved.Version);
-        WriteKeyValue("runtimeIdentifier", resolved.Asset.RuntimeIdentifier);
-        return 0;
+        using var process = OpenCodeManagedSidecarProcessLauncher.StartInteractive(startInfo, ticket);
+        await process.WaitForExitAsync().ConfigureAwait(false);
+        return process.ExitCode;
     }
 
     private static async Task<int> LaunchManagedWslAsync(IReadOnlyList<string> args)
@@ -73,26 +72,26 @@ internal static class Program
         var root = ReadRequiredOption(args, "--package-root");
         var stateLabel = ReadRequiredOption(args, "--state-label");
         var target = ReadOptionalOption(args, "--target") ?? "Wsl";
-        var resolvedDistro = ReadRequiredOption(args, "--resolved-distro");
-        var linuxExecutablePath = ReadRequiredOption(args, "--linux-executable-path");
+        var requestedDistro = ReadOptionalOption(args, "--distro");
         var openCodeArgs = ReadRemainder(args);
 
-        ValidateResolvedManagedWslDistro(resolvedDistro);
-
-        var linuxPathEmpty = string.IsNullOrWhiteSpace(linuxExecutablePath);
-        var linuxPathRelative = !linuxPathEmpty && !linuxExecutablePath.StartsWith("/", StringComparison.Ordinal);
-        if (linuxPathEmpty || linuxPathRelative)
-        {
-            throw new InvalidOperationException(
-                $"Refusing final managed WSL OpenCode launch because linuxExecutablePath is not an absolute Linux path. target={target} root={root} stateLabel={stateLabel} resolvedDistro={resolvedDistro} linuxExecutablePathEmpty={linuxPathEmpty} linuxExecutablePathRelative={linuxPathRelative}.");
-        }
-
-        OpenCodeManagedWslProbeIsolation.ValidateStateEnvironmentLabel(new OpenCodeManagedWslStateScope(stateLabel));
+        var stateScope = new OpenCodeManagedWslStateScope(stateLabel);
+        OpenCodeManagedWslProbeIsolation.ValidateStateEnvironmentLabel(stateScope);
+        Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_WSL_LINUX_SIDECAR_PATH", null);
+        Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_WSL_PACKAGE_ASSET_ROOT", null);
+        var resolved = await OpenCodeRuntimeSidecarResolver.ResolveManagedWslAsync(
+            requestedDistro,
+            root,
+            OpenCodeManagedWslProcessCommandRunner.Shared,
+            requireWindowsHost: true,
+            stateScope,
+            CancellationToken.None).ConfigureAwait(false);
+        ValidateResolvedManagedWslDistro(resolved.Distro);
 
         var wslExe = ResolveWslExe();
         var wslWorkingDirectory = OpenCodeRuntimeSidecarResolver.ResolveWslHostWorkingDirectory(wslExe);
         Console.Error.WriteLine(
-            $"[OpenCode launcher] final WSL launch context: target={target}; root={root}; stateLabel={stateLabel}; resolvedDistro={resolvedDistro}; linuxExecutablePathEmpty={linuxPathEmpty}; linuxExecutablePathRelative={linuxPathRelative}; wslExe={wslExe}; wslWorkingDirectory={wslWorkingDirectory}; openCodeArgCount={openCodeArgs.Count}.");
+            $"[OpenCode launcher] verified WSL launch context: target={target}; root={root}; stateLabel={stateLabel}; resolvedDistro={resolved.Distro}; wslExe={wslExe}; wslWorkingDirectory={wslWorkingDirectory}; openCodeArgCount={openCodeArgs.Count}.");
 
         var startInfo = new ProcessStartInfo
         {
@@ -104,13 +103,16 @@ internal static class Program
             RedirectStandardError = false,
         };
         startInfo.ArgumentList.Add("--distribution");
-        startInfo.ArgumentList.Add(resolvedDistro);
+        startInfo.ArgumentList.Add(resolved.Distro);
         startInfo.ArgumentList.Add("--exec");
         startInfo.ArgumentList.Add("/bin/sh");
         startInfo.ArgumentList.Add("-lc");
         startInfo.ArgumentList.Add(GetWslInteractiveScript());
         startInfo.ArgumentList.Add("oca-opencode-launcher");
-        startInfo.ArgumentList.Add(linuxExecutablePath);
+        startInfo.ArgumentList.Add(resolved.LinuxExecutablePath);
+        startInfo.ArgumentList.Add(OpenCodeManagedWslRunnerSupervisor.EncodeExpectedFacts(
+            resolved.StampSchemaVersion,
+            resolved.ExecutableSha256));
         startInfo.ArgumentList.Add(stateLabel);
         foreach (var arg in openCodeArgs)
         {
@@ -118,7 +120,7 @@ internal static class Program
         }
 
         using var process = Process.Start(startInfo)
-            ?? throw new InvalidOperationException($"Failed to start wsl.exe for final managed WSL OpenCode launch. target={target} root={root} stateLabel={stateLabel} resolvedDistro={resolvedDistro} wslExe={wslExe}.");
+            ?? throw new InvalidOperationException($"Failed to start wsl.exe for verified managed WSL OpenCode launch. target={target} root={root} stateLabel={stateLabel} resolvedDistro={resolved.Distro} wslExe={wslExe}.");
         await process.WaitForExitAsync().ConfigureAwait(false);
         return process.ExitCode;
     }
@@ -219,10 +221,12 @@ internal static class Program
         return """
 set -eu
 sidecar=$1
-state_label=$2
-shift 2
+expected_facts=$2
+state_label=$3
+shift 3
 fail() { printf '%s\n' "$1" >&2; exit 1; }
 case "$sidecar" in /*) ;; *) fail 'OpenCodeAvalonia WSL launcher requires an absolute Linux OpenCode path.' ;; esac
+case "$expected_facts" in ''|*[!A-Za-z0-9_-]*) fail 'OpenCodeAvalonia WSL launcher expected provenance facts are invalid.' ;; esac
 case "$state_label" in ''|.|..|*[!A-Za-z0-9._-]*) fail 'OpenCodeAvalonia WSL launcher state label is invalid.' ;; esac
 command -v realpath >/dev/null 2>&1 || fail 'OpenCodeAvalonia WSL launcher requires realpath.'
 command -v stat >/dev/null 2>&1 || fail 'OpenCodeAvalonia WSL launcher requires stat.'
@@ -252,8 +256,9 @@ chmod 700 "$sidecar_environment_root" "$sidecar_config_root" "$sidecar_data_root
 cd "$native_home" || fail 'OpenCodeAvalonia WSL launcher could not enter native HOME.'
 export OPENCODE_AVALONIA_ENVIRONMENT_ROOT="$sidecar_environment_root"
 export OPENCODE_DISABLE_AUTOUPDATE=1
-exec "$sidecar" "$@"
-""";
+verifier=__OCA_VERIFIER__
+exec /usr/bin/python3 -I -S -c "$verifier" "$expected_facts" "$sidecar" "$@"
+""".Replace("__OCA_VERIFIER__", OpenCodeManagedWslRunnerSupervisor.ShellQuote(OpenCodeManagedWslRunnerSupervisor.VerifiedExecPython), StringComparison.Ordinal);
     }
 
     private static int FailUsage(string message)
@@ -273,18 +278,7 @@ exec "$sidecar" "$@"
     private static void PrintUsage()
     {
         Console.Error.WriteLine("Usage:");
-        Console.Error.WriteLine("  OpenCodeAvalonia.OpenCodeLauncher resolve-current --root <app-or-artifact-root>");
-        Console.Error.WriteLine("  OpenCodeAvalonia.OpenCodeLauncher resolve-managed-wsl --package-root <app-or-artifact-root> --state-label <profile-label> [--distro <Ubuntu|Ubuntu-*>]");
-        Console.Error.WriteLine("  OpenCodeAvalonia.OpenCodeLauncher launch-managed-wsl --package-root <app-or-artifact-root> --state-label <profile-label> --resolved-distro <Ubuntu|Ubuntu-*> --linux-executable-path <absolute-linux-path> [-- <opencode-args>]");
-    }
-
-    private static void WriteKeyValue(string key, string value)
-    {
-        if (value.IndexOfAny(['\r', '\n']) >= 0)
-        {
-            throw new InvalidOperationException($"Resolved {key} contained a newline and cannot be returned to scripts safely.");
-        }
-
-        Console.WriteLine($"{key}={value}");
+        Console.Error.WriteLine("  OpenCodeAvalonia.OpenCodeLauncher launch-current --root <app-or-artifact-root> [-- <opencode-args>]");
+        Console.Error.WriteLine("  OpenCodeAvalonia.OpenCodeLauncher launch-managed-wsl --package-root <app-or-artifact-root> --state-label <profile-label> [--distro <Ubuntu|Ubuntu-*>] [-- <opencode-args>]");
     }
 }

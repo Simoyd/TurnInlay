@@ -1,19 +1,18 @@
 using System.Collections.ObjectModel;
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 
 namespace OpenCodeAvalonia.Runtime;
 
 internal static class OpenCodeRuntimeSidecarResolver
 {
-    private const string CustomSidecarVersionFamilyPrefix = "1.16.2-avalonia.";
-    private const string CustomReleaseVersion = "1.16.2-avalonia.20260608.1";
     private const string CustomDevVersion = "1.16.2-avalonia.dev";
-    private const string CustomReleaseRepository = "Simoyd/opencode";
     private const string ExpectedForkCommit = "91dd2fc84f8803c40efdff7c670d6ecf2aac0429";
-    private const string DevSidecarStampFileName = "opencode-dev-sidecar.stamp.json";
+    internal const string DevSidecarStampFileName = "opencode-dev-sidecar.stamp.json";
+    internal const int MaxStampBytes = 1024 * 1024;
+    private const int MaxStampScalarCharacters = 4096;
 
     private static readonly ReadOnlyCollection<OpenCodeRuntimeSidecarAsset> SupportedAssets =
         new(
@@ -28,17 +27,8 @@ internal static class OpenCodeRuntimeSidecarResolver
 
     private static readonly OpenCodeSelectedRuntimeSidecarIdentity SelectedIdentity =
         new(
-            CustomSidecarVersionFamilyPrefix,
-            CustomReleaseVersion,
             CustomDevVersion,
-            CustomReleaseRepository,
             ExpectedForkCommit);
-
-    public static string ReleaseTag => $"v{CustomReleaseVersion}";
-
-    public static string ExpectedCustomVersionPrefix => CustomSidecarVersionFamilyPrefix;
-
-    public static string ExpectedCustomReleaseVersion => CustomReleaseVersion;
 
     public static string ExpectedCustomDevVersion => CustomDevVersion;
 
@@ -62,11 +52,6 @@ internal static class OpenCodeRuntimeSidecarResolver
 
         asset = match;
         return true;
-    }
-
-    public static Uri GetAssetDownloadUri(OpenCodeRuntimeSidecarAsset asset)
-    {
-        return new Uri($"https://github.com/{CustomReleaseRepository}/releases/download/{ReleaseTag}/{asset.AssetName}");
     }
 
     public static async Task<OpenCodeResolvedRuntimeSidecar> ResolveAsync(CancellationToken cancellationToken)
@@ -98,7 +83,7 @@ internal static class OpenCodeRuntimeSidecarResolver
         // old official caches. Agents must use the repo-recorded fork sidecar
         // produced by the DebugHost ensure script or an explicitly supplied custom artifact.
         throw new InvalidOperationException(
-            $"No valid custom OpenCodeAvalonia sidecar was found. Official anomalyco/opencode sidecars are unsupported for this repo. Run the DebugHost build to create the app-local fork sidecar, or set OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT to the selected custom fork sidecar reporting '{CustomReleaseVersion}' or '{CustomDevVersion}'.");
+            $"No exact stamped OpenCodeAvalonia dev sidecar was found. Run the DebugHost build to create the app-local fork sidecar, or set OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT to an exact stamped '{CustomDevVersion}' artifact matching source commit '{ExpectedForkCommit}'.");
     }
 
     internal static async Task<OpenCodeResolvedRuntimeSidecar> ResolveFromRootAsync(
@@ -200,20 +185,12 @@ internal static class OpenCodeRuntimeSidecarResolver
             expectedBuildProvenance = provisioned.BuildProvenance;
         }
 
-        var version = await ReadManagedWslSidecarVersionAsync(normalizedDistro, linuxExecutablePath, commandRunner, stateScope, cancellationToken).ConfigureAwait(false);
-        var identityKind = GetSelectedSidecarIdentityKind(version);
-        if (identityKind == OpenCodeRuntimeSidecarIdentityKind.Unsupported)
-        {
-            throw new InvalidOperationException(
-                $"Rejected managed WSL OpenCode sidecar '{linuxExecutablePath}' in distro '{normalizedDistro}' because it reported version '{version}'. This repo supports only the selected custom fork sidecar versions '{CustomReleaseVersion}' and '{CustomDevVersion}'.");
-        }
-
         var provenance = await ValidateManagedWslProvenanceAsync(
             asset,
             normalizedDistro,
             linuxExecutablePath,
-            version,
-            identityKind,
+            CustomDevVersion,
+            OpenCodeRuntimeSidecarIdentityKind.Dev,
             commandRunner,
             cancellationToken,
             expectedBuildProvenance).ConfigureAwait(false);
@@ -222,57 +199,46 @@ internal static class OpenCodeRuntimeSidecarResolver
             normalizedDistro,
             linuxExecutablePath,
             asset,
-            $"{sourceDescription} (version {version})",
-            version,
-            identityKind,
+            $"{sourceDescription} (exact stamped version {CustomDevVersion})",
+            CustomDevVersion,
+            OpenCodeRuntimeSidecarIdentityKind.Dev,
             SelectedIdentity,
             provenance.StampSourceMatched,
             provenance.ExecutableHashMatched,
-            expectedBuildProvenance);
+            expectedBuildProvenance,
+            provenance.ExecutableSha256,
+            expectedBuildProvenance is null ? 1 : 2);
     }
 
-    private static async Task<OpenCodeResolvedRuntimeSidecar> ValidateResolvedSidecarAsync(
+    private static Task<OpenCodeResolvedRuntimeSidecar> ValidateResolvedSidecarAsync(
         OpenCodeRuntimeSidecarAsset asset,
         string executablePath,
         string sourceDescription,
         string? sidecarEnvironmentRoot,
         CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         EnsureExecutablePermissions(executablePath);
-        var version = await ReadSidecarVersionAsync(executablePath, sidecarEnvironmentRoot, cancellationToken).ConfigureAwait(false);
-        var identityKind = GetSelectedSidecarIdentityKind(version);
-        if (identityKind == OpenCodeRuntimeSidecarIdentityKind.Unsupported)
-        {
-            throw new InvalidOperationException(
-                $"Rejected OpenCode sidecar '{executablePath}' because it reported version '{version}'. This repo supports only the selected custom fork sidecar versions '{CustomReleaseVersion}' and '{CustomDevVersion}'; official sidecars and arbitrary '{CustomSidecarVersionFamilyPrefix}*' suffixes are not fallbacks.");
-        }
-
-        var provenance = ValidateProvenance(asset, executablePath, version, identityKind);
-        return new OpenCodeResolvedRuntimeSidecar(
+        var provenance = ValidateProvenance(asset, executablePath, CustomDevVersion, OpenCodeRuntimeSidecarIdentityKind.Dev);
+        return Task.FromResult(new OpenCodeResolvedRuntimeSidecar(
             asset,
             executablePath,
-            $"{sourceDescription} '{executablePath}' (version {version})",
-            version,
-            identityKind,
+            $"{sourceDescription} '{executablePath}' (exact stamped version {CustomDevVersion})",
+            CustomDevVersion,
+            OpenCodeRuntimeSidecarIdentityKind.Dev,
             SelectedIdentity,
             provenance.StampSourceMatched,
-            provenance.ExecutableHashMatched);
+            provenance.ExecutableHashMatched));
     }
 
     internal static bool IsCustomSidecarVersion(string version)
     {
-        return GetSelectedSidecarIdentityKind(version) != OpenCodeRuntimeSidecarIdentityKind.Unsupported;
+        return string.Equals(version.Trim(), CustomDevVersion, StringComparison.Ordinal);
     }
 
     internal static OpenCodeRuntimeSidecarIdentityKind GetSelectedSidecarIdentityKind(string version)
     {
-        var normalizedVersion = version.Trim();
-        if (string.Equals(normalizedVersion, CustomReleaseVersion, StringComparison.Ordinal))
-        {
-            return OpenCodeRuntimeSidecarIdentityKind.Release;
-        }
-
-        return string.Equals(normalizedVersion, CustomDevVersion, StringComparison.Ordinal)
+        return string.Equals(version.Trim(), CustomDevVersion, StringComparison.Ordinal)
             ? OpenCodeRuntimeSidecarIdentityKind.Dev
             : OpenCodeRuntimeSidecarIdentityKind.Unsupported;
     }
@@ -283,98 +249,16 @@ internal static class OpenCodeRuntimeSidecarResolver
         string version,
         OpenCodeRuntimeSidecarIdentityKind identityKind)
     {
+        if (identityKind != OpenCodeRuntimeSidecarIdentityKind.Dev
+            || !string.Equals(version.Trim(), CustomDevVersion, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException("Only the exact stamped OpenCodeAvalonia dev sidecar identity is accepted.");
+        }
+
         _ = ValidateProvenance(asset, executablePath, version, identityKind);
     }
 
-    private static async Task<string> ReadSidecarVersionAsync(
-        string executablePath,
-        string? sidecarEnvironmentRoot,
-        CancellationToken cancellationToken)
-    {
-        var startInfo = new ProcessStartInfo
-        {
-            FileName = executablePath,
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            CreateNoWindow = true,
-        };
-        ApplyCurrentRidVersionProbeEnvironment(startInfo, sidecarEnvironmentRoot);
-        startInfo.ArgumentList.Add("--version");
-
-        using var process = new Process { StartInfo = startInfo };
-        if (!process.Start())
-        {
-            throw new InvalidOperationException($"Failed to start OpenCode sidecar '{executablePath}' for version validation.");
-        }
-
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
-        var outputTask = process.StandardOutput.ReadToEndAsync(linked.Token);
-        var errorTask = process.StandardError.ReadToEndAsync(linked.Token);
-        try
-        {
-            await process.WaitForExitAsync(linked.Token).ConfigureAwait(false);
-        }
-        catch
-        {
-            TryKillProcess(process);
-            throw;
-        }
-
-        var output = (await outputTask.ConfigureAwait(false)).Trim();
-        var error = (await errorTask.ConfigureAwait(false)).Trim();
-        if (process.ExitCode != 0)
-        {
-            throw new InvalidOperationException(
-                $"OpenCode sidecar '{executablePath}' failed version validation with exit code {process.ExitCode}. Output: {output} {error}".Trim());
-        }
-
-        var version = string.IsNullOrWhiteSpace(output) ? error : output;
-        if (string.IsNullOrWhiteSpace(version))
-        {
-            throw new InvalidOperationException($"OpenCode sidecar '{executablePath}' did not report a version.");
-        }
-
-        return version.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)[0];
-    }
-
-    private static async Task<string> ReadManagedWslSidecarVersionAsync(
-        string distro,
-        string linuxExecutablePath,
-        IOpenCodeManagedWslCommandRunner commandRunner,
-        OpenCodeManagedWslStateScope stateScope,
-        CancellationToken cancellationToken)
-    {
-        var result = await commandRunner.RunDistroAsync(
-            distro,
-            [
-                "/bin/sh",
-                "-lc",
-                OpenCodeManagedWslProbeIsolation.CreateIsolatedExecScript(),
-                "oca-managed-wsl-version",
-                stateScope.EnvironmentLabel,
-                linuxExecutablePath,
-                "--version",
-            ],
-            TimeSpan.FromSeconds(15),
-            cancellationToken).ConfigureAwait(false);
-        if (result.ExitCode != 0)
-        {
-            throw new InvalidOperationException(
-                $"Managed WSL sidecar '{linuxExecutablePath}' in distro '{distro}' failed version validation with exit code {result.ExitCode}. Output: {result.Output} {result.Error}".Trim());
-        }
-
-        var version = string.IsNullOrWhiteSpace(result.Output) ? result.Error : result.Output;
-        if (string.IsNullOrWhiteSpace(version))
-        {
-            throw new InvalidOperationException($"Managed WSL sidecar '{linuxExecutablePath}' in distro '{distro}' did not report a version.");
-        }
-
-        return version.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)[0];
-    }
-
-    private static async Task<(bool StampSourceMatched, bool ExecutableHashMatched)> ValidateManagedWslProvenanceAsync(
+    private static async Task<OpenCodeManagedWslProvenanceValidation> ValidateManagedWslProvenanceAsync(
         OpenCodeRuntimeSidecarAsset asset,
         string distro,
         string linuxExecutablePath,
@@ -390,10 +274,12 @@ internal static class OpenCodeRuntimeSidecarResolver
             "set -eu",
             $"stamp={ShellQuote(stampPath)}",
             $"exe={ShellQuote(linuxExecutablePath)}",
-            "if [ ! -f \"$stamp\" ]; then",
+            "if [ ! -f \"$stamp\" ] || [ -L \"$stamp\" ]; then",
             "  printf '%s\\n' '__OCA_STAMP_MISSING__'",
             "  exit 0",
             "fi",
+            "[ -f \"$exe\" ] && [ ! -L \"$exe\" ] || { printf '%s\\n' '__OCA_EXECUTABLE_INVALID__'; exit 0; }",
+            $"stamp_size=$(wc -c < \"$stamp\"); [ \"$stamp_size\" -gt 0 ] && [ \"$stamp_size\" -le {MaxStampBytes} ] || {{ printf '%s\\n' '__OCA_STAMP_OVERSIZED__'; exit 0; }}",
             "printf '%s\\n' '__OCA_STAMP_PRESENT__'",
             "cat -- \"$stamp\"",
             "printf '\\n%s\\n' '__OCA_SHA256__'",
@@ -417,7 +303,7 @@ internal static class OpenCodeRuntimeSidecarResolver
             expectedBuildProvenance);
     }
 
-    internal static (bool StampSourceMatched, bool ExecutableHashMatched) ValidateManagedWslProvenanceOutput(
+    internal static OpenCodeManagedWslProvenanceValidation ValidateManagedWslProvenanceOutput(
         OpenCodeRuntimeSidecarAsset asset,
         string distro,
         string linuxExecutablePath,
@@ -432,6 +318,12 @@ internal static class OpenCodeRuntimeSidecarResolver
         {
             throw new InvalidOperationException(
                 $"Rejected managed WSL custom sidecar '{linuxExecutablePath}' in distro '{distro}' because required provenance stamp '{stampPath}' is missing. Managed WSL sidecars must have WSL-side provenance and executable-hash proof; version string validation alone is not accepted.");
+        }
+
+        if (output is "__OCA_STAMP_OVERSIZED__" or "__OCA_EXECUTABLE_INVALID__")
+        {
+            throw new InvalidOperationException(
+                $"Rejected managed WSL custom sidecar '{linuxExecutablePath}' in distro '{distro}' because its provenance stamp or executable is not a bounded regular non-link file.");
         }
 
         const string presentMarker = "__OCA_STAMP_PRESENT__";
@@ -457,9 +349,18 @@ internal static class OpenCodeRuntimeSidecarResolver
             throw new InvalidOperationException($"Managed WSL sidecar provenance validation for '{linuxExecutablePath}' in distro '{distro}' returned incomplete provenance data.");
         }
 
-        using var document = JsonDocument.Parse(stampJson);
+        if (System.Text.Encoding.UTF8.GetByteCount(stampJson) > MaxStampBytes)
+        {
+            throw new InvalidOperationException($"Managed WSL sidecar provenance stamp '{stampPath}' exceeds its safe size limit.");
+        }
+
+        using var document = JsonDocument.Parse(stampJson, new JsonDocumentOptions { MaxDepth = 16 });
+        ValidateNoDuplicateStampProperties(document.RootElement, stampPath);
         ValidateProvenanceStampFields(document.RootElement, actualHash, asset, stampPath, version, expectedBuildProvenance);
-        return (StampSourceMatched: true, ExecutableHashMatched: true);
+        return new OpenCodeManagedWslProvenanceValidation(
+            StampSourceMatched: true,
+            ExecutableHashMatched: true,
+            ExecutableSha256: actualHash.ToUpperInvariant());
     }
 
     internal static string ResolveWslExecutablePath()
@@ -522,20 +423,48 @@ internal static class OpenCodeRuntimeSidecarResolver
         var stampPath = Path.Combine(Path.GetDirectoryName(executablePath) ?? string.Empty, DevSidecarStampFileName);
         if (!File.Exists(stampPath))
         {
-            if (identityKind == OpenCodeRuntimeSidecarIdentityKind.Dev)
-            {
-                throw new InvalidOperationException(
-                    $"Rejected custom dev sidecar '{executablePath}' because required provenance stamp '{stampPath}' is missing. The selected dev sidecar identity must be produced by the repo DebugHost sidecar workflow.");
-            }
-
-            return (StampSourceMatched: true, ExecutableHashMatched: true);
+            throw new InvalidOperationException(
+                $"Rejected custom dev sidecar '{executablePath}' because required provenance stamp '{stampPath}' is missing. Version-only sidecars are not accepted.");
         }
 
-        using var document = JsonDocument.Parse(File.ReadAllText(stampPath));
+        using var document = ReadBoundedStamp(stampPath);
         var actualHash = GetFileSha256(executablePath);
         ValidateProvenanceStampFields(document.RootElement, actualHash, asset, stampPath, version);
 
         return (StampSourceMatched: true, ExecutableHashMatched: true);
+    }
+
+    internal static void ValidateBoundProvenance(
+        OpenCodeRuntimeSidecarAsset asset,
+        ReadOnlySpan<byte> stampBytes,
+        string actualHash,
+        string stampDescription,
+        string version,
+        OpenCodeManagedWslBuildProvenance? expectedBuildProvenance = null)
+    {
+        if (stampBytes.IsEmpty || stampBytes.Length > MaxStampBytes)
+        {
+            throw new InvalidOperationException($"Sidecar provenance stamp '{stampDescription}' exceeds its safe size limit.");
+        }
+
+        try
+        {
+            _ = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true).GetString(stampBytes);
+        }
+        catch (DecoderFallbackException ex)
+        {
+            throw new InvalidOperationException($"Sidecar provenance stamp '{stampDescription}' is not strict UTF-8.", ex);
+        }
+
+        using var document = JsonDocument.Parse(stampBytes.ToArray(), new JsonDocumentOptions
+        {
+            AllowTrailingCommas = false,
+            CommentHandling = JsonCommentHandling.Disallow,
+            MaxDepth = 32,
+        });
+        ValidateNoDuplicateStampProperties(document.RootElement, stampDescription);
+        ValidateStampScalarBounds(document.RootElement, stampDescription);
+        ValidateProvenanceStampFields(document.RootElement, actualHash, asset, stampDescription, version, expectedBuildProvenance);
     }
 
     private static void ValidateProvenanceStampFields(
@@ -551,12 +480,20 @@ internal static class OpenCodeRuntimeSidecarResolver
         var rid = GetRequiredString(identity, "runtimeIdentifier", stampPath);
         var parentGitlink = GetRequiredString(identity, "parentGitlink", stampPath);
         var upstreamCommit = GetRequiredString(identity, "upstreamCommit", stampPath);
+        var executableName = GetRequiredString(identity, "executableName", stampPath);
         var executableHash = GetStampedExecutableHash(root, stampPath);
 
-        if (!string.Equals(stampedVersion, version, StringComparison.Ordinal)
+        var requiredSchemaVersion = expectedBuildProvenance is null ? 1 : 2;
+
+        if (!root.TryGetProperty("schemaVersion", out var schemaVersion)
+            || schemaVersion.ValueKind != JsonValueKind.Number
+            || !schemaVersion.TryGetInt32(out var actualSchemaVersion)
+            || actualSchemaVersion != requiredSchemaVersion
+            || !string.Equals(stampedVersion, version, StringComparison.Ordinal)
             || !string.Equals(rid, asset.RuntimeIdentifier, StringComparison.Ordinal)
             || !string.Equals(parentGitlink, ExpectedForkCommit, StringComparison.Ordinal)
             || !string.Equals(upstreamCommit, ExpectedForkCommit, StringComparison.Ordinal)
+            || !string.Equals(executableName, asset.ExecutableName, StringComparison.Ordinal)
             || !string.Equals(executableHash, actualHash, StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException(
@@ -565,11 +502,7 @@ internal static class OpenCodeRuntimeSidecarResolver
 
         if (expectedBuildProvenance is not null)
         {
-            if (!root.TryGetProperty("schemaVersion", out var schemaVersion)
-                || schemaVersion.ValueKind != JsonValueKind.Number
-                || !schemaVersion.TryGetInt32(out var actualSchemaVersion)
-                || actualSchemaVersion != 2
-                || !root.TryGetProperty("buildProvenance", out var actualBuildProvenance)
+            if (!root.TryGetProperty("buildProvenance", out var actualBuildProvenance)
                 || !string.Equals(JsonSerializer.Serialize(actualBuildProvenance), expectedBuildProvenance.CanonicalJson, StringComparison.Ordinal))
             {
                 throw new InvalidOperationException(
@@ -633,30 +566,92 @@ internal static class OpenCodeRuntimeSidecarResolver
         return Convert.ToHexString(SHA256.HashData(stream));
     }
 
-    private static void ApplyCurrentRidVersionProbeEnvironment(ProcessStartInfo startInfo, string? sidecarEnvironmentRoot)
+    private static JsonDocument ReadBoundedStamp(string stampPath)
     {
-        if (string.IsNullOrWhiteSpace(sidecarEnvironmentRoot))
+        var info = new FileInfo(stampPath);
+        if (info.Length <= 0 || info.Length > MaxStampBytes)
         {
-            return;
+            throw new InvalidOperationException($"Sidecar provenance stamp '{stampPath}' exceeds its safe size limit.");
         }
 
-        var root = Path.GetFullPath(sidecarEnvironmentRoot);
-        OpenCodeSidecarConnectionSecurity.ScrubUnsupportedInheritedEnvironment(startInfo);
-        OpenCodeServerProcess.ApplySidecarStateEnvironment(startInfo, root);
-        startInfo.Environment["OPENCODE_DISABLE_AUTOUPDATE"] = "1";
-    }
-
-    private static void TryKillProcess(Process process)
-    {
+        var bytes = File.ReadAllBytes(stampPath);
+        JsonDocument document;
         try
         {
-            if (!process.HasExited)
+            document = JsonDocument.Parse(bytes, new JsonDocumentOptions
             {
-                process.Kill(entireProcessTree: true);
-            }
+                AllowTrailingCommas = false,
+                CommentHandling = JsonCommentHandling.Disallow,
+                MaxDepth = 16,
+            });
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidOperationException($"Sidecar provenance stamp '{stampPath}' is malformed.", ex);
+        }
+
+        try
+        {
+            ValidateNoDuplicateStampProperties(document.RootElement, stampPath);
+            return document;
         }
         catch
         {
+            document.Dispose();
+            throw;
+        }
+    }
+
+    private static void ValidateNoDuplicateStampProperties(JsonElement element, string stampPath)
+    {
+        if (element.ValueKind == JsonValueKind.Object)
+        {
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var property in element.EnumerateObject())
+            {
+                if (!names.Add(property.Name))
+                {
+                    throw new InvalidOperationException($"Sidecar provenance stamp '{stampPath}' contains duplicate property '{property.Name}'.");
+                }
+
+                ValidateNoDuplicateStampProperties(property.Value, stampPath);
+            }
+        }
+        else if (element.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in element.EnumerateArray())
+            {
+                ValidateNoDuplicateStampProperties(item, stampPath);
+            }
+        }
+    }
+
+    private static void ValidateStampScalarBounds(JsonElement element, string stampPath)
+    {
+        if (element.ValueKind == JsonValueKind.String
+            && (element.GetString()?.Length ?? 0) > MaxStampScalarCharacters)
+        {
+            throw new InvalidOperationException($"Sidecar provenance stamp '{stampPath}' contains a string exceeding {MaxStampScalarCharacters} characters.");
+        }
+
+        if (element.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var property in element.EnumerateObject())
+            {
+                if (property.Name.Length > MaxStampScalarCharacters)
+                {
+                    throw new InvalidOperationException($"Sidecar provenance stamp '{stampPath}' contains an oversized property name.");
+                }
+
+                ValidateStampScalarBounds(property.Value, stampPath);
+            }
+        }
+        else if (element.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in element.EnumerateArray())
+            {
+                ValidateStampScalarBounds(item, stampPath);
+            }
         }
     }
 
@@ -712,18 +707,18 @@ internal static class OpenCodeRuntimeSidecarResolver
         }
 
         var fullRoot = Path.GetFullPath(root);
-        foreach (var candidate in GetExecutableCandidates(fullRoot, asset))
+        var candidates = GetExecutableCandidates(fullRoot, asset)
+            .Where(File.Exists)
+            .Select(Path.GetFullPath)
+            .Distinct(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal)
+            .ToArray();
+        if (candidates.Length > 1)
         {
-            if (!File.Exists(candidate))
-            {
-                continue;
-            }
-
-            executablePath = candidate;
-            return true;
+            throw new InvalidOperationException($"Sidecar root '{fullRoot}' is ambiguous because it contains multiple executable candidates for RID '{asset.RuntimeIdentifier}'.");
         }
 
-        return false;
+        executablePath = candidates.FirstOrDefault() ?? string.Empty;
+        return executablePath.Length > 0;
     }
 
     private static IEnumerable<string> GetExecutableCandidates(string root, OpenCodeRuntimeSidecarAsset asset)
@@ -741,27 +736,28 @@ internal static class OpenCodeRuntimeSidecarResolver
 
     private static void EnsureExecutablePermissions(string executablePath)
     {
+        var attributes = File.GetAttributes(executablePath);
+        if ((attributes & FileAttributes.ReparsePoint) != 0)
+        {
+            throw new InvalidOperationException($"Rejected sidecar executable '{executablePath}' because links and reparse points are not accepted.");
+        }
+
         if (OperatingSystem.IsWindows())
         {
             return;
         }
 
-        File.SetUnixFileMode(
-            executablePath,
-            UnixFileMode.UserRead
-            | UnixFileMode.UserWrite
-            | UnixFileMode.UserExecute
-            | UnixFileMode.GroupRead
-            | UnixFileMode.GroupExecute
-            | UnixFileMode.OtherRead
-            | UnixFileMode.OtherExecute);
+        var mode = File.GetUnixFileMode(executablePath);
+        if ((mode & (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) == 0)
+        {
+            throw new InvalidOperationException($"Rejected sidecar executable '{executablePath}' because it is not already executable.");
+        }
     }
 }
 
 internal enum OpenCodeRuntimeSidecarIdentityKind
 {
     Unsupported,
-    Release,
     Dev,
 }
 
@@ -785,17 +781,18 @@ internal sealed record OpenCodeResolvedManagedWslSidecar(
     OpenCodeSelectedRuntimeSidecarIdentity SelectedIdentity,
     bool StampSourceMatched,
     bool ExecutableHashMatched,
-    OpenCodeManagedWslBuildProvenance? BuildProvenance);
+    OpenCodeManagedWslBuildProvenance? BuildProvenance,
+    string ExecutableSha256,
+    int StampSchemaVersion);
+
+internal readonly record struct OpenCodeManagedWslProvenanceValidation(
+    bool StampSourceMatched,
+    bool ExecutableHashMatched,
+    string ExecutableSha256);
 
 internal sealed record OpenCodeSelectedRuntimeSidecarIdentity(
-    string VersionFamilyPrefix,
-    string ReleaseVersion,
     string DevVersion,
-    string ReleaseRepository,
-    string ExpectedForkSourceCommit)
-{
-    public IReadOnlyCollection<string> AcceptedVersions { get; } = [ReleaseVersion, DevVersion];
-}
+    string ExpectedForkSourceCommit);
 
 internal sealed record OpenCodeRuntimeSidecarAsset(
     string RuntimeIdentifier,

@@ -1745,7 +1745,7 @@ public sealed partial class OpenCodeRuntimeSession
         }
     }
 
-    public async Task RecordApprovalDecisionAsync(
+    private async Task RecordApprovalDecisionAsync(
         OpenCodeApprovalRequest request,
         OpenCodeApprovalDecision decision,
         CancellationToken cancellationToken = default)
