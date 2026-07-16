@@ -854,9 +854,9 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
                 TimeSpan.FromSeconds(30),
                 () => DescribeSession(session));
             await WaitUntilAsync(
-                () => HasCompletedSubmitReconciliation(runtimeSession),
+                () => HasCompletedSubmitReconciliation(runtimeSession, firstPrompt),
                 TimeSpan.FromSeconds(30),
-                () => DescribeSession(session));
+                () => DescribeSessionWithRefreshTrace(runtimeSession));
             Assert.True(session.Capabilities.SupportsActiveRunPromptFollowUp);
 
             await activeRunPromptSession.SubmitActiveRunPromptAsync(new OpenCodePromptSubmission(followUpPrompt, Array.Empty<OpenCodePromptAttachment>()));
@@ -946,6 +946,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
             }, GetRuntimeStorageRoot(environmentRoot));
             Assert.NotNull(runner.Session);
             var session = runner.Session!;
+            var runtimeSession = Assert.IsType<OpenCodeRuntimeSession>(session);
             var changeCount = 0;
             session.Changed += (_, _) => Interlocked.Increment(ref changeCount);
 
@@ -965,6 +966,10 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
                     && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => !string.IsNullOrWhiteSpace(part.Text))),
                 TimeSpan.FromSeconds(90));
             await WaitUntilAsync(() => session.State == OpenCodeSessionState.Ready, TimeSpan.FromSeconds(60), () => DescribeSession(session));
+            await WaitUntilAsync(
+                () => HasCompletedSubmitReconciliation(runtimeSession, prompt),
+                TimeSpan.FromSeconds(30),
+                () => DescribeSessionWithRefreshTrace(runtimeSession));
 
             var cancelPrompt = $"OCA runner cancel proof {Guid.NewGuid():N}";
             provider.DelayChatCompletionForBodyContaining(cancelPrompt, TimeSpan.FromSeconds(5));
@@ -1861,7 +1866,12 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
                           && item.IsComplete
                           && !string.IsNullOrWhiteSpace(item.FinalOutputMessageId)
                           && session.Messages.Any(message => string.Equals(message.Id, item.FinalOutputMessageId, StringComparison.Ordinal))),
-                TimeSpan.FromSeconds(30));
+                TimeSpan.FromSeconds(30),
+                () =>
+                {
+                    var window = Assert.IsAssignableFrom<IOpenCodeTranscriptWindowSession>(session).TranscriptWindow;
+                    return $"{DescribeSessionWithRefreshTrace(Assert.IsType<OpenCodeRuntimeSession>(session))}; Window={window.Status}; SupportsBoundaries={session.Capabilities.SupportsAuthoritativeWorkBoundaries}; Boundaries={boundarySession.WorkBoundaries.Count}";
+                });
             var boundary = Assert.Single(boundarySession.WorkBoundaries.Where(item => string.Equals(item.StartMessageId, userMessage.Id, StringComparison.Ordinal)));
             Assert.True(boundary.IsComplete);
             Assert.False(string.IsNullOrWhiteSpace(boundary.FinalOutputMessageId));
@@ -2435,33 +2445,43 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
         return $"SessionId={session.SessionId}; State={session.State}; Status={session.StatusText}; LastError={session.LastError ?? "<none>"}; Messages={session.Messages.Count}; Tools={session.ToolActivities.Count}";
     }
 
-    private static bool HasCompletedSubmitReconciliation(OpenCodeRuntimeSession session)
+    private static string DescribeSessionWithRefreshTrace(OpenCodeRuntimeSession session)
     {
         var trace = session.ExportDiagnosticTraceWindows();
-        return EnumerateRefreshSummaries(trace).Any(static summary =>
-            string.Equals(summary.Source, "submit", StringComparison.Ordinal)
-            && string.Equals(summary.Status, "complete", StringComparison.Ordinal)
-            && summary.PendingLiveMessageCountAfterMerge == 0
-            && summary.PendingLivePartCountAfterMerge == 0);
+        var windows = trace.Completed
+            .Concat(trace.Current is null ? [] : [trace.Current])
+            .ToArray();
+        var refreshes = windows
+            .SelectMany(static window => window.RefreshSummaries)
+            .OrderBy(static summary => summary.Sequence)
+            .TakeLast(8)
+            .Select(static summary => $"{summary.Sequence}:{summary.Source}:{summary.Status}:{summary.SelectedRoutes}:{summary.MergeOutcome}:text{summary.LoadedSnapshotAssistantAnswerLength}>{summary.PostMergeAssistantAnswerLength}:rev{summary.RefreshStartedLiveRevision}>{summary.RefreshCompletedLiveRevision}:pending{summary.PendingLiveMessageCountAfterMerge}/{summary.PendingLivePartCountAfterMerge}");
+        var events = windows
+            .SelectMany(static window => window.Events)
+            .Where(static entry => entry.Phase is "refresh" or "transcript-window")
+            .OrderBy(static entry => entry.Sequence)
+            .TakeLast(12)
+            .Select(static entry => $"{entry.Sequence}:{entry.Phase}:{entry.Action}:{entry.Status ?? "-"}");
+        return $"{DescribeSession(session)}; Refreshes=[{string.Join('|', refreshes)}]; Events=[{string.Join('|', events)}]";
     }
 
-    private static IEnumerable<OpenCodeRuntimeDiagnosticRefreshSummary> EnumerateRefreshSummaries(OpenCodeRuntimeDiagnosticTraceSnapshot trace)
+    private static bool HasCompletedSubmitReconciliation(OpenCodeRuntimeSession session, string expectedPrompt)
     {
-        if (trace.Current is not null)
+        if (session.TranscriptWindow.Status != OpenCodeTranscriptWindowStatus.Complete
+            || !session.Messages.Any(message => MessageContainsText(message, expectedPrompt)))
         {
-            foreach (var summary in trace.Current.RefreshSummaries)
-            {
-                yield return summary;
-            }
+            return false;
         }
 
-        foreach (var window in trace.Completed)
-        {
-            foreach (var summary in window.RefreshSummaries)
-            {
-                yield return summary;
-            }
-        }
+        var trace = session.ExportDiagnosticTraceWindows();
+        return trace.Completed
+            .Concat(trace.Current is null ? [] : [trace.Current])
+            .SelectMany(static window => window.RefreshSummaries)
+            .Any(static summary =>
+                string.Equals(summary.Status, "complete", StringComparison.Ordinal)
+                && summary.SelectedRoutes.Contains("session.transcript-window", StringComparison.Ordinal)
+                && summary.PendingLiveMessageCountAfterMerge == 0
+                && summary.PendingLivePartCountAfterMerge == 0);
     }
 
     private static bool Contains(string? value, string expected)

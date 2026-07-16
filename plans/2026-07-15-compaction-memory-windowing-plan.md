@@ -4,21 +4,22 @@ Date: 2026-07-15
 
 ## Status
 
-- Frozen plan: **Plan v5**, terminal targeted remediation verified; implementation closeout is active.
+- Frozen plan: **Plan v5**, terminal targeted remediation verified; automated implementation closeout is complete.
 - Planning state: **planning-saturated**; targeted reviewer `session-id-0247` found no material findings under PV4-01 through PV4-15 coverage.
-- Implementation state: Phases 1-4 are implemented; Core/Runtime focused tests and the Runtime fast project are green. Exact artifact validation exposed pre-HTTP-schema versus emitted-wire count mismatches in message bodies, optional-turn fields, and empty arrays. Published upstream commit `9d8ba362e41d5c6a331e73e12b525281d71c2f0f` contains all three corrections and is selected by the candidate gitlink and both operational pins.
-- Confidence: high on source behavior and deterministic Runtime coverage; exact follow-up artifact behavior, final cumulative review, managed/native attribution, and Windows responsiveness remain outstanding.
-- Next action: force-build the exact selected follow-up, rerun exact selected-artifact and broad validation, remove the ten superseded legacy Controls tests, then freeze and review the final candidate.
-- Manual blocker/bypass ledger: **4 open implementation/closeout resources; no bypass accepted**.
+- Implementation state: Phases 1-5 are implemented. Published upstream commit `9d8ba362e41d5c6a331e73e12b525281d71c2f0f` contains all three emitted-wire count corrections, is selected by the candidate gitlink and both operational pins, and passes the exact current-RID selected-artifact suite **54/54**. The ten superseded Controls tests are removed rather than skipped.
+- Confidence: high on source behavior, deterministic ownership/limit coverage, exact selected-artifact behavior, and automated Linux/current-RID validation. Managed/native attribution, the private legacy conversation, Windows responsiveness, and operator visual acceptance remain explicitly unclaimed manual evidence.
+- Next action: preserve the final candidate in the repo-required local task-branch commit; run the manual Windows protocol only with explicit operator authorization when the final 20 GiB/responsiveness claim is needed.
+- Manual blocker/bypass ledger: **2 open conditional manual resources; no bypass accepted**.
 
 ## Current Implementation Evidence
 
 - Exact artifact validation proved that `3b475cb33cd8c9de28f066ad6cffa24e0bfa727b` declared tail counts before `SessionV1.WithParts` HTTP schema encoding; legacy user `mode` fields accounted for the first difference. Published follow-up `e5f6677bb5d7e9a8a2d77ce3bbd8a11a12f1c53c` normalized bounded tail/archive arrays and improved the exact suite to **43 passed and 11 failed**. Published follow-up `bfaa0e0aa94b8e016b6817eeb39465d8ba0f660d` fixed optional-turn encoding and improved the exact suite to **48 passed and 6 failed**. Root-cause review `session-id-0242` identified that five startup failures declared zero units/bytes for emitted `[]`, while one test observed a valid incomplete boundary before immediately requiring completion. Published selected follow-up `9d8ba362e41d5c6a331e73e12b525281d71c2f0f` declares exact empty-array sizes; the parent test now waits for the exact complete boundary. Focused source proof passes **10/10 with 114 assertions**, and the static selected-route boundary test passes **1/1**.
 - Upstream `packages/opencode` and `packages/core` typechecks remain blocked only by the documented unrelated baseline errors in `src/mcp/index.ts`, `src/tool/task.ts`, `test/session/compaction.test.ts`, and `test/environment.test.ts`.
-- Runtime primary session coverage passes **377/377**; Runtime fast passes **1,267**, with **4 Windows-only skips** and **0 failures**.
-- Focused descriptor-template, body materialization/drain, source reservation release, and serial A→B transport coverage passes. The Controls fast project passes **544**, with **10 superseded legacy body-bearing tests still skipped and pending source deletion**.
-- The first canonical solution run found one deterministic JSON-constructor ambiguity and one Avalonia headless isolation failure. The constructor was fixed and its exact Core test passes; the exact SampleHost rerun passes and remains classified as an intermittent validation result until the canonical suite is rerun.
-- SidecarEnsure focused validation and forced exact-source builds pass for each parent-recorded published candidate. Exact `Risk=RuntimeSidecar` progression is **19/33**, **43/11**, then **48/6** as the three wire-count mechanisms were isolated; no source-only or local-only-gitlink bypass is accepted. The selected `9d8ba362e41d5c6a331e73e12b525281d71c2f0f` artifact rerun is pending.
+- Runtime primary session coverage passes **377/377**; final Runtime fast passes **1,269**, with **4 Windows-only skips** and **0 failures**.
+- Focused descriptor-template, body materialization/drain, source reservation release, and serial A→B transport coverage passes. Controls fast passes **544/544** with **0 skips** after deleting the ten superseded body-bearing methods.
+- Final solution rebuild passes with **0 warnings and 0 errors**. The repeated canonical non-slow solution run passes Core **36**, Runtime **1,269** with four Windows-only skips, Controls **544**, DebugHost **86**, Zellij SampleHost **326**, LSP Broker **13**, and Live Smoke **6**. One preceding run exposed an unrelated queued-timer test race; its exact rerun and the full repeated canonical run passed.
+- SidecarEnsure focused validation and forced exact-source builds pass for each parent-recorded published candidate. Exact `Risk=RuntimeSidecar` progression was **19/33**, **43/11**, and **48/6** while the three wire-count mechanisms were isolated; the final selected `9d8ba362e41d5c6a331e73e12b525281d71c2f0f` artifact passes **54/54** with no source-only or local-only-gitlink bypass.
+- Final slow-risk validation passes: TranscriptRendering **104/104**, TranscriptScroll **18/18**, ControlRichSurface **38/38**, and RuntimeSidecar **54/54**. The complete all-slow run passes Runtime **16/16** and Controls **19/19**. An earlier all-slow run exposed a smoke observer that inspected only the active diagnostic window after submit evidence rotated to retained history; the prompt-bound observer was corrected, its focused scenarios passed, and both RuntimeSidecar and all-slow were rerun successfully.
 
 ## Goal
 
@@ -84,24 +85,26 @@ Human decision: none.
 | R11 | New route behavior is proven in source and against the exact selected current-RID custom sidecar artifact; source/fake proof is supplemental. |
 | R12 | APIs/callers/docs/decisions/tests/pins/gitlink, validation evidence, blocker ledger, upstream reachability, and local task-branch handoff are reconciled before implementation closeout. |
 
-## Authority And Evidence Inventory
+## Pre-Implementation Authority And Evidence Inventory
+
+This inventory and the owner graph below preserve the verified baseline used to design Plan v5; they are historical execution evidence, not current product truth. Current behavior lives in `docs/architecture/current-state.md`, `docs/reference/control-contract.md`, and `docs/reference/transcript-projection.md`.
 
 | Source | Quality | Planning conclusion |
 | --- | --- | --- |
 | User requirements captured in Plan v1 and conversation handoff | Locked outcome | Full host data/UI eviction, current tail plus at most one archive, no viewport-virtualization substitute. |
 | `AGENTS.md` | Repo authority | Selected custom-sidecar-only path, reusable product under `src/`, host-owned shell, preview APIs not shape-locked. |
-| `docs/architecture/current-state.md` | Current truth | Selected candidate gitlink is published transcript-window remediation commit `9d8ba362e41d5c6a331e73e12b525281d71c2f0f`; final route-specific selected-artifact proof is in progress. |
-| `docs/reference/control-contract.md` | Current contract | `Messages`, direct recall, and snapshot v1 expose/retain full bodies and require migration. |
-| `docs/reference/transcript-projection.md` | Projection authority | Runtime keeps full live history and Controls embeds local archive details today. |
+| `docs/architecture/current-state.md` | Current truth | Selected candidate gitlink is published transcript-window remediation commit `9d8ba362e41d5c6a331e73e12b525281d71c2f0f`; exact current-RID selected-artifact proof passes **54/54**. |
+| `docs/reference/control-contract.md` | Pre-implementation contract baseline | `Messages`, direct recall, and snapshot v1 exposed/retained full bodies and required migration. |
+| `docs/reference/transcript-projection.md` | Pre-implementation projection baseline | Runtime kept full live history and Controls embedded local archive details. |
 | Current Core/Runtime/Controls/SampleHost source | Direct static evidence | Owner graph below is present. |
 | Selected upstream source at `/home/operator/source/repos/OpenCodeAvalonia/upstream/opencode` | Direct static evidence aligned to gitlink | Current `/turns` and `/compacted_range` hydrate `session.messages`; V1 part metadata/body share JSON; synchronized event projectors and bounded paging provide implementation seams. |
 | Git history `7211d21`, `5d42127` | Historical evidence | Lazy archive behavior existed; later correctness work restored recursive archive fingerprinting. |
 | Reviews listed below | Independent static evidence | Plan v4 over-expanded into adjacent global mechanisms; root-cause review produced this reduced candidate. |
 | User-reported roughly 20 GiB/workspace slowdown | Unattributed symptom | Managed, native Avalonia/Skia, host private bytes, and sidecar must be measured separately. |
 
-Unavailable planning evidence remains unavailable: implemented routes, exact candidate artifact, heap/root dump, native trace, private legacy database, and authorized Windows GUI run.
+During planning, implemented routes, the exact candidate artifact, heap/root dumps, native traces, the private legacy database, and an authorized Windows GUI run were unavailable. Implementation and exact-artifact evidence are now recorded above; heap/native/private-database/Windows GUI evidence remains manual and unclaimed.
 
-## Verified Current Owner Graph
+## Verified Pre-Implementation Owner Graph
 
 | Layer | Current owner/path | Required replacement |
 | --- | --- | --- |
@@ -361,9 +364,9 @@ Legend: **S** source review, **D** deterministic executable, **A** exact artifac
 
 Weak-reference checks are secondary tripwires: create targets in non-inlined helpers, release locals/closures, drain operations/dispatcher, assert owner ledger zero, then one bounded full-GC/finalizer cycle. Never assert committed-page return as correctness.
 
-## Later Validation Commands
+## Final Validation Commands
 
-Exact focused test names are added with implementation, followed by:
+Implementation added the exact focused tests and completed these final gates:
 
 1. focused upstream package tests/typecheck/SDK generation from approved package directories;
 2. focused Core/Runtime/Controls/SampleHost tests and appropriate solution build, timeout at least 600 seconds;
@@ -471,7 +474,7 @@ Conditional future decisions only: breaking range shape if additive evolution is
 
 - No planning-critical blocker remains. The rows below are implementation/runtime/manual proof limits, not planning gaps.
 - Atomic projection/revision publication and exclusive legacy indexing are source-planned. Failure invokes the mandatory stop conditions; no full fallback.
-- Exact route/artifact behavior is not implemented or executed.
+- Exact route/artifact behavior is implemented and passes the selected current-RID artifact suite **54/54**; Windows/manual performance attribution remains separate.
 - The reported allocation split is unknown. Final causal/performance claims require separate managed/native/sidecar evidence.
 - The original persisted conversation is private operator state; synthetic proof does not prove that exact database.
 - Cancellation-insensitive archive actions can quarantine one source slot until termination.
@@ -508,9 +511,9 @@ Stop and re-plan or ask the named conditional decision if:
 - [x] Completed Phase 0 atomicity/exclusivity feasibility review `session-id-0246`: synchronized projection is transaction-atomic; durable indexing needs new admission/lease/direct-writer coverage and bounded part paging.
 - [x] Implement Phase 1 selected-sidecar projection, indexing, bounded routes, focused proof, publication, and reachable gitlink selection.
 - [x] Implement Phase 2 Core/Runtime bounded-window ownership and body-free snapshots; Runtime primary and fast coverage pass.
-- [ ] Complete Phase 3 closeout for Controls residency, hard eviction, action draining, per-source exclusivity, and parity UI; current descriptor/materialization replacement coverage passes, but ten superseded legacy body-bearing test methods still need source deletion before clean completion.
+- [x] Complete Phase 3 closeout for Controls residency, hard eviction, action draining, per-source exclusivity, and parity UI; descriptor/materialization replacement coverage passes and the ten superseded legacy body-bearing test methods are deleted.
 - [x] Implement Phase 4 SampleHost actual-detach draining; the SampleHost suite passes with exact pre-detach drain selection across stable, refresh, rebuild, hidden, placeholder, and reparent paths.
-- [ ] Complete Phase 5 provenance, docs, exact-artifact, automated validation, review, and local handoff.
+- [x] Complete Phase 5 provenance, docs, exact-artifact, automated validation, final direct review, and local task-branch handoff.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -520,13 +523,13 @@ Stop and re-plan or ask the named conditional decision if:
 | Wire-count follow-up publication | R11, R12 | Explicit authorization and credentials to publish exact local commit `e5f6677bb5d7e9a8a2d77ce3bbd8a11a12f1c53c` to `origin/avalonia/compaction-memory-windowing` | External mutation required a new exact-SHA authorization because the earlier authorization covered only `3b475cb33cd8c9de28f066ad6cffa24e0bfa727b` | None; no local-only parent gitlink commit | Authorized in current thread | Resolved | Published, verified at the approved remote branch, and selected by the candidate gitlink and pins. |
 | Turn-count follow-up publication | R11, R12 | Explicit authorization and credentials to publish exact commit `bfaa0e0aa94b8e016b6817eeb39465d8ba0f660d` to `origin/avalonia/compaction-memory-windowing` | The exact `e5f6677bb5d7e9a8a2d77ce3bbd8a11a12f1c53c` artifact exposed a distinct optional-turn encoding mismatch and external mutation required another exact-SHA authorization | None; no local-only parent gitlink commit | Authorized in current thread | Resolved | Published, verified at the approved remote branch, and selected by the candidate gitlink and pins. |
 | Empty-array follow-up publication | R11, R12 | Explicit authorization and credentials to publish exact commit `9d8ba362e41d5c6a331e73e12b525281d71c2f0f` to `origin/avalonia/compaction-memory-windowing` | Cumulative exact proof exposed invalid zero counts for emitted empty arrays and external mutation required another exact-SHA authorization | None; no local-only parent gitlink commit | Authorized in current thread | Resolved | Published, verified at the approved remote branch, and selected by the candidate gitlink and pins. |
-| Exact selected route artifact | R2, R5, R10, R11 | Current-RID `1.16.2-avalonia.dev` artifact stamped to published empty-array follow-up `9d8ba362e41d5c6a331e73e12b525281d71c2f0f` | Requires forced exact-source build and live route validation after pin alignment | No bypass; source/fake-server proof remains supplemental | Not applicable | In progress | Force-build and rerun route-specific and broad `Risk=RuntimeSidecar` lanes. |
-| Reported legacy conversation | Final claim for original data | Operator-controlled sanitized copy or explicit bounded-index/profile checkpoint | Real database is private runtime state and not authorized | Synthetic fixture proves mechanics only | Pending only if final claim includes that database | Open for implementation closeout | Ask scoped checkpoint after automated candidate passes or retain limitation. |
-| Windows managed/native/profile and visual proof | Final 20 GiB/responsiveness/UI claim | Explicit operator authorization and manual QA checkpoint | GUI launch is prohibited by default; no candidate exists | Automated ownership proof cannot substitute | Not requested; no acceptance inferred | Open for implementation closeout | Request exact run only after automated final candidate passes. |
-| Representative component-limit fit | R6, R9 | Phase-specific deterministic fixtures and final profiling | Max-confidence forbids builds/tests/profiling | None; limits may tighten, raising requires decision | Not needed; engineering evidence pending | Open for owning implementation phases | Run each gate only after its component exists; stop if representative data does not fit. |
+| Exact selected route artifact | R2, R5, R10, R11 | Current-RID `1.16.2-avalonia.dev` artifact stamped to published empty-array follow-up `9d8ba362e41d5c6a331e73e12b525281d71c2f0f` | Requires forced exact-source build and live route validation after pin alignment | No bypass; source/fake-server proof remains supplemental | Not applicable | Resolved | Forced exact-source provisioning passes; exact `Risk=RuntimeSidecar` passes **54/54** and complete all-slow passes Runtime **16/16**, Controls **19/19**. |
+| Reported legacy conversation | Final claim for original data | Operator-controlled sanitized copy or explicit bounded-index/profile checkpoint | Real database is private runtime state and not authorized | Synthetic fixture proves mechanics only | Pending only if final claim includes that database | Open conditional manual claim | Retain the limitation unless the operator authorizes a scoped checkpoint. |
+| Windows managed/native/profile and visual proof | Final 20 GiB/responsiveness/UI claim | Explicit operator authorization and manual QA checkpoint | GUI launch is prohibited by default and requires the operator's Windows environment | Automated ownership proof cannot substitute | Not requested; no acceptance inferred | Open conditional manual claim | Request the exact run only when the operator wants the final performance/UI claim. |
+| Representative component-limit fit | R6, R9 | Phase-specific deterministic fixtures and final profiling | Manual attribution still needs operator authorization; deterministic implementation proof is agent-runnable | None; limits may tighten, raising requires decision | Not needed for deterministic proof | Resolved for automated scope | Exact/one-over limits and ownership fixtures pass; manual managed/native plateau attribution remains tracked in the Windows row. |
 
 No bypass is currently accepted.
 
 ## Implementation Handoff
 
-Plan v5 is planning-saturated and implementation is active after the later explicit prompt. The implementation reuses this task worktree/branch and must preserve every atomic projection, exclusive index, selected-route bound, per-control drain, exact-artifact, publication, docs, validation, manual-ledger, and local-commit gate above.
+Plan v5 is planning-saturated and automated implementation closeout is complete. The final task-branch commit preserves the atomic projection, exclusive index, selected-route bounds, per-control drain, exact-artifact, publication, docs, validation, and manual-ledger evidence above; manual Windows/private-conversation claims remain intentionally unaccepted.

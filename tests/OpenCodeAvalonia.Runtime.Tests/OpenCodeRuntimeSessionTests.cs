@@ -346,7 +346,25 @@ public sealed class OpenCodeRuntimeSessionTests
             () => session.Messages.Single(message => message.Id == "msg-reasoning-pending").Parts
                 .OfType<OpenCodeReasoningMessagePart>().Single().CompletedAt is not null,
             TimeSpan.FromSeconds(3));
-        Assert.True(GetPendingLivePartCount(session) > 0);
+
+        server.PushEventWithoutTranscriptProjection("message.part.delta", new
+        {
+            sessionID = session.SessionId,
+            messageID = "msg-reasoning-pending",
+            partID = "0",
+            field = "text",
+            delta = " duplicate",
+        });
+        await WaitUntilAsync(
+            () => session.ExportDiagnosticSnapshot().Events.Any(entry =>
+                entry.Kind == "stream-delta"
+                && entry.Action == "rejected"
+                && entry.DeltaRejectReason == "completed-part"),
+            TimeSpan.FromSeconds(3));
+        Assert.Equal(
+            "reasoning",
+            session.Messages.Single(message => message.Id == "msg-reasoning-pending").Parts
+                .OfType<OpenCodeReasoningMessagePart>().Single().Text);
 
         server.SetMessages(server.SessionId,
         [
@@ -5067,6 +5085,27 @@ public sealed class OpenCodeRuntimeSessionTests
         }
 
         await submitTask;
+    }
+
+    [Fact]
+    public async Task RefreshLoopReleasesWorkerSlotBeforeIdleExit()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var refreshTaskField = typeof(OpenCodeRuntimeSession).GetField(
+            "_refreshTask",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        var refreshLoop = typeof(OpenCodeRuntimeSession).GetMethod(
+            "RefreshLoopAsync",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(refreshTaskField);
+        Assert.NotNull(refreshLoop);
+        refreshTaskField!.SetValue(session, Task.CompletedTask);
+
+        var invocation = Assert.IsAssignableFrom<Task>(refreshLoop!.Invoke(session, [CancellationToken.None]));
+        await invocation;
+
+        Assert.Null(refreshTaskField.GetValue(session));
     }
 
     [Fact]
@@ -10428,6 +10467,55 @@ public sealed class OpenCodeRuntimeSessionTests
         await WaitUntilAsync(
             () => GetFirstTextPart(session, "msg_streaming_fragment") == "Hello streaming now!",
             streamingTimeout);
+    }
+
+    [Fact]
+    public async Task AuthoritativeCompletedBoundaryReplacesLongerPendingLiveText()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        server.SetMessages(session.SessionId,
+        [
+            server.CreateUserMessage("msg_user", "prompt"),
+            server.CreateAssistantMessage("msg_final", "provider proof reply", "msg_user", "stop"),
+        ]);
+        server.SetTurnsPayload(session.SessionId, new
+        {
+            turns = new[]
+            {
+                new
+                {
+                    id = "turn:msg_user",
+                    startMessageID = "msg_user",
+                    intermediateMessageIDs = Array.Empty<string>(),
+                    compactionBoundaryMessageIDs = Array.Empty<string>(),
+                    finalOutputMessageID = "msg_final",
+                    status = "complete",
+                },
+            },
+        });
+        await InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.Transcript, CancellationToken.None);
+        Assert.Equal("provider proof reply", GetFirstTextPart(session, "msg_final"));
+
+        server.PushEventWithoutTranscriptProjection("message.part.delta", new
+        {
+            sessionID = session.SessionId,
+            messageID = "msg_final",
+            partID = "0",
+            field = "text",
+            delta = "provider proof reply",
+        });
+        await WaitUntilAsync(
+            () => GetFirstTextPart(session, "msg_final") == "provider proof replyprovider proof reply",
+            TimeSpan.FromSeconds(3));
+
+        await InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.Transcript, CancellationToken.None);
+
+        Assert.Equal("provider proof reply", GetFirstTextPart(session, "msg_final"));
+        Assert.Equal(OpenCodeTranscriptWindowStatus.Complete, session.TranscriptWindow.Status);
+        var boundary = Assert.Single(session.WorkBoundaries);
+        Assert.Equal("msg_final", boundary.FinalOutputMessageId);
+        Assert.True(boundary.IsComplete);
     }
 
     [Fact]

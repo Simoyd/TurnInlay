@@ -147,6 +147,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private Dictionary<string, List<string>> _livePartIdsByMessageId = new(StringComparer.Ordinal);
     private readonly HashSet<string> _pendingLiveMessageIds = new(StringComparer.Ordinal);
     private readonly Dictionary<string, HashSet<string>> _pendingLivePartIdsByMessageId = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, HashSet<string>> _completedLiveStreamingPartIdsByMessageId = new(StringComparer.Ordinal);
     private readonly HashSet<string> _optimisticRollbackMessageIds = new(StringComparer.Ordinal);
     private readonly HashSet<string> _activePendingSubmittedPromptPreexistingMessageIds = new(StringComparer.Ordinal);
     private SubmittedPromptTurnState? _activeSubmittedPromptTurn;
@@ -3531,6 +3532,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         _pendingLiveMessageIds.Clear();
         _pendingLivePartIdsByMessageId.Clear();
+        _completedLiveStreamingPartIdsByMessageId.Clear();
         _optimisticRollbackMessageIds.Clear();
         _activePendingSubmittedPromptPreexistingMessageIds.Clear();
         _activeSubmittedPromptTurn = null;
@@ -6132,6 +6134,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         {
             EnsureInitialized();
             ClearPendingLiveMessage(messageId);
+            _completedLiveStreamingPartIdsByMessageId.Remove(messageId);
             _optimisticRollbackMessageIds.Remove(messageId);
             ClearActivePendingSubmittedPromptProvisionalAlias(messageId);
             ClearActiveSubmittedPromptTurn(messageId);
@@ -6237,12 +6240,15 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 var partIds = _livePartIdsByMessageId.TryGetValue(message.Id, out var retainedPartIds)
                     ? retainedPartIds.ToList()
                     : Enumerable.Range(0, parts.Count).Select(index => index.ToString(CultureInfo.InvariantCulture)).ToList();
+                var isCompletedStreamingBoundary = IsCompletedStreamingPartBoundary(partElement, part);
                 var partIndex = partWasParsedForProvisionalAlias
                     ? provisionalAliasPartIndex
                     : partIds.FindIndex(id => string.Equals(id, partId, StringComparison.Ordinal));
                 if (partIndex >= 0 && partIndex < parts.Count)
                 {
-                    parts[partIndex] = MergeLivePartUpdate(parts[partIndex], part);
+                    parts[partIndex] = isCompletedStreamingBoundary
+                        ? part
+                        : MergeLivePartUpdate(parts[partIndex], part);
                     if (partWasParsedForProvisionalAlias)
                     {
                         partIds[partIndex] = partId;
@@ -6264,6 +6270,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 }
 
                 ReplaceLiveMessagePartList(messageIndex, updatedMessage, partIds);
+                UpdateCompletedLiveStreamingPartBoundary(message.Id, partId, isCompletedStreamingBoundary);
                 ClearLivePartRemovalTombstone(message.Id, partId);
                 MarkPendingLivePart(sourceMessageId, partId);
                 TryCoalesceEquivalentActivePendingSubmittedPrompt(message.Id);
@@ -6315,6 +6322,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         {
             EnsureInitialized();
             ClearPendingLivePart(messageId, partId);
+            ClearCompletedLiveStreamingPart(messageId, partId);
             ClearActivePendingSubmittedPromptProvisionalAlias(messageId);
             ClearActiveSubmittedPromptPartAlias(messageId, partId);
             var messageIndex = FindLiveMessageIndex(messageId);
@@ -6390,6 +6398,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         var shouldNotify = false;
         var applied = false;
+        var ignoredCompletedPart = false;
         var publishState = false;
         int? pendingCharactersBefore = null;
         int? pendingCharactersAfter = null;
@@ -6404,66 +6413,74 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         {
             EnsureInitialized();
             pendingCharactersBefore = _pendingStreamingDeltaCharacters;
-            var messageIndex = FindLiveMessageIndex(validMessageId);
-            if (messageIndex < 0 || !_livePartIdsByMessageId.TryGetValue(validMessageId, out var partIds))
+            if (IsCompletedLiveStreamingPart(validMessageId, validPartId))
             {
-                rejectReason = "message-not-found";
+                rejectReason = "completed-part";
+                ignoredCompletedPart = true;
             }
             else
             {
-                var partIndex = partIds.FindIndex(id => string.Equals(id, validPartId, StringComparison.Ordinal));
-                var message = _liveMessages[messageIndex];
-                if (partIndex < 0 || partIndex >= message.Parts.Count)
+                var messageIndex = FindLiveMessageIndex(validMessageId);
+                if (messageIndex < 0 || !_livePartIdsByMessageId.TryGetValue(validMessageId, out var partIds))
                 {
-                    rejectReason = "part-not-found";
+                    rejectReason = "message-not-found";
                 }
                 else
                 {
-                    var parts = message.Parts.ToList();
-                    OpenCodeMessagePart? updated = parts[partIndex] switch
+                    var partIndex = partIds.FindIndex(id => string.Equals(id, validPartId, StringComparison.Ordinal));
+                    var message = _liveMessages[messageIndex];
+                    if (partIndex < 0 || partIndex >= message.Parts.Count)
                     {
-                        OpenCodeTextMessagePart text => text with { Text = text.Text + validDelta },
-                        OpenCodeReasoningMessagePart reasoning => reasoning with { Text = reasoning.Text + validDelta },
-                        _ => null,
-                    };
-                    if (updated is null)
-                    {
-                        rejectReason = "unsupported-part-kind";
+                        rejectReason = "part-not-found";
                     }
                     else
                     {
-                        parts[partIndex] = updated;
-                        var updatedMessage = message with { Parts = new ReadOnlyCollection<OpenCodeMessagePart>(parts) };
-                        var candidateMessages = _liveMessages.ToArray();
-                        candidateMessages[messageIndex] = updatedMessage;
-                        if (!FitsBoundedLiveTail(candidateMessages))
+                        var parts = message.Parts.ToList();
+                        OpenCodeMessagePart? updated = parts[partIndex] switch
                         {
-                            rejectReason = "tail-limit";
+                            OpenCodeTextMessagePart text => text with { Text = text.Text + validDelta },
+                            OpenCodeReasoningMessagePart reasoning => reasoning with { Text = reasoning.Text + validDelta },
+                            _ => null,
+                        };
+                        if (updated is null)
+                        {
+                            rejectReason = "unsupported-part-kind";
                         }
                         else
                         {
-                            ReplaceLiveMessagePartList(messageIndex, updatedMessage, partIds);
-                            MarkPendingLivePart(message.Id, validPartId);
-                            _liveTranscriptRevision++;
-                            PublishBoundedStaleLiveTranscriptWindow();
-                            RebuildCombinedState();
-                            RefreshStreamingCompactionBoundaries();
-                            _pendingStreamingDeltaCharacters += validDelta.Length;
-                            var now = DateTimeOffset.UtcNow;
-                            millisecondsSincePreviousNotification = _lastStreamingDeltaNotificationUtc == DateTimeOffset.MinValue
-                                ? null
-                                : (now - _lastStreamingDeltaNotificationUtc).TotalMilliseconds;
-                            shouldNotify = _pendingStreamingDeltaCharacters >= StreamingDeltaNotifyCharacterThreshold
-                                || now - _lastStreamingDeltaNotificationUtc >= StreamingDeltaNotifyInterval;
-                            if (shouldNotify)
+                            parts[partIndex] = updated;
+                            var updatedMessage = message with { Parts = new ReadOnlyCollection<OpenCodeMessagePart>(parts) };
+                            var candidateMessages = _liveMessages.ToArray();
+                            candidateMessages[messageIndex] = updatedMessage;
+                            if (!FitsBoundedLiveTail(candidateMessages))
                             {
-                                _pendingStreamingDeltaCharacters = 0;
-                                _lastStreamingDeltaNotificationUtc = now;
+                                rejectReason = "tail-limit";
                             }
+                            else
+                            {
+                                ReplaceLiveMessagePartList(messageIndex, updatedMessage, partIds);
+                                MarkPendingLivePart(message.Id, validPartId);
+                                _liveTranscriptRevision++;
+                                PublishBoundedStaleLiveTranscriptWindow();
+                                RebuildCombinedState();
+                                RefreshStreamingCompactionBoundaries();
+                                _pendingStreamingDeltaCharacters += validDelta.Length;
+                                var now = DateTimeOffset.UtcNow;
+                                millisecondsSincePreviousNotification = _lastStreamingDeltaNotificationUtc == DateTimeOffset.MinValue
+                                    ? null
+                                    : (now - _lastStreamingDeltaNotificationUtc).TotalMilliseconds;
+                                shouldNotify = _pendingStreamingDeltaCharacters >= StreamingDeltaNotifyCharacterThreshold
+                                    || now - _lastStreamingDeltaNotificationUtc >= StreamingDeltaNotifyInterval;
+                                if (shouldNotify)
+                                {
+                                    _pendingStreamingDeltaCharacters = 0;
+                                    _lastStreamingDeltaNotificationUtc = now;
+                                }
 
-                            pendingCharactersAfter = _pendingStreamingDeltaCharacters;
-                            applied = true;
-                            publishState = TryApplySubmittedPromptAssistantActivityState();
+                                pendingCharactersAfter = _pendingStreamingDeltaCharacters;
+                                applied = true;
+                                publishState = TryApplySubmittedPromptAssistantActivityState();
+                            }
                         }
                     }
                 }
@@ -6500,7 +6517,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 stateLockWaitMs: stateLockWaitMs,
                 stateLockDurationMs: stateLockDurationMs,
                 activeRefreshOverlap: activeRefreshOverlap);
-            return false;
+            return ignoredCompletedPart;
         }
 
         double? applyToNotifyMs = null;
@@ -6725,6 +6742,55 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         if (partIds.Count == 0)
         {
             _pendingLivePartIdsByMessageId.Remove(messageId);
+        }
+    }
+
+    private static bool IsCompletedStreamingPartBoundary(
+        JsonElement partElement,
+        OpenCodeMessagePart part)
+    {
+        return part is OpenCodeTextMessagePart or OpenCodeReasoningMessagePart
+            && partElement.TryGetProperty("time", out var time)
+            && time.ValueKind == JsonValueKind.Object
+            && time.TryGetProperty("end", out var end)
+            && end.TryGetInt64(out var completedAt)
+            && completedAt >= 0;
+    }
+
+    private void UpdateCompletedLiveStreamingPartBoundary(string messageId, string partId, bool completed)
+    {
+        if (!completed)
+        {
+            ClearCompletedLiveStreamingPart(messageId, partId);
+            return;
+        }
+
+        if (!_completedLiveStreamingPartIdsByMessageId.TryGetValue(messageId, out var partIds))
+        {
+            partIds = new HashSet<string>(StringComparer.Ordinal);
+            _completedLiveStreamingPartIdsByMessageId[messageId] = partIds;
+        }
+
+        partIds.Add(partId);
+    }
+
+    private bool IsCompletedLiveStreamingPart(string messageId, string partId)
+    {
+        return _completedLiveStreamingPartIdsByMessageId.TryGetValue(messageId, out var partIds)
+            && partIds.Contains(partId);
+    }
+
+    private void ClearCompletedLiveStreamingPart(string messageId, string partId)
+    {
+        if (!_completedLiveStreamingPartIdsByMessageId.TryGetValue(messageId, out var partIds))
+        {
+            return;
+        }
+
+        partIds.Remove(partId);
+        if (partIds.Count == 0)
+        {
+            _completedLiveStreamingPartIdsByMessageId.Remove(messageId);
         }
     }
 
@@ -8070,6 +8136,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             {
                 if (_refreshQueued == 0)
                 {
+                    _refreshTask = null;
                     return;
                 }
 
@@ -8266,7 +8333,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     {
         return new RuntimeRefreshPlan(
             RuntimeRefreshPlanKind.FinalReconcile,
-            RuntimeRefreshRoute.Messages);
+            RuntimeRefreshRoute.Messages | RuntimeRefreshRoute.Status);
     }
 
     private static RuntimeRefreshPlan CreateChildLifecycleReconcilePlan()
@@ -9814,6 +9881,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
             var refreshedMessage = messages[refreshedIndex];
             var refreshedPartIds = GetLivePartIdsSnapshot(refreshedMessage, partIdsByMessageId);
+            var isAuthoritativeCompletedFinalOutput = refreshed.WorkBoundaryFactsValid
+                && refreshed.WorkBoundaries?.Any(boundary =>
+                    boundary.IsComplete
+                    && string.Equals(boundary.FinalOutputMessageId, refreshedMessage.Id, StringComparison.Ordinal)) == true;
             var activeSubmittedPromptRefresh = IsActiveSubmittedPromptMessageId(liveMessage.Id)
                 && IsActiveSubmittedPromptMessageId(refreshedMessage.Id)
                 && _optimisticRollbackMessageIds.Contains(liveMessage.Id);
@@ -9826,9 +9897,18 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 ClearActivePendingSubmittedPromptProvisionalAliasWhenNoRollbackPending();
             }
 
-            ClearCaughtUpPendingLiveState(refreshedMessage, refreshedPartIds, liveMessage, livePartIds);
+            ClearCaughtUpPendingLiveState(
+                refreshedMessage,
+                refreshedPartIds,
+                liveMessage,
+                livePartIds,
+                isAuthoritativeCompletedFinalOutput);
             (OpenCodeMessage Message, List<string> PartIds) merged;
-            if (activeSubmittedPromptRefreshAccepted)
+            if (isAuthoritativeCompletedFinalOutput)
+            {
+                merged = (refreshedMessage, refreshedPartIds.ToList());
+            }
+            else if (activeSubmittedPromptRefreshAccepted)
             {
                 merged = adoptedSubmittedPromptRefresh;
             }
@@ -10563,6 +10643,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     {
         var parts = refreshedMessage.Parts.ToList();
         var partIds = refreshedPartIds.ToList();
+        var changed = false;
         for (var liveIndex = 0; liveIndex < liveMessage.Parts.Count; liveIndex++)
         {
             var livePartId = liveIndex < livePartIds.Count
@@ -10581,6 +10662,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     var insertIndex = Math.Min(liveIndex, parts.Count);
                     parts.Insert(insertIndex, liveMessage.Parts[liveIndex]);
                     partIds.Insert(insertIndex, livePartId);
+                    changed = true;
                 }
 
                 continue;
@@ -10591,11 +10673,18 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 continue;
             }
 
-            parts[refreshedIndex] = mergedPart;
-            partIds[refreshedIndex] = livePartId;
+            if (!Equals(parts[refreshedIndex], mergedPart)
+                || !string.Equals(partIds[refreshedIndex], livePartId, StringComparison.Ordinal))
+            {
+                parts[refreshedIndex] = mergedPart;
+                partIds[refreshedIndex] = livePartId;
+                changed = true;
+            }
         }
 
-        return (refreshedMessage with { Parts = new ReadOnlyCollection<OpenCodeMessagePart>(parts) }, partIds);
+        return changed
+            ? (refreshedMessage with { Parts = new ReadOnlyCollection<OpenCodeMessagePart>(parts) }, partIds)
+            : (refreshedMessage, refreshedPartIds.ToList());
     }
 
     private (OpenCodeMessage Message, List<string> PartIds) PreservePendingLiveState(
@@ -10654,8 +10743,16 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         OpenCodeMessage refreshedMessage,
         IReadOnlyList<string> refreshedPartIds,
         OpenCodeMessage liveMessage,
-        IReadOnlyList<string> livePartIds)
+        IReadOnlyList<string> livePartIds,
+        bool isAuthoritativeCompletedFinalOutput)
     {
+        if (isAuthoritativeCompletedFinalOutput)
+        {
+            _pendingLiveMessageIds.Remove(liveMessage.Id);
+            _pendingLivePartIdsByMessageId.Remove(liveMessage.Id);
+            return;
+        }
+
         if (_pendingLiveMessageIds.Contains(liveMessage.Id)
             && IsMessageInfoCaughtUp(refreshedMessage, liveMessage))
         {
@@ -13319,6 +13416,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         _livePartIdsByMessageId = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         _pendingLiveMessageIds.Clear();
         _pendingLivePartIdsByMessageId.Clear();
+        _completedLiveStreamingPartIdsByMessageId.Clear();
         _optimisticRollbackMessageIds.Clear();
         _activePendingSubmittedPromptPreexistingMessageIds.Clear();
         _activeSubmittedPromptTurn = null;
