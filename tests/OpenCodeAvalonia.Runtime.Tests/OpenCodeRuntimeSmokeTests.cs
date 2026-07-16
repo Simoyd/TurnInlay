@@ -1846,12 +1846,22 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
             var boundarySession = Assert.IsAssignableFrom<IOpenCodeTranscriptWorkBoundarySession>(session);
             await WaitUntilAsync(() => session.State == OpenCodeSessionState.Ready, TimeSpan.FromSeconds(60));
             await WaitUntilAsync(
-                () => session.Capabilities.SupportsAuthoritativeWorkBoundaries && boundarySession.WorkBoundaries.Count > 0,
+                () => session.Messages.Any(message =>
+                    message.Role == OpenCodeMessageRole.User
+                    && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text.Contains(prompt, StringComparison.Ordinal))),
                 TimeSpan.FromSeconds(30));
 
             var userMessage = Assert.Single(session.Messages.Where(message =>
                 message.Role == OpenCodeMessageRole.User
                 && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text.Contains(prompt, StringComparison.Ordinal))));
+            await WaitUntilAsync(
+                () => session.Capabilities.SupportsAuthoritativeWorkBoundaries
+                      && boundarySession.WorkBoundaries.Any(item =>
+                          string.Equals(item.StartMessageId, userMessage.Id, StringComparison.Ordinal)
+                          && item.IsComplete
+                          && !string.IsNullOrWhiteSpace(item.FinalOutputMessageId)
+                          && session.Messages.Any(message => string.Equals(message.Id, item.FinalOutputMessageId, StringComparison.Ordinal))),
+                TimeSpan.FromSeconds(30));
             var boundary = Assert.Single(boundarySession.WorkBoundaries.Where(item => string.Equals(item.StartMessageId, userMessage.Id, StringComparison.Ordinal)));
             Assert.True(boundary.IsComplete);
             Assert.False(string.IsNullOrWhiteSpace(boundary.FinalOutputMessageId));
