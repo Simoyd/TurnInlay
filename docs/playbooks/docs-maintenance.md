@@ -56,19 +56,19 @@ First RC is single/current-RID only: it supports the repo-selected validated cus
 
 Use these checks for docs-only edits, then add the relevant gate/review/parser/agreement checks when the docs edit changes command semantics, workflow policy, public contracts, build/test files, runtime behavior, sidecar expectations, or validation obligations. Run them from the assigned task worktree for write work.
 
-```powershell
+```bash
 git diff --check
 ```
 
-Search edited Markdown for unresolved conflict markers. In PowerShell, prefer `rg` when available:
+Search edited Markdown for unresolved conflict markers with WSL-native `rg` when available:
 
-```powershell
+```bash
 rg "^(<<<<<<<|=======|>>>>>>>)" AGENTS.md README.md docs plans samples -g "*.md"
 ```
 
 Run targeted stale-wording scans that match the touched docs. Common examples:
 
-```powershell
+```bash
 rg "SampleOrchestration|OpenCodeAvalonia\.SampleHost|tests/OpenCodeAvalonia\.SampleHost" AGENTS.md README.md docs plans samples -g "*.md"
 rg "push it|task branch|protected root|read-only|worktree" AGENTS.md docs/playbooks docs/decisions plans/README.md -g "*.md"
 rg "official sidecar|ambient .*PATH|multi-RID|dynamic sidecar" AGENTS.md README.md docs plans -g "*.md"
@@ -76,7 +76,7 @@ rg "official sidecar|ambient .*PATH|multi-RID|dynamic sidecar" AGENTS.md README.
 
 Review the changed-file list and diff/stat before committing:
 
-```powershell
+```bash
 git status --short
 git diff --name-only
 git diff --stat

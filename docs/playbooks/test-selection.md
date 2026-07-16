@@ -14,7 +14,7 @@ The currently measured slow tests are tagged with:
 - `Risk=TranscriptScroll`: transcript scroll anchoring, bottom-locking, resize, and huge mixed transcript visual stress.
 - `Risk=TranscriptRendering`: long transcript realization and stable StackPanel rendering.
 - `Risk=RuntimeSidecar`: packaged runtime sidecar startup/create/stream/cancel smoke, current-RID custom sidecar provenance checks, and every runtime route/event seam that product code expects the supported sidecar to expose.
-- `Risk=RuntimeWslLifecycle`: opt-in non-GUI managed WSL runner lifecycle proof using real `wsl.exe` plus launch-scoped fake sidecars; this is lifecycle proof only, not product sidecar artifact proof.
+- `Risk=RuntimeWslLifecycle`: operator-owned, Windows-native, opt-in non-GUI managed WSL runner lifecycle proof using real `wsl.exe` plus launch-scoped fake sidecars; this is lifecycle proof only, not product sidecar artifact proof and is never agent-run through WSL interop.
 - `Risk=RuntimePolling`: event-stream disconnect, fallback polling, and active-run settling.
 - `Risk=ControlRichSurface`: rich control capability/toggle surface rendering.
 
@@ -30,29 +30,29 @@ The currently measured slow tests are tagged with:
 
 Run the default fast suite during normal edit loops:
 
-```powershell
+```bash
 dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1
 ```
 
 The repository includes root-level `Directory.Build.rsp` and repo-wide `BuildInParallel=false` for command-line MSBuild and project-reference build serialization. Direct proof showed `Directory.Build.rsp` is consumed, but it does not override the `-maxcpucount` switch injected by this `dotnet test` route strongly enough to prevent shared project-output races. Keep the explicit `-m:1` on the command above; it is the reliable solution-level serialization for the fast suite, while `BuildInParallel=false` remains an additional repo-local project-reference guard.
 
-Prefer the measured wrapper when running tests manually from PowerShell so the elapsed wall-clock time is visible without extra ceremony:
+In WSL, use the native shell when elapsed wall-clock time is needed:
 
-```powershell
-.\scripts\dotnet-test-measured.ps1 OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1
+```bash
+time dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1
 ```
 
-The wrapper does not manage process timeouts. In API/tool environments, the caller must still set a wide enough tool timeout.
+An already-installed WSL-native `pwsh` may run `scripts/dotnet-test-measured.ps1`, but a WSL agent must never invoke Windows PowerShell to use that wrapper. Neither route manages process timeouts; API/tool callers must still set a wide enough timeout.
 
 ## UI Snapshot Vision
 
 `tools/OpenCodeAvalonia.UiSnapshots` is an opt-in write-mode visual validation aid for UI-sensitive changes. It supplements deterministic tests and manual validation by generating transient Avalonia.Headless/Skia PNG captures, `manifest.json`, and a self-contained `index.html` gallery under ignored `.ui-snapshots/`.
 
-Use `docs/playbooks/ui-snapshot-vision.md` for commands, target selection, artifact hygiene, and honest reporting. UI snapshots do not replace the fast suite, matching `Risk=<area>` tests, live runtime artifact proof, or explicitly authorized manual Windows UI smoke.
+Use `docs/playbooks/ui-snapshot-vision.md` for commands, target selection, artifact hygiene, and honest reporting. UI snapshots do not replace the fast suite, matching `Risk=<area>` tests, live runtime artifact proof, or a separately recorded operator-owned Windows UI checkpoint.
 
 If a fast test fails, fix the issue and rerun that single failed test first:
 
-```powershell
+```bash
 dotnet test OpenCodeAvalonia.sln --filter "FullyQualifiedName~ExactFailingTestName" -m:1
 ```
 
@@ -76,7 +76,7 @@ First provisioning can initialize or update `upstream/opencode`, require Git and
 
 For lock-authoritative SidecarEnsure changes, run the focused source/identity/route tests before broad validation:
 
-```powershell
+```bash
 dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SidecarEnsure" -m:1
 ```
 
@@ -111,11 +111,11 @@ This section is retained only as historical evidence for `b49bd35920761a1d119f7e
 | Transcript scroll anchoring, bottom-locking, resize/reflow, detail expansion, huge transcript fixtures | `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=TranscriptScroll"` |
 | Long transcript item realization or transcript panel selection | `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=TranscriptRendering"` |
 | Runtime sidecar resolver, current-RID custom sidecar provenance, packaged runtime startup, session create/submit/cancel smoke, or any product feature that calls a runtime route/event added or changed in upstream OpenCode | `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=RuntimeSidecar"` |
-| Managed WSL runner lifecycle containment without GUI or product sidecar artifact claims | `OPENCODE_AVALONIA_ENABLE_LIVE_WSL_RUNNER_TESTS=1` plus `OPENCODE_AVALONIA_LIVE_WSL_DISTRO=<Ubuntu distro>`, then `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeWslLifecycle" -m:1` from a Windows host process; the opt-in test exercises the production managed launcher handle/dispose liveness path, not redirected standard input |
+| Managed WSL runner lifecycle containment without GUI or product sidecar artifact claims | Operator-only Windows-native route: set `OPENCODE_AVALONIA_ENABLE_LIVE_WSL_RUNNER_TESTS=1` and `OPENCODE_AVALONIA_LIVE_WSL_DISTRO=<Ubuntu distro>`, then run `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeWslLifecycle" -m:1` from a Windows host process; the opt-in test exercises the production managed launcher handle/dispose liveness path, not redirected standard input, and WSL agents report this checkpoint as `not run` |
 | Runtime SSE disconnect handling, polling fallback, active run status settling | `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=RuntimePolling"` |
 | Rich control capability/toggle display surfaces | `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=ControlRichSurface"` |
 
-`Risk=RuntimeSidecar` is strict live artifact proof. Use `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=RuntimeSidecar"` from WSL/Linux task worktrees. The manual equivalent is to build DebugHost so the .NET sidecar ensure tool stages the current portable artifact-RID custom sidecar, set `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` to the resulting app-local `runtimes/<portable-artifact-rid>/native` directory or exact executable path, set `OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH=0`, and set `OpenCodeAvaloniaEnsureDevSidecar=false` for later test/build commands. Use a fresh test-owned `OPENCODE_AVALONIA_ENVIRONMENT_ROOT` for OpenCode-owned state isolation and do not set generic `HOME`/XDG roots or legacy `OPENCODE_CONFIG_DIR`, `OPENCODE_DB`, or `OPENCODE_PLUGIN_META_FILE` paths to sidecar state; inherited generic roots are no longer part of launch-environment lease identity. The default project output path is `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net10.0/runtimes/<portable-artifact-rid>/native`. Windows-from-WSL launcher runs that use `--artifacts-path` place app-local output under `%TEMP%\OpenCodeAvalonia\dotnet-artifacts\<checkout-key>\debug-windows`; locate the DebugHost build output under that checkout's artifact tree, then use its `runtimes/<portable-artifact-rid>/native` subdirectory or exact `opencode.exe` path. Missing or invalid `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` is a test failure, not a skipped proof.
+`Risk=RuntimeSidecar` is strict live artifact proof. Use `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=RuntimeSidecar"` from WSL/Linux task worktrees. The manual equivalent is to build DebugHost so the .NET sidecar ensure tool stages the current portable artifact-RID custom sidecar, set `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` to the resulting app-local `runtimes/<portable-artifact-rid>/native` directory or exact executable path, set `OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH=0`, and set `OpenCodeAvaloniaEnsureDevSidecar=false` for later test/build commands. Use a fresh test-owned `OPENCODE_AVALONIA_ENVIRONMENT_ROOT` for OpenCode-owned state isolation and do not set generic `HOME`/XDG roots or legacy `OPENCODE_CONFIG_DIR`, `OPENCODE_DB`, or `OPENCODE_PLUGIN_META_FILE` paths to sidecar state; inherited generic roots are no longer part of launch-environment lease identity. The default project output path is `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net10.0/runtimes/<portable-artifact-rid>/native`. An operator-run Windows launcher against a WSL checkout can place app-local output under `%TEMP%\OpenCodeAvalonia\dotnet-artifacts\<checkout-key>\debug-windows`; that is separate operator evidence, not a WSL-agent route. Missing or invalid `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` is a test failure, not a skipped proof.
 
 Current Windows launcher output includes the checkout identity before the route: `%TEMP%\OpenCodeAvalonia\dotnet-artifacts\<checkout-key>\debug-windows`. Use the path printed/resolved by that checkout's launcher; never reuse an unkeyed or different checkout's artifact tree as validation evidence.
 
@@ -142,7 +142,7 @@ Docs-only changes normally do not require product build or test commands. Use `d
 
 Run product build/tests only when a docs change affects product code, public contracts, build/test files, runtime behavior, or sidecar expectations. Workflow-policy or validation-guidance docs changes need the appropriate review gate, agreement scans, and script parser checks when scripts change; if product tests are not run for a docs/script-policy change, report them as `not applicable` with that reason rather than implying they passed.
 
-Interactive app/UI launches are not routine automated validation. Agents must not run `dotnet run` for DebugHost/Zellij SampleHost, `run-windows.cmd`, `debug-windows.cmd`, or equivalent GUI/app launch commands unless the user explicitly authorizes that exact launch for the current task. UI validation is manual/operator-owned unless explicitly delegated; report it as `not run` or `blocked on manual UI validation` when no explicit launch authorization exists.
+Interactive app/UI launches are not routine automated validation. A WSL agent may run a WSL-native app command only when the user explicitly authorizes that exact launch. That authorization never permits Windows `dotnet`, `run-windows.cmd`, `debug-windows.cmd`, or equivalent GUI/app commands through interop. Windows UI validation is operator-owned in a separate Windows-native context; report it as `not run` or `blocked on operator validation` from WSL.
 
 ## Timeout Budget Rules
 
@@ -156,7 +156,7 @@ Interactive app/UI launches are not routine automated validation. Agents must no
 
 ## Updating Timing Information
 
-Use `scripts/dotnet-test-measured.ps1` or an equivalent `Measure-Command` wrapper when measuring commands. Update this playbook when:
+Use WSL-native `time`, an already-installed WSL-native `pwsh` with `scripts/dotnet-test-measured.ps1`, or another native timing wrapper when measuring commands. Never fall back to Windows PowerShell from WSL. Update this playbook when:
 
 - A normal local run differs from the snapshot by roughly `25%` or more.
 - A timeout budget proves too narrow or excessively large for a command class.
@@ -169,14 +169,14 @@ Do not edit this file for every minor focused test run. The goal is practical ti
 
 Before committing normal work, run:
 
-```powershell
+```bash
 dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1
 ```
 
 Also run:
 
 - Every test that failed at any point in the session, by exact test name after the fix.
-- Every slow risk group or exact slow test that matches the changed code, through `scripts/run-slow-tests-with-sidecar.sh` except the documented Windows lifecycle route.
+- Every slow risk group or exact slow test that matches the changed code, through `scripts/run-slow-tests-with-sidecar.sh`; the documented Windows lifecycle route remains a separate operator-owned checkpoint and is not agent-run from WSL.
 - Full validation means the canonical fast suite plus helper-driven all-slow coverage. Run it when the change spans multiple slow risk groups, changes shared test/product infrastructure, supports release evidence, or the user explicitly asks for full validation.
 
 Do not use `Speed!=Slow` as the only validation when the touched code can affect one of the tagged slow risk groups.

@@ -1,6 +1,6 @@
 # Debug Host Live Diagnostics
 
-Use this playbook to inspect the live `DebugHost` debug/proof app when transcript projection, collapse, refresh ordering, or runtime event state cannot be diagnosed from screenshots or automated fake-server tests alone.
+Use this playbook to inspect the live `DebugHost` debug/proof app when transcript projection, collapse, refresh ordering, or runtime event state cannot be diagnosed from screenshots or automated fake-server tests alone. A WSL agent may use the WSL-native command below only when the user explicitly authorizes that exact app launch. The Windows launcher is an operator-owned reference for a separate Windows-native context and is never run through WSL interop.
 
 ## Scope
 
@@ -13,7 +13,7 @@ Use this playbook to inspect the live `DebugHost` debug/proof app when transcrip
 
 ## Enable
 
-```powershell
+```bash
 dotnet run --project samples/OpenCodeAvalonia.DebugHost -- --workspace "<path-to-workspace>" --diagnostics-http true
 ```
 
@@ -23,7 +23,7 @@ From Windows PowerShell against the WSL checkout, use the repo launcher so UNC m
 & "\\wsl.localhost\Ubuntu-24.04\home\operator\source\repos\OpenCodeAvalonia\debug-windows.cmd" --workspace "<path-to-workspace>"
 ```
 
-Agent mode note: launching DebugHost is side-effecting. In Debug builds it can initialize/verify `upstream/opencode`, build/cache the current-RID dev sidecar under ignored repo-local artifacts, copy app-local runtime assets, write .NET artifacts under `%TEMP%\OpenCodeAvalonia\dotnet-artifacts\<checkout-key>\debug-windows` when launched through `debug-windows.cmd`, and open a window on the operator's desktop. Do not run these commands in read-only investigation mode. Do not run DebugHost, `debug-windows.cmd`, `run-windows.cmd`, or equivalent app/UI launch commands as routine agent validation unless the user explicitly authorizes that exact launch for the current task; UI validation is manual/operator-owned unless explicitly delegated.
+Launching DebugHost is side-effecting. In Debug builds it can initialize/verify `upstream/opencode`, build/cache the current-RID dev sidecar under ignored repo-local artifacts, copy app-local runtime assets, write .NET artifacts under `%TEMP%\OpenCodeAvalonia\dotnet-artifacts\<checkout-key>\debug-windows` when launched through `debug-windows.cmd`, and open a window on the operator's desktop. A WSL-native launch requires exact user authorization. The operator must run Windows launch commands from a separate Windows-native context; a WSL agent does not run, probe, wrap, or troubleshoot those commands by trial and reports the operator checkpoint as `not run` or `blocked`.
 
 The current DebugHost launcher resolves `%TEMP%\OpenCodeAvalonia\dotnet-artifacts\<checkout-key>\debug-windows` and verifies its `.checkout-root` identity stamp before build or launch. The checkout-scoped root is required evidence that a task-worktree UI did not load protected-root or another worktree's compiled AXAML.
 
@@ -94,7 +94,7 @@ For child-task/session join failures, prefer the Debug Log header action `Copy T
 
 Use this route when live `task Running` chips exist but the chip is not navigable or expanded task details do not show `Open child session`.
 
-1. Operator manually launches DebugHost from the assigned task worktree under diagnosis, not protected-root `dev`. Agents must not run GUI launch commands unless explicitly authorized for that exact launch.
+1. Operator manually launches DebugHost from the assigned task worktree under diagnosis, not protected-root `dev`, using a separate Windows-native context. A WSL agent never runs the GUI launch command through interop.
 2. Enable diagnostics HTTP and verify freshness with the locator file plus `GET /debug/health` before capture. Confirm the locator `endpoint` belongs to the running DebugHost process and that `taskTruthLatestUrl`/`taskTruthExportUrl` are present.
 3. Capture T0 baseline with `GET /debug/task-truth/latest` or `Copy Task Truth JSON` before submitting the task trigger.
 4. T1: operator submits one short non-secret foreground-task trigger. Do not store or paste the prompt text.

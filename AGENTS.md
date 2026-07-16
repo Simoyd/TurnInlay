@@ -19,6 +19,15 @@ The supported product boundary is the reusable control/runtime/contracts foundat
 - Read-only investigation means no mutation: do not fetch, build, test, restore packages, initialize submodules, create worktrees, write plans, edit docs, stage, commit, push, merge, or clean up.
 - Clean completion wording is allowed only after requested scope, docs, validation, ledger state, and local handoff are honestly satisfied.
 
+## WSL Is A Known Execution Boundary
+
+- The agent runtime metadata already identifies the platform and working directory. When it reports Linux and this repo is under the declared `/home/operator/source/repos/...` WSL paths, treat the session as WSL immediately. Do not run platform-detection probes to rediscover that fact.
+- A WSL agent executes WSL-native Linux processes only. Never invoke Windows interoperability executables from WSL, including `powershell.exe`, `pwsh.exe`, `cmd.exe`, Windows `git.exe`/`dotnet.exe`, or any other `.exe` route.
+- Do not map the WSL checkout to a UNC path or Windows drive, inspect Windows PATH/registry/install locations, create Windows command wrappers, alter environment variables to make Windows tools start, or trigger Windows-hosted CI as a substitute for unavailable WSL validation.
+- A native Linux tool already installed inside WSL, including native `pwsh` if it exists, is distinct from Windows interop and may be used only when the task and repo route require it. Do not install missing tooling unless the user explicitly requests that installation. If a required WSL-native tool is absent, report validation as `blocked` or `not run`; do not fall back to Windows.
+- Windows launch, lifecycle, packaging, or UI routes are operator-owned and must run from a separate Windows-native human context. A request made in the current WSL agent context does not authorize WSL-to-Windows interop; hand the route back to the operator instead.
+- Do not experiment with a prohibited Windows route. Failed interop attempts can create garbage files or caches in the checkout and are themselves a workflow failure, not useful validation evidence.
+
 ## Repo-Specific Workflow Facts
 
 | Item | Value |
@@ -35,26 +44,27 @@ The supported product boundary is the reusable control/runtime/contracts foundat
 | Bare `push it` after this agent created a task commit | validate first; require one exact effective fetch/push URL with mirror/follow-tags disabled; automatically publish or verify every outgoing local-only `upstream/opencode` gitlink on the exact safe task-scoped `Simoyd/opencode` `avalonia/...` branch; then classify both parent ancestry directions, fast-forward push task-ahead `HEAD` to `origin/dev` without pushing `ai/...`, and run guarded root-sync/cleanup unless blocked |
 | Successful-closeout Live Smoke cleanup | after `origin/dev` containment is proven, normal merge, fast-path, recovery, and direct-agent closeout delete only the assigned task worktree's ignored `artifacts/live-smoke/` tree before artifact classification/worktree removal; no separate confirmation is required; never delete it before containment or from the protected root |
 | Initialized-submodule cleanup | Before deinitialization/removal, fetch every configured-fork head into a cleared workflow-owned proof namespace and require every local upstream branch tip to be reachable there; stale/configured `origin/*` refs are not proof. Require the protected root to be clean on ancestor local `dev`; otherwise retain the worktree. After all other clean-state, artifact, ownership/path, registration, and `origin/dev` reachability checks pass, normal removal may retry once automatically with `git worktree remove --force` only when that task had an initialized clean submodule; never repeat force for locks or use raw recursive deletion; verify protected-root submodule alignment afterward |
-| Windows app smoke from WSL checkout | Manual/operator route only; do not agent-run app/UI launch commands unless explicitly authorized for that exact launch |
+| Windows app smoke from WSL checkout | Operator-owned Windows-native route only; a WSL agent never invokes it through Windows interop, even when Windows validation is requested in the WSL thread |
 
 When generic workflow procedure is needed, use the `worktree-flow` skill instead of copying rules into this file. Keep repo docs focused on OpenCodeAvalonia-specific facts, validation commands, product boundaries, helper-script caveats, and current implementation truth.
 
 ## First 60 Seconds
 
 1. Read this full file, then load `worktree-flow` before substantive repo work.
-2. Decide the mode before acting:
+2. Accept the platform from the supplied agent runtime metadata. In this repo's Linux `/home/operator/source/repos/...` context, apply the WSL-native-only boundary above without running detection or Windows-tool probes.
+3. Decide the mode before acting:
    - **Read-only review/investigation:** inspect files and read-only Git state only; do not mutate anything.
    - **Write or durable handoff work:** use this thread's exclusive WSL task worktree under `/home/operator/source/repos/worktrees`, created from fetched `origin/dev` when the thread has none.
    - **Merge/push closeout:** only after explicit authorization or a bare `push it` after this agent created a task-branch commit; use `origin/dev` as the target unless the user explicitly names another allowed ref, then run guarded root-sync review/update and cleanup according to repo policy.
-3. Verify location before edits and after any context loss:
+4. Verify location before edits and after any context loss:
    ```bash
    git rev-parse --show-toplevel
    git branch --show-current
    git status --short
    ```
-4. If currently in the protected root and normal write work is requested, stop and move to the assigned task worktree or create one through the `worktree-flow` procedure.
-5. Create or update a dated plan under `plans/` with a flat done ledger and `Manual Blocker And Bypass Ledger` for broad/cross-cutting/multi-phase work, hard-risk security/filesystem/destructive/publication work, multiple writers or branch integration, upstream/runtime sidecar or artifact work, release work, explicit durable-plan requests, or any task with real manual blockers/bypasses. Ordinary bounded work may use a lightweight todo/acceptance check.
-6. If the user says `push it` after a task-branch commit, first finish validation, then automatically publish/verify any clean local-only upstream gitlinks through their exact safe task-scoped `avalonia/...` branch, run the documented merge-to-`origin/dev` closeout, and perform guarded root-sync/cleanup; after containment, automatically delete that task worktree's ignored `artifacts/live-smoke/` evidence before cleanup without asking again; do not push the parent task branch unless the user explicitly asks to push that specific branch.
+5. If currently in the protected root and normal write work is requested, stop and move to the assigned task worktree or create one through the `worktree-flow` procedure.
+6. Create or update a dated plan under `plans/` with a flat done ledger and `Manual Blocker And Bypass Ledger` for broad/cross-cutting/multi-phase work, hard-risk security/filesystem/destructive/publication work, multiple writers or branch integration, upstream/runtime sidecar or artifact work, release work, explicit durable-plan requests, or any task with real manual blockers/bypasses. Ordinary bounded work may use a lightweight todo/acceptance check.
+7. If the user says `push it` after a task-branch commit, first finish validation, then automatically publish/verify any clean local-only upstream gitlinks through their exact safe task-scoped `avalonia/...` branch, run the documented merge-to-`origin/dev` closeout, and perform guarded root-sync/cleanup; after containment, automatically delete that task worktree's ignored `artifacts/live-smoke/` evidence before cleanup without asking again; do not push the parent task branch unless the user explicitly asks to push that specific branch.
 
 ## Common Agent Routes
 
@@ -66,7 +76,7 @@ When generic workflow procedure is needed, use the `worktree-flow` skill instead
 | Commit task work | Native `git add`/`git commit` after status/diff/secret/conflict/validation review, or a validated repo helper when available for the current environment | Do not commit unrelated changes, secrets, generated noise, unresolved conflicts, or out-of-scope files. |
 | Upstream submodule work | Use the assigned parent task worktree and initialize/update `upstream/opencode` only there | Commit clean upstream work on a local `avalonia/...` branch, record it in a local parent candidate, and build/test locally without publication. Retain that worktree while the gitlink is local-only; source proof is not sidecar artifact proof. |
 | C# task-worktree LSP broker | Write-mode only: use `tools/OpenCodeAvalonia.LspBroker` from the assigned task worktree; `ensure` may start a loopback worker and query commands must not auto-start | State/logs stay under ignored `artifacts/oca-lsp/`; see `docs/playbooks/csharp-lsp-broker.md`. |
-| Windows app smoke | Manual/operator route only. Do not run `run-windows.cmd`, `debug-windows.cmd`, `dotnet run` for DebugHost/Zellij SampleHost, or other GUI/app launch commands from an agent unless the user explicitly authorizes that exact UI launch. | Side-effecting; may open desktop windows and interfere with the operator. UI validation is manual unless explicitly delegated. |
+| Windows app smoke | Operator-owned Windows-native context only. A WSL agent must not run `run-windows.cmd`, `debug-windows.cmd`, Windows `dotnet`, or any equivalent route through interop. | If requested from WSL, report the operator handoff as `not run` or `blocked`; do not probe or attempt the Windows route. |
 | Fast test suite | `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` | Write-mode validation only; use timeout guidance from `docs/playbooks/test-selection.md`. |
 | Sidecar-aware slow suite | `bash scripts/run-slow-tests-with-sidecar.sh` | Write-mode validation only; builds DebugHost without launching it, provisions/verifies the current portable artifact-RID app-local sidecar, and then runs `Speed=Slow`. |
 | Risk-targeted slow tests | `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=<area>"` | Run the matching slow risk group or exact slow test when touched code can affect it; see the Windows lifecycle exception in `docs/playbooks/test-selection.md`. |
@@ -79,9 +89,9 @@ Detailed script side effects live in `docs/playbooks/agent-workflow-scripts.md`;
 - Read-only investigations do not run build, test, restore, sidecar setup, submodule init, fetch, or worktree-creation commands.
 - Docs-only writes use `docs/playbooks/docs-maintenance.md`. Semantic workflow-policy docs also need the foundational review gate and agreement checks. Product tests are `not applicable` only when product code/contracts/build/test/runtime behavior are untouched.
 - Normal code writes build when appropriate, run `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`, rerun failed tests by exact name after fixing, and run every matching `Risk=<area>` slow group or exact slow test.
-- Run slow risk groups, exact slow tests, and the all-slow suite through `bash scripts/run-slow-tests-with-sidecar.sh` so the current portable artifact-RID DebugHost app-local sidecar artifact is provisioned and `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` is set. Use the documented Windows-host route only for `Risk=RuntimeWslLifecycle`.
+- Run slow risk groups, exact slow tests, and the all-slow suite through `bash scripts/run-slow-tests-with-sidecar.sh` so the current portable artifact-RID DebugHost app-local sidecar artifact is provisioned and `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` is set. `Risk=RuntimeWslLifecycle` remains operator-owned in a separate Windows-native context and is `not run` from a WSL agent.
 - Runtime route/event/sidecar claims require live proof against the repo-selected current-RID custom sidecar path, or explicit capability-gated/fail-closed behavior. Fake servers and source tests are supplemental only.
-- Agents must not launch interactive app/UI validation by default. Do not run `run-windows.cmd`, `debug-windows.cmd`, `dotnet run` for `DebugHost`/`ZellijSampleHost`, or equivalent GUI/app launch commands unless the user explicitly authorizes that exact launch for the current task. UI validation for this app is manual/operator-owned unless explicitly delegated; report it as `not run` or `blocked on manual UI validation` rather than opening windows from background/parallel agents.
+- Interactive app/UI launch remains side-effecting and is not routine validation. A WSL agent may run a WSL-native app command only when the user explicitly authorizes that exact launch; that authorization never permits Windows interop. Windows validation is manual/operator-owned in a separate Windows-native context; report it as `not run` or `blocked on operator validation` rather than probing Windows tools or opening windows.
 - Report validation exactly as `passed`, `failed`, `timed out`, `not run`, `blocked`, or `not applicable`. Do not imply skipped validation passed.
 
 ## Boundary Quick Reference
