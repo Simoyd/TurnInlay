@@ -6,7 +6,7 @@ namespace OpenCodeAvalonia.Controls;
 
 public partial class OpenCodeControl
 {
-    private const long MaxSourceArchiveReservationBytes = 192L * 1024 * 1024;
+    private const long MaxSourceArchiveReservationBytes = 384L * 1024 * 1024;
     private sealed class ArchiveMaterializationScope : IDisposable
     {
         public ArchiveMaterializationScope(

@@ -11,9 +11,9 @@ public sealed partial class OpenCodeRuntimeSession
     private const int TranscriptWindowDescriptorLimit = 512;
     private const int TranscriptWindowMessageLimit = 4_096;
     private const int TranscriptWindowPartLimit = 32_768;
-    private const int TranscriptWindowTextLimit = 8_000_000;
-    private const int TranscriptWindowBodyLimitBytes = 32 * 1024 * 1024;
-    private const long TranscriptWindowNormalizedLimitBytes = 64L * 1024 * 1024;
+    private const int TranscriptWindowTextLimit = 80_000_000;
+    private const int TranscriptWindowBodyLimitBytes = 80 * 1024 * 1024;
+    private const long TranscriptWindowNormalizedLimitBytes = 192L * 1024 * 1024;
     private const int TranscriptWindowIdentityLimit = 4_096;
     private const int TranscriptWindowSummaryLimit = 512;
     private const int TranscriptWindowDescriptorBodyLimitBytes = 2 * 1024 * 1024;
