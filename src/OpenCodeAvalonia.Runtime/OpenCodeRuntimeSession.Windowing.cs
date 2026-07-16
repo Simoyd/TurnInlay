@@ -150,7 +150,27 @@ public sealed partial class OpenCodeRuntimeSession
             || counts.TurnTextCodeUnits != turnFacts.TextCodeUnits
             || counts.TurnDecodedBytes != turnFacts.DecodedBytes)
         {
-            throw new InvalidDataException("OpenCode transcript window counts did not match the received body.");
+            throw new InvalidDataException(string.Format(
+                CultureInfo.InvariantCulture,
+                "OpenCode transcript window counts did not match the received body. descriptors={0}/{1}; messages={2}/{3}; parts={4}/{5}; tailTextUnits={6}/{7}; tailBytes={8}/{9}; turns={10}/{11}; turnIdentities={12}/{13}; turnTextUnits={14}/{15}; turnBytes={16}/{17}.",
+                counts.DescriptorCount,
+                descriptors.Count,
+                counts.MessageCount,
+                messages.Count,
+                counts.PartCount,
+                partCount,
+                counts.TextCodeUnits,
+                tailTextUnits,
+                counts.DecodedBytes,
+                tailBytes,
+                counts.TurnCount,
+                turnFacts.TurnCount,
+                counts.TurnIdentityCount,
+                turnFacts.IdentityCount,
+                counts.TurnTextCodeUnits,
+                turnFacts.TextCodeUnits,
+                counts.TurnDecodedBytes,
+                turnFacts.DecodedBytes));
         }
 
         var normalizedEstimate = rawBytes * 2L + messages.Count * 512L + partCount * 256L;

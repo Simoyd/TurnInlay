@@ -4,7 +4,7 @@ Date: 2026-05-03
 
 ## Status
 
-Accepted. The selected gitlink and both operational pins advance to published upstream commit `e5f6677bb5d7e9a8a2d77ce3bbd8a11a12f1c53c` on `avalonia/compaction-memory-windowing`. It extends the prior resumed-Task and row-local compaction lineage with bounded transcript windows, exclusive legacy indexing, revision-fenced archive recall, bounded current-turn facts, fail-closed repair semantics, and counters normalized through the same message schema used by the emitted HTTP body. The selected release identity remains `1.16.2-avalonia.20260608.1` and stamped dev remains `1.16.2-avalonia.dev`; the policy remains 1:1 version lock, not dynamic sidecar negotiation.
+Accepted. The selected gitlink and both operational pins advance to published upstream commit `bfaa0e0aa94b8e016b6817eeb39465d8ba0f660d` on `avalonia/compaction-memory-windowing`. It extends the prior resumed-Task and row-local compaction lineage with bounded transcript windows, exclusive legacy indexing, revision-fenced archive recall, bounded current-turn facts, fail-closed repair semantics, message counters normalized through the emitted transport schema, and optional turn fields omitted consistently before exact turn counting. The selected release identity remains `1.16.2-avalonia.20260608.1` and stamped dev remains `1.16.2-avalonia.dev`; the policy remains 1:1 version lock, not dynamic sidecar negotiation.
 
 ## Current Evidence
 
