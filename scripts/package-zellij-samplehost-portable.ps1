@@ -378,6 +378,9 @@ foreach ($generatedPackageFile in @("opencodeavalonia-package.json", "README-POR
     $generatedPackagePath = Join-Path $publishRoot $generatedPackageFile
     if (Test-Path $generatedPackagePath) { Remove-Item $generatedPackagePath -Force }
 }
+if ($SkipSidecarEnsure) {
+    throw "SkipSidecarEnsure cannot produce a portable package. Use the loose publish folder directly, without package launchers, marker, or ZIP creation."
+}
 Copy-Item (Join-Path $repoRoot "scripts/package-launchers/opencode-package-windows.cmd") (Join-Path $publishRoot "opencode-package-windows.cmd") -Force
 Copy-Item (Join-Path $repoRoot "scripts/package-launchers/opencode-package-wsl.cmd") (Join-Path $publishRoot "opencode-package-wsl.cmd") -Force
 Copy-Item (Join-Path $repoRoot "scripts/open-opencode-package.ps1") (Join-Path $publishRoot "open-opencode-package.ps1") -Force

@@ -249,11 +249,13 @@ public sealed class OpenCodeRuntimeSessionRunnerTests
         var runner = CreateStartedRunner(session);
         var observerEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseObserver = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var siblingObserved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         runner.NotificationRaised += (_, _) =>
         {
             observerEntered.TrySetResult();
             releaseObserver.Task.GetAwaiter().GetResult();
         };
+        runner.NotificationRaised += (_, _) => siblingObserved.TrySetResult();
         await runner.StartAsync();
 
         try
@@ -264,6 +266,7 @@ public sealed class OpenCodeRuntimeSessionRunnerTests
             session.SetState(OpenCodeSessionState.Ready, "Ready");
             session.RaiseChanged(OpenCodeSessionChangeKind.State);
             await observerEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            await siblingObserved.Task.WaitAsync(TimeSpan.FromSeconds(3));
 
             await Task.Run(() =>
             {

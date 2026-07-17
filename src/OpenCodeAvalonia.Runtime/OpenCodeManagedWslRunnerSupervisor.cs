@@ -161,6 +161,47 @@ if not os.path.exists(sealed_path):
 os.execve(sealed_path, [sealed_path] + sidecar_args, os.environ)
 """;
 
+    private const string BoundedOutputRelayPython = """
+import json, sys
+
+MAX_LINE = 8192
+needle = b"opencode server listening on "
+port = sys.argv[1]
+ready_marker = sys.argv[2]
+child_prefix = sys.argv[3]
+ready = False
+buffer = bytearray()
+
+def emit(raw):
+    global ready
+    if not ready:
+        index = raw.find(needle)
+        if index >= 0:
+            endpoint = raw[index + len(needle):].decode("utf-8", "replace").strip().split()[0]
+            if endpoint.rstrip("/") in ("http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port):
+                print(ready_marker + " " + json.dumps({"endpoint": endpoint}, separators=(",", ":")), flush=True)
+                ready = True
+    print(child_prefix + " [sidecar output content omitted]", flush=True)
+
+while True:
+    chunk = sys.stdin.buffer.read1(4096)
+    if not chunk:
+        break
+    buffer.extend(chunk)
+    while True:
+        newline = buffer.find(b"\n")
+        if newline < 0:
+            break
+        emit(bytes(buffer[:newline]))
+        del buffer[:newline + 1]
+    if len(buffer) > MAX_LINE:
+        emit(bytes(buffer[:MAX_LINE]))
+        buffer.clear()
+
+if buffer:
+    emit(bytes(buffer))
+""";
+
     internal static (ProcessStartInfo StartInfo, string Description) CreateLaunch(
         string distro,
         string linuxExecutablePath,
@@ -375,32 +416,26 @@ os.execve(sealed_path, [sealed_path] + sidecar_args, os.environ)
             "mkdir -p \"$runtime_root\"",
             "exec 3<&0",
             "metadata=$runtime_root/$launch_id.metadata",
-            "stdout_log=$runtime_root/$launch_id.stdout",
-            "stderr_log=$runtime_root/$launch_id.stderr",
             "stdout_pipe=$runtime_root/$launch_id.stdout.pipe",
             "stderr_pipe=$runtime_root/$launch_id.stderr.pipe",
             "rm -f -- \"$stdout_pipe\" \"$stderr_pipe\"",
             "mkfifo \"$stdout_pipe\" \"$stderr_pipe\"",
-            ": > \"$stdout_log\"",
-            ": > \"$stderr_log\"",
             ": > \"$metadata\"",
-            "ready_sent=0",
             "verifier=" + ShellQuote(VerifiedExecPython),
-            "validate_endpoint() { endpoint=$1; case \"$endpoint\" in http://127.0.0.1:*|http://localhost:*|http://\\[::1\\]:*) ;; *) return 1 ;; esac; case \"$endpoint\" in *:\"$port\"|*:\"$port\"/) ;; *) return 1 ;; esac; return 0; }",
-            "json_escape() { printf '%s' \"$1\" | sed 's/\\\\/\\\\\\\\/g; s/\"/\\\\\"/g'; }",
-            "emit_ready() { endpoint=$1; [ \"$ready_sent\" = \"0\" ] || return 0; validate_endpoint \"$endpoint\" || return 0; escaped=$(json_escape \"$endpoint\"); printf '%s {\"endpoint\":\"%s\"}\\n' '" + ReadyMarker + "' \"$escaped\"; ready_sent=1; }",
-            "handle_line() { line=$1; case \"$line\" in *'opencode server listening on '*) endpoint=${line##*opencode server listening on }; emit_ready \"$endpoint\" ;; esac; printf '%s %s\\n' '" + ChildOutputPrefix + "' \"$line\"; }",
-            "group_has_live_members() { [ -n \"${sidecar_pgid:-}\" ] || return 1; awk -v pgid=\"$sidecar_pgid\" 'BEGIN { found=0 } { rest=$0; sub(/^[0-9]+ \\([^)]*\\) /, \"\", rest); split(rest, f, \" \" ); if (f[1] != \"Z\" && f[3] == pgid) found=1 } END { exit found ? 0 : 1 }' /proc/[0-9]*/stat 2>/dev/null; }",
+            "output_relay=" + ShellQuote(BoundedOutputRelayPython),
+            "group_has_live_members() { [ -n \"${sidecar_pgid:-}\" ] || return 1; awk -v pgid=\"$sidecar_pgid\" 'BEGIN { found=0 } { rest=$0; sub(/^[0-9]+ \\(.*\\) /, \"\", rest); split(rest, f, \" \" ); if (f[1] != \"Z\" && f[3] == pgid && f[4] == pgid) found=1 } END { exit found ? 0 : 1 }' /proc/[0-9]*/stat 2>/dev/null; }",
             "sidecar_is_verified_image() { target_pid=$1; target_exe=$(readlink \"/proc/$target_pid/exe\" 2>/dev/null || true); case \"$target_exe\" in /memfd:opencodeavalonia-sidecar*|memfd:opencodeavalonia-sidecar*) return 0 ;; esac; target_cmdline=$(tr '\\0' '\\n' < \"/proc/$target_pid/cmdline\" 2>/dev/null || true); printf '%s\\n' \"$target_cmdline\" | grep -E '^/proc/self/fd/[0-9]+$' >/dev/null 2>&1; }",
-            "classify_target_group() { cleanup_status=no-live-target; cleanup_evidence=no-sidecar-launched; [ -n \"${sidecar_pid:-}\" ] || return 2; [ -n \"${sidecar_pgid:-}\" ] || { cleanup_status=uncertain; cleanup_evidence=missing-sidecar-pgid; return 1; }; [ \"$sidecar_pgid\" = \"$sidecar_pid\" ] || { cleanup_status=uncertain; cleanup_evidence=sidecar-pgid-mismatch; return 1; }; if ! kill -0 \"$sidecar_pid\" 2>/dev/null && ! group_has_live_members; then cleanup_status=no-live-target; cleanup_evidence=target-group-not-running; return 2; fi; current_start=$(awk '{print $22}' \"/proc/$sidecar_pid/stat\" 2>/dev/null || true); [ -n \"$current_start\" ] || { if ! group_has_live_members; then cleanup_status=no-live-target; cleanup_evidence=target-group-not-running; return 2; fi; cleanup_status=uncertain; cleanup_evidence=target-process-metadata-unavailable; return 1; }; [ -n \"${sidecar_start:-}\" ] || { cleanup_status=uncertain; cleanup_evidence=missing-sidecar-start; return 1; }; [ \"$current_start\" = \"$sidecar_start\" ] || { cleanup_status=uncertain; cleanup_evidence=target-start-mismatch; return 1; }; sidecar_is_verified_image \"$sidecar_pid\" || { cleanup_status=uncertain; cleanup_evidence=target-executable-is-not-sealed-image; return 1; }; cleanup_status=live-owned-target; cleanup_evidence=pid-start-pgid-sealed-image-verified; return 0; }",
+            "classify_target_group() { cleanup_status=no-live-target; cleanup_evidence=no-sidecar-launched; [ -n \"${sidecar_pid:-}\" ] || return 2; [ -n \"${sidecar_pgid:-}\" ] || { cleanup_status=uncertain; cleanup_evidence=missing-sidecar-pgid; return 1; }; [ \"$sidecar_pgid\" = \"$sidecar_pid\" ] || { cleanup_status=uncertain; cleanup_evidence=sidecar-pgid-mismatch; return 1; }; if ! kill -0 \"$sidecar_pid\" 2>/dev/null; then if group_has_live_members; then cleanup_status=live-owned-target; cleanup_evidence=leader-exited-owned-session-members; return 0; fi; cleanup_status=no-live-target; cleanup_evidence=target-group-not-running; return 2; fi; current_start=$(awk '{print $22}' \"/proc/$sidecar_pid/stat\" 2>/dev/null || true); [ -n \"$current_start\" ] || { cleanup_status=uncertain; cleanup_evidence=target-process-metadata-unavailable; return 1; }; [ -n \"${sidecar_start:-}\" ] || { cleanup_status=uncertain; cleanup_evidence=missing-sidecar-start; return 1; }; [ \"$current_start\" = \"$sidecar_start\" ] || { cleanup_status=uncertain; cleanup_evidence=target-start-mismatch; return 1; }; sidecar_is_verified_image \"$sidecar_pid\" || { cleanup_status=uncertain; cleanup_evidence=target-executable-is-not-sealed-image; return 1; }; cleanup_status=live-owned-target; cleanup_evidence=pid-start-pgid-sealed-image-verified; return 0; }",
             "wait_for_group_exit() { i=0; while group_has_live_members && [ $i -lt " + RunnerTerminatePollCount + " ]; do i=$((i + 1)); sleep 0.1; done; ! group_has_live_members; }",
             "stop_owned_group() { classify_target_group; stop_evidence=$cleanup_evidence; case \"$cleanup_status\" in no-live-target) return 0 ;; uncertain) return 1 ;; esac; kill -TERM -\"$sidecar_pgid\" 2>/dev/null || true; if wait_for_group_exit; then cleanup_status=cleanup-success; cleanup_evidence=term-stopped-owned-group; return 0; fi; kill -KILL -\"$sidecar_pgid\" 2>/dev/null || true; if wait_for_group_exit; then cleanup_status=cleanup-success; cleanup_evidence=kill-stopped-owned-group; return 0; fi; cleanup_status=uncertain; cleanup_evidence=owned-group-survived-kill-after-$stop_evidence; return 1; }",
             "mark_cleanup_uncertain() { { printf 'cleanup_status=%s\\n' \"$cleanup_status\"; printf 'cleanup_evidence=%s\\n' \"$cleanup_evidence\"; } >> \"$metadata\" 2>/dev/null || true; }",
-            "stop_log_readers() { [ -n \"${stdout_tail:-}\" ] && kill \"$stdout_tail\" 2>/dev/null || true; [ -n \"${stderr_tail:-}\" ] && kill \"$stderr_tail\" 2>/dev/null || true; [ -n \"${stdout_reader:-}\" ] && kill \"$stdout_reader\" 2>/dev/null || true; [ -n \"${stderr_reader:-}\" ] && kill \"$stderr_reader\" 2>/dev/null || true; [ -n \"${stdout_tail:-}\" ] && wait \"$stdout_tail\" 2>/dev/null || true; [ -n \"${stderr_tail:-}\" ] && wait \"$stderr_tail\" 2>/dev/null || true; [ -n \"${stdout_reader:-}\" ] && wait \"$stdout_reader\" 2>/dev/null || true; [ -n \"${stderr_reader:-}\" ] && wait \"$stderr_reader\" 2>/dev/null || true; }",
-            "cleanup_resources() { cleanup_succeeded=0; if stop_owned_group; then cleanup_succeeded=1; else mark_cleanup_uncertain; fi; stop_log_readers; rm -f -- \"$stdout_pipe\" \"$stderr_pipe\"; [ \"$cleanup_succeeded\" = \"1\" ] && rm -f -- \"$metadata\" \"$stdout_log\" \"$stderr_log\"; }",
+            "stop_log_readers() { [ -n \"${stdout_reader:-}\" ] && kill \"$stdout_reader\" 2>/dev/null || true; [ -n \"${stderr_reader:-}\" ] && kill \"$stderr_reader\" 2>/dev/null || true; [ -n \"${stdout_reader:-}\" ] && wait \"$stdout_reader\" 2>/dev/null || true; [ -n \"${stderr_reader:-}\" ] && wait \"$stderr_reader\" 2>/dev/null || true; }",
+            "cleanup_resources() { cleanup_succeeded=0; if stop_owned_group; then cleanup_succeeded=1; else mark_cleanup_uncertain; fi; stop_log_readers; rm -f -- \"$stdout_pipe\" \"$stderr_pipe\"; [ \"$cleanup_succeeded\" = \"1\" ] && rm -f -- \"$metadata\"; }",
             "cleanup() { status=$?; set +e; trap - EXIT INT TERM HUP; cleanup_resources; [ -n \"${liveness_reader:-}\" ] && kill \"$liveness_reader\" 2>/dev/null || true; [ -n \"${liveness_reader:-}\" ] && wait \"$liveness_reader\" 2>/dev/null || true; exit $status; }",
             "trap cleanup EXIT INT TERM HUP",
-            "setsid -- /usr/bin/python3 -I -S -c \"$verifier\" \"$expected_facts\" \"$sidecar\" serve --hostname \"$hostname\" --port \"$port\" --print-logs $([ \"$pure\" = \"1\" ] && printf '%s' --pure) 3<&- </dev/null >\"$stdout_log\" 2>\"$stderr_log\" &",
+            "/usr/bin/python3 -I -S -c \"$output_relay\" \"$port\" '" + ReadyMarker + "' '" + ChildOutputPrefix + "' < \"$stdout_pipe\" & stdout_reader=$!",
+            "/usr/bin/python3 -I -S -c \"$output_relay\" \"$port\" '" + ReadyMarker + "' '" + ChildOutputPrefix + "' < \"$stderr_pipe\" & stderr_reader=$!",
+            "setsid -- /usr/bin/python3 -I -S -c \"$verifier\" \"$expected_facts\" \"$sidecar\" serve --hostname \"$hostname\" --port \"$port\" --print-logs $([ \"$pure\" = \"1\" ] && printf '%s' --pure) 3<&- </dev/null >\"$stdout_pipe\" 2>\"$stderr_pipe\" &",
             "sidecar_pid=$!",
             "sidecar_pgid=$sidecar_pid",
             "sidecar_start=$(awk '{print $22}' \"/proc/$sidecar_pid/stat\" 2>/dev/null || true)",
@@ -410,10 +445,6 @@ os.execve(sealed_path, [sealed_path] + sidecar_args, os.environ)
             "image_wait=0; while ! sidecar_is_verified_image \"$sidecar_pid\" && kill -0 \"$sidecar_pid\" 2>/dev/null && [ \"$image_wait\" -lt 200 ]; do image_wait=$((image_wait + 1)); sleep 0.01; done",
             "sidecar_is_verified_image \"$sidecar_pid\" || fail 'Managed WSL runner sidecar executable is not the sealed verified image.'",
             "{ printf 'launch_id=%s\\n' \"$launch_id\"; printf 'sidecar_source_path=%s\\n' \"$sidecar\"; printf 'sidecar_executable_identity=%s\\n' \"$sidecar_exe\"; printf 'sidecar_expected_facts=%s\\n' \"$expected_facts\"; printf 'sidecar_pid=%s\\n' \"$sidecar_pid\"; printf 'sidecar_pgid=%s\\n' \"$sidecar_pgid\"; printf 'sidecar_start=%s\\n' \"$sidecar_start\"; printf 'hostname=%s\\n' \"$hostname\"; printf 'port=%s\\n' \"$port\"; printf 'pure=%s\\n' \"$pure\"; printf 'diagnostics=%s\\n' \"$diagnostics\"; } > \"$metadata\"",
-            "while IFS= read -r line; do handle_line \"$line\"; done < \"$stdout_pipe\" & stdout_reader=$!",
-            "while IFS= read -r line; do handle_line \"$line\"; done < \"$stderr_pipe\" & stderr_reader=$!",
-            "tail -n +1 -f \"$stdout_log\" > \"$stdout_pipe\" & stdout_tail=$!",
-            "tail -n +1 -f \"$stderr_log\" > \"$stderr_pipe\" & stderr_tail=$!",
             "( set +e; while IFS= read -r _; do :; done; kill -TERM $$ 2>/dev/null || true ) <&3 & liveness_reader=$!",
             "wait \"$sidecar_pid\"",
         };

@@ -2136,7 +2136,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
     }
 
     [Fact]
-    public void PortablePackageScriptsIncludeOpenCodeLaunchersAndLeakExclusions()
+    public void PackageScriptsSeparateVerifiedPortableAndWslAppOnlyOutputs()
     {
         var repoRoot = ResolveRepoRoot();
         var packagePs1 = File.ReadAllText(Path.Combine(repoRoot, "scripts", "package-zellij-samplehost-portable.ps1"));
@@ -2153,19 +2153,12 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
             Assert.Contains("includedFrameworks", script, StringComparison.Ordinal);
             Assert.Contains("hostfxr.dll", script, StringComparison.OrdinalIgnoreCase);
             Assert.Contains("System.Private.CoreLib.dll", script, StringComparison.OrdinalIgnoreCase);
-            Assert.Contains("opencode-package-windows.cmd", script, StringComparison.Ordinal);
-            Assert.Contains("opencode-package-wsl.cmd", script, StringComparison.Ordinal);
-            Assert.Contains("open-opencode-package.ps1", script, StringComparison.Ordinal);
-            Assert.Contains("runtimes/linux-x64/native", script, StringComparison.Ordinal);
             Assert.DoesNotContain("opencode-runtime", script, StringComparison.Ordinal);
             Assert.DoesNotContain("OpenCodeAvalonia.ZellijSampleHost-", script, StringComparison.Ordinal);
-            Assert.Contains("sidecar-state", script, StringComparison.Ordinal);
             Assert.Contains(".opencode", script, StringComparison.Ordinal);
             Assert.Contains("opencode.db", script, StringComparison.Ordinal);
             Assert.Contains("plugin-meta.json", script, StringComparison.Ordinal);
             Assert.Contains("auth.json", script, StringComparison.Ordinal);
-            Assert.Contains("OPENCODE_DISABLE_AUTOUPDATE=1", script, StringComparison.Ordinal);
-            Assert.Contains("close the SampleHost", script, StringComparison.Ordinal);
             Assert.DoesNotContain("start /wait", script, StringComparison.OrdinalIgnoreCase);
         }
 
@@ -2173,14 +2166,26 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Assert.Contains("Input is normalized to lowercase before validation/use", packageSh, StringComparison.Ordinal);
         Assert.Contains("install_id=\"$(printf '%s' \"$1\" | tr '[:upper:]' '[:lower:]')\"", packageSh, StringComparison.Ordinal);
         Assert.Contains("runtime_identifier=\"$(printf '%s' \"$runtime_identifier\" | tr '[:upper:]' '[:lower:]')\"", packageSh, StringComparison.Ordinal);
-        Assert.Contains("zip_name=\"opencodeavalonia-$install_id.$runtime_identifier.zip\"", packageSh, StringComparison.Ordinal);
-        Assert.Contains("zip_checksum_path=\"$artifacts_root/$zip_name.sha256\"", packageSh, StringComparison.Ordinal);
+        Assert.Contains("README-APP-ONLY.md", packageSh, StringComparison.Ordinal);
+        Assert.Contains("no portable ZIP", packageSh, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("opencodeavalonia-package.json\" <<", packageSh, StringComparison.Ordinal);
+        Assert.DoesNotContain("opencode-package-windows.cmd", packageSh, StringComparison.Ordinal);
+        Assert.DoesNotContain("opencode-package-wsl.cmd", packageSh, StringComparison.Ordinal);
+        Assert.DoesNotContain("open-opencode-package.ps1", packageSh, StringComparison.Ordinal);
+        Assert.DoesNotContain("zipfile", packageSh, StringComparison.Ordinal);
         Assert.Contains("\"--self-contained\", \"false\"", packagePs1, StringComparison.Ordinal);
         Assert.Contains("Input is normalized to lowercase before validation/use", packagePs1, StringComparison.Ordinal);
         Assert.Contains("$normalizedReleaseId = if ($null -eq $ReleaseId) { $null } else { $ReleaseId.ToLowerInvariant() }", packagePs1, StringComparison.Ordinal);
         Assert.Contains("$RuntimeIdentifier = if ($null -eq $RuntimeIdentifier) { $null } else { $RuntimeIdentifier.ToLowerInvariant() }", packagePs1, StringComparison.Ordinal);
         Assert.Contains("$zipName = \"opencodeavalonia-$InstallId.$RuntimeIdentifier.zip\"", packagePs1, StringComparison.Ordinal);
         Assert.Contains("$zipChecksumPath = Join-Path $artifactsRoot \"$zipName.sha256\"", packagePs1, StringComparison.Ordinal);
+        Assert.Contains("SkipSidecarEnsure cannot produce a portable package", packagePs1, StringComparison.Ordinal);
+        Assert.Contains("opencode-package-windows.cmd", packagePs1, StringComparison.Ordinal);
+        Assert.Contains("opencode-package-wsl.cmd", packagePs1, StringComparison.Ordinal);
+        Assert.Contains("open-opencode-package.ps1", packagePs1, StringComparison.Ordinal);
+        Assert.Contains("runtimes/linux-x64/native", packagePs1, StringComparison.Ordinal);
+        Assert.Contains("OPENCODE_DISABLE_AUTOUPDATE=1", packagePs1, StringComparison.Ordinal);
+        Assert.Contains("close the SampleHost", packagePs1, StringComparison.Ordinal);
         Assert.Contains("dotnet restore \"$launcher_helper_project\"", packageSh, StringComparison.Ordinal);
         Assert.Contains("dotnet clean \"$launcher_helper_project\"", packageSh, StringComparison.Ordinal);
         Assert.Contains("if dotnet publish \"$launcher_helper_project\"", packageSh, StringComparison.Ordinal);

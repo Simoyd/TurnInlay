@@ -27,7 +27,8 @@ internal sealed record OpenCodeProvisionedManagedWslSidecar(
     string Distro,
     string LinuxExecutablePath,
     string Description,
-    OpenCodeManagedWslBuildProvenance BuildProvenance);
+    OpenCodeManagedWslBuildProvenance BuildProvenance,
+    string TrustedAuthorityRoot);
 
 internal sealed record OpenCodeManagedWslBuildProvenance(
     string Kind,
@@ -160,8 +161,9 @@ internal sealed class OpenCodeManagedWslProcessCommandRunner : IOpenCodeManagedW
 
         using var timeoutSource = new CancellationTokenSource(timeout);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutSource.Token);
-        var outputTask = process.StandardOutput.ReadToEndAsync(linked.Token);
-        var errorTask = process.StandardError.ReadToEndAsync(linked.Token);
+        var boundedOutput = new BoundedProcessOutput(64 * 1024);
+        var outputTask = boundedOutput.ReadAsync(process.StandardOutput, linked.Token);
+        var errorTask = boundedOutput.ReadAsync(process.StandardError, linked.Token);
         try
         {
             await process.WaitForExitAsync(linked.Token).ConfigureAwait(false);
@@ -174,8 +176,8 @@ internal sealed class OpenCodeManagedWslProcessCommandRunner : IOpenCodeManagedW
 
         return new OpenCodeManagedWslCommandResult(
             process.ExitCode,
-            (await outputTask.ConfigureAwait(false)).Trim(),
-            (await errorTask.ConfigureAwait(false)).Trim());
+            await outputTask.ConfigureAwait(false),
+            await errorTask.ConfigureAwait(false));
     }
 
     private static void TryKillProcess(Process process)
@@ -207,10 +209,20 @@ internal static class OpenCodeManagedWslSidecarProvisioner
         OpenCodeRuntimeSidecarAsset asset,
         IOpenCodeManagedWslCommandRunner commandRunner,
         OpenCodeManagedWslStateScope stateScope,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool verifyTrustedAuthority = true)
     {
         OpenCodeManagedWslProbeIsolation.ValidateStateEnvironmentLabel(stateScope);
         var packageAsset = LocateAndValidatePackageAsset(packageRoot, asset);
+        var trustedAuthorityRoot = GetPackageAuthorityRoot(packageAsset.ManifestPath);
+        if (verifyTrustedAuthority)
+        {
+            OpenCodeRuntimeSidecarResolver.ValidateTrustedExecutableAuthority(
+                asset,
+                packageAsset.ExecutableSha256,
+                trustedAuthorityRoot);
+        }
+
         var distro = await SelectAndPreflightUbuntuDistroAsync(requestedDistro, commandRunner, cancellationToken).ConfigureAwait(false);
         var linuxArchivePath = await ResolveWindowsPathForWslAsync(distro, packageAsset.ArchivePath, commandRunner, cancellationToken).ConfigureAwait(false);
         var installScript = CreateInstallScript(packageAsset);
@@ -235,7 +247,32 @@ internal static class OpenCodeManagedWslSidecarProvisioner
             distro,
             linuxExecutablePath,
             $"managed WSL packaged custom sidecar '{linuxExecutablePath}' in Ubuntu distro '{distro}' from package asset '{Path.GetFileName(packageAsset.ArchivePath)}'",
-            packageAsset.BuildProvenance);
+            packageAsset.BuildProvenance,
+            trustedAuthorityRoot);
+    }
+
+    private static string GetPackageAuthorityRoot(string manifestPath)
+    {
+        var manifestDirectory = new DirectoryInfo(
+            Path.GetDirectoryName(Path.GetFullPath(manifestPath))
+            ?? throw new InvalidOperationException("Unable to resolve the managed WSL package manifest directory."));
+        if (string.Equals(manifestDirectory.Name, "native", StringComparison.OrdinalIgnoreCase)
+            && manifestDirectory.Parent?.Parent is { } runtimesDirectory
+            && string.Equals(runtimesDirectory.Name, "runtimes", StringComparison.OrdinalIgnoreCase)
+            && runtimesDirectory.Parent is { } appOutputDirectory)
+        {
+            return appOutputDirectory.FullName;
+        }
+
+        if (manifestDirectory.Parent is { } legacyDirectory
+            && string.Equals(legacyDirectory.Name, "opencode-runtime", StringComparison.OrdinalIgnoreCase)
+            && legacyDirectory.Parent is { } legacyRoot)
+        {
+            return legacyRoot.FullName;
+        }
+
+        throw new InvalidOperationException(
+            $"Managed WSL sidecar manifest '{manifestPath}' is not under a supported app-output asset layout.");
     }
 
     internal static async Task<string> SelectAndPreflightUbuntuDistroAsync(

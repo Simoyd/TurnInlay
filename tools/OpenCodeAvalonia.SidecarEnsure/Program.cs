@@ -15,6 +15,8 @@ internal static class Program
     private const string DefaultDevVersion = "1.16.2-avalonia.dev";
     private const string ExpectedForkSourceCommit = "91dd2fc84f8803c40efdff7c670d6ecf2aac0429";
     private const string StampFileName = "opencode-dev-sidecar.stamp.json";
+    private const string AuthorityFilePrefix = "opencode-dev-sidecar.";
+    private const string AuthorityFileSuffix = ".authority.json";
     private const string ManagedWslPackageManifestFileName = "opencode-wsl-sidecar.manifest.json";
     private const string ManagedWslRuntimeIdentifier = "linux-x64";
     private const int ManagedWslPackageManifestSchemaVersion = 2;
@@ -157,6 +159,7 @@ internal static class Program
             {
                 if (IsAppLocalStampCurrent(appLocalStampPath, appLocalExecutable, cheapIdentity))
                 {
+                    WriteAppLocalTrustedAuthority(appLocalExecutable, rid, devVersion, parentGitlink: ExpectedForkSourceCommit);
                     WriteStep($"App-local sidecar is current for {rid}: {appLocalExecutable}");
                     await EnsureManagedWslPackageIfRequestedAsync(options, repoRoot, git, upstreamRoot, devVersion, targetDirectory).ConfigureAwait(false);
                     return;
@@ -232,6 +235,7 @@ internal static class Program
 
         if (!options.Force && IsAppLocalStampCurrent(appLocalStampPath, appLocalExecutable, identity))
         {
+            WriteAppLocalTrustedAuthority(appLocalExecutable, rid, devVersion, identity.Identity.ParentGitlink);
             WriteStep($"App-local sidecar is current for {rid}: {appLocalExecutable}");
             await EnsureManagedWslPackageIfRequestedAsync(options, repoRoot, git, upstreamRoot, devVersion, targetDirectory).ConfigureAwait(false);
             return;
@@ -292,12 +296,6 @@ internal static class Program
         }
 
         EnsureExecutablePermission(builtExecutable);
-        var builtVersion = await InvokeToolTextAsync(builtExecutable, ["--version"], repoRoot, "Unable to run the built custom sidecar for version validation.").ConfigureAwait(false);
-        if (!string.Equals(builtVersion, devVersion, StringComparison.Ordinal))
-        {
-            Fail($"The built sidecar reported version '{builtVersion}', but the custom sidecar workflow requires '{devVersion}'.");
-        }
-
         Directory.CreateDirectory(cacheNativeDirectory);
         File.Copy(builtExecutable, cacheExecutable, overwrite: true);
         EnsureExecutablePermission(cacheExecutable);
@@ -308,7 +306,7 @@ internal static class Program
             IdentityHash: identity.IdentityHash,
             Identity: identity.Identity,
             Tools: new ToolStamp(GitPath: git.DisplayPath, BunPath: bunPath, BunVersion: bunVersion),
-            Cache: new CacheStamp(Root: cacheRoot, ExecutablePath: cacheExecutable, ExecutableSha256: cacheHash, Version: builtVersion));
+            Cache: new CacheStamp(Root: cacheRoot, ExecutablePath: cacheExecutable, ExecutableSha256: cacheHash, Version: devVersion));
 
         Directory.CreateDirectory(cacheRoot);
         File.WriteAllText(stampPath, JsonSerializer.Serialize(cacheStamp, CompactJsonOptions), Encoding.UTF8);
@@ -358,6 +356,7 @@ internal static class Program
 
         if (!options.Force && IsManagedWslAppOutputPackageCurrent(manifestPath, archivePath, packageSource, layout, devVersion, parentGitlink))
         {
+            WriteTrustedAuthority(targetDirectory, ManagedWslRuntimeIdentifier, devVersion, parentGitlink, GetFileSha256(packageSource.ExecutablePath));
             WriteStep($"Managed Ubuntu WSL {ManagedWslRuntimeIdentifier} package is current: {archivePath}");
             return;
         }
@@ -379,6 +378,7 @@ internal static class Program
         }
         var archiveSha256 = GetFileSha256(archivePath);
         WriteManagedWslPackageManifest(manifestPath, layout, devVersion, parentGitlink, archiveSha256, executableSha256, packageSource.Provenance);
+        WriteTrustedAuthority(targetDirectory, ManagedWslRuntimeIdentifier, devVersion, parentGitlink, executableSha256);
         WriteStep($"Packaged managed Ubuntu WSL {ManagedWslRuntimeIdentifier} sidecar: {archivePath}");
         WriteStep($"Wrote managed Ubuntu WSL sidecar manifest: {manifestPath}");
     }
@@ -631,19 +631,6 @@ internal static class Program
             ["--cd", packageRoot, "--exec", "/bin/sh", "-lc", "set -eu; bun_dir=${2%/*}; if [ -z \"$bun_dir\" ]; then bun_dir=/; elif [ \"$bun_dir\" = \"$2\" ]; then bun_dir=.; fi; PATH=\"$bun_dir${PATH:+:$PATH}\"; export PATH; OPENCODE_VERSION=\"$1\" \"$2\" run build --single --baseline --skip-install", "oca-managed-wsl-build", identity.Identity.DevVersion, bunTool.Path],
             TimeSpan.FromSeconds(WslBuildTimeoutSeconds)).ConfigureAwait(false);
 
-        var builtVersion = await InvokeWslTextAsync(
-            wslPath,
-            selectedDistro,
-            ["--exec", builtExecutable, "--version"],
-            TimeSpan.FromSeconds(WslValidationTimeoutSeconds),
-            "Unable to run the built managed WSL sidecar for version validation.",
-            redactDisplay: true,
-            diagnosticStage: "managed-wsl-build-verification").ConfigureAwait(false);
-        if (!string.Equals(builtVersion, identity.Identity.DevVersion, StringComparison.Ordinal))
-        {
-            Fail($"The managed WSL sidecar build reported version '{builtVersion}', but the custom sidecar workflow requires '{identity.Identity.DevVersion}'.");
-        }
-
         Directory.CreateDirectory(cacheNativeDirectory);
         var linuxCacheExecutable = await MapWindowsPathForWslAsync(wslPath, selectedDistro, git, cacheExecutable).ConfigureAwait(false);
         await CopyWslBuiltExecutableToDefaultCacheAsync(wslPath, selectedDistro, builtExecutable, linuxCacheExecutable).ConfigureAwait(false);
@@ -660,7 +647,7 @@ internal static class Program
             IdentityHash: identity.IdentityHash,
             Identity: identity.Identity,
             Tools: new ToolStamp(GitPath: git.DisplayPath, BunPath: bunTool.Path, BunVersion: bunTool.Version, WslExecutablePath: wslPath, WslDistro: selectedDistro),
-            Cache: new CacheStamp(Root: cacheRoot, ExecutablePath: cacheExecutable, ExecutableSha256: cacheHash, Version: builtVersion));
+            Cache: new CacheStamp(Root: cacheRoot, ExecutablePath: cacheExecutable, ExecutableSha256: cacheHash, Version: identity.Identity.DevVersion));
 
         Directory.CreateDirectory(cacheRoot);
         File.WriteAllText(stampPath, JsonSerializer.Serialize(cacheStamp, CompactJsonOptions), Encoding.UTF8);
@@ -2554,6 +2541,59 @@ internal static class Program
         EnsureExecutablePermission(appLocalExecutable);
         using var document = JsonDocument.Parse(File.ReadAllText(cacheStampPath));
         WriteAppLocalStamp(Path.Combine(appLocalDirectory, StampFileName), document.RootElement, appLocalExecutable);
+        var targetDirectory = Path.GetFullPath(Path.Combine(appLocalDirectory, "..", "..", ".."));
+        var identity = document.RootElement.GetProperty("identity");
+        WriteTrustedAuthority(
+            targetDirectory,
+            identity.GetProperty("runtimeIdentifier").GetString() ?? throw new ToolFailureException("Sidecar identity is missing runtimeIdentifier."),
+            identity.GetProperty("devVersion").GetString() ?? throw new ToolFailureException("Sidecar identity is missing devVersion."),
+            identity.GetProperty("parentGitlink").GetString() ?? throw new ToolFailureException("Sidecar identity is missing parentGitlink."),
+            GetFileSha256(appLocalExecutable));
+    }
+
+    private static void WriteAppLocalTrustedAuthority(
+        string appLocalExecutable,
+        string runtimeIdentifier,
+        string devVersion,
+        string parentGitlink)
+    {
+        var nativeDirectory = Path.GetDirectoryName(Path.GetFullPath(appLocalExecutable))
+            ?? throw new ToolFailureException($"Unable to resolve parent directory for app-local sidecar '{appLocalExecutable}'.");
+        var targetDirectory = Path.GetFullPath(Path.Combine(nativeDirectory, "..", "..", ".."));
+        WriteTrustedAuthority(targetDirectory, runtimeIdentifier, devVersion, parentGitlink, GetFileSha256(appLocalExecutable));
+    }
+
+    private static void WriteTrustedAuthority(
+        string targetDirectory,
+        string runtimeIdentifier,
+        string devVersion,
+        string sourceCommit,
+        string executableSha256)
+    {
+        Directory.CreateDirectory(targetDirectory);
+        var authorityPath = Path.Combine(targetDirectory, AuthorityFilePrefix + runtimeIdentifier + AuthorityFileSuffix);
+        var temporaryPath = authorityPath + ".tmp-" + Guid.NewGuid().ToString("N");
+        try
+        {
+            File.WriteAllText(
+                temporaryPath,
+                JsonSerializer.Serialize(
+                    new
+                    {
+                        schemaVersion = 1,
+                        devVersion,
+                        runtimeIdentifier,
+                        sourceCommit,
+                        executableSha256,
+                    },
+                    CompactJsonOptions),
+                new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            File.Move(temporaryPath, authorityPath, overwrite: true);
+        }
+        finally
+        {
+            File.Delete(temporaryPath);
+        }
     }
 
     private static void WriteAppLocalStamp(string stampPath, JsonElement cacheStampRoot, string appLocalExecutable)

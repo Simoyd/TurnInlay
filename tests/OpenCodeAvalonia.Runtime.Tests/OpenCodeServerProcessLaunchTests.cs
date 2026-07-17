@@ -490,11 +490,9 @@ public sealed class OpenCodeServerProcessLaunchTests
         Assert.Contains("--pure", script, StringComparison.Ordinal);
         Assert.Contains(OpenCodeManagedWslRunnerSupervisor.ReadyMarker, script, StringComparison.Ordinal);
         Assert.Contains(OpenCodeManagedWslRunnerSupervisor.ChildOutputPrefix, script, StringComparison.Ordinal);
-        Assert.Contains("validate_endpoint()", script, StringComparison.Ordinal);
-        Assert.Contains("http://127.0.0.1:*", script, StringComparison.Ordinal);
-        Assert.Contains("http://localhost:*", script, StringComparison.Ordinal);
-        Assert.Contains("http://\\[::1\\]:*", script, StringComparison.Ordinal);
-        Assert.DoesNotContain("http://[::1]:*", script, StringComparison.Ordinal);
+        Assert.Contains("MAX_LINE = 8192", script, StringComparison.Ordinal);
+        Assert.Contains("endpoint.rstrip(\"/\") in (\"http://127.0.0.1:\" + port", script, StringComparison.Ordinal);
+        Assert.Contains("[sidecar output content omitted]", script, StringComparison.Ordinal);
         Assert.Contains("Managed WSL runner requires a concrete non-zero port.", script, StringComparison.Ordinal);
         Assert.DoesNotContain("[ \"$port\" -ge 0 ]", script, StringComparison.Ordinal);
         Assert.DoesNotContain("[ \"$port\" != \"0\" ]", script, StringComparison.Ordinal);
@@ -532,10 +530,14 @@ public sealed class OpenCodeServerProcessLaunchTests
         Assert.Contains("O_NONBLOCK | os.O_NOFOLLOW", script, StringComparison.Ordinal);
         Assert.Contains("MAX_DEPTH = 32", script, StringComparison.Ordinal);
         Assert.Contains("exec 3<&0", script, StringComparison.Ordinal);
-        Assert.Contains("3<&- </dev/null >\"$stdout_log\" 2>\"$stderr_log\"", script, StringComparison.Ordinal);
-        Assert.Contains("while IFS= read -r line; do handle_line \"$line\"; done < \"$stdout_pipe\" & stdout_reader=$!", script, StringComparison.Ordinal);
-        Assert.Contains("tail -n +1 -f \"$stdout_log\" > \"$stdout_pipe\" & stdout_tail=$!", script, StringComparison.Ordinal);
-        Assert.Contains("printf '%s %s\\n' '" + OpenCodeManagedWslRunnerSupervisor.ChildOutputPrefix + "' \"$line\"", script, StringComparison.Ordinal);
+        Assert.Contains("< \"$stdout_pipe\" & stdout_reader=$!", script, StringComparison.Ordinal);
+        Assert.Contains("< \"$stderr_pipe\" & stderr_reader=$!", script, StringComparison.Ordinal);
+        Assert.Contains("3<&- </dev/null >\"$stdout_pipe\" 2>\"$stderr_pipe\"", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("stdout_log", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("stderr_log", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("stdout_tail", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("stderr_tail", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("tail -n +1 -f", script, StringComparison.Ordinal);
         Assert.Contains("state_environment_label=${" + OpenCodeManagedWslRunnerSupervisor.StateEnvironmentLabelEnvironmentVariable + ":-}", script, StringComparison.Ordinal);
         Assert.Contains("unset OPENCODE_AVALONIA_MANAGED_WSL_STATE_ENVIRONMENT_LABEL", script, StringComparison.Ordinal);
         Assert.True(
@@ -568,8 +570,8 @@ public sealed class OpenCodeServerProcessLaunchTests
         Assert.Contains("Managed WSL runner refuses to place mutable state under /mnt or DrvFs.", script, StringComparison.Ordinal);
         Assert.Contains("Managed WSL runner refuses to place mutable state on DrvFs/9p filesystems.", script, StringComparison.Ordinal);
         Assert.DoesNotContain("wslpath", script, StringComparison.Ordinal);
-        Assert.Contains("kill \"$stdout_tail\"", script, StringComparison.Ordinal);
-        Assert.Contains("wait \"$stdout_tail\"", script, StringComparison.Ordinal);
+        Assert.Contains("kill \"$stdout_reader\"", script, StringComparison.Ordinal);
+        Assert.Contains("wait \"$stdout_reader\"", script, StringComparison.Ordinal);
         Assert.Contains("( set +e; while IFS= read -r _", script, StringComparison.Ordinal);
         Assert.DoesNotContain("done; cleanup_resources; kill -TERM $$", script, StringComparison.Ordinal);
         Assert.Contains("done; kill -TERM $$", script, StringComparison.Ordinal);
@@ -647,6 +649,64 @@ public sealed class OpenCodeServerProcessLaunchTests
             Assert.True(Directory.Exists(Path.Combine(sidecarEnvironmentRoot, "cache")));
             Assert.True(Directory.Exists(Path.Combine(sidecarEnvironmentRoot, "state")));
             Assert.True(Directory.Exists(Path.Combine(sidecarEnvironmentRoot, "locks")));
+        }
+        finally
+        {
+            await DisposeGeneratedRunnerBestEffortAsync(runner, runner?.Id);
+            if (sidecarPid is { } trackedSidecarPid)
+            {
+                KillLinuxProcessGroup(trackedSidecarPid, SigTerm);
+                await WaitUntilBestEffortAsync(() => !HasLiveProcessInGroup(trackedSidecarPid), TimeSpan.FromSeconds(2));
+                KillLinuxProcessGroup(trackedSidecarPid, SigKill);
+            }
+
+            DeleteDirectoryBestEffort(root);
+        }
+    }
+
+    [Fact]
+    public async Task ManagedWslRunnerRelaysReadinessWithoutPersistingOrForwardingChildOutput()
+    {
+        if (!CanRunLinuxShellProcessGroupTests())
+        {
+            return;
+        }
+
+        const string secret = "MANAGED_WSL_CHILD_OUTPUT_SECRET";
+        const string launchId = "oca-output-relay";
+        var root = CreateTemporaryDirectory();
+        Process? runner = null;
+        int? sidecarPid = null;
+        try
+        {
+            var sidecarPidPath = Path.Combine(root, "sidecar.pid");
+            var sidecar = Path.Combine(root, "fake-opencode.sh");
+            await WriteExecutableShellScriptAsync(sidecar,
+                "#!/bin/sh\n" +
+                "printf '%s\\n' \"$$\" > \"$OCA_FAKE_PID_FILE\"\n" +
+                "printf '%s\\n' 'opencode server listening on http://127.0.0.1:18080/'\n" +
+                $"printf '%s\\n' '{secret}'\n" +
+                "trap 'exit 0' TERM\n" +
+                "while :; do sleep 1; done\n");
+
+            runner = StartGeneratedRunner(root, sidecar, sidecarPidPath, launchId);
+            sidecarPid = await WaitForPidFileAsync(sidecarPidPath, TimeSpan.FromSeconds(5), runner);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            var lines = new[]
+            {
+                await runner.StandardOutput.ReadLineAsync(timeout.Token),
+                await runner.StandardOutput.ReadLineAsync(timeout.Token),
+                await runner.StandardOutput.ReadLineAsync(timeout.Token),
+            };
+
+            Assert.Contains(lines, line => line?.StartsWith(OpenCodeManagedWslRunnerSupervisor.ReadyMarker, StringComparison.Ordinal) == true);
+            Assert.Equal(2, lines.Count(line => string.Equals(
+                line,
+                OpenCodeManagedWslRunnerSupervisor.ChildOutputPrefix + " [sidecar output content omitted]",
+                StringComparison.Ordinal)));
+            Assert.DoesNotContain(lines, line => line?.Contains(secret, StringComparison.Ordinal) == true);
+            Assert.DoesNotContain(Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories), path =>
+                path.EndsWith(".stdout", StringComparison.Ordinal) || path.EndsWith(".stderr", StringComparison.Ordinal));
         }
         finally
         {

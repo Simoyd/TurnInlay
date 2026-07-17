@@ -49,7 +49,8 @@ public sealed class OpenCodeRuntimeSessionRunner : IAsyncDisposable
     private readonly Func<OpenCodeRuntimeConfiguration, string?, OpenCodePersistenceOptions?, CancellationToken, Task<IOpenCodeSession>> _sessionFactory;
     private readonly SemaphoreSlim _lifecycleLock = new(1, 1);
     private readonly object _sync = new();
-    private readonly BoundedSemanticObserverLane<OpenCodeRuntimeSessionRunnerNotificationEventArgs> _observerLane;
+    private readonly object _observerSync = new();
+    private readonly List<NotificationObserverRegistration> _observers = [];
     private IOpenCodeSession? _session;
     private bool _disposed;
     private bool _detached;
@@ -81,11 +82,6 @@ public sealed class OpenCodeRuntimeSessionRunner : IAsyncDisposable
         _storageRoot = storageRoot;
         _persistenceOptions = persistenceOptions;
         _sessionFactory = sessionFactory;
-        _observerLane = new BoundedSemanticObserverLane<OpenCodeRuntimeSessionRunnerNotificationEventArgs>(
-            32,
-            static notification => notification.Kind.ToString(),
-            static (_, next) => next,
-            DispatchNotificationObservers);
     }
 
     public IOpenCodeSession? Session
@@ -121,7 +117,52 @@ public sealed class OpenCodeRuntimeSessionRunner : IAsyncDisposable
         }
     }
 
-    public event EventHandler<OpenCodeRuntimeSessionRunnerNotificationEventArgs>? NotificationRaised;
+    public event EventHandler<OpenCodeRuntimeSessionRunnerNotificationEventArgs>? NotificationRaised
+    {
+        add
+        {
+            if (value is null)
+            {
+                return;
+            }
+
+            lock (_observerSync)
+            {
+                _observers.Add(new NotificationObserverRegistration(
+                    value,
+                    new BoundedSemanticObserverLane<OpenCodeRuntimeSessionRunnerNotificationEventArgs>(
+                        32,
+                        static notification => notification.Kind.ToString(),
+                        static (_, next) => next,
+                        args => value(this, args))));
+            }
+        }
+        remove
+        {
+            if (value is null)
+            {
+                return;
+            }
+
+            NotificationObserverRegistration? removed = null;
+            lock (_observerSync)
+            {
+                for (var index = _observers.Count - 1; index >= 0; index--)
+                {
+                    if (!Equals(_observers[index].Handler, value))
+                    {
+                        continue;
+                    }
+
+                    removed = _observers[index];
+                    _observers.RemoveAt(index);
+                    break;
+                }
+            }
+
+            removed?.Lane.Stop();
+        }
+    }
 
     public async Task<IOpenCodeSession> StartAsync(CancellationToken cancellationToken = default)
     {
@@ -196,7 +237,7 @@ public sealed class OpenCodeRuntimeSessionRunner : IAsyncDisposable
             }
 
             _disposed = true;
-            _observerLane.Stop();
+            StopObservers();
             lock (_sync)
             {
                 session = _session;
@@ -282,7 +323,7 @@ public sealed class OpenCodeRuntimeSessionRunner : IAsyncDisposable
 
         if (notification is not null)
         {
-            _observerLane.Publish(notification);
+            PublishNotification(notification);
         }
     }
 
@@ -425,29 +466,42 @@ public sealed class OpenCodeRuntimeSessionRunner : IAsyncDisposable
     {
         foreach (var notification in notifications)
         {
-            _observerLane.Publish(notification);
+            PublishNotification(notification);
         }
     }
 
-    private void DispatchNotificationObservers(OpenCodeRuntimeSessionRunnerNotificationEventArgs args)
+    private void PublishNotification(OpenCodeRuntimeSessionRunnerNotificationEventArgs args)
     {
-        var handlers = NotificationRaised?.GetInvocationList();
-        if (handlers is null)
+        NotificationObserverRegistration[] snapshot;
+        lock (_observerSync)
         {
-            return;
+            snapshot = _observers.ToArray();
         }
 
-        foreach (var handler in handlers.Cast<EventHandler<OpenCodeRuntimeSessionRunnerNotificationEventArgs>>())
+        foreach (var registration in snapshot)
         {
-            try
-            {
-                handler(this, args);
-            }
-            catch
-            {
-            }
+            registration.Lane.Publish(args);
         }
     }
+
+    private void StopObservers()
+    {
+        NotificationObserverRegistration[] snapshot;
+        lock (_observerSync)
+        {
+            snapshot = _observers.ToArray();
+            _observers.Clear();
+        }
+
+        foreach (var registration in snapshot)
+        {
+            registration.Lane.Stop();
+        }
+    }
+
+    private sealed record NotificationObserverRegistration(
+        EventHandler<OpenCodeRuntimeSessionRunnerNotificationEventArgs> Handler,
+        BoundedSemanticObserverLane<OpenCodeRuntimeSessionRunnerNotificationEventArgs> Lane);
 
     private void ResetNotificationDedupeLocked()
     {

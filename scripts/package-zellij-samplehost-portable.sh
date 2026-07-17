@@ -11,11 +11,9 @@ usage() {
   cat <<'USAGE'
 Usage: bash scripts/package-zellij-samplehost-portable.sh <release-id> [options]
 
-Creates a local/manual alpha framework-dependent portable ZIP for the non-packable Zellij SampleHost from WSL/Linux.
-This route publishes a win-x64 loose folder for extracted-folder review, writes package notes/manifests/checksums,
-and zips the folder. The package requires an installed .NET 10 x64 Runtime or SDK. It does not stage Windows
-current-RID sidecars from WSL; resulting artifacts are dev-snapshot/local-sidecar-dependent unless a separate
-Windows/PowerShell-capable route stages sidecars.
+Creates app-only framework-dependent loose output for the non-packable Zellij SampleHost from WSL/Linux.
+This route writes inspection notes and checksums but intentionally creates no package marker, provider launcher,
+or portable ZIP because it cannot stage and verify the Windows current-RID sidecar from WSL.
 
 Arguments:
   <release-id>                 Required package release ID/profile label used in the package marker and mutable state root.
@@ -165,12 +163,6 @@ if [ "$dirty" = "true" ] || [ "$allow_dev_overrides" = "true" ]; then
   artifact_kind="dev-snapshot"
 fi
 
-zip_name="opencodeavalonia-$install_id.$runtime_identifier.zip"
-zip_path="$artifacts_root/$zip_name"
-zip_checksum_path="$artifacts_root/$zip_name.sha256"
-
-rm -f "$zip_path" "$zip_checksum_path"
-
 validate_required_app_files() {
   local missing="false"
   local required=(
@@ -182,9 +174,6 @@ validate_required_app_files() {
     "OpenCodeAvalonia.OpenCodeLauncher.dll"
     "OpenCodeAvalonia.OpenCodeLauncher.deps.json"
     "OpenCodeAvalonia.OpenCodeLauncher.runtimeconfig.json"
-    "opencode-package-windows.cmd"
-    "opencode-package-wsl.cmd"
-    "open-opencode-package.ps1"
   )
   for name in "${required[@]}"; do
     if [ ! -f "$publish_root/$name" ]; then
@@ -324,9 +313,6 @@ rm -f \
   "$publish_root/opencodeavalonia-package.json" \
   "$publish_root/README-PORTABLE.md" \
   "$publish_root/SHA256SUMS.txt"
-cp "$repo_root/scripts/package-launchers/opencode-package-windows.cmd" "$publish_root/opencode-package-windows.cmd"
-cp "$repo_root/scripts/package-launchers/opencode-package-wsl.cmd" "$publish_root/opencode-package-wsl.cmd"
-cp "$repo_root/scripts/open-opencode-package.ps1" "$publish_root/open-opencode-package.ps1"
 validate_required_app_files
 validate_framework_dependent_package
 
@@ -342,33 +328,13 @@ for current, directories, files in os.walk(publish_root):
             os.remove(os.path.join(current, name))
 PY
 
-python3 - "$publish_root/opencodeavalonia-package.json" "$install_id" "$app_version" "$commit" "$channel" "$runtime_identifier" "$allow_dev_overrides" <<'PY'
-import json
-import sys
-path, install_id, app_version, commit, channel, rid, allow_dev = sys.argv[1:]
-manifest = {
-    'schemaVersion': 1,
-    'installId': install_id,
-    'appVersion': app_version,
-    'commit': commit,
-    'channel': channel,
-    'runtimeIdentifier': rid,
-    'sidecarIdentity': f'local/dev-sidecar-dependent from WSL package route; inspect app-local runtimes/{rid}/native and managed WSL runtimes/linux-x64/native when separately staged',
-    'allowDevOverrides': allow_dev == 'true',
-    'validationCaveats': 'WSL local/manual alpha artifact; Windows current-RID sidecar not staged by this script; CI not run by this script; checksums are corruption evidence, not signing or attestation',
-}
-with open(path, 'w', encoding='utf-8') as handle:
-    json.dump(manifest, handle, indent=2)
-    handle.write('\n')
-PY
-
 cp "$repo_root/LICENSE" "$publish_root/LICENSE"
 cp "$repo_root/NOTICE" "$publish_root/NOTICE"
 
-cat > "$publish_root/README-PORTABLE.md" <<README
-# OpenCodeAvalonia Zellij SampleHost Portable Package
+cat > "$publish_root/README-APP-ONLY.md" <<README
+# OpenCodeAvalonia Zellij SampleHost App-Only Output
 
-Local/manual alpha framework-dependent portable ZIP for direct extracted-folder review. It is not an installer, signed release, attested artifact, SBOM, or public release-candidate claim.
+Local/manual framework-dependent loose output for app inspection only. This folder is intentionally not a runnable portable package because the WSL route cannot stage and verify the Windows current-RID sidecar.
 
 - App version: $app_version
 - Commit: $commit
@@ -376,22 +342,9 @@ Local/manual alpha framework-dependent portable ZIP for direct extracted-folder 
 - RID: $runtime_identifier
 - Release ID / install id: $install_id
 - Channel: $channel
-- Mutable state root on launch: %LOCALAPPDATA%/OpenCodeAvalonia/$install_id/
-- Source/dev mutable state root: %LOCALAPPDATA%/OpenCodeAvalonia/source-dev/
 - CI: not run by this script
 
-Prerequisite: install the .NET 10 x64 Runtime or SDK on the Windows machine before launching the packaged EXEs. This ZIP is portable in the extracted-folder/installer-free sense; it does not bundle the .NET runtime.
-
-Direct EXE launch reads \`opencodeavalonia-package.json\` next to the executable. Release-profile packages reject ambient development sidecar override variables unless this artifact is explicitly marked as a dev-snapshot route.
-
-Manual provider setup launchers are included next to the executable:
-
-- \`opencode-package-windows.cmd\` runs the packaged repo-selected Windows OpenCode executable directly with inherited console IO, isolated \`%LOCALAPPDATA%/OpenCodeAvalonia/$install_id/sidecar-state/\` OpenCode config/data/cache/state, \`HOME\`, neutral cwd, and \`OPENCODE_DISABLE_AUTOUPDATE=1\`.
-- \`opencode-package-wsl.cmd\` provisions/resolves the packaged \`runtimes/linux-x64/native\` asset through \`OpenCodeAvalonia.OpenCodeLauncher.exe\`, then runs the repo-selected Linux OpenCode executable directly in WSL with isolated native \`\$HOME/.local/state/opencodeavalonia/$install_id/sidecar-state/\` state. Windows and WSL provider credentials/config are separate physical stores that share only the install label.
-
-Use these launchers manually for OpenCode's own provider setup flow and close the SampleHost before configuring the same profile. They do not launch through \`serve\`, do not use ambient \`opencode\` from \`PATH\`, and accept raw OpenCode CLI arguments only when invoked with the explicit \`-Cli\` switch; no-argument launch opens the OpenCode TUI.
-
-This WSL/Linux packaging route does not stage a Windows current-RID sidecar. Treat the artifact as local/dev-sidecar-dependent unless a Windows/PowerShell-capable packaging or sidecar-staging route separately proves app-local \`runtimes/$runtime_identifier/native/\` contents. Managed Ubuntu WSL package assets, when separately staged, must use the package \`runtimes/linux-x64/native/\` layout.
+Do not add a package marker or provider launchers to this folder and do not distribute it as a portable ZIP. Use the Windows PowerShell/CMD packaging route only after exact current-RID and managed-WSL sidecar verification succeeds.
 
 Checksums in \`SHA256SUMS.txt\` help detect accidental corruption only; they are not signing, attestation, or release-grade authenticity evidence.
 README
@@ -447,13 +400,12 @@ if violations:
     raise SystemExit('Package leak scan failed.')
 PY
 
-python3 - "$publish_root" "$zip_path" "$zip_name" "$zip_checksum_path" <<'PY'
+python3 - "$publish_root" <<'PY'
 import hashlib
 import os
 import sys
-import zipfile
 
-publish_root, zip_path, zip_name, zip_sums_path = sys.argv[1:]
+publish_root = sys.argv[1]
 entries = []
 for current, directories, files in os.walk(publish_root):
     directories.sort()
@@ -469,23 +421,6 @@ for current, directories, files in os.walk(publish_root):
 with open(os.path.join(publish_root, 'SHA256SUMS.txt'), 'w', encoding='ascii', newline='\n') as handle:
     for rel, digest in entries:
         handle.write(f'{digest}  {rel}\n')
-
-if os.path.exists(zip_path):
-    os.remove(zip_path)
-with zipfile.ZipFile(zip_path, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
-    for current, directories, files in os.walk(publish_root):
-        directories.sort()
-        for name in sorted(files):
-            full = os.path.join(current, name)
-            rel = os.path.relpath(full, publish_root).replace(os.sep, '/')
-            archive.write(full, rel)
-
-with open(zip_path, 'rb') as handle:
-    zip_digest = hashlib.sha256(handle.read()).hexdigest()
-with open(zip_sums_path, 'w', encoding='ascii', newline='\n') as handle:
-    handle.write(f'{zip_digest}  {zip_name}\n')
 PY
 
-printf 'Portable package: %s\n' "$zip_path"
-printf 'Publish folder: %s\n' "$publish_root"
-printf 'Package marker: %s\n' "$publish_root/opencodeavalonia-package.json"
+printf 'App-only publish folder (no portable ZIP): %s\n' "$publish_root"

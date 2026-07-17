@@ -17,7 +17,7 @@ public sealed class OpenCodeRuntimeSidecarResolverIsolationTests : IDisposable
 
     [Fact]
     [Trait("Risk", "RuntimeSidecar")]
-    public async Task ResolveFromRootValidatesStampWithoutExecutingCandidate()
+    public async Task ResolveFromRootRejectsSelfAttestedCandidateWithoutExecutingIt()
     {
         if (OperatingSystem.IsWindows())
         {
@@ -40,14 +40,42 @@ public sealed class OpenCodeRuntimeSidecarResolverIsolationTests : IDisposable
         var executableHash = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(executablePath)));
         var stampPath = Path.Combine(Path.GetDirectoryName(executablePath)!, "opencode-dev-sidecar.stamp.json");
         await File.WriteAllTextAsync(stampPath, CreateCompleteStampJson(asset, executableHash));
+        await WriteAuthorityAsync(Path.GetDirectoryName(executablePath)!, asset, executableHash);
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            OpenCodeRuntimeSidecarResolver.ResolveFromRootAsync(
+                sidecarRoot,
+                Path.Combine(root, "state", "sidecar-state"),
+                CancellationToken.None)).ConfigureAwait(false);
+
+        Assert.Contains("No detached trusted sidecar authority", exception.Message, StringComparison.Ordinal);
+        Assert.False(File.Exists(capturePath));
+    }
+
+    [Fact]
+    [Trait("Risk", "RuntimeSidecar")]
+    public async Task ResolveFromRootAcceptsCandidateOnlyWhenDetachedAuthorityMatches()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        Assert.True(OpenCodeRuntimeSidecarResolver.TryGetCurrentAsset(out var asset));
+        var sidecarRoot = Path.Combine(root, "trusted-package");
+        var executablePath = Path.Combine(sidecarRoot, "runtimes", asset.RuntimeIdentifier, "native", asset.ExecutableName);
+        Directory.CreateDirectory(Path.GetDirectoryName(executablePath)!);
+        await WriteExecutableAsync(executablePath, "#!/bin/sh\nexit 0\n");
+        var executableHash = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(executablePath)));
+        await WriteStampAsync(executablePath, asset, executableHash);
+        await WriteAuthorityAsync(sidecarRoot, asset, executableHash);
 
         var resolved = await OpenCodeRuntimeSidecarResolver.ResolveFromRootAsync(
             sidecarRoot,
-            Path.Combine(root, "state", "sidecar-state"),
-            CancellationToken.None).ConfigureAwait(false);
+            Path.Combine(root, "state", "trusted-sidecar-state"),
+            CancellationToken.None);
 
-        Assert.Equal(OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion, resolved.Version);
-        Assert.False(File.Exists(capturePath));
+        Assert.Equal(executablePath, resolved.ExecutablePath);
     }
 
     [Fact]
@@ -298,6 +326,24 @@ public sealed class OpenCodeRuntimeSidecarResolverIsolationTests : IDisposable
         await File.WriteAllTextAsync(
             Path.Combine(Path.GetDirectoryName(executablePath)!, "opencode-dev-sidecar.stamp.json"),
             CreateCompleteStampJson(asset, executableHash));
+    }
+
+    private static Task WriteAuthorityAsync(string authorityRoot, OpenCodeRuntimeSidecarAsset asset, string executableHash)
+    {
+        return File.WriteAllTextAsync(
+            Path.Combine(
+                authorityRoot,
+                OpenCodeRuntimeSidecarResolver.DevSidecarAuthorityFilePrefix
+                + asset.RuntimeIdentifier
+                + OpenCodeRuntimeSidecarResolver.DevSidecarAuthorityFileSuffix),
+            JsonSerializer.Serialize(new
+            {
+                schemaVersion = 1,
+                devVersion = OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
+                runtimeIdentifier = asset.RuntimeIdentifier,
+                sourceCommit = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
+                executableSha256 = executableHash,
+            }));
     }
 
     private static string CreateCompleteStampJson(OpenCodeRuntimeSidecarAsset asset, string executableHash)

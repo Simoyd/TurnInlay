@@ -422,11 +422,12 @@ internal sealed class OpenCodeManagedWslWorkspaceProcessRunner : IOpenCodeManage
         try
         {
             process.Start();
-            var outputTask = process.StandardOutput.ReadToEndAsync(timeoutCancellation.Token);
-            var errorTask = process.StandardError.ReadToEndAsync(timeoutCancellation.Token);
+            var boundedOutput = new BoundedProcessOutput(OutputLimit);
+            var outputTask = boundedOutput.ReadAsync(process.StandardOutput, timeoutCancellation.Token);
+            var errorTask = boundedOutput.ReadAsync(process.StandardError, timeoutCancellation.Token);
             await process.WaitForExitAsync(timeoutCancellation.Token).ConfigureAwait(false);
-            var output = LimitOutput(await outputTask.ConfigureAwait(false));
-            var error = LimitOutput(await errorTask.ConfigureAwait(false));
+            var output = await outputTask.ConfigureAwait(false);
+            var error = await errorTask.ConfigureAwait(false);
             return new OpenCodeManagedWslWorkspaceCommandResult(process.ExitCode, output, error, TimedOut: false);
         }
         catch (OperationCanceledException)
@@ -480,12 +481,6 @@ internal sealed class OpenCodeManagedWslWorkspaceProcessRunner : IOpenCodeManage
 
         var sysnative = Path.Combine(systemRoot, "Sysnative", "wsl.exe");
         return File.Exists(sysnative) ? sysnative : null;
-    }
-
-    private static string LimitOutput(string output)
-    {
-        output ??= string.Empty;
-        return output.Length <= OutputLimit ? output : output[..OutputLimit];
     }
 
     private static async Task TryKillAsync(Process process)

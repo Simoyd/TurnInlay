@@ -2453,6 +2453,91 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         Assert.Equal(0, GetPendingChildTaskActivityCount(parent));
     }
 
+    [Fact]
+    public async Task PendingResumedActivitySurvivesHistoricalCompletedInvocationUntilExactPromotion()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-child-activity-resume-after-completed");
+        const string parentSessionId = "ses-parent-resume-after-completed";
+        const string childSessionId = "child-resume-after-completed";
+        const string completedMessageId = "msg-task-completed-before-resume";
+        const string completedCallId = "call-task-completed-before-resume";
+        const string resumedMessageId = "msg-task-resumed-after-completed";
+        const string resumedCallId = "call-task-resumed-after-completed";
+        const string resumedTurnMessageId = "child-turn-resumed-after-completed";
+        const string childMessageId = "child-message-resumed-after-completed";
+        var completedKey = new OpenCodeSessionBoundTaskKey(parentSessionId, completedMessageId, completedCallId);
+        var resumedKey = new OpenCodeSessionBoundTaskKey(parentSessionId, resumedMessageId, resumedCallId);
+        server.SetSessionInfo(parentSessionId, workspace);
+        server.SetSessionInfo(childSessionId, workspace);
+        server.SetMessages(parentSessionId,
+        [
+            server.CreateTaskMessage(
+                completedMessageId,
+                completedCallId,
+                childSessionId,
+                parentSessionId,
+                status: "completed"),
+            server.CreateTaskMessage(
+                resumedMessageId,
+                resumedCallId,
+                childSessionId,
+                parentSessionId,
+                taskId: childSessionId,
+                childTurnMessageId: resumedTurnMessageId),
+        ]);
+        server.SetMessages(childSessionId, [CreateChildUserMessage(childSessionId, resumedTurnMessageId, 1_000)]);
+        SetProvisionalChildRoute(server, parentSessionId, childSessionId, workspace);
+        await using var parent = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            ExistingSessionId = parentSessionId,
+            CreateSessionOnStart = false,
+        });
+
+        await parent.InitializeAsync();
+        server.PushGlobalEvent(workspace, "message.updated", new
+        {
+            sessionID = childSessionId,
+            info = new { id = childMessageId, role = "assistant", parentID = resumedTurnMessageId, sessionID = childSessionId },
+        });
+        server.PushGlobalEvent(workspace, "message.part.updated", new
+        {
+            sessionID = childSessionId,
+            part = new
+            {
+                id = "child-part-resumed-after-completed",
+                messageID = childMessageId,
+                sessionID = childSessionId,
+                type = "tool",
+                callID = "child-call-resumed-after-completed",
+                tool = "glob",
+                state = new { status = "running", title = "Resumed current turn" },
+            },
+        });
+        await WaitUntilAsync(() => GetPendingChildTaskActivityCount(parent) == 1, TimeSpan.FromSeconds(3));
+        Assert.False(parent.ChildTaskActivitySummaries.ContainsKey(completedKey));
+        Assert.False(parent.ChildTaskActivitySummaries.ContainsKey(resumedKey));
+
+        server.SetExactTaskChildSession(
+            parentSessionId,
+            resumedMessageId,
+            resumedCallId,
+            childSessionId,
+            workspace,
+            childTurnMessageId: resumedTurnMessageId);
+        await InvokeRefreshAllAsync(parent, OpenCodeSessionChangeKind.All, "exact-resumed-reconciliation", direct: false);
+
+        await WaitUntilAsync(
+            () => parent.ChildTaskActivitySummaries.TryGetValue(resumedKey, out var summary)
+                && summary.ToolName == "glob"
+                && summary.Title == "Resumed current turn",
+            TimeSpan.FromSeconds(3));
+        Assert.False(parent.ChildTaskActivitySummaries.ContainsKey(completedKey));
+        Assert.Equal(0, GetPendingChildTaskActivityCount(parent));
+    }
+
     [Theory]
     [InlineData("part", false)]
     [InlineData("part", true)]
@@ -4411,6 +4496,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 
         var observerEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseObserver = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var siblingObserved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         session.Changed += (_, args) =>
         {
             if (args.HasChange(OpenCodeSessionChangeKind.Transcript))
@@ -4419,12 +4505,20 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                 releaseObserver.Task.GetAwaiter().GetResult();
             }
         };
+        session.Changed += (_, args) =>
+        {
+            if (args.HasChange(OpenCodeSessionChangeKind.Transcript))
+            {
+                siblingObserved.TrySetResult();
+            }
+        };
 
         try
         {
             server.SetMessages(session.SessionId, [server.CreateAssistantMessage("msg_block_observer_1", "BLOCK OBSERVER FIRST")]);
             server.PushGlobalEvent(workspace, "message.updated", new { sessionID = session.SessionId });
             await observerEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            await siblingObserved.Task.WaitAsync(TimeSpan.FromSeconds(3));
 
             server.SetMessages(session.SessionId, [server.CreateAssistantMessage("msg_block_observer_2", "BLOCK OBSERVER SECOND")]);
             server.PushGlobalEvent(workspace, "message.updated", new { sessionID = session.SessionId });
@@ -4453,16 +4547,19 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 
         var observerEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseObserver = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var siblingObserved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         ((IOpenCodeSessionCatalogSession)session).SessionCatalogInvalidated += (_, _) =>
         {
             observerEntered.TrySetResult();
             releaseObserver.Task.GetAwaiter().GetResult();
         };
+        ((IOpenCodeSessionCatalogSession)session).SessionCatalogInvalidated += (_, _) => siblingObserved.TrySetResult();
 
         try
         {
             server.PushGlobalEvent(workspace, "session.created", new { sessionID = "ses-catalog-blocked" });
             await observerEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            await siblingObserved.Task.WaitAsync(TimeSpan.FromSeconds(3));
 
             server.SetMessages(session.SessionId, [server.CreateAssistantMessage("msg_catalog_observer", "CATALOG OBSERVER DELIVERY")]);
             server.PushGlobalEvent(workspace, "message.updated", new { sessionID = session.SessionId });
@@ -5126,14 +5223,144 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     }
 
     [Fact]
-    public async Task GlobalHubTreatsSelectedSessionErrorWithoutPropertiesAsTerminal()
+    public async Task WorkspaceDisposedFailsOnlyMatchingCurrentAndLateSubscribers()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var firstWorkspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-workspace-disposed-first");
+        var secondWorkspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-workspace-disposed-second");
+        await using var hub = new OpenCodeGlobalEventHub(server.Endpoint, server.CreateClient);
+        var secondDeliveries = new ConcurrentQueue<string>();
+        await using var first = await hub.SubscribeAsync(firstWorkspace, "ses-first", (_, _) => Task.CompletedTask, CancellationToken.None);
+        await using var second = await hub.SubscribeAsync(
+            secondWorkspace,
+            "ses-second",
+            (delivery, _) =>
+            {
+                if (delivery.EventType is not null)
+                {
+                    secondDeliveries.Enqueue(delivery.EventType);
+                }
+
+                return Task.CompletedTask;
+            },
+            CancellationToken.None);
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+
+        server.PushGlobalEnvelope(firstWorkspace, new { type = "server.instance.disposed", properties = new { } });
+
+        await Assert.ThrowsAnyAsync<Exception>(() => first.Completion.WaitAsync(TimeSpan.FromSeconds(3)));
+        Assert.False(second.Completion.IsCompleted);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => hub.SubscribeAsync(
+            firstWorkspace,
+            "ses-first-late",
+            (_, _) => Task.CompletedTask,
+            CancellationToken.None));
+        await using var secondLate = await hub.SubscribeAsync(
+            secondWorkspace,
+            "ses-second-late",
+            (_, _) => Task.CompletedTask,
+            CancellationToken.None);
+
+        server.PushGlobalEvent(secondWorkspace, "session.updated", new
+        {
+            sessionID = "ses-second",
+            info = new { id = "ses-second", directory = secondWorkspace },
+        });
+        await WaitUntilAsync(() => secondDeliveries.Contains("session.updated"), TimeSpan.FromSeconds(3));
+        Assert.Equal(1, server.GlobalEventRequestPaths.Count);
+    }
+
+    [Fact]
+    public async Task LifecycleReparentNotifiesFormerParentWithRetraction()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-parent-retraction");
+        await using var hub = new OpenCodeGlobalEventHub(server.Endpoint, server.CreateClient);
+        var formerParentDeliveries = new ConcurrentQueue<OpenCodeGlobalEventDelivery>();
+        var currentParentDeliveries = new ConcurrentQueue<OpenCodeGlobalEventDelivery>();
+        await using var formerParent = await hub.SubscribeAsync(
+            workspace,
+            "ses-parent-first",
+            (delivery, _) =>
+            {
+                formerParentDeliveries.Enqueue(delivery);
+                return Task.CompletedTask;
+            },
+            CancellationToken.None);
+        await using var currentParent = await hub.SubscribeAsync(
+            workspace,
+            "ses-parent-second",
+            (delivery, _) =>
+            {
+                currentParentDeliveries.Enqueue(delivery);
+                return Task.CompletedTask;
+            },
+            CancellationToken.None);
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+
+        server.PushGlobalEvent(workspace, "session.updated", new
+        {
+            sessionID = "ses-child",
+            info = new { id = "ses-child", parentID = "ses-parent-first", directory = workspace },
+        });
+        await WaitUntilAsync(() => formerParentDeliveries.Any(delivery => delivery.EventType == "session.updated"), TimeSpan.FromSeconds(3));
+        formerParentDeliveries.Clear();
+
+        server.PushGlobalEvent(workspace, "session.updated", new
+        {
+            sessionID = "ses-child",
+            info = new { id = "ses-child", parentID = "ses-parent-second", directory = workspace },
+        });
+
+        await WaitUntilAsync(
+            () => formerParentDeliveries.Any(delivery => delivery.ParentRouteRetraction)
+                && currentParentDeliveries.Any(delivery => delivery.EventType == "session.updated"),
+            TimeSpan.FromSeconds(3));
+        Assert.Contains(formerParentDeliveries, delivery =>
+            delivery.EventType == "session.updated" && delivery.ParentRouteRetraction);
+        Assert.Contains(currentParentDeliveries, delivery =>
+            delivery.EventType == "session.updated" && !delivery.ParentRouteRetraction);
+    }
+
+    [Fact]
+    public async Task GlobalHubTreatsSessionlessSessionErrorWithPropertiesAsDiagnosticOnly()
     {
         using var server = new MultiSessionOpenCodeServer();
         var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-session-error-properties");
         await using var hub = new OpenCodeGlobalEventHub(server.Endpoint, server.CreateClient);
+        using var diagnostics = new GlobalHubDiagnosticProbe(hub);
         await using var subscription = await hub.SubscribeAsync(
             workspace,
             "ses-session-error-properties",
+            (_, _) => Task.CompletedTask,
+            CancellationToken.None);
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+
+        server.PushGlobalEnvelope(workspace, new { type = "session.error", properties = new { } });
+
+        var diagnostic = await diagnostics.WaitForAsync(
+            entry => entry.EventType == "session.error"
+                && entry.Action == "ignored"
+                && entry.ReceiveState == "diagnostic-only-sessionless-error",
+            TimeSpan.FromSeconds(3));
+        Assert.Equal("diagnostic-only-sessionless-error", diagnostic.ReceiveState);
+        Assert.False(subscription.Completion.IsCompleted);
+        await using var late = await hub.SubscribeAsync(
+            workspace,
+            "ses-late",
+            (_, _) => Task.CompletedTask,
+            CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task GlobalHubRejectsSessionErrorEnvelopeWithoutProperties()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-session-error-missing-properties");
+        await using var hub = new OpenCodeGlobalEventHub(server.Endpoint, server.CreateClient);
+        await using var subscription = await hub.SubscribeAsync(
+            workspace,
+            "ses-session-error-missing-properties",
             (_, _) => Task.CompletedTask,
             CancellationToken.None);
         await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));

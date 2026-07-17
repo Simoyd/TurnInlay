@@ -333,7 +333,7 @@ internal sealed class VerifiedSidecarLaunchTicket : IDisposable
                 throw CreateLinuxException("openat", $"Rejected Linux sidecar file '{name}' because it is missing, unreadable, or a link");
             }
 
-            if (fstat(fd, out var status) != 0 || (status.Mode & 0xF000) != 0x8000)
+            if (statx(fd, string.Empty, 0x1000, 0x0001, out var status) != 0 || (status.Mode & 0xF000) != 0x8000)
             {
                 _ = close(fd);
                 throw new InvalidOperationException($"Rejected Linux sidecar file '{name}' because it is not a regular file.");
@@ -342,29 +342,11 @@ internal sealed class VerifiedSidecarLaunchTicket : IDisposable
             return new SafeFileHandle((IntPtr)fd, ownsHandle: true);
         }
 
-        [StructLayout(LayoutKind.Sequential)]
-        private struct LinuxStat
+        [StructLayout(LayoutKind.Explicit, Size = 256)]
+        private struct LinuxStatx
         {
-            public ulong Device;
-            public ulong Inode;
-            public ulong HardLinkCount;
-            public uint Mode;
-            public uint UserId;
-            public uint GroupId;
-            public int Padding;
-            public ulong SpecialDevice;
-            public long Size;
-            public long BlockSize;
-            public long BlockCount;
-            public long AccessSeconds;
-            public long AccessNanoseconds;
-            public long ModificationSeconds;
-            public long ModificationNanoseconds;
-            public long ChangeSeconds;
-            public long ChangeNanoseconds;
-            public long Reserved0;
-            public long Reserved1;
-            public long Reserved2;
+            [FieldOffset(28)]
+            public ushort Mode;
         }
 
         [DllImport("libc", SetLastError = true)]
@@ -374,7 +356,7 @@ internal sealed class VerifiedSidecarLaunchTicket : IDisposable
         private static extern int openat(int dirfd, string pathname, int flags, uint mode);
 
         [DllImport("libc", SetLastError = true)]
-        private static extern int fstat(int fd, out LinuxStat status);
+        private static extern int statx(int dirfd, string pathname, int flags, uint mask, out LinuxStatx status);
 
         [DllImport("libc", SetLastError = true)]
         private static extern int close(int fd);

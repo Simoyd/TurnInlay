@@ -239,7 +239,8 @@ public sealed class OpenCodeManagedWslSidecarProvisionerTests
                 runner,
                 requireWindowsHost: false,
                 stateScope: new OpenCodeManagedWslStateScope("test-scope"),
-                CancellationToken.None);
+                CancellationToken.None,
+                verifyTrustedAuthority: false);
 
             Assert.Equal("Ubuntu-24.04", resolved.Distro);
             Assert.Equal("/home/test/.cache/opencodeavalonia/sidecars/current/opencode", resolved.LinuxExecutablePath);
@@ -296,7 +297,8 @@ public sealed class OpenCodeManagedWslSidecarProvisionerTests
                 runner,
                 requireWindowsHost: false,
                 stateScope: new OpenCodeManagedWslStateScope("test-scope"),
-                CancellationToken.None);
+                CancellationToken.None,
+                verifyTrustedAuthority: false);
 
             var installCommand = runner.DistroCommands.Single(command => command.Count >= 5 && command[0] == "/bin/sh" && command[2].Contains("staged_archive=$stage/package.tar.gz", StringComparison.Ordinal));
             Assert.Equal(linuxArchivePath, installCommand[5]);
@@ -762,6 +764,20 @@ public sealed class OpenCodeManagedWslSidecarProvisionerTests
                 };
             }
             File.WriteAllText(manifestPath, JsonSerializer.Serialize(manifest));
+            File.WriteAllText(
+                Path.Combine(
+                    root,
+                    OpenCodeRuntimeSidecarResolver.DevSidecarAuthorityFilePrefix
+                    + "linux-x64"
+                    + OpenCodeRuntimeSidecarResolver.DevSidecarAuthorityFileSuffix),
+                JsonSerializer.Serialize(new
+                {
+                    schemaVersion = 1,
+                    devVersion = OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
+                    runtimeIdentifier = "linux-x64",
+                    sourceCommit = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
+                    executableSha256,
+                }));
 
             var stampJson = JsonSerializer.Serialize(new Dictionary<string, object?>
             {

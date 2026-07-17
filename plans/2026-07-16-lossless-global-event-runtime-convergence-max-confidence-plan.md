@@ -2,11 +2,11 @@
 
 Date: 2026-07-16
 
-Status: Review remediation implemented and owner-validated after candidate `29283fbcd62ded556c7b09112afdad1031ec5842`; targeted hard-risk re-review and final durable handoff remain
+Status: Second-wave review remediation is implemented on top of local checkpoint `72a3bb85c44e331df30db79b47bf65ee92bd9ac0`; final cumulative validation, targeted clean re-review, and durable task-branch handoff remain
 
 Confidence: Planning-saturated for source-level implementation guidance after first-wave review, two holistic challenges, explicit artifact-policy resolution, two complete root-cause investigations, two targeted barriers, and two clean finding-only rechecks. Executable/current-RID/manual proof remains correctly deferred to implementation.
 
-Next action: freeze the remediated candidate, run targeted hard-risk re-review against the accepted lifecycle and immutable-launch findings, resolve any accepted result, then create the final local task-branch handoff commit.
+Next action: finish cumulative validation and docs reconciliation for the current candidate, run one targeted clean re-review of the affected lifecycle/immutable/package seams, resolve accepted findings, then create the final local task-branch handoff commit.
 
 ## Canonical Routing And Supersession
 
@@ -1150,7 +1150,7 @@ Both corrections are local to the two findings returned by Plan v5 re-verificati
 - [x] Complete WU1: eagerly register the selected global listener before connected, prove acquisition/reconnect FIFO and listener cleanup, and commit upstream `91dd2fc84f8803c40efdff7c670d6ecf2aac0429` locally on `avalonia/event-runtime-convergence`.
 - [x] Implement WU2–WU8 as one coherent Runtime/control/provenance candidate.
 - [x] Complete WU9 automated Linux exact selected-artifact and no-managed-polling proof; keep Windows/managed-WSL live evidence in the manual blocker ledger.
-- [ ] Run all required upstream/deterministic/current-RID/slow validation.
+- [x] Run all required upstream/deterministic/current-RID/slow validation available in WSL; retain Windows-only proof in the blocker ledger.
 - [ ] Obtain explicit Windows manual acceptance or record it as an open operator blocker.
 - [ ] Complete the local upstream and parent durable handoff; defer upstream publication and parent closeout until later explicit authorization.
 
@@ -1160,7 +1160,7 @@ Both corrections are local to the two findings returned by Plan v5 re-verificati
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Unpublished concurrent performance work | Final overlap | Published/integrated branch if it exists | Current fetched refs expose no separate candidate and `origin/dev` changed no Runtime/event surface | None; performance cannot substitute for correctness | WU0 source comparison | Resolved | Re-evaluate only if later integration introduces actual overlap |
 | Upstream task-branch publication | Fetchable remote gitlink at parent closeout | Configured fork credentials/network and safe task branch | Current policy prohibits implementation-time publication merely to unlock validation | None; local commit `91dd2fc84f8803c40efdff7c670d6ecf2aac0429` on `avalonia/event-runtime-convergence` remains confined to this retained worktree | Standing repo decision | Deferred to authorized closeout | Validate locally, retain worktree, and publish/verify only after later explicit closeout authorization |
-| Selected current-RID artifact and route profile evidence | AC-24/25/26 | Bun/Git/cache/network, Windows namespace handles, Linux/WSL sealing and Python helper, and helper-driven build/test | Remediated Linux exact artifact `026bdc8dece856e8626867d029c3de301194f98cee0ee6527620ec3f2331ac69` is generated; focused immutable/SidecarEnsure proof passed 211/211, `Risk=RuntimeSidecar` passed 61/61, `Risk=RuntimePolling` passed 3/3, and all-slow passed 36/36 | None; source/fake evidence supplemental only | User exact-sidecar decision + repo artifact gate | Automated Linux proof passed | Preserve exact pin/hash proof through final review; record Windows/managed-WSL proof separately |
+| Selected current-RID artifact and route profile evidence | AC-24/25/26 | Bun/Git/cache/network, Windows namespace handles, Linux/WSL sealing and Python helper, and helper-driven build/test | Forced identical-source Bun builds proved the executable is byte-nondeterministic, invalidating a compile-time digest. SidecarEnsure now emits a detached app-output authority for the exact staged bytes; `Risk=RuntimeSidecar` passed 62/62, `Risk=RuntimePolling` passed 3/3, and all-slow passed 36/36 | None; source/fake evidence supplemental only | User exact-sidecar decision + repo artifact gate | Automated Linux proof passed | Preserve detached-authority/pin proof through final review; record Windows/managed-WSL proof separately |
 | Windows original-topology acceptance | AC-25 incident closure | Operator-run Windows workflow and explicit answer | GUI/provider environment is operator-owned | None | Not yet requested | Open for final validation | Ask after automated proof passes |
 | Sensitive full dump | Privacy/root-cause evidence | Sanitized findings only | Raw dump may contain private data | Raw dump excluded; sanitized evidence sufficient | Existing source plan | Resolved | Never read/copy/commit it |
 
@@ -1179,7 +1179,7 @@ Manual blocker/bypass ledger: later upstream publication and Windows/operator ac
 | WU6 | Implemented; cumulative validation active | Event reducers and phase-aware terminal FSM distinguish pre-busy/processor/clean/continuation/abort/error paths; interaction replies use atomic exact-revision claims and Runtime is the sole approval-history writer | Final focused terminal/interaction reruns and cumulative validation remain WU10 |
 | WU7 | Implemented; owner validation passed | Public mutator convergence, cancellation targeting, serialized staged-context exact-set repair, title/direct-fact capture, revision fencing, and terminal-generation gates are implemented; final cumulative fast suite passed 2,300 with 4 Windows-only skips | Cumulative hard-risk review remains WU10 |
 | WU8 | Implemented; owner validation passed | Release/no-stamp/source-launch/path-return acceptance is removed; exact bounded stamps and one-shot immutable tickets now bind retained Windows namespace/file handles, sealed Linux `memfd` bytes, and managed-WSL Python copy/hash/seal/exec. Focused Linux immutable-ticket tests pass 7/7 and managed full-keepalive no-polling proof passes 1/1 | Windows immutable-launch and live managed-WSL proof remain operator-owned; cumulative hard-risk review remains WU10 |
-| WU9 | Remediated automated Linux proof passed | Parent gitlink, submodule HEAD, resolver pin, and SidecarEnsure pin equal `91dd2fc84f8803c40efdff7c670d6ecf2aac0429`; current app-local `linux-x64` executable SHA-256 is `026bdc8dece856e8626867d029c3de301194f98cee0ee6527620ec3f2331ac69`. Forced exact-selected-source build passed; focused immutable/SidecarEnsure tests passed 211/211; `Risk=RuntimeSidecar` passed 61/61; `Risk=RuntimePolling` passed 3/3; all slow tests passed 36/36 | Windows immutable-launch and live managed-WSL evidence remain operator-owned; preserve evidence freshness through WU10 |
+| WU9 | Remediated automated Linux proof passed | Parent gitlink, submodule HEAD, resolver pin, and SidecarEnsure pin equal `91dd2fc84f8803c40efdff7c670d6ecf2aac0429`. Two forced exact-selected-source builds had equal size but different hashes and over 42 million differing bytes, so static digest authority was replaced by a detached SidecarEnsure app-output authority. `Risk=RuntimeSidecar` passed 62/62; `Risk=RuntimePolling` passed 3/3; all slow tests passed 36/36 | Windows immutable-launch and live managed-WSL evidence remain operator-owned; preserve evidence freshness through WU10 |
 
 Current WU10 owner validation also passed: solution build with 0 warnings/errors, serialized fast suite 2,300 passed/4 Windows-only skips, Release pack for all three product assemblies, PowerShell parser checks for both changed launchers, exact pin/hash equality, and `git diff --check`. Review and final post-review freshness checks remain open.
 
@@ -1201,6 +1201,18 @@ Synthesis: accept the shared mechanisms as current blockers and remediate by mec
 - Runtime and SidecarEnsure archive intake now hashes and copies from one no-follow regular-file descriptor before extracting a private copy; exact build identity, verifier bounds, conservative cleanup, host-environment filtering, and omission-only startup diagnostics are enforced.
 - Owner validation passed: solution build with 0 warnings/errors; immutable/SidecarEnsure focus 211/211; operation races 6/6; epoch baseline focus 3/3; exact remediation regression rerun 11/11; serialized fast suite 2,326 passed with 4 Windows-only skips after an initial 10-test failed run was repaired; forced exact-selected-source build; `Risk=RuntimeSidecar` 61/61; `Risk=RuntimePolling` 3/3; all-slow 36/36; Release pack for Core/Runtime/Controls; exact pin/gitlink/hash checks; and `git diff --check` before the final docs mutation.
 - Windows immutable-launch and live managed-WSL validation remain operator-owned and open in the manual blocker ledger. Upstream publication remains unauthorized.
+
+### Second-wave targeted review and remediation after `72a3bb85`
+
+| Lane | Informed session | Result before repair |
+| --- | --- | --- |
+| Event lifecycle/concurrency | `session-id-0225` | 0 P0 / 7 P1 |
+| Immutable launch/security | `session-id-0226` | 0 P0 / 3 P1 |
+| Holistic convergence | `session-id-0227` | 0 P0 / 11 P1 |
+
+Accepted mechanisms were repaired directly in the current worktree: workspace-scoped terminal latching and former-parent retraction; strict properties-bearing sessionless error diagnostics; advanced terminal quiescence; nonblocking product-event reduction with exact targeted repair; mutation admission/disposal ordering and post-commit caller-cancellation ownership; bounded 30-second transport; staged transport-failure uncertainty retention; exact interaction revision/event tombstones and atomic pre-send claim validation; cross-instance approval-history path serialization; import notification suppression plus target subscriber watermark drain; per-registration Runtime/catalog/runner observer lanes; architecture-stable Linux `statx`; final-`)` `/proc/<pid>/stat` parsing and leader-exited descendant ownership; omission-only FIFO runner output with no raw spool; one combined bounded host-command output budget; removal of direct candidate `--version` execution; detached SidecarEnsure app-output digest authority; and package-route separation that rejects `-SkipSidecarEnsure` portable creation while limiting the WSL route to app-only loose output.
+
+Current automated evidence after these mutations: focused runner/privacy, event routing, operation commit-point, observer-sibling, immutable resolver, package-contract, and resumed-child pending-promotion tests passed. The final serialized fast suite passed 2,335 with 4 Windows-only skips; `Risk=RuntimeSidecar` passed 62/62; `Risk=RuntimePolling` passed 3/3; all-slow passed 36/36; the solution build passed with 0 warnings/errors; all three product Release packs passed; changed shell/PowerShell parsers passed; pin/gitlink equality and `git diff --check` passed. Root-cause lane `session-id-0224` identified historical completed child invocations incorrectly disqualifying current resumed pending activity; the fix retains facts only for one eligible active candidate and the previously failing live parity test now passes. Windows immutable launch and real Windows-to-Ubuntu managed-WSL lifecycle remain operator-owned/not run. Upstream publication remains unauthorized.
 
 ## Implementation Handoff And Lifecycle Ledger
 

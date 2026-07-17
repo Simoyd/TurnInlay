@@ -11,6 +11,8 @@ internal static class OpenCodeRuntimeSidecarResolver
     private const string CustomDevVersion = "1.16.2-avalonia.dev";
     private const string ExpectedForkCommit = "91dd2fc84f8803c40efdff7c670d6ecf2aac0429";
     internal const string DevSidecarStampFileName = "opencode-dev-sidecar.stamp.json";
+    internal const string DevSidecarAuthorityFilePrefix = "opencode-dev-sidecar.";
+    internal const string DevSidecarAuthorityFileSuffix = ".authority.json";
     internal const int MaxStampBytes = 1024 * 1024;
     private const int MaxStampScalarCharacters = 4096;
 
@@ -96,7 +98,8 @@ internal static class OpenCodeRuntimeSidecarResolver
     internal static async Task<OpenCodeResolvedRuntimeSidecar> ResolveFromRootAsync(
         string root,
         string? sidecarEnvironmentRoot,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool verifyTrustedAuthority = true)
     {
         if (!TryGetCurrentAsset(out var asset))
         {
@@ -115,7 +118,8 @@ internal static class OpenCodeRuntimeSidecarResolver
             executablePath,
             $"app-local custom sidecar under '{Path.GetFullPath(root)}'",
             sidecarEnvironmentRoot,
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken,
+            verifyTrustedAuthority).ConfigureAwait(false);
     }
 
     internal static async Task<OpenCodeResolvedManagedWslSidecar> ResolveManagedWslAsync(
@@ -138,7 +142,8 @@ internal static class OpenCodeRuntimeSidecarResolver
         IOpenCodeManagedWslCommandRunner commandRunner,
         bool requireWindowsHost,
         OpenCodeManagedWslStateScope stateScope,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool verifyTrustedAuthority = true)
     {
         if (requireWindowsHost && !OperatingSystem.IsWindows())
         {
@@ -152,6 +157,7 @@ internal static class OpenCodeRuntimeSidecarResolver
         var normalizedDistro = string.Empty;
         var linuxExecutablePath = string.Empty;
         var sourceDescription = string.Empty;
+        string? trustedAuthorityRoot = null;
         OpenCodeManagedWslBuildProvenance? expectedBuildProvenance = null;
 
         var overrideExecutablePath = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_WSL_LINUX_SIDECAR_PATH")?.Trim() ?? string.Empty;
@@ -169,6 +175,7 @@ internal static class OpenCodeRuntimeSidecarResolver
                 cancellationToken).ConfigureAwait(false);
             linuxExecutablePath = overrideExecutablePath;
             sourceDescription = $"managed WSL development override sidecar '{linuxExecutablePath}' in distro '{normalizedDistro}'";
+            trustedAuthorityRoot = AppContext.BaseDirectory;
         }
         else
         {
@@ -178,11 +185,13 @@ internal static class OpenCodeRuntimeSidecarResolver
                 asset,
                 commandRunner,
                 stateScope,
-                cancellationToken).ConfigureAwait(false);
+                cancellationToken,
+                verifyTrustedAuthority).ConfigureAwait(false);
             normalizedDistro = provisioned.Distro;
             linuxExecutablePath = provisioned.LinuxExecutablePath;
             sourceDescription = provisioned.Description;
             expectedBuildProvenance = provisioned.BuildProvenance;
+            trustedAuthorityRoot = provisioned.TrustedAuthorityRoot;
         }
 
         var provenance = await ValidateManagedWslProvenanceAsync(
@@ -194,6 +203,10 @@ internal static class OpenCodeRuntimeSidecarResolver
             commandRunner,
             cancellationToken,
             expectedBuildProvenance).ConfigureAwait(false);
+        if (verifyTrustedAuthority)
+        {
+            ValidateTrustedExecutableAuthority(asset, provenance.ExecutableSha256, trustedAuthorityRoot);
+        }
 
         return new OpenCodeResolvedManagedWslSidecar(
             normalizedDistro,
@@ -215,11 +228,16 @@ internal static class OpenCodeRuntimeSidecarResolver
         string executablePath,
         string sourceDescription,
         string? sidecarEnvironmentRoot,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool verifyTrustedAuthority = true)
     {
         cancellationToken.ThrowIfCancellationRequested();
         EnsureExecutablePermissions(executablePath);
         var provenance = ValidateProvenance(asset, executablePath, CustomDevVersion, OpenCodeRuntimeSidecarIdentityKind.Dev);
+        if (verifyTrustedAuthority)
+        {
+            ValidateTrustedExecutableAuthority(asset, GetFileSha256(executablePath), GetAppOutputRoot(executablePath));
+        }
         return Task.FromResult(new OpenCodeResolvedRuntimeSidecar(
             asset,
             executablePath,
@@ -229,6 +247,81 @@ internal static class OpenCodeRuntimeSidecarResolver
             SelectedIdentity,
             provenance.StampSourceMatched,
             provenance.ExecutableHashMatched));
+    }
+
+    internal static void ValidateTrustedExecutableAuthority(
+        OpenCodeRuntimeSidecarAsset asset,
+        string executableSha256,
+        string? trustedAuthorityRoot)
+    {
+        if (string.IsNullOrWhiteSpace(trustedAuthorityRoot))
+        {
+            throw new InvalidOperationException(
+                $"No detached trusted sidecar authority is available for exact sidecar RID '{asset.RuntimeIdentifier}'.");
+        }
+
+        var authorityPath = Path.Combine(
+            Path.GetFullPath(trustedAuthorityRoot),
+            DevSidecarAuthorityFilePrefix + asset.RuntimeIdentifier + DevSidecarAuthorityFileSuffix);
+        var authorityInfo = new FileInfo(authorityPath);
+        if (!authorityInfo.Exists || authorityInfo.LinkTarget is not null)
+        {
+            throw new InvalidOperationException(
+                $"No detached trusted sidecar authority is available for exact sidecar RID '{asset.RuntimeIdentifier}'.");
+        }
+
+        using var authority = ReadBoundedStamp(authorityPath);
+        var root = authority.RootElement;
+        if (root.ValueKind != JsonValueKind.Object
+            || !TryGetInt32(root, "schemaVersion", out var schemaVersion)
+            || schemaVersion != 1
+            || !TryGetString(root, "devVersion", out var authorityVersion)
+            || !string.Equals(authorityVersion, CustomDevVersion, StringComparison.Ordinal)
+            || !TryGetString(root, "runtimeIdentifier", out var authorityRid)
+            || !string.Equals(authorityRid, asset.RuntimeIdentifier, StringComparison.Ordinal)
+            || !TryGetString(root, "sourceCommit", out var authorityCommit)
+            || !string.Equals(authorityCommit, ExpectedForkCommit, StringComparison.Ordinal)
+            || !TryGetString(root, "executableSha256", out var trustedHash)
+            || trustedHash.Length != 64
+            || trustedHash.Any(static character => !Uri.IsHexDigit(character)))
+        {
+            throw new InvalidOperationException(
+                $"Detached trusted sidecar authority '{authorityPath}' does not describe the exact selected build for RID '{asset.RuntimeIdentifier}'.");
+        }
+
+        if (!string.Equals(executableSha256, trustedHash, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                $"Rejected exact sidecar RID '{asset.RuntimeIdentifier}' because its executable digest does not match the detached trusted build authority.");
+        }
+    }
+
+    private static string GetAppOutputRoot(string executablePath)
+    {
+        var nativeDirectory = Path.GetDirectoryName(Path.GetFullPath(executablePath))
+            ?? throw new InvalidOperationException("Unable to resolve the sidecar native directory.");
+        return Path.GetFullPath(Path.Combine(nativeDirectory, "..", "..", ".."));
+    }
+
+    private static bool TryGetString(JsonElement root, string propertyName, out string value)
+    {
+        value = string.Empty;
+        if (!root.TryGetProperty(propertyName, out var property)
+            || property.ValueKind != JsonValueKind.String)
+        {
+            return false;
+        }
+
+        value = property.GetString() ?? string.Empty;
+        return value.Length <= MaxStampScalarCharacters;
+    }
+
+    private static bool TryGetInt32(JsonElement root, string propertyName, out int value)
+    {
+        value = default;
+        return root.TryGetProperty(propertyName, out var property)
+            && property.ValueKind == JsonValueKind.Number
+            && property.TryGetInt32(out value);
     }
 
     internal static bool IsCustomSidecarVersion(string version)
