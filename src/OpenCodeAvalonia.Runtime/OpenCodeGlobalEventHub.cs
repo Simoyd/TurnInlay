@@ -2258,6 +2258,14 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                     Interlocked.Add(ref _pendingLogicalBytes, -logicalBytes);
                     _onDequeued(logicalBytes);
                 }
+                lock (_watermarkSync)
+                {
+                    var waiter = _watermarkAdvanced;
+                    _watermarkAdvanced = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    waiter.TrySetException(
+                        _terminalException
+                        ?? new OperationCanceledException("The global-event subscriber terminated before the requested watermark was applied."));
+                }
                 lock (_lifetimeSync)
                 {
                     if (!_ctsDisposed)

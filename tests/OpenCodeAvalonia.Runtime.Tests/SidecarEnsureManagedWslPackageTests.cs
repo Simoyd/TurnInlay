@@ -29,6 +29,53 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
     }
 
     [Fact]
+    public void AppLocalCandidateRequiresMatchingDetachedAuthorityBeforeWarmReuse()
+    {
+        var output = Path.Combine(root, "authority-output");
+        var executable = Path.Combine(output, "runtimes", "linux-x64", "native", "opencode");
+        Directory.CreateDirectory(Path.GetDirectoryName(executable)!);
+        File.WriteAllText(executable, "forged candidate");
+
+        Assert.False(Program.IsTrustedAuthorityCurrent(
+            output,
+            "linux-x64",
+            "1.16.2-avalonia.dev",
+            OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
+            executable));
+
+        var executableSha256 = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(executable)));
+        File.WriteAllText(
+            Path.Combine(output, "opencode-dev-sidecar.linux-x64.authority.json"),
+            JsonSerializer.Serialize(new
+            {
+                schemaVersion = 1,
+                devVersion = "1.16.2-avalonia.dev",
+                runtimeIdentifier = "linux-x64",
+                sourceCommit = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
+                executableSha256,
+            }));
+
+        Assert.True(Program.IsTrustedAuthorityCurrent(
+            output,
+            "linux-x64",
+            "1.16.2-avalonia.dev",
+            OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
+            executable));
+
+        File.WriteAllText(executable, "mutated candidate");
+        Assert.False(Program.IsTrustedAuthorityCurrent(
+            output,
+            "linux-x64",
+            "1.16.2-avalonia.dev",
+            OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
+            executable));
+
+        var source = File.ReadAllText(Path.Combine(ResolveRepoRoot(), "tools", "OpenCodeAvalonia.SidecarEnsure", "Program.cs"));
+        Assert.Contains("IsAppLocalStampCurrent(appLocalStampPath, appLocalExecutable, cheapIdentity)\n                    && IsTrustedAuthorityCurrent", source, StringComparison.Ordinal);
+        Assert.Contains("IsAppLocalStampCurrent(appLocalStampPath, appLocalExecutable, identity)\n            && IsTrustedAuthorityCurrent", source, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task ManagedWslPackageOnlyEmitsProvisionerReadableArchiveAndManifest()
     {
         var source = Path.Combine(root, "source", "opencode");
@@ -2145,7 +2192,6 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
 
         foreach (var script in new[] { packagePs1, packageSh })
         {
-            Assert.Contains("OpenCodeAvalonia.OpenCodeLauncher", script, StringComparison.Ordinal);
             Assert.Contains("self-contained", script, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("--self-contained true", script, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("\"--self-contained\", \"true\"", script, StringComparison.OrdinalIgnoreCase);
@@ -2169,9 +2215,8 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Assert.Contains("README-APP-ONLY.md", packageSh, StringComparison.Ordinal);
         Assert.Contains("no portable ZIP", packageSh, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("opencodeavalonia-package.json\" <<", packageSh, StringComparison.Ordinal);
-        Assert.DoesNotContain("opencode-package-windows.cmd", packageSh, StringComparison.Ordinal);
-        Assert.DoesNotContain("opencode-package-wsl.cmd", packageSh, StringComparison.Ordinal);
-        Assert.DoesNotContain("open-opencode-package.ps1", packageSh, StringComparison.Ordinal);
+        Assert.DoesNotContain("launcher_helper_project", packageSh, StringComparison.Ordinal);
+        Assert.DoesNotContain("dotnet publish \"$launcher_helper_project\"", packageSh, StringComparison.Ordinal);
         Assert.DoesNotContain("zipfile", packageSh, StringComparison.Ordinal);
         Assert.Contains("\"--self-contained\", \"false\"", packagePs1, StringComparison.Ordinal);
         Assert.Contains("Input is normalized to lowercase before validation/use", packagePs1, StringComparison.Ordinal);
@@ -2186,15 +2231,8 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Assert.Contains("runtimes/linux-x64/native", packagePs1, StringComparison.Ordinal);
         Assert.Contains("OPENCODE_DISABLE_AUTOUPDATE=1", packagePs1, StringComparison.Ordinal);
         Assert.Contains("close the SampleHost", packagePs1, StringComparison.Ordinal);
-        Assert.Contains("dotnet restore \"$launcher_helper_project\"", packageSh, StringComparison.Ordinal);
-        Assert.Contains("dotnet clean \"$launcher_helper_project\"", packageSh, StringComparison.Ordinal);
-        Assert.Contains("if dotnet publish \"$launcher_helper_project\"", packageSh, StringComparison.Ordinal);
-        Assert.Contains("launcher_publish_status=$?", packageSh, StringComparison.Ordinal);
-        Assert.Contains("exit \"$launcher_publish_status\"", packageSh, StringComparison.Ordinal);
-        AssertScriptOrder(packageSh, "dotnet restore \"$launcher_helper_project\"", "dotnet clean \"$launcher_helper_project\"");
-        AssertScriptOrder(packageSh, "dotnet clean \"$launcher_helper_project\"", "if dotnet publish \"$launcher_helper_project\"");
-        AssertScriptContainsAfter(packageSh, "if dotnet publish \"$launcher_helper_project\"", "--self-contained false");
-        AssertScriptContainsAfter(packageSh, "if dotnet publish \"$launcher_helper_project\"", "print_launcher_publish_failure_context");
+        Assert.DoesNotContain("OpenCodeAvalonia.OpenCodeLauncher.csproj", packageSh, StringComparison.Ordinal);
+        Assert.DoesNotContain("launcher_publish_status", packageSh, StringComparison.Ordinal);
         Assert.Contains(@"@(""restore"", $launcherHelperProject, ""-r"", $RuntimeIdentifier)", packagePs1, StringComparison.Ordinal);
         Assert.Contains(@"@(""clean"", $launcherHelperProject, ""-c"", $Configuration, ""-r"", $RuntimeIdentifier, ""-p:DebugType=none"", ""-p:DebugSymbols=false"")", packagePs1, StringComparison.Ordinal);
         Assert.Contains(@"@(""publish"", $launcherHelperProject", packagePs1, StringComparison.Ordinal);

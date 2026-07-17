@@ -106,7 +106,8 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
                 LaunchTicketFactory: () => VerifiedSidecarLaunchTicket.Create(
                     supportedSidecar.Asset,
                     supportedSidecar.ExecutablePath,
-                    supportedSidecar.Version));
+                    supportedSidecar.Version,
+                    supportedSidecar.ExecutableSha256));
         }
         catch (OperationCanceledException)
         {
@@ -187,6 +188,7 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         string? wslExecutablePath = null,
         OpenCodeManagedWslStateScope? managedWslStateScope = null,
         string? expectedExecutableSha256 = null,
+        string? expectedStampSha256 = null,
         int expectedStampSchemaVersion = 1)
     {
         return OpenCodeManagedWslRunnerSupervisor.CreateLaunch(
@@ -201,6 +203,7 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
             wslExecutablePath,
             managedWslStateScope,
             expectedExecutableSha256,
+            expectedStampSha256,
             expectedStampSchemaVersion);
     }
 
@@ -231,6 +234,7 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
             launchRequest.StreamDiagnosticsEnabled,
             managedWslStateScope: launchRequest.ManagedWslStateScope,
             expectedExecutableSha256: resolved.ExecutableSha256,
+            expectedStampSha256: resolved.StampSha256,
             expectedStampSchemaVersion: resolved.StampSchemaVersion);
 
         return new OpenCodeSidecarLaunch(

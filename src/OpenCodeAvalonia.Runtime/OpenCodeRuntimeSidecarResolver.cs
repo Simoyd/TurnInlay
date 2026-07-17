@@ -220,6 +220,7 @@ internal static class OpenCodeRuntimeSidecarResolver
             provenance.ExecutableHashMatched,
             expectedBuildProvenance,
             provenance.ExecutableSha256,
+            provenance.StampSha256,
             expectedBuildProvenance is null ? 1 : 2);
     }
 
@@ -234,9 +235,10 @@ internal static class OpenCodeRuntimeSidecarResolver
         cancellationToken.ThrowIfCancellationRequested();
         EnsureExecutablePermissions(executablePath);
         var provenance = ValidateProvenance(asset, executablePath, CustomDevVersion, OpenCodeRuntimeSidecarIdentityKind.Dev);
+        var executableSha256 = GetFileSha256(executablePath);
         if (verifyTrustedAuthority)
         {
-            ValidateTrustedExecutableAuthority(asset, GetFileSha256(executablePath), GetAppOutputRoot(executablePath));
+            ValidateTrustedExecutableAuthority(asset, executableSha256, GetAppOutputRoot(executablePath));
         }
         return Task.FromResult(new OpenCodeResolvedRuntimeSidecar(
             asset,
@@ -246,7 +248,8 @@ internal static class OpenCodeRuntimeSidecarResolver
             OpenCodeRuntimeSidecarIdentityKind.Dev,
             SelectedIdentity,
             provenance.StampSourceMatched,
-            provenance.ExecutableHashMatched));
+            provenance.ExecutableHashMatched,
+            executableSha256));
     }
 
     internal static void ValidateTrustedExecutableAuthority(
@@ -453,7 +456,8 @@ internal static class OpenCodeRuntimeSidecarResolver
         return new OpenCodeManagedWslProvenanceValidation(
             StampSourceMatched: true,
             ExecutableHashMatched: true,
-            ExecutableSha256: actualHash.ToUpperInvariant());
+            ExecutableSha256: actualHash.ToUpperInvariant(),
+            StampSha256: Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(stampJson))));
     }
 
     internal static string ResolveWslExecutablePath()
@@ -974,7 +978,8 @@ internal sealed record OpenCodeResolvedRuntimeSidecar(
     OpenCodeRuntimeSidecarIdentityKind IdentityKind,
     OpenCodeSelectedRuntimeSidecarIdentity SelectedIdentity,
     bool StampSourceMatched,
-    bool ExecutableHashMatched);
+    bool ExecutableHashMatched,
+    string ExecutableSha256);
 
 internal sealed record OpenCodeResolvedManagedWslSidecar(
     string Distro,
@@ -988,12 +993,14 @@ internal sealed record OpenCodeResolvedManagedWslSidecar(
     bool ExecutableHashMatched,
     OpenCodeManagedWslBuildProvenance? BuildProvenance,
     string ExecutableSha256,
+    string StampSha256,
     int StampSchemaVersion);
 
 internal readonly record struct OpenCodeManagedWslProvenanceValidation(
     bool StampSourceMatched,
     bool ExecutableHashMatched,
-    string ExecutableSha256);
+    string ExecutableSha256,
+    string StampSha256);
 
 internal sealed record OpenCodeSelectedRuntimeSidecarIdentity(
     string DevVersion,

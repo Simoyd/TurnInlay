@@ -349,7 +349,12 @@ public sealed partial class OpenCodeRuntimeSession
 
     private CancellationTokenSource CreateTransportCancellation(CancellationToken cancellationToken)
     {
-        return CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _disposeCts.Token);
+        var operation = CancellationTokenSource.CreateLinkedTokenSource(
+            cancellationToken,
+            _disposeCts.Token,
+            _mutationAdmissionCts.Token);
+        operation.CancelAfter(TransportDeadline);
+        return operation;
     }
 
     private async Task<HttpResponseMessage> SendTransportRequestAsync(
@@ -481,6 +486,8 @@ public sealed partial class OpenCodeRuntimeSession
         OpenCodeSidecarConnectionCredentials? credentials,
         CancellationToken cancellationToken)
     {
+        using var operationCancellation = CreateTransportCancellation(cancellationToken);
+        cancellationToken = operationCancellation.Token;
         if (ReferenceEquals(httpClient, _httpClient))
         {
             EnsureServerLeaseRunning();

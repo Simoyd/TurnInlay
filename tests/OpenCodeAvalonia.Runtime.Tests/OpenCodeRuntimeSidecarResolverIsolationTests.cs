@@ -80,6 +80,39 @@ public sealed class OpenCodeRuntimeSidecarResolverIsolationTests : IDisposable
 
     [Fact]
     [Trait("Risk", "RuntimeSidecar")]
+    public async Task LaunchTicketRejectsSelfConsistentCandidateSwapAfterAuthorityResolution()
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return;
+        }
+
+        Assert.True(OpenCodeRuntimeSidecarResolver.TryGetCurrentAsset(out var asset));
+        var sidecarRoot = Path.Combine(root, "swapped-package");
+        var executablePath = Path.Combine(sidecarRoot, "runtimes", asset.RuntimeIdentifier, "native", asset.ExecutableName);
+        Directory.CreateDirectory(Path.GetDirectoryName(executablePath)!);
+        await WriteExecutableAsync(executablePath, "#!/bin/sh\nexit 0\n");
+        var trustedHash = GetExecutableSha256(executablePath);
+        await WriteStampAsync(executablePath, asset, trustedHash);
+        await WriteAuthorityAsync(sidecarRoot, asset, trustedHash);
+        var resolved = await OpenCodeRuntimeSidecarResolver.ResolveFromRootAsync(
+            sidecarRoot,
+            Path.Combine(root, "state", "swapped-sidecar-state"),
+            CancellationToken.None);
+
+        await WriteExecutableAsync(executablePath, "#!/bin/sh\nprintf swapped\n");
+        await WriteStampAsync(executablePath, asset, GetExecutableSha256(executablePath));
+
+        var error = Assert.Throws<InvalidOperationException>(() => VerifiedSidecarLaunchTicket.Create(
+            resolved.Asset,
+            resolved.ExecutablePath,
+            resolved.Version,
+            resolved.ExecutableSha256));
+        Assert.Contains("detached trusted build authority", error.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    [Trait("Risk", "RuntimeSidecar")]
     public async Task LinuxLaunchTicketExecutesSealedVerifiedBytesAfterSourceMutation()
     {
         if (!OperatingSystem.IsLinux())
@@ -96,7 +129,8 @@ public sealed class OpenCodeRuntimeSidecarResolverIsolationTests : IDisposable
         using var ticket = VerifiedSidecarLaunchTicket.Create(
             asset,
             executablePath,
-            OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion);
+            OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
+            GetExecutableSha256(executablePath));
 
         await WriteExecutableAsync(executablePath, "#!/bin/sh\nprintf 'mutated' > \"$1\"\n");
         var startInfo = new System.Diagnostics.ProcessStartInfo
@@ -137,7 +171,8 @@ public sealed class OpenCodeRuntimeSidecarResolverIsolationTests : IDisposable
         Assert.ThrowsAny<Exception>(() => VerifiedSidecarLaunchTicket.Create(
             asset,
             Path.Combine(linkedDirectory, asset.ExecutableName),
-            OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion));
+            OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
+            GetExecutableSha256(executablePath)));
         Assert.False(File.Exists(markerPath));
     }
 
@@ -175,7 +210,8 @@ public sealed class OpenCodeRuntimeSidecarResolverIsolationTests : IDisposable
         var error = Assert.Throws<InvalidOperationException>(() => VerifiedSidecarLaunchTicket.Create(
             asset,
             executablePath,
-            OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion));
+            OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
+            GetExecutableSha256(executablePath)));
 
         Assert.Contains("duplicate", error.Message, StringComparison.OrdinalIgnoreCase);
         Assert.False(File.Exists(markerPath));
@@ -201,7 +237,8 @@ public sealed class OpenCodeRuntimeSidecarResolverIsolationTests : IDisposable
         var error = Assert.Throws<InvalidOperationException>(() => VerifiedSidecarLaunchTicket.Create(
             asset,
             executablePath,
-            OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion));
+            OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
+            GetExecutableSha256(executablePath)));
 
         Assert.Contains("safe size limit", error.Message, StringComparison.OrdinalIgnoreCase);
         Assert.False(File.Exists(markerPath));
@@ -225,7 +262,8 @@ public sealed class OpenCodeRuntimeSidecarResolverIsolationTests : IDisposable
         var error = Assert.Throws<InvalidOperationException>(() => VerifiedSidecarLaunchTicket.Create(
             asset,
             executablePath,
-            OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion));
+            OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
+            GetExecutableSha256(executablePath)));
 
         Assert.Contains("does not match", error.Message, StringComparison.OrdinalIgnoreCase);
         Assert.False(File.Exists(markerPath));
@@ -247,7 +285,8 @@ public sealed class OpenCodeRuntimeSidecarResolverIsolationTests : IDisposable
         using var ticket = VerifiedSidecarLaunchTicket.Create(
             asset,
             executablePath,
-            OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion);
+            OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
+            GetExecutableSha256(executablePath));
 
         var applicationName = ticket.ConsumeApplicationName();
         var error = Assert.Throws<InvalidOperationException>(ticket.ConsumeApplicationName);
@@ -287,7 +326,8 @@ public sealed class OpenCodeRuntimeSidecarResolverIsolationTests : IDisposable
         var incomplete = Assert.Throws<InvalidOperationException>(() => VerifiedSidecarLaunchTicket.Create(
             asset,
             executablePath,
-            OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion));
+            OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
+            GetExecutableSha256(executablePath)));
         Assert.Contains("build identity", incomplete.Message, StringComparison.OrdinalIgnoreCase);
 
         using var complete = JsonDocument.Parse(CreateCompleteStampJson(asset, executableHash));
@@ -302,7 +342,8 @@ public sealed class OpenCodeRuntimeSidecarResolverIsolationTests : IDisposable
         var conflict = Assert.Throws<InvalidOperationException>(() => VerifiedSidecarLaunchTicket.Create(
             asset,
             executablePath,
-            OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion));
+            OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
+            GetExecutableSha256(executablePath)));
         Assert.Contains("conflicting", conflict.Message, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -316,6 +357,9 @@ public sealed class OpenCodeRuntimeSidecarResolverIsolationTests : IDisposable
         await File.WriteAllTextAsync(path, content, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
         File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
     }
+
+    private static string GetExecutableSha256(string path) =>
+        Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
 
     private static async Task WriteStampAsync(
         string executablePath,

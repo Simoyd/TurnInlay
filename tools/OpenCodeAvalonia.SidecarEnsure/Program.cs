@@ -157,9 +157,9 @@ internal static class Program
                 options.Configuration).ConfigureAwait(false);
             if (cheapIdentity is not null)
             {
-                if (IsAppLocalStampCurrent(appLocalStampPath, appLocalExecutable, cheapIdentity))
+                if (IsAppLocalStampCurrent(appLocalStampPath, appLocalExecutable, cheapIdentity)
+                    && IsTrustedAuthorityCurrent(targetDirectory, rid, devVersion, ExpectedForkSourceCommit, appLocalExecutable))
                 {
-                    WriteAppLocalTrustedAuthority(appLocalExecutable, rid, devVersion, parentGitlink: ExpectedForkSourceCommit);
                     WriteStep($"App-local sidecar is current for {rid}: {appLocalExecutable}");
                     await EnsureManagedWslPackageIfRequestedAsync(options, repoRoot, git, upstreamRoot, devVersion, targetDirectory).ConfigureAwait(false);
                     return;
@@ -233,9 +233,10 @@ internal static class Program
             upstreamCommit).ConfigureAwait(false);
         var identity = buildInputProof.IdentityState;
 
-        if (!options.Force && IsAppLocalStampCurrent(appLocalStampPath, appLocalExecutable, identity))
+        if (!options.Force
+            && IsAppLocalStampCurrent(appLocalStampPath, appLocalExecutable, identity)
+            && IsTrustedAuthorityCurrent(targetDirectory, rid, devVersion, identity.Identity.ParentGitlink, appLocalExecutable))
         {
-            WriteAppLocalTrustedAuthority(appLocalExecutable, rid, devVersion, identity.Identity.ParentGitlink);
             WriteStep($"App-local sidecar is current for {rid}: {appLocalExecutable}");
             await EnsureManagedWslPackageIfRequestedAsync(options, repoRoot, git, upstreamRoot, devVersion, targetDirectory).ConfigureAwait(false);
             return;
@@ -356,7 +357,12 @@ internal static class Program
 
         if (!options.Force && IsManagedWslAppOutputPackageCurrent(manifestPath, archivePath, packageSource, layout, devVersion, parentGitlink))
         {
-            WriteTrustedAuthority(targetDirectory, ManagedWslRuntimeIdentifier, devVersion, parentGitlink, GetFileSha256(packageSource.ExecutablePath));
+            WriteTrustedAuthority(
+                targetDirectory,
+                ManagedWslRuntimeIdentifier,
+                devVersion,
+                parentGitlink,
+                ReadManagedWslPackageExecutableSha256(manifestPath));
             WriteStep($"Managed Ubuntu WSL {ManagedWslRuntimeIdentifier} package is current: {archivePath}");
             return;
         }
@@ -1567,6 +1573,7 @@ internal static class Program
     private static string PackageManagedWslArchive(string sourcePath, string archivePath, SidecarLayout layout)
     {
         var tempArchivePath = archivePath + ".tmp";
+        var sourceSnapshotPath = archivePath + ".source-" + Guid.NewGuid().ToString("N") + ".tmp";
         if (File.Exists(tempArchivePath))
         {
             File.Delete(tempArchivePath);
@@ -1574,14 +1581,40 @@ internal static class Program
 
         try
         {
-            using (var output = File.Create(tempArchivePath))
-            using (var gzip = new GZipStream(output, CompressionLevel.SmallestSize))
-            using (var writer = new TarWriter(gzip, leaveOpen: false))
-            using (var input = File.OpenRead(sourcePath))
+            EnsureNoLinkedExistingPathComponents(sourcePath);
+            if (!File.Exists(sourcePath)
+                || File.GetAttributes(sourcePath).HasFlag(FileAttributes.ReparsePoint))
             {
+                Fail("Managed WSL sidecar package source must be a non-link regular file.");
+            }
+
+            string sourceSha256;
+            using (var source = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+            using (var snapshot = new FileStream(sourceSnapshotPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
+            using (var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
+            {
+                if (source.Length <= 0)
+                {
+                    Fail("Managed WSL sidecar package source must be nonempty.");
+                }
+
+                var buffer = new byte[64 * 1024];
+                int read;
+                while ((read = source.Read(buffer, 0, buffer.Length)) > 0)
+                {
+                    hash.AppendData(buffer, 0, read);
+                    snapshot.Write(buffer, 0, read);
+                }
+
+                snapshot.Flush(flushToDisk: true);
+                snapshot.Position = 0;
+                sourceSha256 = Convert.ToHexString(hash.GetHashAndReset());
+                using var output = File.Create(tempArchivePath);
+                using var gzip = new GZipStream(output, CompressionLevel.SmallestSize);
+                using var writer = new TarWriter(gzip, leaveOpen: false);
                 writer.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, layout.ExecutableName)
                 {
-                    DataStream = input,
+                    DataStream = snapshot,
                     Mode = UnixFileMode.UserRead
                         | UnixFileMode.UserWrite
                         | UnixFileMode.UserExecute
@@ -1593,6 +1626,7 @@ internal static class Program
             }
 
             File.Move(tempArchivePath, archivePath, overwrite: true);
+            return sourceSha256;
         }
         finally
         {
@@ -1600,9 +1634,25 @@ internal static class Program
             {
                 File.Delete(tempArchivePath);
             }
+
+            if (File.Exists(sourceSnapshotPath))
+            {
+                File.Delete(sourceSnapshotPath);
+            }
+        }
+    }
+
+    private static string ReadManagedWslPackageExecutableSha256(string manifestPath)
+    {
+        using var document = JsonDocument.Parse(File.ReadAllText(manifestPath));
+        var executableSha256 = string.Empty;
+        if (!document.RootElement.TryGetProperty("executable", out var executable)
+            || !TryGetStringProperty(executable, "sha256", out executableSha256))
+        {
+            Fail("Managed WSL sidecar package manifest is missing its executable digest.");
         }
 
-        return GetFileSha256(sourcePath);
+        return executableSha256;
     }
 
     private static bool IsManagedWslAppOutputPackageCurrent(
@@ -2551,18 +2601,6 @@ internal static class Program
             GetFileSha256(appLocalExecutable));
     }
 
-    private static void WriteAppLocalTrustedAuthority(
-        string appLocalExecutable,
-        string runtimeIdentifier,
-        string devVersion,
-        string parentGitlink)
-    {
-        var nativeDirectory = Path.GetDirectoryName(Path.GetFullPath(appLocalExecutable))
-            ?? throw new ToolFailureException($"Unable to resolve parent directory for app-local sidecar '{appLocalExecutable}'.");
-        var targetDirectory = Path.GetFullPath(Path.Combine(nativeDirectory, "..", "..", ".."));
-        WriteTrustedAuthority(targetDirectory, runtimeIdentifier, devVersion, parentGitlink, GetFileSha256(appLocalExecutable));
-    }
-
     private static void WriteTrustedAuthority(
         string targetDirectory,
         string runtimeIdentifier,
@@ -2593,6 +2631,36 @@ internal static class Program
         finally
         {
             File.Delete(temporaryPath);
+        }
+    }
+
+    internal static bool IsTrustedAuthorityCurrent(
+        string targetDirectory,
+        string runtimeIdentifier,
+        string devVersion,
+        string sourceCommit,
+        string executablePath)
+    {
+        var authorityPath = Path.Combine(targetDirectory, AuthorityFilePrefix + runtimeIdentifier + AuthorityFileSuffix);
+        if (!File.Exists(authorityPath)
+            || File.GetAttributes(authorityPath).HasFlag(FileAttributes.ReparsePoint))
+        {
+            return false;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(File.ReadAllText(authorityPath));
+            var root = document.RootElement;
+            return HasIntProperty(root, "schemaVersion", 1)
+                && HasStringProperty(root, "devVersion", devVersion)
+                && HasStringProperty(root, "runtimeIdentifier", runtimeIdentifier)
+                && HasStringProperty(root, "sourceCommit", sourceCommit)
+                && HasStringProperty(root, "executableSha256", GetFileSha256(executablePath));
+        }
+        catch
+        {
+            return false;
         }
     }
 

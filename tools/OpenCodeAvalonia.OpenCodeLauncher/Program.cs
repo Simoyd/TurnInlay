@@ -40,7 +40,8 @@ internal static class Program
         using var ticket = VerifiedSidecarLaunchTicket.Create(
             resolved.Asset,
             resolved.ExecutablePath,
-            resolved.Version);
+            resolved.Version,
+            resolved.ExecutableSha256);
         var startInfo = new ProcessStartInfo
         {
             FileName = resolved.ExecutablePath,
@@ -113,7 +114,8 @@ internal static class Program
         startInfo.ArgumentList.Add(resolved.LinuxExecutablePath);
         startInfo.ArgumentList.Add(OpenCodeManagedWslRunnerSupervisor.EncodeExpectedFacts(
             resolved.StampSchemaVersion,
-            resolved.ExecutableSha256));
+            resolved.ExecutableSha256,
+            resolved.StampSha256));
         startInfo.ArgumentList.Add(stateLabel);
         foreach (var arg in openCodeArgs)
         {

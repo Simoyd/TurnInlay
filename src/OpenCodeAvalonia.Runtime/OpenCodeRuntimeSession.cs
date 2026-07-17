@@ -107,6 +107,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private readonly object _globalConnectionBaselineSync = new();
     private readonly object _refreshSync = new();
     private readonly object _operatorSafetySync = new();
+    private readonly object _eventPersistenceSync = new();
+    private readonly object _terminalSubscriptionDisposalSync = new();
     private readonly object _notificationSuppressionSync = new();
     private readonly object _streamingDeltaFlushSync = new();
     private readonly object _stagedContextSync = new();
@@ -149,6 +151,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private Task? _pollingTask;
     private Task? _refreshTask;
     private Task _operatorSafetyTask = Task.CompletedTask;
+    private Task _eventPersistenceTask = Task.CompletedTask;
+    private Task _terminalSubscriptionDisposalTask = Task.CompletedTask;
     private int _operatorSafetyQueued;
     private CancellationTokenSource? _streamingDeltaFlushCts;
     private Task? _streamingDeltaFlushTask;
@@ -1416,6 +1420,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             try
             {
                 await ClearApprovalHistoryForActiveSessionAsync(cancellationToken).ConfigureAwait(false);
+                mutation.ThrowIfTerminalBoundaryCrossed();
 
                 await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
                 try
@@ -1595,6 +1600,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 }
 
                 statusCode = await SendAndReturnStatusAsync(HttpMethod.Post, $"/session/{SessionId}/prompt_async", body, _disposeCts.Token).ConfigureAwait(false);
+                mutation.ThrowIfTerminalBoundaryCrossed();
                 MarkStagedPromptAdmitted(promptMessageId);
             }
             finally
@@ -1745,6 +1751,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     throw new InvalidDataException("The staged-context response did not match the exact preallocated item profile.");
                 }
 
+                mutation.ThrowIfTerminalBoundaryCrossed();
                 MarkStagedContextRouteSupported();
                 TrackStagedContext(contextId, context.Text, context.Label);
                 NotifyChanged(OpenCodeSessionChangeKind.State);
@@ -1817,6 +1824,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 throw new InvalidDataException("The staged-context clear route returned an unexpected success status.");
             }
 
+            mutation.ThrowIfTerminalBoundaryCrossed();
             MarkStagedContextRouteSupported();
             if (string.IsNullOrWhiteSpace(contextId))
             {
@@ -1911,6 +1919,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             throw new NotSupportedException("The active OpenCode runtime does not expose visible context history append.");
         }
 
+        mutation.ThrowIfTerminalBoundaryCrossed();
         MarkVisibleContextHistoryRouteSupported();
         await ApplyReturnedMessageAsync(document.RootElement, _disposeCts.Token).ConfigureAwait(false);
     }
@@ -2466,7 +2475,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         RuntimePromptTerminalKind kind,
         bool setLastError,
         CancellationToken cancellationToken,
-        string? requiredPromptMessageId = null)
+        string? requiredPromptMessageId = null,
+        bool deferPersistence = false)
     {
         var safeText = kind == RuntimePromptTerminalKind.Interrupted
             ? NormalizeRuntimeOwnedErrorText(rawText ?? "Previous run did not finish.")
@@ -2516,6 +2526,12 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             NotifyChanged(changeKind);
         }
 
+        if (deferPersistence)
+        {
+            QueueRuntimeTerminalPersistence(terminalPromptMessageToPersist, transcriptChanged);
+            return;
+        }
+
         if (terminalPromptMessageToPersist is not null)
         {
             await PersistRuntimeTerminalPromptMessageAsync(terminalPromptMessageToPersist, cancellationToken).ConfigureAwait(false);
@@ -2530,6 +2546,60 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested || _disposeCts.IsCancellationRequested)
             {
             }
+        }
+    }
+
+    private void QueueRuntimeTerminalPersistence(OpenCodeMessage? terminalPromptMessage, bool captureRecoverableBoundary)
+    {
+        lock (_eventPersistenceSync)
+        {
+            var predecessor = _eventPersistenceTask;
+            _eventPersistenceTask = Task.Run(async () =>
+            {
+                try
+                {
+                    await predecessor.ConfigureAwait(false);
+                }
+                catch
+                {
+                }
+
+                if (terminalPromptMessage is not null)
+                {
+                    await PersistRuntimeTerminalPromptMessageAsync(terminalPromptMessage, CancellationToken.None).ConfigureAwait(false);
+                }
+
+                if (captureRecoverableBoundary && !_disposed)
+                {
+                    await CaptureRecoverableBoundaryAsync(CancellationToken.None).ConfigureAwait(false);
+                }
+            });
+        }
+    }
+
+    private void QueueTerminalSubscriptionDisposal(OpenCodeGlobalEventSubscription subscription)
+    {
+        lock (_terminalSubscriptionDisposalSync)
+        {
+            var predecessor = _terminalSubscriptionDisposalTask;
+            _terminalSubscriptionDisposalTask = Task.Run(async () =>
+            {
+                try
+                {
+                    await predecessor.ConfigureAwait(false);
+                }
+                catch
+                {
+                }
+
+                try
+                {
+                    await subscription.DisposeAsync().ConfigureAwait(false);
+                }
+                catch
+                {
+                }
+            });
         }
     }
 
@@ -3418,6 +3488,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 reply,
                 message = decision.Message ?? string.Empty,
             }, _disposeCts.Token).ConfigureAwait(false);
+            mutation.ThrowIfTerminalBoundaryCrossed();
             await RecordApprovalDecisionAsync(pendingApproval, decision, CancellationToken.None).ConfigureAwait(false);
             var changedKind = await ClearResolvedLiveOperatorStateAsync(decision.RequestId, questionRequestId: null, _disposeCts.Token).ConfigureAwait(false);
             if (changedKind != OpenCodeSessionChangeKind.None)
@@ -3448,6 +3519,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             if (responseClaim is { } claim
                 && await ReconcileCancelledInteractionResponseAsync(claim).ConfigureAwait(false))
             {
+                mutation.ThrowIfTerminalBoundaryCrossed();
+                await RecordApprovalDecisionAsync(pendingApproval, decision, CancellationToken.None).ConfigureAwait(false);
                 return;
             }
 
@@ -3501,6 +3574,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             {
                 answers = response.Answers,
             }, _disposeCts.Token).ConfigureAwait(false);
+            mutation.ThrowIfTerminalBoundaryCrossed();
             var changedKind = await ClearResolvedLiveOperatorStateAsync(approvalRequestId: null, response.RequestId, _disposeCts.Token).ConfigureAwait(false);
             if (changedKind != OpenCodeSessionChangeKind.None)
             {
@@ -3565,6 +3639,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             cancellationToken.ThrowIfCancellationRequested();
             responseClaim = await ClaimInteractionResponseAsync("question", _livePendingQuestion!.SessionId, requestId, cancellationToken).ConfigureAwait(false);
             await SendAsync(HttpMethod.Post, $"/question/{requestId}/reject", null, _disposeCts.Token).ConfigureAwait(false);
+            mutation.ThrowIfTerminalBoundaryCrossed();
             var changedKind = await ClearResolvedLiveOperatorStateAsync(approvalRequestId: null, requestId, _disposeCts.Token).ConfigureAwait(false);
             if (changedKind != OpenCodeSessionChangeKind.None)
             {
@@ -3588,6 +3663,13 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            if (responseClaim is { } claim
+                && await ReconcileCancelledInteractionResponseAsync(claim).ConfigureAwait(false))
+            {
+                mutation.ThrowIfTerminalBoundaryCrossed();
+                return;
+            }
+
             await RecoverFromCommandFailureAsync(
                 ex,
                 OpenCodeSessionChangeKind.Question | OpenCodeSessionChangeKind.State,
@@ -3897,6 +3979,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 reply,
                 message = decision.Message ?? string.Empty,
             }, _disposeCts.Token).ConfigureAwait(false);
+            mutation.ThrowIfTerminalBoundaryCrossed();
             await RecordApprovalDecisionAsync(request, decision, CancellationToken.None).ConfigureAwait(false);
             var changedKind = await ClearResolvedRoutedChildOperatorStateAsync(request, questionRequest: null, _disposeCts.Token).ConfigureAwait(false);
             if (changedKind != OpenCodeSessionChangeKind.None)
@@ -3924,6 +4007,14 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            if (responseClaim is { } claim
+                && await ReconcileCancelledInteractionResponseAsync(claim).ConfigureAwait(false))
+            {
+                mutation.ThrowIfTerminalBoundaryCrossed();
+                await RecordApprovalDecisionAsync(request, decision, CancellationToken.None).ConfigureAwait(false);
+                return;
+            }
+
             await RecoverFromCommandFailureAsync(
                 ex,
                 OpenCodeSessionChangeKind.Approval | OpenCodeSessionChangeKind.State,
@@ -3964,6 +4055,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             {
                 answers = response.Answers,
             }, _disposeCts.Token).ConfigureAwait(false);
+            mutation.ThrowIfTerminalBoundaryCrossed();
             var changedKind = await ClearResolvedRoutedChildOperatorStateAsync(approvalRequest: null, request, _disposeCts.Token).ConfigureAwait(false);
             if (changedKind != OpenCodeSessionChangeKind.None)
             {
@@ -3987,6 +4079,13 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            if (responseClaim is { } claim
+                && await ReconcileCancelledInteractionResponseAsync(claim).ConfigureAwait(false))
+            {
+                mutation.ThrowIfTerminalBoundaryCrossed();
+                return;
+            }
+
             await RecoverFromCommandFailureAsync(
                 ex,
                 OpenCodeSessionChangeKind.Question | OpenCodeSessionChangeKind.State,
@@ -4015,6 +4114,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             cancellationToken.ThrowIfCancellationRequested();
             responseClaim = await ClaimInteractionResponseAsync("question", request.SessionId, request.RequestId, cancellationToken).ConfigureAwait(false);
             await SendAsync(HttpMethod.Post, $"/question/{request.RequestId}/reject", null, _disposeCts.Token).ConfigureAwait(false);
+            mutation.ThrowIfTerminalBoundaryCrossed();
             var changedKind = await ClearResolvedRoutedChildOperatorStateAsync(approvalRequest: null, request, _disposeCts.Token).ConfigureAwait(false);
             if (changedKind != OpenCodeSessionChangeKind.None)
             {
@@ -4038,6 +4138,13 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            if (responseClaim is { } claim
+                && await ReconcileCancelledInteractionResponseAsync(claim).ConfigureAwait(false))
+            {
+                mutation.ThrowIfTerminalBoundaryCrossed();
+                return;
+            }
+
             await RecoverFromCommandFailureAsync(
                 ex,
                 OpenCodeSessionChangeKind.Question | OpenCodeSessionChangeKind.State,
@@ -4376,6 +4483,32 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             try
             {
                 await operatorSafetyTask.ConfigureAwait(false);
+            }
+            catch
+            {
+            }
+
+            Task eventPersistenceTask;
+            lock (_eventPersistenceSync)
+            {
+                eventPersistenceTask = _eventPersistenceTask;
+            }
+            try
+            {
+                await eventPersistenceTask.ConfigureAwait(false);
+            }
+            catch
+            {
+            }
+
+            Task terminalSubscriptionDisposalTask;
+            lock (_terminalSubscriptionDisposalSync)
+            {
+                terminalSubscriptionDisposalTask = _terminalSubscriptionDisposalTask;
+            }
+            try
+            {
+                await terminalSubscriptionDisposalTask.ConfigureAwait(false);
             }
             catch
             {
@@ -4834,35 +4967,51 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         string error,
         bool activeSessionDeleted)
     {
-        await _stateLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        _mutationAdmissionCts.Cancel();
         try
         {
-            if (_disposed
-                || expectedSessionId is not null
-                && !string.Equals(SessionId, expectedSessionId, StringComparison.Ordinal)
-                || _terminalFaultRefreshGeneration == _refreshGeneration)
-            {
-                return false;
-            }
+            await _sessionMutationLock.WaitAsync(_disposeCts.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
+        {
+            return false;
+        }
 
-            ClearQueuedRefresh();
-            _refreshGeneration++;
-            _terminalFaultRefreshGeneration = _refreshGeneration;
-            if (activeSessionDeleted)
+        try
+        {
+            await _stateLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+            try
             {
-                ApplyActiveSessionDeletedState();
-            }
+                if (_disposed
+                    || expectedSessionId is not null
+                    && !string.Equals(SessionId, expectedSessionId, StringComparison.Ordinal)
+                    || _terminalFaultRefreshGeneration == _refreshGeneration)
+                {
+                    return false;
+                }
 
-            LastError = error;
-            _terminalRuntimeFailure = new InvalidOperationException(error);
-            Interlocked.Increment(ref _terminalGeneration);
-            _mutationAdmissionCts.Cancel();
-            SetState(OpenCodeSessionState.Faulted, error);
-            return true;
+                ClearQueuedRefresh();
+                _refreshGeneration++;
+                _terminalFaultRefreshGeneration = _refreshGeneration;
+                if (activeSessionDeleted)
+                {
+                    ApplyActiveSessionDeletedState();
+                }
+
+                LastError = error;
+                _terminalRuntimeFailure = new InvalidOperationException(error);
+                Interlocked.Increment(ref _terminalGeneration);
+                SetState(OpenCodeSessionState.Faulted, error);
+                return true;
+            }
+            finally
+            {
+                _stateLock.Release();
+            }
         }
         finally
         {
-            _stateLock.Release();
+            _sessionMutationLock.Release();
         }
     }
 
@@ -5686,7 +5835,12 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
                 if (IsTerminalPromptErrorStatus(status))
                 {
-                    await ApplyRuntimeTerminalPromptFailureAsync(status.RetryMessage, RuntimePromptTerminalKind.Error, setLastError: true, cancellationToken).ConfigureAwait(false);
+                    await ApplyRuntimeTerminalPromptFailureAsync(
+                        status.RetryMessage,
+                        RuntimePromptTerminalKind.Error,
+                        setLastError: true,
+                        cancellationToken,
+                        deferPersistence: true).ConfigureAwait(false);
                     QueueRefresh(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.State | OpenCodeSessionChangeKind.Error, "sse-event", CreateTranscriptBoundaryRepairPlan());
                     return;
                 }
@@ -5835,7 +5989,12 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 var errorText = ExtractPromptErrorText(properties);
                 if (ObserveRunError())
                 {
-                    await ApplyRuntimeTerminalPromptFailureAsync(errorText, RuntimePromptTerminalKind.Error, setLastError: true, cancellationToken).ConfigureAwait(false);
+                    await ApplyRuntimeTerminalPromptFailureAsync(
+                        errorText,
+                        RuntimePromptTerminalKind.Error,
+                        setLastError: true,
+                        cancellationToken,
+                        deferPersistence: true).ConfigureAwait(false);
                     QueueRefresh(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.State | OpenCodeSessionChangeKind.Error, "sse-event", CreateTranscriptBoundaryRepairPlan());
                 }
                 else
@@ -5967,9 +6126,13 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (_terminalRuntimeFailure is not null)
+        {
+            return Task.CompletedTask;
+        }
         lock (_eventLoopSync)
         {
-            if (_disposed || generation != _catalogGlobalEventGeneration)
+            if (_disposed || _terminalRuntimeFailure is not null || generation != _catalogGlobalEventGeneration)
             {
                 return Task.CompletedTask;
             }
@@ -10602,7 +10765,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         if (terminalSubscriptionToDispose is not null)
         {
-            await terminalSubscriptionToDispose.DisposeAsync().ConfigureAwait(false);
+            QueueTerminalSubscriptionDisposal(terminalSubscriptionToDispose);
         }
 
         if (disposeTerminalCatalogSubscription)
@@ -13569,6 +13732,14 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
         catch
         {
+            if (responseClaim is { } claim
+                && await ReconcileCancelledInteractionResponseAsync(claim).ConfigureAwait(false)
+                && _terminalRuntimeFailure is null)
+            {
+                await RecordApprovalDecisionAsync(request, reusedDecision, CancellationToken.None).ConfigureAwait(false);
+                return true;
+            }
+
             return false;
         }
 
@@ -15527,7 +15698,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         try
         {
             ThrowIfDisposed();
-            return new SessionMutationLease(_sessionMutationLock);
+            return new SessionMutationLease(this, _sessionMutationLock, Interlocked.Read(ref _terminalGeneration));
         }
         catch
         {
@@ -15536,11 +15707,26 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
     }
 
-    private sealed class SessionMutationLease(SemaphoreSlim? semaphore) : IDisposable
+    private sealed class SessionMutationLease(
+        OpenCodeRuntimeSession? owner,
+        SemaphoreSlim? semaphore,
+        long terminalGeneration) : IDisposable
     {
         private SemaphoreSlim? _semaphore = semaphore;
 
-        public static SessionMutationLease Unowned() => new(null);
+        public static SessionMutationLease Unowned() => new(null, null, 0);
+
+        public void ThrowIfTerminalBoundaryCrossed()
+        {
+            if (owner is not null
+                && (terminalGeneration != Interlocked.Read(ref owner._terminalGeneration)
+                    || owner._terminalRuntimeFailure is not null))
+            {
+                throw new InvalidOperationException(
+                    "The OpenCode Runtime crossed a terminal boundary before the admitted mutation could commit.",
+                    owner._terminalRuntimeFailure);
+            }
+        }
 
         public void Dispose()
         {

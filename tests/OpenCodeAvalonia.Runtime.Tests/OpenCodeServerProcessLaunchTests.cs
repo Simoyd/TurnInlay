@@ -1788,7 +1788,8 @@ public sealed class OpenCodeServerProcessLaunchTests
             appLocal = new { executableSha256 = sidecarHash },
         });
         File.WriteAllText(Path.Combine(Path.GetDirectoryName(sidecarPath)!, "opencode-dev-sidecar.stamp.json"), stamp);
-        startInfo.ArgumentList.Add(OpenCodeManagedWslRunnerSupervisor.EncodeExpectedFacts(1, sidecarHash, executableName));
+        var stampHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(stamp)));
+        startInfo.ArgumentList.Add(OpenCodeManagedWslRunnerSupervisor.EncodeExpectedFacts(1, sidecarHash, stampHash, executableName));
         startInfo.ArgumentList.Add("127.0.0.1");
         startInfo.ArgumentList.Add("18080");
         startInfo.ArgumentList.Add("0");

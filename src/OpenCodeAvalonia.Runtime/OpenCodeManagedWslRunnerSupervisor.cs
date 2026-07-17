@@ -111,6 +111,8 @@ try:
         os.close(stamp_fd)
     stamp_doc = json.loads(stamp_bytes.decode("utf-8", "strict"), object_pairs_hook=object_no_duplicates)
     check_scalars(stamp_doc)
+    if hashlib.sha256(stamp_bytes).hexdigest().lower() != expected["stampSha256"].lower():
+        fail("provenance stamp digest mismatch")
     identity = stamp_doc["identity"]
     stamped_hash = stamp_doc.get("appLocal", stamp_doc.get("cache", {})).get("executableSha256")
     if stamp_doc["schemaVersion"] != expected["schemaVersion"] or identity["devVersion"] != expected["devVersion"] or identity["runtimeIdentifier"] != expected["runtimeIdentifier"] or identity["parentGitlink"] != expected["parentGitlink"] or identity["upstreamCommit"] != expected["upstreamCommit"] or identity["executableName"] != expected["executableName"] or stamped_hash.lower() != expected["executableSha256"].lower():
@@ -214,6 +216,7 @@ if buffer:
         string? wslExecutablePath = null,
         OpenCodeManagedWslStateScope? managedWslStateScope = null,
         string? expectedExecutableSha256 = null,
+        string? expectedStampSha256 = null,
         int expectedStampSchemaVersion = 1)
     {
         if (!OpenCodeManagedWslWorkspaceInput.IsSupportedManagedUbuntuDistroName(distro))
@@ -239,6 +242,12 @@ if buffer:
         {
             throw new InvalidOperationException("Managed WSL runner launch requires an exact SHA-256 executable identity.");
         }
+        expectedStampSha256 ??= new string('0', ExpectedSha256Characters);
+        if (expectedStampSha256.Length != ExpectedSha256Characters
+            || expectedStampSha256.Any(static character => !Uri.IsHexDigit(character)))
+        {
+            throw new InvalidOperationException("Managed WSL runner launch requires an exact SHA-256 provenance stamp identity.");
+        }
 
         if (expectedStampSchemaVersion is not (1 or 2))
         {
@@ -248,7 +257,7 @@ if buffer:
         var normalized = OpenCodeSidecarConnectionSecurity.NormalizeBuiltInRequest(
             new OpenCodeSidecarLeaseRequest("/", hostname, port, pureMode, OpenCodeRuntimeAcquisitionKind.ManagedWsl, OpenCodeRuntimeTargetKind.WslDistro, distro));
         var launchId = "oca-" + Guid.NewGuid().ToString("N");
-        var expectedFacts = EncodeExpectedFacts(expectedStampSchemaVersion, expectedExecutableSha256);
+        var expectedFacts = EncodeExpectedFacts(expectedStampSchemaVersion, expectedExecutableSha256, expectedStampSha256);
         var startInfo = new ProcessStartInfo
         {
             FileName = string.IsNullOrWhiteSpace(wslExecutablePath)
@@ -423,9 +432,10 @@ if buffer:
             ": > \"$metadata\"",
             "verifier=" + ShellQuote(VerifiedExecPython),
             "output_relay=" + ShellQuote(BoundedOutputRelayPython),
+            "read_process_start() { stat_path=$1; stat_line=$(cat -- \"$stat_path\" 2>/dev/null || true); [ -n \"$stat_line\" ] || return 1; stat_fields=${stat_line##*) }; set -- $stat_fields; [ \"$#\" -ge 20 ] || return 1; shift 19; printf '%s\\n' \"$1\"; }",
             "group_has_live_members() { [ -n \"${sidecar_pgid:-}\" ] || return 1; awk -v pgid=\"$sidecar_pgid\" 'BEGIN { found=0 } { rest=$0; sub(/^[0-9]+ \\(.*\\) /, \"\", rest); split(rest, f, \" \" ); if (f[1] != \"Z\" && f[3] == pgid && f[4] == pgid) found=1 } END { exit found ? 0 : 1 }' /proc/[0-9]*/stat 2>/dev/null; }",
             "sidecar_is_verified_image() { target_pid=$1; target_exe=$(readlink \"/proc/$target_pid/exe\" 2>/dev/null || true); case \"$target_exe\" in /memfd:opencodeavalonia-sidecar*|memfd:opencodeavalonia-sidecar*) return 0 ;; esac; target_cmdline=$(tr '\\0' '\\n' < \"/proc/$target_pid/cmdline\" 2>/dev/null || true); printf '%s\\n' \"$target_cmdline\" | grep -E '^/proc/self/fd/[0-9]+$' >/dev/null 2>&1; }",
-            "classify_target_group() { cleanup_status=no-live-target; cleanup_evidence=no-sidecar-launched; [ -n \"${sidecar_pid:-}\" ] || return 2; [ -n \"${sidecar_pgid:-}\" ] || { cleanup_status=uncertain; cleanup_evidence=missing-sidecar-pgid; return 1; }; [ \"$sidecar_pgid\" = \"$sidecar_pid\" ] || { cleanup_status=uncertain; cleanup_evidence=sidecar-pgid-mismatch; return 1; }; if ! kill -0 \"$sidecar_pid\" 2>/dev/null; then if group_has_live_members; then cleanup_status=live-owned-target; cleanup_evidence=leader-exited-owned-session-members; return 0; fi; cleanup_status=no-live-target; cleanup_evidence=target-group-not-running; return 2; fi; current_start=$(awk '{print $22}' \"/proc/$sidecar_pid/stat\" 2>/dev/null || true); [ -n \"$current_start\" ] || { cleanup_status=uncertain; cleanup_evidence=target-process-metadata-unavailable; return 1; }; [ -n \"${sidecar_start:-}\" ] || { cleanup_status=uncertain; cleanup_evidence=missing-sidecar-start; return 1; }; [ \"$current_start\" = \"$sidecar_start\" ] || { cleanup_status=uncertain; cleanup_evidence=target-start-mismatch; return 1; }; sidecar_is_verified_image \"$sidecar_pid\" || { cleanup_status=uncertain; cleanup_evidence=target-executable-is-not-sealed-image; return 1; }; cleanup_status=live-owned-target; cleanup_evidence=pid-start-pgid-sealed-image-verified; return 0; }",
+            "classify_target_group() { cleanup_status=no-live-target; cleanup_evidence=no-sidecar-launched; [ -n \"${sidecar_pid:-}\" ] || return 2; [ -n \"${sidecar_pgid:-}\" ] || { cleanup_status=uncertain; cleanup_evidence=missing-sidecar-pgid; return 1; }; [ \"$sidecar_pgid\" = \"$sidecar_pid\" ] || { cleanup_status=uncertain; cleanup_evidence=sidecar-pgid-mismatch; return 1; }; if ! kill -0 \"$sidecar_pid\" 2>/dev/null; then if group_has_live_members; then cleanup_status=live-owned-target; cleanup_evidence=leader-exited-owned-session-members; return 0; fi; cleanup_status=no-live-target; cleanup_evidence=target-group-not-running; return 2; fi; current_start=$(read_process_start \"/proc/$sidecar_pid/stat\" || true); [ -n \"$current_start\" ] || { cleanup_status=uncertain; cleanup_evidence=target-process-metadata-unavailable; return 1; }; [ -n \"${sidecar_start:-}\" ] || { cleanup_status=uncertain; cleanup_evidence=missing-sidecar-start; return 1; }; [ \"$current_start\" = \"$sidecar_start\" ] || { cleanup_status=uncertain; cleanup_evidence=target-start-mismatch; return 1; }; sidecar_is_verified_image \"$sidecar_pid\" || { cleanup_status=uncertain; cleanup_evidence=target-executable-is-not-sealed-image; return 1; }; cleanup_status=live-owned-target; cleanup_evidence=pid-start-pgid-sealed-image-verified; return 0; }",
             "wait_for_group_exit() { i=0; while group_has_live_members && [ $i -lt " + RunnerTerminatePollCount + " ]; do i=$((i + 1)); sleep 0.1; done; ! group_has_live_members; }",
             "stop_owned_group() { classify_target_group; stop_evidence=$cleanup_evidence; case \"$cleanup_status\" in no-live-target) return 0 ;; uncertain) return 1 ;; esac; kill -TERM -\"$sidecar_pgid\" 2>/dev/null || true; if wait_for_group_exit; then cleanup_status=cleanup-success; cleanup_evidence=term-stopped-owned-group; return 0; fi; kill -KILL -\"$sidecar_pgid\" 2>/dev/null || true; if wait_for_group_exit; then cleanup_status=cleanup-success; cleanup_evidence=kill-stopped-owned-group; return 0; fi; cleanup_status=uncertain; cleanup_evidence=owned-group-survived-kill-after-$stop_evidence; return 1; }",
             "mark_cleanup_uncertain() { { printf 'cleanup_status=%s\\n' \"$cleanup_status\"; printf 'cleanup_evidence=%s\\n' \"$cleanup_evidence\"; } >> \"$metadata\" 2>/dev/null || true; }",
@@ -438,7 +448,7 @@ if buffer:
             "setsid -- /usr/bin/python3 -I -S -c \"$verifier\" \"$expected_facts\" \"$sidecar\" serve --hostname \"$hostname\" --port \"$port\" --print-logs $([ \"$pure\" = \"1\" ] && printf '%s' --pure) 3<&- </dev/null >\"$stdout_pipe\" 2>\"$stderr_pipe\" &",
             "sidecar_pid=$!",
             "sidecar_pgid=$sidecar_pid",
-            "sidecar_start=$(awk '{print $22}' \"/proc/$sidecar_pid/stat\" 2>/dev/null || true)",
+            "sidecar_start=$(read_process_start \"/proc/$sidecar_pid/stat\" || true)",
             "sidecar_exe=$(readlink -f \"/proc/$sidecar_pid/exe\" 2>/dev/null || true)",
             "[ -n \"$sidecar_start\" ] || fail 'Managed WSL runner could not read sidecar process metadata.'",
             "[ -n \"$sidecar_exe\" ] || fail 'Managed WSL runner could not read sidecar executable metadata.'",
@@ -455,8 +465,10 @@ if buffer:
     internal static string EncodeExpectedFacts(
         int schemaVersion,
         string executableSha256,
+        string? stampSha256 = null,
         string executableName = "opencode")
     {
+        stampSha256 ??= new string('0', ExpectedSha256Characters);
         var json = JsonSerializer.SerializeToUtf8Bytes(new
         {
             schemaVersion,
@@ -466,6 +478,7 @@ if buffer:
             upstreamCommit = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
             executableName,
             executableSha256 = executableSha256.ToUpperInvariant(),
+            stampSha256 = stampSha256.ToUpperInvariant(),
         });
         return Convert.ToBase64String(json).TrimEnd('=').Replace('+', '-').Replace('/', '_');
     }

@@ -29,6 +29,7 @@ internal sealed class VerifiedSidecarLaunchTicket : IDisposable
         OpenCodeRuntimeSidecarAsset asset,
         string executablePath,
         string version,
+        string expectedExecutableSha256,
         OpenCodeManagedWslBuildProvenance? expectedBuildProvenance = null)
     {
         ArgumentNullException.ThrowIfNull(asset);
@@ -52,6 +53,11 @@ internal sealed class VerifiedSidecarLaunchTicket : IDisposable
                 binding.StampDescription,
                 version,
                 expectedBuildProvenance);
+            if (!string.Equals(binding.ExecutableSha256, expectedExecutableSha256, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException(
+                    "The immutable sidecar launch bytes do not match the detached trusted build authority.");
+            }
 
             var ticket = new VerifiedSidecarLaunchTicket(binding, fullPath, binding.ExecutableSha256);
             binding = null;

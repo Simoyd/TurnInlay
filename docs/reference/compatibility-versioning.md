@@ -33,7 +33,7 @@ OpenCodeAvalonia's current package, sample, and test baseline is `.NET 10` only.
 - On the built-in runtime path, route-state properties are operational fail-closed guards for the repo-selected custom sidecar. They are not a dynamic compatibility contract for arbitrary sidecar versions.
 - Minimal session-filtered SSE connection is an internal runtime transport optimization only: it falls back to plain `/event` on filtered connection rejection/early failure and does not add public capability flags, route-support snapshot state, cursor replay compatibility, or sidecar support promises.
 - Host-provided sessions are host-owned for lifetime and must survive explicit reset/rebind rules documented in `docs/reference/control-contract.md`.
-- `IOpenCodeApprovalHistorySession` is an additive advanced optional interface. Hosts that do not implement it still get current pending approval UI and in-memory control-recorded decisions for the active control lifetime; they do not get built-in persisted approval history.
+- `IOpenCodeApprovalHistorySession` is an additive read-only advanced optional interface. Hosts that do not implement it still get current pending approval UI, but the control does not own or record approval decisions; built-in persisted history and exact same-session reuse remain private Runtime behavior behind sessions that expose the optional read surface.
 
 ## Snapshots
 - `OpenCodeSessionSnapshot` is versioned and must reject unsupported schema versions clearly.

@@ -113,30 +113,9 @@ fi
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd -- "$script_dir/.." && pwd)"
 project="$repo_root/samples/OpenCodeAvalonia.ZellijSampleHost/OpenCodeAvalonia.ZellijSampleHost.csproj"
-launcher_helper_project="$repo_root/tools/OpenCodeAvalonia.OpenCodeLauncher/OpenCodeAvalonia.OpenCodeLauncher.csproj"
 artifacts_root="$repo_root/artifacts/portable-zellij"
 publish_root="$artifacts_root/publish/$runtime_identifier"
 mkdir -p "$artifacts_root"
-
-print_path_status() {
-  local label="$1"
-  local path="$2"
-  if [ -e "$path" ]; then
-    printf '  %s: %s (exists: true)\n' "$label" "$path" >&2
-  else
-    printf '  %s: %s (exists: false)\n' "$label" "$path" >&2
-  fi
-}
-
-print_launcher_publish_failure_context() {
-  local launcher_project_dir
-  launcher_project_dir="$(cd -- "$(dirname -- "$launcher_helper_project")" && pwd)"
-  printf 'Launcher helper publish failed; diagnostic paths:\n' >&2
-  print_path_status "launcher project" "$launcher_helper_project"
-  print_path_status "launcher bin RID folder" "$launcher_project_dir/bin/$configuration/net10.0/$runtime_identifier"
-  print_path_status "launcher obj RID folder" "$launcher_project_dir/obj/$configuration/net10.0/$runtime_identifier"
-  print_path_status "package publish root" "$publish_root"
-}
 
 app_version="$(python3 - "$repo_root/Directory.Build.props" <<'PY'
 import sys
@@ -170,10 +149,6 @@ validate_required_app_files() {
     "OpenCodeAvalonia.ZellijSampleHost.dll"
     "OpenCodeAvalonia.ZellijSampleHost.deps.json"
     "OpenCodeAvalonia.ZellijSampleHost.runtimeconfig.json"
-    "OpenCodeAvalonia.OpenCodeLauncher.exe"
-    "OpenCodeAvalonia.OpenCodeLauncher.dll"
-    "OpenCodeAvalonia.OpenCodeLauncher.deps.json"
-    "OpenCodeAvalonia.OpenCodeLauncher.runtimeconfig.json"
   )
   for name in "${required[@]}"; do
     if [ ! -f "$publish_root/$name" ]; then
@@ -196,7 +171,6 @@ import sys
 publish_root = sys.argv[1]
 app_names = [
     'OpenCodeAvalonia.ZellijSampleHost',
-    'OpenCodeAvalonia.OpenCodeLauncher',
 ]
 runtimepack_pattern = re.compile(r'runtimepack\.Microsoft\.(?:NETCore|WindowsDesktop)\.App\.Runtime\.', re.IGNORECASE)
 runtime_sentinel_names = {
@@ -280,29 +254,6 @@ if [ "$skip_publish" != "true" ]; then
     -p:EnableSourceLink=false \
     -p:PublishRepositoryUrl=false \
     -o "$publish_root"
-  dotnet restore "$launcher_helper_project" \
-    -r "$runtime_identifier"
-  dotnet clean "$launcher_helper_project" \
-    -c "$configuration" \
-    -r "$runtime_identifier" \
-    -p:DebugType=none \
-    -p:DebugSymbols=false
-  if dotnet publish "$launcher_helper_project" \
-    -c "$configuration" \
-    -r "$runtime_identifier" \
-    --self-contained false \
-    -p:DebugType=none \
-    -p:DebugSymbols=false \
-    -p:EmbedUntrackedSources=false \
-    -p:EnableSourceLink=false \
-    -p:PublishRepositoryUrl=false \
-    -o "$publish_root"; then
-    :
-  else
-    launcher_publish_status=$?
-    print_launcher_publish_failure_context
-    exit "$launcher_publish_status"
-  fi
 else
   if [ ! -d "$publish_root" ]; then
     printf 'Skip-publish requested, but publish folder does not exist: %s\n' "$publish_root" >&2
@@ -312,7 +263,20 @@ fi
 rm -f \
   "$publish_root/opencodeavalonia-package.json" \
   "$publish_root/README-PORTABLE.md" \
-  "$publish_root/SHA256SUMS.txt"
+  "$publish_root/SHA256SUMS.txt" \
+  "$publish_root/OpenCodeAvalonia.OpenCodeLauncher.exe" \
+  "$publish_root/OpenCodeAvalonia.OpenCodeLauncher.dll" \
+  "$publish_root/OpenCodeAvalonia.OpenCodeLauncher.deps.json" \
+  "$publish_root/OpenCodeAvalonia.OpenCodeLauncher.runtimeconfig.json" \
+  "$publish_root/opencode-package-windows.cmd" \
+  "$publish_root/opencode-package-wsl.cmd" \
+  "$publish_root/open-opencode-package.ps1" \
+  "$publish_root/opencode-dev-sidecar.win-x64.authority.json" \
+  "$publish_root/opencode-dev-sidecar.linux-x64.authority.json" \
+  "$publish_root/runtimes/win-x64/native/opencode.exe" \
+  "$publish_root/runtimes/win-x64/native/opencode-dev-sidecar.stamp.json" \
+  "$publish_root/runtimes/linux-x64/native/opencode-linux-x64-baseline.tar.gz" \
+  "$publish_root/runtimes/linux-x64/native/opencode-wsl-sidecar.manifest.json"
 validate_required_app_files
 validate_framework_dependent_package
 

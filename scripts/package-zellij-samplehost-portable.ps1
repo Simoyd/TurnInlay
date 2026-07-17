@@ -43,6 +43,13 @@ $RuntimeIdentifier = if ($null -eq $RuntimeIdentifier) { $null } else { $Runtime
 if ($RuntimeIdentifier -ne "win-x64") {
     throw "This local/manual alpha portable packaging route supports only win-x64."
 }
+if ($SkipSidecarEnsure) {
+    throw "SkipSidecarEnsure cannot produce a portable package. Use the WSL/Linux app-only inspection route when Windows sidecar staging is unavailable."
+}
+$isWindows = [System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)
+if (-not $isWindows) {
+    throw "Portable sidecar staging requires a Windows host process. Use scripts/package-zellij-samplehost-portable.sh for app-only inspection output."
+}
 
 $repoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
 $project = Join-Path $repoRoot "samples/OpenCodeAvalonia.ZellijSampleHost/OpenCodeAvalonia.ZellijSampleHost.csproj"
@@ -51,10 +58,6 @@ $artifactsRoot = Join-Path $repoRoot "artifacts/portable-zellij"
 $publishRoot = Join-Path $artifactsRoot "publish/$RuntimeIdentifier"
 $packageRoot = Join-Path $artifactsRoot "package/$RuntimeIdentifier"
 New-Item -ItemType Directory -Force -Path $artifactsRoot, $packageRoot | Out-Null
-$isWindows = [System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)
-if (-not $isWindows -and -not $SkipSidecarEnsure) {
-    throw "Sidecar staging for this PowerShell route requires a Windows host process. Rerun on Windows, or pass -SkipSidecarEnsure and treat the artifact as local/dev-sidecar-dependent."
-}
 
 $versionXml = [xml](Get-Content -Raw (Join-Path $repoRoot "Directory.Build.props"))
 $appVersion = $versionXml.Project.PropertyGroup.OpenCodeAvaloniaPackageVersion | Select-Object -First 1
@@ -317,7 +320,27 @@ function Sanitize-AppLocalSidecarStamp {
         }
     }
 
-    $sanitized | ConvertTo-Json -Depth 20 -Compress | Set-Content -Encoding UTF8 $Path
+    $json = $sanitized | ConvertTo-Json -Depth 20 -Compress
+    [System.IO.File]::WriteAllText($Path, $json, [System.Text.UTF8Encoding]::new($false))
+}
+
+function Assert-DetachedAuthority {
+    param(
+        [Parameter(Mandatory = $true)][string]$AuthorityPath,
+        [Parameter(Mandatory = $true)][string]$RuntimeIdentifierValue,
+        [Parameter(Mandatory = $true)][string]$ExpectedVersion,
+        [Parameter(Mandatory = $true)][string]$ExpectedSourceCommit,
+        [Parameter(Mandatory = $true)][string]$ExpectedExecutableSha256
+    )
+
+    $authority = Get-Content -Raw $AuthorityPath | ConvertFrom-Json
+    if ($authority.schemaVersion -ne 1 -or
+        -not [string]::Equals([string]$authority.devVersion, $ExpectedVersion, [System.StringComparison]::Ordinal) -or
+        -not [string]::Equals([string]$authority.runtimeIdentifier, $RuntimeIdentifierValue, [System.StringComparison]::Ordinal) -or
+        -not [string]::Equals([string]$authority.sourceCommit, $ExpectedSourceCommit, [System.StringComparison]::Ordinal) -or
+        -not [string]::Equals([string]$authority.executableSha256, $ExpectedExecutableSha256, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "Detached sidecar authority '$AuthorityPath' does not match the staged exact sidecar bytes and identity."
+    }
 }
 
 function Assert-StagedSidecarAssets {
@@ -331,6 +354,7 @@ function Assert-StagedSidecarAssets {
         $windowsSidecarDirectory = Join-Path $publishRoot "runtimes/$RuntimeIdentifier/native"
         Add-MissingRequiredFile -Missing $missing -Path (Join-Path $windowsSidecarDirectory "opencode.exe") -Description "Windows current-RID app-local sidecar executable"
         Add-MissingRequiredFile -Missing $missing -Path (Join-Path $windowsSidecarDirectory "opencode-dev-sidecar.stamp.json") -Description "Windows current-RID app-local sidecar stamp"
+        Add-MissingRequiredFile -Missing $missing -Path (Join-Path $publishRoot "opencode-dev-sidecar.$RuntimeIdentifier.authority.json") -Description "Windows current-RID detached sidecar authority"
     } else {
         $windowsSidecarDirectory = Join-Path $publishRoot "runtimes/$RuntimeIdentifier/native"
         $windowsSidecars = @()
@@ -346,11 +370,44 @@ function Assert-StagedSidecarAssets {
         $managedWslPackageDirectory = Join-Path $publishRoot "runtimes/linux-x64/native"
         Add-MissingRequiredFile -Missing $missing -Path (Join-Path $managedWslPackageDirectory "opencode-linux-x64-baseline.tar.gz") -Description "Managed Ubuntu WSL linux-x64 sidecar package archive"
         Add-MissingRequiredFile -Missing $missing -Path (Join-Path $managedWslPackageDirectory "opencode-wsl-sidecar.manifest.json") -Description "Managed Ubuntu WSL linux-x64 sidecar package manifest"
+        Add-MissingRequiredFile -Missing $missing -Path (Join-Path $publishRoot "opencode-dev-sidecar.linux-x64.authority.json") -Description "Managed Ubuntu WSL linux-x64 detached sidecar authority"
     }
 
     if ($missing.Count -gt 0) {
         $missing | ForEach-Object { [Console]::Error.WriteLine("Missing required sidecar asset: $_") }
         throw "Sidecar staging is incomplete. Refusing to write package marker or ZIP; rerun without -SkipSidecarEnsure on Windows and resolve the SidecarEnsure failure above."
+    }
+
+    $windowsExecutablePath = Join-Path $publishRoot "runtimes/$RuntimeIdentifier/native/opencode.exe"
+    $windowsStampPath = Join-Path $publishRoot "runtimes/$RuntimeIdentifier/native/opencode-dev-sidecar.stamp.json"
+    $windowsStamp = Get-Content -Raw $windowsStampPath | ConvertFrom-Json
+    $windowsIdentity = Get-RequiredJsonPropertyValue -InputObject $windowsStamp -PropertyName "identity" -SourcePath $windowsStampPath
+    $windowsAppLocal = Get-RequiredJsonPropertyValue -InputObject $windowsStamp -PropertyName "appLocal" -SourcePath $windowsStampPath
+    $windowsHash = (Get-FileHash -Algorithm SHA256 -Path $windowsExecutablePath).Hash
+    if (-not [string]::Equals([string]$windowsAppLocal.executableSha256, $windowsHash, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "Windows app-local sidecar stamp does not match the staged executable bytes."
+    }
+    Assert-DetachedAuthority `
+        -AuthorityPath (Join-Path $publishRoot "opencode-dev-sidecar.$RuntimeIdentifier.authority.json") `
+        -RuntimeIdentifierValue $RuntimeIdentifier `
+        -ExpectedVersion ([string]$windowsIdentity.devVersion) `
+        -ExpectedSourceCommit ([string]$windowsIdentity.parentGitlink) `
+        -ExpectedExecutableSha256 $windowsHash
+
+    if ($RequireManagedWslPackage) {
+        $managedManifestPath = Join-Path $publishRoot "runtimes/linux-x64/native/opencode-wsl-sidecar.manifest.json"
+        $managedArchivePath = Join-Path $publishRoot "runtimes/linux-x64/native/opencode-linux-x64-baseline.tar.gz"
+        $managedManifest = Get-Content -Raw $managedManifestPath | ConvertFrom-Json
+        $managedArchiveHash = (Get-FileHash -Algorithm SHA256 -Path $managedArchivePath).Hash
+        if (-not [string]::Equals([string]$managedManifest.archive.sha256, $managedArchiveHash, [System.StringComparison]::OrdinalIgnoreCase)) {
+            throw "Managed WSL package manifest does not match the staged archive bytes."
+        }
+        Assert-DetachedAuthority `
+            -AuthorityPath (Join-Path $publishRoot "opencode-dev-sidecar.linux-x64.authority.json") `
+            -RuntimeIdentifierValue "linux-x64" `
+            -ExpectedVersion ([string]$managedManifest.identity.version) `
+            -ExpectedSourceCommit ([string]$managedManifest.identity.expectedForkSourceCommit) `
+            -ExpectedExecutableSha256 ([string]$managedManifest.executable.sha256)
     }
 }
 
@@ -378,34 +435,21 @@ foreach ($generatedPackageFile in @("opencodeavalonia-package.json", "README-POR
     $generatedPackagePath = Join-Path $publishRoot $generatedPackageFile
     if (Test-Path $generatedPackagePath) { Remove-Item $generatedPackagePath -Force }
 }
-if ($SkipSidecarEnsure) {
-    throw "SkipSidecarEnsure cannot produce a portable package. Use the loose publish folder directly, without package launchers, marker, or ZIP creation."
-}
 Copy-Item (Join-Path $repoRoot "scripts/package-launchers/opencode-package-windows.cmd") (Join-Path $publishRoot "opencode-package-windows.cmd") -Force
 Copy-Item (Join-Path $repoRoot "scripts/package-launchers/opencode-package-wsl.cmd") (Join-Path $publishRoot "opencode-package-wsl.cmd") -Force
 Copy-Item (Join-Path $repoRoot "scripts/open-opencode-package.ps1") (Join-Path $publishRoot "open-opencode-package.ps1") -Force
 Assert-RequiredAppFiles
 
-if (-not $SkipSidecarEnsure) {
-    $ensureProject = Join-Path $repoRoot "tools/OpenCodeAvalonia.SidecarEnsure/OpenCodeAvalonia.SidecarEnsure.csproj"
-    Invoke-CheckedCommand -StepName "dotnet run SidecarEnsure for portable package" -FilePath "dotnet" -Arguments @("run", "--project", $ensureProject, "-c", $Configuration, "--", "--target-dir", $publishRoot, "--configuration", $Configuration, "--repo-root", $repoRoot, "--include-managed-wsl-package")
-    Sanitize-AppLocalSidecarStamp -Path (Join-Path (Join-Path $publishRoot "runtimes/$RuntimeIdentifier/native") "opencode-dev-sidecar.stamp.json")
-    Assert-StagedSidecarAssets -RequireManagedWslPackage $true
-}
+$ensureProject = Join-Path $repoRoot "tools/OpenCodeAvalonia.SidecarEnsure/OpenCodeAvalonia.SidecarEnsure.csproj"
+Invoke-CheckedCommand -StepName "dotnet run SidecarEnsure for portable package" -FilePath "dotnet" -Arguments @("run", "--project", $ensureProject, "-c", $Configuration, "--", "--target-dir", $publishRoot, "--configuration", $Configuration, "--repo-root", $repoRoot, "--include-managed-wsl-package")
+Sanitize-AppLocalSidecarStamp -Path (Join-Path (Join-Path $publishRoot "runtimes/$RuntimeIdentifier/native") "opencode-dev-sidecar.stamp.json")
+Assert-StagedSidecarAssets -RequireManagedWslPackage $true
 Assert-FrameworkDependentPackage
 
 Get-ChildItem -Path $publishRoot -Recurse -File -Filter "*.pdb" | Remove-Item -Force
 
-$sidecarIdentity = if ($SkipSidecarEnsure) {
-    "local/dev-sidecar-dependent; sidecar ensure was skipped, so inspect app-local runtimes/$RuntimeIdentifier/native and runtimes/linux-x64/native before claiming sidecar availability"
-} else {
-    "repo-selected custom sidecar staged by SidecarEnsure; required app-local runtimes/$RuntimeIdentifier/native and managed WSL runtimes/linux-x64/native assets were present before ZIP creation"
-}
-$sidecarReadme = if ($SkipSidecarEnsure) {
-    "This package route skipped sidecar staging and did not assert sidecar assets. Treat the artifact as local/dev-sidecar-dependent until a Windows/PowerShell-capable run stages and proves app-local Windows sidecar files under ``runtimes/$RuntimeIdentifier/native/`` and managed Ubuntu WSL assets under ``runtimes/linux-x64/native/``."
-} else {
-    "SidecarEnsure staged the repo-selected custom app-local Windows sidecar under ``runtimes/$RuntimeIdentifier/native/`` and managed Ubuntu WSL assets under ``runtimes/linux-x64/native/`` before ZIP creation. If a later inspection finds those files absent, discard the artifact instead of claiming release sidecar availability."
-}
+$sidecarIdentity = "repo-selected custom sidecar staged by SidecarEnsure; required app-local runtimes/$RuntimeIdentifier/native and managed WSL runtimes/linux-x64/native assets plus detached authorities were present before ZIP creation"
+$sidecarReadme = "SidecarEnsure staged the repo-selected custom app-local Windows sidecar under ``runtimes/$RuntimeIdentifier/native/`` and managed Ubuntu WSL assets under ``runtimes/linux-x64/native/`` before ZIP creation. Detached authorities and staged hashes were rechecked immediately before package finalization. If a later inspection finds those files absent, discard the artifact instead of claiming release sidecar availability."
 
 $marker = [ordered]@{
     schemaVersion = 1
