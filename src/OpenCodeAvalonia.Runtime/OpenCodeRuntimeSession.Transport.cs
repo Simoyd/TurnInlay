@@ -11,7 +11,7 @@ public sealed partial class OpenCodeRuntimeSession
 {
     private const int TransportErrorBodyLimitBytes = 64 * 1024;
     private const int TransportPublicErrorLimitCharacters = 2_000;
-    private static readonly TimeSpan ExternalEndpointTransportDeadline = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan TransportDeadline = TimeSpan.FromSeconds(30);
     private static readonly RuntimeHttpResponseProfile Metadata512K = new(512 * 1024, 512 * 1024, 32, 1_572_864);
     private static readonly RuntimeHttpResponseProfile Facts8M = new(8 * 1024 * 1024, 8 * 1024 * 1024, 32, 24 * 1024 * 1024);
     private static readonly RuntimeHttpResponseProfile LargeBody80M = new(80 * 1024 * 1024, 80_000_000, 64, 192 * 1024 * 1024);
@@ -364,27 +364,25 @@ public sealed partial class OpenCodeRuntimeSession
         CancellationToken callerCancellation,
         Func<CancellationToken, Task<T>> operation)
     {
-        using var deadline = _acquisitionKind == OpenCodeRuntimeAcquisitionKind.ExternalEndpoint
-            ? new CancellationTokenSource(ExternalEndpointTransportDeadline)
-            : null;
+        using var deadline = new CancellationTokenSource(TransportDeadline);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(
             callerCancellation,
             _disposeCts.Token,
             _mutationAdmissionCts.Token,
-            deadline?.Token ?? CancellationToken.None);
+            deadline.Token);
         try
         {
             return await operation(linked.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException exception) when (
-            deadline?.IsCancellationRequested == true
+            deadline.IsCancellationRequested
             && !callerCancellation.IsCancellationRequested
             && Volatile.Read(ref _disposeStarted) == 0
             && !_disposeCts.IsCancellationRequested
             && !_mutationAdmissionCts.IsCancellationRequested)
         {
             throw new TimeoutException(
-                $"The advanced OpenCode endpoint exceeded the {ExternalEndpointTransportDeadline.TotalSeconds:0} second response deadline.",
+                $"OpenCode transport exceeded the {TransportDeadline.TotalSeconds:0} second response deadline.",
                 exception);
         }
         catch (OperationCanceledException exception) when (
@@ -524,45 +522,14 @@ public sealed partial class OpenCodeRuntimeSession
             throw new InvalidOperationException("Selected-sidecar document routes require a managed built-in lease.");
         }
 
-        return await ExecuteTransportAsync(cancellationToken, async operationToken =>
-        {
-            using var request = new HttpRequestMessage(HttpMethod.Get, path);
-            using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, operationToken).ConfigureAwait(false);
-            EnsureNoRedirect(httpClient, request, response);
-            if (response.StatusCode == HttpStatusCode.NotFound)
-            {
-                return null;
-            }
-
-            await EnsureSuccessAsync(response, operationToken, credentials).ConfigureAwait(false);
-            var mediaType = response.Content.Headers.ContentType?.MediaType;
-            if (string.IsNullOrWhiteSpace(mediaType)
-                || !(string.Equals(mediaType, "application/json", StringComparison.OrdinalIgnoreCase)
-                     || mediaType.EndsWith("+json", StringComparison.OrdinalIgnoreCase)))
-            {
-                throw new InvalidDataException("OpenCode response did not use a JSON content type.");
-            }
-
-            await using var stream = await response.Content.ReadAsStreamAsync(operationToken).ConfigureAwait(false);
-            var document = await JsonDocument.ParseAsync(
-                stream,
-                new JsonDocumentOptions
-                {
-                    AllowTrailingCommas = false,
-                    CommentHandling = JsonCommentHandling.Disallow,
-                },
-                operationToken).ConfigureAwait(false);
-            try
-            {
-                ValidateNoDuplicateResponseJsonProperties(document.RootElement);
-                return document;
-            }
-            catch
-            {
-                document.Dispose();
-                throw;
-            }
-        }).ConfigureAwait(false);
+        EnsureServerLeaseRunning();
+        return await SendAndReadOptionalDocumentAsync(
+            httpClient,
+            HttpMethod.Get,
+            path,
+            null,
+            credentials,
+            cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<JsonDocument?> SendAndReadOptionalDocumentAsync(

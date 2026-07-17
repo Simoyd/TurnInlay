@@ -4,13 +4,13 @@ Date: 2026-07-17
 
 ## Outcome
 
-Repair the four branch-added limit families identified after the fresh-pane provider catalog regression without replacing them with unbounded behavior at real external or artifact boundaries.
+Repair the safely removable branch-added limit families identified after the fresh-pane provider catalog regression, and leave the managed transport deadline unchanged where removing it would create indefinite-hang risk.
 
 ## Scope
 
 1. Replace built-in `/provider` full-catalog consumption with a selected-sidecar compact connected-model projection containing only Runtime-owned fields.
 2. Remove schema-blind JSON rules that reject arrays or strings solely from generic property names while retaining strict JSON, duplicate-property, route-envelope, and real byte/depth boundaries.
-3. Remove the fixed 30-second total deadline from managed built-in HTTP operations; retain a bounded deadline for advanced external endpoints and preserve caller/disposal/terminal cancellation.
+3. Evaluate removing the fixed 30-second total deadline from managed built-in HTTP operations. The cumulative review established that shared bootstrap and ordinary managed calls do not yet have a guaranteed independent cancellation owner, so the user-directed safe result is to retain the existing deadline and advise that this item is blocked rather than ship indefinite behavior.
 4. Separate WSL stdout/stderr retention and derive stdout capacity from the maximum accepted provenance envelope instead of a shared 64 KiB budget.
 5. Keep docs, selected-sidecar pins, tests, and provenance aligned with the resulting upstream commit.
 
@@ -23,9 +23,9 @@ Repair the four branch-added limit families identified after the fresh-pane prov
 ## Acceptance
 
 - The selected built-in sidecar exposes only connected provider/model selection facts on the Runtime bootstrap route; raw provider options, headers, costs, auth, and disconnected catalog rows are absent.
-- Managed Runtime uses that compact route and no longer subjects it to `Facts8M`.
+- Managed Runtime uses that compact route through the existing `Facts8M` byte/depth/complexity/normalized-memory boundary instead of sending the full provider catalog through that boundary.
 - Valid long descriptions, large arrays, and more than 32 permission patterns are not rejected based only on property names.
-- Managed built-in HTTP honors caller/disposal/terminal cancellation without a total wall-clock deadline; advanced external endpoints retain the explicit deadline.
+- The existing 30-second transport deadline remains on managed and external endpoints because managed shared operations lack a guaranteed cancellation owner; deadline removal is explicitly blocked rather than replaced with indefinite hangs.
 - The maximum accepted WSL provenance envelope fits the stdout contract independently of stderr diagnostics.
 - Parent gitlink, Runtime pin, SidecarEnsure pin, docs, and tests identify one exact local upstream commit.
 
@@ -49,8 +49,9 @@ Repair the four branch-added limit families identified after the fresh-pane prov
 | Managed Windows-to-WSL lifecycle | Real packaged managed-WSL provisioning and launch | WSL agent cannot invoke Windows WSL host route | None | Operator-owned, not run |
 | Upstream publication | Remote-reachable selected gitlink | Push not authorized | None | Local-only; retain worktree |
 | Avalonia Developer Tools installation | `AvaloniaUI.DeveloperTools` available | No blocker | None | Already installed; package and required app hooks present |
+| Managed transport deadline removal | Guaranteed cancellation owner for shared bootstrap and ordinary managed requests | Current shared operations can outlive a cancelled waiter or remain pending while the sidecar stays alive | Retain the existing 30-second deadline | Safety-blocked; unchanged and advised |
 
-Selected local upstream commit: `a344f8573ded7a9ac9cab355ea37ff7d06748f03` on `avalonia/event-runtime-convergence`.
+Selected local upstream commit: `8f0aa6adab51a8d1004dd64414a530736794db58` on `avalonia/event-runtime-convergence`.
 
 ## Validation Route
 
@@ -72,3 +73,9 @@ Selected local upstream commit: `a344f8573ded7a9ac9cab355ea37ff7d06748f03` on `a
 - Focused .NET limit/bootstrap/lifecycle tests: passed 6/6 after correcting stdout reservation and shared-bootstrap client lifetime issues found by the first run.
 - Serialized solution build before the parent validation commit: passed with 0 warnings and 0 errors, but its SidecarEnsure step realigned the initialized submodule to the prior committed parent gitlink; it is build proof only, not selected-artifact proof for `a344f8573ded7a9ac9cab355ea37ff7d06748f03`, and must be rerun after the parent records the new gitlink.
 - Focused SidecarEnsure suite before the parent validation commit: failed 14, passed 331, skipped 1 because the tests correctly observed the prior committed parent gitlink while the Runtime and SidecarEnsure pins already selected `a344f8573ded7a9ac9cab355ea37ff7d06748f03`; rerun is required after recording the coherent parent gitlink.
+
+## Independent Review
+
+- Cumulative hard-risk review `session-id-0220` reviewed parent `51b1d0152cd47a4a752356d1188c8efdcf904430..79ae4d9959436d6cec949b07df92f16c88b16856` and upstream `91dd2fc84f8803c40efdff7c670d6ecf2aac0429..a344f8573ded7a9ac9cab355ea37ff7d06748f03`.
+- Accepted repairs: restore bounded compact-route reading; retain the managed deadline because cancellation ownership is not guaranteed; make compact provider defaults/schema parsing coherent and strict; restore typed event identity checks at actual routing consumers; derive stdout capacity from the exact maximum LF/CRLF envelope and prove independent stderr retention; reconcile live docs and plan state.
+- The review's broad aggregate-allocation concern is bounded by the retained 80 MiB global-event envelope and the HTTP byte/depth/token/normalized-memory profiles. This task restores typed routing identities but does not promote a redesign of the already accepted unbounded lossless event queue or every pre-existing parser consumer.

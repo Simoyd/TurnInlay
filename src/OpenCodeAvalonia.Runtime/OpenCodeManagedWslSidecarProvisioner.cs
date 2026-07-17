@@ -89,12 +89,18 @@ internal static class OpenCodeManagedWslProbeIsolation
 
 internal sealed class OpenCodeManagedWslProcessCommandRunner : IOpenCodeManagedWslCommandRunner
 {
-    internal static readonly int MaximumStandardOutputCharacters =
-        "__OCA_STAMP_PRESENT__\n".Length
+    private const int MaximumLineEndingCharacters = 2;
+    internal static readonly int MaximumProvenanceEnvelopeCharacters =
+        "__OCA_STAMP_PRESENT__".Length
+        + MaximumLineEndingCharacters
         + 4 * ((OpenCodeRuntimeSidecarResolver.MaxStampBytes + 2) / 3)
-        + "\n__OCA_SHA256__\n".Length
+        + MaximumLineEndingCharacters
+        + "__OCA_SHA256__".Length
+        + MaximumLineEndingCharacters
         + 64
-        + 2
+        + MaximumLineEndingCharacters;
+    internal static readonly int MaximumStandardOutputCharacters =
+        MaximumProvenanceEnvelopeCharacters
         + BoundedProcessOutput.TruncationReservationCharacters;
     internal const int MaximumStandardErrorCharacters = 64 * 1024;
 

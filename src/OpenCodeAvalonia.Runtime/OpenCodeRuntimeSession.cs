@@ -14211,11 +14211,14 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
             if (document.RootElement.ValueKind != JsonValueKind.Object)
             {
-                RecordBootstrapDiagnostic("provider", "unknown", "The /provider route returned a non-object JSON payload.");
+                RecordBootstrapDiagnostic("provider", "unknown", $"The {(selectedSidecarRoute ? "/provider/runtime" : "/provider")} route returned a non-object JSON payload.");
                 return ProviderBootstrapResult.Unknown;
             }
 
-            var models = ParseProviderModels(document.RootElement, out var providerDefaults);
+            IReadOnlyDictionary<string, string> providerDefaults;
+            var models = selectedSidecarRoute
+                ? ParseSelectedSidecarProviderModels(document.RootElement, out providerDefaults)
+                : ParseProviderModels(document.RootElement, out providerDefaults);
             return new ProviderBootstrapResult(OpenCodeRuntimeRouteSupport.Supported, models, providerDefaults);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -14371,6 +14374,212 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         return models.ToReadOnly();
+    }
+
+    private static IReadOnlyList<OpenCodeModelOption> ParseSelectedSidecarProviderModels(
+        JsonElement root,
+        out IReadOnlyDictionary<string, string> providerDefaults)
+    {
+        EnsureOnlyCompactProviderProperties(root, "root", "all", "connected", "default");
+        if (!root.TryGetProperty("all", out var providers) || providers.ValueKind != JsonValueKind.Array
+            || !root.TryGetProperty("connected", out var connected) || connected.ValueKind != JsonValueKind.Array
+            || !root.TryGetProperty("default", out var defaults) || defaults.ValueKind != JsonValueKind.Object)
+        {
+            throw new InvalidOperationException("The /provider/runtime route returned an incompatible envelope.");
+        }
+
+        var connectedProviderIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var value in connected.EnumerateArray())
+        {
+            var providerId = ReadRequiredCompactIdentity(value, "connected provider ID");
+            if (!connectedProviderIds.Add(providerId))
+            {
+                throw new InvalidOperationException("The /provider/runtime route returned a duplicate connected provider ID.");
+            }
+        }
+
+        var parsedDefaults = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var property in defaults.EnumerateObject())
+        {
+            var providerId = ValidateCompactIdentity(property.Name, "default provider ID");
+            var modelId = ReadRequiredCompactIdentity(property.Value, "default model ID");
+            if (!connectedProviderIds.Contains(providerId) || !parsedDefaults.TryAdd(providerId, modelId))
+            {
+                throw new InvalidOperationException("The /provider/runtime route returned incompatible provider defaults.");
+            }
+        }
+
+        var parsedModels = new List<OpenCodeModelOption>();
+        var providerModelIds = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var provider in providers.EnumerateArray())
+        {
+            if (provider.ValueKind != JsonValueKind.Object)
+            {
+                throw new InvalidOperationException("The /provider/runtime route returned an incompatible provider row.");
+            }
+
+            EnsureOnlyCompactProviderProperties(provider, "provider", "id", "models", "name");
+            var providerId = ReadRequiredCompactIdentity(provider, "id", "provider ID");
+            var providerName = ReadRequiredCompactString(provider, "name", "provider name");
+            if (!connectedProviderIds.Contains(providerId)
+                || !provider.TryGetProperty("models", out var modelObject)
+                || modelObject.ValueKind != JsonValueKind.Object)
+            {
+                throw new InvalidOperationException("The /provider/runtime route returned an incompatible connected provider row.");
+            }
+
+            var modelIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (!providerModelIds.TryAdd(providerId, modelIds))
+            {
+                throw new InvalidOperationException("The /provider/runtime route returned a duplicate provider row.");
+            }
+
+            foreach (var modelProperty in modelObject.EnumerateObject())
+            {
+                var modelKey = ValidateCompactIdentity(modelProperty.Name, "model key");
+                var model = modelProperty.Value;
+                if (model.ValueKind != JsonValueKind.Object)
+                {
+                    throw new InvalidOperationException("The /provider/runtime route returned an incompatible model row.");
+                }
+
+                EnsureOnlyCompactProviderProperties(
+                    model,
+                    "model",
+                    "capabilities",
+                    "id",
+                    "limit",
+                    "name",
+                    "providerID",
+                    "variants");
+                var modelId = ReadRequiredCompactIdentity(model, "id", "model ID");
+                var modelProviderId = ReadRequiredCompactIdentity(model, "providerID", "model provider ID");
+                var modelName = ReadRequiredCompactString(model, "name", "model name");
+                if (!string.Equals(modelKey, modelId, StringComparison.Ordinal)
+                    || !string.Equals(providerId, modelProviderId, StringComparison.OrdinalIgnoreCase)
+                    || !modelIds.Add(modelId))
+                {
+                    throw new InvalidOperationException("The /provider/runtime route returned inconsistent model identity.");
+                }
+
+                if (!model.TryGetProperty("capabilities", out var capabilities)
+                    || capabilities.ValueKind != JsonValueKind.Object)
+                {
+                    throw new InvalidOperationException("The /provider/runtime route returned incompatible model capabilities.");
+                }
+
+                EnsureOnlyCompactProviderProperties(capabilities, "model capabilities", "reasoning");
+                if (!capabilities.TryGetProperty("reasoning", out var reasoning)
+                    || reasoning.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                {
+                    throw new InvalidOperationException("The /provider/runtime route returned incompatible reasoning capability.");
+                }
+
+                if (!model.TryGetProperty("limit", out var limit)
+                    || limit.ValueKind != JsonValueKind.Object)
+                {
+                    throw new InvalidOperationException("The /provider/runtime route returned incompatible model limits.");
+                }
+
+                EnsureOnlyCompactProviderProperties(limit, "model limit", "context");
+                if (!limit.TryGetProperty("context", out var context)
+                    || context.ValueKind != JsonValueKind.Number
+                    || !context.TryGetInt64(out var contextWindowTokens)
+                    || contextWindowTokens <= 0)
+                {
+                    throw new InvalidOperationException("The /provider/runtime route returned an incompatible context limit.");
+                }
+
+                IReadOnlyList<string> variants = Array.Empty<string>();
+                if (model.TryGetProperty("variants", out var variantObject))
+                {
+                    if (variantObject.ValueKind != JsonValueKind.Object)
+                    {
+                        throw new InvalidOperationException("The /provider/runtime route returned incompatible model variants.");
+                    }
+
+                    var parsedVariants = new List<string>();
+                    foreach (var variant in variantObject.EnumerateObject())
+                    {
+                        parsedVariants.Add(ValidateCompactIdentity(variant.Name, "variant ID"));
+                        if (variant.Value.ValueKind != JsonValueKind.Null)
+                        {
+                            throw new InvalidOperationException("The /provider/runtime route returned incompatible model variant data.");
+                        }
+                    }
+
+                    variants = parsedVariants.ToReadOnly();
+                }
+
+                parsedModels.Add(new OpenCodeModelOption(
+                    modelProviderId,
+                    modelId,
+                    modelName,
+                    variants,
+                    reasoning.GetBoolean())
+                {
+                    ProviderName = providerName,
+                    ContextWindowTokens = contextWindowTokens,
+                });
+            }
+
+            if (modelIds.Count == 0)
+            {
+                throw new InvalidOperationException("The /provider/runtime route returned a provider without selectable models.");
+            }
+        }
+
+        if (!providerModelIds.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(connectedProviderIds)
+            || parsedDefaults.Count != connectedProviderIds.Count
+            || parsedDefaults.Any(entry => !providerModelIds.TryGetValue(entry.Key, out var modelIds) || !modelIds.Contains(entry.Value)))
+        {
+            throw new InvalidOperationException("The /provider/runtime route returned inconsistent connected-provider defaults.");
+        }
+
+        providerDefaults = parsedDefaults;
+        return parsedModels.ToReadOnly();
+    }
+
+    private static string ReadRequiredCompactIdentity(JsonElement element, string propertyName, string description)
+    {
+        return element.TryGetProperty(propertyName, out var value)
+            ? ReadRequiredCompactIdentity(value, description)
+            : throw new InvalidOperationException($"The /provider/runtime route omitted its required {description}.");
+    }
+
+    private static string ReadRequiredCompactIdentity(JsonElement value, string description)
+    {
+        return value.ValueKind == JsonValueKind.String
+            ? ValidateCompactIdentity(value.GetString(), description)
+            : throw new InvalidOperationException($"The /provider/runtime route returned an incompatible {description}.");
+    }
+
+    private static string ValidateCompactIdentity(string? value, string description)
+    {
+        const int maxIdentityCodeUnits = 4_096;
+        return !string.IsNullOrWhiteSpace(value) && value.Length <= maxIdentityCodeUnits
+            ? value
+            : throw new InvalidOperationException($"The /provider/runtime route returned an invalid {description}.");
+    }
+
+    private static string ReadRequiredCompactString(JsonElement element, string propertyName, string description)
+    {
+        return element.TryGetProperty(propertyName, out var value)
+               && value.ValueKind == JsonValueKind.String
+               && !string.IsNullOrWhiteSpace(value.GetString())
+            ? value.GetString()!
+            : throw new InvalidOperationException($"The /provider/runtime route returned an invalid {description}.");
+    }
+
+    private static void EnsureOnlyCompactProviderProperties(JsonElement element, string description, params string[] allowed)
+    {
+        foreach (var property in element.EnumerateObject())
+        {
+            if (!allowed.Contains(property.Name, StringComparer.Ordinal))
+            {
+                throw new InvalidOperationException($"The /provider/runtime route returned an unexpected {description} property '{property.Name}'.");
+            }
+        }
     }
 
     private void RecordBootstrapDiagnostic(string route, string state, string message)

@@ -28,11 +28,11 @@ public sealed class BoundedProcessOutputTests
     public async Task ManagedWslStandardOutputBudgetRetainsMaximumProvenanceEnvelope()
     {
         var stamp = new byte[OpenCodeRuntimeSidecarResolver.MaxStampBytes];
-        var envelope = "__OCA_STAMP_PRESENT__\n"
+        var envelope = "__OCA_STAMP_PRESENT__\r\n"
             + Convert.ToBase64String(stamp)
-            + "\n__OCA_SHA256__\n"
+            + "\r\n__OCA_SHA256__\r\n"
             + new string('A', 64)
-            + "\n";
+            + "\r\n";
         await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(envelope), writable: false);
         using var reader = new StreamReader(stream, Encoding.UTF8);
 
@@ -40,8 +40,34 @@ public sealed class BoundedProcessOutputTests
             .ReadAsync(reader, CancellationToken.None);
 
         Assert.True(OpenCodeManagedWslProcessCommandRunner.MaximumStandardOutputCharacters > 64 * 1024);
+        Assert.Equal(
+            OpenCodeManagedWslProcessCommandRunner.MaximumProvenanceEnvelopeCharacters,
+            OpenCodeManagedWslProcessCommandRunner.MaximumStandardOutputCharacters
+            - BoundedProcessOutput.TruncationReservationCharacters);
+        Assert.Equal(envelope.Length, OpenCodeManagedWslProcessCommandRunner.MaximumProvenanceEnvelopeCharacters);
         Assert.DoesNotContain("[process output truncated]", retained, StringComparison.Ordinal);
         Assert.EndsWith(new string('A', 64), retained, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ManagedWslStandardOutputAndErrorUseIndependentBudgets()
+    {
+        var output = new string('O', OpenCodeManagedWslProcessCommandRunner.MaximumProvenanceEnvelopeCharacters);
+        var error = new string('E', OpenCodeManagedWslProcessCommandRunner.MaximumStandardErrorCharacters + 1);
+        await using var outputStream = new MemoryStream(Encoding.UTF8.GetBytes(output), writable: false);
+        await using var errorStream = new MemoryStream(Encoding.UTF8.GetBytes(error), writable: false);
+        using var outputReader = new StreamReader(outputStream, Encoding.UTF8);
+        using var errorReader = new StreamReader(errorStream, Encoding.UTF8);
+
+        var retained = await Task.WhenAll(
+            new BoundedProcessOutput(OpenCodeManagedWslProcessCommandRunner.MaximumStandardOutputCharacters)
+                .ReadAsync(outputReader, CancellationToken.None),
+            new BoundedProcessOutput(OpenCodeManagedWslProcessCommandRunner.MaximumStandardErrorCharacters)
+                .ReadAsync(errorReader, CancellationToken.None));
+
+        Assert.Equal(output, retained[0]);
+        Assert.DoesNotContain("[process output truncated]", retained[0], StringComparison.Ordinal);
+        Assert.Contains("[process output truncated]", retained[1], StringComparison.Ordinal);
     }
 
     private static MemoryStream CreateReaderStream(char value, int count)

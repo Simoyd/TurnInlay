@@ -497,7 +497,14 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                     name = "OpenAI",
                     models = new Dictionary<string, object>
                     {
-                        ["gpt-shared"] = new { id = "gpt-shared", providerID = "openai", name = "GPT Shared" },
+                        ["gpt-shared"] = new
+                        {
+                            id = "gpt-shared",
+                            providerID = "openai",
+                            name = "GPT Shared",
+                            capabilities = new { reasoning = false },
+                            limit = new { context = 128_000 },
+                        },
                     },
                 },
             },
@@ -550,6 +557,98 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             () => second.Capabilities.RuntimeActions.Any(action => action.Kind == OpenCodeRuntimeActionKind.Compact && !action.IsDisabled),
             TimeSpan.FromSeconds(3));
         Assert.Contains(first.Capabilities.RuntimeActions, action => action.Kind == OpenCodeRuntimeActionKind.Compact && action.IsDisabled);
+    }
+
+    [Fact]
+    public async Task ManagedBootstrapRejectsMalformedCompactProviderEnvelope()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        server.SetProviderPayload(new
+        {
+            connected = new[] { "openai" },
+            @default = new Dictionary<string, string> { ["openai"] = "gpt-malformed" },
+            all = new object[]
+            {
+                new
+                {
+                    id = "openai",
+                    name = "OpenAI",
+                    models = new Dictionary<string, object>
+                    {
+                        ["gpt-malformed"] = new
+                        {
+                            id = "gpt-malformed",
+                            providerID = "openai",
+                            name = "GPT Malformed",
+                            capabilities = new { reasoning = false },
+                            options = new { secret = "must-not-cross" },
+                        },
+                    },
+                },
+            },
+        });
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = Path.Combine(Path.GetTempPath(), "opencodeavalonia-malformed-compact-provider"),
+            CreateSessionOnStart = false,
+        });
+
+        await session.InitializeAsync();
+
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Unknown, session.RuntimeBootstrapFacts.ProviderRouteState);
+        Assert.Empty(session.Capabilities.AvailableModels);
+        Assert.Contains(
+            session.ExportDiagnosticSnapshot().Events,
+            entry => entry.Kind == "bootstrap"
+                && entry.EventType == "provider"
+                && entry.Action == "unknown");
+    }
+
+    [Fact]
+    public async Task ManagedBootstrapRejectsCompactProviderBodyOverRouteLimit()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        server.SetProviderPayload(new
+        {
+            connected = new[] { "openai" },
+            @default = new Dictionary<string, string> { ["openai"] = "gpt-large" },
+            all = new object[]
+            {
+                new
+                {
+                    id = "openai",
+                    name = new string('N', 8 * 1024 * 1024),
+                    models = new Dictionary<string, object>
+                    {
+                        ["gpt-large"] = new
+                        {
+                            id = "gpt-large",
+                            providerID = "openai",
+                            name = "GPT Large",
+                            capabilities = new { reasoning = false },
+                            limit = new { context = 128_000 },
+                        },
+                    },
+                },
+            },
+        });
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = Path.Combine(Path.GetTempPath(), "opencodeavalonia-oversized-compact-provider"),
+            CreateSessionOnStart = false,
+        });
+
+        await session.InitializeAsync();
+
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Unknown, session.RuntimeBootstrapFacts.ProviderRouteState);
+        Assert.Empty(session.Capabilities.AvailableModels);
+        Assert.Contains(
+            session.ExportDiagnosticSnapshot().Events,
+            entry => entry.Kind == "bootstrap"
+                && entry.EventType == "provider"
+                && entry.Action == "unknown");
     }
 
     [Fact]
@@ -671,7 +770,14 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                     name = "OpenAI",
                     models = new Dictionary<string, object>
                     {
-                        ["gpt-parallel"] = new { id = "gpt-parallel", providerID = "openai", name = "GPT Parallel" },
+                        ["gpt-parallel"] = new
+                        {
+                            id = "gpt-parallel",
+                            providerID = "openai",
+                            name = "GPT Parallel",
+                            capabilities = new { reasoning = false },
+                            limit = new { context = 128_000 },
+                        },
                     },
                 },
             },
@@ -3842,7 +3948,14 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                     name = "OpenAI",
                     models = new Dictionary<string, object>
                     {
-                        ["gpt-bootstrap"] = new { id = "gpt-bootstrap", providerID = "openai", name = "GPT Bootstrap" },
+                        ["gpt-bootstrap"] = new
+                        {
+                            id = "gpt-bootstrap",
+                            providerID = "openai",
+                            name = "GPT Bootstrap",
+                            capabilities = new { reasoning = false },
+                            limit = new { context = 128_000 },
+                        },
                     },
                 },
             },
@@ -4828,6 +4941,35 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         await Task.Delay(100);
 
         Assert.Equal(deliveryCountBeforeAmbiguousEvent, Volatile.Read(ref deliveries));
+    }
+
+    [Fact]
+    public async Task GlobalHubRejectsOversizedTypedSessionAuthority()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-oversized-global-session");
+        await using var hub = new OpenCodeGlobalEventHub(server.Endpoint, server.CreateClient);
+        var deliveries = 0;
+        await using var subscription = await hub.SubscribeAsync(
+            workspace,
+            "ses-target",
+            (_, _) =>
+            {
+                Interlocked.Increment(ref deliveries);
+                return Task.CompletedTask;
+            },
+            CancellationToken.None);
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+        await Task.Delay(50);
+        var deliveryCountBeforeEvent = Volatile.Read(ref deliveries);
+
+        server.PushGlobalEvent(
+            workspace,
+            "message.updated",
+            new { sessionID = new string('s', 4_097), info = new { sessionID = new string('s', 4_097) } });
+        await Task.Delay(100);
+
+        Assert.Equal(deliveryCountBeforeEvent, Volatile.Read(ref deliveries));
     }
 
     [Fact]

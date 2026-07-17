@@ -944,7 +944,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
             }
             else
             {
-                eventDirectory = NormalizeRequestDirectory(directoryProperty.GetString()!);
+                eventDirectory = NormalizeRequestDirectory(ValidateBoundedIdentity(directoryProperty.GetString(), "envelope directory"));
             }
 
             if (string.Equals(type, "server.heartbeat", StringComparison.Ordinal))
@@ -1451,13 +1451,15 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                     return new GlobalEventSessionIdExtraction(null, null, hasSessionID, hasSessionId, observedLowercaseValue);
                 }
 
+                var sessionId = ValidateBoundedIdentity(property.Value.GetString(), property.Name);
+
                 if (property.Name == "sessionID")
                 {
-                    authoritativeValue = property.Value.GetString();
+                    authoritativeValue = sessionId;
                 }
                 else
                 {
-                    observedLowercaseValue = property.Value.GetString();
+                    observedLowercaseValue = sessionId;
                 }
             }
 
@@ -1488,21 +1490,21 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
         if (type is "session.created" or "session.updated" or "session.deleted")
         {
             return properties.TryGetProperty("info", out var info) && info.ValueKind == JsonValueKind.Object
-                ? GetOptionalString(info, "id")
+                ? GetOptionalBoundedIdentity(info, "id")
                 : null;
         }
 
         if (type == "message.updated")
         {
             return properties.TryGetProperty("info", out var info) && info.ValueKind == JsonValueKind.Object
-                ? GetOptionalString(info, "sessionID")
+                ? GetOptionalBoundedIdentity(info, "sessionID")
                 : null;
         }
 
         if (type is "message.part.updated" or "message.part.delta" or "message.part.removed")
         {
             return properties.TryGetProperty("part", out var part) && part.ValueKind == JsonValueKind.Object
-                ? GetOptionalString(part, "sessionID")
+                ? GetOptionalBoundedIdentity(part, "sessionID")
                 : null;
         }
 
@@ -1529,7 +1531,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
             return null;
         }
 
-        return GetOptionalString(info, "parentID");
+        return GetOptionalBoundedIdentity(info, "parentID");
     }
 
     private void ValidateLifecycleDirectory(string type, JsonElement properties, string? eventDirectory, bool firstEvent)
@@ -1538,7 +1540,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
             || eventDirectory is null
             || !properties.TryGetProperty("info", out var info)
             || info.ValueKind != JsonValueKind.Object
-            || GetOptionalString(info, "directory") is not { } nestedDirectory)
+            || GetOptionalBoundedIdentity(info, "directory") is not { } nestedDirectory)
         {
             return;
         }
@@ -1738,6 +1740,22 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
         return element.TryGetProperty(propertyName, out var property) && property.ValueKind == JsonValueKind.String
             ? property.GetString()
             : null;
+    }
+
+    private static string? GetOptionalBoundedIdentity(JsonElement element, string propertyName)
+    {
+        var value = GetOptionalString(element, propertyName);
+        return value is null ? null : ValidateBoundedIdentity(value, propertyName);
+    }
+
+    private static string ValidateBoundedIdentity(string? value, string description)
+    {
+        if (string.IsNullOrWhiteSpace(value) || value.Length > MaxIdentityCodeUnits)
+        {
+            throw new JsonException($"OpenCode global event {description} exceeds its valid identity contract.");
+        }
+
+        return value;
     }
 
     private sealed class BoundedSseLineReader
