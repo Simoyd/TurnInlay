@@ -5245,7 +5245,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         CancellationTokenSource subscriptionCts;
         long generation;
-        long refreshGeneration;
         lock (_eventLoopSync)
         {
             if (_disposed
@@ -5260,7 +5259,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             subscriptionCts = CancellationTokenSource.CreateLinkedTokenSource(_disposeCts.Token, cancellationToken);
             _catalogGlobalEventCts = subscriptionCts;
             generation = ++_catalogGlobalEventGeneration;
-            refreshGeneration = Interlocked.Read(ref _refreshGeneration);
         }
 
         try
@@ -5278,10 +5276,11 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     && _catalogGlobalEventSubscription is null)
                 {
                     _catalogGlobalEventSubscription = subscription;
+                    var installedRefreshGeneration = Interlocked.Read(ref _refreshGeneration);
                     _catalogGlobalEventTask = SuperviseCatalogGlobalEventSubscriptionAsync(
                         subscription,
                         generation,
-                        refreshGeneration,
+                        installedRefreshGeneration,
                         subscriptionCts.Token);
                 }
                 else

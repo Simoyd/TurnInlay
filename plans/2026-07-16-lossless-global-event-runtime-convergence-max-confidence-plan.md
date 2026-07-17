@@ -1162,7 +1162,9 @@ Both corrections are local to the two findings returned by Plan v5 re-verificati
 - [x] Remediate failed-initialization intent survival, atomic catalog retirement, snapshot-disposal classification, and validated warm-hash handoff; owner-validate the candidate.
 - [x] Freeze adjacency-remediation commit `b16e8510` and complete finding-only informed rechecks; immutable/package returned clean and lifecycle retained one P1.
 - [x] Bind catalog terminal expectation to the refresh generation captured when its subscription was installed and owner-validate the narrow repair.
-- [ ] Freeze and complete the final finding-only lifecycle recheck of that catalog replacement fence.
+- [x] Freeze catalog-fence commit `a42eb283` and complete its finding-only lifecycle recheck; accept one P1 installation-linearization finding.
+- [x] Move refresh-generation capture to the successful catalog-subscription installation point and owner-validate the narrow correction.
+- [ ] Freeze and complete the final finding-only recheck of the installation-time generation capture.
 - [ ] Obtain explicit Windows manual acceptance or record it as an open operator blocker.
 - [ ] Complete the local upstream and parent durable handoff; defer upstream publication and parent closeout until later explicit authorization.
 
@@ -1290,6 +1292,10 @@ The remaining lifecycle finding was accepted. Catalog supervision now receives t
 
 This narrow repair still requires its local commit, clean diff/pin checks, and one final finding-only lifecycle recheck. The immutable/package lane is closed and does not require another review.
 
+### Finding-only recheck of `a42eb283` and install-time capture
+
+Lifecycle lane `session-id-0223` returned 0 P0 / 1 P1 against `a42eb283`: catalog startup sampled refresh generation before awaiting subscription creation, so a replacement completed during that await could make the later-installed subscription carry stale authority. The finding was accepted. Refresh generation is now sampled inside the successful installation branch under `_eventLoopSync`, immediately after `_catalogGlobalEventSubscription` is assigned and before its supervisor is created. Replacement-before-install therefore belongs to the new generation and a later genuine failure latches; replacement-after-install advances generation and can retire the older failure. Exact generation proof passed 3/3, the complete Runtime fast suite passed 1,321 with 4 Windows-only skips, and `Risk=RuntimeSidecar` passed 64/64. The correction still requires its local commit and final finding-only lifecycle recheck.
+
 ## Implementation Handoff And Lifecycle Ledger
 
 The later implementation owner must:
@@ -1308,4 +1314,4 @@ The later implementation owner must:
 12. inspect parent and upstream status/diffs/conflicts/secrets/artifacts/outgoing history/gitlink reachability/staged scope before commits; and
 13. leave the validated parent task commit local unless the user later authorizes parent closeout.
 
-Implementation status from Frozen Plan v6: all accepted P0/P1 mechanisms through the `b16e8510` finding-only recheck are implemented and owner-validated, current `origin/dev` is integrated, and final cumulative WSL product validation passed except for unrelated canonical Avalonia headless ownership failures in untouched UI projects whose exact tests passed immediately in isolation. One narrow catalog-generation fence commit and its finding-only lifecycle recheck remain open; native-PowerShell parser freshness, Windows/operator evidence, and upstream publication remain explicitly blocked or deferred in the manual ledger.
+Implementation status from Frozen Plan v6: all accepted P0/P1 mechanisms through the `a42eb283` finding-only recheck are implemented and owner-validated, current `origin/dev` is integrated, and final cumulative WSL product validation passed except for unrelated canonical Avalonia headless ownership failures in untouched UI projects whose exact tests passed immediately in isolation. One install-time catalog-generation capture commit and its finding-only lifecycle recheck remain open; native-PowerShell parser freshness, Windows/operator evidence, and upstream publication remain explicitly blocked or deferred in the manual ledger.
