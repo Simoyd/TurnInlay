@@ -1164,9 +1164,9 @@ Both corrections are local to the two findings returned by Plan v5 re-verificati
 - [x] Bind catalog terminal expectation to the refresh generation captured when its subscription was installed and owner-validate the narrow repair.
 - [x] Freeze catalog-fence commit `a42eb283` and complete its finding-only lifecycle recheck; accept one P1 installation-linearization finding.
 - [x] Move refresh-generation capture to the successful catalog-subscription installation point and owner-validate the narrow correction.
-- [ ] Freeze and complete the final finding-only recheck of the installation-time generation capture.
+- [x] Freeze install-time capture commit `aa564c32` and complete the final finding-only lifecycle recheck; `LC-A42-01` returned clean with 0 P0 / 0 P1.
 - [ ] Obtain explicit Windows manual acceptance or record it as an open operator blocker.
-- [ ] Complete the local upstream and parent durable handoff; defer upstream publication and parent closeout until later explicit authorization.
+- [x] Complete the local upstream and parent durable handoff; defer upstream publication and parent closeout until later explicit authorization.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -1294,7 +1294,9 @@ This narrow repair still requires its local commit, clean diff/pin checks, and o
 
 ### Finding-only recheck of `a42eb283` and install-time capture
 
-Lifecycle lane `session-id-0223` returned 0 P0 / 1 P1 against `a42eb283`: catalog startup sampled refresh generation before awaiting subscription creation, so a replacement completed during that await could make the later-installed subscription carry stale authority. The finding was accepted. Refresh generation is now sampled inside the successful installation branch under `_eventLoopSync`, immediately after `_catalogGlobalEventSubscription` is assigned and before its supervisor is created. Replacement-before-install therefore belongs to the new generation and a later genuine failure latches; replacement-after-install advances generation and can retire the older failure. Exact generation proof passed 3/3, the complete Runtime fast suite passed 1,321 with 4 Windows-only skips, and `Risk=RuntimeSidecar` passed 64/64. The correction still requires its local commit and final finding-only lifecycle recheck.
+Lifecycle lane `session-id-0223` returned 0 P0 / 1 P1 against `a42eb283`: catalog startup sampled refresh generation before awaiting subscription creation, so a replacement completed during that await could make the later-installed subscription carry stale authority. The finding was accepted. Refresh generation is now sampled inside the successful installation branch under `_eventLoopSync`, immediately after `_catalogGlobalEventSubscription` is assigned and before its supervisor is created. Replacement-before-install therefore belongs to the new generation and a later genuine failure latches; replacement-after-install advances generation and can retire the older failure. Exact generation proof passed 3/3, the complete Runtime fast suite passed 1,321 with 4 Windows-only skips, and `Risk=RuntimeSidecar` passed 64/64. The correction was frozen in `aa564c32` for final review.
+
+Frozen commit `aa564c322ffad6f3216e9ebae8415e4cd85dc98a` received the final finding-only recheck from the same informed lifecycle lane: targeted verified, 0 P0 / 0 P1, and `LC-A42-01` closed. The reviewer verified subscription assignment, immediate installed-generation capture, supervisor flow, generation revalidation before admission cancellation, and exactly-once intent decrement across latch/stale/cancellation/failure outcomes. The immutable/package lane had already returned clean at `b16e8510`. No accepted P0/P1 review blocker remains. Final post-review source proof passed with solution build 0 warnings/errors and Release packs for Core, Runtime, and Controls; no product source changed after the reviewed commit.
 
 ## Implementation Handoff And Lifecycle Ledger
 
@@ -1314,4 +1316,4 @@ The later implementation owner must:
 12. inspect parent and upstream status/diffs/conflicts/secrets/artifacts/outgoing history/gitlink reachability/staged scope before commits; and
 13. leave the validated parent task commit local unless the user later authorizes parent closeout.
 
-Implementation status from Frozen Plan v6: all accepted P0/P1 mechanisms through the `a42eb283` finding-only recheck are implemented and owner-validated, current `origin/dev` is integrated, and final cumulative WSL product validation passed except for unrelated canonical Avalonia headless ownership failures in untouched UI projects whose exact tests passed immediately in isolation. One install-time catalog-generation capture commit and its finding-only lifecycle recheck remain open; native-PowerShell parser freshness, Windows/operator evidence, and upstream publication remain explicitly blocked or deferred in the manual ledger.
+Implementation status from Frozen Plan v6: all accepted P0/P1 mechanisms are implemented, owner-validated, locally committed, and clean under the required lifecycle and immutable/package finding-only reviews. Current `origin/dev` is integrated. Final WSL product validation passed except for unrelated canonical Avalonia headless ownership failures in untouched UI projects whose exact tests passed immediately in isolation; the canonical command is therefore recorded as failed rather than green. Native-PowerShell parser freshness and Windows/operator evidence remain blocked, upstream publication remains deferred, and no push was performed.
