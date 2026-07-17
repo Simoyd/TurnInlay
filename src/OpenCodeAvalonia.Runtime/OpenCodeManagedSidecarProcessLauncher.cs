@@ -149,6 +149,12 @@ internal sealed class WindowsJobContainedProcessHandle : IOpenCodeManagedSidecar
     private const uint CreateUnicodeEnvironment = 0x00000400;
     private const uint ExtendedStartupInfoPresent = 0x00080000;
     private const int StartupInfoUseStdHandles = 0x00000100;
+    private const uint HandleFlagInherit = 0x00000001;
+    private const uint FileTypeUnknown = 0x0000;
+    private const uint FileTypeDisk = 0x0001;
+    private const uint FileTypeCharacter = 0x0002;
+    private const uint FileTypePipe = 0x0003;
+    private const uint FileTypeRemote = 0x8000;
     private const int JobObjectExtendedLimitInformation = 9;
     private const uint JobObjectLimitKillOnJobClose = 0x00002000;
     private const int ProcThreadAttributeHandleList = 0x00020002;
@@ -216,7 +222,8 @@ internal sealed class WindowsJobContainedProcessHandle : IOpenCodeManagedSidecar
             standardInput = new AnonymousPipeServerStream(PipeDirection.Out, HandleInheritability.Inheritable);
             standardOutput = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable);
             standardError = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable);
-            environmentHandle = CreateEnvironmentBlock(startInfo);
+            environmentHandle = CreateEnvironmentBlock(startInfo, out var environmentDiagnostics);
+            var verifiedLaunchTicket = launchTicket is not null;
             var applicationName = launchTicket?.ConsumeApplicationName() ?? ResolveWindowsApplicationName(startInfo);
             var childHandles = new[]
             {
@@ -247,6 +254,30 @@ internal sealed class WindowsJobContainedProcessHandle : IOpenCodeManagedSidecar
             }
 
             var commandLine = new StringBuilder(CreateWindowsCommandLine(applicationName, startInfo.ArgumentList));
+            var currentDirectory = string.IsNullOrWhiteSpace(startInfo.WorkingDirectory) ? null : startInfo.WorkingDirectory;
+            var launchDiagnostics = WindowsProcessLaunchDiagnostics.Create(
+                verifiedLaunchTicket,
+                applicationName,
+                startInfo.ArgumentList.Count,
+                commandLine.Length,
+                currentDirectory,
+                currentDirectory is not null && Directory.Exists(currentDirectory),
+                inheritHandles: true,
+                creationFlags,
+                startupInfo.StartupInfo.cb,
+                Marshal.SizeOf<STARTUPINFOEX>(),
+                startupInfo.StartupInfo.dwFlags,
+                attributeList.DangerousGetHandle() != IntPtr.Zero,
+                childHandles.Length,
+                checked(childHandles.Length * IntPtr.Size),
+                InspectInheritedHandle(childHandles[0]),
+                InspectInheritedHandle(childHandles[1]),
+                InspectInheritedHandle(childHandles[2]),
+                environmentDiagnostics.EntryCount,
+                environmentDiagnostics.ByteCount,
+                environmentDiagnostics.HasTerminalDoubleNull,
+                RuntimeInformation.ProcessArchitecture,
+                Environment.OSVersion.Version);
             if (!CreateProcessW(
                     applicationName,
                     commandLine,
@@ -255,11 +286,17 @@ internal sealed class WindowsJobContainedProcessHandle : IOpenCodeManagedSidecar
                     inheritHandles: true,
                     creationFlags,
                     environmentHandle.DangerousGetHandle(),
-                    string.IsNullOrWhiteSpace(startInfo.WorkingDirectory) ? null : startInfo.WorkingDirectory,
+                    currentDirectory,
                     ref startupInfo,
                     out processInformation))
             {
-                throw CreateStartupException("CreateProcessW", "Failed to create the OpenCode server process for Windows Job Object containment", description);
+                var error = Marshal.GetLastPInvokeError();
+                throw CreateStartupException(
+                    "CreateProcessW",
+                    "Failed to create the OpenCode server process for Windows Job Object containment",
+                    description,
+                    error,
+                    launchDiagnostics);
             }
 
             processCreated = true;
@@ -482,13 +519,20 @@ internal sealed class WindowsJobContainedProcessHandle : IOpenCodeManagedSidecar
         return jobHandle;
     }
 
-    private static SafeHGlobalHandle CreateEnvironmentBlock(ProcessStartInfo startInfo)
+    private static SafeHGlobalHandle CreateEnvironmentBlock(
+        ProcessStartInfo startInfo,
+        out EnvironmentBlockDiagnostics diagnostics)
     {
-        var environment = startInfo.Environment
+        var entries = startInfo.Environment
             .OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)
-            .Select(pair => pair.Key + "=" + pair.Value);
-        var block = string.Join('\0', environment) + "\0\0";
+            .Select(pair => pair.Key + "=" + pair.Value)
+            .ToArray();
+        var block = string.Join('\0', entries) + "\0\0";
         var buffer = Encoding.Unicode.GetBytes(block);
+        diagnostics = new EnvironmentBlockDiagnostics(
+            entries.Length,
+            buffer.Length,
+            block.Length >= 2 && block[^2] == '\0' && block[^1] == '\0');
         var handle = IntPtr.Zero;
 
         try
@@ -507,6 +551,40 @@ internal sealed class WindowsJobContainedProcessHandle : IOpenCodeManagedSidecar
         }
 
         return new SafeHGlobalHandle(handle);
+    }
+
+    private static WindowsProcessLaunchDiagnostics.HandleSnapshot InspectInheritedHandle(IntPtr handle)
+    {
+        if (!GetHandleInformation(handle, out var flags))
+        {
+            var error = Marshal.GetLastPInvokeError();
+            return new WindowsProcessLaunchDiagnostics.HandleSnapshot(
+                IsValid: false,
+                IsInheritable: null,
+                WindowsProcessLaunchDiagnostics.HandleType.Unknown,
+                error);
+        }
+
+        Marshal.SetLastPInvokeError(0);
+        var rawType = GetFileType(handle);
+        var typeError = rawType == FileTypeUnknown ? Marshal.GetLastPInvokeError() : 0;
+        return new WindowsProcessLaunchDiagnostics.HandleSnapshot(
+            IsValid: true,
+            IsInheritable: (flags & HandleFlagInherit) != 0,
+            ClassifyHandleType(rawType),
+            typeError == 0 ? null : typeError);
+    }
+
+    private static WindowsProcessLaunchDiagnostics.HandleType ClassifyHandleType(uint rawType)
+    {
+        return rawType switch
+        {
+            FileTypeDisk => WindowsProcessLaunchDiagnostics.HandleType.Disk,
+            FileTypeCharacter => WindowsProcessLaunchDiagnostics.HandleType.Character,
+            FileTypePipe => WindowsProcessLaunchDiagnostics.HandleType.Pipe,
+            FileTypeRemote => WindowsProcessLaunchDiagnostics.HandleType.Remote,
+            _ => WindowsProcessLaunchDiagnostics.HandleType.Unknown,
+        };
     }
 
     private static string ResolveWindowsApplicationName(ProcessStartInfo startInfo)
@@ -675,11 +753,17 @@ internal sealed class WindowsJobContainedProcessHandle : IOpenCodeManagedSidecar
         return CreateStartupException(stage, message, description, Marshal.GetLastWin32Error());
     }
 
-    private static InvalidOperationException CreateStartupException(string stage, string message, string description, int error)
+    internal static InvalidOperationException CreateStartupException(
+        string stage,
+        string message,
+        string description,
+        int error,
+        WindowsProcessLaunchDiagnostics? launchDiagnostics = null)
     {
         var native = new Win32Exception(error);
+        var diagnostics = launchDiagnostics is null ? string.Empty : " " + launchDiagnostics.Format(error);
         return new InvalidOperationException(
-            $"OpenCode sidecar Windows containment startup failed at stage '{stage}' using {description}. {message}. Native error {error}: {native.Message}",
+            $"OpenCode sidecar Windows containment startup failed at stage '{stage}' using {description}. {message}. Native error {error}: {native.Message}{diagnostics}",
             native);
     }
 
@@ -743,6 +827,17 @@ internal sealed class WindowsJobContainedProcessHandle : IOpenCodeManagedSidecar
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool CloseHandle(IntPtr hObject);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetHandleInformation(IntPtr hObject, out uint lpdwFlags);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern uint GetFileType(IntPtr hFile);
+
+    private readonly record struct EnvironmentBlockDiagnostics(
+        int EntryCount,
+        int ByteCount,
+        bool HasTerminalDoubleNull);
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct STARTUPINFO

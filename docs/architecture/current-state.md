@@ -1,6 +1,6 @@
 # Current State
 
-Last updated: 2026-07-16
+Last updated: 2026-07-17
 
 This note is the shortest durable answer to "what is true right now?" Use it as a live agent dashboard, not as a changelog. Historical implementation detail belongs in dated plans under `plans/`.
 
@@ -69,7 +69,7 @@ See `docs/architecture/product-boundary.md` for the normative product/sample spl
 - Windows runtime-owned built-in sidecar startup is fail-closed behind retained no-reparse namespace/stamp/executable handles and a private kill-on-close Job Object. Process creation uses the handle-derived volume-GUID application path, suspended `STARTUPINFOEX` startup, and an inherited-handle allow-list limited to stdin/stdout/stderr child handles; setup failure terminates rather than continuing unmanaged. Linux launches the exact sealed copied `memfd` through `System.Diagnostics.Process`; it claims immutable byte identity but not parent-death hard containment. macOS built-in launch is unsupported until an equivalent immutable primitive is implemented. Advanced host-supplied `ServerEndpoint` remains host-owned and bypasses `OpenCodeServerProcess`.
 
 - Managed WSL runner output uses FIFO relays and never writes raw stdout/stderr spool files. Relays retain only the validated readiness endpoint and emit omission markers for arbitrary child lines; host command runners drain excess output while retaining one combined 64-KiB bound.
-- Runtime-owned sidecar startup diagnostics retain bounded omission markers rather than child process output for readiness timeouts and early exits, retain the early-exit exit code when available, and retain Windows containment failure messages with the failed stage plus native error code/message. Prompt, tool, provider, credential, and other arbitrary sidecar output is not retained in exception diagnostics.
+- Runtime-owned sidecar startup diagnostics retain bounded omission markers rather than child process output for readiness timeouts and early exits, retain the early-exit exit code when available, and retain Windows containment failure messages with the failed stage plus native error code/message. A failed Windows `CreateProcessW` call additionally retains a bounded secret-safe native-call snapshot: application/current-directory path kinds and lengths, a restricted executable filename, argument/command-line counts, creation/startup/attribute-list shape, standard-handle validity/inheritance/type inspection, environment-block counts/termination, process architecture, and OS build. It captures the native error immediately, stores no raw arguments, environment names/values, handles, pointers, or full paths, and does not retry or bypass containment. Prompt, tool, provider, credential, and other arbitrary sidecar output is not retained in exception diagnostics.
 
 ## Agent Workflow Truth
 

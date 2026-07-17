@@ -2,7 +2,7 @@
 
 Date: 2026-07-17
 
-Status: implementation handoff; no implementation has started
+Status: implementation and WSL validation complete; sanitized Windows operator evidence remains blocked
 
 Owner workspace: retained task worktree `/home/operator/source/repos/worktrees/event-runtime-convergence-plan`
 
@@ -81,6 +81,14 @@ Windows operator checkpoint:
 3. Click pane **Start** and confirm the existing dialog contains the bounded diagnostic block.
 4. Return only sanitized text; do not share a raw process dump or environment block.
 
+## Implementation Result
+
+- `WindowsJobContainedProcessHandle` now builds the bounded snapshot immediately before `CreateProcessW`, inspects each inherited standard handle with `GetHandleInformation` and `GetFileType`, and captures `Marshal.GetLastPInvokeError()` immediately when process creation fails.
+- The snapshot stores path classifications, lengths, a restricted executable filename, structural launch facts, environment-block shape, process/OS shape, and handle inspection results. It never stores raw command arguments, environment names/values, handles, pointers, or full paths.
+- The existing containment exception appends the formatted snapshot only for `CreateProcessW`; the existing retained catalog failure and pane-start dialog propagation remain unchanged. No retry or containment bypass was added.
+- Focused diagnostics tests passed 11/11; focused launcher coverage passed 53/53; the solution build passed with 0 warnings/errors; the fast suite passed 2,358 with 4 Windows-only skips; the final `Risk=RuntimeSidecar` rerun passed 64/64.
+- The first `Risk=RuntimeSidecar` run passed 63/64 but timed out waiting for the fake provider's expected request in `CustomSidecarArtifactSessionRunnerStartsSubmitsStreamsAndDisposesWithFakeProvider`. The exact test rerun passed 1/1, then the complete risk group passed 64/64 without product changes.
+
 ## Interpretation Gate
 
 - Volume-GUID application kind plus three valid inheritable pipe handles makes application namespace the leading root cause.
@@ -94,16 +102,16 @@ Windows operator checkpoint:
 - [x] Freeze the secret-safe diagnostic fields and no-fallback boundary.
 - [x] Record the existing pane-start-dialog propagation route.
 - [x] Add this durable implementation handoff and route it from `plans/README.md`.
-- [ ] Implement the bounded diagnostic snapshot and immediate native-error capture.
-- [ ] Add deterministic formatter/classifier/exception tests.
-- [ ] Run focused, fast, build, and `Risk=RuntimeSidecar` validation.
+- [x] Implement the bounded diagnostic snapshot and immediate native-error capture.
+- [x] Add deterministic formatter/classifier/exception tests.
+- [x] Run focused, fast, build, and `Risk=RuntimeSidecar` validation.
 - [ ] Obtain sanitized Windows pane-start-dialog evidence and classify the root-cause family.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Why unavailable in this WSL session | Bypass/fallback | Status | Next honest action |
 | --- | --- | --- | --- | --- | --- |
-| Windows `CreateProcessW` reproduction | Actual native parameter rejection and dialog propagation | Windows launch is operator-owned; WSL-to-Windows interop is prohibited | None; source tests are supplemental only | Blocked on operator validation | Implement diagnostics in a later write prompt, then reproduce through the normal Windows SampleHost route |
+| Windows `CreateProcessW` reproduction | Actual native parameter rejection and dialog propagation | Windows launch is operator-owned; WSL-to-Windows interop is prohibited | None; source tests are supplemental only | Blocked on operator validation | Reproduce through the normal Windows SampleHost route and return only the sanitized pane-start diagnostic text |
 | Raw process dump | Potential post-hoc native state | Dumps may contain credentials, prompts, workspace data, and environment values; a post-error dump is also low-value | Do not collect/share by default | Not required | Use the bounded dialog output first; consider a private full dump only if diagnostics remain inconclusive |
 | Diagnostic fallback launch | Temptation to retry an ordinary path or disable containment | It would violate immutable-launch and fail-closed containment authority | Rejected | Closed | Diagnose only; plan a separate secure fix after the parameter family is known |
 
