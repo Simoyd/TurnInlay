@@ -5245,6 +5245,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         CancellationTokenSource subscriptionCts;
         long generation;
+        long refreshGeneration;
         lock (_eventLoopSync)
         {
             if (_disposed
@@ -5259,6 +5260,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             subscriptionCts = CancellationTokenSource.CreateLinkedTokenSource(_disposeCts.Token, cancellationToken);
             _catalogGlobalEventCts = subscriptionCts;
             generation = ++_catalogGlobalEventGeneration;
+            refreshGeneration = Interlocked.Read(ref _refreshGeneration);
         }
 
         try
@@ -5279,6 +5281,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     _catalogGlobalEventTask = SuperviseCatalogGlobalEventSubscriptionAsync(
                         subscription,
                         generation,
+                        refreshGeneration,
                         subscriptionCts.Token);
                 }
                 else
@@ -5311,6 +5314,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private async Task SuperviseCatalogGlobalEventSubscriptionAsync(
         OpenCodeGlobalEventSubscription subscription,
         long generation,
+        long refreshGeneration,
         CancellationToken lifetimeToken)
     {
         try
@@ -5349,7 +5353,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     expectedSessionId: null,
                     error,
                     activeSessionDeleted: false,
-                    expectation: new RuntimeTerminalBoundaryExpectation(CatalogGeneration: generation),
+                    expectation: new RuntimeTerminalBoundaryExpectation(
+                        CatalogGeneration: generation,
+                        RefreshGeneration: refreshGeneration),
                     terminalIntentAlreadyRegistered: terminalIntentRegistered).ConfigureAwait(false))
             {
                 NotifyChanged(OpenCodeSessionChangeKind.Error | OpenCodeSessionChangeKind.State | OpenCodeSessionChangeKind.SessionCatalog);

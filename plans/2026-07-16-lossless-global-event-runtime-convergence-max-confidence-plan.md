@@ -1160,7 +1160,9 @@ Both corrections are local to the two findings returned by Plan v5 re-verificati
 - [x] Remediate generation-scoped terminal admission, disposal classification, and warm-package pinned-source authority; owner-validate the resulting candidate.
 - [x] Freeze remediation commit `0223ff3b` and complete finding-only informed rechecks; accept three lifecycle P1 findings and one warm-manifest P0 finding.
 - [x] Remediate failed-initialization intent survival, atomic catalog retirement, snapshot-disposal classification, and validated warm-hash handoff; owner-validate the candidate.
-- [ ] Freeze the final adjacency-remediation commit and complete one last finding-only informed recheck per affected lane.
+- [x] Freeze adjacency-remediation commit `b16e8510` and complete finding-only informed rechecks; immutable/package returned clean and lifecycle retained one P1.
+- [x] Bind catalog terminal expectation to the refresh generation captured when its subscription was installed and owner-validate the narrow repair.
+- [ ] Freeze and complete the final finding-only lifecycle recheck of that catalog replacement fence.
 - [ ] Obtain explicit Windows manual acceptance or record it as an open operator blocker.
 - [ ] Complete the local upstream and parent durable handoff; defer upstream publication and parent closeout until later explicit authorization.
 
@@ -1277,6 +1279,17 @@ Adjacency-focused proof passed 151/151, including failed-initialization cleanup 
 
 Final build/artifact evidence again passed with 0 warnings/errors, all three Release packs, and a forced exact-selected-source SidecarEnsure build. The adjacency remediation still requires its local commit, clean diff/pin checks, and one final finding-only informed recheck per affected hard-risk lane. Native-PowerShell parser freshness, Windows/operator evidence, and upstream publication remain blocked or deferred.
 
+### Finding-only recheck of `b16e8510` and final catalog fence
+
+| Lane | Informed session | Result against `b16e8510` |
+| --- | --- | --- |
+| Event lifecycle/concurrency | `session-id-0223` | 0 P0 / 1 P1; initialization cleanup and snapshot disposal closed, catalog replacement still open |
+| Immutable launch/package security | `session-id-0222` | Clean: 0 P0 / 0 P1 |
+
+The remaining lifecycle finding was accepted. Catalog supervision now receives the refresh generation captured under `_eventLoopSync` when that subscription is installed and carries both catalog and refresh generations into terminal expectation. Incidental catalog reads/refreshes remain blocked by the atomically registered intent and cannot advance either expectation, while an already-owning `/new` or snapshot replacement advances refresh generation and cleanly retires the old catalog intent. Exact event/catalog/refresh generation proof passed 3/3, the complete Runtime fast suite passed 1,321 with 4 Windows-only skips, and `Risk=RuntimeSidecar` passed 64/64. One accidental broad `~Catalog` selector included two slow live-smoke tests without `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT`; those two failed for the explicitly missing artifact environment and were replaced by the exact fast and documented risk routes above.
+
+This narrow repair still requires its local commit, clean diff/pin checks, and one final finding-only lifecycle recheck. The immutable/package lane is closed and does not require another review.
+
 ## Implementation Handoff And Lifecycle Ledger
 
 The later implementation owner must:
@@ -1295,4 +1308,4 @@ The later implementation owner must:
 12. inspect parent and upstream status/diffs/conflicts/secrets/artifacts/outgoing history/gitlink reachability/staged scope before commits; and
 13. leave the validated parent task commit local unless the user later authorizes parent closeout.
 
-Implementation status from Frozen Plan v6: all accepted P0/P1 mechanisms through the `0223ff3b` finding-only recheck are implemented and owner-validated, current `origin/dev` is integrated, and final cumulative WSL product validation passed except for unrelated canonical Avalonia headless ownership failures in untouched UI projects whose exact tests passed immediately in isolation. A frozen adjacency-remediation commit and finding-only informed rechecks remain open; native-PowerShell parser freshness, Windows/operator evidence, and upstream publication remain explicitly blocked or deferred in the manual ledger.
+Implementation status from Frozen Plan v6: all accepted P0/P1 mechanisms through the `b16e8510` finding-only recheck are implemented and owner-validated, current `origin/dev` is integrated, and final cumulative WSL product validation passed except for unrelated canonical Avalonia headless ownership failures in untouched UI projects whose exact tests passed immediately in isolation. One narrow catalog-generation fence commit and its finding-only lifecycle recheck remain open; native-PowerShell parser freshness, Windows/operator evidence, and upstream publication remain explicitly blocked or deferred in the manual ledger.
