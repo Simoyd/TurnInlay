@@ -220,6 +220,10 @@ public sealed partial class OpenCodeRuntimeSession
                  | OpenCodeSessionChangeKind.Capabilities
                  | OpenCodeSessionChangeKind.Title);
             }
+            catch (OperationCanceledException) when (Volatile.Read(ref _disposeStarted) != 0)
+            {
+                throw;
+            }
             catch
             {
             if (switchedSubscription)

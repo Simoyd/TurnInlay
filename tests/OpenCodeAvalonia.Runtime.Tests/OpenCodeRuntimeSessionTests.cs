@@ -106,13 +106,20 @@ public sealed class OpenCodeRuntimeSessionTests
         var queueTerminal = runtimeType.GetMethod(
             "QueueTerminalBoundaryFailure",
             BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var cleanupFailedInitialization = runtimeType.GetMethod(
+            "CleanupFailedInitializationResourcesAsync",
+            BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var eventGenerationField = runtimeType.GetField("_eventLoopGeneration", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var eventGeneration = Assert.IsType<long>(eventGenerationField.GetValue(session));
         var expectationType = queueTerminal.GetParameters()[2].ParameterType;
-        var expectation = Activator.CreateInstance(expectationType, [null, null, refreshGeneration]);
+        var expectation = Activator.CreateInstance(expectationType, [eventGeneration, null, refreshGeneration]);
 
         await mutationLock.WaitAsync();
         try
         {
             queueTerminal.Invoke(session, [session.SessionId, "deferred baseline failed", expectation]);
+            await Assert.IsAssignableFrom<Task>(cleanupFailedInitialization.Invoke(session, null));
+            Assert.Equal(eventGeneration, Assert.IsType<long>(eventGenerationField.GetValue(session)));
             var rejectedMutation = session.SetAgentAsync("blocked-by-terminal-intent");
             await Assert.ThrowsAsync<InvalidOperationException>(() => rejectedMutation);
             Assert.NotEqual("blocked-by-terminal-intent", session.Capabilities.CurrentAgent);
@@ -200,6 +207,42 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.Null(session.LastError);
         Assert.DoesNotContain(session.Messages, IsRuntimeTerminalPromptMessage);
         Assert.Equal(OpenCodeSessionState.Disposed, session.State);
+    }
+
+    [Fact]
+    public async Task DisposalCancelsSnapshotImportWithoutTerminalizingSession()
+    {
+        using var importServer = new FakeOpenCodeServer();
+        using var exportServer = new FakeOpenCodeServer();
+        exportServer.QueueNextSessionId(importServer.SessionId);
+        await using var exportSession = await exportServer.CreateSessionAsync();
+        var snapshot = await ((IOpenCodeSnapshotSession)exportSession).ExportSnapshotAsync();
+
+        importServer.SetMessages(snapshot.SessionId, []);
+        importServer.SetStatus(snapshot.SessionId, new { type = "idle" });
+        importServer.SetTurnsPayload(snapshot.SessionId, new { turns = Array.Empty<object>() });
+        var importSession = await importServer.CreateSessionAsync(createSessionOnStart: false);
+        var gate = importServer.DelayNextSessionInfoRequest();
+        var import = ((IOpenCodeSnapshotSession)importSession).ImportSnapshotAsync(snapshot);
+        await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+
+        var dispose = importSession.DisposeAsync().AsTask();
+        try
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => import.WaitAsync(TimeSpan.FromSeconds(3)));
+            await dispose.WaitAsync(TimeSpan.FromSeconds(3));
+        }
+        finally
+        {
+            gate.Release();
+            await importSession.DisposeAsync();
+        }
+
+        var runtimeType = typeof(OpenCodeRuntimeSession);
+        Assert.Null(importSession.LastError);
+        Assert.Null(runtimeType.GetField("_terminalRuntimeFailure", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(importSession));
+        Assert.Equal(0, Assert.IsType<long>(runtimeType.GetField("_terminalGeneration", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(importSession)));
+        Assert.Equal(OpenCodeSessionState.Disposed, importSession.State);
     }
 
     [Theory]

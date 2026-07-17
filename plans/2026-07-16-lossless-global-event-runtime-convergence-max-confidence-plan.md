@@ -1158,7 +1158,9 @@ Both corrections are local to the two findings returned by Plan v5 re-verificati
 - [x] Owner-validate the repaired candidate, including deterministic correction of the fake-server delta projection race and two complete serialized fast-suite passes.
 - [x] Complete finding-only informed rechecks of frozen repair commit `e846e91f`; accept three lifecycle P1 findings and one warm-package P0 finding.
 - [x] Remediate generation-scoped terminal admission, disposal classification, and warm-package pinned-source authority; owner-validate the resulting candidate.
-- [ ] Freeze the final remediation commit and complete finding-only informed rechecks of those four mechanisms.
+- [x] Freeze remediation commit `0223ff3b` and complete finding-only informed rechecks; accept three lifecycle P1 findings and one warm-manifest P0 finding.
+- [x] Remediate failed-initialization intent survival, atomic catalog retirement, snapshot-disposal classification, and validated warm-hash handoff; owner-validate the candidate.
+- [ ] Freeze the final adjacency-remediation commit and complete one last finding-only informed recheck per affected lane.
 - [ ] Obtain explicit Windows manual acceptance or record it as an open operator blocker.
 - [ ] Complete the local upstream and parent durable handoff; defer upstream publication and parent closeout until later explicit authorization.
 
@@ -1262,6 +1264,19 @@ Deterministic remediation proof passed: deferred terminal intent versus queued m
 
 Final build/artifact evidence passed again: solution build with 0 warnings/errors; Release packs for Core, Runtime, and Controls; forced exact-selected-source SidecarEnsure build; and current sidecar/pin alignment. The final remediation still requires a local commit, diff/pin checks, and one finding-only informed recheck per affected hard-risk lane. Native-PowerShell parser freshness, Windows/operator evidence, and upstream publication remain blocked or deferred as recorded above.
 
+### Finding-only recheck of `0223ff3b` and adjacency remediation
+
+| Lane | Informed session | Result against `0223ff3b` |
+| --- | --- | --- |
+| Event lifecycle/concurrency | `session-id-0223` | 0 P0 / 3 P1 |
+| Immutable launch/package security | `session-id-0222` | 1 P0 / 0 P1 |
+
+All four findings were accepted. Failed-initialization cleanup now preserves current event/catalog generations while a terminal intent is outstanding, allowing the initial baseline failure to latch after the initialization mutation owner releases. Catalog supervision registers terminal intent under the same event-loop lock that retires the failed subscription, and catalog startup rejects disposal, terminal state, or any outstanding terminal intent both before and inside that lock. Snapshot import now propagates disposal-owned cancellation without publishing `LastError`, terminal generation/failure, or recovery rows. Warm package validation returns the exact hash derived from the retained source handle and validated archive directly to detached-authority publication; the mutable manifest pathname is not reopened after validation.
+
+Adjacency-focused proof passed 151/151, including failed-initialization cleanup while terminal intent waits, disposal during in-flight prompt and snapshot import, snapshot/terminal lock ordering, and all 147 managed-WSL package tests. The complete Runtime fast suite passed 1,321 with 4 Windows-only skips; `Risk=RuntimeSidecar` passed 64/64; `Risk=RuntimePolling` passed 3/3; and all slow tests passed 36/36. Repeated complete solution fast attempts passed every touched Runtime test but each exposed one unrelated Avalonia headless ownership failure in an untouched UI project: first Zellij's compositor was owned by another thread, then a Controls compositor was owned by another thread. Both exact failed tests passed immediately in isolation, and the complete Zellij project had already passed 326/326 in isolation. These canonical runs remain recorded as failed with passing isolated reruns, not as a green canonical suite.
+
+Final build/artifact evidence again passed with 0 warnings/errors, all three Release packs, and a forced exact-selected-source SidecarEnsure build. The adjacency remediation still requires its local commit, clean diff/pin checks, and one final finding-only informed recheck per affected hard-risk lane. Native-PowerShell parser freshness, Windows/operator evidence, and upstream publication remain blocked or deferred.
+
 ## Implementation Handoff And Lifecycle Ledger
 
 The later implementation owner must:
@@ -1280,4 +1295,4 @@ The later implementation owner must:
 12. inspect parent and upstream status/diffs/conflicts/secrets/artifacts/outgoing history/gitlink reachability/staged scope before commits; and
 13. leave the validated parent task commit local unless the user later authorizes parent closeout.
 
-Implementation status from Frozen Plan v6: all accepted P0/P1 mechanisms through the `e846e91f` finding-only recheck are implemented and owner-validated, current `origin/dev` is integrated, and final cumulative WSL product validation passed. A frozen final-remediation commit and finding-only informed rechecks remain open; native-PowerShell parser freshness, Windows/operator evidence, and upstream publication remain explicitly blocked or deferred in the manual ledger.
+Implementation status from Frozen Plan v6: all accepted P0/P1 mechanisms through the `0223ff3b` finding-only recheck are implemented and owner-validated, current `origin/dev` is integrated, and final cumulative WSL product validation passed except for unrelated canonical Avalonia headless ownership failures in untouched UI projects whose exact tests passed immediately in isolation. A frozen adjacency-remediation commit and finding-only informed rechecks remain open; native-PowerShell parser freshness, Windows/operator evidence, and upstream publication remain explicitly blocked or deferred in the manual ledger.

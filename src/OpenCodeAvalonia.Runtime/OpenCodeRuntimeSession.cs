@@ -1321,8 +1321,12 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         CancellationTokenSource? catalogGlobalEventCts;
         lock (_eventLoopSync)
         {
-            _eventLoopGeneration++;
-            _catalogGlobalEventGeneration++;
+            if (Volatile.Read(ref _terminalBoundaryIntentCount) == 0)
+            {
+                _eventLoopGeneration++;
+                _catalogGlobalEventGeneration++;
+            }
+
             globalEventSubscription = _globalEventSubscription;
             catalogGlobalEventSubscription = _catalogGlobalEventSubscription;
             eventLoopCts = _eventLoopCts;
@@ -5231,6 +5235,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     {
         if (_serverLease?.GlobalEventHub is not { } globalEventHub
             || _disposed
+            || Volatile.Read(ref _disposeStarted) != 0
+            || Volatile.Read(ref _terminalBoundaryIntentCount) != 0
+            || _terminalRuntimeFailure is not null
             || !IsRouteSupported(_routeSupport.SessionCatalog))
         {
             return;
@@ -5240,7 +5247,11 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         long generation;
         lock (_eventLoopSync)
         {
-            if (_disposed || _catalogGlobalEventSubscription is not null)
+            if (_disposed
+                || Volatile.Read(ref _disposeStarted) != 0
+                || Volatile.Read(ref _terminalBoundaryIntentCount) != 0
+                || _terminalRuntimeFailure is not null
+                || _catalogGlobalEventSubscription is not null)
             {
                 return;
             }
@@ -5311,6 +5322,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
         catch (Exception exception)
         {
+            var terminalIntentRegistered = false;
             lock (_eventLoopSync)
             {
                 if (_disposed
@@ -5322,6 +5334,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
                 _catalogGlobalEventSubscription = null;
                 _catalogGlobalEventCts?.Cancel();
+                Interlocked.Increment(ref _terminalBoundaryIntentCount);
+                terminalIntentRegistered = true;
             }
 
             var error = RedactSensitiveTransportText(exception.Message)
@@ -5335,7 +5349,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     expectedSessionId: null,
                     error,
                     activeSessionDeleted: false,
-                    expectation: new RuntimeTerminalBoundaryExpectation(CatalogGeneration: generation)).ConfigureAwait(false))
+                    expectation: new RuntimeTerminalBoundaryExpectation(CatalogGeneration: generation),
+                    terminalIntentAlreadyRegistered: terminalIntentRegistered).ConfigureAwait(false))
             {
                 NotifyChanged(OpenCodeSessionChangeKind.Error | OpenCodeSessionChangeKind.State | OpenCodeSessionChangeKind.SessionCatalog);
             }

@@ -381,14 +381,15 @@ internal static class Program
                     packageSource,
                     layout,
                     devVersion,
-                    parentGitlink))
+                    parentGitlink,
+                    out var validatedExecutableSha256))
             {
                 WriteTrustedAuthority(
                     targetDirectory,
                     ManagedWslRuntimeIdentifier,
                     devVersion,
                     parentGitlink,
-                    ReadManagedWslPackageExecutableSha256(manifestPath));
+                    validatedExecutableSha256);
                 WriteStep($"Managed Ubuntu WSL {ManagedWslRuntimeIdentifier} package is current: {archivePath}");
                 return;
             }
@@ -1968,19 +1969,6 @@ internal static class Program
         }
     }
 
-    private static string ReadManagedWslPackageExecutableSha256(string manifestPath)
-    {
-        using var document = JsonDocument.Parse(File.ReadAllText(manifestPath));
-        var executableSha256 = string.Empty;
-        if (!document.RootElement.TryGetProperty("executable", out var executable)
-            || !TryGetStringProperty(executable, "sha256", out executableSha256))
-        {
-            Fail("Managed WSL sidecar package manifest is missing its executable digest.");
-        }
-
-        return executableSha256;
-    }
-
     private static bool IsManagedWslAppOutputPackageCurrent(
         string manifestPath,
         string archivePath,
@@ -1988,8 +1976,10 @@ internal static class Program
         ManagedWslPackageSource source,
         SidecarLayout layout,
         string version,
-        string expectedForkSourceCommit)
+        string expectedForkSourceCommit,
+        out string validatedExecutableSha256)
     {
+        validatedExecutableSha256 = string.Empty;
         if (!File.Exists(manifestPath) || !File.Exists(archivePath))
         {
             return false;
@@ -2030,7 +2020,13 @@ internal static class Program
                 return false;
             }
 
-            return IsManagedWslArchiveCurrent(archivePath, executableRelativePath, expectedExecutableSha256);
+            if (!IsManagedWslArchiveCurrent(archivePath, executableRelativePath, expectedExecutableSha256))
+            {
+                return false;
+            }
+
+            validatedExecutableSha256 = sourceExecutableSha256;
+            return true;
         }
         catch
         {
