@@ -2,11 +2,11 @@
 
 Date: 2026-07-16
 
-Status: Second-wave review remediation is implemented on top of local checkpoint `72a3bb85c44e331df30db79b47bf65ee92bd9ac0`; final cumulative validation, targeted clean re-review, and durable task-branch handoff remain
+Status: Final hard-risk remediation is implemented through `dfdfaf349d2fc219ff21c5c6a8ae115fb9668611`, integrated with current `origin/dev` by merge `73a3c442695c57ac963a3821a54ad8d006326cab`, and cumulatively validated on WSL; clean targeted re-review and durable task-branch handoff remain
 
 Confidence: Planning-saturated for source-level implementation guidance after first-wave review, two holistic challenges, explicit artifact-policy resolution, two complete root-cause investigations, two targeted barriers, and two clean finding-only rechecks. Executable/current-RID/manual proof remains correctly deferred to implementation.
 
-Next action: finish cumulative validation and docs reconciliation for the current candidate, run one targeted clean re-review of the affected lifecycle/immutable/package seams, resolve accepted findings, then create the final local task-branch handoff commit.
+Next action: freeze the integrated validated candidate in a local task commit, run clean targeted re-review of the lifecycle and immutable/package seams, resolve any accepted blocker, and create the final local task-branch handoff commit.
 
 ## Canonical Routing And Supersession
 
@@ -1151,6 +1151,10 @@ Both corrections are local to the two findings returned by Plan v5 re-verificati
 - [x] Implement WU2–WU8 as one coherent Runtime/control/provenance candidate.
 - [x] Complete WU9 automated Linux exact selected-artifact and no-managed-polling proof; keep Windows/managed-WSL live evidence in the manual blocker ledger.
 - [x] Run all required upstream/deterministic/current-RID/slow validation available in WSL; retain Windows-only proof in the blocker ledger.
+- [x] Complete the second-wave targeted review remediation and preserve it in local commits `29ddc6f2` and `dfdfaf34`.
+- [x] Integrate current `origin/dev` `8e8f93f6f038f6be982f1d536955dab8096a5aa18b` through merge commit `73a3c442695c57ac963a3821a54ad8d006326cab`, preserving both WSL-native workflow authority and this plan's Runtime/sidecar authority.
+- [x] Run final cumulative WSL validation on the integrated candidate and record exact results and the unavailable native-PowerShell parser checkpoint.
+- [ ] Complete clean targeted hard-risk re-review against the final integrated base-to-tip delta and remediate any accepted blocker.
 - [ ] Obtain explicit Windows manual acceptance or record it as an open operator blocker.
 - [ ] Complete the local upstream and parent durable handoff; defer upstream publication and parent closeout until later explicit authorization.
 
@@ -1162,6 +1166,7 @@ Both corrections are local to the two findings returned by Plan v5 re-verificati
 | Upstream task-branch publication | Fetchable remote gitlink at parent closeout | Configured fork credentials/network and safe task branch | Current policy prohibits implementation-time publication merely to unlock validation | None; local commit `91dd2fc84f8803c40efdff7c670d6ecf2aac0429` on `avalonia/event-runtime-convergence` remains confined to this retained worktree | Standing repo decision | Deferred to authorized closeout | Validate locally, retain worktree, and publish/verify only after later explicit closeout authorization |
 | Selected current-RID artifact and route profile evidence | AC-24/25/26 | Bun/Git/cache/network, Windows namespace handles, Linux/WSL sealing and Python helper, and helper-driven build/test | Forced identical-source Bun builds proved the executable is byte-nondeterministic, invalidating a compile-time digest. SidecarEnsure now emits a detached app-output authority for the exact staged bytes; `Risk=RuntimeSidecar` passed 62/62, `Risk=RuntimePolling` passed 3/3, and all-slow passed 36/36 | None; source/fake evidence supplemental only | User exact-sidecar decision + repo artifact gate | Automated Linux proof passed | Preserve detached-authority/pin proof through final review; record Windows/managed-WSL proof separately |
 | Windows original-topology acceptance | AC-25 incident closure | Operator-run Windows workflow and explicit answer | GUI/provider environment is operator-owned | None | Not yet requested | Open for final validation | Ask after automated proof passes |
+| PowerShell syntax parser freshness | Changed `.ps1` launch/package scripts | WSL-native `pwsh` or a separate operator/CI checkpoint | WSL-native `pwsh` is not installed; repo policy prohibits installation and Windows interop fallback | None; product/source tests and prior parser evidence are supplemental, not fresh final-candidate parser proof | WSL execution boundary | Blocked | Record as blocked; a Windows-native operator or later environment with native `pwsh` may run the parser check |
 | Sensitive full dump | Privacy/root-cause evidence | Sanitized findings only | Raw dump may contain private data | Raw dump excluded; sanitized evidence sufficient | Existing source plan | Resolved | Never read/copy/commit it |
 
 Manual blocker/bypass ledger: later upstream publication and Windows/operator acceptance remain open; automated Linux selected-artifact proof passed with no bypass or fallback.
@@ -1214,6 +1219,19 @@ Accepted mechanisms were repaired directly in the current worktree: workspace-sc
 
 Current automated evidence after these mutations: focused runner/privacy, event routing, operation commit-point, observer-sibling, immutable resolver, package-contract, and resumed-child pending-promotion tests passed. The final serialized fast suite passed 2,335 with 4 Windows-only skips; `Risk=RuntimeSidecar` passed 62/62; `Risk=RuntimePolling` passed 3/3; all-slow passed 36/36; the solution build passed with 0 warnings/errors; all three product Release packs passed; changed shell/PowerShell parsers passed; pin/gitlink equality and `git diff --check` passed. Root-cause lane `session-id-0224` identified historical completed child invocations incorrectly disqualifying current resumed pending activity; the fix retains facts only for one eligible active candidate and the previously failing live parity test now passes. Windows immutable launch and real Windows-to-Ubuntu managed-WSL lifecycle remain operator-owned/not run. Upstream publication remains unauthorized.
 
+### Final hard-risk review, remediation, and integration
+
+| Lane | Informed session | Result before repair |
+| --- | --- | --- |
+| Event lifecycle/concurrency | `session-id-0223` | 0 P0 / 8 P1 |
+| Immutable launch/package security | `session-id-0222` | 2 P0 / 7 P1 |
+
+All reported P0/P1 mechanisms were accepted. The lifecycle repair now faults outstanding import-watermark waiters on subscriber termination; applies the 30-second deadline to body reads and optional diagnostic clients; links terminal mutation admission; cancels mutation admission before synchronizing with `_sessionMutationLock`; defers product-event terminal persistence and subscription disposal to tracked tasks so a subscriber cannot await itself; and reconciles authoritative pending interaction state before surfacing non-cancellation transport failure while recording committed approval decisions. The immutable/package repair now snapshots package source through a held non-write-sharing handle before hash/archive creation; carries resolver authority through `OpenCodeResolvedRuntimeSidecar` into `VerifiedSidecarLaunchTicket`; binds managed WSL execution to both executable SHA-256 and the exact validated provenance-stamp SHA-256; requires detached authority for app-local warm reuse and managed-WSL provisioning; rejects `-SkipSidecarEnsure` before PowerShell package mutation; writes BOM-free stamps and revalidates staged executable/archive hashes plus detached authorities; removes the launcher and stale package-only artifacts from WSL/Linux app-inspection output; and parses `/proc/<pid>/stat` start time using the final `)` boundary.
+
+The accepted repair is preserved in `dfdfaf349d2fc219ff21c5c6a8ae115fb9668611`. Post-repair focused remediation tests passed 299/299. Current integration authority `origin/dev` `8e8f93f6f038f6be982f1d536955dab8096a5aa18b` was merged as `73a3c442695c57ac963a3821a54ad8d006326cab`; its product changes are documentation-only.
+
+Final cumulative WSL evidence on the integrated tree passed: solution build with 0 warnings/errors; serialized fast suite with 2,337 passed and 4 Windows-only skips; `Risk=RuntimeSidecar` 63/63; `Risk=RuntimePolling` 3/3; all slow tests 36/36; forced exact-selected-source SidecarEnsure build; Release packs for Core, Runtime, and Controls; shell parser; exact parent gitlink/submodule/resolver/SidecarEnsure pin equality at `91dd2fc84f8803c40efdff7c670d6ecf2aac0429`; clean submodule; and `git diff --check`. The pin scan also found and corrected one stale root-README sentence that still advertised release-version acceptance. Fresh PowerShell parser validation is blocked because WSL-native `pwsh` is absent and Windows interop/tool installation are prohibited. Windows immutable-launch and real Windows-to-Ubuntu managed-WSL lifecycle proof remain operator-owned/not run. Upstream publication remains unauthorized. Clean targeted re-review remains required against the frozen integrated candidate.
+
 ## Implementation Handoff And Lifecycle Ledger
 
 The later implementation owner must:
@@ -1232,4 +1250,4 @@ The later implementation owner must:
 12. inspect parent and upstream status/diffs/conflicts/secrets/artifacts/outgoing history/gitlink reachability/staged scope before commits; and
 13. leave the validated parent task commit local unless the user later authorizes parent closeout.
 
-Implementation status from Frozen Plan v6: candidate `29283fbc` preserved owner validation but failed the required cumulative hard-risk review; WU2–WU9 are reopened for accepted P0/P1 remediation, and Windows/operator evidence remains explicitly open in the manual ledger.
+Implementation status from Frozen Plan v6: all accepted P0/P1 mechanisms through the final two review lanes are implemented and locally committed, current `origin/dev` is integrated, and final cumulative WSL product validation passed. Clean targeted re-review remains open; native-PowerShell parser freshness, Windows/operator evidence, and upstream publication remain explicitly blocked or deferred in the manual ledger.
