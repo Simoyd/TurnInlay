@@ -44,6 +44,52 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.Equal(OpenCodeSessionState.Disposed, session.State);
     }
 
+    [Fact]
+    public async Task TerminalLatchDoesNotDeadlockSnapshotImportWaitingForEventApplication()
+    {
+        using var exportServer = new FakeOpenCodeServer();
+        await using var exportSession = await exportServer.CreateSessionAsync(
+            existingSessionId: exportServer.SessionId,
+            createSessionOnStart: false);
+        var snapshot = await ((IOpenCodeSnapshotSession)exportSession).ExportSnapshotAsync();
+
+        using var importServer = new FakeOpenCodeServer();
+        importServer.SetMessages(snapshot.SessionId, []);
+        importServer.SetStatus(snapshot.SessionId, new { type = "idle" });
+        importServer.SetTurnsPayload(snapshot.SessionId, new { turns = Array.Empty<object>() });
+        await using var importSession = await importServer.CreateSessionAsync(createSessionOnStart: false);
+        var eventApplicationLock = Assert.IsType<SemaphoreSlim>(typeof(OpenCodeRuntimeSession)
+            .GetField("_eventApplicationLock", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(importSession));
+        var sessionMutationLock = Assert.IsType<SemaphoreSlim>(typeof(OpenCodeRuntimeSession)
+            .GetField("_sessionMutationLock", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(importSession));
+        var latchTerminal = typeof(OpenCodeRuntimeSession).GetMethod(
+            "TryLatchTerminalBoundaryFailureAsync",
+            BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+        await eventApplicationLock.WaitAsync();
+        var import = ((IOpenCodeSnapshotSession)importSession).ImportSnapshotAsync(snapshot);
+        try
+        {
+            await Task.Delay(100);
+            Assert.False(import.IsCompleted);
+            Assert.Equal(1, sessionMutationLock.CurrentCount);
+
+            var terminal = Assert.IsType<Task<bool>>(latchTerminal.Invoke(
+                importSession,
+                [null, "terminal while import is queued", false, false]));
+            Assert.True(await terminal.WaitAsync(TimeSpan.FromSeconds(3)));
+        }
+        finally
+        {
+            eventApplicationLock.Release();
+        }
+
+        await Assert.ThrowsAnyAsync<Exception>(() => import.WaitAsync(TimeSpan.FromSeconds(3)));
+        Assert.Equal(OpenCodeSessionState.Faulted, importSession.State);
+    }
+
     [Theory]
     [MemberData(nameof(ManagedWslDistroNameTestCases.All), MemberType = typeof(ManagedWslDistroNameTestCases))]
     public void RuntimeSessionAppliesExactManagedWslDistroGrammarBeforeStartup(string distro, bool expected)
@@ -6222,10 +6268,7 @@ public sealed class OpenCodeRuntimeSessionTests
             maxPromptRows = Math.Max(maxPromptRows, CountSubmittedPromptRows(session, promptText, optimisticMessageId!, authoritativeMessageId));
 
             server.SetMessages(session.SessionId, [CreateUserMessageWithoutParts(authoritativeMessageId)]);
-            server.PushEvent("session.updated", new
-            {
-                sessionID = session.SessionId,
-            });
+            await InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.Transcript, CancellationToken.None);
 
             await WaitUntilAsync(
                 () => CountSubmittedPromptRows(session, promptText, optimisticMessageId!, authoritativeMessageId) == 1
@@ -6238,10 +6281,7 @@ public sealed class OpenCodeRuntimeSessionTests
             Assert.DoesNotContain(session.Messages, message => string.Equals(message.Id, authoritativeMessageId, StringComparison.Ordinal));
 
             server.SetMessages(session.SessionId, [CreateUserMessageWithTextPartId(authoritativeMessageId, promptText, "part-10")]);
-            server.PushEvent("session.updated", new
-            {
-                sessionID = session.SessionId,
-            });
+            await InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.Transcript, CancellationToken.None);
 
             await WaitUntilAsync(
                 () => session.Messages.Any(message => string.Equals(message.Id, authoritativeMessageId, StringComparison.Ordinal))
@@ -10540,7 +10580,7 @@ public sealed class OpenCodeRuntimeSessionTests
                 text = string.Empty,
             },
         });
-        server.PushEvent("message.part.delta", new
+        server.PushEventWithoutTranscriptProjection("message.part.delta", new
         {
             sessionID = session.SessionId,
             messageID = "msg_streaming_fragment",
@@ -15588,7 +15628,7 @@ public sealed class OpenCodeRuntimeSessionTests
             "RefreshAllAsync",
             BindingFlags.Instance | BindingFlags.NonPublic);
         Assert.NotNull(method);
-        return Assert.IsAssignableFrom<Task>(method!.Invoke(session, new object?[] { kind, cancellationToken, source, direct, 0L, null, 0, null, null }));
+        return Assert.IsAssignableFrom<Task>(method!.Invoke(session, new object?[] { kind, cancellationToken, source, direct, 0L, null, 0, null, null, false, false }));
     }
 
     private static void InvokeEnsureAdvancedPollingLoop(OpenCodeRuntimeSession session)

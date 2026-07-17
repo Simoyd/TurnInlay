@@ -20,7 +20,7 @@ public sealed partial class OpenCodeRuntimeSession
         var client = _httpClientFactory?.Invoke(endpoint)
             ?? OpenCodeSidecarConnectionSecurity.CreateNoRedirectHttpClient(endpoint);
         client.BaseAddress ??= endpoint;
-        client.Timeout = TransportDeadline;
+        client.Timeout = Timeout.InfiniteTimeSpan;
         OpenCodeSidecarConnectionSecurity.ApplyAuthorization(client, credentials);
         client.DefaultRequestHeaders.Add("x-opencode-directory", Uri.EscapeDataString(_requestWorkspacePath));
         return client;
@@ -28,13 +28,15 @@ public sealed partial class OpenCodeRuntimeSession
 
     private async Task EnsureHealthyAsync(CancellationToken cancellationToken)
     {
-        EnsureServerLeaseRunning();
-        using var operationCancellation = CreateTransportCancellation(cancellationToken);
-        cancellationToken = operationCancellation.Token;
-        using var request = new HttpRequestMessage(HttpMethod.Get, "/global/health");
-        using var response = await SendTransportRequestAsync(request, cancellationToken).ConfigureAwait(false);
-        EnsureNoRedirect(_httpClient!, request, response);
-        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
+        await ExecuteTransportAsync(cancellationToken, async operationToken =>
+        {
+            EnsureServerLeaseRunning();
+            using var request = new HttpRequestMessage(HttpMethod.Get, "/global/health");
+            using var response = await SendTransportRequestAsync(request, operationToken).ConfigureAwait(false);
+            EnsureNoRedirect(_httpClient!, request, response);
+            await EnsureSuccessAsync(response, operationToken).ConfigureAwait(false);
+            return true;
+        }).ConfigureAwait(false);
     }
 
     private void EnsureServerLeaseRunning()
@@ -77,7 +79,10 @@ public sealed partial class OpenCodeRuntimeSession
 
         try
         {
-            await RefreshAllAsync(refreshKind | OpenCodeSessionChangeKind.Error, _disposeCts.Token).ConfigureAwait(false);
+            await RefreshAllAsync(
+                refreshKind | OpenCodeSessionChangeKind.Error,
+                _disposeCts.Token,
+                mutationLockAlreadyHeld: true).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested || cancellationToken.IsCancellationRequested)
         {
@@ -86,34 +91,37 @@ public sealed partial class OpenCodeRuntimeSession
 
     private async Task SendAsync(HttpMethod method, string path, object? body, CancellationToken cancellationToken)
     {
-        EnsureServerLeaseRunning();
-        using var operationCancellation = CreateTransportCancellation(cancellationToken);
-        cancellationToken = operationCancellation.Token;
-        using var request = new HttpRequestMessage(method, path)
+        await ExecuteTransportAsync(cancellationToken, async operationToken =>
         {
-            Content = body is null ? null : JsonContent.Create(body),
-        };
-        AddStreamingDiagnosticCorrelationHeader(request, path);
-        using var response = await SendTransportRequestAsync(request, cancellationToken).ConfigureAwait(false);
-        EnsureNoRedirect(_httpClient!, request, response);
-        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
+            EnsureServerLeaseRunning();
+            using var request = new HttpRequestMessage(method, path)
+            {
+                Content = body is null ? null : JsonContent.Create(body),
+            };
+            AddStreamingDiagnosticCorrelationHeader(request, path);
+            using var response = await SendTransportRequestAsync(request, operationToken).ConfigureAwait(false);
+            EnsureNoRedirect(_httpClient!, request, response);
+            await EnsureSuccessAsync(response, operationToken).ConfigureAwait(false);
+            return true;
+        }).ConfigureAwait(false);
     }
 
     private async Task<HttpStatusCode> SendAndReturnStatusAsync(HttpMethod method, string path, object? body, CancellationToken cancellationToken)
     {
-        EnsureServerLeaseRunning();
-        using var operationCancellation = CreateTransportCancellation(cancellationToken);
-        cancellationToken = operationCancellation.Token;
-        using var request = new HttpRequestMessage(method, path)
+        return await ExecuteTransportAsync<HttpStatusCode>(cancellationToken, async operationToken =>
         {
-            Content = body is null ? null : JsonContent.Create(body),
-        };
-        AddStreamingDiagnosticCorrelationHeader(request, path);
-        using var response = await SendTransportRequestAsync(request, cancellationToken).ConfigureAwait(false);
-        EnsureNoRedirect(_httpClient!, request, response);
-        var statusCode = response.StatusCode;
-        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
-        return statusCode;
+            EnsureServerLeaseRunning();
+            using var request = new HttpRequestMessage(method, path)
+            {
+                Content = body is null ? null : JsonContent.Create(body),
+            };
+            AddStreamingDiagnosticCorrelationHeader(request, path);
+            using var response = await SendTransportRequestAsync(request, operationToken).ConfigureAwait(false);
+            EnsureNoRedirect(_httpClient!, request, response);
+            var statusCode = response.StatusCode;
+            await EnsureSuccessAsync(response, operationToken).ConfigureAwait(false);
+            return statusCode;
+        }).ConfigureAwait(false);
     }
 
     private void AddStreamingDiagnosticCorrelationHeader(HttpRequestMessage request, string path)
@@ -230,22 +238,23 @@ public sealed partial class OpenCodeRuntimeSession
 
     private async Task<bool> SendOptionalAsync(HttpMethod method, string path, object? body, CancellationToken cancellationToken)
     {
-        EnsureServerLeaseRunning();
-        using var operationCancellation = CreateTransportCancellation(cancellationToken);
-        cancellationToken = operationCancellation.Token;
-        using var request = new HttpRequestMessage(method, path)
+        return await ExecuteTransportAsync(cancellationToken, async operationToken =>
         {
-            Content = body is null ? null : JsonContent.Create(body),
-        };
-        using var response = await SendTransportRequestAsync(request, cancellationToken).ConfigureAwait(false);
-        EnsureNoRedirect(_httpClient!, request, response);
-        if (response.StatusCode == HttpStatusCode.NotFound)
-        {
-            return false;
-        }
+            EnsureServerLeaseRunning();
+            using var request = new HttpRequestMessage(method, path)
+            {
+                Content = body is null ? null : JsonContent.Create(body),
+            };
+            using var response = await SendTransportRequestAsync(request, operationToken).ConfigureAwait(false);
+            EnsureNoRedirect(_httpClient!, request, response);
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                return false;
+            }
 
-        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
-        return true;
+            await EnsureSuccessAsync(response, operationToken).ConfigureAwait(false);
+            return true;
+        }).ConfigureAwait(false);
     }
 
     private async Task<HttpStatusCode?> SendOptionalAndReturnStatusAsync(
@@ -254,22 +263,23 @@ public sealed partial class OpenCodeRuntimeSession
         object? body,
         CancellationToken cancellationToken)
     {
-        EnsureServerLeaseRunning();
-        using var operationCancellation = CreateTransportCancellation(cancellationToken);
-        cancellationToken = operationCancellation.Token;
-        using var request = new HttpRequestMessage(method, path)
+        return await ExecuteTransportAsync<HttpStatusCode?>(cancellationToken, async operationToken =>
         {
-            Content = body is null ? null : JsonContent.Create(body),
-        };
-        using var response = await SendTransportRequestAsync(request, cancellationToken).ConfigureAwait(false);
-        EnsureNoRedirect(_httpClient!, request, response);
-        if (response.StatusCode == HttpStatusCode.NotFound)
-        {
-            return null;
-        }
+            EnsureServerLeaseRunning();
+            using var request = new HttpRequestMessage(method, path)
+            {
+                Content = body is null ? null : JsonContent.Create(body),
+            };
+            using var response = await SendTransportRequestAsync(request, operationToken).ConfigureAwait(false);
+            EnsureNoRedirect(_httpClient!, request, response);
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                return null;
+            }
 
-        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
-        return response.StatusCode;
+            await EnsureSuccessAsync(response, operationToken).ConfigureAwait(false);
+            return response.StatusCode;
+        }).ConfigureAwait(false);
     }
 
     private async Task<JsonDocument> SendAndReadDocumentAsync(
@@ -278,17 +288,18 @@ public sealed partial class OpenCodeRuntimeSession
         object? body,
         CancellationToken cancellationToken)
     {
-        EnsureServerLeaseRunning();
-        using var operationCancellation = CreateTransportCancellation(cancellationToken);
-        cancellationToken = operationCancellation.Token;
-        using var request = new HttpRequestMessage(method, path)
+        return await ExecuteTransportAsync(cancellationToken, async operationToken =>
         {
-            Content = body is null ? null : JsonContent.Create(body),
-        };
-        using var response = await SendTransportRequestAsync(request, cancellationToken).ConfigureAwait(false);
-        EnsureNoRedirect(_httpClient!, request, response);
-        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
-        return await ReadBoundedDocumentAsync(response, ResolveResponseProfile(path), cancellationToken).ConfigureAwait(false);
+            EnsureServerLeaseRunning();
+            using var request = new HttpRequestMessage(method, path)
+            {
+                Content = body is null ? null : JsonContent.Create(body),
+            };
+            using var response = await SendTransportRequestAsync(request, operationToken).ConfigureAwait(false);
+            EnsureNoRedirect(_httpClient!, request, response);
+            await EnsureSuccessAsync(response, operationToken).ConfigureAwait(false);
+            return await ReadBoundedDocumentAsync(response, ResolveResponseProfile(path), operationToken).ConfigureAwait(false);
+        }).ConfigureAwait(false);
     }
 
     private async Task<JsonDocument> SendAndReadBoundedDocumentAsync(
@@ -298,18 +309,19 @@ public sealed partial class OpenCodeRuntimeSession
         object? body,
         CancellationToken cancellationToken)
     {
-        EnsureServerLeaseRunning();
-        using var operationCancellation = CreateTransportCancellation(cancellationToken);
-        cancellationToken = operationCancellation.Token;
-        using var request = new HttpRequestMessage(method, path)
+        return await ExecuteTransportAsync(cancellationToken, async operationToken =>
         {
-            Content = body is null ? null : JsonContent.Create(body),
-        };
-        using var response = await SendTransportRequestAsync(request, cancellationToken).ConfigureAwait(false);
-        EnsureNoRedirect(_httpClient!, request, response);
-        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
-        var selected = ResolveResponseProfile(path);
-        return await ReadBoundedDocumentAsync(response, selected with { MaxBytes = Math.Min(selected.MaxBytes, maxBytes) }, cancellationToken).ConfigureAwait(false);
+            EnsureServerLeaseRunning();
+            using var request = new HttpRequestMessage(method, path)
+            {
+                Content = body is null ? null : JsonContent.Create(body),
+            };
+            using var response = await SendTransportRequestAsync(request, operationToken).ConfigureAwait(false);
+            EnsureNoRedirect(_httpClient!, request, response);
+            await EnsureSuccessAsync(response, operationToken).ConfigureAwait(false);
+            var selected = ResolveResponseProfile(path);
+            return await ReadBoundedDocumentAsync(response, selected with { MaxBytes = Math.Min(selected.MaxBytes, maxBytes) }, operationToken).ConfigureAwait(false);
+        }).ConfigureAwait(false);
     }
 
     private async Task<JsonDocument?> SendAndReadOptionalBoundedDocumentAsync(
@@ -328,33 +340,59 @@ public sealed partial class OpenCodeRuntimeSession
         object? body,
         CancellationToken cancellationToken)
     {
-        EnsureServerLeaseRunning();
-        using var operationCancellation = CreateTransportCancellation(cancellationToken);
-        cancellationToken = operationCancellation.Token;
-        using var request = new HttpRequestMessage(method, path)
+        return await ExecuteTransportAsync(cancellationToken, async operationToken =>
         {
-            Content = body is null ? null : JsonContent.Create(body),
-        };
-        using var response = await SendTransportRequestAsync(request, cancellationToken).ConfigureAwait(false);
-        EnsureNoRedirect(_httpClient!, request, response);
-        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
-        {
-            return null;
-        }
+            EnsureServerLeaseRunning();
+            using var request = new HttpRequestMessage(method, path)
+            {
+                Content = body is null ? null : JsonContent.Create(body),
+            };
+            using var response = await SendTransportRequestAsync(request, operationToken).ConfigureAwait(false);
+            EnsureNoRedirect(_httpClient!, request, response);
+            if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            {
+                return null;
+            }
 
-        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
-        var selected = ResolveResponseProfile(path);
-        return await ReadBoundedDocumentAsync(response, selected with { MaxBytes = Math.Min(selected.MaxBytes, maxBytes) }, cancellationToken).ConfigureAwait(false);
+            await EnsureSuccessAsync(response, operationToken).ConfigureAwait(false);
+            var selected = ResolveResponseProfile(path);
+            return await ReadBoundedDocumentAsync(response, selected with { MaxBytes = Math.Min(selected.MaxBytes, maxBytes) }, operationToken).ConfigureAwait(false);
+        }).ConfigureAwait(false);
     }
 
-    private CancellationTokenSource CreateTransportCancellation(CancellationToken cancellationToken)
+    private async Task<T> ExecuteTransportAsync<T>(
+        CancellationToken callerCancellation,
+        Func<CancellationToken, Task<T>> operation)
     {
-        var operation = CancellationTokenSource.CreateLinkedTokenSource(
-            cancellationToken,
+        using var deadline = new CancellationTokenSource(TransportDeadline);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(
+            callerCancellation,
             _disposeCts.Token,
-            _mutationAdmissionCts.Token);
-        operation.CancelAfter(TransportDeadline);
-        return operation;
+            _mutationAdmissionCts.Token,
+            deadline.Token);
+        try
+        {
+            return await operation(linked.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException exception) when (
+            deadline.IsCancellationRequested
+            && !callerCancellation.IsCancellationRequested
+            && !_disposeCts.IsCancellationRequested
+            && !_mutationAdmissionCts.IsCancellationRequested)
+        {
+            throw new TimeoutException(
+                $"OpenCode transport exceeded the {TransportDeadline.TotalSeconds:0} second response deadline.",
+                exception);
+        }
+        catch (OperationCanceledException exception) when (
+            _mutationAdmissionCts.IsCancellationRequested
+            && !callerCancellation.IsCancellationRequested
+            && !_disposeCts.IsCancellationRequested)
+        {
+            throw new InvalidOperationException(
+                "The OpenCode Runtime crossed a terminal boundary while the transport operation was in flight.",
+                _terminalRuntimeFailure ?? exception);
+        }
     }
 
     private async Task<HttpResponseMessage> SendTransportRequestAsync(
@@ -362,23 +400,16 @@ public sealed partial class OpenCodeRuntimeSession
         CancellationToken cancellationToken)
     {
         var terminalGeneration = Interlocked.Read(ref _terminalGeneration);
-        try
+        var response = await _httpClient!
+            .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+            .ConfigureAwait(false);
+        if (terminalGeneration != Interlocked.Read(ref _terminalGeneration))
         {
-            var response = await _httpClient!
-                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
-                .ConfigureAwait(false);
-            if (terminalGeneration != Interlocked.Read(ref _terminalGeneration))
-            {
-                response.Dispose();
-                throw new InvalidOperationException("The OpenCode Runtime crossed a terminal boundary while the transport operation was in flight.", _terminalRuntimeFailure);
-            }
+            response.Dispose();
+            throw new InvalidOperationException("The OpenCode Runtime crossed a terminal boundary while the transport operation was in flight.", _terminalRuntimeFailure);
+        }
 
-            return response;
-        }
-        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
-        {
-            throw new TimeoutException($"OpenCode transport exceeded the {TransportDeadline.TotalSeconds:0} second response deadline.", ex);
-        }
+        return response;
     }
 
     private static async Task<JsonDocument> ReadBoundedDocumentAsync(
@@ -486,27 +517,28 @@ public sealed partial class OpenCodeRuntimeSession
         OpenCodeSidecarConnectionCredentials? credentials,
         CancellationToken cancellationToken)
     {
-        using var operationCancellation = CreateTransportCancellation(cancellationToken);
-        cancellationToken = operationCancellation.Token;
-        if (ReferenceEquals(httpClient, _httpClient))
+        return await ExecuteTransportAsync(cancellationToken, async operationToken =>
         {
-            EnsureServerLeaseRunning();
-        }
+            if (ReferenceEquals(httpClient, _httpClient))
+            {
+                EnsureServerLeaseRunning();
+            }
 
-        using var request = new HttpRequestMessage(method, path)
-        {
-            Content = body is null ? null : JsonContent.Create(body),
-        };
-        using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
-        EnsureNoRedirect(httpClient, request, response);
-        if (response.StatusCode == HttpStatusCode.NotFound)
-        {
-            return null;
-        }
+            using var request = new HttpRequestMessage(method, path)
+            {
+                Content = body is null ? null : JsonContent.Create(body),
+            };
+            using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, operationToken).ConfigureAwait(false);
+            EnsureNoRedirect(httpClient, request, response);
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                return null;
+            }
 
-        await EnsureSuccessAsync(response, cancellationToken, credentials).ConfigureAwait(false);
+            await EnsureSuccessAsync(response, operationToken, credentials).ConfigureAwait(false);
 
-        return await ReadBoundedDocumentAsync(response, ResolveResponseProfile(path), cancellationToken).ConfigureAwait(false);
+            return await ReadBoundedDocumentAsync(response, ResolveResponseProfile(path), operationToken).ConfigureAwait(false);
+        }).ConfigureAwait(false);
     }
 
     private async Task EnsureSuccessAsync(HttpResponseMessage response, CancellationToken cancellationToken)

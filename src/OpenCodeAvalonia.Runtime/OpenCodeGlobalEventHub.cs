@@ -2199,6 +2199,12 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                         return;
                     }
 
+                    if (Volatile.Read(ref _stopped) != 0)
+                    {
+                        throw _terminalException
+                            ?? new OperationCanceledException("The global-event subscriber terminated before the requested watermark was applied.");
+                    }
+
                     advanced = _watermarkAdvanced.Task;
                 }
 
@@ -2260,9 +2266,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                 }
                 lock (_watermarkSync)
                 {
-                    var waiter = _watermarkAdvanced;
-                    _watermarkAdvanced = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                    waiter.TrySetException(
+                    _watermarkAdvanced.TrySetException(
                         _terminalException
                         ?? new OperationCanceledException("The global-event subscriber terminated before the requested watermark was applied."));
                 }

@@ -2025,7 +2025,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
                 "/home/operator/opencode",
                 "/home/operator/opencode-dev-sidecar.stamp.json",
                 OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
-                $"__OCA_STAMP_PRESENT__\n{stamp}\n__OCA_SHA256__\nDEF456\n",
+                $"__OCA_STAMP_PRESENT__\n{Convert.ToBase64String(Encoding.UTF8.GetBytes(stamp))}\n__OCA_SHA256__\nDEF456\n",
                 OpenCodeRuntimeSidecarIdentityKind.Dev));
 
         Assert.Contains("does not match", exception.Message, StringComparison.OrdinalIgnoreCase);
@@ -2038,6 +2038,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
         var asset = new OpenCodeRuntimeSidecarAsset("linux-x64", "opencode-linux-x64-baseline.tar.gz", "opencode");
         var executableHash = "ABC123";
         var stamp = CreateExactProvenanceStamp(asset, OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion, executableHash);
+        var installedStampBytes = Encoding.UTF8.GetBytes(stamp + "\n");
 
         var provenance = OpenCodeRuntimeSidecarResolver.ValidateManagedWslProvenanceOutput(
             asset,
@@ -2045,11 +2046,12 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
             "/home/operator/opencode",
             "/home/operator/opencode-dev-sidecar.stamp.json",
             OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
-            $"__OCA_STAMP_PRESENT__\n{stamp}\n__OCA_SHA256__\n{executableHash.ToLowerInvariant()}\n",
+            $"__OCA_STAMP_PRESENT__\n{Convert.ToBase64String(installedStampBytes)}\n__OCA_SHA256__\n{executableHash.ToLowerInvariant()}\n",
             OpenCodeRuntimeSidecarIdentityKind.Dev);
 
         Assert.True(provenance.StampSourceMatched);
         Assert.True(provenance.ExecutableHashMatched);
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(installedStampBytes)), provenance.StampSha256);
     }
 
     [Fact]

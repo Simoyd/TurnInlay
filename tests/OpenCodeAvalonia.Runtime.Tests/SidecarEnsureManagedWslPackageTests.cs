@@ -129,6 +129,47 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
     }
 
     [Fact]
+    public async Task ManagedWslPackageOnlyRejectsLinkedSourceWithoutPublishingAuthority()
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return;
+        }
+
+        var sourceDirectory = Path.Combine(root, "linked-source");
+        Directory.CreateDirectory(sourceDirectory);
+        var target = Path.Combine(sourceDirectory, "target");
+        var source = Path.Combine(sourceDirectory, "opencode");
+        File.WriteAllText(target, "#!/bin/sh\nprintf '1.16.2-avalonia.dev\\n'\n", Encoding.UTF8);
+        File.CreateSymbolicLink(source, target);
+
+        var output = Path.Combine(root, "linked-output");
+        var error = new StringWriter();
+        var originalError = Console.Error;
+        try
+        {
+            Console.SetError(error);
+            var exitCode = await Program.Main(
+            [
+                "--target-dir", output,
+                "--repo-root", ResolveRepoRoot(),
+                "--managed-wsl-package-only",
+                "--managed-wsl-package-source", source,
+            ]).ConfigureAwait(false);
+
+            Assert.Equal(1, exitCode);
+        }
+        finally
+        {
+            Console.SetError(originalError);
+        }
+
+        Assert.Contains("package-creation-failure", error.ToString(), StringComparison.OrdinalIgnoreCase);
+        Assert.False(File.Exists(Path.Combine(output, "opencode-dev-sidecar.linux-x64.authority.json")));
+        Assert.False(File.Exists(Path.Combine(output, "runtimes", "linux-x64", "native", "opencode-wsl-sidecar.manifest.json")));
+    }
+
+    [Fact]
     public async Task ManagedWslPackageOnlySkipsCurrentAppOutputPackage()
     {
         var source = Path.Combine(root, "source", "opencode");

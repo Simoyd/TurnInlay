@@ -5025,6 +5025,8 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         await WaitUntilAsync(
             () => hub.GetQueueSnapshot().Subscribers.Any(item => item.SessionId == "ses-terminal-accounting" && item.PendingItems >= 16),
             TimeSpan.FromSeconds(3));
+        var unappliedWatermark = subscription.CaptureEnqueuedWatermark();
+        var waiterStartedBeforeTermination = subscription.WaitForAppliedWatermarkAsync(unappliedWatermark, CancellationToken.None);
         server.PushGlobalEnvelope(null, new
         {
             type = "message.updated",
@@ -5032,6 +5034,8 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         });
 
         await Assert.ThrowsAnyAsync<Exception>(() => subscription.Completion.WaitAsync(TimeSpan.FromSeconds(3)));
+        await Assert.ThrowsAnyAsync<Exception>(() => waiterStartedBeforeTermination.WaitAsync(TimeSpan.FromSeconds(3)));
+        await Assert.ThrowsAnyAsync<Exception>(() => subscription.WaitForAppliedWatermarkAsync(unappliedWatermark, CancellationToken.None));
         await WaitUntilAsync(
             () => hub.GetQueueSnapshot().Subscribers.Any(item =>
                 item.SessionId == "ses-terminal-accounting"
@@ -5991,7 +5995,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             "RefreshAllAsync",
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
         Assert.NotNull(method);
-        return (Task)method!.Invoke(session, [kind, CancellationToken.None, source, direct, 0L, null, 0, null, null])!;
+        return (Task)method!.Invoke(session, [kind, CancellationToken.None, source, direct, 0L, null, 0, null, null, false, false])!;
     }
 
     private static OpenCodeSlowLaneLimiter GetSlowLaneLimiter(OpenCodeRuntimeSession session)

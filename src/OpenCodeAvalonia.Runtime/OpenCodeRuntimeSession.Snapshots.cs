@@ -71,24 +71,26 @@ public sealed partial class OpenCodeRuntimeSession
 
         var prepared = await Task.Run(() => PrepareSnapshotImport(snapshot), cancellationToken).ConfigureAwait(false);
         snapshot = prepared.Snapshot;
-        using var mutation = acquireMutation
-            ? await EnterSessionMutationAsync(cancellationToken).ConfigureAwait(false)
-            : SessionMutationLease.Unowned();
-
-        EnsureCanImportSnapshot();
-        if (!PathsEqual(snapshot.WorkspacePath, _normalizedWorkspacePath))
-        {
-            throw new InvalidOperationException("The snapshot workspace does not match the active workspace.");
-        }
-
-        await _sessionLifecycleLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-        BeginNotificationSuppression();
-        var switchedSubscription = false;
         var eventApplicationLockAcquired = false;
+        await _eventApplicationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        eventApplicationLockAcquired = true;
         try
         {
-            await _eventApplicationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-            eventApplicationLockAcquired = true;
+            using var mutation = acquireMutation
+                ? await EnterSessionMutationAsync(cancellationToken).ConfigureAwait(false)
+                : SessionMutationLease.Unowned();
+
+            EnsureCanImportSnapshot();
+            if (!PathsEqual(snapshot.WorkspacePath, _normalizedWorkspacePath))
+            {
+                throw new InvalidOperationException("The snapshot workspace does not match the active workspace.");
+            }
+
+            await _sessionLifecycleLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+            BeginNotificationSuppression();
+            var switchedSubscription = false;
+            try
+            {
             var retiredEventSubscription = DetachEventLoopForSessionChange();
             if (retiredEventSubscription is not null)
             {
@@ -194,6 +196,7 @@ public sealed partial class OpenCodeRuntimeSession
         _eventApplicationLock.Release();
         eventApplicationLockAcquired = false;
         await RefreshInitialSessionBaselineAsync(cancellationToken).ConfigureAwait(false);
+        mutation.ThrowIfTerminalBoundaryCrossed();
         OpenCodeGlobalEventSubscription? targetSubscription;
         lock (_eventLoopSync)
         {
@@ -216,9 +219,9 @@ public sealed partial class OpenCodeRuntimeSession
                 | OpenCodeSessionChangeKind.ToolActivity
                  | OpenCodeSessionChangeKind.Capabilities
                  | OpenCodeSessionChangeKind.Title);
-        }
-        catch
-        {
+            }
+            catch
+            {
             if (switchedSubscription)
             {
                 var failedSubscription = DetachEventLoopForSessionChange();
@@ -251,7 +254,13 @@ public sealed partial class OpenCodeRuntimeSession
                 _stateLock.Release();
             }
 
-            throw;
+                throw;
+            }
+            finally
+            {
+                _sessionLifecycleLock.Release();
+                EndNotificationSuppression();
+            }
         }
         finally
         {
@@ -259,9 +268,6 @@ public sealed partial class OpenCodeRuntimeSession
             {
                 _eventApplicationLock.Release();
             }
-
-            _sessionLifecycleLock.Release();
-            EndNotificationSuppression();
         }
     }
 

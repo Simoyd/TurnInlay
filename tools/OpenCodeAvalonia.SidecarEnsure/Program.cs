@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Formats.Tar;
 using System.IO.Compression;
@@ -7,6 +8,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
+using Microsoft.Win32.SafeHandles;
 
 namespace OpenCodeAvalonia.SidecarEnsure;
 
@@ -1581,29 +1583,35 @@ internal static class Program
 
         try
         {
-            EnsureNoLinkedExistingPathComponents(sourcePath);
-            if (!File.Exists(sourcePath)
-                || File.GetAttributes(sourcePath).HasFlag(FileAttributes.ReparsePoint))
-            {
-                Fail("Managed WSL sidecar package source must be a non-link regular file.");
-            }
-
             string sourceSha256;
-            using (var source = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+            using (var source = PinnedPackageSource.Open(sourcePath))
             using (var snapshot = new FileStream(sourceSnapshotPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
             using (var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
             {
-                if (source.Length <= 0)
+                var sourceLength = source.Length;
+                if (sourceLength <= 0)
                 {
                     Fail("Managed WSL sidecar package source must be nonempty.");
                 }
 
                 var buffer = new byte[64 * 1024];
-                int read;
-                while ((read = source.Read(buffer, 0, buffer.Length)) > 0)
+                long offset = 0;
+                while (offset < sourceLength)
                 {
+                    var read = RandomAccess.Read(source.Handle, buffer, offset);
+                    if (read == 0)
+                    {
+                        throw new EndOfStreamException("Managed WSL package source changed while its pinned bytes were snapshotted.");
+                    }
+
                     hash.AppendData(buffer, 0, read);
                     snapshot.Write(buffer, 0, read);
+                    offset += read;
+                }
+
+                if (source.Length != sourceLength)
+                {
+                    throw new InvalidOperationException("Managed WSL package source changed while its pinned bytes were snapshotted.");
                 }
 
                 snapshot.Flush(flushToDisk: true);
@@ -1639,6 +1647,290 @@ internal static class Program
             {
                 File.Delete(sourceSnapshotPath);
             }
+        }
+    }
+
+    private sealed class PinnedPackageSource : IDisposable
+    {
+        private const int O_RDONLY = 0;
+        private const int O_CLOEXEC = 0x80000;
+        private const int O_NOFOLLOW = 0x20000;
+        private const int O_DIRECTORY = 0x10000;
+        private const int O_PATH = 0x200000;
+        private const int O_NONBLOCK = 0x800;
+        private const uint GenericRead = 0x80000000;
+        private const uint FileShareRead = 0x00000001;
+        private const uint OpenExisting = 3;
+        private const uint FileFlagBackupSemantics = 0x02000000;
+        private const uint FileFlagOpenReparsePoint = 0x00200000;
+
+        private readonly List<SafeFileHandle> _namespaceHandles;
+        private SafeFileHandle? _handle;
+
+        private PinnedPackageSource(SafeFileHandle handle, List<SafeFileHandle>? namespaceHandles = null)
+        {
+            _handle = handle;
+            _namespaceHandles = namespaceHandles ?? [];
+        }
+
+        internal SafeFileHandle Handle => _handle ?? throw new ObjectDisposedException(nameof(PinnedPackageSource));
+
+        internal long Length => RandomAccess.GetLength(Handle);
+
+        internal static PinnedPackageSource Open(string sourcePath)
+        {
+            var fullPath = Path.GetFullPath(sourcePath);
+            if (OperatingSystem.IsLinux())
+            {
+                return OpenLinux(fullPath);
+            }
+
+            if (OperatingSystem.IsWindows())
+            {
+                return OpenWindows(fullPath);
+            }
+
+            throw new PlatformNotSupportedException(
+                "Managed WSL package source pinning is currently supported only on Windows and Linux hosts.");
+        }
+
+        private static PinnedPackageSource OpenLinux(string sourcePath)
+        {
+            if (!sourcePath.StartsWith("/", StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("Managed WSL package source must be an absolute Linux path.");
+            }
+
+            var directoryPath = Path.GetDirectoryName(sourcePath) ?? "/";
+            var fileName = Path.GetFileName(sourcePath);
+            if (string.IsNullOrWhiteSpace(fileName))
+            {
+                throw new InvalidOperationException("Managed WSL package source has no file name.");
+            }
+
+            var currentFd = open("/", O_PATH | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC, 0);
+            if (currentFd < 0)
+            {
+                throw CreateLinuxException("open", "Unable to pin the Linux filesystem root for managed WSL packaging");
+            }
+
+            var current = new SafeFileHandle((IntPtr)currentFd, ownsHandle: true);
+            try
+            {
+                foreach (var component in directoryPath.Split('/', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if (component is "." or "..")
+                    {
+                        throw new InvalidOperationException("Managed WSL package source may not contain dot path components.");
+                    }
+
+                    var nextFd = openat(
+                        current.DangerousGetHandle().ToInt32(),
+                        component,
+                        O_PATH | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC,
+                        0);
+                    if (nextFd < 0)
+                    {
+                        throw CreateLinuxException(
+                            "openat",
+                            $"Managed WSL package source component '{component}' is missing, not a directory, or a link");
+                    }
+
+                    var next = new SafeFileHandle((IntPtr)nextFd, ownsHandle: true);
+                    current.Dispose();
+                    current = next;
+                }
+
+                var sourceFd = openat(
+                    current.DangerousGetHandle().ToInt32(),
+                    fileName,
+                    O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK,
+                    0);
+                if (sourceFd < 0)
+                {
+                    throw CreateLinuxException(
+                        "openat",
+                        "Managed WSL sidecar package source must be a readable non-link regular file");
+                }
+
+                if (statx(sourceFd, string.Empty, 0x1000, 0x0001, out var status) != 0
+                    || (status.Mode & 0xF000) != 0x8000)
+                {
+                    _ = close(sourceFd);
+                    throw new InvalidOperationException("Managed WSL sidecar package source must be a non-link regular file.");
+                }
+
+                return new PinnedPackageSource(new SafeFileHandle((IntPtr)sourceFd, ownsHandle: true));
+            }
+            finally
+            {
+                current.Dispose();
+            }
+        }
+
+        private static PinnedPackageSource OpenWindows(string sourcePath)
+        {
+            var directory = Path.GetDirectoryName(sourcePath)
+                ?? throw new InvalidOperationException("Managed WSL package source has no parent directory.");
+            var namespaceHandles = new List<SafeFileHandle>();
+            SafeFileHandle? source = null;
+            try
+            {
+                foreach (var componentPath in EnumerateWindowsNamespacePaths(directory))
+                {
+                    var handle = OpenWindowsPath(
+                        componentPath,
+                        GenericRead,
+                        FileShareRead,
+                        FileFlagBackupSemantics | FileFlagOpenReparsePoint);
+                    RejectWindowsReparseOrWrongKind(handle, componentPath, requireDirectory: true);
+                    namespaceHandles.Add(handle);
+                }
+
+                source = OpenWindowsPath(
+                    sourcePath,
+                    GenericRead,
+                    FileShareRead,
+                    FileFlagOpenReparsePoint);
+                RejectWindowsReparseOrWrongKind(source, sourcePath, requireDirectory: false);
+                var result = new PinnedPackageSource(source, namespaceHandles);
+                source = null;
+                namespaceHandles = null!;
+                return result;
+            }
+            finally
+            {
+                source?.Dispose();
+                if (namespaceHandles is not null)
+                {
+                    foreach (var handle in namespaceHandles)
+                    {
+                        handle.Dispose();
+                    }
+                }
+            }
+        }
+
+        private static IEnumerable<string> EnumerateWindowsNamespacePaths(string directory)
+        {
+            var root = Path.GetPathRoot(directory)
+                ?? throw new InvalidOperationException("Managed WSL package source has no rooted Windows namespace.");
+            yield return root;
+
+            var current = root;
+            foreach (var component in directory[root.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (component is "." or "..")
+                {
+                    throw new InvalidOperationException("Managed WSL package source may not contain dot path components.");
+                }
+
+                current = Path.Combine(current, component);
+                yield return current;
+            }
+        }
+
+        private static SafeFileHandle OpenWindowsPath(string path, uint desiredAccess, uint shareMode, uint flags)
+        {
+            var handle = CreateFileW(path, desiredAccess, shareMode, IntPtr.Zero, OpenExisting, flags, IntPtr.Zero);
+            if (!handle.IsInvalid)
+            {
+                return handle;
+            }
+
+            var error = Marshal.GetLastWin32Error();
+            handle.Dispose();
+            throw new Win32Exception(error, $"Unable to pin managed WSL package source path '{path}'.");
+        }
+
+        private static void RejectWindowsReparseOrWrongKind(
+            SafeFileHandle handle,
+            string path,
+            bool requireDirectory)
+        {
+            if (!GetFileInformationByHandleEx(
+                    handle,
+                    FILE_INFO_BY_HANDLE_CLASS.FileAttributeTagInfo,
+                    out var info,
+                    (uint)Marshal.SizeOf<FILE_ATTRIBUTE_TAG_INFO>()))
+            {
+                throw new Win32Exception(Marshal.GetLastWin32Error(), $"Unable to inspect managed WSL package source path '{path}'.");
+            }
+
+            var isDirectory = (info.FileAttributes & (uint)FileAttributes.Directory) != 0;
+            if ((info.FileAttributes & (uint)FileAttributes.ReparsePoint) != 0
+                || isDirectory != requireDirectory)
+            {
+                throw new InvalidOperationException(
+                    requireDirectory
+                        ? $"Managed WSL package source component '{path}' must be a non-link directory."
+                        : "Managed WSL sidecar package source must be a non-link regular file.");
+            }
+        }
+
+        public void Dispose()
+        {
+            Interlocked.Exchange(ref _handle, null)?.Dispose();
+            foreach (var handle in _namespaceHandles)
+            {
+                handle.Dispose();
+            }
+
+            _namespaceHandles.Clear();
+        }
+
+        private static Exception CreateLinuxException(string operation, string message)
+        {
+            return new IOException($"{message}: {operation} failed with errno {Marshal.GetLastWin32Error()}.");
+        }
+
+        [StructLayout(LayoutKind.Explicit, Size = 256)]
+        private struct LinuxStatx
+        {
+            [FieldOffset(28)]
+            public ushort Mode;
+        }
+
+        [DllImport("libc", SetLastError = true)]
+        private static extern int open(string pathname, int flags, uint mode);
+
+        [DllImport("libc", SetLastError = true)]
+        private static extern int openat(int dirfd, string pathname, int flags, uint mode);
+
+        [DllImport("libc", SetLastError = true)]
+        private static extern int statx(int dirfd, string pathname, int flags, uint mask, out LinuxStatx status);
+
+        [DllImport("libc", SetLastError = true)]
+        private static extern int close(int fd);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern SafeFileHandle CreateFileW(
+            string fileName,
+            uint desiredAccess,
+            uint shareMode,
+            IntPtr securityAttributes,
+            uint creationDisposition,
+            uint flagsAndAttributes,
+            IntPtr templateFile);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GetFileInformationByHandleEx(
+            SafeFileHandle file,
+            FILE_INFO_BY_HANDLE_CLASS fileInformationClass,
+            out FILE_ATTRIBUTE_TAG_INFO fileInformation,
+            uint bufferSize);
+
+        private enum FILE_INFO_BY_HANDLE_CLASS
+        {
+            FileAttributeTagInfo = 9,
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct FILE_ATTRIBUTE_TAG_INFO
+        {
+            public uint FileAttributes;
+            public uint ReparseTag;
         }
     }
 

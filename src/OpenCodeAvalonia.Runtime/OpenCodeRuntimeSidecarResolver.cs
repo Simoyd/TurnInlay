@@ -377,7 +377,7 @@ internal static class OpenCodeRuntimeSidecarResolver
             "[ -f \"$exe\" ] && [ ! -L \"$exe\" ] || { printf '%s\\n' '__OCA_EXECUTABLE_INVALID__'; exit 0; }",
             $"stamp_size=$(wc -c < \"$stamp\"); [ \"$stamp_size\" -gt 0 ] && [ \"$stamp_size\" -le {MaxStampBytes} ] || {{ printf '%s\\n' '__OCA_STAMP_OVERSIZED__'; exit 0; }}",
             "printf '%s\\n' '__OCA_STAMP_PRESENT__'",
-            "cat -- \"$stamp\"",
+            "base64 < \"$stamp\" | tr -d '\\n'",
             "printf '\\n%s\\n' '__OCA_SHA256__'",
             "sha256sum -- \"$exe\" | cut -d ' ' -f 1");
 
@@ -435,29 +435,41 @@ internal static class OpenCodeRuntimeSidecarResolver
             throw new InvalidOperationException($"Managed WSL sidecar provenance validation for '{linuxExecutablePath}' in distro '{distro}' did not return an executable hash.");
         }
 
-        var stampJson = output[presentMarker.Length..shaMarkerIndex].Trim();
+        var stampBase64 = output[presentMarker.Length..shaMarkerIndex].Trim();
         var actualHash = output[(shaMarkerIndex + shaMarker.Length)..]
             .Trim()
             .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
             .FirstOrDefault() ?? string.Empty;
-        if (string.IsNullOrWhiteSpace(stampJson) || string.IsNullOrWhiteSpace(actualHash))
+        if (string.IsNullOrWhiteSpace(stampBase64) || string.IsNullOrWhiteSpace(actualHash))
         {
             throw new InvalidOperationException($"Managed WSL sidecar provenance validation for '{linuxExecutablePath}' in distro '{distro}' returned incomplete provenance data.");
         }
 
-        if (System.Text.Encoding.UTF8.GetByteCount(stampJson) > MaxStampBytes)
+        byte[] stampBytes;
+        try
+        {
+            stampBytes = Convert.FromBase64String(stampBase64);
+        }
+        catch (FormatException exception)
+        {
+            throw new InvalidOperationException(
+                $"Managed WSL sidecar provenance validation for '{linuxExecutablePath}' in distro '{distro}' returned an invalid stamp encoding.",
+                exception);
+        }
+
+        if (stampBytes.Length == 0 || stampBytes.Length > MaxStampBytes)
         {
             throw new InvalidOperationException($"Managed WSL sidecar provenance stamp '{stampPath}' exceeds its safe size limit.");
         }
 
-        using var document = JsonDocument.Parse(stampJson, new JsonDocumentOptions { MaxDepth = 16 });
+        using var document = JsonDocument.Parse(stampBytes, new JsonDocumentOptions { MaxDepth = 16 });
         ValidateNoDuplicateStampProperties(document.RootElement, stampPath);
         ValidateProvenanceStampFields(document.RootElement, actualHash, asset, stampPath, version, expectedBuildProvenance);
         return new OpenCodeManagedWslProvenanceValidation(
             StampSourceMatched: true,
             ExecutableHashMatched: true,
             ExecutableSha256: actualHash.ToUpperInvariant(),
-            StampSha256: Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(stampJson))));
+            StampSha256: Convert.ToHexString(SHA256.HashData(stampBytes)));
     }
 
     internal static string ResolveWslExecutablePath()

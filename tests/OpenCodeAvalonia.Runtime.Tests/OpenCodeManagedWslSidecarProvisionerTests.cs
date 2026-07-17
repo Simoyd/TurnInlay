@@ -414,7 +414,7 @@ public sealed class OpenCodeManagedWslSidecarProvisionerTests
             package.ManifestPath,
             package.ArchivePath,
             OpenCodeRuntimeSidecarResolver.ManagedWslPackageAsset);
-        var output = $"__OCA_STAMP_PRESENT__\n{asset.StampJson}\n__OCA_SHA256__\n{package.ExecutableSha256}";
+        var output = $"__OCA_STAMP_PRESENT__\n{Convert.ToBase64String(Encoding.UTF8.GetBytes(asset.StampJson))}\n__OCA_SHA256__\n{package.ExecutableSha256}";
 
         var accepted = OpenCodeRuntimeSidecarResolver.ValidateManagedWslProvenanceOutput(
             asset.Asset, "Ubuntu", "/cache/opencode", "/cache/opencode-dev-sidecar.stamp.json", asset.Version, output, asset.IdentityKind, asset.BuildProvenance);
@@ -427,7 +427,7 @@ public sealed class OpenCodeManagedWslSidecarProvisionerTests
             "/cache/opencode",
             "/cache/opencode-dev-sidecar.stamp.json",
             asset.Version,
-            $"__OCA_STAMP_PRESENT__\n{missing}\n__OCA_SHA256__\n{package.ExecutableSha256}",
+            $"__OCA_STAMP_PRESENT__\n{Convert.ToBase64String(Encoding.UTF8.GetBytes(missing))}\n__OCA_SHA256__\n{package.ExecutableSha256}",
             asset.IdentityKind,
             asset.BuildProvenance));
 
@@ -438,6 +438,62 @@ public sealed class OpenCodeManagedWslSidecarProvisionerTests
             OpenCodeRuntimeSidecarResolver.ManagedWslPackageAsset);
         Assert.Throws<InvalidOperationException>(() => OpenCodeRuntimeSidecarResolver.ValidateManagedWslProvenanceOutput(
             asset.Asset, "Ubuntu", "/cache/opencode", "/cache/opencode-dev-sidecar.stamp.json", asset.Version, output, asset.IdentityKind, otherAsset.BuildProvenance));
+    }
+
+    [Fact]
+    [Trait("Risk", "RuntimeSidecar")]
+    public async Task GeneratedInstallScriptPreservesRawStampDigestThroughResolution()
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return;
+        }
+
+        using var package = ManagedWslPackageFixture.Create("rawStampDigest", null);
+        var asset = OpenCodeManagedWslSidecarProvisioner.ValidatePackageAsset(
+            package.ManifestPath,
+            package.ArchivePath,
+            OpenCodeRuntimeSidecarResolver.ManagedWslPackageAsset);
+        var cacheHome = Path.Combine(package.Root, "cache-home");
+        Directory.CreateDirectory(cacheHome);
+        var startInfo = new ProcessStartInfo("/bin/sh")
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        startInfo.Environment["XDG_CACHE_HOME"] = cacheHome;
+        startInfo.ArgumentList.Add("-c");
+        startInfo.ArgumentList.Add(OpenCodeManagedWslSidecarProvisioner.CreateInstallScript(asset));
+        startInfo.ArgumentList.Add("oca-install-test");
+        startInfo.ArgumentList.Add("test-scope");
+        startInfo.ArgumentList.Add(package.ArchivePath);
+
+        using var process = Process.Start(startInfo)!;
+        var output = await process.StandardOutput.ReadToEndAsync().ConfigureAwait(false);
+        var error = await process.StandardError.ReadToEndAsync().ConfigureAwait(false);
+        await process.WaitForExitAsync().ConfigureAwait(false);
+        Assert.True(process.ExitCode == 0, error);
+
+        var executablePath = output
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Last();
+        var stampPath = Path.Combine(Path.GetDirectoryName(executablePath)!, "opencode-dev-sidecar.stamp.json");
+        var rawStampBytes = await File.ReadAllBytesAsync(stampPath).ConfigureAwait(false);
+        Assert.EndsWith("\n", Encoding.UTF8.GetString(rawStampBytes), StringComparison.Ordinal);
+        var resolverOutput = $"__OCA_STAMP_PRESENT__\n{Convert.ToBase64String(rawStampBytes)}\n__OCA_SHA256__\n{asset.ExecutableSha256}";
+
+        var provenance = OpenCodeRuntimeSidecarResolver.ValidateManagedWslProvenanceOutput(
+            asset.Asset,
+            "Ubuntu",
+            executablePath,
+            stampPath,
+            asset.Version,
+            resolverOutput,
+            asset.IdentityKind,
+            asset.BuildProvenance);
+
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(rawStampBytes)), provenance.StampSha256);
     }
 
     [Fact]
@@ -589,7 +645,7 @@ public sealed class OpenCodeManagedWslSidecarProvisionerTests
                 Assert.NotNull(package);
                 return Task.FromResult(new OpenCodeManagedWslCommandResult(
                     0,
-                    $"__OCA_STAMP_PRESENT__\n{package!.StampJson}\n__OCA_SHA256__\n{package.ExecutableSha256.ToLowerInvariant()}",
+                    $"__OCA_STAMP_PRESENT__\n{Convert.ToBase64String(Encoding.UTF8.GetBytes(package!.StampJson))}\n__OCA_SHA256__\n{package.ExecutableSha256.ToLowerInvariant()}",
                     string.Empty));
             }
 

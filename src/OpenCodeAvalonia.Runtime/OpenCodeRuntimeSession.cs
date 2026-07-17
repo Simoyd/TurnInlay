@@ -109,6 +109,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private readonly object _operatorSafetySync = new();
     private readonly object _eventPersistenceSync = new();
     private readonly object _terminalSubscriptionDisposalSync = new();
+    private readonly object _terminalTransitionSync = new();
     private readonly object _notificationSuppressionSync = new();
     private readonly object _streamingDeltaFlushSync = new();
     private readonly object _stagedContextSync = new();
@@ -153,6 +154,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private Task _operatorSafetyTask = Task.CompletedTask;
     private Task _eventPersistenceTask = Task.CompletedTask;
     private Task _terminalSubscriptionDisposalTask = Task.CompletedTask;
+    private Task _terminalTransitionTask = Task.CompletedTask;
+    private bool _eventPersistenceClosed;
+    private bool _terminalSubscriptionDisposalClosed;
     private int _operatorSafetyQueued;
     private CancellationTokenSource? _streamingDeltaFlushCts;
     private Task? _streamingDeltaFlushTask;
@@ -2553,6 +2557,11 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     {
         lock (_eventPersistenceSync)
         {
+            if (_eventPersistenceClosed)
+            {
+                return;
+            }
+
             var predecessor = _eventPersistenceTask;
             _eventPersistenceTask = Task.Run(async () =>
             {
@@ -2577,10 +2586,15 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
     }
 
-    private void QueueTerminalSubscriptionDisposal(OpenCodeGlobalEventSubscription subscription)
+    private bool QueueTerminalSubscriptionDisposal(OpenCodeGlobalEventSubscription subscription)
     {
         lock (_terminalSubscriptionDisposalSync)
         {
+            if (_terminalSubscriptionDisposalClosed)
+            {
+                return false;
+            }
+
             var predecessor = _terminalSubscriptionDisposalTask;
             _terminalSubscriptionDisposalTask = Task.Run(async () =>
             {
@@ -2595,6 +2609,55 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 try
                 {
                     await subscription.DisposeAsync().ConfigureAwait(false);
+                }
+                catch
+                {
+                }
+            });
+            return true;
+        }
+    }
+
+    private void QueueTerminalBoundaryFailure(string error)
+    {
+        lock (_terminalTransitionSync)
+        {
+            var predecessor = _terminalTransitionTask;
+            _terminalTransitionTask = Task.Run(async () =>
+            {
+                try
+                {
+                    await predecessor.ConfigureAwait(false);
+                }
+                catch
+                {
+                }
+
+                if (_disposed
+                    || !await TryLatchTerminalBoundaryFailureAsync(
+                        expectedSessionId: null,
+                        error,
+                        activeSessionDeleted: false).ConfigureAwait(false))
+                {
+                    return;
+                }
+
+                NotifyChanged(OpenCodeSessionChangeKind.Error | OpenCodeSessionChangeKind.State);
+                var subscription = DetachEventLoopForSessionChange();
+                if (subscription is not null)
+                {
+                    try
+                    {
+                        await subscription.DisposeAsync().ConfigureAwait(false);
+                    }
+                    catch
+                    {
+                    }
+                }
+
+                try
+                {
+                    await DisposeCatalogGlobalEventSubscriptionAsync().ConfigureAwait(false);
                 }
                 catch
                 {
@@ -2854,7 +2917,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 _disposeCts.Token,
                 "abort",
                 direct: true,
-                routePlan: CreateTranscriptBoundaryRepairPlan()).ConfigureAwait(false);
+                routePlan: CreateTranscriptBoundaryRepairPlan(),
+                mutationLockAlreadyHeld: true).ConfigureAwait(false);
+            mutation.ThrowIfTerminalBoundaryCrossed();
             _terminalPhase = RuntimeTerminalPhase.Closed;
             if (_serverLease?.GlobalEventHub is null)
             {
@@ -4488,14 +4553,27 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             {
             }
 
-            Task eventPersistenceTask;
-            lock (_eventPersistenceSync)
+            var productSubscription = DetachEventLoopForSessionChange();
+            if (productSubscription is not null)
             {
-                eventPersistenceTask = _eventPersistenceTask;
+                try
+                {
+                    await productSubscription.DisposeAsync().ConfigureAwait(false);
+                }
+                catch
+                {
+                }
             }
+
+            Task terminalTransitionTask;
+            lock (_terminalTransitionSync)
+            {
+                terminalTransitionTask = _terminalTransitionTask;
+            }
+
             try
             {
-                await eventPersistenceTask.ConfigureAwait(false);
+                await terminalTransitionTask.ConfigureAwait(false);
             }
             catch
             {
@@ -4504,11 +4582,39 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             Task terminalSubscriptionDisposalTask;
             lock (_terminalSubscriptionDisposalSync)
             {
+                _terminalSubscriptionDisposalClosed = true;
                 terminalSubscriptionDisposalTask = _terminalSubscriptionDisposalTask;
             }
+
             try
             {
                 await terminalSubscriptionDisposalTask.ConfigureAwait(false);
+            }
+            catch
+            {
+            }
+
+            if (_eventLoopTask is not null)
+            {
+                try
+                {
+                    await _eventLoopTask.ConfigureAwait(false);
+                }
+                catch
+                {
+                }
+            }
+
+            Task eventPersistenceTask;
+            lock (_eventPersistenceSync)
+            {
+                _eventPersistenceClosed = true;
+                eventPersistenceTask = _eventPersistenceTask;
+            }
+
+            try
+            {
+                await eventPersistenceTask.ConfigureAwait(false);
             }
             catch
             {
@@ -4532,19 +4638,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             await DrainPendingChildTaskActivityTimerAsync(pendingChildTaskActivityTimer).ConfigureAwait(false);
             await DrainChildTaskActivityInitializationsAsync().ConfigureAwait(false);
             await DisposeChildTaskAcquisitionAsync().ConfigureAwait(false);
-
-        if (_globalEventSubscription is not null)
-        {
-            try
-            {
-                await _globalEventSubscription.DisposeAsync().ConfigureAwait(false);
-            }
-            catch
-            {
-            }
-        }
-
-        DetachGlobalEventHubDiagnostics();
 
         if (_diagnosticProtocolProbe is not null)
         {
@@ -4575,17 +4668,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 {
                 }
             }
-
-        if (_eventLoopTask is not null)
-        {
-            try
-            {
-                await _eventLoopTask.ConfigureAwait(false);
-            }
-            catch
-            {
-            }
-        }
 
         _eventLoopCts?.Dispose();
 
@@ -4693,7 +4775,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     {
         if (_serverLease?.GlobalEventHub is not { } globalEventHub)
         {
-            await RefreshAllAsync(OpenCodeSessionChangeKind.Transcript, cancellationToken).ConfigureAwait(false);
+            await RefreshAllAsync(
+                OpenCodeSessionChangeKind.Transcript,
+                cancellationToken,
+                mutationLockAlreadyHeld: true).ConfigureAwait(false);
             return;
         }
 
@@ -4787,7 +4872,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 cancellationToken,
                 "sse-reconnect",
                 direct: false,
-                routePlan: CreateRefreshPlan(RuntimeRefreshPlanKind.FullReconcile)).ConfigureAwait(false);
+                routePlan: CreateRefreshPlan(RuntimeRefreshPlanKind.FullReconcile),
+                deferTerminalLatch: true).ConfigureAwait(false);
         }
 
         if (!initialBaseline)
@@ -4965,16 +5051,20 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private async Task<bool> TryLatchTerminalBoundaryFailureAsync(
         string? expectedSessionId,
         string error,
-        bool activeSessionDeleted)
+        bool activeSessionDeleted,
+        bool mutationLockAlreadyHeld = false)
     {
         _mutationAdmissionCts.Cancel();
-        try
+        if (!mutationLockAlreadyHeld)
         {
-            await _sessionMutationLock.WaitAsync(_disposeCts.Token).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
-        {
-            return false;
+            try
+            {
+                await _sessionMutationLock.WaitAsync(_disposeCts.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
+            {
+                return false;
+            }
         }
 
         try
@@ -5011,7 +5101,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
         finally
         {
-            _sessionMutationLock.Release();
+            if (!mutationLockAlreadyHeld)
+            {
+                _sessionMutationLock.Release();
+            }
         }
     }
 
@@ -5475,7 +5568,15 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 if (builder.Length > 0)
                 {
                     receivedEvent = true;
-                    await HandleServerSentEventAsync(builder.ToString(), sessionId, generation, cancellationToken).ConfigureAwait(false);
+                    try
+                    {
+                        await HandleServerSentEventAsync(builder.ToString(), sessionId, generation, cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (RuntimeTerminalEventException terminalEvent)
+                    {
+                        await LatchAndNotifyTerminalEventAsync(sessionId, terminalEvent).ConfigureAwait(false);
+                        throw;
+                    }
                     builder.Clear();
                 }
 
@@ -5740,23 +5841,13 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         if (type == "server.instance.disposed")
         {
             const string error = "The managed OpenCode workspace instance was disposed unexpectedly.";
-            if (await TryLatchTerminalBoundaryFailureAsync(eventLoopSessionId, error, activeSessionDeleted: false).ConfigureAwait(false))
-            {
-                NotifyChanged(OpenCodeSessionChangeKind.Error | OpenCodeSessionChangeKind.State);
-            }
-
-            throw new RuntimeTerminalEventException(error);
+            throw new RuntimeTerminalEventException(error, activeSessionDeleted: false);
         }
 
         if (type == "global.disposed")
         {
             const string error = "The managed OpenCode global service was disposed unexpectedly.";
-            if (await TryLatchTerminalBoundaryFailureAsync(eventLoopSessionId, error, activeSessionDeleted: false).ConfigureAwait(false))
-            {
-                NotifyChanged(OpenCodeSessionChangeKind.Error | OpenCodeSessionChangeKind.State);
-            }
-
-            throw new RuntimeTerminalEventException(error);
+            throw new RuntimeTerminalEventException(error, activeSessionDeleted: false);
         }
 
         if (!hasProperties)
@@ -5961,24 +6052,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 QueueRefresh(OpenCodeSessionChangeKind.Children | OpenCodeSessionChangeKind.SessionCatalog | OpenCodeSessionChangeKind.Capabilities, "sse-event", CreateRefreshPlan(RuntimeRefreshPlanKind.SlowReconcile));
                 return;
             case "session.deleted":
-                if (await TryLatchTerminalBoundaryFailureAsync(
-                        eventLoopSessionId,
-                        ActiveSessionDeletedError,
-                        activeSessionDeleted: true).ConfigureAwait(false))
-                {
-                    NotifyChanged(
-                        OpenCodeSessionChangeKind.Error
-                        | OpenCodeSessionChangeKind.State
-                        | OpenCodeSessionChangeKind.Approval
-                        | OpenCodeSessionChangeKind.Question
-                        | OpenCodeSessionChangeKind.Children
-                        | OpenCodeSessionChangeKind.TaskProgress
-                        | OpenCodeSessionChangeKind.ToolActivity
-                        | OpenCodeSessionChangeKind.Capabilities
-                        | OpenCodeSessionChangeKind.Transcript);
-                }
-
-                throw new RuntimeTerminalEventException(ActiveSessionDeletedError);
+                throw new RuntimeTerminalEventException(ActiveSessionDeletedError, activeSessionDeleted: true);
             case "session.diff":
                 QueueRefresh(OpenCodeSessionChangeKind.Children | OpenCodeSessionChangeKind.SessionCatalog | OpenCodeSessionChangeKind.Capabilities, "sse-event", CreateChildLifecycleReconcilePlan());
                 return;
@@ -6074,6 +6148,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         long generation,
         CancellationToken cancellationToken)
     {
+        RuntimeTerminalEventException? terminalEvent = null;
         await _eventApplicationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -6114,9 +6189,46 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 delivery.DirectoryMatched,
                 delivery.ConnectionEpoch).ConfigureAwait(false);
         }
+        catch (RuntimeTerminalEventException exception)
+        {
+            terminalEvent = exception;
+        }
         finally
         {
             _eventApplicationLock.Release();
+        }
+
+        if (terminalEvent is null)
+        {
+            return;
+        }
+
+        await LatchAndNotifyTerminalEventAsync(eventLoopSessionId, terminalEvent).ConfigureAwait(false);
+        throw terminalEvent;
+    }
+
+    private async Task LatchAndNotifyTerminalEventAsync(
+        string eventLoopSessionId,
+        RuntimeTerminalEventException terminalEvent)
+    {
+        if (await TryLatchTerminalBoundaryFailureAsync(
+                eventLoopSessionId,
+                terminalEvent.Message,
+                terminalEvent.ActiveSessionDeleted).ConfigureAwait(false))
+        {
+            var changeKind = OpenCodeSessionChangeKind.Error | OpenCodeSessionChangeKind.State;
+            if (terminalEvent.ActiveSessionDeleted)
+            {
+                changeKind |= OpenCodeSessionChangeKind.Approval
+                    | OpenCodeSessionChangeKind.Question
+                    | OpenCodeSessionChangeKind.Children
+                    | OpenCodeSessionChangeKind.TaskProgress
+                    | OpenCodeSessionChangeKind.ToolActivity
+                    | OpenCodeSessionChangeKind.Capabilities
+                    | OpenCodeSessionChangeKind.Transcript;
+            }
+
+            NotifyChanged(changeKind);
         }
     }
 
@@ -10269,7 +10381,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         DateTimeOffset? queuedAtUtc = null,
         int coalescedCount = 0,
         double? debounceWaitMs = null,
-        RuntimeRefreshPlan? routePlan = null)
+        RuntimeRefreshPlan? routePlan = null,
+        bool mutationLockAlreadyHeld = false,
+        bool deferTerminalLatch = false)
     {
         if (refreshSequence == 0)
         {
@@ -10313,6 +10427,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         var summaryStatus = "cancelled";
         var refreshLockAcquired = false;
         Exception? pendingException = null;
+        Exception? terminalRefreshException = null;
         OpenCodeGlobalEventSubscription? terminalSubscriptionToDispose = null;
         var disposeTerminalCatalogSubscription = false;
         var messagesBefore = 0;
@@ -10731,29 +10846,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
         catch (Exception ex) when (refreshLockAcquired)
         {
-            await _stateLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
-            try
-            {
-                ClearQueuedRefresh();
-                _refreshGeneration++;
-                _terminalFaultRefreshGeneration = _refreshGeneration;
-                var error = NormalizeRuntimeOwnedErrorText(ex.Message);
-                LastError = error;
-                _terminalRuntimeFailure = new InvalidOperationException(error, ex);
-                Interlocked.Increment(ref _terminalGeneration);
-                _mutationAdmissionCts.Cancel();
-                SetState(OpenCodeSessionState.Faulted, error);
-                changedKind = OpenCodeSessionChangeKind.Error | OpenCodeSessionChangeKind.State;
-                summaryStatus = "failed";
-                RecordDiagnosticRefresh("failed", kind, messagesBefore, Messages.Count, workBoundariesBefore, WorkBoundaries.Count, GetAuthoritativeWorkBoundaryRouteState(), error);
-            }
-            finally
-            {
-                _stateLock.Release();
-            }
-
-            terminalSubscriptionToDispose = DetachEventLoopForSessionChange();
-            disposeTerminalCatalogSubscription = true;
+            terminalRefreshException = ex;
         }
         finally
         {
@@ -10763,9 +10856,38 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             }
         }
 
+        if (terminalRefreshException is not null)
+        {
+            var error = NormalizeRuntimeOwnedErrorText(terminalRefreshException.Message);
+            if (deferTerminalLatch)
+            {
+                QueueTerminalBoundaryFailure(error);
+                pendingException = terminalRefreshException;
+            }
+            else if (await TryLatchTerminalBoundaryFailureAsync(
+                         expectedSessionId: null,
+                         error,
+                         activeSessionDeleted: false,
+                         mutationLockAlreadyHeld).ConfigureAwait(false))
+            {
+                changedKind = OpenCodeSessionChangeKind.Error | OpenCodeSessionChangeKind.State;
+                terminalSubscriptionToDispose = DetachEventLoopForSessionChange();
+                disposeTerminalCatalogSubscription = true;
+            }
+
+            summaryStatus = "failed";
+            terminalPromptMessageToPersist = null;
+            queueStableWorkBoundaryRepair = false;
+            startCatalogSubscription = false;
+            RecordDiagnosticRefresh("failed", kind, messagesBefore, Messages.Count, workBoundariesBefore, WorkBoundaries.Count, GetAuthoritativeWorkBoundaryRouteState(), error);
+        }
+
         if (terminalSubscriptionToDispose is not null)
         {
-            QueueTerminalSubscriptionDisposal(terminalSubscriptionToDispose);
+            if (!QueueTerminalSubscriptionDisposal(terminalSubscriptionToDispose))
+            {
+                await terminalSubscriptionToDispose.DisposeAsync().ConfigureAwait(false);
+            }
         }
 
         if (disposeTerminalCatalogSubscription)
@@ -14212,7 +14334,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             cancellationToken,
             "returned-message-authoritative-window",
             direct: true,
-            routePlan: CreateTranscriptBoundaryRepairPlan()).ConfigureAwait(false);
+            routePlan: CreateTranscriptBoundaryRepairPlan(),
+            mutationLockAlreadyHeld: true).ConfigureAwait(false);
+        EnsureRuntimeInitialized();
     }
 
     private void MarkStagedContextRouteSupported()
@@ -15903,7 +16027,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private readonly record struct InteractionRevisionState(string Fingerprint, long Revision, bool Terminal);
 
-    private sealed class RuntimeTerminalEventException(string message) : Exception(message);
+    private sealed class RuntimeTerminalEventException(string message, bool activeSessionDeleted) : Exception(message)
+    {
+        public bool ActiveSessionDeleted { get; } = activeSessionDeleted;
+    }
 
     private sealed record ObserverRegistration<TArgs>(
         EventHandler<TArgs> Handler,
