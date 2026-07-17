@@ -4831,6 +4831,48 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     }
 
     [Fact]
+    public async Task GlobalHubAcceptsProducerValidApprovalPatternCollections()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-approval-patterns");
+        await using var hub = new OpenCodeGlobalEventHub(server.Endpoint, server.CreateClient);
+        var delivered = new TaskCompletionSource<OpenCodeGlobalEventDelivery>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var subscription = await hub.SubscribeAsync(
+            workspace,
+            "ses-patterns",
+            (delivery, _) =>
+            {
+                if (string.Equals(delivery.EventType, "permission.asked", StringComparison.Ordinal))
+                {
+                    delivered.TrySetResult(delivery);
+                }
+
+                return Task.CompletedTask;
+            },
+            CancellationToken.None);
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+
+        server.PushGlobalEnvelope(workspace, new
+        {
+            type = "permission.asked",
+            properties = new
+            {
+                sessionID = "ses-patterns",
+                request = new
+                {
+                    id = "permission-patterns",
+                    sessionID = "ses-patterns",
+                    permission = "edit",
+                    patterns = Enumerable.Range(0, 33).Select(static index => $"file-{index}.txt").ToArray(),
+                },
+            },
+        });
+
+        var delivery = await delivered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal("permission.asked", delivery.EventType);
+    }
+
+    [Fact]
     public async Task GlobalHubDiagnosticsRecordNoSubscriberDropsWithoutPayloadValues()
     {
         using var server = new MultiSessionOpenCodeServer();
@@ -7111,7 +7153,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                 return JsonResponse(new { ok = true });
             }
 
-            if (request.Method == HttpMethod.Get && path == "/provider")
+            if (request.Method == HttpMethod.Get && path == "/provider/runtime")
             {
                 Interlocked.Increment(ref _providerRequestCount);
                 lock (_sync)
@@ -7426,7 +7468,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             {
                 gate = path switch
                 {
-                    "/provider" => ProviderRouteGate,
+                    "/provider/runtime" => ProviderRouteGate,
                     "/permission" => PermissionRouteGate,
                     "/question" => QuestionRouteGate,
                     _ => null,

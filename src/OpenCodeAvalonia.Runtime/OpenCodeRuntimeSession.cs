@@ -14200,7 +14200,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     {
         try
         {
-            using var document = await SendAndReadOptionalDocumentAsync(httpClient, HttpMethod.Get, "/provider", null, credentials, cancellationToken).ConfigureAwait(false);
+            var selectedSidecarRoute = _serverLease is not null;
+            using var document = selectedSidecarRoute
+                ? await SendAndReadSelectedSidecarDocumentAsync(httpClient, "/provider/runtime", credentials, cancellationToken).ConfigureAwait(false)
+                : await SendAndReadOptionalDocumentAsync(httpClient, HttpMethod.Get, "/provider", null, credentials, cancellationToken).ConfigureAwait(false);
             if (document is null)
             {
                 return ProviderBootstrapResult.Unsupported;

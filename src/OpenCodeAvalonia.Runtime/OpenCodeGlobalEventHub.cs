@@ -12,9 +12,6 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
     private const int MaxEventCodeUnits = 80_000_000;
     private const int MaxPhysicalLineBytes = MaxEventDataBytes + 4 * 1024;
     private const int MaxIdentityCodeUnits = 4_096;
-    private const int MaxGeneralArrayItems = 4_096;
-    private const int MaxPartArrayItems = 32_768;
-    private const int MaxApprovalPatterns = 32;
     private static readonly TimeSpan ReconnectDelay = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan StartupTimeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan ReadIdleTimeout = TimeSpan.FromSeconds(30);
@@ -915,7 +912,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                 MaxDepth = 64,
             });
             var root = document.RootElement;
-            ValidateBoundedJson(root, propertyName: null);
+            ValidateNoDuplicateJsonProperties(root);
             if (root.ValueKind != JsonValueKind.Object
                 || !root.TryGetProperty("payload", out var payload)
                 || payload.ValueKind != JsonValueKind.Object)
@@ -1552,7 +1549,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
         }
     }
 
-    private static void ValidateBoundedJson(JsonElement element, string? propertyName)
+    private static void ValidateNoDuplicateJsonProperties(JsonElement element)
     {
         switch (element.ValueKind)
         {
@@ -1566,41 +1563,21 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                         throw new JsonException($"Duplicate JSON property '{property.Name}' is not allowed.");
                     }
 
-                    ValidateBoundedJson(property.Value, property.Name);
+                    ValidateNoDuplicateJsonProperties(property.Value);
                 }
 
                 break;
             }
             case JsonValueKind.Array:
             {
-                var limit = string.Equals(propertyName, "parts", StringComparison.Ordinal)
-                    ? MaxPartArrayItems
-                    : string.Equals(propertyName, "patterns", StringComparison.Ordinal)
-                        ? MaxApprovalPatterns
-                        : MaxGeneralArrayItems;
-                if (element.GetArrayLength() > limit)
-                {
-                    throw new JsonException($"JSON array '{propertyName ?? "<root>"}' exceeds its safe item limit.");
-                }
-
                 foreach (var item in element.EnumerateArray())
                 {
-                    ValidateBoundedJson(item, propertyName);
+                    ValidateNoDuplicateJsonProperties(item);
                 }
 
                 break;
             }
-            case JsonValueKind.String when IsIdentityProperty(propertyName)
-                                               && element.GetString() is { Length: > MaxIdentityCodeUnits }:
-                throw new JsonException($"JSON identity '{propertyName}' exceeds its safe length limit.");
         }
-    }
-
-    private static bool IsIdentityProperty(string? propertyName)
-    {
-        return propertyName is "id" or "sessionID" or "sessionId" or "messageID" or "messageId"
-            or "partID" or "partId" or "callID" or "callId" or "requestID" or "requestId"
-            or "parentID" or "parentId" or "parentSessionID" or "parentSessionId" or "directory";
     }
 
     private bool? DirectoryMatches(string? eventDirectory)

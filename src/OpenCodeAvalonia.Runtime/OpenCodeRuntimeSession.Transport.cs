@@ -11,10 +11,10 @@ public sealed partial class OpenCodeRuntimeSession
 {
     private const int TransportErrorBodyLimitBytes = 64 * 1024;
     private const int TransportPublicErrorLimitCharacters = 2_000;
-    private static readonly TimeSpan TransportDeadline = TimeSpan.FromSeconds(30);
-    private static readonly RuntimeHttpResponseProfile Metadata512K = new(512 * 1024, 512 * 1024, 32, 4_096, 1_572_864);
-    private static readonly RuntimeHttpResponseProfile Facts8M = new(8 * 1024 * 1024, 8 * 1024 * 1024, 32, 4_096, 24 * 1024 * 1024);
-    private static readonly RuntimeHttpResponseProfile LargeBody80M = new(80 * 1024 * 1024, 80_000_000, 64, 4_096, 192 * 1024 * 1024);
+    private static readonly TimeSpan ExternalEndpointTransportDeadline = TimeSpan.FromSeconds(30);
+    private static readonly RuntimeHttpResponseProfile Metadata512K = new(512 * 1024, 512 * 1024, 32, 1_572_864);
+    private static readonly RuntimeHttpResponseProfile Facts8M = new(8 * 1024 * 1024, 8 * 1024 * 1024, 32, 24 * 1024 * 1024);
+    private static readonly RuntimeHttpResponseProfile LargeBody80M = new(80 * 1024 * 1024, 80_000_000, 64, 192 * 1024 * 1024);
     private HttpClient CreateHttpClient(Uri endpoint, OpenCodeSidecarConnectionCredentials? credentials)
     {
         var client = _httpClientFactory?.Invoke(endpoint)
@@ -364,25 +364,27 @@ public sealed partial class OpenCodeRuntimeSession
         CancellationToken callerCancellation,
         Func<CancellationToken, Task<T>> operation)
     {
-        using var deadline = new CancellationTokenSource(TransportDeadline);
+        using var deadline = _acquisitionKind == OpenCodeRuntimeAcquisitionKind.ExternalEndpoint
+            ? new CancellationTokenSource(ExternalEndpointTransportDeadline)
+            : null;
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(
             callerCancellation,
             _disposeCts.Token,
             _mutationAdmissionCts.Token,
-            deadline.Token);
+            deadline?.Token ?? CancellationToken.None);
         try
         {
             return await operation(linked.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException exception) when (
-            deadline.IsCancellationRequested
+            deadline?.IsCancellationRequested == true
             && !callerCancellation.IsCancellationRequested
             && Volatile.Read(ref _disposeStarted) == 0
             && !_disposeCts.IsCancellationRequested
             && !_mutationAdmissionCts.IsCancellationRequested)
         {
             throw new TimeoutException(
-                $"OpenCode transport exceeded the {TransportDeadline.TotalSeconds:0} second response deadline.",
+                $"The advanced OpenCode endpoint exceeded the {ExternalEndpointTransportDeadline.TotalSeconds:0} second response deadline.",
                 exception);
         }
         catch (OperationCanceledException exception) when (
@@ -469,7 +471,7 @@ public sealed partial class OpenCodeRuntimeSession
                 CommentHandling = JsonCommentHandling.Disallow,
                 MaxDepth = profile.MaxDepth,
             });
-            ValidateResponseJsonShape(document.RootElement, profile, propertyName: null);
+            ValidateNoDuplicateResponseJsonProperties(document.RootElement);
             return document;
         }
         catch (DecoderFallbackException ex)
@@ -509,6 +511,58 @@ public sealed partial class OpenCodeRuntimeSession
         CancellationToken cancellationToken)
     {
         return await SendAndReadOptionalDocumentAsync(_httpClient!, method, path, body, _sidecarCredentials, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<JsonDocument?> SendAndReadSelectedSidecarDocumentAsync(
+        HttpClient httpClient,
+        string path,
+        OpenCodeSidecarConnectionCredentials? credentials,
+        CancellationToken cancellationToken)
+    {
+        if (_serverLease is null)
+        {
+            throw new InvalidOperationException("Selected-sidecar document routes require a managed built-in lease.");
+        }
+
+        return await ExecuteTransportAsync(cancellationToken, async operationToken =>
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, path);
+            using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, operationToken).ConfigureAwait(false);
+            EnsureNoRedirect(httpClient, request, response);
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                return null;
+            }
+
+            await EnsureSuccessAsync(response, operationToken, credentials).ConfigureAwait(false);
+            var mediaType = response.Content.Headers.ContentType?.MediaType;
+            if (string.IsNullOrWhiteSpace(mediaType)
+                || !(string.Equals(mediaType, "application/json", StringComparison.OrdinalIgnoreCase)
+                     || mediaType.EndsWith("+json", StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new InvalidDataException("OpenCode response did not use a JSON content type.");
+            }
+
+            await using var stream = await response.Content.ReadAsStreamAsync(operationToken).ConfigureAwait(false);
+            var document = await JsonDocument.ParseAsync(
+                stream,
+                new JsonDocumentOptions
+                {
+                    AllowTrailingCommas = false,
+                    CommentHandling = JsonCommentHandling.Disallow,
+                },
+                operationToken).ConfigureAwait(false);
+            try
+            {
+                ValidateNoDuplicateResponseJsonProperties(document.RootElement);
+                return document;
+            }
+            catch
+            {
+                document.Dispose();
+                throw;
+            }
+        }).ConfigureAwait(false);
     }
 
     private async Task<JsonDocument?> SendAndReadOptionalDocumentAsync(
@@ -650,13 +704,8 @@ public sealed partial class OpenCodeRuntimeSession
         }
     }
 
-    private static void ValidateResponseJsonShape(
-        JsonElement element,
-        RuntimeHttpResponseProfile profile,
-        string? propertyName,
-        ResponseShapeCounter? counter = null)
+    private static void ValidateNoDuplicateResponseJsonProperties(JsonElement element)
     {
-        counter ??= new ResponseShapeCounter();
         switch (element.ValueKind)
         {
             case JsonValueKind.Object:
@@ -669,45 +718,16 @@ public sealed partial class OpenCodeRuntimeSession
                         throw new InvalidDataException($"OpenCode response contains duplicate JSON property '{property.Name}'.");
                     }
 
-                    ValidateResponseJsonShape(property.Value, profile, property.Name, counter);
+                    ValidateNoDuplicateResponseJsonProperties(property.Value);
                 }
 
                 break;
             }
             case JsonValueKind.Array:
             {
-                var localLimit = string.Equals(propertyName, "parts", StringComparison.Ordinal)
-                    ? 32_768
-                    : profile.MaxItems;
-                if (element.GetArrayLength() > localLimit)
-                {
-                    throw new InvalidDataException($"OpenCode response array '{propertyName ?? "<root>"}' exceeds its safe item limit.");
-                }
-
-                counter.Items += element.GetArrayLength();
-                if (counter.Items > profile.MaxItems && profile != LargeBody80M)
-                {
-                    throw new InvalidDataException("OpenCode response exceeds its safe aggregate item limit.");
-                }
-
                 foreach (var item in element.EnumerateArray())
                 {
-                    ValidateResponseJsonShape(item, profile, propertyName, counter);
-                }
-
-                break;
-            }
-            case JsonValueKind.String:
-            {
-                var value = element.GetString() ?? string.Empty;
-                if (IsResponseIdentityProperty(propertyName) && value.Length > 4_096)
-                {
-                    throw new InvalidDataException($"OpenCode response identity '{propertyName}' exceeds its safe length limit.");
-                }
-
-                if (propertyName is "summary" or "description" or "descriptor" && value.Length > 512)
-                {
-                    throw new InvalidDataException($"OpenCode response summary '{propertyName}' exceeds its safe length limit.");
+                    ValidateNoDuplicateResponseJsonProperties(item);
                 }
 
                 break;
@@ -715,24 +735,11 @@ public sealed partial class OpenCodeRuntimeSession
         }
     }
 
-    private static bool IsResponseIdentityProperty(string? propertyName)
-    {
-        return propertyName is "id" or "sessionID" or "sessionId" or "messageID" or "messageId"
-            or "partID" or "partId" or "callID" or "callId" or "requestID" or "requestId"
-            or "parentID" or "parentId" or "directory";
-    }
-
     private sealed record RuntimeHttpResponseProfile(
         int MaxBytes,
         int MaxCodeUnits,
         int MaxDepth,
-        int MaxItems,
         int MaxNormalizedBytes);
-
-    private sealed class ResponseShapeCounter
-    {
-        public int Items { get; set; }
-    }
 
     private string? RedactSensitiveTransportText(string? value)
     {

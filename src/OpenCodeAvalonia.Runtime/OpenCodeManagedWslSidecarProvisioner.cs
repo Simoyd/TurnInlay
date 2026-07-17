@@ -89,6 +89,15 @@ internal static class OpenCodeManagedWslProbeIsolation
 
 internal sealed class OpenCodeManagedWslProcessCommandRunner : IOpenCodeManagedWslCommandRunner
 {
+    internal static readonly int MaximumStandardOutputCharacters =
+        "__OCA_STAMP_PRESENT__\n".Length
+        + 4 * ((OpenCodeRuntimeSidecarResolver.MaxStampBytes + 2) / 3)
+        + "\n__OCA_SHA256__\n".Length
+        + 64
+        + 2
+        + BoundedProcessOutput.TruncationReservationCharacters;
+    internal const int MaximumStandardErrorCharacters = 64 * 1024;
+
     public static OpenCodeManagedWslProcessCommandRunner Shared { get; } = new();
 
     public Task<OpenCodeManagedWslCommandResult> RunHostAsync(
@@ -161,9 +170,10 @@ internal sealed class OpenCodeManagedWslProcessCommandRunner : IOpenCodeManagedW
 
         using var timeoutSource = new CancellationTokenSource(timeout);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutSource.Token);
-        var boundedOutput = new BoundedProcessOutput(64 * 1024);
-        var outputTask = boundedOutput.ReadAsync(process.StandardOutput, linked.Token);
-        var errorTask = boundedOutput.ReadAsync(process.StandardError, linked.Token);
+        var outputTask = new BoundedProcessOutput(MaximumStandardOutputCharacters)
+            .ReadAsync(process.StandardOutput, linked.Token);
+        var errorTask = new BoundedProcessOutput(MaximumStandardErrorCharacters)
+            .ReadAsync(process.StandardError, linked.Token);
         try
         {
             await process.WaitForExitAsync(linked.Token).ConfigureAwait(false);

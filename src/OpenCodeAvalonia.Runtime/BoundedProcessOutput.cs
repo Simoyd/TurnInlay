@@ -5,8 +5,9 @@ namespace OpenCodeAvalonia.Runtime;
 internal sealed class BoundedProcessOutput(int maximumCharacters)
 {
     private const string TruncationMarker = "\n[process output truncated]";
+    internal static readonly int TruncationReservationCharacters = 2 * TruncationMarker.Length;
     private readonly object _sync = new();
-    private int _remaining = Math.Max(0, maximumCharacters - (2 * TruncationMarker.Length));
+    private int _remaining = Math.Max(0, maximumCharacters - TruncationReservationCharacters);
 
     public async Task<string> ReadAsync(StreamReader reader, CancellationToken cancellationToken)
     {

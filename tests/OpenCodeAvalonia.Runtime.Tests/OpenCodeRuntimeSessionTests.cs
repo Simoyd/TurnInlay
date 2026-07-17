@@ -11714,6 +11714,31 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task BootstrapAcceptsProducerValidLongDescriptionsAndLargeIgnoredArrays()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetAgentsPayload(new object[]
+        {
+            new { name = "build", description = new string('a', 513), mode = "primary", native = true },
+        });
+        server.SetCommandsPayload(new object[]
+        {
+            new
+            {
+                name = "review",
+                description = new string('c', 513),
+                source = "command",
+                hints = Enumerable.Range(0, 4_097).Select(static index => index.ToString()).ToArray(),
+            },
+        });
+
+        await using var session = await server.CreateSessionAsync(createSessionOnStart: false);
+
+        Assert.Equal(new string('a', 513), Assert.Single(session.Capabilities.AvailableAgents).Description);
+        Assert.Equal(new string('c', 513), Assert.Single(session.Capabilities.AvailableCommands).Description);
+    }
+
+    [Fact]
     public async Task CommandListRoute404DisablesSlashCommandsAndCommandExecutionFailsClosed()
     {
         using var server = new FakeOpenCodeServer();
