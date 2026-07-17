@@ -2,7 +2,7 @@
 
 Date: 2026-07-17
 
-Status: implementation and WSL validation complete; sanitized Windows operator evidence remains blocked
+Status: root-cause repair and automated validation complete; corrected Windows operator proof remains blocked
 
 Owner workspace: retained task worktree `/home/operator/source/repos/worktrees/event-runtime-convergence-plan`
 
@@ -89,6 +89,22 @@ Windows operator checkpoint:
 - Focused diagnostics tests passed 11/11; focused launcher coverage passed 53/53; the solution build passed with 0 warnings/errors; the fast suite passed 2,358 with 4 Windows-only skips; the final `Risk=RuntimeSidecar` rerun passed 64/64.
 - The first `Risk=RuntimeSidecar` run passed 63/64 but timed out waiting for the fake provider's expected request in `CustomSidecarArtifactSessionRunnerStartsSubmitsStreamsAndDisposesWithFakeProvider`. The exact test rerun passed 1/1, then the complete risk group passed 64/64 without product changes.
 
+## Root-Cause Repair
+
+The sanitized Windows evidence showed a verified-ticket volume-GUID application path while every captured handle, `STARTUPINFOEX`, attribute-list, environment-block, current-directory, and creation-flag fact was internally valid. Independent specialist reviews converged on the volume-GUID process-module namespace as the leading cause of error 87, while retaining Windows execution as the required confirmation.
+
+The repair does not retry or return to an unbound resolver pathname. The Windows ticket now:
+
+1. derives the local DOS path from the already verified executable handle;
+2. accepts only a normal local drive path shorter than `MAX_PATH`;
+3. separately opens and retains every non-reparse component of that launch namespace;
+4. reopens the launch executable and requires its volume/file identity to match the verified handle; and
+5. retains the launch namespace/file handles through suspended process creation, Job assignment, and resume.
+
+Volume-GUID, UNC, device, relative, and overlong application names fail closed before invocation. The runtime performs one launch attempt only.
+
+Repair validation passed: focused path normalization 9/9, the complete immutable-ticket class 19/19, combined launcher/diagnostics/ticket coverage 73/73, solution build with 0 warnings/errors, fast suite 2,368 with 4 Windows-only skips, and final `Risk=RuntimeSidecar` 64/64. The first risk-group run passed 63/64 but the active-run follow-up smoke observed `Ready` before submitting its follow-up; the exact test rerun passed 1/1, then the complete risk group passed 64/64 without product changes.
+
 ## Interpretation Gate
 
 - Volume-GUID application kind plus three valid inheritable pipe handles makes application namespace the leading root cause.
@@ -105,13 +121,15 @@ Windows operator checkpoint:
 - [x] Implement the bounded diagnostic snapshot and immediate native-error capture.
 - [x] Add deterministic formatter/classifier/exception tests.
 - [x] Run focused, fast, build, and `Risk=RuntimeSidecar` validation.
-- [ ] Obtain sanitized Windows pane-start-dialog evidence and classify the root-cause family.
+- [x] Obtain sanitized Windows pane-start-dialog evidence and classify the leading root-cause family.
+- [x] Replace the volume-GUID process-module path with one handle-derived, identity-bound local DOS path without adding a fallback.
+- [ ] Prove corrected Windows catalog and pane startup through the normal operator route.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Why unavailable in this WSL session | Bypass/fallback | Status | Next honest action |
 | --- | --- | --- | --- | --- | --- |
-| Windows `CreateProcessW` reproduction | Actual native parameter rejection and dialog propagation | Windows launch is operator-owned; WSL-to-Windows interop is prohibited | None; source tests are supplemental only | Blocked on operator validation | Reproduce through the normal Windows SampleHost route and return only the sanitized pane-start diagnostic text |
+| Corrected Windows `CreateProcessW` launch | Actual process-compatible path acceptance, containment, catalog load, and pane startup | Windows launch is operator-owned; WSL-to-Windows interop is prohibited | None; source tests are supplemental only | Blocked on operator validation | Run the corrected build through the normal Windows SampleHost route and report whether catalog/pane startup succeeds; return sanitized diagnostics only if it fails |
 | Raw process dump | Potential post-hoc native state | Dumps may contain credentials, prompts, workspace data, and environment values; a post-error dump is also low-value | Do not collect/share by default | Not required | Use the bounded dialog output first; consider a private full dump only if diagnostics remain inconclusive |
 | Diagnostic fallback launch | Temptation to retry an ordinary path or disable containment | It would violate immutable-launch and fail-closed containment authority | Rejected | Closed | Diagnose only; plan a separate secure fix after the parameter family is known |
 

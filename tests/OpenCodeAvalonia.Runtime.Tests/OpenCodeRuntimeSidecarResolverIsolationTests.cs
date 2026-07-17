@@ -15,6 +15,66 @@ public sealed class OpenCodeRuntimeSidecarResolverIsolationTests : IDisposable
         Directory.CreateDirectory(root);
     }
 
+    [Theory]
+    [InlineData(@"\\?\C:\runtime\opencode.exe", @"C:\runtime\opencode.exe")]
+    [InlineData(@"\\?\d:\folder with spaces\opencode.exe", @"d:\folder with spaces\opencode.exe")]
+    public void WindowsLaunchTicketUsesProcessCompatibleLocalDosPath(string handleDerivedPath, string expected)
+    {
+        Assert.Equal(expected, VerifiedSidecarLaunchTicket.NormalizeWindowsProcessApplicationName(handleDerivedPath));
+    }
+
+    [Theory]
+    [InlineData(@"\\?\Volume{4f41e808-4d7c-4c3a-b099-18f5990e3b0d}\runtime\opencode.exe")]
+    [InlineData(@"\\?\UNC\server\share\opencode.exe")]
+    [InlineData(@"C:\runtime\opencode.exe")]
+    [InlineData(@"\\.\Volume{4f41e808-4d7c-4c3a-b099-18f5990e3b0d}\runtime\opencode.exe")]
+    public void WindowsLaunchTicketRejectsUnsupportedProcessApplicationNames(string handleDerivedPath)
+    {
+        Assert.Throws<PlatformNotSupportedException>(() =>
+            VerifiedSidecarLaunchTicket.NormalizeWindowsProcessApplicationName(handleDerivedPath));
+    }
+
+    [Fact]
+    public void WindowsLaunchTicketRejectsEmptyProcessApplicationName()
+    {
+        Assert.Throws<ArgumentException>(() =>
+            VerifiedSidecarLaunchTicket.NormalizeWindowsProcessApplicationName(string.Empty));
+    }
+
+    [Fact]
+    public void WindowsLaunchTicketRejectsProcessApplicationNameAtMaxPath()
+    {
+        var handleDerivedPath = @"\\?\C:\" + new string('a', 257);
+
+        Assert.Throws<PlatformNotSupportedException>(() =>
+            VerifiedSidecarLaunchTicket.NormalizeWindowsProcessApplicationName(handleDerivedPath));
+    }
+
+    [Fact]
+    public async Task WindowsLaunchTicketDerivesProcessCompatiblePathFromPinnedFile()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        Assert.True(OpenCodeRuntimeSidecarResolver.TryGetCurrentAsset(out var asset));
+        var executablePath = Path.Combine(root, asset.ExecutableName);
+        await File.WriteAllBytesAsync(executablePath, [0x4D, 0x5A, 0x00, 0x00]);
+        await WriteStampAsync(executablePath, asset);
+        using var ticket = VerifiedSidecarLaunchTicket.Create(
+            asset,
+            executablePath,
+            OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
+            GetExecutableSha256(executablePath));
+
+        var applicationName = ticket.ConsumeApplicationName();
+
+        Assert.Equal(Path.GetFullPath(executablePath), applicationName, ignoreCase: true);
+        Assert.False(applicationName.StartsWith(@"\\?\", StringComparison.Ordinal));
+        ticket.CompleteProcessCreation();
+    }
+
     [Fact]
     [Trait("Risk", "RuntimeSidecar")]
     public async Task ResolveFromRootRejectsSelfAttestedCandidateWithoutExecutingIt()

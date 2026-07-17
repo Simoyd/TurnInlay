@@ -25,6 +25,31 @@ internal sealed class VerifiedSidecarLaunchTicket : IDisposable
 
     internal string ExecutableSha256 { get; }
 
+    internal static string NormalizeWindowsProcessApplicationName(string handleDerivedPath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(handleDerivedPath);
+
+        const string extendedPathPrefix = @"\\?\";
+        if (!handleDerivedPath.StartsWith(extendedPathPrefix, StringComparison.Ordinal)
+            || handleDerivedPath.Length < 7
+            || !char.IsAsciiLetter(handleDerivedPath[4])
+            || handleDerivedPath[5] != ':'
+            || handleDerivedPath[6] != '\\')
+        {
+            throw new PlatformNotSupportedException(
+                "Windows immutable sidecar launch requires a handle-derived local DOS drive path.");
+        }
+
+        var applicationName = handleDerivedPath[extendedPathPrefix.Length..];
+        if (applicationName.Length >= 260 || applicationName.Contains('\0'))
+        {
+            throw new PlatformNotSupportedException(
+                "Windows immutable sidecar launch requires a process-compatible local DOS path shorter than MAX_PATH.");
+        }
+
+        return applicationName;
+    }
+
     internal static VerifiedSidecarLaunchTicket Create(
         OpenCodeRuntimeSidecarAsset asset,
         string executablePath,
@@ -387,7 +412,7 @@ internal sealed class VerifiedSidecarLaunchTicket : IDisposable
         private const uint FileFlagBackupSemantics = 0x02000000;
         private const uint FileFlagOpenReparsePoint = 0x00200000;
         private const uint FileNameNormalized = 0x0;
-        private const uint VolumeNameGuid = 0x1;
+        private const uint VolumeNameDos = 0x0;
 
         private readonly List<SafeFileHandle> _namespaceHandles;
         private SafeFileHandle? _stampHandle;
@@ -422,7 +447,8 @@ internal sealed class VerifiedSidecarLaunchTicket : IDisposable
         {
             var namespaceHandles = new List<SafeFileHandle>();
             SafeFileHandle? stamp = null;
-            SafeFileHandle? executable = null;
+            SafeFileHandle? verificationExecutable = null;
+            SafeFileHandle? launchExecutable = null;
             try
             {
                 var directory = Path.GetDirectoryName(executablePath)
@@ -443,26 +469,49 @@ internal sealed class VerifiedSidecarLaunchTicket : IDisposable
                 RejectWindowsReparsePoint(stamp, stampPath);
                 var stampBytes = ReadBoundedHandle(stamp, OpenCodeRuntimeSidecarResolver.MaxStampBytes, stampPath);
 
-                executable = OpenWindowsPath(
+                verificationExecutable = OpenWindowsPath(
                     executablePath,
                     GenericRead | GenericExecute,
                     FileShareRead,
                     FileFlagOpenReparsePoint);
-                RejectWindowsReparsePoint(executable, executablePath);
-                var hash = HashHandle(executable);
-                var applicationName = GetFinalWindowsPath(executable);
+                RejectWindowsReparsePoint(verificationExecutable, executablePath);
+                var hash = HashHandle(verificationExecutable);
+                var applicationName = NormalizeWindowsProcessApplicationName(GetFinalWindowsPath(verificationExecutable));
+
+                var launchDirectory = Path.GetDirectoryName(applicationName)
+                    ?? throw new InvalidOperationException("Windows sidecar launch path has no parent directory.");
+                foreach (var componentPath in EnumerateWindowsNamespacePaths(launchDirectory))
+                {
+                    var handle = OpenWindowsPath(
+                        componentPath,
+                        desiredAccess: GenericRead,
+                        shareMode: FileShareRead | FileShareWrite,
+                        flags: FileFlagBackupSemantics | FileFlagOpenReparsePoint);
+                    RejectWindowsReparsePoint(handle, componentPath);
+                    namespaceHandles.Add(handle);
+                }
+
+                launchExecutable = OpenWindowsPath(
+                    applicationName,
+                    GenericRead | GenericExecute,
+                    FileShareRead,
+                    FileFlagOpenReparsePoint);
+                RejectWindowsReparsePoint(launchExecutable, applicationName);
+                RequireSameWindowsFileIdentity(verificationExecutable, launchExecutable);
+                verificationExecutable.Dispose();
+                verificationExecutable = null;
 
                 var binding = new WindowsVerifiedExecutableBinding(
                     namespaceHandles,
                     stamp,
-                    executable,
+                    launchExecutable,
                     applicationName,
                     stampBytes,
                     stampPath,
                     hash);
                 namespaceHandles = null!;
                 stamp = null;
-                executable = null;
+                launchExecutable = null;
                 return binding;
             }
             finally
@@ -476,7 +525,8 @@ internal sealed class VerifiedSidecarLaunchTicket : IDisposable
                 }
 
                 stamp?.Dispose();
-                executable?.Dispose();
+                verificationExecutable?.Dispose();
+                launchExecutable?.Dispose();
             }
         }
 
@@ -554,10 +604,10 @@ internal sealed class VerifiedSidecarLaunchTicket : IDisposable
             while (capacity <= 32768)
             {
                 var buffer = new char[capacity];
-                var length = GetFinalPathNameByHandleW(handle, buffer, (uint)buffer.Length, FileNameNormalized | VolumeNameGuid);
+                var length = GetFinalPathNameByHandleW(handle, buffer, (uint)buffer.Length, FileNameNormalized | VolumeNameDos);
                 if (length == 0)
                 {
-                    throw new Win32Exception(Marshal.GetLastWin32Error(), "Failed to derive the pinned sidecar volume-GUID path.");
+                    throw new Win32Exception(Marshal.GetLastWin32Error(), "Failed to derive the pinned sidecar local DOS path.");
                 }
 
                 if (length < buffer.Length)
@@ -569,6 +619,35 @@ internal sealed class VerifiedSidecarLaunchTicket : IDisposable
             }
 
             throw new InvalidOperationException("Pinned Windows sidecar path exceeds the supported namespace length.");
+        }
+
+        private static void RequireSameWindowsFileIdentity(SafeFileHandle verificationHandle, SafeFileHandle launchHandle)
+        {
+            var verificationIdentity = GetWindowsFileIdentity(verificationHandle);
+            var launchIdentity = GetWindowsFileIdentity(launchHandle);
+            if (verificationIdentity.VolumeSerialNumber != launchIdentity.VolumeSerialNumber
+                || verificationIdentity.FileId.Low != launchIdentity.FileId.Low
+                || verificationIdentity.FileId.High != launchIdentity.FileId.High)
+            {
+                throw new InvalidOperationException(
+                    "The handle-derived Windows launch path does not identify the verified sidecar executable.");
+            }
+        }
+
+        private static FILE_ID_INFO GetWindowsFileIdentity(SafeFileHandle handle)
+        {
+            if (!GetFileIdentityByHandleEx(
+                    handle,
+                    FILE_INFO_BY_HANDLE_CLASS.FileIdInfo,
+                    out FILE_ID_INFO info,
+                    (uint)Marshal.SizeOf<FILE_ID_INFO>()))
+            {
+                throw new Win32Exception(
+                    Marshal.GetLastWin32Error(),
+                    "Failed to confirm the handle-derived Windows sidecar launch identity.");
+            }
+
+            return info;
         }
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
@@ -589,6 +668,14 @@ internal sealed class VerifiedSidecarLaunchTicket : IDisposable
             out FILE_ATTRIBUTE_TAG_INFO fileInformation,
             uint bufferSize);
 
+        [DllImport("kernel32.dll", EntryPoint = "GetFileInformationByHandleEx", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GetFileIdentityByHandleEx(
+            SafeFileHandle file,
+            FILE_INFO_BY_HANDLE_CLASS fileInformationClass,
+            out FILE_ID_INFO fileInformation,
+            uint bufferSize);
+
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern uint GetFinalPathNameByHandleW(
             SafeFileHandle file,
@@ -599,6 +686,7 @@ internal sealed class VerifiedSidecarLaunchTicket : IDisposable
         private enum FILE_INFO_BY_HANDLE_CLASS
         {
             FileAttributeTagInfo = 9,
+            FileIdInfo = 18,
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -606,6 +694,20 @@ internal sealed class VerifiedSidecarLaunchTicket : IDisposable
         {
             public uint FileAttributes;
             public uint ReparseTag;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct FILE_ID_128
+        {
+            public ulong Low;
+            public ulong High;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct FILE_ID_INFO
+        {
+            public ulong VolumeSerialNumber;
+            public FILE_ID_128 FileId;
         }
     }
 
