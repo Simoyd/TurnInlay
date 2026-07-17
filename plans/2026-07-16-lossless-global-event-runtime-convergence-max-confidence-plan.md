@@ -1156,7 +1156,9 @@ Both corrections are local to the two findings returned by Plan v5 re-verificati
 - [x] Run final cumulative WSL validation on the integrated candidate and record exact results and the unavailable native-PowerShell parser checkpoint.
 - [x] Complete targeted hard-risk review of integrated candidate `460d6f80`; accept and remediate the five lifecycle P1 findings plus one immutable-package P0 and one P1 finding.
 - [x] Owner-validate the repaired candidate, including deterministic correction of the fake-server delta projection race and two complete serialized fast-suite passes.
-- [ ] Complete finding-only informed rechecks of the repaired lifecycle and immutable-package mechanisms against the final frozen commit.
+- [x] Complete finding-only informed rechecks of frozen repair commit `e846e91f`; accept three lifecycle P1 findings and one warm-package P0 finding.
+- [x] Remediate generation-scoped terminal admission, disposal classification, and warm-package pinned-source authority; owner-validate the resulting candidate.
+- [ ] Freeze the final remediation commit and complete finding-only informed rechecks of those four mechanisms.
 - [ ] Obtain explicit Windows manual acceptance or record it as an open operator blocker.
 - [ ] Complete the local upstream and parent durable handoff; defer upstream publication and parent closeout until later explicit authorization.
 
@@ -1247,6 +1249,19 @@ Focused repaired-candidate evidence passed: authority/watermark set 5/5; managed
 
 Final owner evidence also passed: solution build with 0 warnings/errors; Release packs for Core, Runtime, and Controls; forced exact-selected-source SidecarEnsure build; exact parent gitlink/submodule/pin equality at `91dd2fc84f8803c40efdff7c670d6ecf2aac0429`; clean upstream checkout; and `git diff --check`. Fresh native-PowerShell parser validation remains blocked, Windows immutable-launch and real Windows-to-Ubuntu managed-WSL lifecycle proof remain operator-owned/not run, and upstream publication remains unauthorized. The repaired parent candidate still requires one frozen commit plus finding-only informed rechecks of the two accepted hard-risk lanes.
 
+### Finding-only recheck of `e846e91f` and final remediation
+
+| Lane | Informed session | Result against `e846e91f` |
+| --- | --- | --- |
+| Event lifecycle/concurrency | `session-id-0223` | 0 P0 / 3 P1 |
+| Immutable launch/package security | `session-id-0222` | 1 P0 / 0 P1 |
+
+All four findings were accepted. Runtime now publishes a generation-fenced terminal intent synchronously before a deferred transition can wait for mutation ownership; mutation admission checks that intent both before and after waiting. Event-loop, catalog, and refresh expectations are revalidated under mutation ownership before the lifetime admission token is cancelled, so an already-owning replacement generation can win without leaving a ready session poisoned. Concurrent terminal attempts retain an intent count and serialize their latch work without a handoff gap. Disposal is visible from `_disposeStarted` before admission cancellation, and transport cancellation classification excludes both timeout and terminal dispositions once disposal starts. SidecarEnsure now pins the managed-WSL package source once before either warm reuse or fresh packaging, retains every namespace/source handle through the reuse decision or authority publication, and computes the warm source hash from that held nonempty regular-file authority.
+
+Deterministic remediation proof passed: deferred terminal intent versus queued mutation 1/1; retired event/catalog/refresh generation versus replacement admission 3/3; in-flight prompt disposal without terminal recovery 1/1; snapshot import/terminal ordering 1/1; final/ancestor linked warm-package rejection without authority publication 2/2; complete managed-WSL package tests 147/147; and the complete Runtime fast suite 1,320 passed with 4 Windows-only skips. `Risk=RuntimeSidecar` passed 64/64, `Risk=RuntimePolling` passed 3/3, and all slow tests passed 36/36. One canonical attempt entered an unrelated Zellij headless dispatcher cross-thread failure cascade and timed out; the same 326-test Zellij project passed immediately in isolation. A later canonical attempt exposed a debounced fake-server refresh race in `SubmittedPromptPartialRefreshPreservesNonLexicalPartIdsForLaterSseUpdates`; the test now invokes its intended authoritative refresh directly and passed three exact reruns. The final canonical fast suite then passed 2,347 tests with 4 Windows-only skips.
+
+Final build/artifact evidence passed again: solution build with 0 warnings/errors; Release packs for Core, Runtime, and Controls; forced exact-selected-source SidecarEnsure build; and current sidecar/pin alignment. The final remediation still requires a local commit, diff/pin checks, and one finding-only informed recheck per affected hard-risk lane. Native-PowerShell parser freshness, Windows/operator evidence, and upstream publication remain blocked or deferred as recorded above.
+
 ## Implementation Handoff And Lifecycle Ledger
 
 The later implementation owner must:
@@ -1265,4 +1280,4 @@ The later implementation owner must:
 12. inspect parent and upstream status/diffs/conflicts/secrets/artifacts/outgoing history/gitlink reachability/staged scope before commits; and
 13. leave the validated parent task commit local unless the user later authorizes parent closeout.
 
-Implementation status from Frozen Plan v6: all accepted P0/P1 mechanisms through the integrated-candidate review are implemented and owner-validated, current `origin/dev` is integrated, and final cumulative WSL product validation passed. A frozen repaired-candidate commit and finding-only informed rechecks remain open; native-PowerShell parser freshness, Windows/operator evidence, and upstream publication remain explicitly blocked or deferred in the manual ledger.
+Implementation status from Frozen Plan v6: all accepted P0/P1 mechanisms through the `e846e91f` finding-only recheck are implemented and owner-validated, current `origin/dev` is integrated, and final cumulative WSL product validation passed. A frozen final-remediation commit and finding-only informed rechecks remain open; native-PowerShell parser freshness, Windows/operator evidence, and upstream publication remain explicitly blocked or deferred in the manual ledger.

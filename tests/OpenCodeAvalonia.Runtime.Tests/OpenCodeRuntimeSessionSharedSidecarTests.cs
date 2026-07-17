@@ -5995,7 +5995,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             "RefreshAllAsync",
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
         Assert.NotNull(method);
-        return (Task)method!.Invoke(session, [kind, CancellationToken.None, source, direct, 0L, null, 0, null, null, false, false])!;
+        return (Task)method!.Invoke(session, [kind, CancellationToken.None, source, direct, 0L, null, 0, null, null, false, false, null])!;
     }
 
     private static OpenCodeSlowLaneLimiter GetSlowLaneLimiter(OpenCodeRuntimeSession session)

@@ -357,38 +357,63 @@ internal static class Program
         var archivePath = Path.Combine(packageDirectory, layout.AssetName);
         var manifestPath = Path.Combine(packageDirectory, ManagedWslPackageManifestFileName);
 
-        if (!options.Force && IsManagedWslAppOutputPackageCurrent(manifestPath, archivePath, packageSource, layout, devVersion, parentGitlink))
-        {
-            WriteTrustedAuthority(
-                targetDirectory,
-                ManagedWslRuntimeIdentifier,
-                devVersion,
-                parentGitlink,
-                ReadManagedWslPackageExecutableSha256(manifestPath));
-            WriteStep($"Managed Ubuntu WSL {ManagedWslRuntimeIdentifier} package is current: {archivePath}");
-            return;
-        }
-
-        Directory.CreateDirectory(packageDirectory);
-
-        string executableSha256;
+        PinnedPackageSource pinnedPackageSource;
         try
         {
-            executableSha256 = PackageManagedWslArchive(packageSource.ExecutablePath, archivePath, layout);
+            pinnedPackageSource = PinnedPackageSource.Open(packageSource.ExecutablePath);
         }
         catch (Exception exception) when (exception is not ToolFailureException)
         {
             throw new ToolFailureException(
-                "Unable to create the managed WSL sidecar package archive.",
+                "Unable to pin the managed WSL sidecar package source.",
                 "managed-wsl-package-creation",
                 "package-creation-failure",
                 innerException: exception);
         }
-        var archiveSha256 = GetFileSha256(archivePath);
-        WriteManagedWslPackageManifest(manifestPath, layout, devVersion, parentGitlink, archiveSha256, executableSha256, packageSource.Provenance);
-        WriteTrustedAuthority(targetDirectory, ManagedWslRuntimeIdentifier, devVersion, parentGitlink, executableSha256);
-        WriteStep($"Packaged managed Ubuntu WSL {ManagedWslRuntimeIdentifier} sidecar: {archivePath}");
-        WriteStep($"Wrote managed Ubuntu WSL sidecar manifest: {manifestPath}");
+
+        using (pinnedPackageSource)
+        {
+            if (!options.Force
+                && IsManagedWslAppOutputPackageCurrent(
+                    manifestPath,
+                    archivePath,
+                    pinnedPackageSource,
+                    packageSource,
+                    layout,
+                    devVersion,
+                    parentGitlink))
+            {
+                WriteTrustedAuthority(
+                    targetDirectory,
+                    ManagedWslRuntimeIdentifier,
+                    devVersion,
+                    parentGitlink,
+                    ReadManagedWslPackageExecutableSha256(manifestPath));
+                WriteStep($"Managed Ubuntu WSL {ManagedWslRuntimeIdentifier} package is current: {archivePath}");
+                return;
+            }
+
+            Directory.CreateDirectory(packageDirectory);
+
+            string executableSha256;
+            try
+            {
+                executableSha256 = PackageManagedWslArchive(pinnedPackageSource, archivePath, layout);
+            }
+            catch (Exception exception) when (exception is not ToolFailureException)
+            {
+                throw new ToolFailureException(
+                    "Unable to create the managed WSL sidecar package archive.",
+                    "managed-wsl-package-creation",
+                    "package-creation-failure",
+                    innerException: exception);
+            }
+            var archiveSha256 = GetFileSha256(archivePath);
+            WriteManagedWslPackageManifest(manifestPath, layout, devVersion, parentGitlink, archiveSha256, executableSha256, packageSource.Provenance);
+            WriteTrustedAuthority(targetDirectory, ManagedWslRuntimeIdentifier, devVersion, parentGitlink, executableSha256);
+            WriteStep($"Packaged managed Ubuntu WSL {ManagedWslRuntimeIdentifier} sidecar: {archivePath}");
+            WriteStep($"Wrote managed Ubuntu WSL sidecar manifest: {manifestPath}");
+        }
     }
 
     private static void ValidateManagedWslPackageVersion(string version)
@@ -1572,7 +1597,7 @@ internal static class Program
             diagnosticStage: "managed-wsl-package-preparation").ConfigureAwait(false);
     }
 
-    private static string PackageManagedWslArchive(string sourcePath, string archivePath, SidecarLayout layout)
+    private static string PackageManagedWslArchive(PinnedPackageSource source, string archivePath, SidecarLayout layout)
     {
         var tempArchivePath = archivePath + ".tmp";
         var sourceSnapshotPath = archivePath + ".source-" + Guid.NewGuid().ToString("N") + ".tmp";
@@ -1584,39 +1609,11 @@ internal static class Program
         try
         {
             string sourceSha256;
-            using (var source = PinnedPackageSource.Open(sourcePath))
             using (var snapshot = new FileStream(sourceSnapshotPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
-            using (var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
             {
-                var sourceLength = source.Length;
-                if (sourceLength <= 0)
-                {
-                    Fail("Managed WSL sidecar package source must be nonempty.");
-                }
-
-                var buffer = new byte[64 * 1024];
-                long offset = 0;
-                while (offset < sourceLength)
-                {
-                    var read = RandomAccess.Read(source.Handle, buffer, offset);
-                    if (read == 0)
-                    {
-                        throw new EndOfStreamException("Managed WSL package source changed while its pinned bytes were snapshotted.");
-                    }
-
-                    hash.AppendData(buffer, 0, read);
-                    snapshot.Write(buffer, 0, read);
-                    offset += read;
-                }
-
-                if (source.Length != sourceLength)
-                {
-                    throw new InvalidOperationException("Managed WSL package source changed while its pinned bytes were snapshotted.");
-                }
-
+                sourceSha256 = source.ComputeSha256(snapshot);
                 snapshot.Flush(flushToDisk: true);
                 snapshot.Position = 0;
-                sourceSha256 = Convert.ToHexString(hash.GetHashAndReset());
                 using var output = File.Create(tempArchivePath);
                 using var gzip = new GZipStream(output, CompressionLevel.SmallestSize);
                 using var writer = new TarWriter(gzip, leaveOpen: false);
@@ -1680,18 +1677,55 @@ internal static class Program
         internal static PinnedPackageSource Open(string sourcePath)
         {
             var fullPath = Path.GetFullPath(sourcePath);
+            PinnedPackageSource source;
             if (OperatingSystem.IsLinux())
             {
-                return OpenLinux(fullPath);
+                source = OpenLinux(fullPath);
             }
-
-            if (OperatingSystem.IsWindows())
+            else if (OperatingSystem.IsWindows())
             {
-                return OpenWindows(fullPath);
+                source = OpenWindows(fullPath);
+            }
+            else
+            {
+                throw new PlatformNotSupportedException(
+                    "Managed WSL package source pinning is currently supported only on Windows and Linux hosts.");
             }
 
-            throw new PlatformNotSupportedException(
-                "Managed WSL package source pinning is currently supported only on Windows and Linux hosts.");
+            if (source.Length > 0)
+            {
+                return source;
+            }
+
+            source.Dispose();
+            throw new InvalidOperationException("Managed WSL sidecar package source must be nonempty.");
+        }
+
+        internal string ComputeSha256(Stream? snapshot = null)
+        {
+            var sourceLength = Length;
+            var buffer = new byte[64 * 1024];
+            long offset = 0;
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            while (offset < sourceLength)
+            {
+                var read = RandomAccess.Read(Handle, buffer, offset);
+                if (read == 0)
+                {
+                    throw new EndOfStreamException("Managed WSL package source changed while its pinned bytes were read.");
+                }
+
+                hash.AppendData(buffer, 0, read);
+                snapshot?.Write(buffer, 0, read);
+                offset += read;
+            }
+
+            if (Length != sourceLength)
+            {
+                throw new InvalidOperationException("Managed WSL package source changed while its pinned bytes were read.");
+            }
+
+            return Convert.ToHexString(hash.GetHashAndReset());
         }
 
         private static PinnedPackageSource OpenLinux(string sourcePath)
@@ -1950,6 +1984,7 @@ internal static class Program
     private static bool IsManagedWslAppOutputPackageCurrent(
         string manifestPath,
         string archivePath,
+        PinnedPackageSource pinnedSource,
         ManagedWslPackageSource source,
         SidecarLayout layout,
         string version,
@@ -1967,7 +2002,7 @@ internal static class Program
                 return false;
             }
 
-            var sourceExecutableSha256 = GetFileSha256(source.ExecutablePath);
+            var sourceExecutableSha256 = pinnedSource.ComputeSha256();
             using var document = JsonDocument.Parse(File.ReadAllText(manifestPath));
             var root = document.RootElement;
             if (!HasIntProperty(root, "schemaVersion", ManagedWslPackageManifestSchemaVersion)

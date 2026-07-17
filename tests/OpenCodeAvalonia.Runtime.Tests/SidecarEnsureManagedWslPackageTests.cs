@@ -201,6 +201,61 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         AssertArchiveContainsOnlyExecutable(archivePath, sourceBytes);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ManagedWslWarmPackageRejectsLinkedSourceWithoutRepublishingAuthority(bool linkAncestor)
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return;
+        }
+
+        var sourceDirectory = Path.Combine(root, $"warm-linked-{linkAncestor}", "source");
+        Directory.CreateDirectory(sourceDirectory);
+        var source = Path.Combine(sourceDirectory, "opencode");
+        File.WriteAllText(source, "#!/bin/sh\nprintf '1.16.2-avalonia.dev\\n'\n", Encoding.UTF8);
+        var output = Path.Combine(root, $"warm-linked-{linkAncestor}", "app");
+        var arguments = new[]
+        {
+            "--target-dir", output,
+            "--repo-root", ResolveRepoRoot(),
+            "--managed-wsl-package-only",
+            "--managed-wsl-package-source", source,
+        };
+        Assert.Equal(0, await Program.Main(arguments).ConfigureAwait(false));
+
+        var authorityPath = Path.Combine(output, "opencode-dev-sidecar.linux-x64.authority.json");
+        File.Delete(authorityPath);
+        if (linkAncestor)
+        {
+            var targetDirectory = sourceDirectory + "-target";
+            Directory.Move(sourceDirectory, targetDirectory);
+            Directory.CreateSymbolicLink(sourceDirectory, targetDirectory);
+        }
+        else
+        {
+            var target = source + "-target";
+            File.Move(source, target);
+            File.CreateSymbolicLink(source, target);
+        }
+
+        var error = new StringWriter();
+        var originalError = Console.Error;
+        try
+        {
+            Console.SetError(error);
+            Assert.Equal(1, await Program.Main(arguments).ConfigureAwait(false));
+        }
+        finally
+        {
+            Console.SetError(originalError);
+        }
+
+        Assert.Contains("package-creation-failure", error.ToString(), StringComparison.OrdinalIgnoreCase);
+        Assert.False(File.Exists(authorityPath));
+    }
+
     [Fact]
     public async Task ManagedWslPackageOnlyRepackagesWhenSourceExecutableHashChanges()
     {

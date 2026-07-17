@@ -67,6 +67,7 @@ public sealed class OpenCodeRuntimeSessionTests
         var latchTerminal = typeof(OpenCodeRuntimeSession).GetMethod(
             "TryLatchTerminalBoundaryFailureAsync",
             BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var terminalExpectation = Activator.CreateInstance(latchTerminal.GetParameters()[4].ParameterType);
 
         await eventApplicationLock.WaitAsync();
         var import = ((IOpenCodeSnapshotSession)importSession).ImportSnapshotAsync(snapshot);
@@ -76,9 +77,9 @@ public sealed class OpenCodeRuntimeSessionTests
             Assert.False(import.IsCompleted);
             Assert.Equal(1, sessionMutationLock.CurrentCount);
 
-            var terminal = Assert.IsType<Task<bool>>(latchTerminal.Invoke(
+            var terminal = Assert.IsAssignableFrom<Task<bool>>(latchTerminal.Invoke(
                 importSession,
-                [null, "terminal while import is queued", false, false]));
+                [null, "terminal while import is queued", false, false, terminalExpectation, false]));
             Assert.True(await terminal.WaitAsync(TimeSpan.FromSeconds(3)));
         }
         finally
@@ -88,6 +89,117 @@ public sealed class OpenCodeRuntimeSessionTests
 
         await Assert.ThrowsAnyAsync<Exception>(() => import.WaitAsync(TimeSpan.FromSeconds(3)));
         Assert.Equal(OpenCodeSessionState.Faulted, importSession.State);
+    }
+
+    [Fact]
+    public async Task DeferredTerminalIntentRejectsQueuedMutationBeforeLatchAcquiresMutationLock()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var runtimeType = typeof(OpenCodeRuntimeSession);
+        var mutationLock = Assert.IsType<SemaphoreSlim>(runtimeType
+            .GetField("_sessionMutationLock", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(session));
+        var refreshGeneration = Assert.IsType<long>(runtimeType
+            .GetField("_refreshGeneration", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(session));
+        var queueTerminal = runtimeType.GetMethod(
+            "QueueTerminalBoundaryFailure",
+            BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var expectationType = queueTerminal.GetParameters()[2].ParameterType;
+        var expectation = Activator.CreateInstance(expectationType, [null, null, refreshGeneration]);
+
+        await mutationLock.WaitAsync();
+        try
+        {
+            queueTerminal.Invoke(session, [session.SessionId, "deferred baseline failed", expectation]);
+            var rejectedMutation = session.SetAgentAsync("blocked-by-terminal-intent");
+            await Assert.ThrowsAsync<InvalidOperationException>(() => rejectedMutation);
+            Assert.NotEqual("blocked-by-terminal-intent", session.Capabilities.CurrentAgent);
+        }
+        finally
+        {
+            mutationLock.Release();
+        }
+
+        await WaitUntilAsync(() => session.State == OpenCodeSessionState.Faulted, TimeSpan.FromSeconds(3));
+    }
+
+    [Theory]
+    [InlineData("_eventLoopGeneration", 0)]
+    [InlineData("_catalogGlobalEventGeneration", 1)]
+    [InlineData("_refreshGeneration", 2)]
+    public async Task RetiredTerminalGenerationDoesNotPoisonReplacementMutationAdmission(
+        string generationFieldName,
+        int expectationIndex)
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var runtimeType = typeof(OpenCodeRuntimeSession);
+        var mutationLock = Assert.IsType<SemaphoreSlim>(runtimeType
+            .GetField("_sessionMutationLock", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(session));
+        var generationField = runtimeType.GetField(generationFieldName, BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var generation = Assert.IsType<long>(generationField.GetValue(session));
+        var intentCountField = runtimeType.GetField("_terminalBoundaryIntentCount", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var latchTerminal = runtimeType.GetMethod(
+            "TryLatchTerminalBoundaryFailureAsync",
+            BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var expectationValues = new object?[] { null, null, null };
+        expectationValues[expectationIndex] = generation;
+        var expectation = Activator.CreateInstance(latchTerminal.GetParameters()[4].ParameterType, expectationValues);
+
+        await mutationLock.WaitAsync();
+        Task<bool> terminal;
+        try
+        {
+            terminal = Assert.IsAssignableFrom<Task<bool>>(latchTerminal.Invoke(
+                session,
+                [session.SessionId, "retired event generation", false, false, expectation, false]));
+            await WaitUntilAsync(
+                () => Assert.IsType<int>(intentCountField.GetValue(session)) == 1,
+                TimeSpan.FromSeconds(3));
+            generationField.SetValue(session, generation + 1);
+        }
+        finally
+        {
+            mutationLock.Release();
+        }
+
+        Assert.False(await terminal.WaitAsync(TimeSpan.FromSeconds(3)));
+        var admission = Assert.IsType<CancellationTokenSource>(runtimeType
+            .GetField("_mutationAdmissionCts", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(session));
+        Assert.False(admission.IsCancellationRequested);
+        await session.SetAgentAsync("replacement-remains-usable");
+        Assert.Equal("replacement-remains-usable", session.Capabilities.CurrentAgent);
+        Assert.NotEqual(OpenCodeSessionState.Faulted, session.State);
+    }
+
+    [Fact]
+    public async Task DisposalCancelsInFlightPromptWithoutTerminalRecovery()
+    {
+        using var server = new FakeOpenCodeServer();
+        var session = await server.CreateSessionAsync();
+        var gate = server.DelayNextPromptAsyncRequest();
+        var submit = session.SubmitAsync("dispose while prompt is in flight");
+        await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+
+        var dispose = session.DisposeAsync().AsTask();
+        try
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => submit.WaitAsync(TimeSpan.FromSeconds(3)));
+            await dispose.WaitAsync(TimeSpan.FromSeconds(3));
+        }
+        finally
+        {
+            gate.Release();
+            await session.DisposeAsync();
+        }
+
+        Assert.Null(session.LastError);
+        Assert.DoesNotContain(session.Messages, IsRuntimeTerminalPromptMessage);
+        Assert.Equal(OpenCodeSessionState.Disposed, session.State);
     }
 
     [Theory]
@@ -7003,10 +7115,7 @@ public sealed class OpenCodeRuntimeSessionTests
             maxPromptRows = Math.Max(maxPromptRows, CountSubmittedPromptRows(session, promptText, optimisticMessageId!, authoritativeMessageId));
 
             server.SetMessages(session.SessionId, [CreateUserMessageWithTextPartId(authoritativeMessageId, promptText, "z-text")]);
-            server.PushEvent("session.updated", new
-            {
-                sessionID = session.SessionId,
-            });
+            await InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.Transcript, CancellationToken.None);
 
             await WaitUntilAsync(
                 () => session.ExportDiagnosticSnapshot().Events.Any(entry => entry.Kind == "pending-prompt-alias" && entry.Action == "accepted:partial-parts"),
@@ -15628,7 +15737,7 @@ public sealed class OpenCodeRuntimeSessionTests
             "RefreshAllAsync",
             BindingFlags.Instance | BindingFlags.NonPublic);
         Assert.NotNull(method);
-        return Assert.IsAssignableFrom<Task>(method!.Invoke(session, new object?[] { kind, cancellationToken, source, direct, 0L, null, 0, null, null, false, false }));
+        return Assert.IsAssignableFrom<Task>(method!.Invoke(session, new object?[] { kind, cancellationToken, source, direct, 0L, null, 0, null, null, false, false, null }));
     }
 
     private static void InvokeEnsureAdvancedPollingLoop(OpenCodeRuntimeSession session)

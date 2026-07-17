@@ -377,6 +377,7 @@ public sealed partial class OpenCodeRuntimeSession
         catch (OperationCanceledException exception) when (
             deadline.IsCancellationRequested
             && !callerCancellation.IsCancellationRequested
+            && Volatile.Read(ref _disposeStarted) == 0
             && !_disposeCts.IsCancellationRequested
             && !_mutationAdmissionCts.IsCancellationRequested)
         {
@@ -387,6 +388,7 @@ public sealed partial class OpenCodeRuntimeSession
         catch (OperationCanceledException exception) when (
             _mutationAdmissionCts.IsCancellationRequested
             && !callerCancellation.IsCancellationRequested
+            && Volatile.Read(ref _disposeStarted) == 0
             && !_disposeCts.IsCancellationRequested)
         {
             throw new InvalidOperationException(
