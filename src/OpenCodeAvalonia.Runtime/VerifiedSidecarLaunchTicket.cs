@@ -120,6 +120,22 @@ internal sealed class VerifiedSidecarLaunchTicket : IDisposable
         }
     }
 
+    internal void ValidateCreatedWindowsProcess(SafeProcessHandle processHandle)
+    {
+        ArgumentNullException.ThrowIfNull(processHandle);
+        if (!OperatingSystem.IsWindows())
+        {
+            throw new PlatformNotSupportedException("Created-image validation is available only for Windows launch tickets.");
+        }
+
+        if (Volatile.Read(ref _state) != 1)
+        {
+            throw new InvalidOperationException("A verified sidecar launch ticket must be consumed before process-image validation.");
+        }
+
+        _binding.ValidateCreatedWindowsProcess(processHandle);
+    }
+
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _state, 2) != 2)
@@ -137,6 +153,8 @@ internal sealed class VerifiedSidecarLaunchTicket : IDisposable
         string ExecutableSha256 { get; }
 
         string PrepareApplicationName();
+
+        void ValidateCreatedWindowsProcess(SafeProcessHandle processHandle);
     }
 
     private sealed class LinuxVerifiedExecutableBinding : IVerifiedExecutableBinding
@@ -302,6 +320,11 @@ internal sealed class VerifiedSidecarLaunchTicket : IDisposable
             return applicationName;
         }
 
+        public void ValidateCreatedWindowsProcess(SafeProcessHandle processHandle)
+        {
+            throw new PlatformNotSupportedException("Linux sidecar launch tickets do not use Windows process-image validation.");
+        }
+
         public void Dispose()
         {
             Interlocked.Exchange(ref _sealedExecutable, null)?.Dispose();
@@ -413,6 +436,7 @@ internal sealed class VerifiedSidecarLaunchTicket : IDisposable
         private const uint FileFlagOpenReparsePoint = 0x00200000;
         private const uint FileNameNormalized = 0x0;
         private const uint VolumeNameDos = 0x0;
+        private const int ProcessImageFileMapping = 44;
 
         private readonly List<SafeFileHandle> _namespaceHandles;
         private SafeFileHandle? _stampHandle;
@@ -455,13 +479,7 @@ internal sealed class VerifiedSidecarLaunchTicket : IDisposable
                     ?? throw new InvalidOperationException("Windows sidecar executable path has no parent directory.");
                 foreach (var componentPath in EnumerateWindowsNamespacePaths(directory))
                 {
-                    var handle = OpenWindowsPath(
-                        componentPath,
-                        desiredAccess: GenericRead,
-                        shareMode: FileShareRead | FileShareWrite,
-                        flags: FileFlagBackupSemantics | FileFlagOpenReparsePoint);
-                    RejectWindowsReparsePoint(handle, componentPath);
-                    namespaceHandles.Add(handle);
+                    PinWindowsNamespacePath(namespaceHandles, componentPath);
                 }
 
                 var stampPath = Path.Combine(directory, OpenCodeRuntimeSidecarResolver.DevSidecarStampFileName);
@@ -482,13 +500,7 @@ internal sealed class VerifiedSidecarLaunchTicket : IDisposable
                     ?? throw new InvalidOperationException("Windows sidecar launch path has no parent directory.");
                 foreach (var componentPath in EnumerateWindowsNamespacePaths(launchDirectory))
                 {
-                    var handle = OpenWindowsPath(
-                        componentPath,
-                        desiredAccess: GenericRead,
-                        shareMode: FileShareRead | FileShareWrite,
-                        flags: FileFlagBackupSemantics | FileFlagOpenReparsePoint);
-                    RejectWindowsReparsePoint(handle, componentPath);
-                    namespaceHandles.Add(handle);
+                    PinWindowsNamespacePath(namespaceHandles, componentPath);
                 }
 
                 launchExecutable = OpenWindowsPath(
@@ -535,6 +547,23 @@ internal sealed class VerifiedSidecarLaunchTicket : IDisposable
             return _applicationName ?? throw new ObjectDisposedException(nameof(VerifiedSidecarLaunchTicket));
         }
 
+        public void ValidateCreatedWindowsProcess(SafeProcessHandle processHandle)
+        {
+            var executableHandle = _executableHandle ?? throw new ObjectDisposedException(nameof(VerifiedSidecarLaunchTicket));
+            var expectedImageFile = executableHandle.DangerousGetHandle();
+            var status = NtQueryInformationProcess(
+                processHandle,
+                ProcessImageFileMapping,
+                ref expectedImageFile,
+                (uint)IntPtr.Size,
+                out _);
+            if (status != 0)
+            {
+                throw new InvalidOperationException(
+                    $"The suspended Windows sidecar image does not match the verified executable (NTSTATUS 0x{unchecked((uint)status):X8}).");
+            }
+        }
+
         public void Dispose()
         {
             _applicationName = null;
@@ -579,6 +608,25 @@ internal sealed class VerifiedSidecarLaunchTicket : IDisposable
             }
 
             return handle;
+        }
+
+        private static void PinWindowsNamespacePath(List<SafeFileHandle> namespaceHandles, string path)
+        {
+            SafeFileHandle? handle = OpenWindowsPath(
+                path,
+                desiredAccess: GenericRead,
+                shareMode: FileShareRead | FileShareWrite,
+                flags: FileFlagBackupSemantics | FileFlagOpenReparsePoint);
+            try
+            {
+                RejectWindowsReparsePoint(handle, path);
+                namespaceHandles.Add(handle);
+                handle = null;
+            }
+            finally
+            {
+                handle?.Dispose();
+            }
         }
 
         private static void RejectWindowsReparsePoint(SafeFileHandle handle, string path)
@@ -682,6 +730,14 @@ internal sealed class VerifiedSidecarLaunchTicket : IDisposable
             [Out] char[] path,
             uint pathLength,
             uint flags);
+
+        [DllImport("ntdll.dll")]
+        private static extern int NtQueryInformationProcess(
+            SafeProcessHandle processHandle,
+            int processInformationClass,
+            ref IntPtr processInformation,
+            uint processInformationLength,
+            out uint returnLength);
 
         private enum FILE_INFO_BY_HANDLE_CLASS
         {

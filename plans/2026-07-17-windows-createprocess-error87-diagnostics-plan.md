@@ -2,7 +2,7 @@
 
 Date: 2026-07-17
 
-Status: root-cause repair and automated validation complete; corrected Windows operator proof remains blocked
+Status: root-cause repair hardened and automated validation complete; corrected Windows operator proof remains blocked
 
 Owner workspace: retained task worktree `/home/operator/source/repos/worktrees/event-runtime-convergence-plan`
 
@@ -99,11 +99,15 @@ The repair does not retry or return to an unbound resolver pathname. The Windows
 2. accepts only a normal local drive path shorter than `MAX_PATH`;
 3. separately opens and retains every non-reparse component of that launch namespace;
 4. reopens the launch executable and requires its volume/file identity to match the verified handle; and
-5. retains the launch namespace/file handles through suspended process creation, Job assignment, and resume.
+5. creates the process suspended and asks Windows whether its actual image section maps the retained verified launch handle;
+6. terminates on mismatch before Job assignment or resume, while interactive launch uses the same suspended check; and
+7. retains the launch namespace/file handles through the complete validation boundary.
 
 Volume-GUID, UNC, device, relative, and overlong application names fail closed before invocation. The runtime performs one launch attempt only.
 
-Repair validation passed: focused path normalization 9/9, the complete immutable-ticket class 19/19, combined launcher/diagnostics/ticket coverage 73/73, solution build with 0 warnings/errors, fast suite 2,368 with 4 Windows-only skips, and final `Risk=RuntimeSidecar` 64/64. The first risk-group run passed 63/64 but the active-run follow-up smoke observed `Ready` before submitting its follow-up; the exact test rerun passed 1/1, then the complete risk group passed 64/64 without product changes.
+Independent review identified that pre-call same-file identity alone does not defeat Windows POSIX target replacement: an existing pathname can be replaced while old handles continue to identify the prior file. The final repair therefore uses `NtQueryInformationProcess(ProcessImageFileMapping)` on the suspended child to require that Windows created the process from the retained verified file handle. Any replacement or DOS-alias redirection to different bytes produces a mismatch and termination before user code can run.
+
+Final repair validation passed: combined launcher/diagnostics/ticket coverage 76/76, solution build with 0 warnings/errors, fast suite 2,371 with 4 Windows-only skips, and `Risk=RuntimeSidecar` 64/64. An earlier pre-hardening risk-group run passed 63/64 but the active-run follow-up smoke observed `Ready` before submitting its follow-up; the exact test rerun passed 1/1 and the complete group passed 64/64 before the final candidate, whose own risk-group run then passed 64/64 directly.
 
 ## Interpretation Gate
 
@@ -123,6 +127,7 @@ Repair validation passed: focused path normalization 9/9, the complete immutable
 - [x] Run focused, fast, build, and `Risk=RuntimeSidecar` validation.
 - [x] Obtain sanitized Windows pane-start-dialog evidence and classify the leading root-cause family.
 - [x] Replace the volume-GUID process-module path with one handle-derived, identity-bound local DOS path without adding a fallback.
+- [x] Validate the suspended process image against the retained verified file before any thread resumes.
 - [ ] Prove corrected Windows catalog and pane startup through the normal operator route.
 
 ## Manual Blocker And Bypass Ledger

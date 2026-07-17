@@ -48,6 +48,15 @@ internal static class OpenCodeManagedSidecarProcessLauncher
             throw new InvalidOperationException("Interactive sidecar launch requires inherited console input and output with UseShellExecute=false.");
         }
 
+        return OperatingSystem.IsWindows()
+            ? WindowsJobContainedProcessHandle.StartInteractive(startInfo, launchTicket)
+            : StartInteractiveWithSystemDiagnostics(startInfo, launchTicket);
+    }
+
+    private static Process StartInteractiveWithSystemDiagnostics(
+        ProcessStartInfo startInfo,
+        VerifiedSidecarLaunchTicket launchTicket)
+    {
         startInfo.FileName = launchTicket.ConsumeApplicationName();
         try
         {
@@ -302,6 +311,7 @@ internal sealed class WindowsJobContainedProcessHandle : IOpenCodeManagedSidecar
             processCreated = true;
             processHandle = TakeProcessHandle(ref processInformation.hProcess);
             threadHandle = TakeThreadHandle(ref processInformation.hThread);
+            launchTicket?.ValidateCreatedWindowsProcess(processHandle);
 
             if (!AssignProcessToJobObject(jobHandle, processHandle))
             {
@@ -366,6 +376,107 @@ internal sealed class WindowsJobContainedProcessHandle : IOpenCodeManagedSidecar
             launchTicket?.CompleteProcessCreation();
             attributeList?.Dispose();
             inheritedHandleList?.Dispose();
+            environmentHandle?.Dispose();
+            threadHandle?.Dispose();
+            processHandle?.Dispose();
+            CloseRawProcessInformationHandles(ref processInformation);
+        }
+    }
+
+    internal static Process StartInteractive(
+        ProcessStartInfo startInfo,
+        VerifiedSidecarLaunchTicket launchTicket)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            throw new PlatformNotSupportedException("Verified interactive Windows process launch is only available on Windows.");
+        }
+
+        SafeHGlobalHandle? environmentHandle = null;
+        SafeProcessHandle? processHandle = null;
+        SafeFileHandle? threadHandle = null;
+        Process? process = null;
+        PROCESS_INFORMATION processInformation = default;
+        var processCreated = false;
+
+        try
+        {
+            environmentHandle = CreateEnvironmentBlock(startInfo, out _);
+            var applicationName = launchTicket.ConsumeApplicationName();
+            var commandLine = new StringBuilder(CreateWindowsCommandLine(applicationName, startInfo.ArgumentList));
+            var currentDirectory = string.IsNullOrWhiteSpace(startInfo.WorkingDirectory) ? null : startInfo.WorkingDirectory;
+            var startupInfo = new STARTUPINFOEX
+            {
+                StartupInfo = new STARTUPINFO
+                {
+                    cb = Marshal.SizeOf<STARTUPINFO>(),
+                },
+            };
+
+            if (!CreateProcessW(
+                    applicationName,
+                    commandLine,
+                    IntPtr.Zero,
+                    IntPtr.Zero,
+                    inheritHandles: false,
+                    CreateSuspended | CreateUnicodeEnvironment,
+                    environmentHandle.DangerousGetHandle(),
+                    currentDirectory,
+                    ref startupInfo,
+                    out processInformation))
+            {
+                var error = Marshal.GetLastPInvokeError();
+                throw CreateStartupException(
+                    "CreateProcessW(interactive)",
+                    "Failed to create the verified interactive OpenCode process",
+                    "the selected immutable sidecar",
+                    error);
+            }
+
+            processCreated = true;
+            processHandle = TakeProcessHandle(ref processInformation.hProcess);
+            threadHandle = TakeThreadHandle(ref processInformation.hThread);
+            launchTicket.ValidateCreatedWindowsProcess(processHandle);
+
+            if (ResumeThread(threadHandle) == uint.MaxValue)
+            {
+                var error = Marshal.GetLastPInvokeError();
+                TerminateProcess(processHandle, 1);
+                throw CreateStartupException(
+                    "ResumeThread(interactive)",
+                    "Failed to resume the verified interactive OpenCode process",
+                    "the selected immutable sidecar",
+                    error);
+            }
+
+            process = Process.GetProcessById(unchecked((int)processInformation.dwProcessId));
+            var result = process;
+            process = null;
+            return result;
+        }
+        catch
+        {
+            if (processCreated)
+            {
+                if (processHandle is not null && !processHandle.IsInvalid)
+                {
+                    TerminateProcess(processHandle, 1);
+                    WaitForSingleObject(processHandle, 5000);
+                }
+                else if (IsValidKernelHandle(processInformation.hProcess))
+                {
+                    using var cleanupHandle = TakeProcessHandle(ref processInformation.hProcess);
+                    TerminateProcess(cleanupHandle, 1);
+                    WaitForSingleObject(cleanupHandle, 5000);
+                }
+            }
+
+            process?.Dispose();
+            throw;
+        }
+        finally
+        {
+            launchTicket.CompleteProcessCreation();
             environmentHandle?.Dispose();
             threadHandle?.Dispose();
             processHandle?.Dispose();

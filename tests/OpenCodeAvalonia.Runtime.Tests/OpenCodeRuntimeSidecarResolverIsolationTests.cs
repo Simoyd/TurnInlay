@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -73,6 +74,104 @@ public sealed class OpenCodeRuntimeSidecarResolverIsolationTests : IDisposable
         Assert.Equal(Path.GetFullPath(executablePath), applicationName, ignoreCase: true);
         Assert.False(applicationName.StartsWith(@"\\?\", StringComparison.Ordinal));
         ticket.CompleteProcessCreation();
+    }
+
+    [Fact]
+    public async Task WindowsLaunchTicketStartsOnlyThePinnedProcessImage()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        Assert.True(OpenCodeRuntimeSidecarResolver.TryGetCurrentAsset(out var asset));
+        var executablePath = Path.Combine(root, asset.ExecutableName);
+        File.Copy(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "cmd.exe"), executablePath);
+        await WriteStampAsync(executablePath, asset);
+        using var ticket = VerifiedSidecarLaunchTicket.Create(
+            asset,
+            executablePath,
+            OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
+            GetExecutableSha256(executablePath));
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = executablePath,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true,
+            WorkingDirectory = root,
+        };
+        startInfo.ArgumentList.Add("/d");
+        startInfo.ArgumentList.Add("/c");
+        startInfo.ArgumentList.Add("exit");
+        startInfo.ArgumentList.Add("0");
+
+        await using var process = OpenCodeManagedSidecarProcessLauncher.Start(startInfo, "Windows pinned-image test", ticket);
+        await process.WaitForExitAsync(CancellationToken.None);
+
+        Assert.Equal(0, process.ExitCode);
+    }
+
+    [Fact]
+    public async Task WindowsLaunchTicketRejectsDifferentCreatedProcessImage()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        Assert.True(OpenCodeRuntimeSidecarResolver.TryGetCurrentAsset(out var asset));
+        var executablePath = Path.Combine(root, asset.ExecutableName);
+        File.Copy(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "cmd.exe"), executablePath);
+        await WriteStampAsync(executablePath, asset);
+        using var ticket = VerifiedSidecarLaunchTicket.Create(
+            asset,
+            executablePath,
+            OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
+            GetExecutableSha256(executablePath));
+        _ = ticket.ConsumeApplicationName();
+        using var currentProcess = Process.GetCurrentProcess();
+
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            ticket.ValidateCreatedWindowsProcess(currentProcess.SafeHandle));
+
+        Assert.Contains("does not match", exception.Message, StringComparison.Ordinal);
+        ticket.CompleteProcessCreation();
+    }
+
+    [Fact]
+    public async Task WindowsInteractiveLaunchValidatesPinnedImageBeforeResume()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        Assert.True(OpenCodeRuntimeSidecarResolver.TryGetCurrentAsset(out var asset));
+        var executablePath = Path.Combine(root, asset.ExecutableName);
+        File.Copy(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "cmd.exe"), executablePath);
+        await WriteStampAsync(executablePath, asset);
+        using var ticket = VerifiedSidecarLaunchTicket.Create(
+            asset,
+            executablePath,
+            OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
+            GetExecutableSha256(executablePath));
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = executablePath,
+            UseShellExecute = false,
+            WorkingDirectory = root,
+        };
+        startInfo.ArgumentList.Add("/d");
+        startInfo.ArgumentList.Add("/c");
+        startInfo.ArgumentList.Add("exit");
+        startInfo.ArgumentList.Add("0");
+
+        using var process = OpenCodeManagedSidecarProcessLauncher.StartInteractive(startInfo, ticket);
+        await process.WaitForExitAsync();
+
+        Assert.Equal(0, process.ExitCode);
     }
 
     [Fact]
