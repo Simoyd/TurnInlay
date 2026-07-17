@@ -144,7 +144,7 @@ dotnet build OpenCodeAvalonia.sln
 dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1
 ```
 
-From Windows PowerShell, when running the WSL checkout through its UNC path:
+The following launcher is an operator-owned route for a separate Windows-native PowerShell context. A WSL agent never invokes it through interop:
 
 ```powershell
 & "\\wsl.localhost\Ubuntu-24.04\home\operator\source\repos\OpenCodeAvalonia\run-windows.cmd" --workspace "<path-to-workspace>"
@@ -154,7 +154,7 @@ From Windows PowerShell, when running the WSL checkout through its UNC path:
 
 Manual provider setup is intentionally separate from the reusable control/sample UI. Operators can run `opencode-dev-windows.cmd` or `opencode-dev-wsl.cmd` after source-dev artifacts are staged, and portable packages include `opencode-package-windows.cmd` / `opencode-package-wsl.cmd` next to the package marker. These launch OpenCode's own TUI by default with isolated profile state and repo-selected custom artifacts only; agents should not run them as automated validation.
 
-Agent note: build, test, `run.bat`, `debug.bat`, `run-windows.cmd`, `debug-windows.cmd`, `opencode-dev-*.cmd`, package `opencode-package-*.cmd`, and `dotnet run` commands are side-effecting and are not allowed in read-only investigation mode. Debug sample-host run paths can initialize/verify the upstream submodule, build/cache the dev sidecar under ignored repo-local artifacts, and copy app-local runtime assets.
+Agent note: native WSL build and test commands are side-effecting and are not allowed in read-only investigation mode. WSL-native app launches additionally require explicit authorization for that exact launch. A WSL agent never runs `run.bat`, `debug.bat`, `run-windows.cmd`, `debug-windows.cmd`, Windows `dotnet`, `opencode-dev-*.cmd`, package `opencode-package-*.cmd`, or any other Windows process through interop; those remain operator-owned in a separate Windows-native context. Debug sample-host run paths can initialize/verify the upstream submodule, build/cache the dev sidecar under ignored repo-local artifacts, and copy app-local runtime assets.
 
 Current docs start at `docs/README.md`. Current gap routing starts at `plans/README.md`.
 
@@ -238,7 +238,7 @@ Pass `--workspace` to choose the target workspace. A no-argument DebugHost launc
 
 The DebugHost and Zellij SampleHost `dotnet run` paths ensure the repo-recorded fork sidecar before launch in Debug builds through `tools/OpenCodeAvalonia.SidecarEnsure`: they initialize/verify `upstream/opencode`, build the current-RID dev sidecar with Bun when the cache is missing or stale, write provenance under ignored `artifacts/opencode-sidecars/dev/`, and copy the executable into the app-local `runtimes/<rid>/native` layout. The built-in runtime now accepts only the repo-selected custom sidecar identity, currently release `1.16.2-avalonia.20260608.1` or stamped dev `1.16.2-avalonia.dev`; official `anomalyco/opencode` binaries, old official caches, ambient `opencode` executables from `PATH`, and arbitrary custom suffixes are rejected instead of used as fallbacks. First-RC sidecar support is current-RID only; multi-RID sidecar publication is future release work.
 
-Agent note: these launch paths are implementation/write-mode smoke commands, not read-only checks. Use them only from the assigned task worktree when the active plan calls for sample/runtime validation.
+Agent note: these launch paths are implementation/write-mode smoke commands, not read-only checks. A WSL-native app launch requires explicit authorization for that exact launch and must run only from the assigned task worktree. Windows launchers are operator-owned and are never WSL-agent commands.
 
 ```powershell
 .\debug-windows.cmd --workspace "<path-to-workspace>"
@@ -250,7 +250,7 @@ Early Zellij-style sample shell:
 .\run-windows.cmd --workspace "<path-to-workspace>"
 ```
 
-Use the `*-windows.cmd` launchers from Windows PowerShell when running this repo from the WSL UNC path. From the repo root, invoke them as `./run-windows.cmd` or `./debug-windows.cmd` in PowerShell form (`.\...`); from elsewhere, use the full UNC path with `& "\\wsl.localhost\Ubuntu-24.04\home\operator\source\repos\OpenCodeAvalonia\run-windows.cmd"`. `run-windows.cmd` builds Zellij with sidecar/package targets enabled before launching the built exe; `debug-windows.cmd` keeps the explicit sidecar ensure pre-run before its build. Both preserve app arguments and return the launched process exit code. The older `run.bat` and `debug.bat` remain simple local pass-through launchers for environments where direct `.bat` execution is already known to work.
+Windows-native operators can use the `*-windows.cmd` launchers from Windows PowerShell when running this repo from the WSL UNC path. From the repo root, invoke them as `./run-windows.cmd` or `./debug-windows.cmd` in PowerShell form (`.\...`); from elsewhere, use the full UNC path with `& "\\wsl.localhost\Ubuntu-24.04\home\operator\source\repos\OpenCodeAvalonia\run-windows.cmd"`. `run-windows.cmd` builds Zellij with sidecar/package targets enabled before launching the built exe; `debug-windows.cmd` keeps the explicit sidecar ensure pre-run before its build. Both preserve app arguments and return the launched process exit code. The older `run.bat` and `debug.bat` remain simple local pass-through launchers for environments where direct `.bat` execution is already known to work. WSL agents do not execute, probe, or wrap any of these Windows routes.
 
 The Zellij sample host auto-starts constructor-seeded panes on window open, auto-starts later `+ Pane` additions through the same sample pane startup path, disables re-rendered pane chrome while an operation is pending, and shuts down started or pending panes on window close, including panes not currently visible in the active shell view. Its automated tests replace pane lifecycle delegates when proving startup behavior, and the test project opts out of the Debug build sidecar ensure target, so parser/layout/shell/lifecycle tests do not launch the sidecar.
 

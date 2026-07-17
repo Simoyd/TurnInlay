@@ -15,11 +15,19 @@ For protected-root, exclusive task-worktree, task-branch commit, merge-to-`origi
 
 The old Windows checkout and `/mnt/c/...` view are not supported active dev workspaces for this environment.
 
+## WSL-Native Process Boundary
+
+The agent runtime metadata is authoritative for platform mode. In the declared Linux `/home/operator/source/repos/...` checkout, the agent already knows it is running in WSL and must not execute extra platform-detection commands.
+
+All agent-run commands in this context must be WSL-native Linux processes. Never invoke Windows interop executables such as `powershell.exe`, `pwsh.exe`, `cmd.exe`, Windows `git.exe`/`dotnet.exe`, or any other `.exe`; map the checkout into Windows/UNC/drive paths; probe or install Windows/WSL tools; inspect Windows PATH, registry, or install locations; build wrappers around Windows commands; or dispatch Windows-hosted CI. If a required native tool is unavailable in WSL, record the check as `blocked` or `not run`; machine-level installation and Windows CI remain operator handoffs outside the repo task.
+
+An already-installed WSL-native `pwsh` is permitted only when a current repo route requires it; it is not permission to invoke Windows PowerShell. Windows-only launch, lifecycle, packaging, and UI procedures in this playbook are operator references for a separate Windows-native human context, never agent routes from WSL.
+
 ## Helper Script Status
 
 The `scripts/agent-*.ps1` helpers were created as guard wrappers for the earlier Windows-path workflow. Some current helper defaults still name the retired `C:\Users\operator\source\repos\...` paths, so treat them as helper implementations with side effects, not as read-only probes, not as current WSL defaults, and not as the source of generic procedure.
 
-WSL agents should prefer the native Git flow described by `worktree-flow` unless a helper has been verified for the current WSL path model. Do not run a helper merely to discover that a known precondition is false.
+WSL agents use the native Git flow described by `worktree-flow`. A `.ps1` helper is eligible only under an already-installed WSL-native `pwsh` and only after its path model is verified; never launch it through Windows PowerShell interop. If native `pwsh` is absent, use the documented native WSL route or report the helper validation as blocked. Do not run a helper merely to discover that a known precondition is false.
 
 | Script or route | Purpose | Allowed mode | Main side effects / caveats |
 | --- | --- | --- | --- |
@@ -111,6 +119,8 @@ For docs-only changes that do not alter code/build/test/runtime/public contracts
 
 ## Windows App Launchers
 
+This section documents operator-owned behavior for a separate Windows-native human context. A WSL agent does not execute, probe, troubleshoot by trial, or wrap these commands through Windows interop. If Windows launcher validation is requested while the agent is in WSL, return the exact operator command/checkpoint as a handoff and report it as `not run`.
+
 Ordinary `run-windows.cmd` use records only launcher stage/exit metadata in `launcher.log`; detailed MSBuild text logs and binary logs are disabled by default. Both Windows launchers keep delayed expansion disabled while external paths and arguments are forwarded, preserve literal `!` characters, treat every exact nonzero child status as failure, and return the original child status after `popd`.
 
 Every stage-qualified reference to detailed text/binlogs below is conditional on explicit `OPENCODE_AVALONIA_ENABLE_SENSITIVE_BUILD_DIAGNOSTICS` opt-in. Those files are produced only for build/publish stages that are actually reached; ordinary launches never produce them.
@@ -123,24 +133,24 @@ SidecarEnsure has one final safe-rendering boundary for all nonzero top-level fa
 
 `run-windows.cmd` disables the MSBuild Terminal Logger for its build and publish commands with `--tl:off`. This keeps SidecarEnsure's sanitized high-importance stderr visible in the console instead of showing only the trailing `MSB3073`. To collect detailed diagnostics, an operator must explicitly set `OPENCODE_AVALONIA_ENABLE_SENSITIVE_BUILD_DIAGNOSTICS`; the launcher then warns that the output is sensitive, clears `MSBUILDLOGALLENVIRONMENTVARIABLES`, sets binary-log `ProjectImports=None`, and writes detailed text/binlogs under ignored `artifacts/run-windows-sensitive-diagnostics/<timestamp>/`. Minimize retention, review the files for secrets before sharing, and securely delete them after use.
 
-When `debug-windows.cmd` or a current-RID Windows dev-sidecar build reuses a stamped copied Bun workspace under `%TEMP%\oca-b\<identity>\s`, SidecarEnsure preserves the existing checkout-isolated reuse lifecycle, clears disposable `node_modules` before frozen install, and validates the stamped source/normalization identity. If the reused workspace's `bun install` or `bun run build` fails, the tool logs that the copied workspace may be stale/corrupt, refreshes it once through the existing safe copy path, reapplies/verifies normalization, retries install/build once, and reports that the refresh was attempted if the retry fails. Fresh workspace failures are not retried, and global Bun caches are not removed. The honest manual next step for a Windows-only failure is for the operator to rerun `debug-windows.cmd` from Windows PowerShell; agents still must not run the GUI launcher unless explicitly authorized for that exact launch.
+When `debug-windows.cmd` or a current-RID Windows dev-sidecar build reuses a stamped copied Bun workspace under `%TEMP%\oca-b\<identity>\s`, SidecarEnsure preserves the existing checkout-isolated reuse lifecycle, clears disposable `node_modules` before frozen install, and validates the stamped source/normalization identity. If the reused workspace's `bun install` or `bun run build` fails, the tool logs that the copied workspace may be stale/corrupt, refreshes it once through the existing safe copy path, reapplies/verifies normalization, retries install/build once, and reports that the refresh was attempted if the retry fails. Fresh workspace failures are not retried, and global Bun caches are not removed. The honest manual next step for a Windows-only failure is for the operator to rerun `debug-windows.cmd` from a separate Windows-native context; a WSL agent never runs it.
 
 Operators can set `OPENCODE_AVALONIA_MANAGED_WSL_BUILD_DISTRO=Ubuntu` or a safe `Ubuntu-*` name before running the launchers to pass an explicit managed WSL package build distro through SidecarEnsure and the sample project package targets without adding app-level DebugHost/Zellij arguments. The suffix must be non-empty and use only ASCII letters, digits, dot, underscore, or hyphen. Both launchers' PowerShell checks, both sample projects' MSBuild checks, SidecarEnsure CLI/environment handling, runtime/provisioner handling, and the final managed-WSL launcher helper enforce that absolute exact grammar before invoking WSL; quotes, spaces, shell metacharacters, path separators, percent expansion, non-ASCII, and control characters fail closed.
 
-These launchers are manual/operator UI validation routes by default. Agents must not run them, `dotnet run` for DebugHost/Zellij SampleHost, or equivalent GUI/app launch commands unless the user explicitly authorizes that exact app launch for the current task. Background or parallel agents should report UI validation as `not run` or `blocked on manual UI validation` instead of opening desktop windows.
+These launchers are manual/operator UI validation routes. A WSL agent must not run them, Windows `dotnet`, or equivalent GUI/app commands through interop. An explicit Windows validation request in a WSL thread is an operator handoff, not authorization to change the agent's execution platform. Report the checkpoint as `not run` or `blocked on operator validation`.
 
-When explicitly authorized for manual/operator GUI validation, run them from Windows PowerShell:
+The Windows-native operator may run:
 
 ```powershell
 & "\\wsl.localhost\Ubuntu-24.04\home\operator\source\repos\OpenCodeAvalonia\run-windows.cmd" --workspace "<path-to-workspace>"
 & "\\wsl.localhost\Ubuntu-24.04\home\operator\source\repos\OpenCodeAvalonia\debug-windows.cmd" --workspace "<path-to-workspace>"
 ```
 
-These launchers can initialize/verify `upstream/opencode`, build/cache the current-RID dev sidecar through the .NET ensure tool, copy app-local runtime assets, and open windows on the operator's desktop. On warm outputs the ensure tool validates the app-local provenance stamp first and can return before submodule/Bun work; stale app-local outputs can copy from the repo-local stamped cache before a rebuild is attempted. Windows copied workspaces follow the lock-authoritative, frozen-install lifecycle described above. Do not run the launchers in read-only mode or through agent WSL interoperability as routine automated validation. Do not claim Windows current-RID, Windows-hosted managed Ubuntu WSL, or GUI proof passed unless the corresponding operator checkpoint was actually run and recorded.
+These launchers can initialize/verify `upstream/opencode`, build/cache the current-RID dev sidecar through the .NET ensure tool, copy app-local runtime assets, and open windows on the operator's desktop. On warm outputs the ensure tool validates the app-local provenance stamp first and can return before submodule/Bun work; stale app-local outputs can copy from the repo-local stamped cache before a rebuild is attempted. Windows copied workspaces follow the lock-authoritative, frozen-install lifecycle described above. Never run the launchers through agent WSL interoperability. Do not claim Windows current-RID, Windows-hosted managed Ubuntu WSL, or GUI proof passed unless the separate operator checkpoint was actually run and recorded.
 
 ## OpenCode Provider-Setup Launchers
 
-`opencode-dev-windows.cmd` and `opencode-dev-wsl.cmd` are manual/operator launchers for OpenCode's own interactive provider setup flow in the source-dev profile. They are side-effecting TUI/CLI routes, not automated validation, and agents must not run them unless explicitly authorized for that exact interactive OpenCode launch. The dev launchers expect `run-windows.cmd` to have staged the repo-selected custom artifacts and the framework-dependent `OpenCodeAvalonia.OpenCodeLauncher.exe` helper under `%TEMP%/OpenCodeAvalonia/dotnet-artifacts/<checkout-key>/run-windows/bin/OpenCodeAvalonia.ZellijSampleHost/debug/`; they execute that staged helper directly for Windows and managed WSL resolution/launch handoff, fail clearly if the helper or sidecar files are missing/stale, and never build the helper from source or use ambient `opencode` from `PATH`.
+`opencode-dev-windows.cmd` and `opencode-dev-wsl.cmd` are manual/operator launchers for OpenCode's own interactive provider setup flow in the source-dev profile. They are side-effecting TUI/CLI routes, not automated validation, and a WSL agent never runs them through Windows interop. The dev launchers expect `run-windows.cmd` to have staged the repo-selected custom artifacts and the framework-dependent `OpenCodeAvalonia.OpenCodeLauncher.exe` helper under `%TEMP%/OpenCodeAvalonia/dotnet-artifacts/<checkout-key>/run-windows/bin/OpenCodeAvalonia.ZellijSampleHost/debug/`; they execute that staged helper directly for Windows and managed WSL resolution/launch handoff, fail clearly if the helper or sidecar files are missing/stale, and never build the helper from source or use ambient `opencode` from `PATH`.
 
 The source-dev launchers use the same checkout-root resolver as `run-windows.cmd`; the effective helper path is `%TEMP%/OpenCodeAvalonia/dotnet-artifacts/<checkout-key>/run-windows/bin/OpenCodeAvalonia.ZellijSampleHost/debug/`. They never fall back to another checkout's older global artifact tree.
 

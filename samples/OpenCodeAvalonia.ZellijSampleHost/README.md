@@ -31,9 +31,9 @@ Current first pass:
 - shell-state switches: `--shell-state <path>` uses a custom state file with file-scoped corruption/reset backups, `--no-shell-state` disables load/save/quarantine/reset, `--no-recover-shell-state` starts fresh without overwriting an ignored existing state file, and `--reset-shell-state` moves existing state under `reset/<timestamp>/` before starting fresh; custom `--shell-state` currently overrides shell state and derived runtime storage only, while full current-process sidecar XDG/OpenCode config/data/cache/state/plugin-metadata isolation is claimed only for the default metadata-owned `source-dev` and packaged marker roots
 - re-rendered close/workspace toolbar buttons stay disabled while a pane operation is pending and update when that operation completes without replacing the final operation status text
 
-Agent mode note: launching this sample host is side-effecting in Debug builds because it can initialize/verify `upstream/opencode`, build/cache the current-RID dev sidecar, and copy app-local runtime assets. Do not run it in read-only investigation mode.
+Agent mode note: launching this sample host is side-effecting in Debug builds because it can initialize/verify `upstream/opencode`, build/cache the current-RID dev sidecar, and copy app-local runtime assets. Do not run it in read-only investigation mode. A WSL-native app launch requires explicit authorization for that exact launch. The Windows launch and packaging commands below are operator-owned references for a separate Windows-native context; a WSL agent never executes, probes, or wraps them through interop.
 
-From Windows PowerShell against the WSL checkout, launch this sample with the repo-local UNC-safe command wrapper:
+From a separate Windows-native PowerShell context against the WSL checkout, an operator can launch this sample with the repo-local UNC-safe command wrapper:
 
 ```powershell
 & "\\wsl.localhost\Ubuntu-24.04\home\operator\source\repos\OpenCodeAvalonia\run-windows.cmd"
