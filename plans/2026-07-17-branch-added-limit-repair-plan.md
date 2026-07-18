@@ -37,7 +37,7 @@ Repair the safely removable branch-added limit families identified after the fre
 - [x] Compact selected-sidecar provider projection implemented and tested upstream.
 - [x] Runtime transport/schema/process changes implemented with focused deterministic coverage.
 - [x] Selected-sidecar gitlink/pins/docs aligned in the parent candidate.
-- [ ] Focused, fast, matching slow-risk, and selected-artifact validation completed.
+- [x] Focused, fast, matching slow-risk, and selected-artifact validation completed.
 - [ ] Required independent hard-risk review completed and findings resolved.
 - [ ] Task-branch handoff commit created.
 
@@ -65,7 +65,7 @@ Selected local upstream commit: `8f0aa6adab51a8d1004dd64414a530736794db58` on `a
 
 ## Validation Evidence
 
-- Upstream provider HTTP test: passed 6, skipped 1, failed 0, 247 assertions.
+- Final upstream provider HTTP test: passed 6, skipped 1, failed 0, 688 assertions.
 - Upstream changed-file Prettier check: passed.
 - Upstream JavaScript SDK regeneration: passed; generated client includes `/provider/runtime`.
 - Upstream JavaScript SDK typecheck and generated-file Prettier check: passed.
@@ -79,3 +79,16 @@ Selected local upstream commit: `8f0aa6adab51a8d1004dd64414a530736794db58` on `a
 - Cumulative hard-risk review `session-id-0220` reviewed parent `51b1d0152cd47a4a752356d1188c8efdcf904430..79ae4d9959436d6cec949b07df92f16c88b16856` and upstream `91dd2fc84f8803c40efdff7c670d6ecf2aac0429..a344f8573ded7a9ac9cab355ea37ff7d06748f03`.
 - Accepted repairs: restore bounded compact-route reading; retain the managed deadline because cancellation ownership is not guaranteed; make compact provider defaults/schema parsing coherent and strict; restore typed event identity checks at actual routing consumers; derive stdout capacity from the exact maximum LF/CRLF envelope and prove independent stderr retention; reconcile live docs and plan state.
 - The review's broad aggregate-allocation concern is bounded by the retained 80 MiB global-event envelope and the HTTP byte/depth/token/normalized-memory profiles. This task restores typed routing identities but does not promote a redesign of the already accepted unbounded lossless event queue or every pre-existing parser consumer.
+
+## Final Candidate Validation
+
+- Final parent validation candidate: `2bfb995b7b974d141a167841a5341110c2e83120`.
+- Final selected upstream source/gitlink: `8f0aa6adab51a8d1004dd64414a530736794db58`; upstream branch and worktree remained clean after forced exact-source build.
+- Focused repaired-boundary tests: passed 9/9, covering strict compact provider rejection, over-limit compact provider body rejection, typed global-event session identity, producer-valid approval patterns, shared bootstrap, long descriptions/large arrays, and independent exact WSL output budgets.
+- Focused SidecarEnsure source/identity tests: passed 345, skipped 1, failed 0.
+- Forced exact-selected-source sidecar build: passed and recorded as source-workspace-cold; dependency-cache-cold is not claimed.
+- Final serialized solution build: passed with 0 warnings and 0 errors.
+- Canonical fast suite final run: passed 2,378, skipped 4, failed 0. Two earlier runs exposed three unrelated intermittent failures: `RuntimeOverlaysLiveCompactionSummaryTextWithoutDowngradingAuthoritativeBoundary`, `RenderedTranscriptRichProseIslandGroupsHeadingAndSafeAdjacentMarkdown`, and `RevertVisibilityCancelsInFlightAcquisitionAndRedoReacquiresCurrentTask`; each exact rerun passed 1/1 before the clean final suite.
+- Final helper-driven all-slow suite: passed 36, skipped 0, failed 0. An earlier pre-review all-slow run had one timing-sensitive active-follow-up failure; its exact rerun passed 1/1 and its full `Risk=RuntimeSidecar` rerun passed 64/64. `Risk=RuntimePolling` passed 3/3.
+- Final pin/gitlink equality, upstream cleanliness, `git diff --check`, unresolved-conflict scan, and targeted stale-wording scans: passed.
+- Windows native provider/UI proof and managed Windows-to-WSL lifecycle proof remain operator-owned and not run. Upstream publication remains unauthorized; the retained task worktree is required.
