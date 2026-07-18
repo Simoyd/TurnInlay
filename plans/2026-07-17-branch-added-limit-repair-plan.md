@@ -38,8 +38,8 @@ Repair the safely removable branch-added limit families identified after the fre
 - [x] Runtime transport/schema/process changes implemented with focused deterministic coverage.
 - [x] Selected-sidecar gitlink/pins/docs aligned in the parent candidate.
 - [x] Focused, fast, matching slow-risk, and selected-artifact validation completed.
-- [ ] Required independent hard-risk review completed and findings resolved.
-- [ ] Task-branch handoff commit created.
+- [x] Required independent hard-risk review completed and findings resolved.
+- [x] Task-branch handoff commits created.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -80,6 +80,7 @@ Selected local upstream commit: `8f0aa6adab51a8d1004dd64414a530736794db58` on `a
 - Accepted repairs: restore bounded compact-route reading; retain the managed deadline because cancellation ownership is not guaranteed; make compact provider defaults/schema parsing coherent and strict; restore typed event identity checks at actual routing consumers; derive stdout capacity from the exact maximum LF/CRLF envelope and prove independent stderr retention; reconcile live docs and plan state.
 - The review's broad aggregate-allocation concern is bounded by the retained 80 MiB global-event envelope and the HTTP byte/depth/token/normalized-memory profiles. This task restores typed routing identities but does not promote a redesign of the already accepted unbounded lossless event queue or every pre-existing parser consumer.
 - Targeted re-review in the same session at parent `23f5d0321a2322aa78d8e4783c6799b0ec5cffdc` resolved OCA-CR-01, OCA-CR-02, OCA-CR-05, and OCA-CR-06, and left two P1 residuals: case-ambiguous compact variant IDs and malformed-present event identities falling back to nested/absent semantics. The candidate now rejects case-insensitive variant duplicates, rejects malformed-present outer and nested routing identities, and treats whitespace required tool identities as malformed; focused proof is pending final broad reruns.
+- Final targeted remediation review in the same session verified candidate `715dc3c6d45da4067a04f48cb8a4e0ae5c010119`: OCA-RR-01 and OCA-RR-02 are resolved, no material P0/P1 finding remains, and no further source repair or remediation review is required.
 
 ## Safety Candidate Validation Before Targeted Residuals
 
