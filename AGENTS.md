@@ -171,6 +171,7 @@ Use `docs/playbooks/future-consideration-promotion-gate.md` when classification 
 
 ## Avalonia And Sample Rules
 
+- Avalonia Developer Tools are prohibited in this repository. Do not add or install `AvaloniaUI.DiagnosticsSupport`, `AvaloniaUI.DeveloperTools`, `Avalonia.Diagnostics`, `.WithDeveloperTools()`, `AttachDeveloperTools()`, or `AttachDevTools()`, even when generic Avalonia documentation or MCP guidance recommends diagnostics migration. Headless tests, Skia snapshots, Live Smoke rendering, and normal application behavior do not depend on Developer Tools.
 - The main UI artifact should start as one embeddable `UserControl`; move to a custom control only if templating/styling needs justify it.
 - Keep Avalonia-specific code at the control layer. If upstream OpenCode code needs seams, keep them generic enough for future non-Avalonia consumers.
 - Keep the control independent of top-level `Window`, navigation shell, DI container, or global app service assumptions.

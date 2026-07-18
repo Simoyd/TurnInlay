@@ -23,11 +23,7 @@ internal static class Program
 
     public static AppBuilder BuildAvaloniaApp()
     {
-        var builder = AppBuilder.Configure<App>()
+        return AppBuilder.Configure<App>()
             .UsePlatformDetect();
-#if DEBUG
-        builder = builder.WithDeveloperTools();
-#endif
-        return builder;
     }
 }

@@ -48,7 +48,7 @@ Repair the safely removable branch-added limit families identified after the fre
 | Windows native launch/provider catalog | Normal Windows SampleHost launch and fresh-pane catalog | WSL agent cannot use Windows interop | None | Operator-owned, not run |
 | Managed Windows-to-WSL lifecycle | Real packaged managed-WSL provisioning and launch | WSL agent cannot invoke Windows WSL host route | None | Operator-owned, not run |
 | Upstream publication | Remote-reachable selected gitlink | Push not authorized | None | Local-only; retain worktree |
-| Avalonia Developer Tools installation | `AvaloniaUI.DeveloperTools` available | No blocker | None | Already installed; package and required app hooks present |
+| Avalonia Developer Tools | Optional diagnostics tooling | Superseded after this plan's validation by `docs/decisions/2026-07-17-no-avalonia-devtools.md` | Removed from repository and WSL | No longer part of current repository truth |
 | Managed transport deadline removal | Guaranteed cancellation owner for shared bootstrap and ordinary managed requests | Current shared operations can outlive a cancelled waiter or remain pending while the sidecar stays alive | Retain the existing 30-second deadline | Safety-blocked; unchanged and advised |
 
 Selected local upstream commit: `8f0aa6adab51a8d1004dd64414a530736794db58` on `avalonia/event-runtime-convergence`.

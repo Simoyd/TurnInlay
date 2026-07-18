@@ -2,7 +2,9 @@
 
 Date: 2026-07-10
 
-Status: Accepted; supersedes `docs/decisions/2026-05-21-no-avalonia-devtools-support.md`
+Status: Superseded by `docs/decisions/2026-07-17-no-avalonia-devtools.md`
+
+Supersession note: Avalonia Developer Tools are no longer included in this repository. The decision below remains historical evidence for the temporary DEBUG-only integration and its single-attachment safety rule.
 
 ## Decision
 
