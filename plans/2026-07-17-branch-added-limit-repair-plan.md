@@ -93,3 +93,11 @@ Selected local upstream commit: `8f0aa6adab51a8d1004dd64414a530736794db58` on `a
 - Final helper-driven all-slow suite: passed 36, skipped 0, failed 0. An earlier pre-review all-slow run had one timing-sensitive active-follow-up failure; its exact rerun passed 1/1 and its full `Risk=RuntimeSidecar` rerun passed 64/64. `Risk=RuntimePolling` passed 3/3.
 - Final pin/gitlink equality, upstream cleanliness, `git diff --check`, unresolved-conflict scan, and targeted stale-wording scans: passed.
 - Windows native provider/UI proof and managed Windows-to-WSL lifecycle proof remain operator-owned and not run. Upstream publication remains unauthorized; the retained task worktree is required.
+
+## Targeted Residual Repair Validation
+
+- Residual repair candidate: `7fbb1e48`.
+- Solution build with sidecar provisioning disabled: passed with 0 warnings and 0 errors; the subsequent helper-driven RuntimeSidecar run refreshed and verified the selected app-local artifact.
+- Focused case-ambiguous variant and malformed-present event identity tests: passed 14/14, including valid distinct variants and producer-valid event controls.
+- Current Runtime test project in the canonical fast command: passed 1,357, skipped 4, failed 0. That command's other projects passed except for one unrelated Avalonia.Headless dispatcher-ownership failure in `WorkspaceSwitchUsesOwningTabWorkspaceWhenActiveTabChangesDuringRestart`; its exact rerun passed 1/1. The prior clean full fast run remains applicable to unchanged projects, while current affected Runtime coverage is fresh.
+- Final matching `Risk=RuntimeSidecar` group: passed 64/64. The prior clean all-slow run remains applicable to unchanged slow surfaces; RuntimeSidecar evidence was refreshed after the residual source mutation.
