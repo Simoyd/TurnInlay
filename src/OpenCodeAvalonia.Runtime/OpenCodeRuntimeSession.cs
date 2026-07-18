@@ -14499,9 +14499,16 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     }
 
                     var parsedVariants = new List<string>();
+                    var variantIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                     foreach (var variant in variantObject.EnumerateObject())
                     {
-                        parsedVariants.Add(ValidateCompactIdentity(variant.Name, "variant ID"));
+                        var variantId = ValidateCompactIdentity(variant.Name, "variant ID");
+                        if (!variantIds.Add(variantId))
+                        {
+                            throw new InvalidOperationException("The /provider/runtime route returned case-ambiguous model variants.");
+                        }
+
+                        parsedVariants.Add(variantId);
                         if (variant.Value.ValueKind != JsonValueKind.Null)
                         {
                             throw new InvalidOperationException("The /provider/runtime route returned incompatible model variant data.");

@@ -79,8 +79,9 @@ Selected local upstream commit: `8f0aa6adab51a8d1004dd64414a530736794db58` on `a
 - Cumulative hard-risk review `session-id-0220` reviewed parent `51b1d0152cd47a4a752356d1188c8efdcf904430..79ae4d9959436d6cec949b07df92f16c88b16856` and upstream `91dd2fc84f8803c40efdff7c670d6ecf2aac0429..a344f8573ded7a9ac9cab355ea37ff7d06748f03`.
 - Accepted repairs: restore bounded compact-route reading; retain the managed deadline because cancellation ownership is not guaranteed; make compact provider defaults/schema parsing coherent and strict; restore typed event identity checks at actual routing consumers; derive stdout capacity from the exact maximum LF/CRLF envelope and prove independent stderr retention; reconcile live docs and plan state.
 - The review's broad aggregate-allocation concern is bounded by the retained 80 MiB global-event envelope and the HTTP byte/depth/token/normalized-memory profiles. This task restores typed routing identities but does not promote a redesign of the already accepted unbounded lossless event queue or every pre-existing parser consumer.
+- Targeted re-review in the same session at parent `23f5d0321a2322aa78d8e4783c6799b0ec5cffdc` resolved OCA-CR-01, OCA-CR-02, OCA-CR-05, and OCA-CR-06, and left two P1 residuals: case-ambiguous compact variant IDs and malformed-present event identities falling back to nested/absent semantics. The candidate now rejects case-insensitive variant duplicates, rejects malformed-present outer and nested routing identities, and treats whitespace required tool identities as malformed; focused proof is pending final broad reruns.
 
-## Final Candidate Validation
+## Safety Candidate Validation Before Targeted Residuals
 
 - Final parent validation candidate: `2bfb995b7b974d141a167841a5341110c2e83120`.
 - Final selected upstream source/gitlink: `8f0aa6adab51a8d1004dd64414a530736794db58`; upstream branch and worktree remained clean after forced exact-source build.

@@ -504,6 +504,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                             name = "GPT Shared",
                             capabilities = new { reasoning = false },
                             limit = new { context = 128_000 },
+                            variants = new Dictionary<string, object?> { ["low"] = null, ["high"] = null },
                         },
                     },
                 },
@@ -536,6 +537,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         Assert.Equal(1, server.CommandRequestCount);
         Assert.Equal(new OpenCodeModelSelection("openai", "gpt-shared"), first.Capabilities.CurrentModel);
         Assert.Equal(new OpenCodeModelSelection("openai", "gpt-shared"), second.Capabilities.CurrentModel);
+        Assert.Equal(["low", "high"], Assert.Single(first.Capabilities.AvailableModels).Variants);
         Assert.Equal("build", first.Capabilities.CurrentAgent);
         Assert.Equal("build", second.Capabilities.CurrentAgent);
         Assert.Equal("fresh", Assert.Single(first.Capabilities.AvailableCommands).Name);
@@ -649,6 +651,48 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             entry => entry.Kind == "bootstrap"
                 && entry.EventType == "provider"
                 && entry.Action == "unknown");
+    }
+
+    [Fact]
+    public async Task ManagedBootstrapRejectsCaseAmbiguousCompactVariants()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        server.SetProviderPayload(new
+        {
+            connected = new[] { "openai" },
+            @default = new Dictionary<string, string> { ["openai"] = "gpt-variants" },
+            all = new object[]
+            {
+                new
+                {
+                    id = "openai",
+                    name = "OpenAI",
+                    models = new Dictionary<string, object>
+                    {
+                        ["gpt-variants"] = new
+                        {
+                            id = "gpt-variants",
+                            providerID = "openai",
+                            name = "GPT Variants",
+                            capabilities = new { reasoning = false },
+                            limit = new { context = 128_000 },
+                            variants = new Dictionary<string, object?> { ["High"] = null, ["high"] = null },
+                        },
+                    },
+                },
+            },
+        });
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = Path.Combine(Path.GetTempPath(), "opencodeavalonia-ambiguous-provider-variants"),
+            CreateSessionOnStart = false,
+        });
+
+        await session.InitializeAsync();
+
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Unknown, session.RuntimeBootstrapFacts.ProviderRouteState);
+        Assert.Empty(session.Capabilities.AvailableModels);
     }
 
     [Fact]
@@ -4917,6 +4961,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     [InlineData("\"sessionID\":\"ses-target\",\"sessionId\":\"ses-other\"")]
     [InlineData("\"sessionId\":\"ses-other\",\"sessionID\":\"ses-target\"")]
     [InlineData("\"sessionID\":42")]
+    [InlineData("\"sessionID\":\"   \"")]
     public async Task GlobalHubRejectsAmbiguousOrNonStringOuterSessionAuthority(string sessionProperties)
     {
         using var server = new MultiSessionOpenCodeServer();
@@ -4937,7 +4982,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         var deliveryCountBeforeAmbiguousEvent = Volatile.Read(ref deliveries);
 
         server.PushGlobalRaw(
-            $"{{\"directory\":{JsonSerializer.Serialize(workspace)},\"payload\":{{\"type\":\"message.part.updated\",\"properties\":{{{sessionProperties},\"part\":{{\"id\":\"part-ambiguous\",\"messageID\":\"message-ambiguous\",\"type\":\"tool\",\"callID\":\"call-ambiguous\",\"tool\":\"glob\",\"state\":{{\"status\":\"running\",\"title\":\"Must not route\"}}}}}}}}}}");
+            $"{{\"directory\":{JsonSerializer.Serialize(workspace)},\"payload\":{{\"type\":\"message.part.updated\",\"properties\":{{{sessionProperties},\"part\":{{\"id\":\"part-ambiguous\",\"messageID\":\"message-ambiguous\",\"sessionID\":\"ses-target\",\"type\":\"tool\",\"callID\":\"call-ambiguous\",\"tool\":\"glob\",\"state\":{{\"status\":\"running\",\"title\":\"Must not route\"}}}}}}}}}}");
         await Task.Delay(100);
 
         Assert.Equal(deliveryCountBeforeAmbiguousEvent, Volatile.Read(ref deliveries));
@@ -4967,6 +5012,37 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             workspace,
             "message.updated",
             new { sessionID = new string('s', 4_097), info = new { sessionID = new string('s', 4_097) } });
+        await Task.Delay(100);
+
+        Assert.Equal(deliveryCountBeforeEvent, Volatile.Read(ref deliveries));
+    }
+
+    [Theory]
+    [InlineData("message.updated", "{\"sessionID\":\"ses-target\",\"info\":{\"sessionID\":42}}")]
+    [InlineData("session.updated", "{\"sessionID\":\"ses-target\",\"info\":{\"id\":\"ses-target\",\"parentID\":42}}")]
+    [InlineData("session.updated", "{\"sessionID\":\"ses-target\",\"info\":{\"id\":\"ses-target\",\"directory\":42}}")]
+    [InlineData("message.part.updated", "{\"sessionID\":\"ses-target\",\"part\":{\"id\":\"   \",\"messageID\":\"message-invalid\",\"sessionID\":\"ses-target\",\"type\":\"tool\",\"callID\":\"call-invalid\",\"state\":{\"status\":\"running\"}}}")]
+    public async Task GlobalHubRejectsMalformedPresentNestedRoutingIdentity(string eventType, string propertiesJson)
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-malformed-nested-identity");
+        await using var hub = new OpenCodeGlobalEventHub(server.Endpoint, server.CreateClient);
+        var deliveries = 0;
+        await using var subscription = await hub.SubscribeAsync(
+            workspace,
+            "ses-target",
+            (_, _) =>
+            {
+                Interlocked.Increment(ref deliveries);
+                return Task.CompletedTask;
+            },
+            CancellationToken.None);
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+        await Task.Delay(50);
+        var deliveryCountBeforeEvent = Volatile.Read(ref deliveries);
+
+        server.PushGlobalRaw(
+            $"{{\"directory\":{JsonSerializer.Serialize(workspace)},\"payload\":{{\"type\":{JsonSerializer.Serialize(eventType)},\"properties\":{propertiesJson}}}}}");
         await Task.Delay(100);
 
         Assert.Equal(deliveryCountBeforeEvent, Volatile.Read(ref deliveries));

@@ -1415,9 +1415,18 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
 
     private static bool HasBoundedIdentity(JsonElement element, string propertyName)
     {
-        return element.TryGetProperty(propertyName, out var property)
-               && property.ValueKind == JsonValueKind.String
-               && property.GetString() is { Length: > 0 and <= MaxIdentityCodeUnits };
+        if (!element.TryGetProperty(propertyName, out var property))
+        {
+            return false;
+        }
+
+        if (property.ValueKind != JsonValueKind.String)
+        {
+            throw new JsonException($"OpenCode global event {propertyName} has an invalid identity type.");
+        }
+
+        _ = ValidateBoundedIdentity(property.GetString(), propertyName);
+        return true;
     }
 
     private bool DirectoryHeaderPresent => !string.IsNullOrWhiteSpace(_requestDirectory);
@@ -1448,7 +1457,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                 if (property.Value.ValueKind != JsonValueKind.String
                     || string.IsNullOrWhiteSpace(property.Value.GetString()))
                 {
-                    return new GlobalEventSessionIdExtraction(null, null, hasSessionID, hasSessionId, observedLowercaseValue);
+                    throw new JsonException($"OpenCode global event {property.Name} has an invalid identity value.");
                 }
 
                 var sessionId = ValidateBoundedIdentity(property.Value.GetString(), property.Name);
@@ -1744,8 +1753,17 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
 
     private static string? GetOptionalBoundedIdentity(JsonElement element, string propertyName)
     {
-        var value = GetOptionalString(element, propertyName);
-        return value is null ? null : ValidateBoundedIdentity(value, propertyName);
+        if (!element.TryGetProperty(propertyName, out var property))
+        {
+            return null;
+        }
+
+        if (property.ValueKind != JsonValueKind.String)
+        {
+            throw new JsonException($"OpenCode global event {propertyName} has an invalid identity type.");
+        }
+
+        return ValidateBoundedIdentity(property.GetString(), propertyName);
     }
 
     private static string ValidateBoundedIdentity(string? value, string description)
