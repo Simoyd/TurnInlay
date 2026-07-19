@@ -2,7 +2,11 @@
 
 Date: 2026-05-02
 
-Status: Accepted
+Status: Accepted; superseded in part by the 2026-07-19 unattended-resolution policy
+
+## Supersession Note
+
+`AGENTS.md` and `docs/playbooks/future-consideration-promotion-gate.md` supersede this decision's mandatory mid-run question behavior. Speculative items still remain out of current scope by default, but agents now inspect available current authority, continue unaffected work, and block only a path that depends on an unresolved current contract or scope decision. The original rationale and non-promotion rule remain valid historical context.
 
 ## Decision
 Future-looking, deferred, maybe-someday, research-only, historical, external/upstream-owned, or transient conversational items are not current obligations by default.
