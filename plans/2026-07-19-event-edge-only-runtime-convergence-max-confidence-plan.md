@@ -3,7 +3,7 @@
 Date: 2026-07-19
 Terminal synthesis: 2026-07-20
 
-Status: terminal planning synthesis closed and implementation authority received. WU0/WU1 direct repairs and the approved unified Runner ownership repair are complete in clean local upstream commits `U1` and `U2`. Parent event-ordering, current-epoch baseline/write-permit, event-owned projection, no-polling implementation, broad Runtime migration, selected-source pin rotation, exact-artifact proof, selected-sidecar cancellation/follow-up proof, manual compact-follow-up observation, and final fast/all-slow validation are complete locally. Provisional parent candidate `P1` is `79e0a56e`; the commit containing this final evidence/docs reconciliation and post-`P1` remediation is the local handoff delta. B-01 is retired and the former B-03a/B-03b ownership paths are resolved. This handoff remains **not** claimed `planning-saturated` and does not claim an exact byte-for-byte Plan v3 restoration.
+Status: terminal planning synthesis closed and implementation authority received. WU0/WU1 direct repairs and the approved unified Runner ownership repair are complete in clean local upstream commits `U1` and `U2`. Parent event-ordering, current-epoch baseline/write-permit, event-owned projection, no-polling implementation, broad Runtime migration, selected-source pin rotation, exact-artifact proof, selected-sidecar cancellation/follow-up proof, manual compact-follow-up observation, final fast/all-slow validation, and the local parent handoff commits are complete. Provisional parent candidate `P1` is `79e0a56e`; the final evidence/docs reconciliation and post-`P1` remediation are committed after it on the retained task branch. B-01 is retired and the former B-03a/B-03b ownership paths are resolved. This handoff remains **not** claimed `planning-saturated` and does not claim an exact byte-for-byte Plan v3 restoration.
 
 Architectural baseline: frozen Plan v3, SHA-256 `7dfc6cf3266d12bfeed4134dadd74c25e0a955866ddea8cf81d453e65e5207a1`, 106,783 bytes, 734 lines.
 
@@ -11,7 +11,7 @@ Review evidence source: frozen Plan v4, SHA-256 `f582ef5c27294e2698ca81ea0e3d93c
 
 Confidence: focused upstream source, generated-contract, Runtime, selected-sidecar exact-artifact, fast-suite, slow-risk, and manual Live Smoke evidence is recorded below. Publication is not a prerequisite for these completed local phases.
 
-Next action: create the coherent local parent handoff commit containing this final reconciliation, retain the assigned worktree while upstream `U2` is local-only, and defer publication until separately authorized.
+Next action: retain the assigned worktree while upstream `U2` is local-only and defer publication until separately authorized.
 
 ## Decisions for Review
 
