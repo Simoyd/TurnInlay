@@ -250,19 +250,19 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
             _childRoutes.Clear();
             diagnosticObservers = _diagnosticObservers.ToArray();
             _diagnosticObservers.Clear();
+            foreach (var subscriber in subscribers)
+            {
+                subscriber.Stop();
+            }
+
+            foreach (var subscriber in catalogSubscribers)
+            {
+                subscriber.Stop();
+            }
+
             _disposeCts.Cancel();
             _startup?.TrySetCanceled(_disposeCts.Token);
             streamTask = _streamTask;
-        }
-
-        foreach (var subscriber in subscribers)
-        {
-            subscriber.Stop();
-        }
-
-        foreach (var subscriber in catalogSubscribers)
-        {
-            subscriber.Stop();
         }
 
         foreach (var observer in diagnosticObservers)
@@ -441,9 +441,9 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                     _subscribersBySessionId.Remove(subscriber.SessionId);
                 }
             }
-        }
 
-        subscriber.Stop();
+            subscriber.Stop();
+        }
         await subscriber.Completion.ConfigureAwait(false);
     }
 
@@ -453,9 +453,8 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
         {
             subscriber.IsDisposed = true;
             _catalogSubscribers.Remove(subscriber);
+            subscriber.Stop();
         }
-
-        subscriber.Stop();
         return ValueTask.CompletedTask;
     }
 
@@ -592,16 +591,15 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
             _terminalFailure ??= exception;
             subscribers = _subscribersBySessionId.Values.SelectMany(static group => group).ToArray();
             catalogSubscribers = _catalogSubscribers.ToArray();
-        }
+            foreach (var subscriber in subscribers)
+            {
+                subscriber.Fail(exception, "hub-terminal");
+            }
 
-        foreach (var subscriber in subscribers)
-        {
-            subscriber.Fail(exception, "hub-terminal");
-        }
-
-        foreach (var subscriber in catalogSubscribers)
-        {
-            subscriber.Fail(exception);
+            foreach (var subscriber in catalogSubscribers)
+            {
+                subscriber.Fail(exception);
+            }
         }
     }
 
@@ -633,16 +631,15 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
             {
                 _childRoutes.Remove(key);
             }
-        }
+            foreach (var subscriber in subscribers)
+            {
+                subscriber.Fail(exception, "workspace-terminal");
+            }
 
-        foreach (var subscriber in subscribers)
-        {
-            subscriber.Fail(exception, "workspace-terminal");
-        }
-
-        foreach (var subscriber in catalogSubscribers)
-        {
-            subscriber.Fail(exception);
+            foreach (var subscriber in catalogSubscribers)
+            {
+                subscriber.Fail(exception);
+            }
         }
     }
 
@@ -1133,35 +1130,22 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                     .Where(subscriber => SubscriberMatchesDirectory(subscriber, delivery.Directory))
                     .ToArray()
                 : [];
-        }
-
-        var sessionIdDirectoryMismatchTolerated = sessionIdDirectoryMismatchToleratedSubscribers is { Count: > 0 };
-        if (subscribers.Length > 0)
-        {
-            directoryMismatchDrop = false;
-        }
-
-        foreach (var subscriber in subscribers)
-        {
-            if (subscriber.IsDisposed)
+            if (subscribers.Length > 0)
             {
-                continue;
+                directoryMismatchDrop = false;
             }
 
-            var subscriberSessionIdDirectoryMismatchTolerated = sessionIdDirectoryMismatchToleratedSubscribers?.Contains(subscriber) == true;
-            var subscriberDelivery = CreateSubscriberDelivery(delivery, subscriber, subscriberSessionIdDirectoryMismatchTolerated) with
+            foreach (var subscriber in subscribers)
             {
-                ParentRouteRetraction = parentRouteRetractionSubscribers?.Contains(subscriber) == true,
-            };
-            if (!subscriber.TryEnqueue(subscriberDelivery))
-            {
-                continue;
+                var subscriberSessionIdDirectoryMismatchTolerated = sessionIdDirectoryMismatchToleratedSubscribers?.Contains(subscriber) == true;
+                var subscriberDelivery = CreateSubscriberDelivery(delivery, subscriber, subscriberSessionIdDirectoryMismatchTolerated) with
+                {
+                    ParentRouteRetraction = parentRouteRetractionSubscribers?.Contains(subscriber) == true,
+                };
+                subscriber.TryEnqueue(subscriberDelivery);
             }
-        }
 
-        foreach (var subscriber in catalogSubscribers)
-        {
-            if (!subscriber.IsDisposed)
+            foreach (var subscriber in catalogSubscribers)
             {
                 subscriber.TryEnqueue(new OpenCodeGlobalEventCatalogSignal(
                     delivery.EventType!,
@@ -1171,6 +1155,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
             }
         }
 
+        var sessionIdDirectoryMismatchTolerated = sessionIdDirectoryMismatchToleratedSubscribers is { Count: > 0 };
         var dispatchAction = subscribers.Length == 0
             ? (directoryMismatchDrop ? "drop-directory-mismatch" : "drop-no-subscriber")
             : sessionIdDirectoryMismatchTolerated ? "delivered-session-id-directory-mismatch" : "delivered";
@@ -2072,6 +2057,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
         private long _itemHighWater;
         private long _logicalByteHighWater;
         private int _processing;
+        private int _completed;
         private string? _terminalReason;
         private long _unreadAtTerminal;
         private Exception? _terminalException;
@@ -2100,7 +2086,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                 SingleWriter = true,
                 AllowSynchronousContinuations = false,
             });
-            _cts = CancellationTokenSource.CreateLinkedTokenSource(hubCancellationToken);
+            _cts = new CancellationTokenSource();
             _worker = Task.Run(RunAsync);
             _ = _worker.ContinueWith(
                 static task => _ = task.Exception,
@@ -2158,16 +2144,12 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
             }
 
             _terminalReason ??= "expected-stop";
-            _unreadAtTerminal = Math.Max(0, Interlocked.Read(ref _pendingItems));
+            if (_terminalException is not null)
+            {
+                _unreadAtTerminal = Math.Max(_unreadAtTerminal, Interlocked.Read(ref _pendingItems));
+            }
 
             _deliveries.Writer.TryComplete();
-            lock (_lifetimeSync)
-            {
-                if (!_ctsDisposed)
-                {
-                    _cts.Cancel();
-                }
-            }
         }
 
         public void Fail(Exception exception, string reason = "handler-failed")
@@ -2212,7 +2194,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                         return;
                     }
 
-                    if (Volatile.Read(ref _stopped) != 0)
+                    if (Volatile.Read(ref _completed) != 0)
                     {
                         throw _terminalException
                             ?? new OperationCanceledException("The global-event subscriber terminated before the requested watermark was applied.");
@@ -2227,42 +2209,61 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
 
         private async Task RunAsync()
         {
+            var discardRemaining = false;
             try
             {
-                await foreach (var delivery in _deliveries.Reader.ReadAllAsync(_cts.Token).ConfigureAwait(false))
+                await foreach (var delivery in _deliveries.Reader.ReadAllAsync().ConfigureAwait(false))
                 {
                     var logicalBytes = Math.Max(0, delivery.LogicalByteCount);
                     Interlocked.Decrement(ref _pendingItems);
                     Interlocked.Add(ref _pendingLogicalBytes, -logicalBytes);
                     _onDequeued(logicalBytes);
+                    if (discardRemaining)
+                    {
+                        continue;
+                    }
+
                     Volatile.Write(ref _processing, 1);
                     try
                     {
                         await _handler(delivery, _cts.Token).ConfigureAwait(false);
+                    }
+                    catch (Exception exception)
+                    {
+                        _terminalReason = "handler-failed";
+                        _terminalException = exception;
+                        _unreadAtTerminal = Math.Max(_unreadAtTerminal, Interlocked.Read(ref _pendingItems));
+                        Stop();
+                        discardRemaining = true;
                     }
                     finally
                     {
                         Volatile.Write(ref _processing, 0);
                     }
 
-                    lock (_watermarkSync)
+                    if (!discardRemaining)
                     {
-                        _appliedWatermark = OpenCodeGlobalEventWatermark.Max(
-                            _appliedWatermark,
-                            new OpenCodeGlobalEventWatermark(delivery.ConnectionEpoch, delivery.EventOrdinal));
-                        var advanced = _watermarkAdvanced;
-                        _watermarkAdvanced = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                        advanced.TrySetResult();
+                        lock (_watermarkSync)
+                        {
+                            _appliedWatermark = OpenCodeGlobalEventWatermark.Max(
+                                _appliedWatermark,
+                                new OpenCodeGlobalEventWatermark(delivery.ConnectionEpoch, delivery.EventOrdinal));
+                            var advanced = _watermarkAdvanced;
+                            _watermarkAdvanced = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                            advanced.TrySetResult();
+                        }
                     }
                 }
-            }
-            catch (OperationCanceledException) when (_cts.IsCancellationRequested)
-            {
+
+                if (_terminalException is not null)
+                {
+                    throw _terminalException;
+                }
             }
             catch (Exception exception)
             {
-                _terminalReason = "handler-failed";
-                _terminalException = exception;
+                _terminalReason ??= "handler-failed";
+                _terminalException ??= exception;
                 Stop();
             }
             finally
@@ -2279,14 +2280,21 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                 }
                 lock (_watermarkSync)
                 {
-                    _watermarkAdvanced.TrySetException(
-                        _terminalException
-                        ?? new OperationCanceledException("The global-event subscriber terminated before the requested watermark was applied."));
+                    Volatile.Write(ref _completed, 1);
+                    if (_terminalException is null)
+                    {
+                        _watermarkAdvanced.TrySetResult();
+                    }
+                    else
+                    {
+                        _watermarkAdvanced.TrySetException(_terminalException);
+                    }
                 }
                 lock (_lifetimeSync)
                 {
                     if (!_ctsDisposed)
                     {
+                        _cts.Cancel();
                         _cts.Dispose();
                         _ctsDisposed = true;
                     }

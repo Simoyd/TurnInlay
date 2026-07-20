@@ -8663,11 +8663,6 @@ public sealed class MainWindow : Window
             var activityFingerprint = CreatePaneActivityFingerprint(pane);
             pane.LastKnownSessionState = args.State;
             pane.LastKnownSessionStatusText = args.StatusText;
-            if (args.State != OpenCodeSessionState.WaitingForApproval)
-            {
-                pane.HasPendingApprovalRequest = false;
-                pane.HasPendingQuestionRequest = false;
-            }
 
             if (TrackPaneSessionIdentity(pane))
             {

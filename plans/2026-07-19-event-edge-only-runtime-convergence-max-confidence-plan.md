@@ -3,7 +3,7 @@
 Date: 2026-07-19
 Terminal synthesis: 2026-07-20
 
-Status: terminal planning synthesis closed and implementation authority received. WU0 and the independently admissible WU1 direct repairs are complete in clean local upstream commit `U1`; the parent branch now includes latest `origin/dev` `7ac58f42b4dbc01dfcc72a6c826c3c248db64cb7`. B-01 is retired by current local-completion policy: parent implementation and exact-artifact validation remain unfinished, not publication-blocked. The two B-03 affected paths remain blocked. This handoff remains **not** claimed `planning-saturated` and does not claim an exact byte-for-byte Plan v3 restoration.
+Status: terminal planning synthesis closed and implementation authority received. WU0/WU1 direct repairs and the approved unified Runner ownership repair are complete in clean local upstream commits `U1` and `U2`. Parent event-ordering, current-epoch baseline/write-permit, event-owned projection, no-polling implementation, and selected-source pin rotation are in progress with focused proof passing. Broad Runtime test migration, parent commit, and exact-artifact validation remain unfinished. B-01 is retired and the former B-03a/B-03b ownership paths are resolved. This handoff remains **not** claimed `planning-saturated` and does not claim an exact byte-for-byte Plan v3 restoration.
 
 Architectural baseline: frozen Plan v3, SHA-256 `7dfc6cf3266d12bfeed4134dadd74c25e0a955866ddea8cf81d453e65e5207a1`, 106,783 bytes, 734 lines.
 
@@ -11,7 +11,7 @@ Review evidence source: frozen Plan v4, SHA-256 `f582ef5c27294e2698ca81ea0e3d93c
 
 Confidence: focused upstream source, test, generated-contract, and idempotence evidence is recorded below. Parent Runtime, selected-sidecar exact-artifact, and manual validation have not run because implementation stopped early; publication is not a prerequisite for those local phases.
 
-Next action: retain the assigned worktree and local upstream `U1`, complete WU3 and WU4 locally, record the exact local gitlink in the parent validation candidate, and defer publication until separately authorized. Do not expand the two B-03 paths.
+Next action: retain the assigned worktree and local upstream `U2`; finish the remaining advanced Runtime test migration, complete exact selected-artifact and runtime proof, then create the coherent local parent handoff commit. Defer publication until separately authorized.
 
 ## Decisions for Review
 
@@ -24,13 +24,28 @@ Next action: retain the assigned worktree and local upstream `U1`, complete WU3 
 
 ## Blockers
 
-- **B-01 retired — deferred remote closeout:** clean local upstream `U1` is `0e23ed9ef235d29c14934fe4e35821798a368cdc` on `avalonia/event-runtime-convergence-plan`. Current `AGENTS.md` and the 2026-07-20 local-completion policy require a local parent candidate to record that gitlink and complete parent implementation/validation before publication. Remote reachability is required only before authorized parent integration/push.
-- **B-03a — Compaction ownership/finality:** current Runner and compaction surfaces do not expose an existing exclusive pre-mutation phase/operation owner that can atomically finalize the required private fact before readiness. Satisfying this path requires a new Runner lifecycle contract, which the direct-repair boundary prohibits.
-- **B-03b — Prompt/command pre-effect ownership:** current prompt and command paths resolve messages and may perform plugin/template/shell effects before an existing Runner owner can be acquired. Satisfying this path requires the rejected admission/ticket ownership protocol. The independently admissible endpoint-result repairs remain in `U1`; no replacement protocol was added.
+- **B-01 retired — deferred remote closeout:** clean local upstream `U2` is `d204b35bbbf92e5ecf241fde478b41e7e6d61047` on `avalonia/event-runtime-convergence-plan`. Current `AGENTS.md` and the 2026-07-20 local-completion policy require a local parent candidate to record that gitlink and complete parent implementation/validation before publication. Remote reachability is required only before authorized parent integration/push.
+- **Former B-03a resolved:** manual and automatic compaction now share the Runner owner; selected-TUI queue and Stop semantics were audited and retained.
+- **Former B-03b resolved:** prompt and command preliminary effects now execute behind the same Runner owner; focused ownership tests pass.
 
 ## Human Decisions
 
-None. Further review was intentionally closed by explicit user instruction. Publication permission is an operational blocker, not an unresolved product decision.
+### Approved Execution Ownership Decisions — 2026-07-20
+
+1. Use one exclusive Runner owner for prompts, commands, automatic compaction, manual compaction, and all preliminary template/plugin/shell/message effects. Acquire ownership before effects and retain it through terminal settlement or cancellation.
+2. Add no new queue. Preserve and make correct existing TUI-supported queueable behavior, including queuing a prompt immediately after manual compaction. Reject only operations invalid under the existing queue/ownership contract; audit that contract before editing it.
+3. Stop intersecting compaction must match the selected TUI exactly. Audit the selected TUI before choosing cancellation, completion, rollback, or next-prompt behavior; do not guess.
+4. Manual compaction uses the same owner and is normally admitted only from the TUI-equivalent idle/queueable state. Unavailable or invalid admission performs zero mutation; verify exact TUI status/response behavior.
+5. Move prompt/command preliminary work behind ownership acquisition. Rejection or cancellation before ownership has zero effects; effects after acquisition belong to that owner.
+6. The broken basic prompt → visible output → idle and Stop → cancelled/idle lifecycle is a separate current defect and must be repaired and proven independently.
+
+## Pre-Compaction Implementation Checkpoint — 2026-07-20
+
+- Human reproduction: submitting `output pong` opens an assistant response with `Response opened. No visible Content.`, leaves only Stop enabled, and Stop has no visible effect. Treat this as a basic supported-path defect, not as an expected consequence of the former B-03 blockers.
+- First post-compaction priority: identify the exact Runtime/selected-sidecar build under test, then trace prompt admission → visible text events → transcript projection → terminal idle and abort request → cancellation/idle. Do not assume the unified ownership repair fixes this defect.
+- Ownership implementation followed the existing queue behavior and selected-TUI manual/automatic compaction plus Stop semantics. Existing queueable TUI behavior is preserved and no queue was added.
+- Trustworthy validation: the final focused event-convergence set passed 5/5; `OpenCodeRuntimeSessionSharedSidecarTests` passed 159/159; `git diff --check` passed. The broad advanced Runtime class is not green and was not rerun on the final candidate after all later edits.
+- Local state: parent work remains uncommitted in the retained assigned worktree; upstream `U2` remains clean at `d204b35bbbf92e5ecf241fde478b41e7e6d61047`; no push or final exact selected-artifact proof is complete. Two authorized Live Smoke invocations reproduced the protocol-only `step-start` fault and then proved basic `output pong` visible output/idle after the Runtime repair.
 
 ## Goal And Current Authority
 
@@ -40,7 +55,7 @@ Authority order:
 
 1. current user instructions and higher-priority safety rules;
 2. current `AGENTS.md`, decisions, product boundary, and validation policy;
-3. current contracts and source at parent `bbc8056a9efa5590ad97f30645db78b3f98ab080`, selected upstream base `8f0aa6adab51a8d1004dd64414a530736794db58`, and local upstream `U1` `0e23ed9ef235d29c14934fe4e35821798a368cdc`;
+3. current contracts and source at parent `bbc8056a9efa5590ad97f30645db78b3f98ab080`, selected upstream base `8f0aa6adab51a8d1004dd64414a530736794db58`, local direct-repair commit `U1` `0e23ed9ef235d29c14934fe4e35821798a368cdc`, and local ownership commit `U2` `d204b35bbbf92e5ecf241fde478b41e7e6d61047`;
 4. frozen Plan v3 as architectural baseline;
 5. Plan v4 and its reviews as finding evidence only.
 
@@ -185,7 +200,7 @@ A direct success never triggers a Runtime refresh. Event ordering owns local pro
 - Add compacted-range `reference.sourceMessageID` only to the current v2 contract. Do not widen the existing `/message` body contract and do not add the rejected commit header.
 - Root generation owns tracked OpenAPI and v2. Apply the narrow v1 amendment before final declaration/package emission and prove idempotence.
 - Create/verify upstream branch `avalonia/event-runtime-convergence-plan` at selected base `8f0aa6adab51a8d1004dd64414a530736794db58`, then produce clean upstream commit `U1`.
-- Record `U1` in the local parent validation candidate with Runtime pin, SidecarEnsure pin, and live selected-identity docs, then complete local exact-artifact validation. Publish/verify `U1` only during separately authorized remote closeout.
+- Record final upstream tip `U2` in the local parent validation candidate with Runtime pin, SidecarEnsure pin, and live selected-identity docs, then complete local exact-artifact validation. Publish/verify `U2` only during separately authorized remote closeout.
 - Exact-artifact proof runs only from committed `P1` and must prove selected source, gitlink, version, RID, stamp/hash, detached authority, immutable launch identity, and executed bytes.
 
 ## Accepted Finding Dispositions
@@ -287,8 +302,8 @@ Execution order is `WU0 → WU1/local U1 → WU2/local parent candidate → WU3/
 ### WU2 — Upstream source handoff
 
 - Record `U1` branch, selected base, tip, tree, clean state, generated diffs, and validation.
-- Record local-only `U1` in a local parent candidate and continue parent implementation, pins, docs, tests, sidecar proof, and validation without publication.
-- During separate authorized closeout, verify the exact approved remote/ref shape, publish or verify `U1`, and prove remote reachability before pushing the parent.
+- Record final local-only upstream tip `U2` in a local parent candidate and continue parent implementation, pins, docs, tests, sidecar proof, and validation without publication.
+- During separate authorized closeout, verify the exact approved remote/ref shape, publish or verify `U2`, and prove remote reachability before pushing the parent.
 
 ### WU3 — Parent Runtime and consumers
 
@@ -298,7 +313,7 @@ Execution order is `WU0 → WU1/local U1 → WU2/local parent candidate → WU3/
 - Implement exact write outcomes and F-05 without response-driven projection or GET confirmation.
 - Validate producer semantic archive/source echoes and F-04 without Runtime reconstruction.
 - Preserve Controls display normalization; remove only the Zellij duplicate pending-presence inference.
-- Rotate gitlink, both operational pins, and live identity docs to local `U1`, then create coherent local parent commit `P1` before publication.
+- Rotate gitlink, both operational pins, and live identity docs to local `U2`, then create coherent local parent commit `P1` before publication.
 
 ### WU4 — Exact-artifact validation and durable handoff
 
@@ -323,7 +338,7 @@ Execution order is `WU0 → WU1/local U1 → WU2/local parent candidate → WU3/
 - **AC-12:** F-04 preserves ordinary zero-part rows while proven protocol machinery remains omitted; archive counts/revision/echoes match the returned semantic body.
 - **AC-13:** pending-interaction baselines issue zero writes; exact replies require exact current revision and response; no new reuse ledger or ambiguous history exists.
 - **AC-14:** summarize 409, v2 source echo, generated artifacts, frozen-v1 summarize amendment, Runtime, docs, and tests agree; `/message` body and response-header contracts are not widened.
-- **AC-15:** local `U1`, parent gitlink, Runtime/SidecarEnsure pins, live docs, committed `P1`, and executed exact-artifact bytes identify one selected upstream commit; remote reachability is additionally required before authorized parent integration/push.
+- **AC-15:** final local upstream tip `U2`, parent gitlink, Runtime/SidecarEnsure pins, live docs, committed `P1`, and executed exact-artifact bytes identify one selected upstream commit; remote reachability is additionally required before authorized parent integration/push.
 - **AC-16:** no new API, table, state machine, background service, retry/recovery system, fallback, alternate executor, technical limit, visible UI, or unrelated platform/storage/plugin redesign enters the candidate.
 
 ## Validation Strategy
@@ -385,6 +400,19 @@ Planning validation status: **not run** for executable proof during planning. Fo
 
 `U1` contains only direct repairs: EventV2 listener fault isolation and selected-listener draining without blocking nested publication; GlobalBus synchronous observer isolation; committed-before-204 async prompts using existing `prompt(..., noReply:true)` plus the existing loop; session-scoped staged-context duplicate rejection; compacted-range source echo; ordinary zero-part archive preservation proof; and generated contract updates.
 
+### Local upstream `U2`
+
+| Field | Value |
+| --- | --- |
+| Branch | `avalonia/event-runtime-convergence-plan` |
+| Parent | `0e23ed9ef235d29c14934fe4e35821798a368cdc` (`U1`) |
+| Commit | `d204b35bbbf92e5ecf241fde478b41e7e6d61047` |
+| Commit subject | `fix(opencode): unify session runner ownership` |
+| Working state | clean after commit |
+| Remote containment | none in current tracked remote refs; deferred closeout state, not a local implementation blocker |
+
+`U2` acquires one Runner owner before prompt/command effects, attaches queued prompts and manual compaction to that owner, retains automatic compaction inside the active run, keeps noReply idle-only, and uses an internal commitment signal for exact bodyless async `204` responses. It preserves selected-TUI Stop persistence and existing transcript-backed queue behavior without adding a second queue or external confirmation API.
+
 The tracked OpenAPI regeneration has exactly 17 semantic leaf changes: `/event` parameters; the synchronous and asynchronous prompt descriptions; six accumulated source-owned selected-sidecar routes; and eight accumulated source-owned schemas including compacted range, staged context, turns, archive descriptor, and transcript window contracts. SDK and tracked OpenAPI regeneration were content-idempotent. No forbidden commit header, recovery GET, fallback, retry, technical limit, or alternate executor was added.
 
 ### Validation
@@ -397,6 +425,8 @@ The tracked OpenAPI regeneration has exactly 17 semantic leaf changes: `/event` 
 | Compacted-range/source-echo focus | passed | 2 passed, 0 failed |
 | v2 SDK generation and TypeScript emission | passed | generator completed; second run produced identical task diff |
 | Tracked OpenAPI generation | passed | second source generation produced identical semantic/content diff |
+| Runner ownership focus | passed | 32 passed, 0 failed across Runner ownership, prompt queue, noReply, manual compaction, following-prompt, and Stop persistence cases |
+| JavaScript SDK typecheck | passed | generated SDK typecheck completed after ownership repair |
 | Upstream diff checks | passed | `git diff --check` clean before commit; committed upstream worktree clean |
 | Core package typecheck | failed | only `test/environment.test.ts(9,69)` TS7053 remained; no task-file type error remained |
 | OpenCode package typecheck | failed | TS2322 in `src/mcp/index.ts`, TS2322 in `src/tool/task.ts`, and missing `registerToolCall` in `test/session/compaction.test.ts` remained |
@@ -412,10 +442,10 @@ No implementation limit or alternate path was adopted. The async endpoint uses t
 2. Reread current authority and preflight the retained task worktree.
 3. Execute WU0 and stop any row that requires architecture beyond this handoff.
 4. Execute WU1, validate upstream source, and commit clean local `U1`.
-5. Execute WU2 by recording local `U1` in the parent validation candidate without publication.
+5. Execute WU2 by recording final local upstream tip `U2` in the parent validation candidate without publication.
 6. Execute WU3 locally, then create coherent parent `P1`.
 7. Run WU4 from committed `P1` and fix only direct defects within the admitted architecture.
-8. Publish/verify `U1` only during separately authorized remote closeout before pushing the parent.
+8. Publish/verify `U2` only during separately authorized remote closeout before pushing the parent.
 9. Do not restart planning review automatically. A new material blocker returns to the user as evidence, not as another review wave.
 
 ## Done Ledger
@@ -431,10 +461,18 @@ No implementation limit or alternate path was adopted. The async endpoint uses t
 - [x] Produce this concise terminal implementation handoff.
 - [x] Close further planning review by explicit user instruction.
 - [x] Receive later explicit implementation authority.
-- [x] Complete WU0 and convert the two non-admissible ownership paths to B-03a/B-03b.
+- [x] Complete WU0 and initially convert the two non-admissible ownership paths to B-03a/B-03b.
 - [x] Implement, validate, generate, and locally commit clean upstream `U1`.
 - [x] Record the local upstream source handoff commit and focused validation.
-- [ ] Record local `U1` in the parent validation candidate with the remaining parent implementation.
+- [x] Audit selected-TUI queue, manual/automatic compaction, and Stop semantics.
+- [x] Implement, validate, generate, and locally commit unified Runner ownership as upstream `U2`.
+- [x] Record exact local `U2` in the parent gitlink, Runtime pin, SidecarEnsure pin, and live selected-identity docs.
+- [x] Implement GlobalHub close-admission/drain ordering and accepted-prefix failure disposition with focused proof.
+- [x] Implement current-epoch event baselines and ordinary-write permits for managed-global and filtered topologies.
+- [x] Remove advanced polling, unfiltered event substitution, response-driven repair reads, and pending-disappearance confirmation.
+- [x] Add focused F-02 baseline-failure/no-projection and filtered reconnect write-permit proof.
+- [ ] Complete migration of the broad advanced Runtime test class from deleted refresh/polling assumptions; focused critical tests and all shared-sidecar tests pass, but the broad class is not yet green.
+- [x] Record local `U2` in the parent validation candidate with the remaining parent implementation.
 - [ ] Complete local parent implementation and exact-artifact work without publication.
 - [ ] Obtain publication authority only for remote closeout after local completion.
 
@@ -443,8 +481,8 @@ No implementation limit or alternate path was adopted. The async endpoint uses t
 | Item | Required proof/authority | Current state | Bypass |
 | --- | --- | --- | --- |
 | Product implementation | separate explicit implementation prompt | authority received; independent WU1 repair complete | none |
-| Direct-repair-only implementation | WU0 proves existing mechanisms cover each required path | direct event/result repairs complete; ownership paths blocked by B-03a/B-03b | no new architecture |
-| Upstream publication/recoverability | separate authorization and approved-remote containment of `U1` | not requested; deferred remote closeout at local `0e23ed9ef235d29c14934fe4e35821798a368cdc` | retained worktree/local parent candidate is the required local validation state |
+| Direct-repair-only implementation | WU0 proves existing mechanisms cover each required path | direct event/result repairs and minimum approved Runner ownership complete | no new architecture |
+| Upstream publication/recoverability | separate authorization and approved-remote containment of `U2` | not requested; deferred remote closeout at local `d204b35bbbf92e5ecf241fde478b41e7e6d61047` | retained worktree/local parent candidate is the required local validation state |
 | Exact selected behavior | committed `P1` plus source/artifact/runtime proof | deferred | source-only/fake-server proof is not completion |
 | Generator output | repository generation, idempotence, package/type proof | generated and idempotent; package typechecks retain the recorded non-task failures | hand-edited tracked OpenAPI is not completion |
 | Windows-native behavior if reached | separate Windows-native operator run | operator-owned/not run from WSL | none |

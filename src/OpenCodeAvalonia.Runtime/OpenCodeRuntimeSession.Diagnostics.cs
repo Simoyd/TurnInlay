@@ -2375,18 +2375,6 @@ public sealed partial class OpenCodeRuntimeSession
                 return "merge/notify-limited";
             }
 
-            if (latest.Source == "advanced-polling"
-                && latest.PreviousCompletionGapMs is { } previousGapMs
-                && previousGapMs >= AdvancedPollingDelay.TotalMilliseconds - 50
-                && previousGapMs <= AdvancedPollingMaxDelay.TotalMilliseconds + Math.Max(100, wall)
-                && latest.MaxRouteDurationMs.GetValueOrDefault() < 100
-                && latest.RefreshLockWaitMs < 50
-                && latest.PreflightStateLockWaitMs < 50
-                && latest.MergeStateLockWaitMs.GetValueOrDefault() < 50)
-            {
-                return "advanced-polling/idle-limited";
-            }
-
             return "unknown";
         }
 

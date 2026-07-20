@@ -455,9 +455,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     }
 
     [Fact]
-    [Trait("Speed", "Slow")]
-    [Trait("Risk", "RuntimePolling")]
-    public async Task ManagedGlobalHubNeverStartsAdvancedPollingAcrossFullKeepAliveWindow()
+    public async Task ManagedGlobalHubUsesOnlyGlobalEventStreamAfterSubmit()
     {
         using var server = new MultiSessionOpenCodeServer();
         var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
@@ -469,16 +467,57 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 
         await session.InitializeAsync();
         await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+        var transcriptRequestsAfterBaseline = server.TranscriptWindowRequestCount;
         await session.SubmitAsync("managed topology must remain event driven");
 
-        await Task.Delay(TimeSpan.FromMilliseconds(3500));
-
-        Assert.Null(GetAdvancedPollingTask(session));
+        Assert.Equal(transcriptRequestsAfterBaseline, server.TranscriptWindowRequestCount);
         Assert.Empty(server.EventRequestPaths);
         Assert.DoesNotContain(
             session.ExportDiagnosticSnapshot().Events,
             entry => string.Equals(entry.Kind, "advanced-polling", StringComparison.Ordinal)
                 || string.Equals(entry.Action, "fast-transcript-repair", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ManagedReconnectBaselineFailureKeepsWritesClosedAndDiscardsAcceptedEvents()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-baseline-failure");
+        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            CreateSessionOnStart = true,
+        });
+
+        await session.InitializeAsync();
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+
+        var baselineEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseBaseline = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        server.GateTranscriptWindowRoute(session.SessionId, baselineEntered, releaseBaseline);
+        server.CloseGlobalEventStreams();
+        await baselineEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+
+        var promptRequests = server.PromptSessionIds.Count;
+        var submitError = await Assert.ThrowsAsync<InvalidOperationException>(() => session.SubmitAsync("must remain closed"));
+        Assert.Contains("ordinary writes are closed", submitError.Message, StringComparison.Ordinal);
+        Assert.Equal(promptRequests, server.PromptSessionIds.Count);
+
+        server.SetMessages(session.SessionId, [server.CreateAssistantMessage("msg-discarded-baseline", "MUST NOT PROJECT")]);
+        server.PushGlobalEvent(workspace, "message.updated", new { sessionID = session.SessionId });
+        server.TranscriptWindowStatusCode = HttpStatusCode.InternalServerError;
+        releaseBaseline.TrySetResult(true);
+
+        await WaitUntilAsync(() => session.State == OpenCodeSessionState.Faulted, TimeSpan.FromSeconds(3));
+        await WaitUntilAsync(
+            () => leaseProvider.GetGlobalEventHub(workspace)?.GetQueueSnapshot().Subscribers.Any(item =>
+                item.SessionId == session.SessionId
+                && item.TerminalReason is not null
+                && item.PendingItems == 0
+                && item.UnreadAtTerminal >= 1) == true,
+            TimeSpan.FromSeconds(3));
+        Assert.DoesNotContain(session.Messages, message => HasText(message, "MUST NOT PROJECT"));
     }
 
     [Fact]
@@ -1505,8 +1544,15 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 
         await parent.InitializeAsync();
         await requestEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
-        await InvokeAcceptedRuntimeRevertCursorAsync(parent, messageId).WaitAsync(TimeSpan.FromSeconds(3));
+        var transcriptRequests = server.TranscriptWindowRequestCount;
+        server.PushGlobalEvent(workspace, "session.updated", new
+        {
+            sessionID = parentSessionId,
+            info = new { id = parentSessionId, title = "New session", directory = workspace, revert = new { messageID = messageId } },
+        });
+        await Task.Delay(100);
         releaseRequest.TrySetResult(true);
+        await WaitUntilAsync(() => server.TranscriptWindowRequestCount > transcriptRequests, TimeSpan.FromSeconds(3));
 
         Assert.Empty(parent.ChildTaskActivitySummaries);
         Assert.Empty(parent.ChildTaskLifecycles);
@@ -3191,7 +3237,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     }
 
     [Fact]
-    public async Task AcceptedUndoAndRedoInvalidatePendingChildActivity()
+    public async Task UndoRejectsHiddenChildActivityAndRedoAllowsCurrentActivity()
     {
         using var server = new MultiSessionOpenCodeServer();
         var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
@@ -3212,13 +3258,30 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
         PushPendingChildToolActivity(server, workspace, childSessionId, "undo");
         await WaitUntilAsync(() => GetPendingChildTaskActivityCount(parent) == 1, TimeSpan.FromSeconds(3));
-        await InvokeAcceptedRuntimeRevertCursorAsync(parent, "msg-revert");
-        Assert.Equal(0, GetPendingChildTaskActivityCount(parent));
+        var transcriptRequests = server.TranscriptWindowRequestCount;
+        server.PushGlobalEvent(workspace, "session.updated", new
+        {
+            sessionID = parentSessionId,
+            info = new { id = parentSessionId, title = "New session", directory = workspace, revert = new { messageID = "msg-revert" } },
+        });
+        await WaitUntilAsync(
+            () => GetPendingChildTaskActivityCount(parent) == 0 && server.TranscriptWindowRequestCount > transcriptRequests,
+            TimeSpan.FromSeconds(3));
 
         PushPendingChildToolActivity(server, workspace, childSessionId, "redo");
-        await WaitUntilAsync(() => GetPendingChildTaskActivityCount(parent) == 1, TimeSpan.FromSeconds(3));
-        await InvokeAcceptedRuntimeRevertCursorAsync(parent, null);
+        await Task.Delay(100);
         Assert.Equal(0, GetPendingChildTaskActivityCount(parent));
+        transcriptRequests = server.TranscriptWindowRequestCount;
+        server.PushGlobalEvent(workspace, "session.updated", new
+        {
+            sessionID = parentSessionId,
+            info = new { id = parentSessionId, title = "New session", directory = workspace },
+        });
+        await WaitUntilAsync(
+            () => server.TranscriptWindowRequestCount > transcriptRequests,
+            TimeSpan.FromSeconds(3));
+        PushPendingChildToolActivity(server, workspace, childSessionId, "after-redo");
+        await WaitUntilAsync(() => GetPendingChildTaskActivityCount(parent) == 1, TimeSpan.FromSeconds(3));
         Assert.Empty(parent.ChildTaskActivitySummaries);
     }
 
@@ -3246,25 +3309,23 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         var initialTimerCount = clock.CreatedTimerCount;
         var stateLock = GetStateLock(parent);
         await stateLock.WaitAsync();
-        Task undo;
+        var transcriptRequests = server.TranscriptWindowRequestCount;
         try
         {
-            undo = InvokeAcceptedRuntimeRevertCursorAsync(parent, "msg-undo-writer");
+            server.PushGlobalEvent(workspace, "session.updated", new
+            {
+                sessionID = parentSessionId,
+                info = new { id = parentSessionId, title = "New session", directory = workspace, revert = new { messageID = "msg-undo-writer" } },
+            });
             await Task.Delay(100);
             PushPendingChildToolActivity(server, workspace, childSessionId, "undo-writer");
-            await WaitUntilAsync(
-                () => parent.ExportDiagnosticSnapshot().Events.Any(entry =>
-                    entry.Kind == "sse"
-                    && entry.EventType == "message.part.updated"
-                    && entry.Action == "received"),
-                TimeSpan.FromSeconds(3));
         }
         finally
         {
             stateLock.Release();
         }
 
-        await undo.WaitAsync(TimeSpan.FromSeconds(3));
+        await WaitUntilAsync(() => server.TranscriptWindowRequestCount > transcriptRequests, TimeSpan.FromSeconds(3));
         server.PushGlobalEvent(workspace, "session.status", new
         {
             sessionID = parentSessionId,
@@ -3706,10 +3767,8 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             await parentRouted.RespondToRoutedApprovalAsync(
                 parentRouted.RoutedPendingApproval!,
                 new OpenCodeApprovalDecision("perm-child-stale-seed", OpenCodeApprovalReply.Always));
-            await WaitUntilAsync(
-                () => server.PermissionRequestCount > permissionRequestsBeforeSeedReply
-                    && parentRouted.RoutedPendingApproval is null,
-                TimeSpan.FromSeconds(3));
+            Assert.Null(parentRouted.RoutedPendingApproval);
+            Assert.Equal(permissionRequestsBeforeSeedReply, server.PermissionRequestCount);
 
             var replyIdsAfterSeed = server.PermissionReplyIds.ToArray();
             Assert.Contains("perm-child-stale-seed", replyIdsAfterSeed);
@@ -3817,7 +3876,8 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 
             server.SetPermissions(session.SessionId, [server.CreateApproval(session.SessionId, "perm-new", "edit")]);
             server.SetQuestions(session.SessionId, [server.CreateQuestion(session.SessionId, "question-new")]);
-            server.PushGlobalEvent(workspace, "permission.updated", new { sessionID = session.SessionId });
+            server.PushGlobalEvent(workspace, "permission.asked", new { sessionID = session.SessionId });
+            await WaitUntilAsync(() => session.PendingApproval?.RequestId == "perm-new", TimeSpan.FromSeconds(3));
             server.PushGlobalEvent(workspace, "question.asked", new { sessionID = session.SessionId });
 
             await WaitUntilAsync(
@@ -5258,19 +5318,28 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     }
 
     [Fact]
-    public async Task GlobalHubRetainsUnreadTerminalQueueAccounting()
+    public async Task GlobalHubHandlerFailureDrainsAcceptedPrefixWithoutProjection()
     {
         using var server = new MultiSessionOpenCodeServer();
         var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-terminal-accounting");
         await using var hub = new OpenCodeGlobalEventHub(server.Endpoint, server.CreateClient);
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var handlerCalls = 0;
         await using var subscription = await hub.SubscribeAsync(
             workspace,
             "ses-terminal-accounting",
-            async (_, cancellationToken) =>
+            async (delivery, cancellationToken) =>
             {
+                if (!string.Equals(delivery.EventType, "message.updated", StringComparison.Ordinal))
+                {
+                    return;
+                }
+
+                Interlocked.Increment(ref handlerCalls);
                 entered.TrySetResult();
-                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+                await release.Task.WaitAsync(cancellationToken);
+                throw new InvalidOperationException("baseline failed");
             },
             CancellationToken.None);
         await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
@@ -5287,11 +5356,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             TimeSpan.FromSeconds(3));
         var unappliedWatermark = subscription.CaptureEnqueuedWatermark();
         var waiterStartedBeforeTermination = subscription.WaitForAppliedWatermarkAsync(unappliedWatermark, CancellationToken.None);
-        server.PushGlobalEnvelope(null, new
-        {
-            type = "message.updated",
-            properties = new { sessionID = "ses-terminal-accounting" },
-        });
+        release.TrySetResult();
 
         await Assert.ThrowsAnyAsync<Exception>(() => subscription.Completion.WaitAsync(TimeSpan.FromSeconds(3)));
         await Assert.ThrowsAnyAsync<Exception>(() => waiterStartedBeforeTermination.WaitAsync(TimeSpan.FromSeconds(3)));
@@ -5306,6 +5371,61 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         Assert.Equal(0, terminal.PendingItems);
         Assert.Equal(0, terminal.PendingLogicalBytes);
         Assert.True(terminal.UnreadAtTerminal >= 16);
+        Assert.Equal(1, Volatile.Read(ref handlerCalls));
+    }
+
+    [Fact]
+    public async Task GlobalHubUnsubscribeClosesAdmissionThenDrainsAcceptedPrefix()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-unsubscribe-drain");
+        await using var hub = new OpenCodeGlobalEventHub(server.Endpoint, server.CreateClient);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var deliveries = new ConcurrentQueue<int>();
+        var subscription = await hub.SubscribeAsync(
+            workspace,
+            "ses-unsubscribe-drain",
+            async (delivery, cancellationToken) =>
+            {
+                if (!string.Equals(delivery.EventType, "message.updated", StringComparison.Ordinal))
+                {
+                    return;
+                }
+
+                using var document = JsonDocument.Parse(delivery.PayloadJson);
+                var index = document.RootElement.GetProperty("properties").GetProperty("index").GetInt32();
+                if (index == -1)
+                {
+                    entered.TrySetResult();
+                    await release.Task.WaitAsync(cancellationToken);
+                }
+
+                deliveries.Enqueue(index);
+            },
+            CancellationToken.None);
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+
+        server.PushGlobalEvent(workspace, "message.updated", new { sessionID = "ses-unsubscribe-drain", index = -1 });
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        for (var index = 0; index < 16; index++)
+        {
+            server.PushGlobalEvent(workspace, "message.updated", new { sessionID = "ses-unsubscribe-drain", index });
+        }
+
+        await WaitUntilAsync(
+            () => hub.GetQueueSnapshot().Subscribers.Any(item => item.SessionId == "ses-unsubscribe-drain" && item.PendingItems >= 16),
+            TimeSpan.FromSeconds(3));
+        var disposal = subscription.DisposeAsync().AsTask();
+        await Task.Delay(50);
+        Assert.False(disposal.IsCompleted);
+
+        server.PushGlobalEvent(workspace, "message.updated", new { sessionID = "ses-unsubscribe-drain", index = 99 });
+        release.TrySetResult();
+        await disposal.WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.Equal(new[] { -1 }.Concat(Enumerable.Range(0, 16)), deliveries);
+        Assert.DoesNotContain(99, deliveries);
     }
 
     [Fact]
@@ -6133,7 +6253,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     }
 
     [Fact]
-    public async Task ExternalServerEndpointKeepsPerSessionEventStreamFallback()
+    public async Task ExternalFilteredEventFailureDoesNotSubstituteUnfilteredStream()
     {
         using var server = new MultiSessionOpenCodeServer(new Uri("http://external-events.test/"));
         server.RejectFilteredEventStreams = true;
@@ -6145,15 +6265,14 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             CreateSessionOnStart = true,
         });
 
-        await session.InitializeAsync();
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(400));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => session.InitializeAsync(cancellation.Token));
 
-        await WaitUntilAsync(
-            () => server.EventRequestPaths.Contains($"/event?sessionID={Uri.EscapeDataString(session.SessionId)}")
-                && server.EventRequestPaths.Contains("/event"),
-            TimeSpan.FromSeconds(3));
+        Assert.NotEmpty(server.EventRequestPaths);
 
-        Assert.Contains($"/event?sessionID={Uri.EscapeDataString(session.SessionId)}", server.EventRequestPaths);
-        Assert.Contains("/event", server.EventRequestPaths);
+        Assert.All(server.EventRequestPaths, path =>
+            Assert.Equal($"/event?sessionID={Uri.EscapeDataString(session.SessionId)}", path));
+        Assert.DoesNotContain("/event", server.EventRequestPaths);
         Assert.Empty(server.GlobalEventRequestPaths);
     }
 
@@ -6268,15 +6387,6 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         return lease.SlowLaneLimiter;
     }
 
-    private static Task? GetAdvancedPollingTask(OpenCodeRuntimeSession session)
-    {
-        var field = typeof(OpenCodeRuntimeSession).GetField(
-            "_pollingTask",
-            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
-        Assert.NotNull(field);
-        return field!.GetValue(session) as Task;
-    }
-
     private static int GetPendingChildTaskActivityCount(OpenCodeRuntimeSession session)
     {
         var field = typeof(OpenCodeRuntimeSession).GetField(
@@ -6293,16 +6403,6 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
         Assert.NotNull(field);
         return Assert.IsType<SemaphoreSlim>(field!.GetValue(session));
-    }
-
-    private static async Task InvokeAcceptedRuntimeRevertCursorAsync(OpenCodeRuntimeSession session, string? revertMessageId)
-    {
-        var method = typeof(OpenCodeRuntimeSession).GetMethod(
-            "ApplyAcceptedRuntimeRevertCursorAsync",
-            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
-        Assert.NotNull(method);
-        var task = Assert.IsAssignableFrom<Task>(method!.Invoke(session, [revertMessageId]));
-        await task.ConfigureAwait(false);
     }
 
     private static int GetPendingChildTaskActivityPartCount(OpenCodeRuntimeSession session, string childSessionId)
@@ -6768,6 +6868,8 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         private TimeSpan _slowRouteDelay;
         private string? _gatedMessageSessionId;
         private RouteGate? _messageRouteGate;
+        private string? _gatedTranscriptWindowSessionId;
+        private RouteGate? _transcriptWindowRouteGate;
         private readonly List<string> _messageRequestPaths = [];
 
         public MultiSessionOpenCodeServer(Uri? endpoint = null)
@@ -6788,6 +6890,8 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         public bool EmitRawGlobalFirstEvent { get; init; }
 
         public bool RejectFilteredEventStreams { get; set; }
+
+        public HttpStatusCode TranscriptWindowStatusCode { get; set; } = HttpStatusCode.OK;
 
         private RouteGate? ProviderRouteGate { get; set; }
 
@@ -7005,6 +7109,15 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             {
                 _gatedMessageSessionId = sessionId;
                 _messageRouteGate = new RouteGate(requestEntered, releaseRequest);
+            }
+        }
+
+        public void GateTranscriptWindowRoute(string sessionId, TaskCompletionSource<bool> requestEntered, TaskCompletionSource<bool> releaseRequest)
+        {
+            lock (_sync)
+            {
+                _gatedTranscriptWindowSessionId = sessionId;
+                _transcriptWindowRouteGate = new RouteGate(requestEntered, releaseRequest);
             }
         }
 
@@ -7274,11 +7387,81 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 
         public void PushGlobalEvent(string? directory, string type, object properties)
         {
+            if (string.Equals(type, "message.updated", StringComparison.Ordinal)
+                && TryCreateCompleteMessageUpdate(properties, out var completeProperties, out var sessionId))
+            {
+                string sessionDirectory;
+                lock (_sync)
+                {
+                    sessionDirectory = _sessionDirectories.TryGetValue(sessionId, out var configuredDirectory)
+                        ? configuredDirectory
+                        : directory ?? string.Empty;
+                }
+                PushGlobalEnvelope(directory, new
+                {
+                    type,
+                    properties = completeProperties,
+                });
+                PushGlobalEnvelope(sessionDirectory, new
+                {
+                    type = "session.updated",
+                    properties = new
+                    {
+                        sessionID = sessionId,
+                        info = CreateSessionInfo(sessionId, sessionDirectory),
+                    },
+                });
+                return;
+            }
+
             PushGlobalEnvelope(directory, new
             {
                 type,
                 properties,
             });
+        }
+
+        private bool TryCreateCompleteMessageUpdate(object properties, out object completeProperties, out string sessionId)
+        {
+            using var propertiesDocument = JsonDocument.Parse(JsonSerializer.Serialize(properties));
+            var root = propertiesDocument.RootElement;
+            sessionId = root.TryGetProperty("sessionID", out var sessionProperty) && sessionProperty.ValueKind == JsonValueKind.String
+                ? sessionProperty.GetString() ?? string.Empty
+                : string.Empty;
+            if (root.TryGetProperty("info", out _)
+                || string.IsNullOrWhiteSpace(sessionId))
+            {
+                completeProperties = properties;
+                return false;
+            }
+
+            lock (_sync)
+            {
+                if (!_messagesBySession.TryGetValue(sessionId, out var messagesJson))
+                {
+                    completeProperties = properties;
+                    return false;
+                }
+
+                using var messagesDocument = JsonDocument.Parse(messagesJson);
+                var latest = messagesDocument.RootElement.ValueKind == JsonValueKind.Array
+                    ? messagesDocument.RootElement.EnumerateArray().LastOrDefault()
+                    : default;
+                if (latest.ValueKind != JsonValueKind.Object
+                    || !latest.TryGetProperty("info", out var info)
+                    || info.ValueKind != JsonValueKind.Object)
+                {
+                    completeProperties = properties;
+                    return false;
+                }
+
+                completeProperties = new Dictionary<string, object?>
+                {
+                    ["sessionID"] = sessionId,
+                    ["info"] = info.Clone(),
+                };
+                return true;
+            }
         }
 
         public void PushGlobalEnvelope(string? directory, object payload)
@@ -7537,6 +7720,14 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                 if (request.Method == HttpMethod.Get && suffix == "/transcript_window")
                 {
                     Interlocked.Increment(ref _transcriptWindowRequestCount);
+                    if (TranscriptWindowStatusCode != HttpStatusCode.OK)
+                    {
+                        return new HttpResponseMessage(TranscriptWindowStatusCode)
+                        {
+                            Content = new StringContent("transcript window failed"),
+                        };
+                    }
+
                     lock (_sync)
                     {
                         var messagesJson = _messagesBySession.TryGetValue(sessionId, out var messages)
@@ -7601,7 +7792,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                         _promptSessionIds.Add(sessionId);
                     }
 
-                    return JsonResponse(new { ok = true });
+                    return new HttpResponseMessage(HttpStatusCode.NoContent);
                 }
 
                 if (request.Method == HttpMethod.Post && suffix == "/abort")
@@ -7697,6 +7888,13 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                     && string.Equals(sessionId, _gatedMessageSessionId, StringComparison.Ordinal))
                 {
                     gate = _messageRouteGate;
+                }
+                else if (gate is null
+                         && TryGetSessionPath(path, out sessionId, out suffix)
+                         && string.Equals(suffix, "/transcript_window", StringComparison.Ordinal)
+                         && string.Equals(sessionId, _gatedTranscriptWindowSessionId, StringComparison.Ordinal))
+                {
+                    gate = _transcriptWindowRouteGate;
                 }
             }
 

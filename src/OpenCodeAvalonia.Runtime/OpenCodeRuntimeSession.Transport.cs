@@ -77,16 +77,6 @@ public sealed partial class OpenCodeRuntimeSession
             NotifyChanged(OpenCodeSessionChangeKind.Error);
         }
 
-        try
-        {
-            await RefreshAllAsync(
-                refreshKind | OpenCodeSessionChangeKind.Error,
-                _disposeCts.Token,
-                mutationLockAlreadyHeld: true).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested || cancellationToken.IsCancellationRequested)
-        {
-        }
     }
 
     private async Task SendAsync(HttpMethod method, string path, object? body, CancellationToken cancellationToken)
@@ -120,6 +110,12 @@ public sealed partial class OpenCodeRuntimeSession
             EnsureNoRedirect(_httpClient!, request, response);
             var statusCode = response.StatusCode;
             await EnsureSuccessAsync(response, operationToken).ConfigureAwait(false);
+            await using var content = await response.Content.ReadAsStreamAsync(operationToken).ConfigureAwait(false);
+            var probe = new byte[1];
+            if (await content.ReadAsync(probe.AsMemory(), operationToken).ConfigureAwait(false) != 0)
+            {
+                throw new InvalidDataException("OpenCode bodyless commit response unexpectedly contained a response body.");
+            }
             return statusCode;
         }).ConfigureAwait(false);
     }
@@ -401,6 +397,7 @@ public sealed partial class OpenCodeRuntimeSession
         HttpRequestMessage request,
         CancellationToken cancellationToken)
     {
+        EnsureCurrentEventWritePermit(request.Method, request.RequestUri?.OriginalString ?? string.Empty);
         var terminalGeneration = Interlocked.Read(ref _terminalGeneration);
         var response = await _httpClient!
             .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
@@ -545,6 +542,7 @@ public sealed partial class OpenCodeRuntimeSession
             if (ReferenceEquals(httpClient, _httpClient))
             {
                 EnsureServerLeaseRunning();
+                EnsureCurrentEventWritePermit(method, path);
             }
 
             using var request = new HttpRequestMessage(method, path)

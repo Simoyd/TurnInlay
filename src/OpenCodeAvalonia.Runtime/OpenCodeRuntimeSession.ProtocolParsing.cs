@@ -712,7 +712,7 @@ public sealed partial class OpenCodeRuntimeSession
         var reference = new OpenCodeCompactionRangeReference(
             GetOptionalString(referenceElement, "markerID") ?? GetOptionalString(referenceElement, "markerId") ?? string.Empty,
             GetOptionalString(referenceElement, "tailStartID") ?? GetOptionalString(referenceElement, "tailStartId") ?? GetOptionalString(referenceElement, "tail_start_id"),
-            descriptor.SourceMessageId);
+            GetOptionalString(referenceElement, "sourceMessageID") ?? GetOptionalString(referenceElement, "sourceMessageId") ?? string.Empty);
         var complete = root.TryGetProperty("complete", out var completeElement)
                        && completeElement.ValueKind == JsonValueKind.True;
         if (!complete || status != OpenCodeCompactedTranscriptRangeStatus.Complete)
@@ -754,6 +754,7 @@ public sealed partial class OpenCodeRuntimeSession
         var archiveRevision = GetOptionalString(root, "archiveRevision");
         if (!string.Equals(descriptor.MarkerId, reference.MarkerId, StringComparison.Ordinal)
             || !RequiredEchoMatches(descriptor.TailStartMessageId, reference.TailStartMessageId)
+            || !string.Equals(descriptor.SourceMessageId, reference.SourceMessageId, StringComparison.Ordinal)
             || !string.Equals(descriptor.MarkerId, weakMessageId, StringComparison.Ordinal)
             || !string.Equals(expectedSourceGeneration, sourceGeneration, StringComparison.Ordinal)
             || !string.Equals(descriptor.ArchiveId, archiveId, StringComparison.Ordinal)

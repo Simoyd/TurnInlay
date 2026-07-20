@@ -1354,7 +1354,9 @@ public sealed class OpenCodeChildTaskAcquisitionTests
 
         SetPrivateField(session, "_revertMessageId", "missing-boundary");
         reconcile.Invoke(session, null);
-        Assert.Equal(0, GetCollectionCount(GetPrivateField(session, "_childTaskScheduledStates")));
+        await WaitUntilAsync(
+            () => GetCollectionCount(GetPrivateField(session, "_childTaskScheduledStates")) == 0,
+            TimeSpan.FromSeconds(5));
 
         SetPrivateField(session, "_revertMessageId", null);
         reconcile.Invoke(session, null);
