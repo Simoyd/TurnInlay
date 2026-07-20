@@ -1,7 +1,7 @@
 # Upstream Local Completion Policy Clarification
 
 Date: 2026-07-20
-Status: Documentation and validation complete; local handoff commit pending
+Status: Complete
 
 ## Goal
 
@@ -55,7 +55,7 @@ This is a bounded clarification of the already-landed deferred-publication polic
 - [x] Align upstream, completion-integrity, and preflight decisions.
 - [x] Align agent-facing quick-reference, dispatch, helper, current-state, and plan-routing docs.
 - [x] Run docs validation, conflict-marker scan, and targeted stale/contradiction scans.
-- [ ] Review final status/diff/staged scope and create the local task-branch handoff commit.
+- [x] Review final status/diff/staged scope and create local task-branch handoff commit `c8d62d9c4dfb8591605ede8595ec3be879329373`.
 
 ## Validation
 
@@ -65,6 +65,11 @@ This is a bounded clarification of the already-landed deferred-publication polic
 - **passed:** positive agreement scan found the local-completion rule in the top-level operating contract, workspace/publication decisions, completion-integrity and preflight decisions, docs/decision indexes, current-state truth, agent quick-reference/dispatch/head-down/helper playbooks, existing test-selection guidance, and historical-plan routing.
 - **passed:** remote-gate scan confirmed that outgoing gitlink reachability remains required before the parent push/merge-to-dev and during cleanup.
 - **not applicable:** product build/tests; this task changes documentation policy only and does not change product, build, runtime, helper-script, or test behavior.
+
+## Handoff
+
+- Policy implementation commit: `c8d62d9c4dfb8591605ede8595ec3be879329373` (`docs: require complete local upstream work`).
+- Publication/merge status: not requested; the task branch remains local in its retained assigned worktree.
 
 ## Manual Blocker And Bypass Ledger
 
