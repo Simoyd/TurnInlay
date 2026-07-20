@@ -1,6 +1,7 @@
-# Upstream Submodule Task-Branch Publication Workflow
+# Upstream Submodule Local Completion And Publication Workflow
 
 Date: 2026-04-28
+Status: Accepted; local-completion boundary clarified 2026-07-20
 
 ## Quick Rule
 If an OpenCodeAvalonia task needs an upstream OpenCode source change, commit it on a clean local task-scoped `avalonia/...` branch, record that gitlink in a local parent candidate, and build/test locally without publication. When the user later authorizes merge-to-dev or says bare `push it`, validate first, automatically publish or verify every outgoing gitlink on the exact safe `Simoyd/opencode` task branch, then update parent `origin/dev`. Never push the parent `ai/...` branch for bare `push it`.
@@ -25,7 +26,9 @@ The submodule boundary is a normal implementation boundary, not a permission bar
 
 Agents should proceed with upstream OpenCode work when the task requires a runtime seam, server route, event, capability snapshot, command resolver, compose resolver, tool descriptor, or other generic OpenCode-side hook. The expected path is to initialize `upstream/opencode` in the assigned parent task worktree, make the smallest additive upstream change, commit it on a local task branch, commit the parent gitlink and integration changes locally, validate from that exact parent candidate, and defer publication to authorized closeout.
 
-Agents should stop only for concrete process failures, unsafe state, or missing credentials. When they stop, the output must make the failed boundary obvious enough to improve this process. Do not report a vague submodule blocker.
+The worker must continue past the upstream commit and complete the whole controlled unit: aligned parent pins/gitlink, all required parent code and callers, contracts, tests, docs/plan state, current-RID sidecar proof or fail-closed posture, final local validation, and the local parent handoff commit. A missing push instruction, publication credentials, publication network access, or remote reachability is not a local implementation failure and must not cause the worker to stop, wait, or report `Blocked`/`Incomplete`.
+
+During local implementation, agents should stop only for a concrete local process failure or unsafe state that prevents the next local step. Publication credentials and remote state become relevant only after authorized closeout begins. When a real failure occurs, the output must make the failed phase and boundary obvious enough to improve this process. Do not report a vague submodule blocker.
 
 ## Mental Model
 There are two separate Git repositories involved:
@@ -39,6 +42,8 @@ There are also two separate durable commits:
 - parent OpenCodeAvalonia commit: the updated gitlink plus C# runtime/control changes, tests, docs, and plan notes
 
 The parent candidate is incomplete if only the submodule source changed. While its gitlink remains local-only, the assigned worktree must be retained and the candidate must not be represented as remotely recoverable. Runtime-consuming source changes are not supported merely because source exists; the custom sidecar artifact must contain the change or the feature must be capability-gated/fail-closed.
+
+Once the complete requested parent implementation, proof, validation, and local commits exist, the local handoff is complete even though remote closeout is not requested. `Local-only` describes recoverability/publication state; it does not describe implementation completeness.
 
 ## Scope Of Authorization
 Agents are authorized to push an upstream submodule branch only when all of these are true:
@@ -216,6 +221,8 @@ Examples:
 
 Validation failure must not leave a newly published upstream branch. Fix and rerun locally, or report the local candidate and exact failure while retaining the worktree.
 
+This local completion sequence is mandatory. Do not replace it with an early handoff after step 6, and do not wait for a push before completing steps 7 through 10.
+
 11. A local-only handoff must report all relevant pieces.
 
 Include:
@@ -239,7 +246,9 @@ Before the parent fast-forward, protected-root sync must initialize the root sub
 Before deinitializing or removing the task-worktree submodule, cleanup clears a workflow-owned proof namespace, explicitly fetches all configured-fork heads there, and proves that every local upstream branch tip is reachable from that fresh namespace. Configured or stale `origin/*` refs are not proof. Any unrecoverable branch blocks cleanup and preserves the assigned worktree; closeout must report that blocker rather than discard or implicitly publish unrelated local source. Cleanup also blocks before removal when the protected root is not clean on ancestor local `dev`, and post-cleanup verification never repairs a wrong-branch root.
 
 ## Failure Reporting Contract
-When the submodule publication process fails, report `Blocked` or `Incomplete` with this flat ledger:
+Use `Blocked` or `Incomplete` only for the phase that actually failed. During local implementation, deferred publication is not a failure. During authorized closeout, a concrete publication/reachability failure blocks only remote closeout and does not retroactively make the committed local implementation incomplete.
+
+When a local implementation step or authorized publication step fails, use this flat ledger:
 
 - stage: parent worktree verification, submodule init, upstream branch creation, upstream implementation, upstream validation, upstream commit, upstream push, reachability verification, sidecar artifact proof, parent integration, parent commit, or merge-to-dev gate
 - exact command or operation that failed
@@ -258,6 +267,9 @@ Use this report to improve the process. Do not bury the failure under generic Gi
 ## Agent Anti-Stall Rules
 - Do not avoid upstream OpenCode source edits solely because they require touching `upstream/opencode`.
 - Do not ask for or perform an upstream push merely to run local build/test; make the local parent candidate instead.
+- Do not stop after committing `upstream/opencode`; finish the complete parent implementation, docs/tests, required sidecar proof, final validation, and local parent handoff commit.
+- Do not report missing push authority, credentials, network access, or remote reachability as a local implementation blocker. Before authorized closeout those conditions are simply not applicable.
+- Treat generic unpublished-gitlink commit prohibitions as remote handoff/integration guards in this repo. They do not prohibit the retained local parent validation or handoff commits required by this decision.
 - After explicit closeout authorization, do not stop to ask again before the safe task-scoped `Simoyd/opencode` publication this decision requires.
 - Do not replace a needed upstream route/event/capability seam with fragile parent-side scraping only to avoid a submodule commit.
 - Do retain the assigned worktree and report the unpublished state when a local handoff contains a local-only gitlink.
@@ -302,16 +314,23 @@ Do not hardcode support for a new upstream seam merely because the source submod
 - Agent commits the parent gitlink but forgets to document the upstream branch/commit and artifact state.
 
 ## Block Conditions
-Stop and report `Blocked` when any of these occur:
+
+During local implementation, stop and report `Blocked` only when a concrete local condition prevents safe completion:
+
+- upstream source commit contains secrets, unrelated edits, generated junk, or questionable artifacts
+- runtime-consuming source change has no sidecar proof and no capability-gated fail-closed behavior
+- required local validation fails and cannot be fixed in scope
+- parent worktree has unrelated user changes that make a safe local commit impossible
+- the assigned submodule/worktree is unsafe, unavailable, or cannot record the required local commits
+
+During authorized remote closeout, the following additional conditions block publication or parent integration:
 
 - submodule remote is not the configured `Simoyd/opencode` fork and the correct target is unclear
-- upstream branch push requires credentials that are unavailable
+- upstream branch push requires credentials or network access that are unavailable
 - push would require force, branch deletion, tag push, release creation, or protected branch update
-- upstream source commit contains secrets, unrelated edits, generated junk, or questionable artifacts
-- parent gitlink commit is not reachable from the configured submodule remote before merge-to-dev
-- runtime-consuming source change has no sidecar proof and no capability-gated fail-closed behavior
-- required validation fails and cannot be fixed in scope
-- parent worktree has unrelated user changes that would make a safe commit impossible
+- parent gitlink commit is not reachable from the configured submodule remote before merge-to-dev and the guarded publication route cannot make it reachable
+
+None of the closeout-only conditions above authorizes an implementation-phase stop before the complete local handoff exists.
 
 ## Explicitly Rejected Alternatives
 Do not use these as normal handoff mechanisms:

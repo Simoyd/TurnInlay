@@ -9,6 +9,8 @@ For nontrivial write work, the agent must derive a flat done ledger from the use
 
 Incomplete requested work is a problem state. Partial implementation, TODO-only scaffolding, missing required validation, stale durable docs, uncommitted completed work, unresolved acceptance criteria, unsafe commit blockers, or uncertainty about whether scope is satisfied must not be described as `No problems`, `complete`, `done`, or equivalent clean handoff wording.
 
+For an upstream OpenCode task, completion of the requested local implementation is independent from optional remote closeout. A clean local upstream commit and validated local parent handoff commit may intentionally record a local-only gitlink in the retained assigned worktree. If the user has not requested publication or merge-to-dev, remote reachability, publication credentials, and parent push are not acceptance criteria and must not turn that complete local handoff into `Blocked` or `Incomplete`.
+
 Final response state lines must reserve clean state wording for cases where the completion integrity gate passes. If any requested scope remains unfinished, the state line starts from `Incomplete` or `Blocked`, names the remaining work or blocker, and says where the current partial state lives.
 
 Subagent reports are evidence only. The coordinating agent owns the final completion audit against the current diff, docs, validation output, and git state.
@@ -31,5 +33,6 @@ This repo therefore treats completion as a checked condition rather than a conve
 - Do not use `No problems` or equivalent clean wording when any requested item is unfinished, unvalidated, undocumented, unsafe to commit, or uncertain.
 - Report validation as `passed`, `failed`, `timed out`, `blocked`, `not run`, or `not applicable`; do not blur missing validation into success.
 - If a task cannot close fully, explicitly report what finished, what remains, why it remains, and where the partial state lives.
+- Distinguish `local implementation/handoff complete; publication not requested` from a publication blocker. Only call publication `blocked` after authorized closeout actually requires it and a concrete guard, credential, network, remote-state, or safety failure prevents it.
 - The coordinating agent must verify subagent claims before using them as final completion evidence.
 - If future tooling supports repo-enforced stop/completion hooks for the active agent platform, prefer a deterministic hook or guardrail that blocks clean final reporting when the done ledger is incomplete.

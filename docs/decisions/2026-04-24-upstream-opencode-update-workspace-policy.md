@@ -18,6 +18,8 @@ If the upstream update edits OpenCode source, first create the local upstream su
 
 For upstream source edits, `docs/decisions/2026-04-28-upstream-submodule-task-branch-publication.md` is the locked publication process. Local implementation and validation do not publish. A later bare `push it` or explicit merge-to-dev request authorizes the closeout owner to publish the exact clean task-scoped `avalonia/...` branch to `Simoyd/opencode` when required for outgoing gitlink fetchability, verify every outgoing gitlink, and only then update the parent `origin/dev`.
 
+No push request, missing publication credentials, unavailable publication network access, or absent remote reachability is a blocker during local implementation. The worker must continue through the complete parent integration, required sidecar proof, final validation, and local parent handoff commit; those publication concerns become active only after authorized closeout begins.
+
 If OpenCodeAvalonia product/runtime code depends on that upstream source change, the update also falls under `docs/decisions/2026-04-27-upstream-runtime-artifact-intake-gate.md`. A gitlink update is not enough to make the supported runtime use the change.
 
 An upstream update is not complete if only the upstream checkout changed, only the upstream submodule commit exists, or only chat records the decision. The parent repo commit is the required durable handoff.
@@ -35,6 +37,7 @@ The supported OpenCodeAvalonia runtime launches a custom fork sidecar artifact r
 - Do not edit, branch, merge, resolve, or commit upstream changes from the protected root checkout's submodule or another agent's upstream checkout.
 - For an upstream pointer-only update, commit the changed `upstream/opencode` gitlink in this repo's task branch with a plan/docs note explaining the target commit or release.
 - For an upstream source edit, commit the upstream OpenCode change inside the task worktree's submodule checkout first, then commit the parent repo gitlink plus aligned pins/docs/plan updates locally and validate from that parent candidate. Do not publish merely to unlock local build/test.
+- Do not stop after the upstream source commit or classify deferred publication as `Blocked`/`Incomplete`. Finish all controlled parent callers, contracts, tests, docs, sidecar intake proof, validation, and local commits required by the requested unit.
 - The generic upstream `/commit` command creates a local commit only. It must not publish by itself or replace the authorized closeout publication/reachability gate; `PublishCurrent` remains an optional explicit publication action, not a prerequisite for local validation.
 - For an upstream source edit consumed by `OpenCodeAvalonia.Runtime`, record the source-vs-artifact matrix required by the upstream runtime artifact intake gate.
 - Before marking such work complete, prove the supported sidecar artifact includes the upstream change, or document and implement capability-gated/fail-closed behavior for sidecars that do not include it.
