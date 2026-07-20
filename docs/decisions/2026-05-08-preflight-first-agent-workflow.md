@@ -25,7 +25,7 @@ Before any mutating workflow phase, an agent must answer the relevant preflight 
 - Have I reviewed the diff and checked conflicts, staged scope, and secret-looking filenames before commit?
 - For merge-to-`origin/dev`, did the user explicitly authorize closeout, is the task branch committed, and did both ancestry directions classify the state as equal/already-contained (no push), `origin/dev` ancestor of task (fast-forward push), or true divergence (stop for intent review)?
 - Did validation run after the final integration point, or is prior validation evidence explicitly recorded and still applicable?
-- If `upstream/opencode` changed, is gitlink reachability plus runtime sidecar proof/capability-gating posture recorded where required?
+- If `upstream/opencode` changed, is the local upstream commit recorded by parent `HEAD`, and is required runtime sidecar proof/capability-gating posture recorded? Remote gitlink reachability is checked only for authorized parent integration/publication or cleanup, never as a prerequisite for the local parent candidate, local build/test, or local handoff commit.
 - Is remote update a fast-forward-safe `git push origin HEAD:dev` with no force push and no task-branch push unless explicitly requested?
 - Is protected-root sync limited to clean local `dev` fast-forward and recorded-gitlink submodule alignment?
 - Is cleanup delayed until the remote update succeeded, the task branch tip is reachable from `origin/dev`, the task worktree is clean, and ignored/untracked artifacts have been classified so unknown artifacts block deletion?

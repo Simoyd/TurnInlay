@@ -2,6 +2,8 @@
 
 Plans are dated execution records. They are not automatically current authority after later work lands.
 
+Upstream publication-first wording in older plans is superseded. Current upstream tasks commit the clean upstream change locally, record it in a local parent candidate, finish all parent work and required sidecar proof, validate, and create the local parent handoff without publication. Lack of push authority/credentials/reachability is not a local blocker; use `AGENTS.md` and `docs/decisions/2026-04-28-upstream-submodule-task-branch-publication.md` before following any historical instruction that says a gitlink must be published before the local parent commit or build/test.
+
 ## Current Routing
 | Area | Current file |
 | --- | --- |
@@ -57,7 +59,7 @@ Plans are dated execution records. They are not automatically current authority 
 | Locked incomplete non-reduction work, with later supersession notes applied | `plans/2026-04-27-locked-in-incomplete-work-plan.md` |
 | Repo-wide docs optimization | `plans/2026-04-28-repo-wide-docs-optimization-plan.md` |
 | Agent workflow/documentation authority | `AGENTS.md`, the `worktree-flow` skill, `docs/decisions/2026-07-12-proportional-workflow-coordination-and-purpose-routing.md`, `docs/README.md`, `docs/architecture/current-state.md`, `docs/playbooks/agent-workflow-scripts.md`, `docs/playbooks/agent-dispatch-prompt-standard.md`, `docs/playbooks/docs-maintenance.md`, `docs/playbooks/test-selection.md`, and current decisions under `docs/decisions/`; current WSL-native execution-boundary implementation/review record in `plans/2026-07-16-wsl-native-agent-execution-boundary-plan.md`, with prior proportional-policy implementation evidence in `plans/2026-07-12-proportional-workflow-policy-plan.md` |
-| Deferred upstream publication and protected-root alignment hardening | `plans/2026-07-16-upstream-publication-closeout-fix-plan.md` is the active implementation/review/validation record; current authority remains `AGENTS.md`, the upstream publication decisions, and `docs/playbooks/agent-workflow-scripts.md`. |
+| Upstream local completion and deferred publication closeout | Current authority is `AGENTS.md`, `docs/decisions/2026-04-24-upstream-opencode-update-workspace-policy.md`, `docs/decisions/2026-04-28-upstream-submodule-task-branch-publication.md`, and `docs/playbooks/agent-workflow-scripts.md`. `plans/2026-07-16-upstream-publication-closeout-fix-plan.md` is completed implementation/review evidence for the tooling change; `plans/2026-07-20-upstream-local-completion-policy-plan.md` records the explicit anti-stall documentation clarification. |
 | C# task-worktree LSP broker workflow | `docs/playbooks/csharp-lsp-broker.md` and implementation record in `plans/2026-05-22-csharp-lsp-broker-workflow-plan.md` |
 | Agent documentation optimization implementation records | Historical execution evidence in `plans/2026-05-08-agent-docs-optimization-rc-plan.md`, `plans/2026-05-08-agent-docs-optimization-implementation-plan.md`, `plans/2026-05-08-preflight-first-agent-workflow-doc-cleanup-plan.md`, and `plans/2026-05-08-accepted-agent-workflow-doc-cleanup-plan.md` |
 | Manual blocker/bypass workflow | `docs/decisions/2026-04-28-manual-blocker-and-bypass-ledger.md`; historical implementation record in `plans/2026-04-28-manual-blocker-and-parallel-workflow-plan.md` |

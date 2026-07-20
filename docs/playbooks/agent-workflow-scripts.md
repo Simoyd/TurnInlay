@@ -60,6 +60,17 @@ Then run all reads, edits, validation, docs updates, and commits from that task 
 
 Upstream work still starts from the assigned parent OpenCodeAvalonia task worktree. Initialize or update `upstream/opencode` inside that task worktree only. If upstream source edits are needed, create a clean local commit on a task-scoped `avalonia/...` branch, update the parent gitlink and aligned pins/docs, and create a local parent candidate before SidecarEnsure validation because SidecarEnsure reads `HEAD:upstream/opencode`. Do not publish merely to unlock build/test. Retain the assigned worktree while its gitlink is local-only.
 
+The local completion order is mandatory:
+
+1. commit the clean upstream source change locally on the task-scoped `avalonia/...` branch;
+2. create a local parent candidate that records the gitlink and aligned pins;
+3. finish all required parent implementation, callers/contracts, tests, docs, and plan state;
+4. build/prove the current-RID custom sidecar when the parent runtime consumes the upstream change;
+5. run final local validation and create the parent task-branch handoff commit;
+6. retain the worktree and report publication as `not requested` while the gitlink remains local-only.
+
+Do not stop between steps 1 and 5 because publication has not been authorized or because credentials, network access, or remote reachability are unavailable. Those are closeout concerns only. In this repo, generic unpublished-gitlink commit checks guard parent remote integration; they do not prohibit the local parent candidate or local handoff commit required for exact-gitlink validation.
+
 Publishing an upstream `avalonia/...` branch for gitlink fetchability is allowed only through the publication policy or an explicit user request. Bare `push it`/merge-to-dev closeout validates first, then automatically publishes the exact final task branch if any outgoing gitlink is not already reachable from approved `origin/avalonia/...` refs. A reachable upstream source commit is not live sidecar artifact proof.
 
 ## Sidecar-Aware Slow Suite Helper
