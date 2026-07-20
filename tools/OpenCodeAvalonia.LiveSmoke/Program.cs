@@ -86,6 +86,7 @@ internal static class Program
             options.Prompt,
             options.SetupPrompt,
             options.CompactAfterSetup,
+            options.VerifyTranscriptRegions,
             options.Agent,
             $"{options.ProviderId}/{options.ModelId}",
             options.Variant,
@@ -207,6 +208,13 @@ internal static class Program
                     taskRemountCycles: 0,
                     cancellationToken);
 
+                if (options.VerifyTranscriptRegions)
+                {
+                    Console.Error.WriteLine("Expanding the completed Working region for mechanical and visual proof.");
+                    await uiHost.ExpandFirstWorkingRegionAsync(cancellationToken);
+                    await CaptureFrameAsync(frames.Count, "working-expanded", runRoot, session, control, uiHost, tokens, frames, diagnosticCollector, false, cancellationToken);
+                }
+
                 if (options.CompactAfterSetup)
                 {
                     Console.Error.WriteLine("Compacting the target session after setup and before inactive-workspace observation.");
@@ -280,6 +288,13 @@ internal static class Program
             bool? exactMetadata = response is null
                 ? null
                 : LiveSmokeValidation.HasExactResponseMetadata(response, options.Agent, selection);
+            if (options.VerifyTranscriptRegions)
+            {
+                await CaptureFrameAsync(frames.Count, "regions-collapsed", runRoot, session, control, uiHost, tokens, frames, diagnosticCollector, false, cancellationToken);
+                Console.Error.WriteLine("Expanding the descriptor-backed Compacted region for recall proof.");
+                await uiHost.ExpandFirstCompactionRegionAsync(cancellationToken);
+                await CaptureFrameAsync(frames.Count, "compaction-expanded", runRoot, session, control, uiHost, tokens, frames, diagnosticCollector, false, cancellationToken);
+            }
             await diagnosticCollector.CaptureAsync(control, session, cancellationToken);
             await diagnosticCollector.CaptureChildMessagesAsync(session, cancellationToken);
             var diagnostics = diagnosticCollector.ToEvidence();
@@ -766,6 +781,7 @@ internal static class Program
         writer.WriteLine("  --inactive-workspace-prompt <text> Optional one-time prompt for the alternate live workspace session");
         writer.WriteLine("  --setup-prompt <text>      Optional one-time target-session setup prompt before observation");
         writer.WriteLine("  --compact-after-setup      Compact the target session after the setup prompt completes");
+        writer.WriteLine("  --verify-transcript-regions Expand and capture Working/Compacted regions; requires compact setup mode");
         writer.WriteLine("  --enable-background-subagents Use a dedicated authenticated sidecar with the experimental flag");
         writer.WriteLine("  --source-profile <path>    Default: ~/.local/state/opencodeavalonia/source-dev");
         writer.WriteLine("  --out <path>               Default: ./artifacts/live-smoke");
@@ -797,6 +813,7 @@ internal sealed record LiveSmokeEvidence(
     string Prompt,
     string? SetupPrompt,
     bool CompactAfterSetupRequested,
+    bool VerifyTranscriptRegionsRequested,
     string Agent,
     string Model,
     string Variant,

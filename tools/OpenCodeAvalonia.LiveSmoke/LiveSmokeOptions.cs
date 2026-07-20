@@ -9,6 +9,7 @@ internal sealed record LiveSmokeOptions(
     string? InactiveWorkspacePrompt,
     string? SetupPrompt,
     bool CompactAfterSetup,
+    bool VerifyTranscriptRegions,
     string Agent,
     string ProviderId,
     string ModelId,
@@ -35,6 +36,7 @@ internal sealed record LiveSmokeOptions(
         var detachControlDuringTask = false;
         var enableBackgroundSubagents = false;
         var compactAfterSetup = false;
+        var verifyTranscriptRegions = false;
         for (var index = 0; index < args.Count; index++)
         {
             var argument = args[index];
@@ -89,6 +91,18 @@ internal sealed record LiveSmokeOptions(
                 }
 
                 compactAfterSetup = true;
+                continue;
+            }
+
+            if (argument == "--verify-transcript-regions")
+            {
+                if (verifyTranscriptRegions)
+                {
+                    error = "--verify-transcript-regions may be supplied only once.";
+                    return false;
+                }
+
+                verifyTranscriptRegions = true;
                 continue;
             }
 
@@ -175,6 +189,12 @@ internal sealed record LiveSmokeOptions(
             return false;
         }
 
+        if (verifyTranscriptRegions && !compactAfterSetup)
+        {
+            error = "--verify-transcript-regions requires --compact-after-setup.";
+            return false;
+        }
+
         options = new LiveSmokeOptions(
             false,
             Path.GetFullPath(workspace.Trim()),
@@ -182,6 +202,7 @@ internal sealed record LiveSmokeOptions(
             string.IsNullOrWhiteSpace(inactiveWorkspacePrompt) ? null : inactiveWorkspacePrompt.Trim(),
             string.IsNullOrWhiteSpace(setupPrompt) ? null : setupPrompt.Trim(),
             compactAfterSetup,
+            verifyTranscriptRegions,
             agent.Trim(),
             model[..separator].Trim(),
             model[(separator + 1)..].Trim(),
@@ -222,6 +243,7 @@ internal sealed record LiveSmokeOptions(
             string.Empty,
             null,
             null,
+            false,
             false,
             "build",
             "openai",

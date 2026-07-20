@@ -34,6 +34,10 @@ internal sealed record LiveSmokeRenderProof(
     int PixelHeight,
     string ScreenshotFileName,
     bool CompletedGenericTaskWithoutActivitySummary,
+    int WorkingRegionCount,
+    int CompactionRegionCount,
+    int ExpandedWorkingDetailCount,
+    int ExpandedCompactionDetailCount,
     IReadOnlyList<string> VisibleText);
 
 internal sealed class LiveSmokeUiHost
@@ -150,6 +154,12 @@ internal sealed class LiveSmokeUiHost
             .Select(static text => text.Length <= 500 ? text : text[..500] + "…")
             .ToArray();
         var completedGenericTaskWithoutActivitySummary = HasCompletedGenericTaskWithoutActivitySummary(_control);
+        var workingRegionCount = CountVisibleNamedButtons(_control, "WorkingDetailToggleButton");
+        var compactionRegionCount = CountVisibleNamedButtons(_control, "CompactionSummaryToggleButton", "ArchiveDescriptorToggleButton");
+        var expandedWorkingDetailCount = _control.GetVisualDescendants().OfType<ItemsControl>()
+            .Count(static region => region.Name == "WorkingTranscriptDetailRegion" && IsEffectivelyVisible(region));
+        var expandedCompactionDetailCount = _control.GetVisualDescendants().OfType<StackPanel>()
+            .Count(static region => region.Name == "CompactionSummaryDetailRegion" && IsEffectivelyVisible(region));
         var bitmap = _window.CaptureRenderedFrame();
         if (bitmap is null)
         {
@@ -174,8 +184,36 @@ internal sealed class LiveSmokeUiHost
                 bitmap.PixelSize.Height,
                 Path.GetFileName(screenshotPath),
                 completedGenericTaskWithoutActivitySummary,
+                workingRegionCount,
+                compactionRegionCount,
+                expandedWorkingDetailCount,
+                expandedCompactionDetailCount,
                 visibleText);
         }
+    }
+
+    internal async Task ExpandFirstWorkingRegionAsync(CancellationToken cancellationToken)
+    {
+        var button = FindVisibleNamedButton("WorkingDetailToggleButton")
+            ?? throw new InvalidOperationException("The rendered setup turn did not expose a Working transcript region.");
+        button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await WaitForVisualAsync(
+            () => _control.GetVisualDescendants().OfType<ItemsControl>()
+                .Any(static region => region.Name == "WorkingTranscriptDetailRegion" && IsEffectivelyVisible(region)),
+            cancellationToken);
+    }
+
+    internal async Task ExpandFirstCompactionRegionAsync(CancellationToken cancellationToken)
+    {
+        var button = FindVisibleNamedButton("CompactionSummaryToggleButton", "ArchiveDescriptorToggleButton")
+            ?? throw new InvalidOperationException("The rendered terminal transcript did not expose a Compacted archive region.");
+        button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await WaitForVisualAsync(
+            () => _control.GetVisualDescendants().OfType<ItemsControl>()
+                .Any(static region => region.Classes.Contains("archiveMaterializedRegion")
+                    && IsEffectivelyVisible(region)
+                    && region.ItemCount > 0),
+            cancellationToken);
     }
 
     internal async Task CloseAsync()
@@ -297,6 +335,30 @@ internal sealed class LiveSmokeUiHost
         }
 
         return false;
+    }
+
+    private Button? FindVisibleNamedButton(params string[] names)
+    {
+        var accepted = names.ToHashSet(StringComparer.Ordinal);
+        return _control.GetVisualDescendants().OfType<Button>()
+            .FirstOrDefault(button => accepted.Contains(button.Name ?? string.Empty) && IsEffectivelyVisible(button));
+    }
+
+    private static int CountVisibleNamedButtons(Control root, params string[] names)
+    {
+        var accepted = names.ToHashSet(StringComparer.Ordinal);
+        return root.GetVisualDescendants().OfType<Button>()
+            .Count(button => accepted.Contains(button.Name ?? string.Empty) && IsEffectivelyVisible(button));
+    }
+
+    private static async Task WaitForVisualAsync(Func<bool> predicate, CancellationToken cancellationToken)
+    {
+        while (!predicate())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            await PumpAsync(2);
+            await Task.Delay(25, cancellationToken);
+        }
     }
 
     private static async Task PumpAsync(int passes)

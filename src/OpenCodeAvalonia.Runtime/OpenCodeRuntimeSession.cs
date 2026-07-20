@@ -6145,6 +6145,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             case "session.compacted":
                 QueueTranscriptWindowMaterialization("session-compacted");
                 return;
+            case "session.transcript.reconciled":
+                QueueTranscriptWindowMaterialization("session-transcript-reconciled");
+                return;
             case "session.error":
                 var errorText = ExtractPromptErrorText(properties);
                 if (IsCancelledRunAbortError(properties))
@@ -6281,6 +6284,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             or "session.deleted"
             or "session.diff"
             or "session.compacted"
+            or "session.transcript.reconciled"
             or "session.error";
     }
 

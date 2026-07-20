@@ -8746,6 +8746,22 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task TranscriptReconciledEventLoadsTheIndexedWindow()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var path = $"/session/{session.SessionId}/transcript_window";
+        var before = server.CountRequests(path);
+
+        server.PushEvent("session.transcript.reconciled", new { sessionID = session.SessionId });
+
+        await WaitUntilAsync(() => server.CountRequests(path) > before, TimeSpan.FromSeconds(3));
+        Assert.Contains(session.ExportDiagnosticSnapshot().Events, entry =>
+            entry.EventType == "session.transcript.reconciled"
+            && entry.Action == "received");
+    }
+
+    [Fact]
     public async Task RuntimeBuildsProvisionalCompactionBoundaryFromLiveCompactionFacts()
     {
         using var server = new FakeOpenCodeServer();

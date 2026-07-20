@@ -32,6 +32,7 @@ public sealed class LiveSmokeTests
         Assert.Null(options.InactiveWorkspacePrompt);
         Assert.Null(options.SetupPrompt);
         Assert.False(options.CompactAfterSetup);
+        Assert.False(options.VerifyTranscriptRegions);
         Assert.False(options.StopOnGenericTask);
         Assert.False(options.DetachControlDuringTask);
         Assert.Equal(0, options.TaskRemountCycles);
@@ -122,6 +123,22 @@ public sealed class LiveSmokeTests
             out _,
             out var dependencyError));
         Assert.Contains("requires --setup-prompt", dependencyError, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TranscriptRegionVerificationRequiresCompactSetupMode()
+    {
+        Assert.True(LiveSmokeOptions.TryParse(
+            ["--prompt", "Observe", "--setup-prompt", "Prepare context", "--compact-after-setup", "--verify-transcript-regions"],
+            out var options,
+            out var error), error);
+        Assert.True(options.VerifyTranscriptRegions);
+
+        Assert.False(LiveSmokeOptions.TryParse(
+            ["--prompt", "Observe", "--verify-transcript-regions"],
+            out _,
+            out var dependencyError));
+        Assert.Contains("requires --compact-after-setup", dependencyError, StringComparison.Ordinal);
     }
 
     [Fact]

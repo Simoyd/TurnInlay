@@ -3,7 +3,7 @@
 Date: 2026-07-19
 Terminal synthesis: 2026-07-20
 
-Status: terminal planning synthesis closed and implementation authority received. WU0/WU1 direct repairs and the approved unified Runner ownership repair are complete in clean local upstream commits `U1` and `U2`. A later user-reported acceptance gap proved that Live Smoke had validated compaction lifecycle but not the required `Working`/`Compacted` region projection. The correction is now in local upstream `U3` `93ff2cd1692bd66c10b3f8888d6a9a1b3c8c3429` plus the parent projection candidate; exact selected-artifact and final Live Smoke revalidation are in progress. Earlier parent handoff commits remain historical checkpoints rather than final acceptance. B-01 is retired and the former B-03a/B-03b ownership paths are resolved. This handoff remains **not** claimed `planning-saturated` and does not claim an exact byte-for-byte Plan v3 restoration.
+Status: terminal planning synthesis closed and implementation authority received. WU0/WU1 direct repairs and the approved unified Runner ownership repair are complete in clean local upstream commits `U1` and `U2`. A later user-reported acceptance gap proved that Live Smoke had validated compaction lifecycle but not the required `Working`/`Compacted` region projection. The correction is now in local upstream `U5` `6345e29da9f5e3f06b2063fa3aac762c70da5646` plus the parent projection candidate; exact selected-artifact and final Live Smoke revalidation are in progress. Earlier parent handoff commits remain historical checkpoints rather than final acceptance. B-01 is retired and the former B-03a/B-03b ownership paths are resolved. This handoff remains **not** claimed `planning-saturated` and does not claim an exact byte-for-byte Plan v3 restoration.
 
 Architectural baseline: frozen Plan v3, SHA-256 `7dfc6cf3266d12bfeed4134dadd74c25e0a955866ddea8cf81d453e65e5207a1`, 106,783 bytes, 734 lines.
 
@@ -11,7 +11,7 @@ Review evidence source: frozen Plan v4, SHA-256 `f582ef5c27294e2698ca81ea0e3d93c
 
 Confidence: focused upstream source, generated-contract, Runtime, selected-sidecar exact-artifact, fast-suite, slow-risk, and manual Live Smoke evidence is recorded below. Publication is not a prerequisite for these completed local phases.
 
-Next action: record local `U3` in the parent candidate, rebuild the exact selected artifact, and require Live Smoke to prove collapsed/expandable `Working` and descriptor-backed `Compacted` regions before the next local handoff commit; defer publication until separately authorized.
+Next action: record local `U5` in a provisional parent candidate, rebuild the exact selected artifact, and require Live Smoke to prove collapsed/expandable `Working` and descriptor-backed `Compacted` regions before the final local handoff commit; defer publication until separately authorized.
 
 ## Decisions for Review
 
@@ -24,7 +24,7 @@ Next action: record local `U3` in the parent candidate, rebuild the exact select
 
 ## Blockers
 
-- **B-01 retired — deferred remote closeout:** clean local upstream `U3` is `93ff2cd1692bd66c10b3f8888d6a9a1b3c8c3429` on `avalonia/event-runtime-convergence-plan`. Current `AGENTS.md` and the 2026-07-20 local-completion policy require a local parent candidate to record that gitlink and complete parent implementation/validation before publication. Remote reachability is required only before authorized parent integration/push.
+- **B-01 retired — deferred remote closeout:** clean local upstream `U5` is `6345e29da9f5e3f06b2063fa3aac762c70da5646` on `avalonia/event-runtime-convergence-plan`. Current `AGENTS.md` and the 2026-07-20 local-completion policy require a local parent candidate to record that gitlink and complete parent implementation/validation before publication. Remote reachability is required only before authorized parent integration/push.
 - **Former B-03a resolved:** manual and automatic compaction now share the Runner owner; selected-TUI queue and Stop semantics were audited and retained.
 - **Former B-03b resolved:** prompt and command preliminary effects now execute behind the same Runner owner; focused ownership tests pass.
 
@@ -53,8 +53,8 @@ Next action: record local `U3` in the parent candidate, rebuild the exact select
 - Baseline rerun `artifacts/live-smoke/20260720-222241239-71a6c6a4` reproduced both root symptoms: completed reasoning/tool rows remained top-level instead of one `Working` disclosure, and manual compaction left all source rows visible with no descriptor-backed `Compacted` disclosure.
 - UI precedent brief `session-id-0111` requires reuse of the existing compact `+`/`-` disclosure, rails, detail slots, keyboard activation, and single-open archive behavior; no new chrome, icon, row, or visual limit is admitted.
 - Root mechanism: complete `IOpenCodeTranscriptWindowSession` projection prepended descriptors and returned the tail without applying its parsed authoritative turn facts, while the selected sidecar left new compaction structural changes unindexed and could not publish a completed manual compaction manifest without a synthetic/replay continuation.
-- Local upstream `U3` marks compaction structural mutations for the existing bounded index, lets the transcript-window route complete required indexing when the session is available, and publishes manual compaction at settled summary with a summary-start current tail. Parent Controls applies authoritative turn projection to complete windows, retains non-compaction Working projection while stale, and attaches a uniquely matching descriptor to the represented compaction row so expansion uses row-local recall.
-- Focused proof currently passed: upstream transcript-window suite 13/13 and complete-window Controls region tests 2/2. Exact selected-artifact Live Smoke, archive expansion, broader tests, docs checks, and final handoff remain pending.
+- Local upstream `U3` marks compaction structural mutations for the existing bounded index, lets the transcript-window route complete required indexing when the session is available, and publishes manual compaction at settled summary with a summary-start current tail. Live Smoke then proved Working projection/expansion but exposed the idle-refresh/admission race before descriptor publication. Local `U4` performs required indexing after admission release and publishes the explicit `session.transcript.reconciled` edge; local `U5` adds direct regression proof for index completion and event publication. Runtime consumes that edge through the configured event topology and reloads the authoritative window. Parent Controls applies authoritative turn projection to complete windows, retains non-compaction Working projection while stale, and attaches a uniquely matching descriptor to the represented compaction row so expansion uses row-local recall.
+- Focused proof currently passed: upstream transcript-window 13/13, Runner 28/28, post-admission reconciliation 1/1, complete-window Controls region 2/2, Runtime reconciliation-event 1/1, and Live Smoke option 23/23. The complete upstream prompt file passes 52 with one skip and retains two 30-second interrupt-test timeouts that occur before the new successful-completion reconciliation path. Exact selected-artifact Live Smoke, archive expansion, broader parent tests, docs checks, and final handoff remain pending.
 
 ## Goal And Current Authority
 
@@ -347,7 +347,7 @@ Execution order is `WU0 → WU1/local U1 → WU2/local parent candidate → WU3/
 - **AC-12:** F-04 preserves ordinary zero-part rows while proven protocol machinery remains omitted; archive counts/revision/echoes match the returned semantic body.
 - **AC-13:** pending-interaction baselines issue zero writes; exact replies require exact current revision and response; no new reuse ledger or ambiguous history exists.
 - **AC-14:** summarize 409, v2 source echo, generated artifacts, frozen-v1 summarize amendment, Runtime, docs, and tests agree; `/message` body and response-header contracts are not widened.
-- **AC-15:** final local upstream tip `U2`, parent gitlink, Runtime/SidecarEnsure pins, live docs, committed `P1`, and executed exact-artifact bytes identify one selected upstream commit; remote reachability is additionally required before authorized parent integration/push.
+- **AC-15:** final local upstream tip `U5`, parent gitlink, Runtime/SidecarEnsure pins, live docs, committed parent candidate, and executed exact-artifact bytes identify one selected upstream commit; remote reachability is additionally required before authorized parent integration/push.
 - **AC-16:** no new API, table, state machine, background service, retry/recovery system, fallback, alternate executor, technical limit, visible UI, or unrelated platform/storage/plugin redesign enters the candidate.
 
 ## Validation Strategy
@@ -450,6 +450,12 @@ The tracked OpenAPI regeneration has exactly 17 semantic leaf changes: `/event` 
 | Complete helper-driven slow suite | passed | first run had one task-receipt provider-script timeout after 15 Runtime passes; exact rerun passed 1/1; final all-slow rerun passed Runtime 16/16 and Controls 19/19 |
 | Manual basic prompt/output/idle | passed | authorized Live Smoke displayed `pong` after the protocol-only part repair |
 | Manual compact/immediate follow-up | passed | first run exposed ordinary-submit misuse while Compact owned the Runner; repaired harness used existing active-run admission; final frame shows `SETUP`, compaction, and `AFTER` |
+| Region acceptance baseline | failed as expected | `artifacts/live-smoke/20260720-222241239-71a6c6a4` reproduced raw completed work rows and missing compact archive projection |
+| Region acceptance after `U3` | failed closed | `artifacts/live-smoke/20260720-224615125-3c0f7175` proved Working projection and expansion, then found no terminal Compacted archive region |
+| `U5` focused upstream proof | passed | transcript-window 13/13, Runner 28/28, and post-admission reconciliation 1/1 |
+| `U5` complete upstream prompt file | failed | 52 passed, 1 skipped, 2 interrupt tests timed out before the new successful-completion reconciliation path executes |
+| Parent reconciliation and harness focus | passed | Runtime reconciliation event 1/1 and Live Smoke options 23/23; one initial parallel build collided on an Avalonia PDB and passed when rerun sequentially |
+| Exact `U5` artifact and region acceptance | pending | provisional parent commit, forced exact-source build, and final Live Smoke invocation not yet run |
 | Windows-native validation | not applicable | no Windows-specific path changed |
 
 No implementation limit or product fallback was adopted. The async endpoint uses the existing commit and loop paths as its single primary flow; response-loss ambiguity remains blocked as planned. Live Smoke's compact-follow-up mode now selects the already documented coequal active-run submission contract only while Compact still owns a running/tool-wait Runner; ordinary ready-state smoke submissions remain on the normal prompt contract.
@@ -463,7 +469,7 @@ No implementation limit or product fallback was adopted. The async endpoint uses
 5. Execute WU2 by recording final local upstream tip `U2` in the parent validation candidate without publication.
 6. Execute WU3 locally, then create coherent parent `P1`.
 7. Run WU4 from committed `P1` and fix only direct defects within the admitted architecture.
-8. Publish/verify `U2` only during separately authorized remote closeout before pushing the parent.
+8. Publish/verify the final selected upstream tip only during separately authorized remote closeout before pushing the parent.
 9. Do not restart planning review automatically. A new material blocker returns to the user as evidence, not as another review wave.
 
 ## Done Ledger
@@ -493,6 +499,14 @@ No implementation limit or product fallback was adopted. The async endpoint uses
 - [x] Record local `U2` in the parent validation candidate with the remaining parent implementation.
 - [x] Complete local parent implementation and exact-artifact work without publication.
 - [x] Classify publication as not requested and defer remote closeout until separate authority is supplied.
+- [x] Reproduce and classify the post-handoff Working/Compacted region acceptance gap.
+- [x] Obtain the bounded UI precedent brief and retain the existing disclosure affordance.
+- [x] Implement and commit upstream descriptor publication as `U3`.
+- [x] Implement and commit post-admission reconciliation plus direct regression proof as `U4`/`U5`.
+- [x] Implement parent Runtime event handling and objective Live Smoke region verification.
+- [ ] Record `U5` in a provisional parent candidate and build exact selected bytes.
+- [ ] Pass final Live Smoke Working/Compacted presence, expansion, and archive-materialization proof.
+- [ ] Run final parent validation, reconcile docs/ledgers, and create the local handoff commit.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -500,8 +514,8 @@ No implementation limit or product fallback was adopted. The async endpoint uses
 | --- | --- | --- | --- |
 | Product implementation | separate explicit implementation prompt | authority received; independent WU1 repair complete | none |
 | Direct-repair-only implementation | WU0 proves existing mechanisms cover each required path | direct event/result repairs and minimum approved Runner ownership complete | no new architecture |
-| Upstream publication/recoverability | separate authorization and approved-remote containment of `U2` | not requested; deferred remote closeout at local `d204b35bbbf92e5ecf241fde478b41e7e6d61047` | retained worktree/local parent candidate is the required local validation state |
-| Exact selected behavior | committed `P1` plus source/artifact/runtime proof | passed from committed `79e0a56e` with final Runtime remediation revalidated against the same selected artifact | source-only/fake-server proof was not used as completion |
+| Upstream publication/recoverability | separate authorization and approved-remote containment of final selected upstream tip `U5` | not requested; deferred remote closeout at local `6345e29da9f5e3f06b2063fa3aac762c70da5646` | retained worktree/local parent candidate is the required local validation state |
+| Exact selected behavior | provisional parent commit plus source/artifact/runtime proof | `U5` source and focused parent proof passed; exact artifact and final region Live Smoke are in progress | source-only/fake-server proof is not accepted as completion |
 | Generator output | repository generation, idempotence, package/type proof | generated and idempotent; package typechecks retain the recorded non-task failures | hand-edited tracked OpenAPI is not completion |
 | Windows-native behavior if reached | separate Windows-native operator run | operator-owned/not run from WSL | none |
 
