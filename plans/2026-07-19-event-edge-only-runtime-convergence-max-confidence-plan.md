@@ -1,0 +1,450 @@
+# Event-Edge-Only Runtime Convergence — Terminal Implementation Handoff
+
+Date: 2026-07-19
+Terminal synthesis: 2026-07-20
+
+Status: terminal planning synthesis closed and implementation authority received. WU0 and the independently admissible WU1 direct repairs are complete in clean local upstream commit `U1`; B-01 and the two B-03 affected paths below stop parent product, exact-artifact, and publication work. This handoff remains **not** claimed `planning-saturated` and does not claim an exact byte-for-byte Plan v3 restoration.
+
+Architectural baseline: frozen Plan v3, SHA-256 `7dfc6cf3266d12bfeed4134dadd74c25e0a955866ddea8cf81d453e65e5207a1`, 106,783 bytes, 734 lines.
+
+Review evidence source: frozen Plan v4, SHA-256 `f582ef5c27294e2698ca81ea0e3d93c7c68715f5c1ae53713efd37af960c1bcf`, 159,146 bytes, 869 lines. Plan v4 is evidence, not the architecture adopted here.
+
+Confidence: focused upstream source, test, generated-contract, and idempotence evidence is recorded below. Parent Runtime, selected-sidecar exact-artifact, publication, and manual validation have not run because B-01 stops those paths.
+
+Next action: retain the assigned worktree and local upstream `U1`, stop at B-01, and wait for separate publication authorization. After approved-remote reachability is proven, resume WU3 without expanding the two B-03 paths.
+
+## Decisions for Review
+
+1. **V3 baseline, bounded synthesis:** preserve Plan v3’s event-edge-only topology, fallback deletion, ordered lifecycle, exact write outcomes, Runner-owned compaction, shared archive classification, and exact selected-artifact policy. This is a semantic baseline, not an exact reconstruction of unavailable V3 text.
+2. **Only five accepted corrections:** F-01 through F-05 below are the complete correction set. No other Plan v4 finding or mechanism enters implementation scope.
+3. **Direct repair only:** corrections must reuse existing event queues, Runner/admission ownership, synchronized projection, message/session events, and current endpoint shapes. No new API, store, background service, durable recovery protocol, retry loop, fallback, alternate executor, or technical limit is admitted.
+4. **Ambiguity blocks:** remove the proposed message-GET commit header. A lost or malformed asynchronous/noReply response after dispatch remains ambiguous and blocks that invocation lane without GET-based confirmation, retry, replay, or inferred success.
+5. **Review closure:** no further planning review or challenge wave will run. The plan records this as user-directed closure rather than `planning-saturated` confidence.
+6. **Generator authority retained:** the tracked OpenAPI update contains 17 semantic source-owned changes, including the task descriptions/source echo plus accumulated current selected-sidecar schemas and routes. Repository generation and idempotence, rather than a hand-pruned generated file, own this output.
+
+## Blockers
+
+- **B-01 — Upstream publication gate:** clean local upstream `U1` is `0e23ed9ef235d29c14934fe4e35821798a368cdc` on `avalonia/event-runtime-convergence-plan`, and no tracked remote ref contains it. Higher-priority commit safety forbids a parent commit whose `upstream/opencode` gitlink records that unpublished commit. Parent gitlink/pin/product work and exact-artifact proof stop until separate publication authorization makes `U1` reachable from the approved task-scoped remote branch.
+- **B-03a — Compaction ownership/finality:** current Runner and compaction surfaces do not expose an existing exclusive pre-mutation phase/operation owner that can atomically finalize the required private fact before readiness. Satisfying this path requires a new Runner lifecycle contract, which the direct-repair boundary prohibits.
+- **B-03b — Prompt/command pre-effect ownership:** current prompt and command paths resolve messages and may perform plugin/template/shell effects before an existing Runner owner can be acquired. Satisfying this path requires the rejected admission/ticket ownership protocol. The independently admissible endpoint-result repairs remain in `U1`; no replacement protocol was added.
+
+## Human Decisions
+
+None. Further review was intentionally closed by explicit user instruction. Publication permission is an operational blocker, not an unresolved product decision.
+
+## Goal And Current Authority
+
+Make supported Runtime convergence depend on one explicit event-edge protocol per configured topology, with no automatic fallback system, while preserving correct `Working`, compaction, status, error, reconnect, pending-interaction, managed child, catalog, and archive projections.
+
+Authority order:
+
+1. current user instructions and higher-priority safety rules;
+2. current `AGENTS.md`, decisions, product boundary, and validation policy;
+3. current contracts and source at parent `bbc8056a9efa5590ad97f30645db78b3f98ab080`, selected upstream base `8f0aa6adab51a8d1004dd64414a530736794db58`, and local upstream `U1` `0e23ed9ef235d29c14934fe4e35821798a368cdc`;
+4. frozen Plan v3 as architectural baseline;
+5. Plan v4 and its reviews as finding evidence only.
+
+### Required outcomes
+
+- Remove unfiltered event substitution, periodic polling/watchdogs, broad malformed-event refresh, completion-driven refresh retries, guessed identity, pending-disappearance inference, and Controls/sample convergence workarounds.
+- Repair the configured primary event edge rather than substitute another transport or read path.
+- Preserve listener-first, lossless, ordered managed `/global/event` delivery and filtered active-session `/event?sessionID=...` delivery.
+- Preserve `Working`, compaction/archive, status, errors, reconnect, pending interactions, and supported managed child/catalog behavior.
+- Add only selected-sidecar facts that Runtime cannot obtain from existing primary event and authoritative aggregate contracts.
+- Keep selected-sidecar changes narrow and exact-version/current-RID provenance intact.
+- Leave visible UI, host shell policy, storage redesign, replay/history, arbitrary plugins, official/ambient sidecars, and Plan-v24 redesign out of scope.
+
+## Evidence And Review Closure
+
+- Plan v1, Plan v2, and Plan v3 each received one complete shared-candidate review wave. Plan v3’s complete identity is recorded above.
+- Plan v4 received one comprehensive challenge and three targeted rechecks against the same frozen content:
+  - `session-id-0115`: comprehensive complete, five P1 findings;
+  - `session-id-0114`: targeted failed, three P1 findings;
+  - `session-id-0113`: targeted failed, one P1 finding;
+  - `session-id-0112`: targeted verified, no findings.
+- Nine raw P1 entries reduced to seven unique mechanisms after duplicate undo/redo and route-teardown findings were merged.
+- Five reachable current-scope mechanisms are accepted as F-01 through F-05.
+- The proposed commit-header recovery was rejected as optional machinery. Publication sequencing was resolved by higher-priority commit safety and retained only as B-01.
+- No further review is scheduled. This terminal synthesis is deliberately not represented as a clean max-confidence challenge result.
+
+## Final Architecture
+
+### 1. Configured primary topologies
+
+- Managed built-in/current-RID and managed-WSL sessions use the shared `/global/event` hub.
+- Advanced external/direct-client sessions use one filtered `/event?sessionID=...` stream for active-session core facts.
+- Topology is configuration-selected. Neither route substitutes for the other after failure.
+- Advanced automatic child, sibling, and catalog convergence remains unsupported rather than rebuilt with extra streams or reads.
+
+### 2. Readiness, baseline, and permits
+
+- Public `Ready` may exist without an active session. Generation-owned `POST /session` is the only pre-active bootstrap write.
+- Listener registration and the connected edge precede the authoritative baseline.
+- Ordinary writes require active identity, a current listener/epoch, a successful authoritative baseline, and a current permit.
+- Reconnect uses the same configured route, closes the old permit, establishes a new epoch, obtains a fresh baseline, and opens only the new permit.
+- Accepted products, interruption, terminal, retirement, and disposal remain ordered in the existing queue/generation path. No terminal path bypasses an accepted prefix.
+
+### 3. Event actions and transcript convergence
+
+Every selected event has exactly one disposition:
+
+- apply a complete direct fact;
+- mark one named authoritative aggregate for materialization;
+- perform an explicit idempotent no-op; or
+- fault only the owning generation/lane.
+
+The Runtime retains one pending transcript-window materialization per generation. Qualifying event boundaries may coalesce while a read is active, but a read completion never creates its own successor. A legal producer non-complete result is terminal for that generation; it does not poll, retry, index, reconstruct, or switch routes.
+
+Named transcript boundaries are:
+
+- message/part removal;
+- canonical settled status or session error after transcript mutation;
+- `session.compacted` after producer finality;
+- `session.updated` after ordinary message/part mutation; and
+- **F-01:** `session.updated` whose revert metadata changed, even when no preceding message/part event marked local dirtiness.
+
+That last rule makes undo/revert and redo/unrevert converge from their existing authoritative session edge without a new event type or response-driven refresh.
+
+### 4. Ordered event publication and teardown
+
+Selected EventV2 and GlobalBus publication must repair the existing primary path directly:
+
+- validate the selected envelope before route traversal;
+- register only an open route queue and unregister it before queue closure;
+- removing registration prevents future selection, while queue closure waits for every publication that already selected that queue to complete its one offer;
+- traverse every listener/route present at the publication linearization point even when an unrelated observer throws;
+- offer each configured route queue present at the publication linearization point exactly once and never drop a successfully accepted product;
+- close later admission before teardown, then drain the already accepted prefix before interruption/terminal completion; and
+- log observer defects after preserving product disposition, with no retry, replay, history, or Runtime repair read.
+
+No generic observer-isolation framework or second publication path is planned. The direct selected publisher/route code owns this behavior.
+
+### 5. Baseline failure
+
+**F-02:** when an epoch’s authoritative baseline fails:
+
+1. atomically close later product and write admission for that epoch;
+2. preserve FIFO order for every product already accepted before closure;
+3. consume that accepted prefix to a private no-projection failure disposition because no valid reducer base exists;
+4. then publish one visible generation fault and end the generation.
+
+There is no named public/persisted `BaselineUnavailable` state, retry, alternate read, or in-generation recovery. Explicit later host re-entry may create a fresh generation through the normal route.
+
+### 6. Write outcome authority
+
+Each write retains Plan v3’s H0–H4 classification:
+
+- pre-dispatch rejection/cancellation is known zero effect;
+- a wire-distinguishable pre-mutation response is a known rejection;
+- after the first product/external effect, only the endpoint’s exact response or an already-supported exact row-specific authority may confirm;
+- caller cancellation cannot erase possible post-dispatch effects; and
+- the retained total write deadline has one atomic winner against response/allowed event authority. Once the deadline wins, later events project state but do not confirm that invocation.
+
+Session create and fork never retry or guess generated identity. Command/shell results must correlate to the supplied request identity and owned execution ancestry. Staged context uniqueness is atomic per `(sessionID, contextID)`; same-session duplicates reject before append, while cross-session reuse remains valid.
+
+### 7. Prompt-family ownership and exact `noReply` matrix
+
+Reuse the existing Runner/admission path. Prompt and command work must acquire their existing processing owner before message resolution, plugin/template/shell effects, or model execution. A run consumes only inputs explicitly attached to that owner; later foreign or noReply inputs are not inferred into a run from transcript position. Do not add an external admission ordinal, durable prompt live-owner row, process-reentry recovery protocol, or second executor. If existing Runner ordering cannot prove a row, B-03 applies.
+
+**F-05 — endpoint/result matrix:**
+
+| Endpoint | `noReply` | Commit/result authority |
+| --- | --- | --- |
+| synchronous `POST /session/{id}/message` | `false` | exact `200 WithParts` for the owned cycle terminal |
+| synchronous `POST /session/{id}/message` | `true` | exact `200 WithParts` for the committed user input; no model/Runner cycle is started |
+| asynchronous `POST /session/{id}/prompt_async` | `false` | exact bodyless `204` after input admission/ownership; owned execution may continue |
+| asynchronous `POST /session/{id}/prompt_async` | `true` | exact bodyless `204` after durable input commit and accepted `session.updated`; no model/Runner cycle is started |
+
+A direct success never triggers a Runtime refresh. Event ordering owns local projection. If an async/noReply response is lost, malformed, or times out after dispatch, the invocation is ambiguous and its lane blocks; message existence, later events, and pending disappearance do not confirm it. Do not add `X-OpenCode-Input-Committed`, OpenAPI response-header metadata, or a message-GET recovery read.
+
+### 8. Compaction and archive
+
+- Explicit summarize reserves existing Runner/session admission before marker or cleanup mutation. Unavailable ownership returns the declared 409 with zero mutation.
+- Automatic compaction remains owned by the prompt/command Runner that triggered it; an HTTP waiter never owns or releases the run.
+- Summary-only, archive-terminal-summary, archive-synthetic-continuation, and archive-replay are explicit producer modes. Absence never selects a mode.
+- One existing synchronized projector transaction establishes finality, manifest/window state, counts, and revision before `session.compacted`. Use the smallest private metadata representation supported by the existing message/part metadata and projector; add no table, public schema, or public event envelope.
+- One shared classifier owns marker grammar, mode, parentage, terminal, replay/source provenance, raw frontier, semantic projection, and invalid/incomplete disposition for live projection, maintenance, recall, full/embedded turns, Runtime, and Controls.
+- Raw descriptors and final tail partition persisted positions exactly once. Semantic continuity never creates additional raw ownership.
+- `/compacted_range` returns the producer-owned semantic view and exact source/marker/tail/generation/archive/revision echoes. Runtime validates and never reconstructs.
+- **F-04:** preserve every ordinary message row in semantic archive output even when it has zero parts. Omit an empty row only when the shared classifier proves it is compaction protocol machinery. Part count alone is never a protocol classifier.
+- Explicit maintenance/import/backfill indexing remains available only through its current idle maintenance path. Runtime events never auto-index or retry.
+
+### 9. Pending interactions, children, Controls, and samples
+
+- Pending permission/question baseline and aggregate reads are side-effect-free.
+- Manual replies require the exact current request revision and exact success response. Reply events project pending state but do not confirm a local invocation.
+- Existing persisted-grant reuse may run only after the permit opens, through the existing ordinary exact-revision write owner. If that owner cannot prove one exact current-revision attempt without a new ledger, B-03 blocks automatic reuse while the manual path remains unchanged; do not add state or retry.
+- Managed child routes are installed before the bounded status map and pending aggregates; newer events fence older aggregate results.
+- Managed catalog remains explicit-read/invalidation-only with zero automatic materialization GETs.
+- Preserve documented Controls display-only normalization and archive safety.
+- Delete only Zellij SampleHost’s duplicate `SessionStateChanged`-derived pending clear; `PendingInteractionStateChanged` remains the pending-presence authority.
+
+### 10. External contracts and provenance
+
+- Declare summarize 409 consistently through handler, endpoint, tracked OpenAPI, generated v2 SDK, the narrow frozen-v1 summarize type amendment, Runtime, docs, and tests.
+- Add compacted-range `reference.sourceMessageID` only to the current v2 contract. Do not widen the existing `/message` body contract and do not add the rejected commit header.
+- Root generation owns tracked OpenAPI and v2. Apply the narrow v1 amendment before final declaration/package emission and prove idempotence.
+- Create/verify upstream branch `avalonia/event-runtime-convergence-plan` at selected base `8f0aa6adab51a8d1004dd64414a530736794db58`, then produce clean upstream commit `U1`.
+- Do not record `U1` in a parent commit until approved-remote reachability is proven under separate publication authority. After proof, rotate the parent gitlink, Runtime pin, SidecarEnsure pin, and live selected-identity docs together in coherent parent commit `P1`.
+- Exact-artifact proof runs only from committed `P1` and must prove selected source, gitlink, version, RID, stamp/hash, detached authority, immutable launch identity, and executed bytes.
+
+## Accepted Finding Dispositions
+
+| ID | Accepted current defect | Least route | Required implementation proof |
+| --- | --- | --- | --- |
+| F-01 | undo/revert and redo/unrevert can emit `session.updated` without a preceding dirty message/part event | treat a changed revert field in the existing session edge as a transcript boundary | undo/redo from complete and dirty states each issue one bounded materialization and converge without polling |
+| F-02 | baseline failure can terminalize without an explicit accepted-prefix drain order | close later admission, drain every accepted entry to no-projection disposition, then fault | held baseline plus products before/at/after closure proves FIFO prefix handling and zero post-close acceptance |
+| F-03 | publication can race route unregister/queue closure or stop traversal after an observer throw | direct linearization in existing publisher/route queue lifetime | held publish/unregister/close and throwing-observer cases prove exactly-once acceptance for each registered configured route and no abandoned accepted product |
+| F-04 | semantic archive filtering can discard an ordinary zero-part message | classify protocol by proven metadata/grammar, never by part count | ordinary zero-part user/assistant rows round-trip; proven empty protocol rows remain omitted |
+| F-05 | shared prompt payload permits synchronous and asynchronous `noReply:true`, but prior planning conflated their result contracts | implement and test the four-row endpoint/result matrix; ambiguous async outcomes block | exact status/body, Runner/model activity, event order, cancellation, timeout, and no-retry cases for all four rows |
+
+Duplicate undo/redo and route-teardown reports are merged into F-01 and F-03. The commit-header proposal is rejected rather than repaired. B-01 is an authority blocker, not product architecture.
+
+## Rejected Plan v4 Machinery
+
+- `X-OpenCode-Input-Committed` and its raw-response/OpenAPI/Runtime recovery path;
+- GET-based confirmation of ambiguous async/noReply writes;
+- an arbitrary-precision external admission coordinate as a new prompt protocol;
+- prompt-specific durable live-owner rows and stale-row process-reentry recovery;
+- a new public/persisted `BaselineUnavailable` state;
+- a cross-reconnect automatic permission-reuse attempt ledger;
+- a generic observer-isolation framework instead of repairing selected publication directly;
+- an opaque-token/unbounded-successor transcript state machine beyond one existing pending event-owned materialization;
+- any new table, public event envelope, persisted event history, retry/replay service, background recovery worker, route substitution, or second executor.
+
+Compaction still requires an unambiguous private finality fact, but this handoff does not lock the V4 key/value encoding. Implementation must use the smallest existing metadata/projector surface or block the affected mode.
+
+## Retained Limits And Alternate Paths
+
+No new or changed numeric limit is introduced by this synthesis.
+
+| Existing boundary | Retained semantics |
+| --- | --- |
+| 30-second initial acquisition/current reconnect-attempt budget | applies to response, connected edge, and baseline; breach faults the current attempt according to existing lifecycle rules |
+| 30-second complete-event idle deadline | complete events reset it; comments/partial bytes do not; breach enters same-route reconnect/terminal classification |
+| 1-second reconnect delay | precedes a same-route attempt; never authorizes route substitution |
+| 30-second total write deadline | races exact authority once; deadline victory permanently blocks confirmation for that invocation |
+| at most one existing exact ambiguity authority read | allowed only for families already having row-specific proof; async/noReply has none after header deletion |
+| one bounded status-map read per managed baseline | follows child-route installation; newer events win |
+| one transcript-window read per pending event-owned materialization | completion does not self-enqueue or spend a retry |
+
+Retained alternate paths are only same-route reconnect, the two configuration-selected primary topologies, explicit host re-entry after a terminal generation fault, explicit idle maintenance/import/backfill, and existing summary-only versus archive producer modes. None is a defect fallback.
+
+## Expected Changed Surfaces
+
+### Selected upstream
+
+- `packages/core/src/event.ts`
+- `packages/core/src/session/maintenance.ts`
+- `packages/core/src/session/projector.ts`
+- `packages/core/src/session/transcript-window.ts`
+- `packages/opencode/src/bus/global.ts`
+- `packages/opencode/src/event-v2-bridge.ts`
+- filtered/global event route handlers
+- `packages/opencode/src/session/prompt.ts`
+- `packages/opencode/src/session/revert.ts`
+- `packages/opencode/src/session/compaction.ts`
+- session HTTP groups/handlers, tracked OpenAPI, generated v2, and narrow frozen-v1 summarize typing
+- matching upstream tests and current docs
+
+### Parent repository
+
+- `src/OpenCodeAvalonia.Runtime/OpenCodeRuntimeSession.cs`
+- `src/OpenCodeAvalonia.Runtime/OpenCodeRuntimeSession.Windowing.cs`
+- `src/OpenCodeAvalonia.Runtime/OpenCodeGlobalEventHub.cs`
+- Runtime transport/protocol parsing and selected-sidecar resolver/pins
+- Core contracts only where the already-selected source echo/status facts require them
+- Controls archive/convergence consumers without visible UI changes
+- `samples/OpenCodeAvalonia.ZellijSampleHost/MainWindow.cs`
+- matching Runtime, Controls, DebugHost, and SampleHost tests
+- current-state, control-contract, transcript-projection, selected-identity, and validation docs
+
+WU0 must replace this surface list with an exact caller/deletion inventory before edits. Discovery of an unmapped material writer, route owner, or consumer is B-03, not permission to enlarge architecture.
+
+## Implementation Work Units
+
+Execution order is `WU0 → WU1/local U1 → WU2/B-01 → WU3/P1 → WU4`. The required later explicit implementation prompt was received before WU0.
+
+### WU0 — Exact inventory and direct-repair gate
+
+- Verify the assigned worktree, parent task branch, selected upstream base, and task-scoped upstream branch.
+- Map every fallback, refresh, polling/watchdog, transcript materialization, write reconciliation, interaction reconciliation, Runner/admission writer, compaction writer/finalizer, event observer, route queue, generated contract, and consumer.
+- Map each caller to deletion, one retained direct action/read, or B-03.
+- Freeze the four-row prompt matrix and the five finding proof cases against exact source call sites.
+- Do not add machinery to satisfy an unmapped row.
+
+### WU1 — Selected upstream event, prompt, and compaction repairs
+
+- Repair selected event traversal and route queue registration/unregister/closure for F-03.
+- Make revert/unrevert’s existing `session.updated` fact sufficient for F-01 without a new event type.
+- Enforce existing Runner ownership before prompt/command effects and implement F-05’s four endpoint/result rows without a commit header or recovery GET.
+- Keep permission baselines read-only; preserve post-permit reuse only through an already-existing exact owner.
+- Enforce atomic `(sessionID, contextID)` staged uniqueness.
+- Repair compaction admission/finality, shared classification, semantic archive projection, source echo, and F-04 zero-part preservation through existing metadata/projector surfaces.
+- Declare summarize 409 and update tracked/generated contracts without widening `/message` or adding the rejected header.
+- Run focused upstream proof and commit clean `U1` locally.
+
+### WU2 — Upstream source handoff
+
+- Record `U1` branch, selected base, tip, tree, clean state, generated diffs, and validation.
+- Stop at B-01 while `U1` is local-only. Do not rotate or commit the parent gitlink/pins/product work.
+- After separate publication authorization, verify the exact approved remote/ref shape, publish or verify `U1`, and prove remote reachability.
+
+### WU3 — Parent Runtime and consumers
+
+- Delete fallback routes, polling/watchdogs, broad repair refreshes, completion-driven refresh retries, guessed identity, interaction disappearance confirmation, and unsupported advanced automatic features.
+- Implement readiness, permits, ordered controls, F-02 baseline-failure ordering, same-route reconnect, and late-join/terminal behavior through existing queue/generation paths.
+- Implement direct event dispositions and one pending event-owned transcript materialization, including F-01.
+- Implement exact write outcomes and F-05 without response-driven projection or GET confirmation.
+- Validate producer semantic archive/source echoes and F-04 without Runtime reconstruction.
+- Preserve Controls display normalization; remove only the Zellij duplicate pending-presence inference.
+- Rotate gitlink, both operational pins, and live identity docs to remotely reachable `U1`, then create coherent parent commit `P1`.
+
+### WU4 — Exact-artifact validation and durable handoff
+
+- Run focused, fast, matching slow-risk, upstream, generated-contract, and exact-artifact validation from committed `P1`.
+- Exercise both configured event topologies against exact selected bytes with deterministic objective protocol scenarios and no LLM judgment.
+- Inspect final source/generated/docs diffs, outgoing history, gitlink reachability, pins, artifacts, blockers, and task-branch status.
+- Commit only coherent task changes. Publication/integration remains separately authorized.
+
+## Acceptance Criteria
+
+- **AC-01:** no route substitution, polling/watchdog, broad refresh, completion retry, guessed identity, pending-disappearance confirmation, or Controls/sample convergence repair remains.
+- **AC-02:** only create bypasses active identity; ordinary writes require listener, connected edge, baseline, and current permit.
+- **AC-03:** managed and filtered topologies preserve listener-first ordered delivery, same-route reconnect, current-epoch baselines, and no cross-topology fallback.
+- **AC-04:** F-02 closes admission before terminal disposition, drains every accepted prefix entry in FIFO order without projection when baseline is unavailable, and accepts nothing afterward.
+- **AC-05:** F-03 proves route registration/publication/unregister/closure linearization and continued selected traversal after unrelated observer faults, with exactly one acceptance per registered configured route.
+- **AC-06:** every selected event has direct action, named aggregate, no-op, or owner-local failure; event-read completion never self-enqueues.
+- **AC-07:** F-01 makes undo/revert and redo/unrevert converge from changed revert metadata on the existing `session.updated` edge.
+- **AC-08:** the four F-05 prompt rows have exact status/body, owner, execution/no-execution, event, cancellation, and ambiguity behavior; no commit header or recovery GET exists.
+- **AC-09:** every write has exact pre/post-effect authority, deadline winner, cancellation, and generation-fence semantics; unresolved lanes block without retry.
+- **AC-10:** Runner-owned compaction admits before mutation, differentiates explicit and automatic origins/modes, finalizes atomically before readiness edge, and never uses caller lifetime as owner lifetime.
+- **AC-11:** one producer classifier feeds live, maintenance, recall, turns, Runtime, and Controls; raw descriptors/tail partition positions exactly once and semantic continuity adds no raw ownership.
+- **AC-12:** F-04 preserves ordinary zero-part rows while proven protocol machinery remains omitted; archive counts/revision/echoes match the returned semantic body.
+- **AC-13:** pending-interaction baselines issue zero writes; exact replies require exact current revision and response; no new reuse ledger or ambiguous history exists.
+- **AC-14:** summarize 409, v2 source echo, generated artifacts, frozen-v1 summarize amendment, Runtime, docs, and tests agree; `/message` body and response-header contracts are not widened.
+- **AC-15:** remotely reachable `U1`, parent gitlink, Runtime/SidecarEnsure pins, live docs, committed `P1`, and executed exact-artifact bytes identify one selected upstream commit.
+- **AC-16:** no new API, table, state machine, background service, retry/recovery system, fallback, alternate executor, technical limit, visible UI, or unrelated platform/storage/plugin redesign enters the candidate.
+
+## Validation Strategy
+
+### Focused deterministic proof after implementation
+
+- held publish/unregister/queue-close and throwing-observer tests for F-03 in both topologies;
+- held baseline/products/closure tests for F-02;
+- undo/revert and redo/unrevert event/materialization tests for F-01;
+- all four prompt endpoint/`noReply` rows across success, response loss, malformed response, cancellation, exact deadline, event order, and Runner/model activity for F-05;
+- ordinary/protocol zero-part archive fixtures through classifier, recall, Runtime, and Controls for F-04;
+- fallback/deleted-caller and no-header scans;
+- Runner/compaction ownership, mode, failure, finality, classifier, partition, source-echo, and semantic recall tests;
+- read-only pending-interaction baselines, exact reply authority, staged uniqueness, child baseline ordering, and Zellij pending-authority tests;
+- OpenAPI/v2 generation, frozen-v1 summarize typing, declaration/package emission, and idempotence checks;
+- upstream branch/base/tip/clean/reachability plus parent gitlink/pin/docs identity proof.
+
+### Repository validation after implementation
+
+- `dotnet build OpenCodeAvalonia.sln`
+- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`
+- `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=RuntimeSidecar"`
+- every additional matching risk group selected from final touched paths, then all-slow when required
+- upstream focused tests and package typechecks through repository-supported commands
+- unconditional exact selected source/gitlink/version/RID/stamp/hash/detached-authority/immutable-launch/executed-byte proof
+- exact-artifact managed `/global/event` and advanced filtered `/event` scenarios
+- Windows-native validation only if final paths reach Windows-specific behavior; from WSL it remains operator-owned and `not run`
+
+Planning validation status: **not run** for executable proof during planning. Focused implementation evidence follows.
+
+## Implementation Record — 2026-07-20
+
+### WU0 disposition
+
+- Explicit implementation authority was received after max-confidence review closure.
+- Existing event listener, GlobalBus, prompt/noReply, staged-context, and archive projection surfaces admitted direct repair.
+- Exclusive pre-mutation compaction ownership/finality was converted to B-03a rather than adding a Runner lifecycle contract.
+- Prompt/command ownership before all plugin/template/shell effects was converted to B-03b rather than adding the rejected admission/ticket protocol.
+- F-01, F-02, parent Runtime convergence, selected-artifact proof, and exact parent contract closure remain B-01-gated; no parent product files or gitlink were changed.
+
+### Local upstream `U1`
+
+| Field | Value |
+| --- | --- |
+| Branch | `avalonia/event-runtime-convergence-plan` |
+| Selected base | `8f0aa6adab51a8d1004dd64414a530736794db58` |
+| Commit | `0e23ed9ef235d29c14934fe4e35821798a368cdc` |
+| Tree | `9d84367c3c7386ed470c5090f776c291139b4aa1` |
+| Commit subject | `fix(opencode): harden event and async input edges` |
+| Working state | clean after commit |
+| Remote containment | none in current tracked remote refs; B-01 remains |
+
+`U1` contains only direct repairs: EventV2 listener fault isolation and selected-listener draining without blocking nested publication; GlobalBus synchronous observer isolation; committed-before-204 async prompts using existing `prompt(..., noReply:true)` plus the existing loop; session-scoped staged-context duplicate rejection; compacted-range source echo; ordinary zero-part archive preservation proof; and generated contract updates.
+
+The tracked OpenAPI regeneration has exactly 17 semantic leaf changes: `/event` parameters; the synchronous and asynchronous prompt descriptions; six accumulated source-owned selected-sidecar routes; and eight accumulated source-owned schemas including compacted range, staged context, turns, archive descriptor, and transcript window contracts. SDK and tracked OpenAPI regeneration were content-idempotent. No forbidden commit header, recovery GET, fallback, retry, technical limit, or alternate executor was added.
+
+### Validation
+
+| Proof | Status | Evidence |
+| --- | --- | --- |
+| EventV2 focused suite | passed | 48 passed, 0 failed; includes observer defects, interruption cleanup, selected-listener drain, and nested publication |
+| Global HTTP API suite | passed | 4 passed, 0 failed |
+| Prompt/noReply and staged-context focus | passed | 3 passed, 0 failed; concurrent duplicate staging rerun 1 passed, 0 failed |
+| Compacted-range/source-echo focus | passed | 2 passed, 0 failed |
+| v2 SDK generation and TypeScript emission | passed | generator completed; second run produced identical task diff |
+| Tracked OpenAPI generation | passed | second source generation produced identical semantic/content diff |
+| Upstream diff checks | passed | `git diff --check` clean before commit; committed upstream worktree clean |
+| Core package typecheck | failed | only `test/environment.test.ts(9,69)` TS7053 remained; no task-file type error remained |
+| OpenCode package typecheck | failed | TS2322 in `src/mcp/index.ts`, TS2322 in `src/tool/task.ts`, and missing `registerToolCall` in `test/session/compaction.test.ts` remained |
+| Broader upstream test run | failed | two session-message timeout cases and full-file HTTP status failures remain outside this focused candidate proof |
+| Parent .NET, slow-risk, and exact-artifact validation | blocked | B-01 prevents a safe parent gitlink/pin candidate |
+| Windows-native validation | not applicable | no Windows-specific path changed |
+
+No implementation limit or alternate path was adopted. The async endpoint uses the existing commit and loop paths as its single primary flow; response-loss ambiguity remains blocked as planned.
+
+## Implementation Handoff Order
+
+1. Receive a separate explicit implementation prompt.
+2. Reread current authority and preflight the retained task worktree.
+3. Execute WU0 and stop any row that requires architecture beyond this handoff.
+4. Execute WU1, validate upstream source, and commit clean local `U1`.
+5. Execute WU2 to record the upstream handoff, then stop at B-01 until separate publication authority makes `U1` remotely recoverable.
+6. Execute WU3 only after that proof, then create coherent parent `P1`.
+7. Run WU4 from committed `P1` and fix only direct defects within the admitted architecture.
+8. Do not restart planning review automatically. A new material blocker returns to the user as evidence, not as another review wave.
+
+## Done Ledger
+
+- [x] Read current authority and worktree/max-confidence rules.
+- [x] Verify the assigned worktree, branch, and plan-only status.
+- [x] Preserve frozen Plan v3 identity as the architectural baseline without claiming exact restoration.
+- [x] Record frozen Plan v4 as review evidence rather than adopted architecture.
+- [x] Deduplicate nine raw Plan v4 P1 entries into seven unique mechanisms.
+- [x] Accept only F-01 through F-05 as current-scope corrections.
+- [x] Reject the commit header and other V4-only speculative machinery.
+- [x] Retain B-01 as a workflow blocker rather than product architecture.
+- [x] Produce this concise terminal implementation handoff.
+- [x] Close further planning review by explicit user instruction.
+- [x] Receive later explicit implementation authority.
+- [x] Complete WU0 and convert the two non-admissible ownership paths to B-03a/B-03b.
+- [x] Implement, validate, generate, and locally commit clean upstream `U1`.
+- [x] Record the local upstream source handoff without committing its unpublished parent gitlink.
+- [ ] Obtain publication authority and complete B-01-gated parent/exact-artifact work.
+
+## Manual Blocker And Bypass Ledger
+
+| Item | Required proof/authority | Current state | Bypass |
+| --- | --- | --- | --- |
+| Product implementation | separate explicit implementation prompt | authority received; independent WU1 repair complete | none |
+| Direct-repair-only implementation | WU0 proves existing mechanisms cover each required path | direct event/result repairs complete; ownership paths blocked by B-03a/B-03b | no new architecture |
+| Upstream publication/recoverability | separate authorization and approved-remote containment of `U1` | blocked by B-01 at local `0e23ed9ef235d29c14934fe4e35821798a368cdc` | retained worktree/local upstream commit is custody only |
+| Exact selected behavior | committed `P1` plus source/artifact/runtime proof | deferred | source-only/fake-server proof is not completion |
+| Generator output | repository generation, idempotence, package/type proof | generated and idempotent; package typechecks retain the recorded non-task failures | hand-edited tracked OpenAPI is not completion |
+| Windows-native behavior if reached | separate Windows-native operator run | operator-owned/not run from WSL | none |
+
+No bypass is accepted as completion evidence.
+
+## Residual Proof Limits
+
+- Exact V3 text is unavailable in the active artifact; this handoff preserves its recorded architecture and identity, not its bytes.
+- User-directed review closure means this plan is terminal but not `planning-saturated` under the max-confidence definition.
+- Silent product-event omission under healthy heartbeats remains intentionally undetectable in Runtime; producer and exact-artifact proof own completeness.
+- Existing source may contradict a direct repair assumed here. B-03 requires an affected-path blocker instead of new machinery.
+- Runtime/artifact behavior, generated output, exact selected bytes, platform behavior, and publication recoverability remain implementation proof obligations.
