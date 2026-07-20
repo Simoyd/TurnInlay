@@ -1778,6 +1778,53 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task CompleteTranscriptWindowProjectsAuthoritativeWorkingBoundary()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            var now = DateTimeOffset.UtcNow;
+            var tail = new[]
+            {
+                new OpenCodeMessage("msg-start", OpenCodeMessageRole.User, now.AddMinutes(-2), [new OpenCodeTextMessagePart("Start work")], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage("msg-tool", OpenCodeMessageRole.Assistant, now.AddMinutes(-1), [new OpenCodeToolMessagePart("call-1", "read", OpenCodeToolStatus.Completed, "Read", "intermediate", null)], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-start", FinishReason = "tool-calls" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage("msg-final", OpenCodeMessageRole.Assistant, now, [new OpenCodeTextMessagePart("Final answer")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-start", FinishReason = "stop" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+            };
+            fakeSession.Messages = tail;
+            fakeSession.Capabilities = fakeSession.Capabilities with { SupportsAuthoritativeWorkBoundaries = true };
+            fakeSession.WorkBoundaries =
+            [
+                new OpenCodeTranscriptWorkBoundary("work-1", "msg-start", ["msg-tool"], [], "msg-final", OpenCodeTranscriptWorkBoundaryStatus.Complete),
+            ];
+            fakeSession.TranscriptWindow = new OpenCodeTranscriptWindow(
+                OpenCodeTranscriptWindowStatus.Complete,
+                fakeSession.SessionId,
+                "generation-1",
+                "revision-1",
+                null,
+                [],
+                tail,
+                new OpenCodeTranscriptWindowCounts(0, tail.Length, 3, 100, 100));
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+
+            var messages = ReadViewModelMessages(control).ToArray();
+            Assert.Equal(3, messages.Length);
+            Assert.Equal("msg-start", ReadProperty<string>(messages[0], "Id"));
+            Assert.Equal("Working", ReadEnumName(Assert.Single(ReadTranscriptBlocks(messages[1])), "Kind"));
+            Assert.Equal("msg-final", ReadProperty<string>(messages[2], "Id"));
+            Assert.DoesNotContain("intermediate", VisibleText(window));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task TranscriptCollapsesCompletedRuntimeWorkBoundaryToWorkingRow()
     {
         await _session.Dispatch(async () =>
@@ -2967,6 +3014,66 @@ public sealed partial class OpenCodeControlTests
             Assert.Contains("Start work", visibleText);
             Assert.Contains("Final answer", visibleText);
             Assert.DoesNotContain("Working", visibleText);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task CompleteTranscriptWindowUsesMatchingDescriptorForCompactionRegion()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Ready, "Ready");
+            var now = DateTimeOffset.UtcNow;
+            var tail = new[]
+            {
+                new OpenCodeMessage("msg-start", OpenCodeMessageRole.User, now.AddMinutes(-3), [new OpenCodeTextMessagePart("Original prompt")], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage("msg-pre", OpenCodeMessageRole.Assistant, now.AddMinutes(-2), [new OpenCodeTextMessagePart("Raw work")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-start", FinishReason = "tool-calls" }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage("msg-compact", OpenCodeMessageRole.User, now.AddMinutes(-1), [new OpenCodeCompactionMessagePart(true, false) { MarkerId = "marker-1", TailStartMessageId = "tail-1" }], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage("msg-summary", OpenCodeMessageRole.Assistant, now, [new OpenCodeTextMessagePart("Summary body")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-compact", IsSummaryMessage = true }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
+            };
+            var descriptor = new OpenCodeCompactionArchiveDescriptor("archive-1", "archive-revision-1", "marker-1", "tail-1", "msg-start", "Summary preview", 2, 2, 100, 100);
+            fakeSession.Messages = tail;
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsAuthoritativeWorkBoundaries = true,
+                SupportsCompactionMarkers = true,
+                SupportsCompactionRecall = true,
+            };
+            fakeSession.WorkBoundaries =
+            [
+                new OpenCodeTranscriptWorkBoundary("work-1", "msg-start", ["msg-pre"], ["msg-compact"], null, OpenCodeTranscriptWorkBoundaryStatus.Incomplete)
+                {
+                    CompactionCollapse = new OpenCodeTranscriptCompactionCollapse("msg-compact", "msg-summary", "Summary preview", "Summary body", ["msg-pre"], [], [], [], "marker-1", "tail-1"),
+                },
+            ];
+            fakeSession.TranscriptWindow = new OpenCodeTranscriptWindow(
+                OpenCodeTranscriptWindowStatus.Complete,
+                fakeSession.SessionId,
+                "generation-1",
+                "revision-1",
+                "tail-1",
+                [descriptor],
+                tail,
+                new OpenCodeTranscriptWindowCounts(1, tail.Length, 4, 100, 100));
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+
+            var messages = ReadViewModelMessages(control).ToArray();
+            Assert.Equal(2, messages.Length);
+            var compacted = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(messages[0])), "CompactionSummary");
+            Assert.Equal(descriptor, ReadProperty<OpenCodeCompactionArchiveDescriptor>(compacted, "Descriptor"));
+            Assert.True(ReadProperty<bool>(compacted, "CanRecall"));
+            Assert.Equal("msg-summary", ReadProperty<string>(messages[1], "Id"));
+            Assert.DoesNotContain("Original prompt", VisibleText(window));
+            Assert.DoesNotContain("Raw work", VisibleText(window));
+            Assert.Contains("Compacted - Summary preview", VisibleText(window));
 
             window.Close();
             await fakeSession.DisposeAsync();

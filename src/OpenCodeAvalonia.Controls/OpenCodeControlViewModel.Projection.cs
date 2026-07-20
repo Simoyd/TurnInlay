@@ -13,7 +13,8 @@ internal sealed partial class OpenCodeControlViewModel
         string AnchorMessageId,
         bool HasPreviousCompaction,
         bool HasFollowingCompaction,
-        IReadOnlyList<string> HiddenMessageIds);
+        IReadOnlyList<string> HiddenMessageIds,
+        OpenCodeCompactionArchiveDescriptor? ArchiveDescriptor);
 
     private sealed record CompactionProjectionContext(
         string AnchorMessageId,
@@ -83,7 +84,10 @@ internal sealed partial class OpenCodeControlViewModel
 
             if (window.Status == OpenCodeTranscriptWindowStatus.Stale)
             {
-                return window.Tail;
+                return ProjectMessagesForWorkBoundaries(
+                    window.Tail,
+                    workBoundaries.Where(static boundary => boundary.CompactionCollapse is null).ToArray(),
+                    renderOptions);
             }
 
             if (!window.IsArchiveEligible)
@@ -91,11 +95,12 @@ internal sealed partial class OpenCodeControlViewModel
                 return Array.Empty<OpenCodeMessage>();
             }
 
-            var projected = new List<OpenCodeMessage>(window.ArchiveDescriptors.Count + window.Tail.Count);
-            projected.AddRange(window.ArchiveDescriptors.Select((descriptor, ordinal) =>
-                CreateCompactionArchiveMessage(window.SourceGeneration!, descriptor, ordinal)));
-            projected.AddRange(window.Tail);
-            return projected;
+            return ProjectMessagesForWorkBoundaries(
+                window.Tail,
+                workBoundaries,
+                renderOptions,
+                window.SourceGeneration,
+                window.ArchiveDescriptors);
         }
 
         if (!IsBoundedLegacyTail(source))
@@ -162,11 +167,14 @@ internal sealed partial class OpenCodeControlViewModel
     private static IReadOnlyList<OpenCodeMessage> ProjectMessagesForWorkBoundaries(
         IReadOnlyList<OpenCodeMessage> source,
         IReadOnlyList<OpenCodeTranscriptWorkBoundary> workBoundaries,
-        OpenCodeMessageRenderOptions renderOptions)
+        OpenCodeMessageRenderOptions renderOptions,
+        string? sourceGeneration = null,
+        IReadOnlyList<OpenCodeCompactionArchiveDescriptor>? archiveDescriptors = null)
     {
+        archiveDescriptors ??= Array.Empty<OpenCodeCompactionArchiveDescriptor>();
         if (source.Count == 0 || workBoundaries.Count == 0)
         {
-            return source;
+            return PrependArchiveDescriptors(source, sourceGeneration, archiveDescriptors);
         }
 
         var sourceIds = source.Select(message => message.Id).ToHashSet(StringComparer.Ordinal);
@@ -178,7 +186,7 @@ internal sealed partial class OpenCodeControlViewModel
             .ToArray();
         if (completeBoundaries.Length == 0)
         {
-            return source;
+            return PrependArchiveDescriptors(source, sourceGeneration, archiveDescriptors);
         }
 
         var boundaryTerminalIds = completeBoundaries
@@ -225,13 +233,16 @@ internal sealed partial class OpenCodeControlViewModel
                         && (boundary.CompactionCollapse is { IsComplete: true } || !boundaryTerminalIds.Contains(id)))
                     .ToArray();
 
-                return new TranscriptProjectionItem(boundary, anchorMessageId, hasPreviousCompaction, hasFollowingCompaction, hiddenMessageIds);
+                var archiveDescriptor = boundary.CompactionCollapse is { IsComplete: true } collapse
+                    ? FindMatchingArchiveDescriptor(boundary, collapse, archiveDescriptors)
+                    : null;
+                return new TranscriptProjectionItem(boundary, anchorMessageId, hasPreviousCompaction, hasFollowingCompaction, hiddenMessageIds, archiveDescriptor);
             })
             .Where(item => item.HiddenMessageIds.Count > 0), source)
             .ToArray();
         if (projectionItems.Length == 0)
         {
-            return source;
+            return PrependArchiveDescriptors(source, sourceGeneration, archiveDescriptors);
         }
 
         var projectionByAnchor = projectionItems
@@ -242,7 +253,15 @@ internal sealed partial class OpenCodeControlViewModel
         var hiddenMessageIds = projectionItems
             .SelectMany(item => item.HiddenMessageIds)
             .ToHashSet(StringComparer.Ordinal);
-        var projected = new List<OpenCodeMessage>(source.Count + completeBoundaries.Length);
+        var representedArchiveIds = projectionItems
+            .Select(static item => item.ArchiveDescriptor?.ArchiveId)
+            .Where(static id => !string.IsNullOrWhiteSpace(id))
+            .Select(static id => id!)
+            .ToHashSet(StringComparer.Ordinal);
+        var projected = new List<OpenCodeMessage>(source.Count + completeBoundaries.Length + archiveDescriptors.Count);
+        projected.AddRange(archiveDescriptors
+            .Where(descriptor => !representedArchiveIds.Contains(descriptor.ArchiveId))
+            .Select((descriptor, ordinal) => CreateCompactionArchiveMessage(sourceGeneration!, descriptor, ordinal)));
         foreach (var message in source)
         {
             if (projectionByAnchor.TryGetValue(message.Id, out var item))
@@ -250,7 +269,16 @@ internal sealed partial class OpenCodeControlViewModel
                 var boundary = item.Boundary;
                 if (boundary.CompactionCollapse is { IsComplete: true } compaction)
                 {
-                    AddCompactionProjection(projected, boundary, compaction, source, sourceById, message.CreatedAt, compactionContexts[item.AnchorMessageId]);
+                    AddCompactionProjection(
+                        projected,
+                        boundary,
+                        compaction,
+                        source,
+                        sourceById,
+                        message.CreatedAt,
+                        compactionContexts[item.AnchorMessageId],
+                        sourceGeneration,
+                        item.ArchiveDescriptor);
                     continue;
                 }
 
@@ -269,6 +297,40 @@ internal sealed partial class OpenCodeControlViewModel
         }
 
         return projected.ToReadOnly();
+    }
+
+    private static IReadOnlyList<OpenCodeMessage> PrependArchiveDescriptors(
+        IReadOnlyList<OpenCodeMessage> source,
+        string? sourceGeneration,
+        IReadOnlyList<OpenCodeCompactionArchiveDescriptor> archiveDescriptors)
+    {
+        if (archiveDescriptors.Count == 0 || string.IsNullOrWhiteSpace(sourceGeneration))
+        {
+            return source;
+        }
+
+        return archiveDescriptors
+            .Select((descriptor, ordinal) => CreateCompactionArchiveMessage(sourceGeneration, descriptor, ordinal))
+            .Concat(source)
+            .ToArray();
+    }
+
+    private static OpenCodeCompactionArchiveDescriptor? FindMatchingArchiveDescriptor(
+        OpenCodeTranscriptWorkBoundary boundary,
+        OpenCodeTranscriptCompactionCollapse compaction,
+        IReadOnlyList<OpenCodeCompactionArchiveDescriptor> archiveDescriptors)
+    {
+        var markerId = string.IsNullOrWhiteSpace(compaction.RecallMarkerId)
+            ? compaction.CompactionMessageId
+            : compaction.RecallMarkerId;
+        var matches = archiveDescriptors
+            .Where(descriptor => string.Equals(descriptor.MarkerId, markerId, StringComparison.Ordinal)
+                && string.Equals(descriptor.SourceMessageId, boundary.StartMessageId, StringComparison.Ordinal)
+                && (string.IsNullOrWhiteSpace(compaction.RecallTailStartMessageId)
+                    || string.Equals(descriptor.TailStartMessageId, compaction.RecallTailStartMessageId, StringComparison.Ordinal)))
+            .Take(2)
+            .ToArray();
+        return matches.Length == 1 ? matches[0] : null;
     }
 
     private static string DescribeProjectionDecision(
@@ -705,7 +767,9 @@ internal sealed partial class OpenCodeControlViewModel
         IReadOnlyList<OpenCodeMessage> source,
         IReadOnlyDictionary<string, OpenCodeMessage> sourceById,
         DateTimeOffset promptCreatedAt,
-        CompactionProjectionContext context)
+        CompactionProjectionContext context,
+        string? sourceGeneration,
+        OpenCodeCompactionArchiveDescriptor? archiveDescriptor)
     {
         var projectionId = GetCompactionProjectionId(boundary, compaction);
         var carriedMessages = new[] { context.CarriedSummaryMessage, context.CarriedPromptProjection?.Message }
@@ -724,7 +788,13 @@ internal sealed partial class OpenCodeControlViewModel
         }
 
         var compactedMessages = CreateCompactedTranscriptMessages(boundary, compaction, source, sourceById, promptCreatedAt, projectionId, carriedMessages, representedPromptIds, context.HasPreviousCompaction, context.HasFollowingCompaction);
-        projected.Add(CreateCompactionSummaryMessage(projectionId, compaction, compactedMessages, promptCreatedAt));
+        projected.Add(CreateCompactionSummaryMessage(
+            projectionId,
+            compaction,
+            compactedMessages,
+            promptCreatedAt,
+            sourceGeneration,
+            archiveDescriptor));
 
         if (!context.HasFollowingCompaction)
         {
@@ -1068,13 +1138,15 @@ internal sealed partial class OpenCodeControlViewModel
         string workId,
         OpenCodeTranscriptCompactionCollapse compaction,
         IReadOnlyList<OpenCodeMessage> compactedMessages,
-        DateTimeOffset promptCreatedAt)
+        DateTimeOffset promptCreatedAt,
+        string? sourceGeneration,
+        OpenCodeCompactionArchiveDescriptor? archiveDescriptor)
     {
         return new OpenCodeMessage(
             OpenCodeTranscriptProjectionKeys.CreateCompactionSummaryMessageId(workId),
             OpenCodeMessageRole.Assistant,
             promptCreatedAt.AddTicks(2),
-            [new OpenCodeCompactionSummaryMessagePart(compaction.SummaryPreview, null, null)],
+            [new OpenCodeCompactionSummaryMessagePart(compaction.SummaryPreview, sourceGeneration, archiveDescriptor)],
             new OpenCodeMessageMetadata(null, null),
             Array.Empty<OpenCodeDiagnosticItem>(),
             OpenCodeMessageActionAvailability.None);

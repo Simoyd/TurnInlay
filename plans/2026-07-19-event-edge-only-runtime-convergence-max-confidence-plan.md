@@ -3,7 +3,7 @@
 Date: 2026-07-19
 Terminal synthesis: 2026-07-20
 
-Status: terminal planning synthesis closed and implementation authority received. WU0/WU1 direct repairs and the approved unified Runner ownership repair are complete in clean local upstream commits `U1` and `U2`. Parent event-ordering, current-epoch baseline/write-permit, event-owned projection, no-polling implementation, broad Runtime migration, selected-source pin rotation, exact-artifact proof, selected-sidecar cancellation/follow-up proof, manual compact-follow-up observation, final fast/all-slow validation, and the local parent handoff commits are complete. Provisional parent candidate `P1` is `79e0a56e`; the final evidence/docs reconciliation and post-`P1` remediation are committed after it on the retained task branch. B-01 is retired and the former B-03a/B-03b ownership paths are resolved. This handoff remains **not** claimed `planning-saturated` and does not claim an exact byte-for-byte Plan v3 restoration.
+Status: terminal planning synthesis closed and implementation authority received. WU0/WU1 direct repairs and the approved unified Runner ownership repair are complete in clean local upstream commits `U1` and `U2`. A later user-reported acceptance gap proved that Live Smoke had validated compaction lifecycle but not the required `Working`/`Compacted` region projection. The correction is now in local upstream `U3` `93ff2cd1692bd66c10b3f8888d6a9a1b3c8c3429` plus the parent projection candidate; exact selected-artifact and final Live Smoke revalidation are in progress. Earlier parent handoff commits remain historical checkpoints rather than final acceptance. B-01 is retired and the former B-03a/B-03b ownership paths are resolved. This handoff remains **not** claimed `planning-saturated` and does not claim an exact byte-for-byte Plan v3 restoration.
 
 Architectural baseline: frozen Plan v3, SHA-256 `7dfc6cf3266d12bfeed4134dadd74c25e0a955866ddea8cf81d453e65e5207a1`, 106,783 bytes, 734 lines.
 
@@ -11,7 +11,7 @@ Review evidence source: frozen Plan v4, SHA-256 `f582ef5c27294e2698ca81ea0e3d93c
 
 Confidence: focused upstream source, generated-contract, Runtime, selected-sidecar exact-artifact, fast-suite, slow-risk, and manual Live Smoke evidence is recorded below. Publication is not a prerequisite for these completed local phases.
 
-Next action: retain the assigned worktree while upstream `U2` is local-only and defer publication until separately authorized.
+Next action: record local `U3` in the parent candidate, rebuild the exact selected artifact, and require Live Smoke to prove collapsed/expandable `Working` and descriptor-backed `Compacted` regions before the next local handoff commit; defer publication until separately authorized.
 
 ## Decisions for Review
 
@@ -24,7 +24,7 @@ Next action: retain the assigned worktree while upstream `U2` is local-only and 
 
 ## Blockers
 
-- **B-01 retired — deferred remote closeout:** clean local upstream `U2` is `d204b35bbbf92e5ecf241fde478b41e7e6d61047` on `avalonia/event-runtime-convergence-plan`. Current `AGENTS.md` and the 2026-07-20 local-completion policy require a local parent candidate to record that gitlink and complete parent implementation/validation before publication. Remote reachability is required only before authorized parent integration/push.
+- **B-01 retired — deferred remote closeout:** clean local upstream `U3` is `93ff2cd1692bd66c10b3f8888d6a9a1b3c8c3429` on `avalonia/event-runtime-convergence-plan`. Current `AGENTS.md` and the 2026-07-20 local-completion policy require a local parent candidate to record that gitlink and complete parent implementation/validation before publication. Remote reachability is required only before authorized parent integration/push.
 - **Former B-03a resolved:** manual and automatic compaction now share the Runner owner; selected-TUI queue and Stop semantics were audited and retained.
 - **Former B-03b resolved:** prompt and command preliminary effects now execute behind the same Runner owner; focused ownership tests pass.
 
@@ -46,6 +46,15 @@ Next action: retain the assigned worktree while upstream `U2` is local-only and 
 - Ownership implementation followed the existing queue behavior and selected-TUI manual/automatic compaction plus Stop semantics. Existing queueable TUI behavior is preserved and no queue was added.
 - Trustworthy validation: the final focused event-convergence set passed 5/5; `OpenCodeRuntimeSessionSharedSidecarTests` passed 159/159; the broad advanced Runtime class passes 390 with 8 explicit managed-global-only exclusions; SidecarEnsure passes 345 with one Windows-only skip; `Risk=RuntimeSidecar` passes 64/64; reconnect/no-polling risks pass 2/2; and the final canonical fast suite passes 2,382 with 12 declared platform/topology skips.
 - Local state: provisional parent `P1` is committed at `79e0a56e`, upstream `U2` remains clean at `d204b35bbbf92e5ecf241fde478b41e7e6d61047`, and no push has occurred. Authorized Live Smoke first reproduced and then proved the protocol-only `step-start` repair; a later compact-follow-up run first exposed ordinary-submit misuse while Compact was active, then passed through the existing active-run contract with visible `SETUP`, compaction summary, and `AFTER` in final evidence `artifacts/live-smoke/20260720-212248590-291b85ea`.
+
+## Post-Handoff Region Acceptance Correction — 2026-07-20
+
+- User evidence showed the raw pre-compaction transcript and summary still rendered instead of an actual compact archive region. The earlier Live Smoke success claim was therefore too broad.
+- Baseline rerun `artifacts/live-smoke/20260720-222241239-71a6c6a4` reproduced both root symptoms: completed reasoning/tool rows remained top-level instead of one `Working` disclosure, and manual compaction left all source rows visible with no descriptor-backed `Compacted` disclosure.
+- UI precedent brief `session-id-0111` requires reuse of the existing compact `+`/`-` disclosure, rails, detail slots, keyboard activation, and single-open archive behavior; no new chrome, icon, row, or visual limit is admitted.
+- Root mechanism: complete `IOpenCodeTranscriptWindowSession` projection prepended descriptors and returned the tail without applying its parsed authoritative turn facts, while the selected sidecar left new compaction structural changes unindexed and could not publish a completed manual compaction manifest without a synthetic/replay continuation.
+- Local upstream `U3` marks compaction structural mutations for the existing bounded index, lets the transcript-window route complete required indexing when the session is available, and publishes manual compaction at settled summary with a summary-start current tail. Parent Controls applies authoritative turn projection to complete windows, retains non-compaction Working projection while stale, and attaches a uniquely matching descriptor to the represented compaction row so expansion uses row-local recall.
+- Focused proof currently passed: upstream transcript-window suite 13/13 and complete-window Controls region tests 2/2. Exact selected-artifact Live Smoke, archive expansion, broader tests, docs checks, and final handoff remain pending.
 
 ## Goal And Current Authority
 

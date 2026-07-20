@@ -78,7 +78,7 @@ Tool replacement preserves expansion, viewport anchoring, and focus using the ca
 
 ## Compaction Projection
 
-- A complete authoritative window projects body-free `Compacted - <summary preview>` descriptor rows followed by one bounded current tail. A stale window retains its last-good tail but projects no archive descriptors until bounded reconciliation succeeds.
+- A complete authoritative window projects body-free `Compacted - <summary preview>` descriptor rows and applies its matching authoritative turn facts to the bounded current tail, so intermediate current-tail rows become `Working` and a descriptor matching a represented compaction replaces those raw source rows instead of duplicating them. A stale window retains its last-good tail and may continue projecting non-compaction `Working` boundaries, but projects no archive descriptors or provisional compaction archive rows until bounded reconciliation succeeds.
 - Archive expansion is operator-local and never persists archive bodies. Row-local recall starts only after explicit expansion, uses the descriptor's source-generation/window/archive fences, and must echo the exact requested marker, tail-start, source-message, archive id, and archive revision.
 - One control owns at most one materialized archive, and one process owns at most one materialized archive per source generation. Collapse, replacement, hide, detach, reset, shutdown, feature/capability loss, stale-window publication, and SampleHost visual replacement cancel, visually release, drain, purge caches, and release ownership before another same-source transport may start.
 - Recalled archive rows expose no message copy/open/invoke actions. Their derived message/Markdown state is byte-bounded and retired with the materialization scope.
@@ -96,6 +96,7 @@ Tool replacement preserves expansion, viewport anchoring, and focus using the ca
 
 - Transcript SSE events invalidate archive admission and queue a bounded authoritative-window refresh; Runtime does not merge event bodies into descriptor/history state.
 - While invalidated, Controls keeps the last-good bounded tail visible and suppresses descriptor recall. A successful complete window atomically replaces descriptors and tail.
+- The selected sidecar marks compaction-structural transcript mutations as requiring bounded index repair. The next authoritative transcript-window request performs that existing bounded index operation before returning when the session is available; completed manual compaction publishes an archive descriptor as soon as its summary settles, while archive bodies remain available only through row-local recall.
 - Compaction wording remains phase-safe and derives only from admitted current-tail facts. No provisional event body can create or hydrate an archive row.
 
 ## Current Gaps
