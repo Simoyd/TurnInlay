@@ -96,7 +96,7 @@ Tool replacement preserves expansion, viewport anchoring, and focus using the ca
 
 - Transcript SSE events invalidate archive admission and queue a bounded authoritative-window refresh; Runtime does not merge event bodies into descriptor/history state.
 - While invalidated, Controls keeps the last-good bounded tail visible and suppresses descriptor recall. A successful complete window atomically replaces descriptors and tail.
-- The selected sidecar marks compaction-structural transcript mutations as requiring bounded index repair. The next authoritative transcript-window request performs that existing bounded index operation before returning when the session is available; completed manual compaction publishes an archive descriptor as soon as its summary settles, while archive bodies remain available only through row-local recall.
+- The selected sidecar marks compaction-structural transcript mutations as requiring bounded index repair. Summary and prune writers that can change transcript structure remain inside the owning Runner and settle before admission release. Post-admission indexing then publishes `session.transcript.reconciled`, which queues the authoritative transcript-window request only after those writers are complete; completed manual compaction publishes an archive descriptor with a summary-only current tail, while archive bodies remain available only through row-local recall.
 - Compaction wording remains phase-safe and derives only from admitted current-tail facts. No provisional event body can create or hydrate an archive row.
 
 ## Current Gaps
