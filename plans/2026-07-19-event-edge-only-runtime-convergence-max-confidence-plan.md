@@ -3,15 +3,15 @@
 Date: 2026-07-19
 Terminal synthesis: 2026-07-20
 
-Status: terminal planning synthesis closed and implementation authority received. WU0/WU1 direct repairs and the approved unified Runner ownership repair are complete in clean local upstream commits `U1` and `U2`. Parent event-ordering, current-epoch baseline/write-permit, event-owned projection, no-polling implementation, and selected-source pin rotation are in progress with focused proof passing. Broad Runtime test migration, parent commit, and exact-artifact validation remain unfinished. B-01 is retired and the former B-03a/B-03b ownership paths are resolved. This handoff remains **not** claimed `planning-saturated` and does not claim an exact byte-for-byte Plan v3 restoration.
+Status: terminal planning synthesis closed and implementation authority received. WU0/WU1 direct repairs and the approved unified Runner ownership repair are complete in clean local upstream commits `U1` and `U2`. Parent event-ordering, current-epoch baseline/write-permit, event-owned projection, no-polling implementation, broad Runtime migration, selected-source pin rotation, exact-artifact proof, selected-sidecar cancellation/follow-up proof, manual compact-follow-up observation, and final fast/all-slow validation are complete locally. Provisional parent candidate `P1` is `79e0a56e`; the commit containing this final evidence/docs reconciliation and post-`P1` remediation is the local handoff delta. B-01 is retired and the former B-03a/B-03b ownership paths are resolved. This handoff remains **not** claimed `planning-saturated` and does not claim an exact byte-for-byte Plan v3 restoration.
 
 Architectural baseline: frozen Plan v3, SHA-256 `7dfc6cf3266d12bfeed4134dadd74c25e0a955866ddea8cf81d453e65e5207a1`, 106,783 bytes, 734 lines.
 
 Review evidence source: frozen Plan v4, SHA-256 `f582ef5c27294e2698ca81ea0e3d93c7c68715f5c1ae53713efd37af960c1bcf`, 159,146 bytes, 869 lines. Plan v4 is evidence, not the architecture adopted here.
 
-Confidence: focused upstream source, test, generated-contract, and idempotence evidence is recorded below. Parent Runtime, selected-sidecar exact-artifact, and manual validation have not run because implementation stopped early; publication is not a prerequisite for those local phases.
+Confidence: focused upstream source, generated-contract, Runtime, selected-sidecar exact-artifact, fast-suite, slow-risk, and manual Live Smoke evidence is recorded below. Publication is not a prerequisite for these completed local phases.
 
-Next action: retain the assigned worktree and local upstream `U2`; finish the remaining advanced Runtime test migration, complete exact selected-artifact and runtime proof, then create the coherent local parent handoff commit. Defer publication until separately authorized.
+Next action: create the coherent local parent handoff commit containing this final reconciliation, retain the assigned worktree while upstream `U2` is local-only, and defer publication until separately authorized.
 
 ## Decisions for Review
 
@@ -44,8 +44,8 @@ Next action: retain the assigned worktree and local upstream `U2`; finish the re
 - Human reproduction: submitting `output pong` opens an assistant response with `Response opened. No visible Content.`, leaves only Stop enabled, and Stop has no visible effect. Treat this as a basic supported-path defect, not as an expected consequence of the former B-03 blockers.
 - First post-compaction priority: identify the exact Runtime/selected-sidecar build under test, then trace prompt admission → visible text events → transcript projection → terminal idle and abort request → cancellation/idle. Do not assume the unified ownership repair fixes this defect.
 - Ownership implementation followed the existing queue behavior and selected-TUI manual/automatic compaction plus Stop semantics. Existing queueable TUI behavior is preserved and no queue was added.
-- Trustworthy validation: the final focused event-convergence set passed 5/5; `OpenCodeRuntimeSessionSharedSidecarTests` passed 159/159; `git diff --check` passed. The broad advanced Runtime class is not green and was not rerun on the final candidate after all later edits.
-- Local state: parent work remains uncommitted in the retained assigned worktree; upstream `U2` remains clean at `d204b35bbbf92e5ecf241fde478b41e7e6d61047`; no push or final exact selected-artifact proof is complete. Two authorized Live Smoke invocations reproduced the protocol-only `step-start` fault and then proved basic `output pong` visible output/idle after the Runtime repair.
+- Trustworthy validation: the final focused event-convergence set passed 5/5; `OpenCodeRuntimeSessionSharedSidecarTests` passed 159/159; the broad advanced Runtime class passes 390 with 8 explicit managed-global-only exclusions; SidecarEnsure passes 345 with one Windows-only skip; `Risk=RuntimeSidecar` passes 64/64; reconnect/no-polling risks pass 2/2; and the final canonical fast suite passes 2,382 with 12 declared platform/topology skips.
+- Local state: provisional parent `P1` is committed at `79e0a56e`, upstream `U2` remains clean at `d204b35bbbf92e5ecf241fde478b41e7e6d61047`, and no push has occurred. Authorized Live Smoke first reproduced and then proved the protocol-only `step-start` repair; a later compact-follow-up run first exposed ordinary-submit misuse while Compact was active, then passed through the existing active-run contract with visible `SETUP`, compaction summary, and `AFTER` in final evidence `artifacts/live-smoke/20260720-212248590-291b85ea`.
 
 ## Goal And Current Authority
 
@@ -431,10 +431,19 @@ The tracked OpenAPI regeneration has exactly 17 semantic leaf changes: `/event` 
 | Core package typecheck | failed | only `test/environment.test.ts(9,69)` TS7053 remained; no task-file type error remained |
 | OpenCode package typecheck | failed | TS2322 in `src/mcp/index.ts`, TS2322 in `src/tool/task.ts`, and missing `registerToolCall` in `test/session/compaction.test.ts` remained |
 | Broader upstream test run | failed | two session-message timeout cases and full-file HTTP status failures remain outside this focused candidate proof |
-| Parent .NET, slow-risk, and exact-artifact validation | not run | local parent implementation stopped early; current policy permits this proof before publication |
+| Advanced Runtime class | passed | 390 passed, 0 failed, 8 skipped; skips are explicit managed-global-only child fanout cases covered by the shared topology |
+| Managed shared-sidecar class | passed | 159 passed, 0 failed |
+| SidecarEnsure identity/lock focus | passed | 345 passed, 0 failed, 1 Windows-only skip from committed `P1` |
+| Forced exact selected-source build | passed | source-workspace-cold forced build completed for local `U2`; app-local linux-x64 artifact and detached authority staged |
+| Selected-sidecar slow risk | passed | first run found three lifecycle/test-contract defects; exact reruns passed after repair; final `Risk=RuntimeSidecar` passed 64/64 |
+| Reconnect/no-polling slow risks | passed | `Risk=RuntimePolling|Risk=RuntimeLifecycle` passed 2/2 |
+| Canonical fast solution suite | passed | final run passed 2,382, skipped 12 declared platform/topology cases, failed 0 |
+| Complete helper-driven slow suite | passed | first run had one task-receipt provider-script timeout after 15 Runtime passes; exact rerun passed 1/1; final all-slow rerun passed Runtime 16/16 and Controls 19/19 |
+| Manual basic prompt/output/idle | passed | authorized Live Smoke displayed `pong` after the protocol-only part repair |
+| Manual compact/immediate follow-up | passed | first run exposed ordinary-submit misuse while Compact owned the Runner; repaired harness used existing active-run admission; final frame shows `SETUP`, compaction, and `AFTER` |
 | Windows-native validation | not applicable | no Windows-specific path changed |
 
-No implementation limit or alternate path was adopted. The async endpoint uses the existing commit and loop paths as its single primary flow; response-loss ambiguity remains blocked as planned.
+No implementation limit or product fallback was adopted. The async endpoint uses the existing commit and loop paths as its single primary flow; response-loss ambiguity remains blocked as planned. Live Smoke's compact-follow-up mode now selects the already documented coequal active-run submission contract only while Compact still owns a running/tool-wait Runner; ordinary ready-state smoke submissions remain on the normal prompt contract.
 
 ## Implementation Handoff Order
 
@@ -471,10 +480,10 @@ No implementation limit or alternate path was adopted. The async endpoint uses t
 - [x] Implement current-epoch event baselines and ordinary-write permits for managed-global and filtered topologies.
 - [x] Remove advanced polling, unfiltered event substitution, response-driven repair reads, and pending-disappearance confirmation.
 - [x] Add focused F-02 baseline-failure/no-projection and filtered reconnect write-permit proof.
-- [ ] Complete migration of the broad advanced Runtime test class from deleted refresh/polling assumptions; focused critical tests and all shared-sidecar tests pass, but the broad class is not yet green.
+- [x] Complete migration of the broad advanced Runtime test class from deleted refresh/polling assumptions; retain only explicit managed-global-only topology exclusions.
 - [x] Record local `U2` in the parent validation candidate with the remaining parent implementation.
-- [ ] Complete local parent implementation and exact-artifact work without publication.
-- [ ] Obtain publication authority only for remote closeout after local completion.
+- [x] Complete local parent implementation and exact-artifact work without publication.
+- [x] Classify publication as not requested and defer remote closeout until separate authority is supplied.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -483,7 +492,7 @@ No implementation limit or alternate path was adopted. The async endpoint uses t
 | Product implementation | separate explicit implementation prompt | authority received; independent WU1 repair complete | none |
 | Direct-repair-only implementation | WU0 proves existing mechanisms cover each required path | direct event/result repairs and minimum approved Runner ownership complete | no new architecture |
 | Upstream publication/recoverability | separate authorization and approved-remote containment of `U2` | not requested; deferred remote closeout at local `d204b35bbbf92e5ecf241fde478b41e7e6d61047` | retained worktree/local parent candidate is the required local validation state |
-| Exact selected behavior | committed `P1` plus source/artifact/runtime proof | deferred | source-only/fake-server proof is not completion |
+| Exact selected behavior | committed `P1` plus source/artifact/runtime proof | passed from committed `79e0a56e` with final Runtime remediation revalidated against the same selected artifact | source-only/fake-server proof was not used as completion |
 | Generator output | repository generation, idempotence, package/type proof | generated and idempotent; package typechecks retain the recorded non-task failures | hand-edited tracked OpenAPI is not completion |
 | Windows-native behavior if reached | separate Windows-native operator run | operator-owned/not run from WSL | none |
 
@@ -494,5 +503,4 @@ No bypass is accepted as completion evidence.
 - Exact V3 text is unavailable in the active artifact; this handoff preserves its recorded architecture and identity, not its bytes.
 - User-directed review closure means this plan is terminal but not `planning-saturated` under the max-confidence definition.
 - Silent product-event omission under healthy heartbeats remains intentionally undetectable in Runtime; producer and exact-artifact proof own completeness.
-- Existing source may contradict a direct repair assumed here. B-03 requires an affected-path blocker instead of new machinery.
-- Runtime/artifact behavior, generated output, exact selected bytes, platform behavior, and publication recoverability remain implementation proof obligations.
+- Windows-native platform behavior remains operator-owned and was not reached by this WSL-native change. Publication recoverability remains a separate authorized-closeout obligation; local Runtime/artifact/generated-output proof is complete.

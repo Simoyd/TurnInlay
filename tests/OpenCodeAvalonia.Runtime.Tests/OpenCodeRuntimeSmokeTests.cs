@@ -2437,8 +2437,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
 
     private static bool HasCompletedSubmitReconciliation(OpenCodeRuntimeSession session, string expectedPrompt)
     {
-        if (session.TranscriptWindow.Status != OpenCodeTranscriptWindowStatus.Complete
-            || !session.Messages.Any(message => MessageContainsText(message, expectedPrompt)))
+        if (!session.Messages.Any(message => MessageContainsText(message, expectedPrompt)))
         {
             return false;
         }

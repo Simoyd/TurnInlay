@@ -7609,6 +7609,32 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task SubmittedPromptCancelSettlesWhenSidecarReportsMessageAborted()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+
+        await session.SubmitAsync("cancel selected runner");
+        await WaitUntilAsync(() => session.State == OpenCodeSessionState.Running, TimeSpan.FromSeconds(3));
+
+        await session.CancelAsync();
+        Assert.Equal(OpenCodeSessionState.Cancelling, session.State);
+
+        server.PushEvent("session.error", new
+        {
+            sessionID = session.SessionId,
+            error = new
+            {
+                name = "MessageAbortedError",
+                data = new { message = "Aborted" },
+            },
+        });
+
+        await WaitUntilAsync(() => session.State == OpenCodeSessionState.Ready, TimeSpan.FromSeconds(3));
+        Assert.Null(session.LastError);
+    }
+
+    [Fact]
     public async Task CallerCancellationBeforePostCommitPreventsPromptSubmission()
     {
         using var server = new FakeOpenCodeServer();

@@ -6147,6 +6147,17 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 return;
             case "session.error":
                 var errorText = ExtractPromptErrorText(properties);
+                if (IsCancelledRunAbortError(properties))
+                {
+                    _terminalPhase = RuntimeTerminalPhase.Closed;
+                    _upstreamBusy = false;
+                    _retryAttempt = null;
+                    _retryMessage = null;
+                    await ApplyUpstreamStatusAsync(IdleStatus, cancellationToken).ConfigureAwait(false);
+                    QueueTranscriptWindowMaterialization("session-aborted");
+                    return;
+                }
+
                 if (ObserveRunError())
                 {
                     await ApplyRuntimeTerminalPromptFailureAsync(
@@ -6701,6 +6712,14 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         var type = NormalizeToken(status.Type);
         return type is "error" or "failed" or "failure"
             && !string.IsNullOrWhiteSpace(status.RetryMessage);
+    }
+
+    private bool IsCancelledRunAbortError(JsonElement properties)
+    {
+        return !string.IsNullOrWhiteSpace(_cancelledPromptMessageId)
+               && properties.TryGetProperty("error", out var error)
+               && error.ValueKind == JsonValueKind.Object
+               && string.Equals(GetOptionalString(error, "name"), "MessageAbortedError", StringComparison.Ordinal);
     }
 
     private static string? ExtractPromptErrorText(JsonElement properties)

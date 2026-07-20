@@ -7923,6 +7923,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             Assert.Equal(0, shutdowns);
             Assert.Single(graceDelays);
 
+            childSession.ClearPendingApprovalRequestOnly();
             childSession.SetState(OpenCodeSessionState.WaitingForTool, "Tool still running");
             childSession.SetState(OpenCodeSessionState.Ready, "Ready");
             await WaitUntilAsync(() => graceDelays.Count == 2);
@@ -13716,6 +13717,12 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
                 null,
                 null,
                 new Dictionary<string, string>());
+            Changed?.Invoke(this, new OpenCodeSessionChangedEventArgs(OpenCodeSessionChangeKind.Approval));
+        }
+
+        public void ClearPendingApprovalRequestOnly()
+        {
+            PendingApproval = null;
             Changed?.Invoke(this, new OpenCodeSessionChangedEventArgs(OpenCodeSessionChangeKind.Approval));
         }
 

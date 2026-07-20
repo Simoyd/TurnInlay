@@ -468,14 +468,16 @@ internal static class Program
         OpenCodeModelSelection selection,
         CancellationToken cancellationToken)
     {
-        return ((IOpenCodePromptSubmissionSession)session).SubmitAsync(
-            new OpenCodePromptSubmission(prompt, Array.Empty<OpenCodePromptAttachment>())
-            {
-                Agent = options.Agent,
-                Model = selection,
-                Variant = options.Variant,
-            },
-            cancellationToken);
+        var submission = new OpenCodePromptSubmission(prompt, Array.Empty<OpenCodePromptAttachment>())
+        {
+            Agent = options.Agent,
+            Model = selection,
+            Variant = options.Variant,
+        };
+        return session is IOpenCodeActiveRunPromptSession activeRunPromptSession
+               && session.State is OpenCodeSessionState.Running or OpenCodeSessionState.WaitingForTool
+            ? activeRunPromptSession.SubmitActiveRunPromptAsync(submission, cancellationToken)
+            : ((IOpenCodePromptSubmissionSession)session).SubmitAsync(submission, cancellationToken);
     }
 
     private static Task<IOpenCodeSession> StartIdleRuntimeAsync(
