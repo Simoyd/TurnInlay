@@ -7703,6 +7703,15 @@ public sealed class OpenCodeRuntimeSessionTests
                 && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "Hel")),
             TimeSpan.FromSeconds(3));
 
+        var descriptor = server.CreateArchiveDescriptor(
+            "archive-1",
+            "archive-revision-1",
+            "marker-1",
+            "msg-assistant",
+            "msg-user",
+            [server.CreateUserMessage("msg-user", "stream")]);
+        server.SetMessages(server.SessionId, [server.CreateAssistantMessage("msg-assistant", "Hel", "msg-user")]);
+        server.SetTranscriptWindowDescriptors(descriptor);
         var gate = server.DelayNextMessageRefreshRequest();
         var refreshTask = InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.Transcript, CancellationToken.None);
         try
@@ -7727,6 +7736,9 @@ public sealed class OpenCodeRuntimeSessionTests
             Assert.Contains(session.Messages, message =>
                 message.Id == "msg-assistant"
                 && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "Hello"));
+            Assert.Contains(session.Messages, message => message.Id == "msg-user");
+            Assert.Equal(OpenCodeTranscriptWindowStatus.Stale, session.TranscriptWindow.Status);
+            Assert.Equal(descriptor, Assert.Single(session.TranscriptWindow.ArchiveDescriptors));
         }
         finally
         {
@@ -8793,6 +8805,88 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.Contains(session.ExportDiagnosticSnapshot().Events, entry =>
             entry.EventType == "session.transcript.reconciled"
             && entry.Action == "received");
+    }
+
+    [Fact]
+    public async Task TranscriptReconciledEventAcceptsCompleteCompactedWindowDespiteOlderLiveCatchUpHeuristic()
+    {
+        using var server = new FakeOpenCodeServer();
+        object[] preCompactionMessages =
+        [
+            server.CreateUserMessage("msg-user-1", "first prompt"),
+            server.CreateAssistantMessage("msg-assistant-1", "first answer", "msg-user-1", "stop"),
+            server.CreateUserMessage("msg-user-2", "second prompt"),
+            server.CreateAssistantMessage("msg-assistant-2", "second answer", "msg-user-2", "stop"),
+            server.CreateUserMessage("msg-user-3", "third prompt"),
+            server.CreateReasoningMessage("msg-tail", "longer live reasoning", "msg-user-3"),
+        ];
+        server.SetMessages(server.SessionId, preCompactionMessages);
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(() => session.Messages.Count == preCompactionMessages.Length, TimeSpan.FromSeconds(3));
+
+        var descriptor = server.CreateArchiveDescriptor(
+            "archive-1",
+            "archive-revision-1",
+            "marker-1",
+            "msg-tail",
+            "msg-user-1",
+            preCompactionMessages[..^1]);
+        server.SetMessages(session.SessionId, [server.CreateReasoningMessage("msg-tail", "short", "msg-user-3")]);
+        server.SetTranscriptWindowDescriptors(descriptor);
+        var path = $"/session/{session.SessionId}/transcript_window";
+        var before = server.CountRequests(path);
+
+        server.PushEvent("session.transcript.reconciled", new { sessionID = session.SessionId });
+
+        await WaitUntilAsync(() => server.CountRequests(path) > before, TimeSpan.FromSeconds(3));
+        await WaitUntilAsync(
+            () => session.TranscriptWindow.Status == OpenCodeTranscriptWindowStatus.Complete,
+            TimeSpan.FromSeconds(3));
+        var tail = Assert.Single(session.Messages);
+        Assert.Equal("msg-tail", tail.Id);
+        Assert.Equal("short", Assert.Single(tail.Parts.OfType<OpenCodeReasoningMessagePart>()).Text);
+        Assert.Equal(descriptor, Assert.Single(session.TranscriptWindow.ArchiveDescriptors));
+    }
+
+    [Fact]
+    public async Task CompleteCompactedWindowPreservesRuntimeTerminalPromptPairAsStaleLiveState()
+    {
+        using var server = new FakeOpenCodeServer();
+        var prompt = server.CreateUserMessage("msg-unfinished", "unfinished prompt");
+        server.SetMessages(server.SessionId, [prompt]);
+        server.SetStatus(server.SessionId, new { type = "idle" });
+        await using var session = await server.CreateSessionAsync(existingSessionId: server.SessionId);
+        await WaitUntilAsync(
+            () => session.Messages.Any(message => IsRuntimeTerminalPromptMessage(
+                message,
+                "opencodeavalonia_runtime_prompt_interrupted",
+                "msg-unfinished")),
+            TimeSpan.FromSeconds(3));
+
+        var descriptor = server.CreateArchiveDescriptor(
+            "archive-1",
+            "archive-revision-1",
+            "marker-1",
+            null,
+            "msg-unfinished",
+            [prompt]);
+        server.SetMessages(session.SessionId, Array.Empty<object>());
+        server.SetTranscriptWindowDescriptors(descriptor);
+        var path = $"/session/{session.SessionId}/transcript_window";
+        var before = server.CountRequests(path);
+
+        server.PushEvent("session.transcript.reconciled", new { sessionID = session.SessionId });
+
+        await WaitUntilAsync(() => server.CountRequests(path) > before, TimeSpan.FromSeconds(3));
+        await WaitUntilAsync(
+            () => session.TranscriptWindow.Status == OpenCodeTranscriptWindowStatus.Stale,
+            TimeSpan.FromSeconds(3));
+        Assert.Contains(session.Messages, message => message.Id == "msg-unfinished");
+        Assert.Contains(session.Messages, message => IsRuntimeTerminalPromptMessage(
+            message,
+            "opencodeavalonia_runtime_prompt_interrupted",
+            "msg-unfinished"));
+        Assert.Equal(descriptor, Assert.Single(session.TranscriptWindow.ArchiveDescriptors));
     }
 
     [Fact]

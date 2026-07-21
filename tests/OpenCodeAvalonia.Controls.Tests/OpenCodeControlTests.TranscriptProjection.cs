@@ -3339,7 +3339,7 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
-    public async Task CompleteTranscriptWindowUsesMatchingDescriptorForCompactionRegion()
+    public async Task CompleteTranscriptWindowUsesMatchingDescriptorAndStaleWindowSuppressesCompactionRegion()
     {
         await _session.Dispatch(async () =>
         {
@@ -3391,6 +3391,17 @@ public sealed partial class OpenCodeControlTests
             Assert.DoesNotContain("Original prompt", VisibleText(window));
             Assert.DoesNotContain("Raw work", VisibleText(window));
             Assert.Contains("Compacted - Summary preview", VisibleText(window));
+
+            fakeSession.TranscriptWindow = fakeSession.TranscriptWindow with
+            {
+                Status = OpenCodeTranscriptWindowStatus.Stale,
+            };
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+            await Task.Delay(100);
+
+            messages = ReadViewModelMessages(control).ToArray();
+            Assert.DoesNotContain(messages, message => ReadProperty<string>(message, "Id").StartsWith("oca-compacted:", StringComparison.Ordinal));
+            Assert.DoesNotContain("Compacted - Summary preview", VisibleText(window));
 
             window.Close();
             await fakeSession.DisposeAsync();

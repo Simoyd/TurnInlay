@@ -2,7 +2,7 @@
 
 Date: 2026-07-21
 
-Status: root mechanism confirmed from a durable Windows-host/managed-WSL incident; documentation-only handoff complete; no product repair is authorized or implemented by this record.
+Status: root mechanism confirmed from a durable Windows-host/managed-WSL incident; later-authorized narrow Runtime repair implemented and validated locally; real-provider repeated-compaction and Windows operator proof remain not run.
 
 ## Goal
 
@@ -98,27 +98,42 @@ In this newly instrumented incident:
 
 Therefore this incident confirms the missing `Compacted` region but does not reproduce a persistent false-busy Runtime. A close-blocked modal opened during the approximately 4.6-second real Compact can remain visible after the background state becomes Ready because the modal text is a snapshot; a newly opened modal after Ready would be a separate close-decision issue and is not proven by this packet.
 
-## Repair Invariant For A Later Explicit Implementation
-
-No fix is implemented here. A later authorized repair must satisfy this invariant:
+## Repair Invariant
 
 > When the sidecar returns a complete compacted window, no live revision changed during the fetch, and no pending live message or part remains, Runtime must accept the archive descriptor/current-tail partition instead of reinserting pre-compaction rows merely because a broad catch-up heuristic fired.
 
 The repair must still preserve genuinely newer overlapping live updates and Runtime-owned synthetic terminal rows. It must not hide a real race by blindly trusting every complete response.
 
-## Required Proof For A Later Fix
+## Implemented Repair
 
-1. A focused Runtime test starts with a six-message pre-compaction live list and receives a complete one-message tail plus one descriptor with no revision overlap or pending SSE state. The result remains `Complete`; archived rows are not reinserted.
-2. A focused Runtime test proves genuinely overlapping live updates still produce the existing safe stale/preservation behavior.
-3. A Controls test proves the accepted complete descriptor produces one visible `Compacted` row and a stale window still suppresses it.
-4. Repeated-compaction tests prove completed descriptors remain visible across later activity.
-5. Exact selected-sidecar proof confirms producer, hub, Runtime, control sync, and projection continuity.
-6. A Windows SampleHost operator run confirms the reported source-dev scenario, because the original manual symptom occurred in the Windows host with a managed-WSL sidecar.
+After the documentation-only handoff was committed, the user explicitly authorized continuation. `MergeRefreshedSnapshotWithLiveState(...)` now treats a response as an authoritative compacted partition only when all of these facts hold together:
+
+- the returned window is `Complete` and contains at least one archive descriptor;
+- the live transcript revision did not change during the fetch; and
+- no pending live SSE message or part state remains.
+
+For that exact case, ordinary terminal-assistant and reasoning catch-up heuristics no longer activate general preservation. Runtime accepts the returned current tail and does not reinsert archived ordinary rows. This is not a broad “trust every complete response” rule: a fetch-overlapping live revision or pending SSE state retains the existing stale/preservation path. Missing Runtime-owned terminal prompt rows and their prompt pair also remain preserved, which intentionally leaves that merged window stale rather than losing Runtime-owned terminal state.
+
+The deterministic reproducer established the previously unlogged trigger class without inspecting excluded incident content: a longer in-memory reasoning part on the shared tail message activates `HasLiveReasoningNotCaughtUpByRefresh(...)`, and the former broad path reinserted all five missing archived rows. The repair eliminates that breadth for the authoritative compacted case.
+
+## Repair Proof
+
+1. **Passed:** a focused Runtime test starts with a six-message pre-compaction live list whose shared tail has longer live reasoning, then receives a complete one-message tail plus one descriptor with no revision overlap or pending SSE state. The result remains `Complete`, the refreshed tail is accepted, and archived rows are not reinserted.
+2. **Passed:** a descriptor-bearing focused Runtime test changes live text during a stalled fetch and proves the newer live text plus missing live row remain preserved with a `Stale` window.
+3. **Passed:** a focused Runtime test proves a missing Runtime-owned interrupted row and its prompt pair remain preserved as stale local state over a complete compacted response.
+4. **Passed:** a Controls test proves the accepted complete descriptor produces one visible `Compacted` row and changing the same window to `Stale` suppresses it.
+5. **Passed:** solution build completed with no warnings/errors; the canonical fast suite passed 2,400 with 12 expected skips; exact-selected-sidecar `Risk=RuntimeSidecar` passed 64/64.
+6. **Not run:** a new real-provider `--verify-repeated-compaction-archives` run requires explicit authorization for its two exact supplied prompts. No prompt was invented or recovered from sensitive prior evidence, and the diagnostics campaign remains at 6/50 submissions.
+7. **Not run/operator-owned:** a Windows SampleHost run must confirm the reported source-dev scenario because the original manual symptom occurred in the Windows host with a managed-WSL sidecar.
+
+The six-message reproducer failed before the production repair because the window never reached `Complete`, then passed after the merge correction. The combined focused Runtime set passed 3/3, including descriptor-bearing live overlap and Runtime-terminal preservation, and the focused Controls projection test passed 1/1.
 
 ## Decisions For Review
 
-- **Adopted for this handoff:** treat the archive-unaware broad live-state preservation in C# Runtime as the confirmed root mechanism.
-- **Not adopted:** a specific code repair, compatibility path, retry, polling loop, timeout, forced refresh, or control-side workaround.
+- **Adopted:** treat the archive-unaware broad live-state preservation in C# Runtime as the confirmed root mechanism.
+- **Adopted:** accept only complete descriptor-bearing compacted windows with no fetch overlap and no pending SSE state as authoritative over ordinary catch-up heuristics.
+- **Preserved alternate paths:** live-revision overlap, pending SSE state, and Runtime-owned terminal prompt rows retain the existing visible stale/preservation semantics.
+- **Not adopted:** a compatibility path, retry, polling loop, timeout, forced refresh, or control-side workaround.
 - **Not adopted:** treating the persistent false-busy symptom as fixed or as the same proven mechanism.
 
 ## Done Ledger
@@ -129,16 +144,22 @@ The repair must still preserve genuinely newer overlapping live updates and Runt
 - [x] Identify the owning C# Runtime merge and explain it without sidecar/control/host ambiguity.
 - [x] Preserve the unlogged subpredicate as an explicit evidence gap rather than guessing.
 - [x] Preserve repair invariants and focused proof obligations without implementing a fix.
+- [x] Reproduce the reasoning catch-up trigger class deterministically after later implementation authorization.
+- [x] Implement the narrow authoritative compacted-window merge rule.
+- [x] Prove ordinary archived rows are dropped while live overlap and Runtime-owned terminal rows remain protected.
+- [x] Prove Controls renders complete descriptors and suppresses stale descriptors.
+- [x] Pass solution build, canonical fast tests, and exact-selected-sidecar Runtime risk validation.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | State | Effect | Bypass |
 | --- | --- | --- | --- |
-| Product repair | explicitly not authorized in this handoff | source/tests/runtime behavior remain unchanged | none |
-| Exact catch-up subpredicate | not emitted by the durable trace | a later fix must reproduce or expose whether terminal-assistant, reasoning, or Runtime-terminal state triggered preservation | do not infer from excluded transcript content |
+| Product repair | later authorized and implemented | Runtime now accepts only the fenced complete compacted case over ordinary catch-up heuristics | no retry, timeout, polling, forced refresh, or control workaround added |
+| Exact incident catch-up subpredicate | not emitted by the durable trace; reasoning trigger class reproduced deterministically | the exact sanitized manual incident remains content-blind, while the same broad-failure mechanism now has direct proof | do not infer the manual incident's excluded transcript content |
 | Persistent false-busy trigger | still not reproduced by the instrumented incident | remains a separate open defect; must not expand this archive-row repair by assumption | none |
-| Windows manual repair validation | future operator-owned checkpoint | required only after a later repair candidate exists | deterministic and exact-sidecar checks may precede it but do not replace it |
+| Real-provider repeated-compaction smoke | not run; exact supplied prompts were not authorized in this continuation | no new provider/runtime/control end-to-end observation is claimed and the campaign remains 6/50 | exact-selected-sidecar risk proof and deterministic tests do not replace an authorized provider smoke |
+| Windows manual repair validation | operator-owned checkpoint, not run from WSL | still required for the original host scenario | deterministic and exact-sidecar checks may precede it but do not replace it |
 
 ## Next Action
 
-After conversation compaction, use this file as the primary root-cause handoff. Do not restart broad discovery from the provider or sidecar. Begin any later explicitly authorized implementation at `MergeRefreshedSnapshotWithLiveState(...)`, reproduce the archive-unaware broad preservation path, choose the smallest repair that satisfies the invariant above, and validate every listed proof surface.
+Inspect and commit the parent candidate, then hand the exact-prompt real-provider repeated-compaction run and Windows-native SampleHost scenario to the operator. Do not restart broad discovery from the provider or sidecar, and do not expand this repair into the separate persistent false-busy symptom without its own incident evidence.

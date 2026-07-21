@@ -11684,9 +11684,15 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             return refreshed;
         }
 
-        var preserveGeneralLiveState = preserveLiveTranscriptRace || ShouldPreserveLiveStateOnRefresh(refreshed.Messages);
         var hasPendingLiveSseState = HasPendingLiveSseState();
-        if (!preserveGeneralLiveState && !hasPendingLiveSseState)
+        var acceptAuthoritativeCompactedWindow = authoritativeCompleteWithoutOverlap
+            && !hasPendingLiveSseState
+            && refreshed.Window!.ArchiveDescriptors.Count > 0;
+        var preserveRuntimeTerminalState = acceptAuthoritativeCompactedWindow
+            && HasRuntimeTerminalPromptStateNotCaughtUpByRefresh(refreshed.Messages);
+        var preserveGeneralLiveState = preserveLiveTranscriptRace
+            || (!acceptAuthoritativeCompactedWindow && ShouldPreserveLiveStateOnRefresh(refreshed.Messages));
+        if (!preserveGeneralLiveState && !hasPendingLiveSseState && !preserveRuntimeTerminalState)
         {
             return refreshed;
         }
