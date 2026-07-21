@@ -2,11 +2,15 @@
 
 Date: 2026-07-21
 
-Status: reproduction campaign and diagnostic-design handoff complete; archive disappearance reproduced, persistent false-active Runtime stall not reproduced; product, Runtime, Controls, upstream, harness behavior, and diagnostic implementation remain explicitly out of scope until a later user instruction.
+Status: historical reproduction and diagnostic-design record; durable diagnostics were subsequently implemented and the archive-disappearance root mechanism was confirmed in `plans/2026-07-21-compaction-region-disappearance-root-cause-handoff.md`; the persistent false-active Runtime trigger remains separately open.
 
 ## Goal
 
 Reproduce the observed second-manual-compaction failure against exact selected U9 bytes with the existing real-provider Avalonia.Headless Live Smoke, preserve objective evidence, and advise on the result without implementing a repair.
+
+## Supersession Note
+
+The diagnostics described below as absent or proposed were later implemented by `plans/2026-07-21-compaction-incident-trace-implementation.md`. A subsequent Windows SampleHost/managed-WSL source-dev incident proved the archive-disappearance mechanism: C# Runtime broadly retained the old pre-compaction transcript over a complete compacted tail, rewrote the window to stale, and caused Controls to omit the archive row. Use `plans/2026-07-21-compaction-region-disappearance-root-cause-handoff.md` for current root-cause and future-repair authority. This record remains authoritative only for the earlier reproduction campaign and the still-open persistent false-busy evidence.
 
 ## Decisions For Review
 

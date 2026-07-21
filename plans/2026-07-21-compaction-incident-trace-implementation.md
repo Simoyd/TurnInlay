@@ -181,6 +181,10 @@ Focused validation completed on the current parent source candidate:
 - Final canonical fast suite initially had one connection-epoch race failure in `SharedGlobalActivityAfterDefinitiveDisqualificationIsNeverRetained(background)` after 2,397 passes. The exact theory rerun passed 4/4, and the complete fast suite rerun passed 2,398 with 12 expected skips and no failures.
 - Windows-native interactive SampleHost validation: not run; operator-owned from WSL and not required to replace the completed WSL-native exact-sidecar headless proof.
 
+## Post-Completion Source-Dev Finding
+
+The completed diagnostics were subsequently exercised by a Windows Zellij SampleHost using the managed-WSL source-dev sidecar. The newest matched host/sidecar packet had complete A-G coverage and proved the archive-disappearance root mechanism while Runtime/control reached `Ready`: the sidecar returned a complete one-descriptor/one-current-message window, C# Runtime broadly preserved the old six-message transcript despite no revision overlap and zero pending live message/part IDs, the merge rewrote `Complete` to `Stale`, and Controls projected zero `Compacted` rows. The exact evidence, component ownership, remaining unlogged catch-up subpredicate, future repair invariant, and no-fix handoff are preserved in `plans/2026-07-21-compaction-region-disappearance-root-cause-handoff.md`.
+
 ## Manual Blocker And Bypass Ledger
 
 | Item | State | Effect | Bypass |
