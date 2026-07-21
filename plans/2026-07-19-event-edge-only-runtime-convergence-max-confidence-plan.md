@@ -11,7 +11,7 @@ Review evidence source: frozen Plan v4, SHA-256 `f582ef5c27294e2698ca81ea0e3d93c
 
 Confidence: focused upstream source, generated-contract, Runtime, selected-sidecar exact-artifact, fast-suite, slow-risk, and manual Live Smoke evidence is recorded below. Publication is not a prerequisite for these completed local phases.
 
-Next action: create the final local handoff commit and retain the assigned worktree for separately authorized publication closeout.
+Next action: retain the assigned worktree for separately authorized publication closeout.
 
 ## Decisions for Review
 
@@ -617,7 +617,7 @@ No implementation limit or product fallback was adopted. The async endpoint uses
 - [x] Record U9 in provisional parent `df2d94d8` and build exact selected bytes.
 - [x] Pass strengthened four-prompt/two-compaction provider-backed Live Smoke within the new 12/50 prompt ledger.
 - [x] Run broad final validation and reconcile docs/ledger.
-- [ ] Create the superseding local handoff commit and verify clean parent/upstream state.
+- [x] Create superseding implementation handoff commit `74b517d6` and prepare the terminal ledger for its final docs commit.
 
 ## Manual Blocker And Bypass Ledger
 
