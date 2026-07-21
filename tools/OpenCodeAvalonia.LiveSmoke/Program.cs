@@ -219,6 +219,8 @@ internal static class Program
                 {
                     Console.Error.WriteLine("Compacting the target session after setup and before inactive-workspace observation.");
                     await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Compact, cancellationToken);
+                    await WaitForSessionReadyAsync(session, cancellationToken);
+                    await uiHost.WaitForCompactionRegionAsync(cancellationToken);
                     compactionCompleted = true;
                     await CaptureFrameAsync(frames.Count, "after-compaction", runRoot, session, control, uiHost, tokens, frames, diagnosticCollector, false, cancellationToken);
                 }
@@ -293,6 +295,8 @@ internal static class Program
                 await CaptureFrameAsync(frames.Count, "regions-collapsed", runRoot, session, control, uiHost, tokens, frames, diagnosticCollector, false, cancellationToken);
                 Console.Error.WriteLine("Expanding the descriptor-backed Compacted region for recall proof.");
                 await uiHost.ExpandFirstCompactionRegionAsync(cancellationToken);
+                Console.Error.WriteLine("Expanding nested Working and tool details inside the Compacted archive.");
+                await uiHost.ExpandFirstArchiveWorkingAndToolDetailsAsync(cancellationToken);
                 await CaptureFrameAsync(frames.Count, "compaction-expanded", runRoot, session, control, uiHost, tokens, frames, diagnosticCollector, false, cancellationToken);
             }
             await diagnosticCollector.CaptureAsync(control, session, cancellationToken);
@@ -493,6 +497,20 @@ internal static class Program
                && session.State is OpenCodeSessionState.Running or OpenCodeSessionState.WaitingForTool
             ? activeRunPromptSession.SubmitActiveRunPromptAsync(submission, cancellationToken)
             : ((IOpenCodePromptSubmissionSession)session).SubmitAsync(submission, cancellationToken);
+    }
+
+    private static async Task WaitForSessionReadyAsync(IOpenCodeSession session, CancellationToken cancellationToken)
+    {
+        while (session.State != OpenCodeSessionState.Ready || session.IsBusy)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (session.State == OpenCodeSessionState.Faulted)
+            {
+                throw new InvalidOperationException(session.LastError ?? "The runtime faulted while waiting for manual compaction to settle.");
+            }
+
+            await Task.Delay(100, cancellationToken);
+        }
     }
 
     private static Task<IOpenCodeSession> StartIdleRuntimeAsync(

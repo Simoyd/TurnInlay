@@ -763,6 +763,12 @@ public sealed partial class OpenCodeRuntimeSession
             throw new InvalidOperationException("OpenCode compacted transcript range recall returned a different compaction row reference.");
         }
 
+        _ = PreflightTurnFacts(root);
+        if (!TryParseAuthoritativeWorkBoundaries(root, parsedMessages, out var workBoundaries))
+        {
+            throw new InvalidDataException("OpenCode compacted transcript range returned invalid authoritative turn facts.");
+        }
+
         return new OpenCodeCompactedTranscriptRange(
             reference,
             parsedMessages.ToReadOnly(),
@@ -773,6 +779,7 @@ public sealed partial class OpenCodeRuntimeSession
             SourceGeneration = sourceGeneration,
             ArchiveId = archiveId,
             ArchiveRevision = archiveRevision,
+            WorkBoundaries = workBoundaries,
         };
     }
 

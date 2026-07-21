@@ -3,7 +3,7 @@
 Date: 2026-07-19
 Terminal synthesis: 2026-07-20
 
-Status: terminal planning synthesis closed and implementation authority received. WU0/WU1 direct repairs and the approved unified Runner ownership repair are complete in clean local upstream commits `U1` and `U2`. A later user-reported acceptance gap proved that Live Smoke had validated compaction lifecycle but not the required `Working`/`Compacted` region projection. Failed-strategy history is retained through U3, U4/U5, and U6. U6 corrected operation-owned writer finality, and RC-02 corrected Runtime's authoritative bounded-window merge. Clean local upstream remains `U6` `dbf8577895d394187b56f227edde784f7da9379a`; exact selected-artifact region proof, canonical fast, matching risk groups, and all-slow validation pass. The complete local parent handoff is committed on `ai/event-runtime-convergence-plan`; publication remains not requested. Earlier parent handoff commits remain historical checkpoints rather than final acceptance. B-01 is retired and the former B-03a/B-03b ownership paths are resolved. This handoff remains **not** claimed `planning-saturated` and does not claim an exact byte-for-byte Plan v3 restoration.
+Status: terminal planning synthesis closed and implementation authority received. WU0/WU1 direct repairs and the approved unified Runner ownership repair are complete in clean local upstream commits `U1` and `U2`. Later user-reported acceptance gaps reopened the transcript projection path. Failed-strategy history is retained through U3, U4/U5, and U6. U6 corrected operation-owned writer finality, RC-02 corrected Runtime's authoritative bounded-window merge, and the current regression correction restores non-prompt busy-to-idle settlement plus structured archive-local projection. Clean local upstream is now `U7` `f345bb935a3a00d72972caf08a6f8695dccf7192`; parent selected-artifact validation and final handoff are in progress. Publication remains not requested. Earlier parent handoff commits remain historical checkpoints rather than final acceptance. B-01 is retired and the former B-03a/B-03b ownership paths are resolved. This handoff remains **not** claimed `planning-saturated` and does not claim an exact byte-for-byte Plan v3 restoration.
 
 Architectural baseline: frozen Plan v3, SHA-256 `7dfc6cf3266d12bfeed4134dadd74c25e0a955866ddea8cf81d453e65e5207a1`, 106,783 bytes, 734 lines.
 
@@ -23,10 +23,12 @@ Next action: retain the assigned worktree and await separately authorized public
 6. **Generator authority retained:** the tracked OpenAPI update contains 17 semantic source-owned changes, including the task descriptions/source echo plus accumulated current selected-sidecar schemas and routes. Repository generation and idempotence, rather than a hand-pruned generated file, own this output.
 7. **Runner transcript-writer finality:** summary and prune effects that can structurally mutate transcript windows are awaited inside their existing Runner work before admission release, required indexing, and `session.transcript.reconciled`. Existing ignored-failure semantics remain, cancellation interrupts those effects with the run, and no retry, polling, fallback, second event owner, or new service is admitted.
 8. **Authoritative bounded omission settlement:** a complete transcript window fetched with no overlapping live revision settles pre-fetch sidecar facts even when descriptor-owned source/marker rows are intentionally absent from its bounded tail. Events arriving during the fetch preserve the existing stale/race path; optimistic prompts, runtime terminal rows, removals, and incomplete windows retain their current handling.
+9. **Archive-local authoritative projection:** compacted-range recall carries the same bounded turn facts already used by the current tail. Controls applies those recalled messages and facts through the existing transcript projector and recursive template; it does not infer `Working` groups from text/roles or maintain a second archive renderer.
+10. **Canonical runtime-action settlement:** an idle status following an observed busy status settles the session even when no prompt terminal phase owns that busy cycle. This directly covers manual compaction and other existing non-prompt runtime actions without polling, retries, or new lifecycle state.
 
 ## Blockers
 
-- **B-01 retired — deferred remote closeout:** clean local upstream `U6` is `dbf8577895d394187b56f227edde784f7da9379a` on `avalonia/event-runtime-convergence-plan`. Current `AGENTS.md` and the 2026-07-20 local-completion policy require a local parent candidate to record that gitlink and complete parent implementation/validation before publication. Remote reachability is required only before authorized parent integration/push.
+- **B-01 retired — deferred remote closeout:** clean local upstream `U7` is `f345bb935a3a00d72972caf08a6f8695dccf7192` on `avalonia/event-runtime-convergence-plan`. Current `AGENTS.md` and the 2026-07-20 local-completion policy require a local parent candidate to record that gitlink and complete parent implementation/validation before publication. Remote reachability is required only before authorized parent integration/push.
 - **Former B-03a resolved:** manual and automatic compaction now share the Runner owner; selected-TUI queue and Stop semantics were audited and retained.
 - **Former B-03b resolved:** prompt and command preliminary effects now execute behind the same Runner owner; focused ownership tests pass.
 
@@ -61,6 +63,15 @@ Next action: retain the assigned worktree and await separately authorized public
 - The materially different parent RC-02 candidate retires absent pre-fetch sidecar pending facts only for a complete no-overlap response. Focused proof passed: omitted-marker complete-window 1/1, Runtime overlap/removal preservation 5/5, descriptor projection/expansion 3/3, processor effect 16/16, transcript-window 13/13, Runner 28/28, and post-admission reconciliation 1/1. The complete upstream prompt file passes 52 with one skip and retains the same two 30-second interrupt-test timeouts that occur before the successful-completion reconciliation path. RC-02 is committed at `8c224411`; corrected materialization evidence counting is committed at `baf9372a`.
 - The first RC-02 Live Smoke invocation `artifacts/live-smoke/20260721-000915276-61d33ba0` timed out during provider-backed compaction before compaction completion, reconciliation, or the follow-up prompt, so it did not exercise the repaired projection. The unchanged authorized rerun passed; the final evidence run `artifacts/live-smoke/20260721-001230259-c1fca7da` records `Working` 1/expanded 1, `Compacted` 1 while collapsed with materialization 0, materialization 1 after expansion, `session.transcript.reconciled`, and zero dropped Runtime events. Screenshot inspection confirms real intermediate Working rows and recalled archive content only after Compacted expansion; response meaning was not evaluated.
 - Final parent validation passes: solution build with zero warnings/errors; canonical fast 2,386 passed with 12 declared skips; `Risk=RuntimeSidecar` 64/64; `Risk=TranscriptScroll|Risk=TranscriptRendering` 122/122; and all-slow Runtime 16/16 plus Controls 19/19.
+
+## Manual Compaction Settlement And Archive Layout Regression — 2026-07-20
+
+- User screenshots after the prior handoff established two remaining supported-path regressions. Manual compaction emitted its summary but the control remained in `Compacting context` until another prompt arrived, and the resulting descriptor-backed archive rendered recalled rows as one plain-text stream instead of the established user/message/`Working`/tool hierarchy.
+- UI precedent brief `session-id-0109` confirms restoration only: retain the existing `+`/`-` descriptor disclosure, rails, density, keyboard activation, single-open ownership, and canonical recursive transcript template. No new chrome, icon, row, visual limit, alternate interaction, or archive-specific transcript design is admitted.
+- Settlement root cause: `session.status` idle was discarded whenever the prompt terminal phase was already closed. A later non-prompt busy cycle therefore set `_upstreamBusy` but its canonical idle edge could not clear it. The repair accepts idle after an actually observed busy state while retaining duplicate-idle suppression.
+- Layout root cause: descriptor recall already produced complete `OpenCodeMessageViewItem` data, but `ArchiveReadOnlyMessageTemplate` discarded every structured block and bound only `PlainText`. Merely switching templates restores role rails, right-aligned user rows, normal assistant/Markdown, tools, and terminal metadata, but cannot restore `Working` because compacted-range recall previously omitted authoritative turn facts.
+- Clean upstream `U7` `f345bb935a3a00d72972caf08a6f8695dccf7192` adds bounded `turns` to successful compacted-range responses by reusing the existing turn builder/schema. Runtime validates and maps those facts into the recalled range. Controls applies the existing projector before the existing recursive template, preserving archived message read-only policy and current materialization/drain ownership.
+- Focused proof currently passes: upstream transcript HTTP/window 14/14 with generation idempotence; Runtime compaction recall and repeated non-prompt busy/idle 5/5; Controls descriptor archive structure/lifecycle 4/4; and deterministic Live Smoke harness tests 23/23. Exact selected-artifact Live Smoke and broad final validation remain pending below.
 
 ## Goal And Current Authority
 
@@ -532,6 +543,14 @@ No implementation limit or product fallback was adopted. The async endpoint uses
 - [x] Pass final Live Smoke Working/Compacted presence, expansion, and archive-materialization proof.
 - [x] Run final parent validation and reconcile docs/ledgers.
 - [x] Create the final local handoff commit.
+- [x] Reopen the user-reported manual-compaction settlement and flattened archive-layout regressions.
+- [x] Obtain the archive-layout UI Affordance Precedent Brief and map the preexisting recursive transcript path.
+- [x] Implement and commit upstream compacted-range turn facts as `U7`.
+- [x] Implement focused Runtime canonical busy/idle settlement and structured Controls archive projection.
+- [x] Strengthen Live Smoke to require pre-follow-up compaction settlement plus nested archived `Working` and expandable tool detail.
+- [ ] Record `U7` in a provisional parent candidate and build exact selected bytes.
+- [ ] Pass exact selected-artifact Live Smoke for pre-follow-up settlement and nested archive structure.
+- [ ] Run broad final validation, reconcile docs/ledger, and create the superseding local handoff commit.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -539,8 +558,8 @@ No implementation limit or product fallback was adopted. The async endpoint uses
 | --- | --- | --- | --- |
 | Product implementation | separate explicit implementation prompt | authority received; independent WU1 repair complete | none |
 | Direct-repair-only implementation | WU0 proves existing mechanisms cover each required path | direct event/result repairs and minimum approved Runner ownership complete | no new architecture |
-| Upstream publication/recoverability | separate authorization and approved-remote containment of final selected upstream tip `U6` | not requested; deferred remote closeout at local `dbf8577895d394187b56f227edde784f7da9379a` | retained worktree/local parent candidate is the required local validation state |
-| Exact selected behavior | committed parent candidate plus source/artifact/runtime proof | exact `U6` source/artifact proof, RC-02 parent proof, and final region Live Smoke passed | no bypass; source-only/fake-server proof was not accepted as completion |
+| Upstream publication/recoverability | separate authorization and approved-remote containment of final selected upstream tip `U7` | not requested; deferred remote closeout at local `f345bb935a3a00d72972caf08a6f8695dccf7192` | retained worktree/local parent candidate is the required local validation state |
+| Exact selected behavior | committed parent candidate plus source/artifact/runtime proof | `U7` source and focused parent proof pass; exact selected-artifact rebuild/Live Smoke remains in progress | no bypass; source-only/fake-server proof is not accepted as completion |
 | Generator output | repository generation, idempotence, package/type proof | generated and idempotent; package typechecks retain the recorded non-task failures | hand-edited tracked OpenAPI is not completion |
 | Windows-native behavior if reached | separate Windows-native operator run | operator-owned/not run from WSL | none |
 

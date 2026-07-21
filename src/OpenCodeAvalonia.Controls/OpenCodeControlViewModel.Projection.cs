@@ -299,6 +299,14 @@ internal sealed partial class OpenCodeControlViewModel
         return projected.ToReadOnly();
     }
 
+    internal static IReadOnlyList<OpenCodeMessage> ProjectArchiveTranscriptMessages(
+        IReadOnlyList<OpenCodeMessage> source,
+        IReadOnlyList<OpenCodeTranscriptWorkBoundary> workBoundaries,
+        OpenCodeMessageRenderOptions renderOptions)
+    {
+        return ProjectMessagesForWorkBoundaries(source, workBoundaries, renderOptions);
+    }
+
     private static IReadOnlyList<OpenCodeMessage> PrependArchiveDescriptors(
         IReadOnlyList<OpenCodeMessage> source,
         string? sourceGeneration,

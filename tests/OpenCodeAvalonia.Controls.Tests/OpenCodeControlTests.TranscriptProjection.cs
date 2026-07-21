@@ -5,6 +5,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
+using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -1614,6 +1615,144 @@ public sealed partial class OpenCodeControlTests
                 "SourceArchiveCoordinators",
                 BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
             Assert.Equal(0, ReadProperty<int>(coordinators, "Count"));
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task DescriptorArchiveRestoresNestedPromptWorkingFinalAndToolPresentation()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateReady();
+            var now = DateTimeOffset.UtcNow;
+            var archived = new[]
+            {
+                new OpenCodeMessage(
+                    "msg-archive-user",
+                    OpenCodeMessageRole.User,
+                    now.AddMinutes(-2),
+                    [new OpenCodeTextMessagePart("Read the requested file")],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage(
+                    "msg-archive-tool",
+                    OpenCodeMessageRole.Assistant,
+                    now.AddMinutes(-1),
+                    [new OpenCodeToolMessagePart("call-archive", "read", OpenCodeToolStatus.Completed, "Read file", "file contents", null)
+                    {
+                        Input = "AGENTS.md",
+                    }],
+                    new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.6", "high"), "build")
+                    {
+                        ParentMessageId = "msg-archive-user",
+                        FinishReason = "tool-calls",
+                    },
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage(
+                    "msg-archive-final",
+                    OpenCodeMessageRole.Assistant,
+                    now,
+                    [new OpenCodeTextMessagePart("Finished reading the file")],
+                    new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.6", "high"), "build")
+                    {
+                        ParentMessageId = "msg-archive-user",
+                        FinishReason = "stop",
+                        CompletedAt = now,
+                    },
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+            };
+            var boundary = new OpenCodeTranscriptWorkBoundary(
+                "work-archive",
+                "msg-archive-user",
+                ["msg-archive-tool"],
+                [],
+                "msg-archive-final",
+                OpenCodeTranscriptWorkBoundaryStatus.Complete);
+            var descriptor = new OpenCodeCompactionArchiveDescriptor(
+                "archive-1",
+                "revision-1",
+                "marker-1",
+                "tail-1",
+                "msg-compact",
+                "Earlier work",
+                archived.Length,
+                archived.Sum(message => message.Parts.Count),
+                100,
+                100);
+            var tail = CreateTestMessage("msg-tail", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("current tail")]);
+            fakeSession.Messages = [tail];
+            fakeSession.TranscriptWindow = new OpenCodeTranscriptWindow(
+                OpenCodeTranscriptWindowStatus.Complete,
+                fakeSession.SessionId,
+                "generation-1",
+                "window-1",
+                "tail-1",
+                [descriptor],
+                [tail],
+                new OpenCodeTranscriptWindowCounts(1, 1, 1, 20, 20));
+            fakeSession.Capabilities = fakeSession.Capabilities with { SupportsCompactionRecall = true };
+            fakeSession.CompactionRecallResult = new OpenCodeCompactedTranscriptRange(
+                new OpenCodeCompactionRangeReference(descriptor.MarkerId, descriptor.TailStartMessageId, descriptor.SourceMessageId),
+                archived,
+                true)
+            {
+                Status = OpenCodeCompactedTranscriptRangeStatus.Complete,
+                SourceGeneration = "generation-1",
+                ArchiveId = descriptor.ArchiveId,
+                ArchiveRevision = descriptor.ArchiveRevision,
+                WorkBoundaries = [boundary],
+            };
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+            var archiveRow = ReadViewModelMessages(control).First();
+            var summary = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(archiveRow)), "CompactionSummary");
+            InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = summary }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => ReadProperty<IEnumerable<object>>(summary, "Messages").Count() == 3, TimeSpan.FromSeconds(2));
+
+            var projected = ReadProperty<IEnumerable<object>>(summary, "Messages").ToArray();
+            Assert.Equal("msg-archive-user", ReadProperty<string>(projected[0], "Id"));
+            Assert.Equal("Working", ReadEnumName(Assert.Single(ReadTranscriptBlocks(projected[1])), "Kind"));
+            Assert.Equal("msg-archive-final", ReadProperty<string>(projected[2], "Id"));
+
+            var archiveRegion = Assert.Single(window.GetVisualDescendants().OfType<ItemsControl>(), region =>
+                region.Name == "ArchiveDescriptorDetailRegion" && IsEffectivelyVisible(region));
+            var userGroup = Assert.Single(archiveRegion.GetVisualDescendants().OfType<Grid>(), group =>
+                group.Name == "TranscriptMessageGroup" && ReferenceEquals(group.DataContext, projected[0]));
+            var userRail = Assert.Single(userGroup.GetVisualDescendants().OfType<Border>(), border => border.Name == "TranscriptMessageRail");
+            Assert.Equal(Color.Parse("#7AA2F7"), Assert.IsAssignableFrom<ISolidColorBrush>(userRail.Background).Color);
+            var userTextHost = Assert.Single(userGroup.GetVisualDescendants().OfType<StackPanel>(), panel => panel.Name == "TranscriptTextBlockHost");
+            Assert.Equal(HorizontalAlignment.Right, userTextHost.HorizontalAlignment);
+
+            var workingBlock = Assert.Single(ReadTranscriptBlocks(projected[1]));
+            var working = ReadProperty<object>(workingBlock, "Working");
+            var workingToggle = Assert.Single(archiveRegion.GetVisualDescendants().OfType<Button>(), button =>
+                button.Name == "WorkingDetailToggleButton" && IsEffectivelyVisible(button));
+            InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", workingToggle, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(
+                () => archiveRegion.GetVisualDescendants().OfType<Button>().Any(button => button.Name == "ToolDetailToggleButton" && IsEffectivelyVisible(button)),
+                TimeSpan.FromSeconds(2));
+
+            var workingMessage = Assert.Single(ReadProperty<IEnumerable<object>>(working, "Messages"));
+            var tool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(workingMessage)), "Tool");
+            var toolToggle = Assert.Single(archiveRegion.GetVisualDescendants().OfType<Button>(), button =>
+                button.Name == "ToolDetailToggleButton" && IsEffectivelyVisible(button));
+            InvokeNonPublicHandler(control, "OnToolDetailToggleClick", toolToggle, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Assert.True(ReadProperty<bool>(tool, "IsExpanded"));
+            Assert.Contains(archiveRegion.GetVisualDescendants().OfType<Border>(), border =>
+                border.Name == "ToolDetailBubble" && IsEffectivelyVisible(border));
+            Assert.Contains(archiveRegion.GetVisualDescendants().OfType<TextBlock>(), block =>
+                block.Name == "TurnFooterTextBlock" && IsEffectivelyVisible(block) && block.Text == "build - openai · gpt-5.6 · high");
+
+            await control.DrainArchiveMaterializationAsync();
             window.Close();
             await fakeSession.DisposeAsync();
             return true;

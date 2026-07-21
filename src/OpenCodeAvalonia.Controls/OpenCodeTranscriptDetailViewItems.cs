@@ -111,7 +111,7 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
         string? sourceGeneration,
         OpenCodeCompactionArchiveDescriptor? descriptor,
         bool canRecall,
-        Func<IReadOnlyList<OpenCodeMessage>, IReadOnlyList<OpenCodeMessageViewItem>> messageFactory)
+        Func<IReadOnlyList<OpenCodeMessage>, IReadOnlyList<OpenCodeTranscriptWorkBoundary>, IReadOnlyList<OpenCodeMessageViewItem>> messageFactory)
     {
         ExpansionKey = expansionKey;
         SummaryPreview = summaryPreview;
@@ -135,7 +135,7 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
         ? null
         : new OpenCodeCompactionRangeReference(Descriptor.MarkerId, Descriptor.TailStartMessageId, Descriptor.SourceMessageId);
 
-    private Func<IReadOnlyList<OpenCodeMessage>, IReadOnlyList<OpenCodeMessageViewItem>> MessageFactory { get; }
+    private Func<IReadOnlyList<OpenCodeMessage>, IReadOnlyList<OpenCodeTranscriptWorkBoundary>, IReadOnlyList<OpenCodeMessageViewItem>> MessageFactory { get; }
 
     public IReadOnlyList<OpenCodeMessageViewItem> Messages => IsExpanded ? _messages : Array.Empty<OpenCodeMessageViewItem>();
 
@@ -239,10 +239,12 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
             return false;
         }
 
-        var materialized = MessageFactory(range.Messages.Select(static message => message with
-        {
-            AvailableActions = OpenCodeMessageActionAvailability.None,
-        }).ToArray());
+        var materialized = MessageFactory(
+            range.Messages.Select(static message => message with
+            {
+                AvailableActions = OpenCodeMessageActionAvailability.None,
+            }).ToArray(),
+            range.WorkBoundaries);
         if (!FitsDerivedArchiveBudget(materialized))
         {
             _messages = Array.Empty<OpenCodeMessageViewItem>();

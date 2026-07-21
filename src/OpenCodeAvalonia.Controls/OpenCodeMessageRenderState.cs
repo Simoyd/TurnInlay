@@ -199,7 +199,13 @@ internal sealed class OpenCodeMessageRenderState
                 summaryPart.SourceGeneration,
                 summaryPart.Descriptor,
                 options.ShowCompactionRecall,
-                nestedMessages => CreateNestedMessageViewItems(nestedMessages, options, getMarkdownParseResult, restoreToolExpansionOverride, restoreTranscriptDetailExpansionOverride, suppressEmptySummaryNotices: true));
+                (nestedMessages, workBoundaries) => CreateNestedMessageViewItems(
+                    OpenCodeControlViewModel.ProjectArchiveTranscriptMessages(nestedMessages, workBoundaries, options),
+                    options,
+                    getMarkdownParseResult,
+                    restoreToolExpansionOverride,
+                    restoreTranscriptDetailExpansionOverride,
+                    suppressEmptySummaryNotices: true));
             restoreTranscriptDetailExpansionOverride(summary);
             return new OpenCodeMessageRenderState(
                 fingerprint,

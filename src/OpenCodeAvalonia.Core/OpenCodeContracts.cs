@@ -747,6 +747,8 @@ public sealed record OpenCodeCompactedTranscriptRange(
     public string? ArchiveId { get; init; }
 
     public string? ArchiveRevision { get; init; }
+
+    public IReadOnlyList<OpenCodeTranscriptWorkBoundary> WorkBoundaries { get; init; } = Array.Empty<OpenCodeTranscriptWorkBoundary>();
 }
 
 public enum OpenCodeTodoStatus

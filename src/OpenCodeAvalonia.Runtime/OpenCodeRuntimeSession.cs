@@ -6004,6 +6004,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 {
                     throw new InvalidDataException("OpenCode session.status event did not contain a complete canonical status fact.");
                 }
+                var wasUpstreamBusy = _upstreamBusy;
 
                 if (string.Equals(status.Type, "busy", StringComparison.OrdinalIgnoreCase)
                     && TryConfirmStagedContextConsumedOnProcessorBusy())
@@ -6016,7 +6017,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     ObserveRunBusy();
                 }
                 else if (string.Equals(status.Type, "idle", StringComparison.OrdinalIgnoreCase)
-                         && !ObserveRunIdle())
+                         && !ObserveRunIdle()
+                         && !wasUpstreamBusy)
                 {
                     return;
                 }

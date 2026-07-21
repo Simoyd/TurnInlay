@@ -727,13 +727,6 @@
                            automation:AutomationProperties.Name="Completed turn agent and model" />
              </StackPanel>
           </DataTemplate>
-          <DataTemplate x:Key="ArchiveReadOnlyMessageTemplate" x:DataType="controls:OpenCodeMessageViewItem">
-            <SelectableTextBlock Classes="transcriptSelectableHitArea"
-                                 Margin="{DynamicResource OpenCodeControlTranscriptContentLaneMargin}"
-                                 Padding="{DynamicResource OpenCodeControlTranscriptTextPadding}"
-                                 Text="{Binding PlainText}"
-                                 TextWrapping="Wrap" />
-          </DataTemplate>
           <DataTemplate x:Key="ArchiveDescriptorTemplate" x:DataType="controls:OpenCodeMessageViewItem">
             <StackPanel Margin="{DynamicResource OpenCodeControlTranscriptContentLaneMargin}"
                         Spacing="{DynamicResource OpenCodeControlTranscriptDisclosureSpacing}"
@@ -758,9 +751,10 @@
                   <SelectableTextBlock Classes="transcriptSelectableHitArea" FontSize="12" Foreground="{StaticResource OpenCodeControlErrorTextBrush}" Text="{Binding RecallErrorText}" TextWrapping="Wrap" />
                   <Button Classes="ocaChrome ghost" Click="OnRetryCompactionRecallClick" CommandParameter="{Binding}" Content="Retry" IsVisible="{Binding CanRetryRecall}" automation:AutomationProperties.Name="Retry compacted transcript recall" />
                 </StackPanel>
-                <ItemsControl Classes="archiveMaterializedRegion"
+                <ItemsControl x:Name="ArchiveDescriptorDetailRegion"
+                              Classes="archiveMaterializedRegion"
                               ItemsSource="{Binding Messages}"
-                              ItemTemplate="{StaticResource ArchiveReadOnlyMessageTemplate}"
+                              ItemTemplate="{StaticResource TranscriptMessageTemplate}"
                               HorizontalAlignment="Stretch" />
               </StackPanel>
             </StackPanel>

@@ -49,7 +49,7 @@ public sealed partial class OpenCodeControlTests : IClassFixture<OpenCodeControl
             "generation-1",
             new OpenCodeCompactionArchiveDescriptor("archive-1", "revision-1", "marker-1", "tail-1", "msg-compact", "Summary preview", messageCount, messageCount, 15, 15),
             canRecall,
-            messages => messages.Select(message => new OpenCodeMessageViewItem(message.Id)).ToArray());
+            (messages, _) => messages.Select(message => new OpenCodeMessageViewItem(message.Id)).ToArray());
     }
 
     private static OpenCodeMessage CreateTestMessage(

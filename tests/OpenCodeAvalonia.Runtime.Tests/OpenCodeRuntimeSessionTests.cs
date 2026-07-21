@@ -9576,6 +9576,37 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task RuntimeSettlesSubsequentNonPromptBusyCycleFromCanonicalIdleStatus()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+
+        server.SetStatus(session.SessionId, new { type = "busy" });
+        server.PushCurrentStatusEvent(session.SessionId);
+        await WaitUntilAsync(
+            () => session.State == OpenCodeSessionState.Running && session.IsBusy,
+            TimeSpan.FromSeconds(3));
+
+        server.SetStatus(session.SessionId, new { type = "idle" });
+        server.PushCurrentStatusEvent(session.SessionId);
+        await WaitUntilAsync(
+            () => session.State == OpenCodeSessionState.Ready && !session.IsBusy,
+            TimeSpan.FromSeconds(3));
+
+        server.SetStatus(session.SessionId, new { type = "busy" });
+        server.PushCurrentStatusEvent(session.SessionId);
+        await WaitUntilAsync(
+            () => session.State == OpenCodeSessionState.Running && session.IsBusy,
+            TimeSpan.FromSeconds(3));
+
+        server.SetStatus(session.SessionId, new { type = "idle" });
+        server.PushCurrentStatusEvent(session.SessionId);
+        await WaitUntilAsync(
+            () => session.State == OpenCodeSessionState.Ready && !session.IsBusy,
+            TimeSpan.FromSeconds(3));
+    }
+
+    [Fact]
     public async Task RuntimeUsesObservableAssistantTextForBusyStatus()
     {
         using var server = new FakeOpenCodeServer();
@@ -12192,7 +12223,12 @@ public sealed class OpenCodeRuntimeSessionTests
             },
         });
         server.SetMessages(server.SessionId, [server.CreateUserMessage("msg-user", "please help"), server.CreateAssistantMessage("msg-assistant", "ready")]);
-        var archivedMessages = new[] { server.CreateAssistantMessage("msg-archive", "archived turn") };
+        var archivedMessages = new[]
+        {
+            server.CreateUserMessage("msg-archive-user", "archived prompt"),
+            server.CreateAssistantMessage("msg-archive-work", "archived work", "msg-archive-user", "tool-calls"),
+            server.CreateAssistantMessage("msg-archive-final", "archived turn", "msg-archive-user", "stop"),
+        };
         var descriptor = server.CreateArchiveDescriptor("archive-1", "revision-1", "marker-1", "tail-1", "msg-compact", archivedMessages);
         server.SetTranscriptWindowDescriptors(descriptor);
         server.SetCompactedRangePayload(new
@@ -12205,6 +12241,19 @@ public sealed class OpenCodeRuntimeSessionTests
             archiveID = "archive-1",
             archiveRevision = "revision-1",
             messages = archivedMessages,
+            turns = new object[]
+            {
+                new
+                {
+                    id = "turn:msg-archive-user",
+                    startMessageID = "msg-archive-user",
+                    messageIDs = new[] { "msg-archive-user", "msg-archive-work", "msg-archive-final" },
+                    intermediateMessageIDs = new[] { "msg-archive-work" },
+                    compactionBoundaryMessageIDs = Array.Empty<string>(),
+                    finalOutputMessageID = "msg-archive-final",
+                    status = "complete",
+                },
+            },
         });
         server.SetShareUri(new Uri("https://example.com/share/existing"));
         await using var session = await server.CreateSessionAsync();
@@ -12224,6 +12273,10 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.Contains("message_id=marker-1", server.LastCompactedRangePathAndQuery, StringComparison.Ordinal);
         Assert.Contains("source_message_id=msg-compact", server.LastCompactedRangePathAndQuery, StringComparison.Ordinal);
         Assert.Contains(range.Messages, message => message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "archived turn"));
+        var archiveBoundary = Assert.Single(range.WorkBoundaries);
+        Assert.Equal("msg-archive-user", archiveBoundary.StartMessageId);
+        Assert.Equal(["msg-archive-work"], archiveBoundary.IntermediateMessageIds);
+        Assert.Equal("msg-archive-final", archiveBoundary.FinalOutputMessageId);
         Assert.True(session.Capabilities.SupportsCompactionRecall);
         Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, session.Capabilities.CompactionRecallRouteState);
 
@@ -12275,6 +12328,7 @@ public sealed class OpenCodeRuntimeSessionTests
             sourceGeneration = "generation-1",
             archiveID = "archive-2",
             archiveRevision = "revision-2",
+            turns = Array.Empty<object>(),
         });
         server.SetCompactedRangePayload("marker-3", new
         {
@@ -12285,6 +12339,7 @@ public sealed class OpenCodeRuntimeSessionTests
             sourceGeneration = "generation-1",
             archiveID = "archive-3",
             archiveRevision = "revision-3",
+            turns = Array.Empty<object>(),
         });
         await using var session = await server.CreateSessionAsync();
 

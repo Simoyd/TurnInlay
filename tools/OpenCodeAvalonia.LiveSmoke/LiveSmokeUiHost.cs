@@ -38,6 +38,10 @@ internal sealed record LiveSmokeRenderProof(
     int CompactionRegionCount,
     int ExpandedWorkingDetailCount,
     int ExpandedCompactionDetailCount,
+    int ArchiveWorkingRegionCount,
+    int ArchiveToolRegionCount,
+    int ExpandedArchiveWorkingDetailCount,
+    int ExpandedArchiveToolDetailCount,
     IReadOnlyList<string> VisibleText);
 
 internal sealed class LiveSmokeUiHost
@@ -160,6 +164,19 @@ internal sealed class LiveSmokeUiHost
             .Count(static region => region.Name == "WorkingTranscriptDetailRegion" && IsEffectivelyVisible(region));
         var expandedCompactionDetailCount = _control.GetVisualDescendants().OfType<ItemsControl>()
             .Count(IsMaterializedArchiveRegion);
+        var materializedArchiveRegions = _control.GetVisualDescendants().OfType<ItemsControl>()
+            .Where(IsMaterializedArchiveRegion)
+            .ToArray();
+        var archiveWorkingRegionCount = materializedArchiveRegions.Sum(region =>
+            CountVisibleNamedButtons(region, "WorkingDetailToggleButton"));
+        var archiveToolRegionCount = materializedArchiveRegions.Sum(region =>
+            CountVisibleNamedButtons(region, "ToolDetailToggleButton"));
+        var expandedArchiveWorkingDetailCount = materializedArchiveRegions.Sum(region =>
+            region.GetVisualDescendants().OfType<ItemsControl>()
+                .Count(static detail => detail.Name == "WorkingTranscriptDetailRegion" && IsEffectivelyVisible(detail)));
+        var expandedArchiveToolDetailCount = materializedArchiveRegions.Sum(region =>
+            region.GetVisualDescendants().OfType<Border>()
+                .Count(static detail => detail.Name == "ToolDetailBubble" && IsEffectivelyVisible(detail)));
         var bitmap = _window.CaptureRenderedFrame();
         if (bitmap is null)
         {
@@ -188,6 +205,10 @@ internal sealed class LiveSmokeUiHost
                 compactionRegionCount,
                 expandedWorkingDetailCount,
                 expandedCompactionDetailCount,
+                archiveWorkingRegionCount,
+                archiveToolRegionCount,
+                expandedArchiveWorkingDetailCount,
+                expandedArchiveToolDetailCount,
                 visibleText);
         }
     }
@@ -211,6 +232,34 @@ internal sealed class LiveSmokeUiHost
         await WaitForVisualAsync(
             () => _control.GetVisualDescendants().OfType<ItemsControl>()
                 .Any(IsMaterializedArchiveRegion),
+            cancellationToken);
+    }
+
+    internal Task WaitForCompactionRegionAsync(CancellationToken cancellationToken)
+    {
+        return WaitForVisualAsync(
+            () => FindVisibleNamedButton("CompactionSummaryToggleButton", "ArchiveDescriptorToggleButton") is not null,
+            cancellationToken);
+    }
+
+    internal async Task ExpandFirstArchiveWorkingAndToolDetailsAsync(CancellationToken cancellationToken)
+    {
+        var archiveRegion = FindMaterializedArchiveRegion()
+            ?? throw new InvalidOperationException("The expanded Compacted region did not materialize its nested transcript.");
+        var workingButton = FindVisibleNamedButton(archiveRegion, "WorkingDetailToggleButton")
+            ?? throw new InvalidOperationException("The expanded Compacted transcript did not preserve its nested Working region.");
+        workingButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await WaitForVisualAsync(
+            () => archiveRegion.GetVisualDescendants().OfType<ItemsControl>()
+                .Any(static region => region.Name == "WorkingTranscriptDetailRegion" && IsEffectivelyVisible(region)),
+            cancellationToken);
+
+        var toolButton = FindVisibleNamedButton(archiveRegion, "ToolDetailToggleButton")
+            ?? throw new InvalidOperationException("The expanded Compacted Working region did not preserve an expandable tool row.");
+        toolButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await WaitForVisualAsync(
+            () => archiveRegion.GetVisualDescendants().OfType<Border>()
+                .Any(static detail => detail.Name == "ToolDetailBubble" && IsEffectivelyVisible(detail)),
             cancellationToken);
     }
 
@@ -337,9 +386,19 @@ internal sealed class LiveSmokeUiHost
 
     private Button? FindVisibleNamedButton(params string[] names)
     {
+        return FindVisibleNamedButton(_control, names);
+    }
+
+    private static Button? FindVisibleNamedButton(Control root, params string[] names)
+    {
         var accepted = names.ToHashSet(StringComparer.Ordinal);
-        return _control.GetVisualDescendants().OfType<Button>()
+        return root.GetVisualDescendants().OfType<Button>()
             .FirstOrDefault(button => accepted.Contains(button.Name ?? string.Empty) && IsEffectivelyVisible(button));
+    }
+
+    private ItemsControl? FindMaterializedArchiveRegion()
+    {
+        return _control.GetVisualDescendants().OfType<ItemsControl>().FirstOrDefault(IsMaterializedArchiveRegion);
     }
 
     private static int CountVisibleNamedButtons(Control root, params string[] names)
