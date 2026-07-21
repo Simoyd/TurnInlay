@@ -142,14 +142,15 @@ Authorized ceiling: 50 provider prompt submissions.
 
 | Attempt | Evidence | Prompts | Cumulative | Outcome |
 | --- | --- | ---: | ---: | --- |
-| — | not started | 0 | 0/50 | pending implementation and deterministic validation |
+| 1 | `artifacts/live-smoke/20260721-220109799-7a4b59b8` | 0 | 0/50 | launch failed before provider startup because the exact sidecar root was not supplied; no prompt submitted |
+| 2 | `artifacts/live-smoke/20260721-220123989-6950ad84` | 2 | 2/50 | first Compact completed and persisted host plus independent sidecar fragments, then the 180-second evidence gate timed out because the typed `/debug/compaction-incident` API and handler were not attached to the server route tree; host capture categorized the UI fallthrough response as invalid data |
 
 ## Done Ledger
 
 - [x] Preserve the user-authorized diagnostics-only scope, no-UI requirement, SampleHost requirement, and fifty-prompt ceiling.
 - [x] Preserve the complete producer-to-projection mechanism map and A–G classification contract.
 - [x] Adopt file-only, causal-token, forced-termination durability, cross-pane summary, no-auto-deletion, and no-arbitrary-truncation decisions.
-- [x] Implement and locally commit the upstream sidecar fragment plus type correction at `5eea8c3f763f782a9e755fa6e3291b98766b5e2e`.
+- [x] Implement and locally commit the upstream sidecar fragment plus type correction at `5eea8c3f763f782a9e755fa6e3291b98766b5e2e`, then register its authenticated global diagnostics route at `377fb56542b65f1a0f16da53fd713e3c05148a94` after exact Live Smoke exposed the missing route-tree attachment.
 - [x] Record the exact upstream gitlink and operational pins in parent commit `c629055e`.
 - [x] Implement parent Runtime/hub trace, sidecar import, structured JSONL, and coverage/classification manifest.
 - [x] Implement control projection row transitions and automatic SampleHost durable root coordination without UI changes.
@@ -168,6 +169,11 @@ Focused validation completed on the current parent source candidate:
 - Live Smoke incident gate test: 1 passed.
 - Upstream `git diff --check`: passed before upstream commit.
 - Upstream Bun unit test: 2 passed. Upstream typecheck reached only the three pre-existing unrelated failures in `src/mcp/index.ts`, `src/tool/task.ts`, and `test/session/compaction.test.ts`; the compaction incident source has no remaining typecheck error.
+- Exact-sidecar Live Smoke attempt 2 persisted 952 host records and 109 independent sidecar records for `ocac-83d2bbee9413460d8cd9dbdb`; A/B alone were false in the host manifest because sidecar import failed, while C–G, `E-complete-to-stale`, and row restoration were present. Inspection proved the sidecar producer and global route completed and isolated the first divergence to the unregistered diagnostics retrieval route rather than compaction convergence.
+- Upstream typed HTTP API coverage exercised both `debug.streamDiagnostics` and `debug.compactionIncident` successfully after route registration. The aggregate `--fail-on-missing` command remains failed only because pre-existing `/provider/runtime` and `/session/{sessionID}/transcript_window` scenarios are absent.
+- Upstream typecheck after route registration has only the same pre-existing unrelated failures in `src/mcp/index.ts`, `src/tool/task.ts`, and `test/session/compaction.test.ts`.
+- The strengthened parent fake-server capture test initially failed because its fixture exposed only `summarize.route`, then passed after the fixture represented A/B producer/global-route records and the assertion required an actual `sidecar.fragment/captured` record plus manifest A/B coverage.
+- A first post-fix `Risk=RuntimeSidecar` invocation failed 14/64 immediately because the parent committed gitlink still selected `5eea8c3f...` while dirty source/pins selected `377fb565...`; this is the expected exact-provenance guard. Record the new gitlink in a parent candidate, rebuild, and rerun before treating artifact proof as current.
 
 ## Manual Blocker And Bypass Ledger
 

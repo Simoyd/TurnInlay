@@ -12412,12 +12412,15 @@ public sealed class OpenCodeRuntimeSessionTests
             Assert.Matches("^ocac-[a-f0-9]{24}$", server.LastRuntimeActionDiagnosticHeader ?? string.Empty);
             await WaitUntilAsync(
                 () => Directory.GetFiles(diagnosticsRoot, "*.host.jsonl").SingleOrDefault() is { } file
-                    && File.ReadAllText(file).Contains("sidecar.fragment", StringComparison.Ordinal),
+                    && File.ReadAllText(file).Contains("\"layer\":\"sidecar.fragment\",\"action\":\"captured\"", StringComparison.Ordinal),
                 TimeSpan.FromSeconds(3));
             var incidentFile = Assert.Single(Directory.GetFiles(diagnosticsRoot, "*.host.jsonl"));
             var incident = File.ReadAllText(incidentFile);
             Assert.Contains("runtime.action", incident, StringComparison.Ordinal);
             Assert.Contains("sidecar.summarize.route", incident, StringComparison.Ordinal);
+            using var manifest = JsonDocument.Parse(File.ReadAllText(Assert.Single(Directory.GetFiles(diagnosticsRoot, "*.manifest.json"))));
+            Assert.True(manifest.RootElement.GetProperty("coverage").GetProperty("A").GetBoolean());
+            Assert.True(manifest.RootElement.GetProperty("coverage").GetProperty("B").GetBoolean());
             Assert.DoesNotContain(server.SessionId, incident, StringComparison.Ordinal);
             Assert.DoesNotContain("msg-private-user", incident, StringComparison.Ordinal);
             Assert.DoesNotContain("private prompt text", incident, StringComparison.Ordinal);
@@ -18125,8 +18128,8 @@ public sealed class OpenCodeRuntimeSessionTests
                     available = true,
                     persistenceFailed = false,
                     firstSequence = 1,
-                    lastSequence = 1,
-                    persistedThroughSequence = 1,
+                    lastSequence = 4,
+                    persistedThroughSequence = 4,
                     records = new object[]
                     {
                         new
@@ -18138,6 +18141,38 @@ public sealed class OpenCodeRuntimeSessionTests
                             layer = "summarize.route",
                             action = "returned",
                             facts = new { auto = false },
+                        },
+                        new
+                        {
+                            schema = OpenCodeCompactionIncidentRecorder.Schema,
+                            actionToken,
+                            sequence = 2,
+                            elapsedMs = 2,
+                            layer = "compaction.process",
+                            action = "completed",
+                            facts = new { auto = false },
+                        },
+                        new
+                        {
+                            schema = OpenCodeCompactionIncidentRecorder.Schema,
+                            actionToken,
+                            sequence = 3,
+                            elapsedMs = 3,
+                            layer = "event.v2",
+                            action = "published",
+                            eventType = "session.compacted",
+                            eventToken = "event:0123456789abcdef",
+                        },
+                        new
+                        {
+                            schema = OpenCodeCompactionIncidentRecorder.Schema,
+                            actionToken,
+                            sequence = 4,
+                            elapsedMs = 4,
+                            layer = "route.global",
+                            action = "write",
+                            eventType = "session.compacted",
+                            eventToken = "event:0123456789abcdef",
                         },
                     },
                 });
