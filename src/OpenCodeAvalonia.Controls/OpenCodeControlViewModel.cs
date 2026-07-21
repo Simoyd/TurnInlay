@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
 using OpenCodeAvalonia.Core;
+using OpenCodeAvalonia.Runtime;
 
 namespace OpenCodeAvalonia.Controls;
 
@@ -203,6 +204,8 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     private readonly List<FrozenTodoTranscriptBlock> _frozenTodoBlocks = new();
     private OpenCodeProjectionDiagnosticSnapshot _lastProjectionDiagnostics = OpenCodeProjectionDiagnosticSnapshot.Empty;
     private OpenCodeControlRenderApplyDiagnostic? _lastRenderApplyDiagnostics;
+    private string? _compactionProjectionSessionId;
+    private HashSet<string> _compactionProjectionIds = new(StringComparer.Ordinal);
     private string? _todoProjectionSessionId;
     private string? _activeTodoTurnId;
     private FrozenTodoTranscriptBlock? _activeTodoBlock;
@@ -1549,17 +1552,21 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         var beforeTailFingerprint = beforeTail?.HasRenderState == true ? (int?)beforeTail.RenderFingerprint : null;
         var stopwatch = Stopwatch.StartNew();
         RenderApplyCounts applyCounts;
+        string applyMode;
 
         if (HasSameMessageOrder(projected))
         {
+            applyMode = "in-place";
             applyCounts = ApplyProjectedMessages(projected, renderOptions, suppressEmptyAssistantNoticeMessageId, streamingMarkdownMessageId);
         }
         else if (IsAppendOnlyProjection(projected))
         {
+            applyMode = "append";
             applyCounts = AppendProjectedMessages(projected, renderOptions, suppressEmptyAssistantNoticeMessageId, streamingMarkdownMessageId);
         }
         else
         {
+            applyMode = "rebuild";
             applyCounts = RebuildProjectedMessages(projected, renderOptions, suppressEmptyAssistantNoticeMessageId, streamingMarkdownMessageId);
         }
 
@@ -1567,9 +1574,64 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         UpdateRenderApplyDiagnostics(projected.Count, applyCounts, beforeTailId, beforeTailFingerprint, stopwatch.Elapsed.TotalMilliseconds);
 
         _lastProjectionDiagnostics = BuildProjectionDiagnostics(source, workBoundaries, projected, renderOptions, new OpenCodeDiagnosticCaptureOptions());
+        RecordCompactionProjectionIncident(session, projected, applyMode);
         _contextTokenCount = ExtractLatestContextTokenCount(source);
         TrimExpansionOverridesToCurrentTranscript();
         RefreshContextSizeText();
+    }
+
+    private void RecordCompactionProjectionIncident(
+        IOpenCodeSession session,
+        IReadOnlyList<OpenCodeMessage> projected,
+        string applyMode)
+    {
+        if (session is not OpenCodeRuntimeSession runtime || runtime.CurrentCompactionIncident is not { } incident)
+        {
+            return;
+        }
+
+        if (!string.Equals(_compactionProjectionSessionId, session.SessionId, StringComparison.Ordinal))
+        {
+            _compactionProjectionSessionId = session.SessionId;
+            _compactionProjectionIds = new HashSet<string>(StringComparer.Ordinal);
+        }
+
+        var nextIds = projected
+            .Where(static message => message.Parts.Any(static part => part is OpenCodeCompactionSummaryMessagePart))
+            .Select(static message => message.Id)
+            .ToHashSet(StringComparer.Ordinal);
+        var removed = _compactionProjectionIds.Except(nextIds, StringComparer.Ordinal).ToArray();
+        var restored = nextIds.Except(_compactionProjectionIds, StringComparer.Ordinal).ToArray();
+        var window = session is IOpenCodeTranscriptWindowSession windowSession
+            ? windowSession.TranscriptWindow
+            : null;
+        incident.Record("control.projection", "applied", new Dictionary<string, object?>
+        {
+            ["mode"] = applyMode,
+            ["windowStatus"] = window?.Status ?? OpenCodeTranscriptWindowStatus.Stale,
+            ["descriptors"] = window?.ArchiveDescriptors.Count ?? 0,
+            ["projectedCompactionsBefore"] = _compactionProjectionIds.Count,
+            ["projectedCompactionsAfter"] = nextIds.Count,
+            ["removed"] = removed.Length,
+            ["restored"] = restored.Length,
+        });
+        foreach (var row in removed)
+        {
+            incident.Record("control.projection", "row-removed", new Dictionary<string, object?>
+            {
+                ["rowToken"] = incident.Opaque("row", row),
+            });
+        }
+
+        foreach (var row in restored)
+        {
+            incident.Record("control.projection", "row-restored", new Dictionary<string, object?>
+            {
+                ["rowToken"] = incident.Opaque("row", row),
+            });
+        }
+
+        _compactionProjectionIds = nextIds;
     }
 
     private void SyncTaskActivityTranscriptRows(

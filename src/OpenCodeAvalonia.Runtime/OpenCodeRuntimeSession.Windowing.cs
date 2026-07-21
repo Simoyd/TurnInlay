@@ -36,13 +36,42 @@ public sealed partial class OpenCodeRuntimeSession
             for (var attempt = 0; attempt < 3; attempt++)
             {
                 var startedRevision = Interlocked.Read(ref _liveTranscriptRevision);
-                var snapshot = await FetchTranscriptWindowSnapshotAsync(expectedSessionId, operationCts.Token).ConfigureAwait(false);
-                if (Interlocked.Read(ref _liveTranscriptRevision) == startedRevision)
+                CurrentCompactionIncident?.Record("runtime.window", "attempt-started", new Dictionary<string, object?>
                 {
+                    ["attempt"] = attempt + 1,
+                    ["liveRevision"] = startedRevision,
+                });
+                var snapshot = await FetchTranscriptWindowSnapshotAsync(expectedSessionId, operationCts.Token).ConfigureAwait(false);
+                var completedRevision = Interlocked.Read(ref _liveTranscriptRevision);
+                CurrentCompactionIncident?.Record("runtime.window", "attempt-returned", new Dictionary<string, object?>
+                {
+                    ["attempt"] = attempt + 1,
+                    ["status"] = snapshot.Window?.Status ?? OpenCodeTranscriptWindowStatus.Stale,
+                    ["descriptors"] = snapshot.Window?.ArchiveDescriptors.Count ?? 0,
+                    ["messages"] = snapshot.Messages.Count,
+                    ["revisionChanged"] = completedRevision != startedRevision,
+                });
+                if (completedRevision == startedRevision)
+                {
+                    CurrentCompactionIncident?.Record("runtime.window", "attempt-accepted", new Dictionary<string, object?>
+                    {
+                        ["attempt"] = attempt + 1,
+                    });
                     return snapshot;
                 }
+
+                CurrentCompactionIncident?.Record("runtime.window", "attempt-retried", new Dictionary<string, object?>
+                {
+                    ["attempt"] = attempt + 1,
+                    ["reason"] = "live-revision-changed",
+                });
             }
 
+            CurrentCompactionIncident?.Record("runtime.window", "downgraded", new Dictionary<string, object?>
+            {
+                ["reason"] = "retry-exhausted",
+                ["attempts"] = 3,
+            });
             return new LiveMessageSnapshot(
                 Array.Empty<OpenCodeMessage>(),
                 new Dictionary<string, List<string>>(StringComparer.Ordinal),

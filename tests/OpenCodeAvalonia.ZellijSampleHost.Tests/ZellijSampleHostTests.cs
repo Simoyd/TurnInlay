@@ -2101,8 +2101,11 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             await WaitForDefaultStartupAsync(recovered);
 
             var expectedStorageRoot = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(statePath))!, "runtime-storage");
+            var expectedDiagnosticsRoot = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(statePath))!, "compaction-incidents");
             AssertPaneRuntimePersistence(startedPanes["a-1"], expectedStorageRoot);
             AssertPaneRuntimePersistence(startedPanes["a-2"], expectedStorageRoot);
+            Assert.Equal(expectedDiagnosticsRoot, startedPanes["a-1"].Configuration.CompactionIncidentDiagnosticsRoot);
+            Assert.Equal(expectedDiagnosticsRoot, startedPanes["a-2"].Configuration.CompactionIncidentDiagnosticsRoot);
             Assert.Equal("ses-exact", startedPanes["a-1"].Configuration.ExistingSessionId);
             Assert.Null(startedPanes["a-2"].Configuration.ExistingSessionId);
             Assert.False(startedPanes["a-1"].Configuration.RestoreLatestAutosaveOnStart);

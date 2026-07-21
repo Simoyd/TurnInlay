@@ -5174,6 +5174,65 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     }
 
     [Fact]
+    public async Task GlobalHubIncidentTraceRecordsActualSubscriberQueueAndSiblingSummaryWithoutRawIds()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var root = Directory.CreateTempSubdirectory("oca-global-hub-incident-");
+        try
+        {
+            var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-incident-hub");
+            var recorder = OpenCodeCompactionIncidentRecorder.Start(root.FullName);
+            await using var hub = new OpenCodeGlobalEventHub(server.Endpoint, server.CreateClient);
+            var applied = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            await using var affected = await hub.SubscribeAsync(
+                workspace,
+                "ses-affected-private",
+                (delivery, _) =>
+                {
+                    if (delivery.EventType == "session.status")
+                    {
+                        applied.TrySetResult();
+                    }
+
+                    return Task.CompletedTask;
+                },
+                CancellationToken.None,
+                () => recorder);
+            await using var sibling = await hub.SubscribeAsync(
+                workspace,
+                "ses-sibling-private",
+                (_, _) => Task.CompletedTask,
+                CancellationToken.None);
+            await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+
+            server.PushGlobalEnvelope(workspace, new
+            {
+                id = "evt-private-status",
+                type = "session.status",
+                properties = new { sessionID = "ses-affected-private", status = new { type = "idle" } },
+            });
+
+            await applied.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            await WaitUntilAsync(
+                () => File.ReadAllText(Assert.Single(Directory.GetFiles(root.FullName, "*.host.jsonl")))
+                    .Contains("watermark-applied", StringComparison.Ordinal),
+                TimeSpan.FromSeconds(3));
+            var incident = File.ReadAllText(Assert.Single(Directory.GetFiles(root.FullName, "*.host.jsonl")));
+            Assert.Contains("hub.route", incident, StringComparison.Ordinal);
+            Assert.Contains("hub.sibling", incident, StringComparison.Ordinal);
+            Assert.Contains("callback-completed", incident, StringComparison.Ordinal);
+            Assert.Contains("watermark-applied", incident, StringComparison.Ordinal);
+            Assert.DoesNotContain("ses-affected-private", incident, StringComparison.Ordinal);
+            Assert.DoesNotContain("ses-sibling-private", incident, StringComparison.Ordinal);
+            Assert.DoesNotContain("evt-private-status", incident, StringComparison.Ordinal);
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task GlobalHubBlockedSubscriberRetains512InOrderWithoutDelayingSibling()
     {
         using var server = new MultiSessionOpenCodeServer();

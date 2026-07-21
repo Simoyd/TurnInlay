@@ -63,6 +63,14 @@ Implement one durable, sanitized, end-to-end incident trace for every host-initi
 - **Choice:** maximum 50 prompts for this implementation validation campaign. The existing repeated-compaction scenario consumes four prompts per run; no more than twelve complete invocations (48 prompts) are permitted, with two prompts left unusable for another complete run.
 - **Breach behavior:** do not start a run that would exceed 50; operationally inconclusive runs still count if a provider prompt was submitted.
 
+### D7 — Host root fallback and sidecar-fragment fetch boundary
+
+- **State:** used.
+- **Host root:** Zellij SampleHost uses the shell-state environment root when available, otherwise the platform local-app-data root, and only when that API returns no root uses the OS temp root. All resolved roots are fully qualified; diagnostics never fall back into the selected workspace.
+- **Sidecar fetch limit:** fragment retrieval reuses Runtime's existing 80 MiB large-document byte/code-unit/normalized-memory and JSON-complexity boundary. Below the boundary, allowlisted records are imported; at or above it, host import records a categorized failure without truncation while the independently persisted sidecar fragment remains recovery evidence.
+- **Control ownership:** host root is host-owned; the transport ceiling is an existing Runtime safety boundary applied to the new route.
+- **Impact:** no silent partial packet is accepted and Compact behavior is unchanged.
+
 ## End-To-End Mechanism Map
 
 1. **Compact admission:** `OpenCodeControl` invokes `IOpenCodeRuntimeActionSession.ExecuteRuntimeActionAsync(Compact)`; Runtime creates the incident/action token before `/summarize` and records command admission/request outcome.
@@ -141,13 +149,25 @@ Authorized ceiling: 50 provider prompt submissions.
 - [x] Preserve the user-authorized diagnostics-only scope, no-UI requirement, SampleHost requirement, and fifty-prompt ceiling.
 - [x] Preserve the complete producer-to-projection mechanism map and A–G classification contract.
 - [x] Adopt file-only, causal-token, forced-termination durability, cross-pane summary, no-auto-deletion, and no-arbitrary-truncation decisions.
-- [ ] Implement and locally commit the upstream sidecar fragment.
-- [ ] Implement parent Runtime/hub trace and structured export.
-- [ ] Implement control projection transitions and SampleHost durable coordination.
-- [ ] Add deterministic tests and current documentation.
+- [x] Implement and locally commit the upstream sidecar fragment plus type correction at `5eea8c3f763f782a9e755fa6e3291b98766b5e2e`.
+- [x] Record the exact upstream gitlink and operational pins in parent commit `c629055e`.
+- [x] Implement parent Runtime/hub trace, sidecar import, structured JSONL, and coverage/classification manifest.
+- [x] Implement control projection row transitions and automatic SampleHost durable root coordination without UI changes.
+- [x] Extend repeated-compaction Live Smoke to require two complete A–G packets and the row removal/restoration transition.
+- [x] Add focused Runtime, hub, Controls, SampleHost, and Live Smoke deterministic tests and current documentation.
 - [ ] Build and run focused/fast/required slow validation.
 - [ ] Run exact-sidecar Live Smoke within 50 prompts and update the ledger.
 - [ ] Inspect final candidate and create clean local upstream and parent handoff commits.
+
+Focused validation completed on the current parent source candidate:
+
+- Runtime/Controls/Zellij SampleHost/Live Smoke project builds: passed with 0 warnings/errors.
+- Runtime recorder/action/hub tests: 4 passed.
+- Controls compaction projection tests: 2 passed.
+- Zellij SampleHost root propagation test: 1 passed.
+- Live Smoke incident gate test: 1 passed.
+- Upstream `git diff --check`: passed before upstream commit.
+- Upstream Bun unit test: 2 passed. Upstream typecheck reached only the three pre-existing unrelated failures in `src/mcp/index.ts`, `src/tool/task.ts`, and `test/session/compaction.test.ts`; the compaction incident source has no remaining typecheck error.
 
 ## Manual Blocker And Bypass Ledger
 

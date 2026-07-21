@@ -34,6 +34,8 @@ public sealed record OpenCodeRuntimeConfiguration
     public string? PreferredAgent { get; init; }
 
     public OpenCodeModelSelection? PreferredModel { get; init; }
+
+    public string? CompactionIncidentDiagnosticsRoot { get; init; }
 }
 
 public enum OpenCodeRuntimeAcquisitionKind

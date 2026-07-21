@@ -12369,6 +12369,67 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task CompactActionPersistsHostIncidentAndCapturesSanitizedSidecarFragment()
+    {
+        using var server = new FakeOpenCodeServer();
+        var diagnosticsRoot = CreateTemporaryDirectory();
+        try
+        {
+            server.SetProviderPayload(new
+            {
+                connected = new[] { "anthropic" },
+                @default = new Dictionary<string, string> { ["anthropic"] = "claude-opus" },
+                all = new object[]
+                {
+                    new
+                    {
+                        id = "anthropic",
+                        name = "Anthropic",
+                        models = new Dictionary<string, object>
+                        {
+                            ["claude-opus"] = new
+                            {
+                                id = "claude-opus",
+                                providerID = "anthropic",
+                                name = "Claude Opus",
+                                capabilities = new { reasoning = true, toolcall = true },
+                            },
+                        },
+                    },
+                },
+            });
+            server.SetMessages(server.SessionId,
+            [
+                server.CreateUserMessage("msg-private-user", "private prompt text"),
+                server.CreateAssistantMessage("msg-private-assistant", "private response text", "msg-private-user", "stop"),
+            ]);
+            await using var session = await server.CreateSessionAsync(
+                preferredModel: new OpenCodeModelSelection("anthropic", "claude-opus"),
+                compactionIncidentDiagnosticsRoot: diagnosticsRoot);
+
+            await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Compact);
+
+            Assert.Matches("^ocac-[a-f0-9]{24}$", server.LastRuntimeActionDiagnosticHeader ?? string.Empty);
+            await WaitUntilAsync(
+                () => Directory.GetFiles(diagnosticsRoot, "*.host.jsonl").SingleOrDefault() is { } file
+                    && File.ReadAllText(file).Contains("sidecar.fragment", StringComparison.Ordinal),
+                TimeSpan.FromSeconds(3));
+            var incidentFile = Assert.Single(Directory.GetFiles(diagnosticsRoot, "*.host.jsonl"));
+            var incident = File.ReadAllText(incidentFile);
+            Assert.Contains("runtime.action", incident, StringComparison.Ordinal);
+            Assert.Contains("sidecar.summarize.route", incident, StringComparison.Ordinal);
+            Assert.DoesNotContain(server.SessionId, incident, StringComparison.Ordinal);
+            Assert.DoesNotContain("msg-private-user", incident, StringComparison.Ordinal);
+            Assert.DoesNotContain("private prompt text", incident, StringComparison.Ordinal);
+            Assert.DoesNotContain("private response text", incident, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(diagnosticsRoot, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task RuntimeCompactedRangeRecallRejectsMismatchedReferenceEcho()
     {
         using var server = new FakeOpenCodeServer();
@@ -16176,6 +16237,8 @@ public sealed class OpenCodeRuntimeSessionTests
 
         public string? LastRuntimeActionBodyJson { get; private set; }
 
+        public string? LastRuntimeActionDiagnosticHeader { get; private set; }
+
         public string? LastCompactedRangePathAndQuery { get; private set; }
 
         public string? LastPermissionReplyBodyJson { get; private set; }
@@ -16324,7 +16387,8 @@ public sealed class OpenCodeRuntimeSessionTests
             bool createSessionOnStart = true,
             bool restoreLatestAutosaveOnStart = true,
             Uri? serverEndpoint = null,
-            string? serverWorkspacePath = null)
+            string? serverWorkspacePath = null,
+            string? compactionIncidentDiagnosticsRoot = null)
         {
             var client = new HttpClient(_handler)
             {
@@ -16341,6 +16405,7 @@ public sealed class OpenCodeRuntimeSessionTests
                 RestoreLatestAutosaveOnStart = restoreLatestAutosaveOnStart,
                 ServerEndpoint = serverEndpoint,
                 ServerWorkspacePath = serverWorkspacePath,
+                CompactionIncidentDiagnosticsRoot = compactionIncidentDiagnosticsRoot,
             },
                 client,
                 storageRoot,
@@ -18050,6 +18115,34 @@ public sealed class OpenCodeRuntimeSessionTests
                 });
             }
 
+            if (request.Method == HttpMethod.Get && path == "/debug/compaction-incident")
+            {
+                var actionToken = LastRuntimeActionDiagnosticHeader ?? "ocac-000000000000000000000000";
+                return JsonResponse(new
+                {
+                    schema = OpenCodeCompactionIncidentRecorder.Schema,
+                    actionToken,
+                    available = true,
+                    persistenceFailed = false,
+                    firstSequence = 1,
+                    lastSequence = 1,
+                    persistedThroughSequence = 1,
+                    records = new object[]
+                    {
+                        new
+                        {
+                            schema = OpenCodeCompactionIncidentRecorder.Schema,
+                            actionToken,
+                            sequence = 1,
+                            elapsedMs = 1,
+                            layer = "summarize.route",
+                            action = "returned",
+                            facts = new { auto = false },
+                        },
+                    },
+                });
+            }
+
             if (request.Method == HttpMethod.Get && path == "/provider")
             {
                 if (Interlocked.Exchange(ref _failNextProviderRoute, 0) == 1)
@@ -18612,6 +18705,9 @@ public sealed class OpenCodeRuntimeSessionTests
 
             if (request.Method == HttpMethod.Post && path == $"/session/{SessionId}/summarize")
             {
+                LastRuntimeActionDiagnosticHeader = request.Headers.TryGetValues(OpenCodeRuntimeStreamDiagnostics.CorrelationHeaderName, out var diagnosticHeaders)
+                    ? diagnosticHeaders.FirstOrDefault()
+                    : null;
                 if (Interlocked.Exchange(ref _failNextRuntimeAction, 0) == 1)
                 {
                     return new HttpResponseMessage(HttpStatusCode.InternalServerError)

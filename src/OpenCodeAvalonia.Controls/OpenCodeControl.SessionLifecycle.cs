@@ -4,6 +4,7 @@ using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using OpenCodeAvalonia.Core;
+using OpenCodeAvalonia.Runtime;
 
 namespace OpenCodeAvalonia.Controls;
 
@@ -144,6 +145,15 @@ public partial class OpenCodeControl
             changeKind: null,
             startedDispatcherQueue: startedDispatcherQueue,
             messageCount: _activeSession?.Messages.Count);
+        if (_activeSession is OpenCodeRuntimeSession runtime)
+        {
+            runtime.RecordCompactionIncident("control.sync", "queued", new Dictionary<string, object?>
+            {
+                ["scope"] = (int)scope,
+                ["foreground"] = RequiresForegroundSyncPump(scope),
+                ["dispatcherQueued"] = startedDispatcherQueue,
+            });
+        }
 
         if (shouldQueueForeground)
         {
@@ -181,6 +191,14 @@ public partial class OpenCodeControl
             e.Kind.ToString(),
             startedDispatcherQueue: null,
             messageCount: sender is IOpenCodeSession session ? session.Messages.Count : null);
+        if (sender is OpenCodeRuntimeSession runtime)
+        {
+            runtime.RecordCompactionIncident("control.sync", "notification-received", new Dictionary<string, object?>
+            {
+                ["scope"] = (int)scope,
+                ["changeKind"] = (int)e.Kind,
+            });
+        }
         QueueSyncFromSession(scope);
 
         if (e.Kind.HasFlag(OpenCodeSessionChangeKind.Approval)
@@ -324,6 +342,14 @@ public partial class OpenCodeControl
                 changeKind: null,
                 startedDispatcherQueue: null,
                 messageCount: _activeSession?.Messages.Count);
+            if (_activeSession is OpenCodeRuntimeSession runtime)
+            {
+                runtime.RecordCompactionIncident("control.sync", "flush-started", new Dictionary<string, object?>
+                {
+                    ["scope"] = (int)scope,
+                    ["foreground"] = foreground,
+                });
+            }
             SyncFromSession(scope);
             RecordControlSyncDiagnosticEvent(
                 "sync-applied",
@@ -332,6 +358,16 @@ public partial class OpenCodeControl
                 startedDispatcherQueue: null,
                 messageCount: _activeSession?.Messages.Count);
             RecordControlPresentationDiagnosticEvent("sync-applied", scope);
+            if (_activeSession is OpenCodeRuntimeSession appliedRuntime)
+            {
+                appliedRuntime.RecordCompactionIncident("control.sync", "applied", new Dictionary<string, object?>
+                {
+                    ["scope"] = (int)scope,
+                    ["messages"] = appliedRuntime.Messages.Count,
+                    ["descriptors"] = appliedRuntime.TranscriptWindow.ArchiveDescriptors.Count,
+                    ["state"] = appliedRuntime.State,
+                });
+            }
             QueueRenderPriorityPresentationDiagnostic(scope);
         }
         finally

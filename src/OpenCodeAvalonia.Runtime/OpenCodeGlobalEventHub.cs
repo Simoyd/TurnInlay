@@ -122,7 +122,8 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
         string normalizedDirectory,
         string sessionId,
         Func<OpenCodeGlobalEventDelivery, CancellationToken, Task> handler,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Func<OpenCodeCompactionIncidentRecorder?>? incidentRecorder = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(normalizedDirectory);
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
@@ -145,7 +146,8 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                 _disposeCts.Token,
                 OnProductEnqueued,
                 OnProductDequeued,
-                OnSubscriberTerminated);
+                OnSubscriberTerminated,
+                incidentRecorder);
             subscription = new OpenCodeGlobalEventSubscription(
                 () => UnsubscribeAsync(subscriber),
                 subscriber.CaptureEnqueuedWatermark,
@@ -922,6 +924,11 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
             {
                 throw CreateInvalidEnvelope(firstEvent, "OpenCode global event envelope payload is missing a type.");
             }
+            var eventId = GetOptionalString(payload, "id");
+            if (!string.IsNullOrWhiteSpace(eventId))
+            {
+                eventId = ValidateBoundedIdentity(eventId, "event identity");
+            }
 
             string? eventDirectory = null;
             var hasDirectory = root.TryGetProperty("directory", out var directoryProperty)
@@ -1008,6 +1015,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                     sessionId.HasSessionID,
                     sessionId.HasSessionId) with
                 {
+                    EventId = eventId,
                     ParentSessionId = parentSessionId,
                     ParentEligible = parentEligible,
                     CatalogInvalidation = IsCatalogInvalidationEvent(type),
@@ -1053,6 +1061,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
 
         var dispatchStarted = Stopwatch.GetTimestamp();
         Subscriber[] subscribers;
+        Subscriber[] allSubscribers;
         CatalogSubscriber[] catalogSubscribers;
         HashSet<Subscriber>? sessionIdDirectoryMismatchToleratedSubscribers = null;
         HashSet<Subscriber>? parentRouteRetractionSubscribers = null;
@@ -1063,6 +1072,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
             {
                 return Task.CompletedTask;
             }
+            allSubscribers = _subscribersBySessionId.Values.SelectMany(static group => group).ToArray();
 
             if (delivery.SessionId is null)
             {
@@ -1152,6 +1162,29 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                     delivery.SessionId,
                     delivery.Directory,
                     delivery.ConnectionEpoch));
+            }
+        }
+
+        var incident = subscribers
+            .Select(static subscriber => subscriber.GetIncidentRecorder())
+            .FirstOrDefault(static recorder => recorder is not null);
+        if (incident is not null && OpenCodeCompactionIncidentRecorder.IsRelevantEventType(delivery.EventType))
+        {
+            incident.Record("hub.route", "selected", new Dictionary<string, object?>
+            {
+                ["selectedSubscribers"] = subscribers.Length,
+                ["startedSubscribers"] = allSubscribers.Length,
+            }, delivery.EventType, delivery.EventId, delivery.ConnectionEpoch, delivery.EventOrdinal);
+            foreach (var subscriber in allSubscribers)
+            {
+                var snapshot = subscriber.GetQueueSnapshot();
+                incident.Record("hub.sibling", "summary", new Dictionary<string, object?>
+                {
+                    ["subscriberToken"] = incident.Opaque("subscriber", subscriber.SessionId),
+                    ["selected"] = subscribers.Contains(subscriber),
+                    ["pendingItems"] = snapshot.PendingItems,
+                    ["processing"] = snapshot.Processing,
+                }, delivery.EventType, delivery.EventId, delivery.ConnectionEpoch, delivery.EventOrdinal);
             }
         }
 
@@ -2049,6 +2082,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
         private readonly Action<long> _onEnqueued;
         private readonly Action<long> _onDequeued;
         private readonly Action<Subscriber, Exception?> _onTerminated;
+        private readonly Func<OpenCodeCompactionIncidentRecorder?>? _incidentRecorder;
         private readonly Task _worker;
         private bool _ctsDisposed;
         private int _stopped;
@@ -2072,7 +2106,8 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
             CancellationToken hubCancellationToken,
             Action<long> onEnqueued,
             Action<long> onDequeued,
-            Action<Subscriber, Exception?> onTerminated)
+            Action<Subscriber, Exception?> onTerminated,
+            Func<OpenCodeCompactionIncidentRecorder?>? incidentRecorder)
         {
             NormalizedDirectory = normalizedDirectory;
             SessionId = sessionId;
@@ -2080,6 +2115,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
             _onEnqueued = onEnqueued;
             _onDequeued = onDequeued;
             _onTerminated = onTerminated;
+            _incidentRecorder = incidentRecorder;
             _deliveries = Channel.CreateUnbounded<OpenCodeGlobalEventDelivery>(new UnboundedChannelOptions
             {
                 SingleReader = true,
@@ -2112,6 +2148,20 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                 return false;
             }
 
+            var incident = GetIncidentRecorder();
+            if (incident is not null && OpenCodeCompactionIncidentRecorder.IsRelevantEventType(delivery.EventType))
+            {
+                delivery = delivery with
+                {
+                    IncidentRecorder = incident,
+                    SubscriberToken = incident.Opaque("subscriber", SessionId),
+                };
+                incident.Record("hub.subscriber", "selected", new Dictionary<string, object?>
+                {
+                    ["subscriberToken"] = delivery.SubscriberToken,
+                }, delivery.EventType, delivery.EventId, delivery.ConnectionEpoch, delivery.EventOrdinal);
+            }
+
             var logicalBytes = Math.Max(0, delivery.LogicalByteCount);
             var pendingItems = Interlocked.Increment(ref _pendingItems);
             var pendingBytes = Interlocked.Add(ref _pendingLogicalBytes, logicalBytes);
@@ -2127,14 +2177,26 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                         new OpenCodeGlobalEventWatermark(delivery.ConnectionEpoch, delivery.EventOrdinal));
                 }
 
+                incident?.Record("hub.subscriber", "enqueued", new Dictionary<string, object?>
+                {
+                    ["subscriberToken"] = delivery.SubscriberToken,
+                    ["accepted"] = true,
+                }, delivery.EventType, delivery.EventId, delivery.ConnectionEpoch, delivery.EventOrdinal);
                 return true;
             }
 
             Interlocked.Decrement(ref _pendingItems);
             Interlocked.Add(ref _pendingLogicalBytes, -logicalBytes);
             _onDequeued(logicalBytes);
+            incident?.Record("hub.subscriber", "enqueue-rejected", new Dictionary<string, object?>
+            {
+                ["subscriberToken"] = delivery.SubscriberToken,
+                ["accepted"] = false,
+            }, delivery.EventType, delivery.EventId, delivery.ConnectionEpoch, delivery.EventOrdinal);
             return false;
         }
+
+        public OpenCodeCompactionIncidentRecorder? GetIncidentRecorder() => _incidentRecorder?.Invoke();
 
         public void Stop()
         {
@@ -2218,6 +2280,10 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                     Interlocked.Decrement(ref _pendingItems);
                     Interlocked.Add(ref _pendingLogicalBytes, -logicalBytes);
                     _onDequeued(logicalBytes);
+                    delivery.IncidentRecorder?.Record("hub.subscriber", "dequeued", new Dictionary<string, object?>
+                    {
+                        ["subscriberToken"] = delivery.SubscriberToken,
+                    }, delivery.EventType, delivery.EventId, delivery.ConnectionEpoch, delivery.EventOrdinal);
                     if (discardRemaining)
                     {
                         continue;
@@ -2226,7 +2292,15 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                     Volatile.Write(ref _processing, 1);
                     try
                     {
+                        delivery.IncidentRecorder?.Record("hub.subscriber", "callback-started", new Dictionary<string, object?>
+                        {
+                            ["subscriberToken"] = delivery.SubscriberToken,
+                        }, delivery.EventType, delivery.EventId, delivery.ConnectionEpoch, delivery.EventOrdinal);
                         await _handler(delivery, _cts.Token).ConfigureAwait(false);
+                        delivery.IncidentRecorder?.Record("hub.subscriber", "callback-completed", new Dictionary<string, object?>
+                        {
+                            ["subscriberToken"] = delivery.SubscriberToken,
+                        }, delivery.EventType, delivery.EventId, delivery.ConnectionEpoch, delivery.EventOrdinal);
                     }
                     catch (Exception exception)
                     {
@@ -2252,6 +2326,10 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                             _watermarkAdvanced = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                             advanced.TrySetResult();
                         }
+                        delivery.IncidentRecorder?.Record("hub.subscriber", "watermark-applied", new Dictionary<string, object?>
+                        {
+                            ["subscriberToken"] = delivery.SubscriberToken,
+                        }, delivery.EventType, delivery.EventId, delivery.ConnectionEpoch, delivery.EventOrdinal);
                     }
                 }
 
@@ -2416,6 +2494,12 @@ internal sealed record OpenCodeGlobalEventDelivery(
     public long EventOrdinal { get; init; }
 
     public long LogicalByteCount { get; init; }
+
+    public string? EventId { get; init; }
+
+    public string? SubscriberToken { get; init; }
+
+    public OpenCodeCompactionIncidentRecorder? IncidentRecorder { get; init; }
 
     public static OpenCodeGlobalEventDelivery Ignore { get; } = IgnoreEvent(null, "ignored");
 

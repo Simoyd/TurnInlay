@@ -88,7 +88,6 @@ public sealed partial class OpenCodeRuntimeSession
             {
                 Content = body is null ? null : JsonContent.Create(body),
             };
-            AddStreamingDiagnosticCorrelationHeader(request, path);
             using var response = await SendTransportRequestAsync(request, operationToken).ConfigureAwait(false);
             EnsureNoRedirect(_httpClient!, request, response);
             await EnsureSuccessAsync(response, operationToken).ConfigureAwait(false);
@@ -105,7 +104,6 @@ public sealed partial class OpenCodeRuntimeSession
             {
                 Content = body is null ? null : JsonContent.Create(body),
             };
-            AddStreamingDiagnosticCorrelationHeader(request, path);
             using var response = await SendTransportRequestAsync(request, operationToken).ConfigureAwait(false);
             EnsureNoRedirect(_httpClient!, request, response);
             var statusCode = response.StatusCode;
@@ -122,14 +120,23 @@ public sealed partial class OpenCodeRuntimeSession
 
     private void AddStreamingDiagnosticCorrelationHeader(HttpRequestMessage request, string path)
     {
-        if (string.IsNullOrWhiteSpace(_diagnosticActiveCorrelationLabel)
-            || !path.Contains("/prompt", StringComparison.Ordinal))
+        var compactionActionToken = path.Contains("/summarize", StringComparison.Ordinal)
+            ? CurrentCompactionIncident?.ActionToken
+            : null;
+        var correlationLabel = path.Contains("/prompt", StringComparison.Ordinal)
+            ? _diagnosticActiveCorrelationLabel
+            : compactionActionToken;
+        if (string.IsNullOrWhiteSpace(correlationLabel))
         {
             return;
         }
 
         request.Headers.Remove(OpenCodeRuntimeStreamDiagnostics.CorrelationHeaderName);
-        request.Headers.Add(OpenCodeRuntimeStreamDiagnostics.CorrelationHeaderName, _diagnosticActiveCorrelationLabel);
+        request.Headers.Add(OpenCodeRuntimeStreamDiagnostics.CorrelationHeaderName, correlationLabel);
+        CurrentCompactionIncident?.Record("runtime.transport", "header-sent", new Dictionary<string, object?>
+        {
+            ["route"] = compactionActionToken is null ? "prompt" : "summarize",
+        });
         RecordDiagnosticTraceEvent(
             "route-correlation",
             "header-sent",
@@ -397,7 +404,9 @@ public sealed partial class OpenCodeRuntimeSession
         HttpRequestMessage request,
         CancellationToken cancellationToken)
     {
-        EnsureCurrentEventWritePermit(request.Method, request.RequestUri?.OriginalString ?? string.Empty);
+        var path = request.RequestUri?.OriginalString ?? string.Empty;
+        AddStreamingDiagnosticCorrelationHeader(request, path);
+        EnsureCurrentEventWritePermit(request.Method, path);
         var terminalGeneration = Interlocked.Read(ref _terminalGeneration);
         var response = await _httpClient!
             .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
@@ -644,6 +653,7 @@ public sealed partial class OpenCodeRuntimeSession
 
         if (route.Contains("/transcript_window", StringComparison.Ordinal)
             || route.Contains("/compacted_range", StringComparison.Ordinal)
+            || route == "/debug/compaction-incident"
             || route.EndsWith("/message", StringComparison.Ordinal) && string.Equals(path, route, StringComparison.Ordinal))
         {
             return LargeBody80M;

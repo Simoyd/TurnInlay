@@ -3222,16 +3222,28 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             OpenCodeRuntimeActionKind.Unshare => (HttpMethod.Delete, $"/session/{SessionId}/share", (object?)null),
             _ => throw new ArgumentOutOfRangeException(nameof(action), action, null),
         };
+        var compactionIncident = action == OpenCodeRuntimeActionKind.Compact
+            ? StartCompactionIncident()
+            : null;
 
         try
         {
             var forkParentSessionId = action == OpenCodeRuntimeActionKind.Fork ? SessionId : null;
             cancellationToken.ThrowIfCancellationRequested();
             using var document = await SendAndReadDocumentAsync(request.Item1, request.Item2, request.Item3, _disposeCts.Token).ConfigureAwait(false);
+            compactionIncident?.Record("runtime.action", "request-returned");
+            if (compactionIncident is not null)
+            {
+                QueueCompactionSidecarCapture(compactionIncident, "request-returned");
+            }
             return ParseRuntimeActionResult(action, document.RootElement, forkParentSessionId, sourceMessageId);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            compactionIncident?.Record("runtime.action", "request-failed", new Dictionary<string, object?>
+            {
+                ["failure"] = ClassifyCompactionDiagnosticFailure(ex),
+            });
             await RecoverFromCommandFailureAsync(
                 ex,
                 OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.State | OpenCodeSessionChangeKind.Capabilities,
@@ -4922,7 +4934,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 _requestWorkspacePath,
                 sessionId,
                 (delivery, token) => HandleGlobalEventDeliveryAsync(delivery, sessionId, generation, token),
-                loopCts.Token).ConfigureAwait(false);
+                loopCts.Token,
+                () => CurrentCompactionIncident).ConfigureAwait(false);
 
             var disposeImmediately = false;
             lock (_eventLoopSync)
@@ -6297,9 +6310,17 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         CancellationToken cancellationToken)
     {
         RuntimeTerminalEventException? terminalEvent = null;
+        var incident = delivery.IncidentRecorder;
+        incident?.Record("runtime.callback", "entered", new Dictionary<string, object?>
+        {
+            ["generationCurrent"] = IsCurrentEventLoopSession(eventLoopSessionId, generation),
+        }, delivery.EventType, delivery.EventId, delivery.ConnectionEpoch, delivery.EventOrdinal);
         await _eventApplicationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            _activeCompactionEventToken = incident is not null && !string.IsNullOrWhiteSpace(delivery.EventId)
+                ? incident.Opaque("event", delivery.EventId)
+                : null;
             if (!IsCurrentEventLoopSession(eventLoopSessionId, generation))
             {
                 return;
@@ -6336,6 +6357,18 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 cancellationToken,
                 delivery.DirectoryMatched,
                 delivery.ConnectionEpoch).ConfigureAwait(false);
+            incident?.Record("runtime.callback", "applied", new Dictionary<string, object?>
+            {
+                ["state"] = State,
+                ["upstreamBusy"] = _upstreamBusy,
+                ["windowStatus"] = TranscriptWindow.Status,
+                ["descriptors"] = TranscriptWindow.ArchiveDescriptors.Count,
+            }, delivery.EventType, delivery.EventId, delivery.ConnectionEpoch, delivery.EventOrdinal);
+            if (incident is not null
+                && delivery.EventType is "session.compacted" or "session.transcript.reconciled" or "session.status")
+            {
+                QueueCompactionSidecarCapture(incident, delivery.EventType);
+            }
         }
         catch (RuntimeTerminalEventException exception)
         {
@@ -6343,6 +6376,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
         finally
         {
+            _activeCompactionEventToken = null;
             _eventApplicationLock.Release();
         }
 
@@ -10150,6 +10184,13 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         var requestedPlan = plan ?? InferRefreshPlan(kind, source, direct: false);
+        CurrentCompactionIncident?.Record("runtime.refresh", "queued", new Dictionary<string, object?>
+        {
+            ["source"] = NormalizeDiagnosticRefreshSource(source),
+            ["kind"] = (int)kind,
+            ["plan"] = requestedPlan.Kind,
+            ["causeEventToken"] = _activeCompactionEventToken,
+        });
         lock (_refreshSync)
         {
             if (_refreshQueued == 0)
@@ -10644,11 +10685,35 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                             changedKind |= OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity | OpenCodeSessionChangeKind.Capabilities;
                             pendingLiveMessageCountBeforeMerge = _pendingLiveMessageIds.Count;
                             pendingLivePartCountBeforeMerge = CountPendingLivePartIds();
+                            var priorWindow = TranscriptWindow;
+                            var returnedWindow = loadedMessages.Window;
+                            CurrentCompactionIncident?.Record("runtime.window-merge", "evaluating", new Dictionary<string, object?>
+                            {
+                                ["source"] = NormalizeDiagnosticRefreshSource(source),
+                                ["priorStatus"] = priorWindow.Status,
+                                ["priorDescriptors"] = priorWindow.ArchiveDescriptors.Count,
+                                ["returnedStatus"] = returnedWindow?.Status ?? OpenCodeTranscriptWindowStatus.Stale,
+                                ["returnedDescriptors"] = returnedWindow?.ArchiveDescriptors.Count ?? 0,
+                                ["liveRevisionChanged"] = _liveTranscriptRevision != refreshStartedRevision,
+                                ["pendingLiveMessages"] = pendingLiveMessageCountBeforeMerge,
+                                ["pendingLiveParts"] = pendingLivePartCountBeforeMerge,
+                            });
                             loadedMessages = MergeRefreshedSnapshotWithLiveState(loadedMessages, refreshStartedRevision);
                             _liveMessages = loadedMessages.Messages;
                             _livePartIdsByMessageId = loadedMessages.PartIdsByMessageId;
                             TranscriptWindow = loadedMessages.Window
                                                ?? OpenCodeTranscriptWindow.Empty(SessionId, OpenCodeTranscriptWindowStatus.Stale);
+                            CurrentCompactionIncident?.Record("runtime.window-merge", "applied", new Dictionary<string, object?>
+                            {
+                                ["priorStatus"] = priorWindow.Status,
+                                ["returnedStatus"] = returnedWindow?.Status ?? OpenCodeTranscriptWindowStatus.Stale,
+                                ["resultStatus"] = TranscriptWindow.Status,
+                                ["priorDescriptors"] = priorWindow.ArchiveDescriptors.Count,
+                                ["returnedDescriptors"] = returnedWindow?.ArchiveDescriptors.Count ?? 0,
+                                ["resultDescriptors"] = TranscriptWindow.ArchiveDescriptors.Count,
+                                ["completeToStale"] = returnedWindow?.Status == OpenCodeTranscriptWindowStatus.Complete
+                                    && TranscriptWindow.Status == OpenCodeTranscriptWindowStatus.Stale,
+                            });
                             RebuildCombinedState();
                             if (TranscriptWindow.Status == OpenCodeTranscriptWindowStatus.Complete
                                 && loadedMessages.WorkBoundaries is not null)
@@ -11081,46 +11146,77 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         var nextState = OpenCodeSessionState.Ready;
         var statusText = "Ready";
+        var stateReason = "ready";
+        var pendingApproval = PendingApproval is not null;
+        var pendingQuestion = PendingQuestion is not null;
+        var activeTool = ToolActivities.Any(activity => activity.Status is OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running);
+        var submitHandoff = HasPendingSubmittedPromptSubmitHandoff();
+        var unfinishedTurn = HasUnfinishedLatestUserTurn();
+        var cancellingUpstreamBusy = State == OpenCodeSessionState.Cancelling && _upstreamBusy;
+        var retryAttempt = _retryAttempt;
+        var retry = retryAttempt.HasValue;
 
-        if (PendingApproval is not null || PendingQuestion is not null)
+        if (pendingApproval || pendingQuestion)
         {
             nextState = OpenCodeSessionState.WaitingForApproval;
-            statusText = PendingApproval is not null ? "Waiting for approval" : "Waiting for input";
+            statusText = pendingApproval ? "Waiting for approval" : "Waiting for input";
+            stateReason = pendingApproval ? "pending-approval" : "pending-question";
         }
-        else if (ToolActivities.Any(activity => activity.Status is OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running))
+        else if (activeTool)
         {
             nextState = OpenCodeSessionState.WaitingForTool;
             statusText = "Using tools";
+            stateReason = "active-tool";
         }
-        else if (HasPendingSubmittedPromptSubmitHandoff())
+        else if (submitHandoff)
         {
             nextState = OpenCodeSessionState.Running;
             statusText = "Submitting prompt...";
+            stateReason = "submit-handoff";
         }
-        else if (HasUnfinishedLatestUserTurn())
+        else if (unfinishedTurn)
         {
             nextState = OpenCodeSessionState.Running;
             statusText = ResolveLatestTurnActivityStatusText() ?? "Working";
+            stateReason = "unfinished-turn";
         }
-        else if (State == OpenCodeSessionState.Cancelling && _upstreamBusy)
+        else if (cancellingUpstreamBusy)
         {
             nextState = OpenCodeSessionState.Cancelling;
             statusText = "Cancelling...";
+            stateReason = "cancelling-upstream-busy";
         }
-        else if (_retryAttempt.HasValue)
+        else if (retry)
         {
+            var attempt = retryAttempt.GetValueOrDefault();
             nextState = OpenCodeSessionState.Running;
             statusText = string.IsNullOrWhiteSpace(_retryMessage)
-                ? $"Retrying (attempt {_retryAttempt.Value})"
-                : $"Retrying (attempt {_retryAttempt.Value}): {_retryMessage}";
+                ? $"Retrying (attempt {attempt})"
+                : $"Retrying (attempt {attempt}): {_retryMessage}";
+            stateReason = "retry";
         }
         else if (_upstreamBusy)
         {
             nextState = OpenCodeSessionState.Running;
             statusText = ResolveLatestTurnActivityStatusText() ?? "Working";
+            stateReason = "upstream-busy";
         }
 
         SetState(nextState, statusText);
+        CurrentCompactionIncident?.Record("runtime.state", "applied", new Dictionary<string, object?>
+        {
+            ["status"] = status.Type is "idle" or "busy" or "retry" ? status.Type : "other",
+            ["reason"] = stateReason,
+            ["state"] = nextState,
+            ["pendingApproval"] = pendingApproval,
+            ["pendingQuestion"] = pendingQuestion,
+            ["activeTool"] = activeTool,
+            ["submitHandoff"] = submitHandoff,
+            ["unfinishedTurn"] = unfinishedTurn,
+            ["cancellingUpstreamBusy"] = cancellingUpstreamBusy,
+            ["retry"] = retry,
+            ["upstreamBusy"] = _upstreamBusy,
+        });
         return changeKind | OpenCodeSessionChangeKind.State;
     }
 
@@ -15741,6 +15837,14 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             messagesAfter: Messages.Count,
             workBoundariesBefore: null,
             workBoundariesAfter: WorkBoundaries.Count);
+        CurrentCompactionIncident?.Record("runtime.notification", "published", new Dictionary<string, object?>
+        {
+            ["kind"] = (int)kind,
+            ["state"] = State,
+            ["messages"] = Messages.Count,
+            ["descriptors"] = TranscriptWindow.ArchiveDescriptors.Count,
+            ["causeEventToken"] = _activeCompactionEventToken,
+        });
         PublishObservers(_changedObservers, new OpenCodeSessionChangedEventArgs(kind));
     }
 
