@@ -14,6 +14,7 @@ Upstream publication-first wording in older plans is superseded. Current upstrea
 | Compaction replay/summary projection correction | `plans/2026-04-30-compaction-replay-summary-projection-plan.md` |
 | Multiple compaction archive projection correction | `plans/2026-04-30-multiple-compaction-archives-plan.md` |
 | Multiple compaction region-local expansion correction | `plans/2026-07-06-compaction-region-expansion-max-confidence-plan.md` |
+| Second-compaction Runtime stall and disappearing archive investigation | `plans/2026-07-21-second-compaction-runtime-stall-investigation.md` records the persisted sidecar-complete/Runtime-`waitingfortool` divergence plus seven exact-U9 Live Smoke attempts: all seven reproduce transient committed-archive disappearance, while none reproduces the persistent false-active terminal stall; no repair is authorized in that record. |
 | Compaction resident-memory windowing and hard archive eviction | `plans/2026-07-15-compaction-memory-windowing-plan.md` |
 | Compaction archive nested summary/replay prompt correction | `plans/2026-05-01-compaction-archive-nested-summary-prompt-plan.md` |
 | Compaction archive carry-forward correction | `plans/2026-05-01-compaction-archive-carry-forward-correction-plan.md` |
