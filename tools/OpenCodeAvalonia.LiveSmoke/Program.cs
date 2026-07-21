@@ -87,12 +87,15 @@ internal static class Program
             options.SetupPrompt,
             options.CompactAfterSetup,
             options.VerifyTranscriptRegions,
+            options.VerifyRepeatedCompactionArchives,
             options.Agent,
             $"{options.ProviderId}/{options.ModelId}",
             options.Variant,
-            (submission?.SetupPromptSubmitted == true ? 1 : 0)
-            + (submission?.ParentSubmitted == true ? 1 : 0)
-            + (submission?.InactiveWorkspacePromptSubmitted == true ? 1 : 0),
+            options.VerifyRepeatedCompactionArchives && submission?.Completed == true
+                ? 4
+                : (submission?.SetupPromptSubmitted == true ? 1 : 0)
+                  + (submission?.ParentSubmitted == true ? 1 : 0)
+                  + (submission?.InactiveWorkspacePromptSubmitted == true ? 1 : 0),
             completed,
             stoppedOnGenericTask,
             options.DetachControlDuringTask,
@@ -181,6 +184,92 @@ internal static class Program
                     options.Variant);
             uiHost.Attach(session);
             diagnosticCollector = new LiveSmokeDiagnosticCollector(tokens, DateTimeOffset.UtcNow);
+
+            if (options.VerifyRepeatedCompactionArchives)
+            {
+                const string firstPostCompactionPrompt = "output pong";
+                const string secondPostCompactionPrompt = "output pong again";
+
+                async Task<OpenCodeMessage?> SubmitArchiveScenarioPromptAsync(string prompt, string frameLabel)
+                {
+                    await CaptureFrameAsync(frames.Count, $"before-{frameLabel}", runRoot, session, control, uiHost, tokens, frames, diagnosticCollector, false, cancellationToken);
+                    var assistantIds = session.Messages
+                        .Where(message => message.Role == OpenCodeMessageRole.Assistant)
+                        .Select(message => message.Id)
+                        .ToHashSet(StringComparer.Ordinal);
+                    var messageCount = session.Messages.Count;
+                    await SubmitPromptAsync(session, prompt, options, selection, cancellationToken);
+                    var observation = await ObserveUntilTerminalAsync(
+                        session,
+                        control,
+                        uiHost,
+                        tokens,
+                        assistantIds,
+                        messageCount,
+                        runRoot,
+                        frames,
+                        diagnosticCollector,
+                        stopOnGenericTask: false,
+                        detachControlDuringTask: false,
+                        taskRemountCycles: 0,
+                        cancellationToken);
+                    await CaptureFrameAsync(frames.Count, $"after-{frameLabel}", runRoot, session, control, uiHost, tokens, frames, diagnosticCollector, false, cancellationToken);
+                    return observation.LatestAssistant;
+                }
+
+                Console.Error.WriteLine("Submitting the first two turns for the first compacted archive.");
+                setupSubmitted = true;
+                await SubmitArchiveScenarioPromptAsync(options.SetupPrompt!, "first-archive-prompt-1");
+                submitted = true;
+                await SubmitArchiveScenarioPromptAsync(options.Prompt, "first-archive-prompt-2");
+
+                Console.Error.WriteLine("Creating and verifying the first complete multi-turn compacted archive.");
+                await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Compact, cancellationToken);
+                await WaitForSessionReadyAsync(session, cancellationToken);
+                await uiHost.WaitForCompactionRegionCountAsync(1, cancellationToken);
+                compactionCompleted = true;
+                await CaptureFrameAsync(frames.Count, "first-compaction-collapsed", runRoot, session, control, uiHost, tokens, frames, diagnosticCollector, false, cancellationToken);
+                await uiHost.ExpandCompactionRegionAsync(0, [options.SetupPrompt!, options.Prompt], cancellationToken);
+                await CaptureFrameAsync(frames.Count, "first-compaction-expanded", runRoot, session, control, uiHost, tokens, frames, diagnosticCollector, false, cancellationToken);
+                await uiHost.CollapseCompactionRegionAsync(0, cancellationToken);
+
+                Console.Error.WriteLine("Submitting the two turns for the second compacted archive.");
+                await SubmitArchiveScenarioPromptAsync(firstPostCompactionPrompt, "second-archive-prompt-1");
+                var latestAssistant = await SubmitArchiveScenarioPromptAsync(secondPostCompactionPrompt, "second-archive-prompt-2");
+
+                Console.Error.WriteLine("Creating and independently verifying both compacted archives.");
+                await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Compact, cancellationToken);
+                await WaitForSessionReadyAsync(session, cancellationToken);
+                await uiHost.WaitForCompactionRegionCountAsync(2, cancellationToken);
+                await CaptureFrameAsync(frames.Count, "second-compaction-collapsed", runRoot, session, control, uiHost, tokens, frames, diagnosticCollector, false, cancellationToken);
+                await uiHost.ExpandCompactionRegionAsync(0, [options.SetupPrompt!, options.Prompt], cancellationToken);
+                await CaptureFrameAsync(frames.Count, "first-compaction-reexpanded", runRoot, session, control, uiHost, tokens, frames, diagnosticCollector, false, cancellationToken);
+                await uiHost.CollapseCompactionRegionAsync(0, cancellationToken);
+                await uiHost.ExpandCompactionRegionAsync(1, [firstPostCompactionPrompt, secondPostCompactionPrompt], cancellationToken);
+                await CaptureFrameAsync(frames.Count, "second-compaction-expanded", runRoot, session, control, uiHost, tokens, frames, diagnosticCollector, false, cancellationToken);
+
+                await diagnosticCollector.CaptureAsync(control, session, cancellationToken);
+                var repeatedResponseText = latestAssistant is null ? null : LiveSmokeValidation.ReadText(latestAssistant);
+                bool? repeatedExactMetadata = latestAssistant is null
+                    ? null
+                    : LiveSmokeValidation.HasExactResponseMetadata(latestAssistant, options.Agent, selection);
+                return new LiveSmokeSubmissionEvidence(
+                    true,
+                    true,
+                    false,
+                    true,
+                    true,
+                    false,
+                    false,
+                    false,
+                    uiHost.ControlSwitchCount,
+                    session.State,
+                    repeatedResponseText,
+                    repeatedExactMetadata,
+                    frames,
+                    diagnosticCollector.ToEvidence(),
+                    null);
+            }
 
             if (options.SetupPrompt is not null)
             {
@@ -800,6 +889,7 @@ internal static class Program
         writer.WriteLine("  --setup-prompt <text>      Optional one-time target-session setup prompt before observation");
         writer.WriteLine("  --compact-after-setup      Compact the target session after the setup prompt completes");
         writer.WriteLine("  --verify-transcript-regions Expand and capture Working/Compacted regions; requires compact setup mode");
+        writer.WriteLine("  --verify-repeated-compaction-archives Submit four turns, compact twice, and verify both complete archives; requires --setup-prompt");
         writer.WriteLine("  --enable-background-subagents Use a dedicated authenticated sidecar with the experimental flag");
         writer.WriteLine("  --source-profile <path>    Default: ~/.local/state/opencodeavalonia/source-dev");
         writer.WriteLine("  --out <path>               Default: ./artifacts/live-smoke");
@@ -832,6 +922,7 @@ internal sealed record LiveSmokeEvidence(
     string? SetupPrompt,
     bool CompactAfterSetupRequested,
     bool VerifyTranscriptRegionsRequested,
+    bool VerifyRepeatedCompactionArchivesRequested,
     string Agent,
     string Model,
     string Variant,

@@ -3,7 +3,7 @@
 Date: 2026-07-19
 Terminal synthesis: 2026-07-20
 
-Status: terminal planning synthesis closed and implementation authority received. WU0/WU1 direct repairs and the approved unified Runner ownership repair are complete in clean local upstream commits `U1` and `U2`. Later user-reported acceptance gaps reopened the transcript projection path. Failed-strategy history is retained through U3, U4/U5, and U6. U6 corrected operation-owned writer finality, RC-02 corrected Runtime's authoritative bounded-window merge, and the final regression correction restores non-prompt busy-to-idle settlement plus structured archive-local projection. Clean local upstream is `U7` `f345bb935a3a00d72972caf08a6f8695dccf7192`; exact selected-artifact Live Smoke and broad final validation pass, and the complete local parent handoff is committed on `ai/event-runtime-convergence-plan`. Publication remains not requested. Earlier parent handoff commits remain historical checkpoints rather than final acceptance. B-01 is retired and the former B-03a/B-03b ownership paths are resolved. This handoff remains **not** claimed `planning-saturated` and does not claim an exact byte-for-byte Plan v3 restoration.
+Status: terminal planning synthesis closed and implementation authority received. WU0/WU1 direct repairs and the approved unified Runner ownership repair are complete in clean local upstream commits `U1` and `U2`. Later user-reported acceptance gaps reopened the transcript projection path. Failed-strategy history is retained through U3, U4/U5, and U6. U6 corrected operation-owned writer finality, RC-02 corrected Runtime's authoritative bounded-window merge, U7 restored non-prompt busy-to-idle settlement plus structured archive-local projection, and the current U8 correction partitions complete multi-turn repeated archives. Clean local upstream is `U8` `942d4abc7d6e50534dc59204f5798806451716dd`; focused deterministic proof passes, while exact selected-artifact Live Smoke and broad final validation remain in progress. Publication remains not requested. Earlier parent handoff commits remain historical checkpoints rather than final acceptance. B-01 is retired and the former B-03a/B-03b ownership paths are resolved. This handoff remains **not** claimed `planning-saturated` and does not claim an exact byte-for-byte Plan v3 restoration.
 
 Architectural baseline: frozen Plan v3, SHA-256 `7dfc6cf3266d12bfeed4134dadd74c25e0a955866ddea8cf81d453e65e5207a1`, 106,783 bytes, 734 lines.
 
@@ -11,7 +11,7 @@ Review evidence source: frozen Plan v4, SHA-256 `f582ef5c27294e2698ca81ea0e3d93c
 
 Confidence: focused upstream source, generated-contract, Runtime, selected-sidecar exact-artifact, fast-suite, slow-risk, and manual Live Smoke evidence is recorded below. Publication is not a prerequisite for these completed local phases.
 
-Next action: retain the assigned worktree and await separately authorized publication closeout.
+Next action: record U8 in the parent candidate, build exact selected bytes, run repeated-compaction Live Smoke, complete broad validation, and commit the superseding local handoff before separately authorized publication closeout.
 
 ## Decisions for Review
 
@@ -25,10 +25,12 @@ Next action: retain the assigned worktree and await separately authorized public
 8. **Authoritative bounded omission settlement:** a complete transcript window fetched with no overlapping live revision settles pre-fetch sidecar facts even when descriptor-owned source/marker rows are intentionally absent from its bounded tail. Events arriving during the fetch preserve the existing stale/race path; optimistic prompts, runtime terminal rows, removals, and incomplete windows retain their current handling.
 9. **Archive-local authoritative projection:** compacted-range recall carries the same bounded turn facts already used by the current tail. Controls applies those recalled messages and facts through the existing transcript projector and recursive template; it does not infer `Working` groups from text/roles or maintain a second archive renderer.
 10. **Canonical runtime-action settlement:** an idle status following an observed busy status settles the session even when no prompt terminal phase owns that busy cycle. This directly covers manual compaction and other existing non-prompt runtime actions without polling, retries, or new lifecycle state.
+11. **Complete archive partition:** the first ordinary prompt after the preceding completed compaction remains the next descriptor's range start; later prompts before that descriptor's marker do not reset ownership. Each descriptor therefore recalls every ordinary turn compacted by that operation.
+12. **No cross-descriptor protocol continuity:** previous summary/replay/continue rows remain compaction protocol machinery owned by their prior boundary and are not returned as ordinary messages inside the next descriptor. Descriptor-to-tail association uses the unique marker plus available tail-start fence because the archive-start source reference can precede the marker's current-tail turn.
 
 ## Blockers
 
-- **B-01 retired — deferred remote closeout:** clean local upstream `U7` is `f345bb935a3a00d72972caf08a6f8695dccf7192` on `avalonia/event-runtime-convergence-plan`. Current `AGENTS.md` and the 2026-07-20 local-completion policy require a local parent candidate to record that gitlink and complete parent implementation/validation before publication. Remote reachability is required only before authorized parent integration/push.
+- **B-01 retired — deferred remote closeout:** clean local upstream `U8` is `942d4abc7d6e50534dc59204f5798806451716dd` on `avalonia/event-runtime-convergence-plan`. Current `AGENTS.md` and the 2026-07-20 local-completion policy require a local parent candidate to record that gitlink and complete parent implementation/validation before publication. Remote reachability is required only before authorized parent integration/push.
 - **Former B-03a resolved:** manual and automatic compaction now share the Runner owner; selected-TUI queue and Stop semantics were audited and retained.
 - **Former B-03b resolved:** prompt and command preliminary effects now execute behind the same Runner owner; focused ownership tests pass.
 
@@ -75,6 +77,14 @@ Next action: retain the assigned worktree and await separately authorized public
 - Exact selected `U7` source-workspace-cold build passed. First Live Smoke `artifacts/live-smoke/20260721-011347233-8d71e0ba` proved manual compaction reached ready/not-busy and exposed `Compacted` before the follow-up, then hit a harness realization race because it checked for the nested tool immediately after the `Working` container became visible. This was tooling evidence, not a failed product repair; the harness now waits for the actual nested tool control.
 - The unchanged product candidate passed the strengthened rerun at `artifacts/live-smoke/20260721-011513162-f5121c25`: pre-follow-up `after-compaction` and `before-submit` are ready/not-busy with one `Compacted`; the expanded archive has one nested `Working`, two tool rows, one expanded `Working` detail, one expanded tool detail, a right-aligned user prompt, normal assistant/footer formatting, and zero dropped Runtime events. Screenshots `frame-0013-after-compaction.png` and `frame-0022-compaction-expanded.png` confirm the restored hierarchy and tool body. Two invocations consumed six authorized provider interactions including setup, compaction, and follow-up, within the user's 50-prompt budget.
 - Final parent validation passes: solution build with zero warnings/errors; SidecarEnsure 345 passed with one Windows-only skip; canonical fast rerun 2,388 passed with 12 declared skips; and complete slow suite Runtime 16/16 plus Controls 19/19. The first fast run had one race-sensitive child-activity reset failure after 1,356 Runtime passes; the exact test passed 1/1 and the complete unchanged fast rerun passed, so both results are retained. Upstream transcript route tests pass 14/14 and OpenAPI generation is idempotent. Upstream package typecheck remains failed only on the same existing MCP environment, task optional-string, and compaction fixture `registerToolCall` errors recorded before U7; no error reaches the changed route/schema/generated contract.
+
+## Complete Multi-Turn And Repeated Archive Regression — 2026-07-20
+
+- User evidence showed that a first manual compaction recalled only the latest file-reading turn and omitted the earlier `output pong` turn. After two more Pong turns and a second manual compaction, the second descriptor rendered `This compacted range is stale or unavailable.`
+- The complete producer-to-consumer trace identified one partition defect and one coupled protocol-body defect. `SessionTranscriptIndex` reset `current.sourceMessageID` on every ordinary prompt, so each descriptor began at the last prompt before its marker. It also copied the preceding compaction's summary/replay ids into the next manifest's continuity body; Runtime parsed those rows, then Controls correctly rejected the recalled range because summary/replay/continue rows are unsafe protocol machinery rather than ordinary archive detail.
+- Clean upstream `U8` `942d4abc7d6e50534dc59204f5798806451716dd` preserves the first ordinary prompt after the previous completed descriptor as the range start, partitions every ordinary message through the next marker, and writes no cross-descriptor protocol continuity. Existing bounded counts, marker/archive/revision fences, turn construction, recall transport, and fail-closed presentation checks remain unchanged.
+- Parent Controls matches a descriptor to a represented compaction by its unique marker plus available tail-start fence rather than requiring the archive-start source id to equal the marker's current-tail work-boundary start. This prevents a complete earlier multi-turn descriptor from being duplicated or detached while preserving exact row-local recall echoes.
+- Deterministic proof passes: upstream repeated manual compaction asserts two descriptors with complete two-turn bodies and independent recall, prior protocol rows are absent from the second body, the complete upstream transcript route file passes 14/14, Controls projects both archived turns through the canonical hierarchy, marker matching accepts an earlier archive start, and the Live Smoke harness has a dedicated four-prompt/two-compaction objective mode. Exact selected-artifact build and Live Smoke remain pending.
 
 ## Goal And Current Authority
 
@@ -554,6 +564,13 @@ No implementation limit or product fallback was adopted. The async endpoint uses
 - [x] Record `U7` in provisional parent `5bc5fb83` and build exact selected bytes.
 - [x] Pass exact selected-artifact Live Smoke for pre-follow-up settlement and nested archive structure.
 - [x] Run broad final validation, reconcile docs/ledger, and create the superseding local handoff commit.
+- [x] Reopen the user-reported missing-first-turn and unavailable-second-archive regressions.
+- [x] Map repeated descriptor range ownership and prior protocol continuity through upstream, Runtime, and Controls.
+- [x] Commit the complete upstream partition repair as `U8`.
+- [x] Add deterministic complete multi-turn, repeated recall, marker association, and dedicated Live Smoke harness coverage.
+- [ ] Record U8 in a parent candidate and build exact selected bytes.
+- [ ] Pass exact selected-artifact four-prompt/two-compaction Live Smoke within the authorized prompt budget.
+- [ ] Run broad final validation, reconcile docs/ledger, and create the superseding local handoff commit.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -561,8 +578,8 @@ No implementation limit or product fallback was adopted. The async endpoint uses
 | --- | --- | --- | --- |
 | Product implementation | separate explicit implementation prompt | authority received; independent WU1 repair complete | none |
 | Direct-repair-only implementation | WU0 proves existing mechanisms cover each required path | direct event/result repairs and minimum approved Runner ownership complete | no new architecture |
-| Upstream publication/recoverability | separate authorization and approved-remote containment of final selected upstream tip `U7` | not requested; deferred remote closeout at local `f345bb935a3a00d72972caf08a6f8695dccf7192` | retained worktree/local parent candidate is the required local validation state |
-| Exact selected behavior | committed parent candidate plus source/artifact/runtime proof | `U7` source, exact selected-artifact build, strengthened Live Smoke, focused proof, canonical fast, and complete slow suite pass | no bypass; source-only/fake-server proof was not accepted as completion |
+| Upstream publication/recoverability | separate authorization and approved-remote containment of final selected upstream tip `U8` | not requested; deferred remote closeout at local `942d4abc7d6e50534dc59204f5798806451716dd` | retained worktree/local parent candidate is the required local validation state |
+| Exact selected behavior | committed parent candidate plus source/artifact/runtime proof | U8 focused source and deterministic parent proof pass; exact selected-artifact build/Live Smoke and broad final validation remain in progress | no bypass; source-only/fake-server proof is not accepted as completion |
 | Generator output | repository generation, idempotence, package/type proof | generated and idempotent; package typechecks retain the recorded non-task failures | hand-edited tracked OpenAPI is not completion |
 | Windows-native behavior if reached | separate Windows-native operator run | operator-owned/not run from WSL | none |
 

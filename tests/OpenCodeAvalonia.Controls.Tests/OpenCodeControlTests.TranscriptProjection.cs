@@ -1631,6 +1631,27 @@ public sealed partial class OpenCodeControlTests
             var archived = new[]
             {
                 new OpenCodeMessage(
+                    "msg-archive-pong-user",
+                    OpenCodeMessageRole.User,
+                    now.AddMinutes(-4),
+                    [new OpenCodeTextMessagePart("output pong")],
+                    new OpenCodeMessageMetadata(null, null),
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage(
+                    "msg-archive-pong-final",
+                    OpenCodeMessageRole.Assistant,
+                    now.AddMinutes(-3),
+                    [new OpenCodeTextMessagePart("pong")],
+                    new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.6", "high"), "build")
+                    {
+                        ParentMessageId = "msg-archive-pong-user",
+                        FinishReason = "stop",
+                        CompletedAt = now.AddMinutes(-3),
+                    },
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.None),
+                new OpenCodeMessage(
                     "msg-archive-user",
                     OpenCodeMessageRole.User,
                     now.AddMinutes(-2),
@@ -1667,13 +1688,23 @@ public sealed partial class OpenCodeControlTests
                     Array.Empty<OpenCodeDiagnosticItem>(),
                     OpenCodeMessageActionAvailability.None),
             };
-            var boundary = new OpenCodeTranscriptWorkBoundary(
-                "work-archive",
-                "msg-archive-user",
-                ["msg-archive-tool"],
-                [],
-                "msg-archive-final",
-                OpenCodeTranscriptWorkBoundaryStatus.Complete);
+            var boundaries = new[]
+            {
+                new OpenCodeTranscriptWorkBoundary(
+                    "work-archive-pong",
+                    "msg-archive-pong-user",
+                    [],
+                    [],
+                    "msg-archive-pong-final",
+                    OpenCodeTranscriptWorkBoundaryStatus.Complete),
+                new OpenCodeTranscriptWorkBoundary(
+                    "work-archive-read",
+                    "msg-archive-user",
+                    ["msg-archive-tool"],
+                    [],
+                    "msg-archive-final",
+                    OpenCodeTranscriptWorkBoundaryStatus.Complete),
+            };
             var descriptor = new OpenCodeCompactionArchiveDescriptor(
                 "archive-1",
                 "revision-1",
@@ -1706,7 +1737,7 @@ public sealed partial class OpenCodeControlTests
                 SourceGeneration = "generation-1",
                 ArchiveId = descriptor.ArchiveId,
                 ArchiveRevision = descriptor.ArchiveRevision,
-                WorkBoundaries = [boundary],
+                WorkBoundaries = boundaries,
             };
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window { Width = 900, Height = 700, Content = control };
@@ -1716,23 +1747,25 @@ public sealed partial class OpenCodeControlTests
             var archiveRow = ReadViewModelMessages(control).First();
             var summary = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(archiveRow)), "CompactionSummary");
             InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = summary }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await WaitUntilAsync(() => ReadProperty<IEnumerable<object>>(summary, "Messages").Count() == 3, TimeSpan.FromSeconds(2));
+            await WaitUntilAsync(() => ReadProperty<IEnumerable<object>>(summary, "Messages").Count() == 5, TimeSpan.FromSeconds(2));
 
             var projected = ReadProperty<IEnumerable<object>>(summary, "Messages").ToArray();
-            Assert.Equal("msg-archive-user", ReadProperty<string>(projected[0], "Id"));
-            Assert.Equal("Working", ReadEnumName(Assert.Single(ReadTranscriptBlocks(projected[1])), "Kind"));
-            Assert.Equal("msg-archive-final", ReadProperty<string>(projected[2], "Id"));
+            Assert.Equal("msg-archive-pong-user", ReadProperty<string>(projected[0], "Id"));
+            Assert.Equal("msg-archive-pong-final", ReadProperty<string>(projected[1], "Id"));
+            Assert.Equal("msg-archive-user", ReadProperty<string>(projected[2], "Id"));
+            Assert.Equal("Working", ReadEnumName(Assert.Single(ReadTranscriptBlocks(projected[3])), "Kind"));
+            Assert.Equal("msg-archive-final", ReadProperty<string>(projected[4], "Id"));
 
             var archiveRegion = Assert.Single(window.GetVisualDescendants().OfType<ItemsControl>(), region =>
                 region.Name == "ArchiveDescriptorDetailRegion" && IsEffectivelyVisible(region));
             var userGroup = Assert.Single(archiveRegion.GetVisualDescendants().OfType<Grid>(), group =>
-                group.Name == "TranscriptMessageGroup" && ReferenceEquals(group.DataContext, projected[0]));
+                group.Name == "TranscriptMessageGroup" && ReferenceEquals(group.DataContext, projected[2]));
             var userRail = Assert.Single(userGroup.GetVisualDescendants().OfType<Border>(), border => border.Name == "TranscriptMessageRail");
             Assert.Equal(Color.Parse("#7AA2F7"), Assert.IsAssignableFrom<ISolidColorBrush>(userRail.Background).Color);
             var userTextHost = Assert.Single(userGroup.GetVisualDescendants().OfType<StackPanel>(), panel => panel.Name == "TranscriptTextBlockHost");
             Assert.Equal(HorizontalAlignment.Right, userTextHost.HorizontalAlignment);
 
-            var workingBlock = Assert.Single(ReadTranscriptBlocks(projected[1]));
+            var workingBlock = Assert.Single(ReadTranscriptBlocks(projected[3]));
             var working = ReadProperty<object>(workingBlock, "Working");
             var workingToggle = Assert.Single(archiveRegion.GetVisualDescendants().OfType<Button>(), button =>
                 button.Name == "WorkingDetailToggleButton" && IsEffectivelyVisible(button));
@@ -3174,7 +3207,7 @@ public sealed partial class OpenCodeControlTests
                 new OpenCodeMessage("msg-compact", OpenCodeMessageRole.User, now.AddMinutes(-1), [new OpenCodeCompactionMessagePart(true, false) { MarkerId = "marker-1", TailStartMessageId = "tail-1" }], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
                 new OpenCodeMessage("msg-summary", OpenCodeMessageRole.Assistant, now, [new OpenCodeTextMessagePart("Summary body")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-compact", IsSummaryMessage = true }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
             };
-            var descriptor = new OpenCodeCompactionArchiveDescriptor("archive-1", "archive-revision-1", "marker-1", "tail-1", "msg-start", "Summary preview", 2, 2, 100, 100);
+            var descriptor = new OpenCodeCompactionArchiveDescriptor("archive-1", "archive-revision-1", "marker-1", "tail-1", "msg-earlier-archive-start", "Summary preview", 2, 2, 100, 100);
             fakeSession.Messages = tail;
             fakeSession.Capabilities = fakeSession.Capabilities with
             {

@@ -333,7 +333,6 @@ internal sealed partial class OpenCodeControlViewModel
             : compaction.RecallMarkerId;
         var matches = archiveDescriptors
             .Where(descriptor => string.Equals(descriptor.MarkerId, markerId, StringComparison.Ordinal)
-                && string.Equals(descriptor.SourceMessageId, boundary.StartMessageId, StringComparison.Ordinal)
                 && (string.IsNullOrWhiteSpace(compaction.RecallTailStartMessageId)
                     || string.Equals(descriptor.TailStartMessageId, compaction.RecallTailStartMessageId, StringComparison.Ordinal)))
             .Take(2)

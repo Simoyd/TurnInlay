@@ -242,6 +242,33 @@ internal sealed class LiveSmokeUiHost
             cancellationToken);
     }
 
+    internal Task WaitForCompactionRegionCountAsync(int expectedCount, CancellationToken cancellationToken)
+    {
+        return WaitForVisualAsync(
+            () => CountVisibleNamedButtons(_control, "CompactionSummaryToggleButton", "ArchiveDescriptorToggleButton") == expectedCount,
+            cancellationToken);
+    }
+
+    internal async Task ExpandCompactionRegionAsync(
+        int regionIndex,
+        IReadOnlyList<string> expectedPromptTexts,
+        CancellationToken cancellationToken)
+    {
+        GetCompactionRegionButton(regionIndex).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await WaitForVisualAsync(
+            () => FindMaterializedArchiveRegion() is { } region
+                && expectedPromptTexts.All(expected => ReadVisibleText(region).Any(text => text.Contains(expected, StringComparison.Ordinal))),
+            cancellationToken);
+    }
+
+    internal async Task CollapseCompactionRegionAsync(int regionIndex, CancellationToken cancellationToken)
+    {
+        GetCompactionRegionButton(regionIndex).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await WaitForVisualAsync(
+            () => !_control.GetVisualDescendants().OfType<ItemsControl>().Any(IsMaterializedArchiveRegion),
+            cancellationToken);
+    }
+
     internal async Task ExpandFirstArchiveWorkingAndToolDetailsAsync(CancellationToken cancellationToken)
     {
         var archiveRegion = FindMaterializedArchiveRegion()
@@ -390,6 +417,20 @@ internal sealed class LiveSmokeUiHost
     private Button? FindVisibleNamedButton(params string[] names)
     {
         return FindVisibleNamedButton(_control, names);
+    }
+
+    private Button GetCompactionRegionButton(int regionIndex)
+    {
+        var acceptedNames = new HashSet<string>(["CompactionSummaryToggleButton", "ArchiveDescriptorToggleButton"], StringComparer.Ordinal);
+        var buttons = _control.GetVisualDescendants().OfType<Button>()
+            .Where(button => acceptedNames.Contains(button.Name ?? string.Empty) && IsEffectivelyVisible(button))
+            .ToArray();
+        if (regionIndex < 0 || regionIndex >= buttons.Length)
+        {
+            throw new InvalidOperationException($"The rendered transcript exposed {buttons.Length} Compacted regions; index {regionIndex} was unavailable.");
+        }
+
+        return buttons[regionIndex];
     }
 
     private static Button? FindVisibleNamedButton(Control root, params string[] names)

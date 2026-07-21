@@ -10,6 +10,7 @@ internal sealed record LiveSmokeOptions(
     string? SetupPrompt,
     bool CompactAfterSetup,
     bool VerifyTranscriptRegions,
+    bool VerifyRepeatedCompactionArchives,
     string Agent,
     string ProviderId,
     string ModelId,
@@ -37,6 +38,7 @@ internal sealed record LiveSmokeOptions(
         var enableBackgroundSubagents = false;
         var compactAfterSetup = false;
         var verifyTranscriptRegions = false;
+        var verifyRepeatedCompactionArchives = false;
         for (var index = 0; index < args.Count; index++)
         {
             var argument = args[index];
@@ -103,6 +105,18 @@ internal sealed record LiveSmokeOptions(
                 }
 
                 verifyTranscriptRegions = true;
+                continue;
+            }
+
+            if (argument == "--verify-repeated-compaction-archives")
+            {
+                if (verifyRepeatedCompactionArchives)
+                {
+                    error = "--verify-repeated-compaction-archives may be supplied only once.";
+                    return false;
+                }
+
+                verifyRepeatedCompactionArchives = true;
                 continue;
             }
 
@@ -195,6 +209,23 @@ internal sealed record LiveSmokeOptions(
             return false;
         }
 
+        if (verifyRepeatedCompactionArchives && string.IsNullOrWhiteSpace(setupPrompt))
+        {
+            error = "--verify-repeated-compaction-archives requires --setup-prompt.";
+            return false;
+        }
+
+        if (verifyRepeatedCompactionArchives
+            && (compactAfterSetup
+                || verifyTranscriptRegions
+                || stopOnGenericTask
+                || detachControlDuringTask
+                || !string.IsNullOrWhiteSpace(inactiveWorkspacePrompt)))
+        {
+            error = "--verify-repeated-compaction-archives cannot be combined with compact-setup, generic-task-stop, detach, or inactive-workspace modes.";
+            return false;
+        }
+
         options = new LiveSmokeOptions(
             false,
             Path.GetFullPath(workspace.Trim()),
@@ -203,6 +234,7 @@ internal sealed record LiveSmokeOptions(
             string.IsNullOrWhiteSpace(setupPrompt) ? null : setupPrompt.Trim(),
             compactAfterSetup,
             verifyTranscriptRegions,
+            verifyRepeatedCompactionArchives,
             agent.Trim(),
             model[..separator].Trim(),
             model[(separator + 1)..].Trim(),
@@ -243,6 +275,7 @@ internal sealed record LiveSmokeOptions(
             string.Empty,
             null,
             null,
+            false,
             false,
             false,
             "build",

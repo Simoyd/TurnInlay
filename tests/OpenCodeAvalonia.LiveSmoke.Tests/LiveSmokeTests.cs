@@ -33,6 +33,7 @@ public sealed class LiveSmokeTests
         Assert.Null(options.SetupPrompt);
         Assert.False(options.CompactAfterSetup);
         Assert.False(options.VerifyTranscriptRegions);
+        Assert.False(options.VerifyRepeatedCompactionArchives);
         Assert.False(options.StopOnGenericTask);
         Assert.False(options.DetachControlDuringTask);
         Assert.Equal(0, options.TaskRemountCycles);
@@ -139,6 +140,28 @@ public sealed class LiveSmokeTests
             out _,
             out var dependencyError));
         Assert.Contains("requires --compact-after-setup", dependencyError, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void RepeatedCompactionArchiveVerificationRequiresSetupAndOwnsItsSequence()
+    {
+        Assert.True(LiveSmokeOptions.TryParse(
+            ["--prompt", "Read README", "--setup-prompt", "output pong", "--verify-repeated-compaction-archives"],
+            out var options,
+            out var error), error);
+        Assert.True(options.VerifyRepeatedCompactionArchives);
+
+        Assert.False(LiveSmokeOptions.TryParse(
+            ["--prompt", "Read README", "--verify-repeated-compaction-archives"],
+            out _,
+            out var setupError));
+        Assert.Contains("requires --setup-prompt", setupError, StringComparison.Ordinal);
+
+        Assert.False(LiveSmokeOptions.TryParse(
+            ["--prompt", "Read README", "--setup-prompt", "output pong", "--compact-after-setup", "--verify-repeated-compaction-archives"],
+            out _,
+            out var ownershipError));
+        Assert.Contains("cannot be combined", ownershipError, StringComparison.Ordinal);
     }
 
     [Fact]
