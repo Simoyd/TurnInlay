@@ -8746,16 +8746,50 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
-    public async Task TranscriptReconciledEventLoadsTheIndexedWindow()
+    public async Task TranscriptReconciledEventAcceptsCompleteWindowThatOmitsArchivedPendingMarker()
     {
         using var server = new FakeOpenCodeServer();
         await using var session = await server.CreateSessionAsync();
+        var created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        server.PushEvent("message.updated", new
+        {
+            sessionID = session.SessionId,
+            info = new
+            {
+                id = "msg-compact",
+                role = "user",
+                time = new { created },
+            },
+        });
+        await WaitUntilAsync(
+            () => session.Messages.Any(message => message.Id == "msg-compact"),
+            TimeSpan.FromSeconds(3));
+
+        var summary = server.CreateSummaryMessage("msg-summary", "summary", "msg-compact");
+        var archived = new[] { server.CreateUserMessage("msg-source", "source") };
+        var descriptor = server.CreateArchiveDescriptor(
+            "archive-1",
+            "archive-revision-1",
+            "msg-compact",
+            "msg-summary",
+            "msg-source",
+            archived);
+        server.SetMessages(session.SessionId, [summary]);
+        server.SetTranscriptWindowDescriptors(descriptor);
         var path = $"/session/{session.SessionId}/transcript_window";
         var before = server.CountRequests(path);
+        var completedRefreshesBefore = session.ExportDiagnosticSnapshot().Refreshes.Count(entry => entry.Phase == "complete");
 
         server.PushEvent("session.transcript.reconciled", new { sessionID = session.SessionId });
 
         await WaitUntilAsync(() => server.CountRequests(path) > before, TimeSpan.FromSeconds(3));
+        await WaitUntilAsync(
+            () => session.ExportDiagnosticSnapshot().Refreshes.Count(entry => entry.Phase == "complete") > completedRefreshesBefore,
+            TimeSpan.FromSeconds(3));
+        Assert.Equal(OpenCodeTranscriptWindowStatus.Complete, session.TranscriptWindow.Status);
+        Assert.DoesNotContain(session.Messages, message => message.Id == "msg-compact");
+        Assert.Contains(session.Messages, message => message.Id == "msg-summary");
+        Assert.Equal(descriptor, Assert.Single(session.TranscriptWindow.ArchiveDescriptors));
         Assert.Contains(session.ExportDiagnosticSnapshot().Events, entry =>
             entry.EventType == "session.transcript.reconciled"
             && entry.Action == "received");

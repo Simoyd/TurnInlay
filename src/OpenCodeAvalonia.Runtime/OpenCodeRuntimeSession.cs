@@ -11579,6 +11579,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     {
         var preserveLiveTranscriptRace = _liveTranscriptRevision != refreshStartedRevision;
         refreshed = ApplyLiveRemovalTombstones(refreshed, refreshStartedRevision);
+        var authoritativeCompleteWithoutOverlap = !preserveLiveTranscriptRace
+            && refreshed.Window?.Status == OpenCodeTranscriptWindowStatus.Complete;
         if (_liveMessages.Count == 0)
         {
             return refreshed;
@@ -11618,6 +11620,18 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     {
                         partIdsByMessageId.Remove(_activePendingSubmittedPromptProvisionalMessageId);
                     }
+                }
+
+                if (authoritativeCompleteWithoutOverlap
+                    && hasPendingLiveMessage
+                    && !_optimisticRollbackMessageIds.Contains(liveMessage.Id)
+                    && !IsActiveSubmittedPromptMessageId(liveMessage.Id)
+                    && !string.Equals(_activePendingSubmittedPromptProvisionalMessageId, liveMessage.Id, StringComparison.Ordinal)
+                    && !IsRuntimeTerminalPromptMessage(liveMessage)
+                    && !IsPromptForRuntimeTerminalPromptMessage(liveMessage.Id))
+                {
+                    ClearPendingLiveMessage(liveMessage.Id);
+                    continue;
                 }
 
                 if (!preserveGeneralLiveState

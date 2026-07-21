@@ -3,7 +3,7 @@
 Date: 2026-07-19
 Terminal synthesis: 2026-07-20
 
-Status: terminal planning synthesis closed and implementation authority received. WU0/WU1 direct repairs and the approved unified Runner ownership repair are complete in clean local upstream commits `U1` and `U2`. A later user-reported acceptance gap proved that Live Smoke had validated compaction lifecycle but not the required `Working`/`Compacted` region projection. After two failed region-repair strategies, formal root-cause re-planning identified operation-owned transcript writers escaping Runner finality. The direct repair is now in clean local upstream `U6` `dbf8577895d394187b56f227edde784f7da9379a`; exact selected-artifact and final Live Smoke revalidation are in progress. Earlier parent handoff commits remain historical checkpoints rather than final acceptance. B-01 is retired and the former B-03a/B-03b ownership paths are resolved. This handoff remains **not** claimed `planning-saturated` and does not claim an exact byte-for-byte Plan v3 restoration.
+Status: terminal planning synthesis closed and implementation authority received. WU0/WU1 direct repairs and the approved unified Runner ownership repair are complete in clean local upstream commits `U1` and `U2`. A later user-reported acceptance gap proved that Live Smoke had validated compaction lifecycle but not the required `Working`/`Compacted` region projection. Failed-strategy history is retained through U3, U4/U5, and U6. U6 corrected operation-owned writer finality but exact evidence then exposed RC-02 in Runtime's authoritative bounded-window merge. Clean local upstream remains `U6` `dbf8577895d394187b56f227edde784f7da9379a`; the parent RC-02 direct repair and final Live Smoke revalidation are in progress. Earlier parent handoff commits remain historical checkpoints rather than final acceptance. B-01 is retired and the former B-03a/B-03b ownership paths are resolved. This handoff remains **not** claimed `planning-saturated` and does not claim an exact byte-for-byte Plan v3 restoration.
 
 Architectural baseline: frozen Plan v3, SHA-256 `7dfc6cf3266d12bfeed4134dadd74c25e0a955866ddea8cf81d453e65e5207a1`, 106,783 bytes, 734 lines.
 
@@ -11,7 +11,7 @@ Review evidence source: frozen Plan v4, SHA-256 `f582ef5c27294e2698ca81ea0e3d93c
 
 Confidence: focused upstream source, generated-contract, Runtime, selected-sidecar exact-artifact, fast-suite, slow-risk, and manual Live Smoke evidence is recorded below. Publication is not a prerequisite for these completed local phases.
 
-Next action: record local `U6` in a provisional parent candidate, rebuild the exact selected artifact, and require Live Smoke to prove collapsed/expandable `Working` and descriptor-backed `Compacted` regions before the final local handoff commit; defer publication until separately authorized.
+Next action: commit the parent RC-02 merge correction against recorded `U6`, then require Live Smoke to prove collapsed/expandable `Working` and descriptor-backed `Compacted` regions before final validation and handoff; defer publication until separately authorized.
 
 ## Decisions for Review
 
@@ -22,6 +22,7 @@ Next action: record local `U6` in a provisional parent candidate, rebuild the ex
 5. **Review closure:** no further planning review or challenge wave will run. The plan records this as user-directed closure rather than `planning-saturated` confidence.
 6. **Generator authority retained:** the tracked OpenAPI update contains 17 semantic source-owned changes, including the task descriptions/source echo plus accumulated current selected-sidecar schemas and routes. Repository generation and idempotence, rather than a hand-pruned generated file, own this output.
 7. **Runner transcript-writer finality:** summary and prune effects that can structurally mutate transcript windows are awaited inside their existing Runner work before admission release, required indexing, and `session.transcript.reconciled`. Existing ignored-failure semantics remain, cancellation interrupts those effects with the run, and no retry, polling, fallback, second event owner, or new service is admitted.
+8. **Authoritative bounded omission settlement:** a complete transcript window fetched with no overlapping live revision settles pre-fetch sidecar facts even when descriptor-owned source/marker rows are intentionally absent from its bounded tail. Events arriving during the fetch preserve the existing stale/race path; optimistic prompts, runtime terminal rows, removals, and incomplete windows retain their current handling.
 
 ## Blockers
 
@@ -56,7 +57,8 @@ Next action: record local `U6` in a provisional parent candidate, rebuild the ex
 - Root mechanism: complete `IOpenCodeTranscriptWindowSession` projection prepended descriptors and returned the tail without applying its parsed authoritative turn facts, while the selected sidecar left new compaction structural changes unindexed and could not publish a completed manual compaction manifest without a synthetic/replay continuation.
 - Local upstream `U3` marks compaction structural mutations for the existing bounded index, lets the transcript-window route complete required indexing when the session is available, and publishes manual compaction at settled summary with a summary-start current tail. Live Smoke then proved Working projection/expansion but exposed the idle-refresh/admission race before descriptor publication. Local `U4` performs required indexing after admission release and publishes the explicit `session.transcript.reconciled` edge; local `U5` adds direct regression proof for index completion and event publication. Runtime consumes that edge through the configured event topology and reloads the authoritative window. Parent Controls applies authoritative turn projection to complete windows, retains non-compaction Working projection while stale, and attaches a uniquely matching descriptor to the represented compaction row so expansion uses row-local recall.
 - Exact `U5` evidence `artifacts/live-smoke/20260720-230731862-31aa74d7` proved the reconciliation event was delivered and queued a window load, then recorded late summary-shaped structural events and zero Compacted regions. This was the second actual failure of the same mechanism, so incremental patching stopped. Read-only formal root-cause investigation `session-id-0110` refreshed the full producer-to-consumer map and established RC-01: initial summary, per-step summary, and prune effects were forked into service scope, allowing Runner completion, admission release, indexing, and reconciliation before those structural writers settled.
-- Local upstream `U6` directly restores the required ordering by awaiting those three writers inside existing Runner work with existing ignored-failure semantics. Focused `U6` proof currently passed: processor effect 16/16 including a held-summary finality test, transcript-window 13/13, Runner 28/28, and post-admission reconciliation 1/1. The complete upstream prompt file passes 52 with one skip and retains the same two 30-second interrupt-test timeouts that occur before the successful-completion reconciliation path. Exact `U6` artifact Live Smoke, archive expansion, broader parent tests, docs checks, and final handoff remain pending.
+- Local upstream `U6` directly restores the required ordering by awaiting those three writers inside existing Runner work with existing ignored-failure semantics. Focused `U6` proof passed, but exact evidence `artifacts/live-smoke/20260720-234528608-cc612f85` still produced no Compacted region. Reopened root-cause analysis preserved U6 as a failed acceptance strategy and established RC-02: the complete descriptor-bearing response intentionally omitted the live compaction marker, Runtime re-added that pending marker and downgraded the complete response to stale, and Controls correctly suppressed descriptors.
+- The materially different parent RC-02 candidate now retires absent pre-fetch sidecar pending facts only for a complete no-overlap response. Focused proof currently passed: omitted-marker complete-window 1/1, Runtime overlap/removal preservation 5/5, descriptor projection/expansion 3/3, processor effect 16/16, transcript-window 13/13, Runner 28/28, and post-admission reconciliation 1/1. The complete upstream prompt file passes 52 with one skip and retains the same two 30-second interrupt-test timeouts that occur before the successful-completion reconciliation path. Final exact-artifact Live Smoke, broader parent tests, docs checks, and handoff remain pending.
 
 ## Goal And Current Authority
 
@@ -460,7 +462,10 @@ The tracked OpenAPI regeneration has exactly 17 semantic leaf changes: `/event` 
 | Exact `U5` artifact and region acceptance | failed | forced exact-source build passed from provisional parent `467606bd`; `artifacts/live-smoke/20260720-230731862-31aa74d7` received reconciliation but observed late structural updates and no Compacted region |
 | Formal RC-01 re-planning | passed | `session-id-0110` established escaped summary/prune fibers as the first violated finality invariant and admitted direct awaiting inside existing Runner ownership |
 | `U6` transcript-writer finality focus | passed | processor effect 16/16 including held-summary finality, transcript-window 13/13, Runner 28/28, and post-admission reconciliation 1/1 |
-| Exact `U6` artifact and region acceptance | pending | parent gitlink/pin candidate, forced exact-source build, and final Live Smoke invocation not yet run |
+| Exact `U6` artifact and region acceptance | failed | forced exact-source build passed from provisional parent `6521058d`; `artifacts/live-smoke/20260720-234528608-cc612f85` proved U6 ordering but still had zero Compacted regions |
+| Reopened RC-02 root cause | passed | `session-id-0110` established that Runtime re-added a pending marker intentionally omitted from the complete bounded window, then manufactured stale status |
+| Parent RC-02 merge focus | passed | omitted-marker complete-window 1/1, Runtime overlap/removal preservation 5/5, and descriptor projection/expansion 3/3 |
+| Final exact `U6` region acceptance | pending | parent RC-02 commit and final Live Smoke invocation not yet run |
 | Windows-native validation | not applicable | no Windows-specific path changed |
 
 No implementation limit or product fallback was adopted. The async endpoint uses the existing commit and loop paths as its single primary flow; response-loss ambiguity remains blocked as planned. Live Smoke's compact-follow-up mode now selects the already documented coequal active-run submission contract only while Compact still owns a running/tool-wait Runner; ordinary ready-state smoke submissions remain on the normal prompt contract.
@@ -512,7 +517,10 @@ No implementation limit or product fallback was adopted. The async endpoint uses
 - [x] Record `U5` in provisional parent `467606bd` and build exact selected bytes.
 - [x] Stop incremental patching after the second region-strategy failure and complete formal RC-01 re-planning.
 - [x] Await every identified transcript-structural summary/prune writer inside existing Runner ownership and commit clean upstream `U6`.
-- [ ] Record `U6` in a provisional parent candidate and build exact selected bytes.
+- [x] Record `U6` in provisional parent `6521058d` and build exact selected bytes.
+- [x] Preserve U6 as failed exact acceptance and reopen root-cause analysis against its evidence.
+- [x] Implement and focus-test RC-02 complete/no-overlap bounded omission settlement in Runtime.
+- [ ] Commit the parent RC-02 candidate.
 - [ ] Pass final Live Smoke Working/Compacted presence, expansion, and archive-materialization proof.
 - [ ] Run final parent validation, reconcile docs/ledgers, and create the local handoff commit.
 
@@ -523,7 +531,7 @@ No implementation limit or product fallback was adopted. The async endpoint uses
 | Product implementation | separate explicit implementation prompt | authority received; independent WU1 repair complete | none |
 | Direct-repair-only implementation | WU0 proves existing mechanisms cover each required path | direct event/result repairs and minimum approved Runner ownership complete | no new architecture |
 | Upstream publication/recoverability | separate authorization and approved-remote containment of final selected upstream tip `U6` | not requested; deferred remote closeout at local `dbf8577895d394187b56f227edde784f7da9379a` | retained worktree/local parent candidate is the required local validation state |
-| Exact selected behavior | provisional parent commit plus source/artifact/runtime proof | `U6` source and focused finality proof passed; exact artifact and final region Live Smoke are in progress | source-only/fake-server proof is not accepted as completion |
+| Exact selected behavior | provisional parent commit plus source/artifact/runtime proof | exact `U6` source/artifact proof and focused RC-02 parent proof passed; final region Live Smoke is in progress | source-only/fake-server proof is not accepted as completion |
 | Generator output | repository generation, idempotence, package/type proof | generated and idempotent; package typechecks retain the recorded non-task failures | hand-edited tracked OpenAPI is not completion |
 | Windows-native behavior if reached | separate Windows-native operator run | operator-owned/not run from WSL | none |
 
