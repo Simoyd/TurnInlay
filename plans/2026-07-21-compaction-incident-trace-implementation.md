@@ -2,7 +2,7 @@
 
 Date: 2026-07-21
 
-Status: active implementation authority; diagnostics-only behavior is authorized, product convergence/archive repair remains out of scope.
+Status: implementation and local validation complete; diagnostics-only behavior is implemented, product convergence/archive repair remains out of scope, and publication is deferred until explicitly authorized.
 
 ## Goal
 
@@ -144,6 +144,7 @@ Authorized ceiling: 50 provider prompt submissions.
 | --- | --- | ---: | ---: | --- |
 | 1 | `artifacts/live-smoke/20260721-220109799-7a4b59b8` | 0 | 0/50 | launch failed before provider startup because the exact sidecar root was not supplied; no prompt submitted |
 | 2 | `artifacts/live-smoke/20260721-220123989-6950ad84` | 2 | 2/50 | first Compact completed and persisted host plus independent sidecar fragments, then the 180-second evidence gate timed out because the typed `/debug/compaction-incident` API and handler were not attached to the server route tree; host capture categorized the UI fallthrough response as invalid data |
+| 3 | `artifacts/live-smoke/20260721-222100421-51556f8f` | 4 | 6/50 | passed against exact selected source `377fb565...`; both Compact incidents have complete A–G coverage, successful sidecar capture, no omitted/dropped ranges, and durable row removal/restoration evidence |
 
 ## Done Ledger
 
@@ -151,14 +152,14 @@ Authorized ceiling: 50 provider prompt submissions.
 - [x] Preserve the complete producer-to-projection mechanism map and A–G classification contract.
 - [x] Adopt file-only, causal-token, forced-termination durability, cross-pane summary, no-auto-deletion, and no-arbitrary-truncation decisions.
 - [x] Implement and locally commit the upstream sidecar fragment plus type correction at `5eea8c3f763f782a9e755fa6e3291b98766b5e2e`, then register its authenticated global diagnostics route at `377fb56542b65f1a0f16da53fd713e3c05148a94` after exact Live Smoke exposed the missing route-tree attachment.
-- [x] Record the exact upstream gitlink and operational pins in parent commit `c629055e`.
+- [x] Record the evolving exact upstream gitlink and operational pins in parent commits `c629055e`, `69dcccb7`, and final route-corrected candidate `190229f8`.
 - [x] Implement parent Runtime/hub trace, sidecar import, structured JSONL, and coverage/classification manifest.
 - [x] Implement control projection row transitions and automatic SampleHost durable root coordination without UI changes.
 - [x] Extend repeated-compaction Live Smoke to require two complete A–G packets and the row removal/restoration transition.
 - [x] Add focused Runtime, hub, Controls, SampleHost, and Live Smoke deterministic tests and current documentation.
-- [ ] Build and run focused/fast/required slow validation.
-- [ ] Run exact-sidecar Live Smoke within 50 prompts and update the ledger.
-- [ ] Inspect final candidate and create clean local upstream and parent handoff commits.
+- [x] Build and run focused/fast/required slow validation.
+- [x] Run exact-sidecar Live Smoke within 50 prompts and update the ledger.
+- [x] Inspect the final candidate and create clean local upstream and parent handoff commits.
 
 Focused validation completed on the current parent source candidate:
 
@@ -174,6 +175,11 @@ Focused validation completed on the current parent source candidate:
 - Upstream typecheck after route registration has only the same pre-existing unrelated failures in `src/mcp/index.ts`, `src/tool/task.ts`, and `test/session/compaction.test.ts`.
 - The strengthened parent fake-server capture test initially failed because its fixture exposed only `summarize.route`, then passed after the fixture represented A/B producer/global-route records and the assertion required an actual `sidecar.fragment/captured` record plus manifest A/B coverage.
 - A first post-fix `Risk=RuntimeSidecar` invocation failed 14/64 immediately because the parent committed gitlink still selected `5eea8c3f...` while dirty source/pins selected `377fb565...`; this is the expected exact-provenance guard. Record the new gitlink in a parent candidate, rebuild, and rerun before treating artifact proof as current.
+- Forced exact-selected-source SidecarEnsure build from committed parent gitlink `377fb56542b65f1a0f16da53fd713e3c05148a94`: passed with Bun 1.3.14.
+- `Risk=RuntimeSidecar` after the exact gitlink commit and rebuild: 64/64 passed.
+- Exact-sidecar repeated-compaction Live Smoke `20260721-222100421-51556f8f`: passed after four submissions, bringing the campaign to 6/50. It produced two sanitized host packets with persisted watermarks 1,255 and 2,139; both manifests report A–G true, no persistence failure, no omitted/dropped ranges, `E-complete-to-stale`, and `G-row-removed`. Both captured sidecar fragments successfully and retained row removal/restoration transitions.
+- Final canonical fast suite initially had one connection-epoch race failure in `SharedGlobalActivityAfterDefinitiveDisqualificationIsNeverRetained(background)` after 2,397 passes. The exact theory rerun passed 4/4, and the complete fast suite rerun passed 2,398 with 12 expected skips and no failures.
+- Windows-native interactive SampleHost validation: not run; operator-owned from WSL and not required to replace the completed WSL-native exact-sidecar headless proof.
 
 ## Manual Blocker And Bypass Ledger
 
