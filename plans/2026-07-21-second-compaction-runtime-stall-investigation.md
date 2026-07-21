@@ -2,7 +2,7 @@
 
 Date: 2026-07-21
 
-Status: reproduction campaign complete; archive disappearance reproduced, persistent false-active Runtime stall not reproduced; product, Runtime, Controls, upstream, and harness behavior fixes remain explicitly out of scope until a later user instruction.
+Status: reproduction campaign and diagnostic-design handoff complete; archive disappearance reproduced, persistent false-active Runtime stall not reproduced; product, Runtime, Controls, upstream, harness behavior, and diagnostic implementation remain explicitly out of scope until a later user instruction.
 
 ## Goal
 
@@ -64,6 +64,64 @@ U9 added exact predecessor-summary identity/recall and canonical rendering insid
 - Which exact terminal idle/status delivery or Runtime acceptance edge was absent or rejected. Runtime diagnostic windows are memory-only and were lost when the hung Windows process was terminated.
 - Which original SampleHost multi-pane/shared-sidecar condition turned the reproduced transient archive disappearance into a persistent false-active state. The existing one-control Live Smoke did not reproduce that terminal stall in seven attempts.
 
+## Next-Prompt Diagnostic Design Handoff
+
+No diagnostic implementation is authorized or present in this record. The next prompt should choose the narrowest capture design that can distinguish the remaining Runtime paths when the persistent stall happens again.
+
+### Existing reusable seams
+
+- `OpenCodeControl.ExportDiagnosticSnapshotAsync(...)` already combines session summary, message/work-boundary shape, projection decisions, Runtime event/refresh history, control sync events, presentation events, and scroll events.
+- `OpenCodeControl.ExportDiagnosticTraceWindowsAsync(...)` already exposes bounded Runtime trace windows with refresh summaries, live-revision overlap, pending-live counts, merge outcome, route timing, global-hub receive state, subscriber count, and event-loss classification.
+- Runtime already retains bounded event and refresh queues (`MaxDiagnosticEvents = 500`) plus richer completed trace windows. These are memory-only.
+- DebugHost already maps these internal snapshots into sanitized exports with local correlation tokens and redaction controls. That mapping is precedent; SampleHost must not serialize internal raw identifiers or status/error text directly.
+- Zellij SampleHost's `Ctrl+Alt+Shift+D` currently captures only sample-local pane/render/process counters, copies them to the clipboard, writes no file fallback, and explicitly reports Runtime/global-hub internals as omitted.
+
+### Minimum diagnostic packet needed on the affected pane
+
+The capture must correlate one compact action from producer through presentation using process-local opaque tokens and monotonic sequence/timestamp facts:
+
+1. **Compact action lifecycle:** action accepted, command request started/completed/failed, active run generation, terminal result, and whether the control still exposes Stop.
+2. **Status state machine:** every safe status fact (`busy`, `idle`, waiting/tool/error classification), receipt sequence, session match, pre/post `_upstreamBusy`, pre/post public `State`, terminal-phase classification, `ObserveRunIdle` acceptance/rejection outcome, and any early-return reason.
+3. **Compaction edges:** receipt/parse/delivery/application for `session.compacted` and `session.transcript.reconciled`, including event-loop generation, session match, directory match, and the refresh source/route actually queued.
+4. **Refresh queue ownership:** queued source, requested kind, selected routes, coalescing count, queue/start/complete sequence, refresh/live generations, cancellation/failure reason class, and whether another refresh remained queued after completion.
+5. **Transcript-window route result:** request start/finish, safe HTTP/result classification, source generation/window revision tokens, status, descriptor count, tail count, work-boundary count, parse acceptance, and exact reason a complete result was rejected or downgraded.
+6. **Refresh merge decision:** started/completed live revisions, pending live message/part counts before and after, authoritative-complete-without-overlap decision, preserve-live-state reasons, merge outcome, and every predicate that rewrites a complete window to `Stale`.
+7. **Runtime state at capture:** public state/busy/cancelability, `_upstreamBusy`, terminal phase, current transcript-window status/revision/descriptor count, queued refresh state, active refresh state, pending-live counts, and last accepted status/compaction/reconciliation sequences.
+8. **Projection transition:** prior/new window status and descriptor count, prior/new projected Compacted-row count, projection path (`complete`, `stale`, or ineligible), rebuild/apply/append choice, and opaque identities of descriptor rows removed or restored. Raw transcript text is unnecessary.
+9. **Shared global-hub fanout:** event type, hub receive sequence, subscriber count, target subscriber delivery result, bounded lane/coalescing/drop facts, session/directory match, and disconnect/reconnect generation. This is required to isolate the original multi-pane/shared-sidecar-only trigger.
+10. **Producer comparison:** safe sidecar provenance plus current transcript-window status/revision/descriptor count and terminal summary/error/tool-presence facts, so a producer-complete/consumer-stale mismatch is visible before process termination without reading SQLite afterward.
+
+### Capture and redaction requirements
+
+- One capture must include the active pane's SampleHost state, control snapshot, Runtime trace windows, and producer comparison under one process-local correlation token map.
+- Preserve relative ordering across event receipt, Runtime application, refresh, control sync, and projection; separate uncorrelated reports are insufficient.
+- Exclude prompts, transcript/output text, tool inputs/outputs, credentials, auth headers, endpoints, paths, provider/account/model identifiers, raw payloads, raw status/error text, raw process arguments, and stable/raw session/message/part IDs.
+- Retain only safe enums, booleans, counts, lengths, durations, generation/sequence numbers, reason classifications, and process-local opaque tokens.
+- Report truncation/drop counters and the first omitted sequence for every bounded collection. A green-looking truncated capture must not claim event completeness.
+- Capture must remain useful after forced process termination. The current clipboard-only, memory-only route is insufficient for the hour-long hang unless the operator manually captures before termination.
+
+### Open human-reviewable diagnostic decisions
+
+Do not choose these values implicitly during implementation:
+
+- Manual hotkey export, event-defined automatic anomaly capture, or both.
+- Active-pane-only capture versus a bounded all-started-pane hub/fanout summary. The original trigger may require sibling-pane context, but full per-pane transcript snapshots are unnecessary.
+- Persistence destination, retention lifetime, cleanup ownership, and whether operator copy remains the only export route.
+- History/event/window/report byte limits and exact below/at/above truncation behavior.
+- Whether an event-defined anomaly should be `complete producer window + nonterminal Runtime`, `descriptor count regression`, `Ready + stale window`, or a conjunction; no timeout threshold should be invented merely to detect the bug.
+- Whether existing DebugHost sanitization DTOs can be reused directly or need a narrower SampleHost-specific combined packet.
+
+### Diagnostic acceptance target
+
+On the next persistent reproduction, one sanitized capture must answer all of these without a dump or post-termination database inference:
+
+1. Did the sidecar publish terminal idle, `session.compacted`, and `session.transcript.reconciled`?
+2. Did the shared hub receive and deliver each edge to the affected Runtime instance?
+3. Did Runtime accept or reject each edge, and why?
+4. Which refresh routes ran, what complete window was returned, and why did Runtime remain active or stale?
+5. Which exact projection transition removed the committed archive rows?
+6. Were any required records truncated or dropped?
+
 ## Live Smoke Reproduction Result
 
 Seven serial exact-U9 `--verify-repeated-compaction-archives` invocations consumed 28/30 authorized prompt submissions. No product, Runtime, Controls, upstream, or harness source changed between attempts.
@@ -121,6 +179,7 @@ Two authorized prompt submissions remain unused. They are insufficient for anoth
 - [x] Inspect objective frames/evidence and, on a hang, sanitized run-local persisted state.
 - [x] Record reproduction result and advise without implementing a repair.
 - [x] Run docs validation and prepare the local research handoff commit.
+- [x] Preserve the next-prompt diagnostic requirements, existing seams, missing facts, redaction contract, and open limit/persistence decisions.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -130,7 +189,8 @@ Two authorized prompt submissions remain unused. They are insufficient for anoth
 | Windows/current-RID original UI process | terminated by operator because normal close was unavailable | original live state cannot be queried further | none |
 | Product repair | explicitly not authorized in this run | no source/runtime/control/upstream behavior edits may be made | none |
 | Persistent false-active stall in one-control Live Smoke | not reproduced in seven attempts | exact trigger remains open; archive disappearance is independently reproduced and original sidecar-complete/Runtime-active divergence remains proven | none; do not broaden or spend the final two prompts on a non-equivalent scenario |
+| Diagnostic persistence/history/scope choices | deliberately undecided for the next prompt | implementation must not invent filesystem retention, automatic triggers, all-pane breadth, or technical limits | none |
 
 ## Next Action
 
-Validate and commit this reproduction-only record, then advise on the reproduced archive deletion and the still-open multi-pane/shared-sidecar trigger without implementing a fix.
+Use this record as the next prompt's authority for a diagnostics-only design/implementation decision. Do not begin the product repair until fresh persistent-reproduction evidence closes the Runtime edge/merge ambiguity or the user explicitly authorizes a repair with that limitation.
