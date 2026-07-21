@@ -254,6 +254,9 @@ internal sealed class LiveSmokeUiHost
                 .Any(static region => region.Name == "WorkingTranscriptDetailRegion" && IsEffectivelyVisible(region)),
             cancellationToken);
 
+        await WaitForVisualAsync(
+            () => FindVisibleNamedButton(archiveRegion, "ToolDetailToggleButton") is not null,
+            cancellationToken);
         var toolButton = FindVisibleNamedButton(archiveRegion, "ToolDetailToggleButton")
             ?? throw new InvalidOperationException("The expanded Compacted Working region did not preserve an expandable tool row.");
         toolButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
