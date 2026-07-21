@@ -10143,8 +10143,7 @@ public sealed class MainWindow : Window
     private static bool IsPaneBusyForConservativeClose(ZellijSamplePane pane)
     {
         var currentState = pane.Control.Session?.State ?? pane.LastKnownSessionState;
-        return pane.IsOperationInProgress
-            || currentState is OpenCodeSessionState.Running
+        return currentState is OpenCodeSessionState.Running
                 or OpenCodeSessionState.WaitingForTool
                 or OpenCodeSessionState.WaitingForApproval
                 or OpenCodeSessionState.Cancelling;

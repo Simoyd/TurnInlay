@@ -239,12 +239,20 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
             return false;
         }
 
-        var materialized = MessageFactory(
-            range.Messages.Select(static message => message with
+        var source = new[] { range.PrecedingSummaryMessage }
+            .Where(static message => message is not null)
+            .Select(static message => message!)
+            .Concat(range.Messages)
+            .Select(static message => message with
             {
-                AvailableActions = OpenCodeMessageActionAvailability.None,
-            }).ToArray(),
-            range.WorkBoundaries);
+                AvailableActions = message.Parts.Any(static part =>
+                    part is OpenCodeTextMessagePart { Text.Length: > 0 }
+                        or OpenCodeReasoningMessagePart { Text.Length: > 0 })
+                    ? OpenCodeMessageActionAvailability.Copy
+                    : OpenCodeMessageActionAvailability.None,
+            })
+            .ToArray();
+        var materialized = MessageFactory(source, range.WorkBoundaries);
         if (!FitsDerivedArchiveBudget(materialized))
         {
             _messages = Array.Empty<OpenCodeMessageViewItem>();
@@ -279,6 +287,7 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
                && string.Equals(Descriptor.TailStartMessageId, range.Reference.TailStartMessageId, StringComparison.Ordinal)
                && string.Equals(Descriptor.SourceMessageId, range.Reference.SourceMessageId, StringComparison.Ordinal)
                && Descriptor.MessageCount == range.Messages.Count
+               && IsSafePrecedingSummary(range.PrecedingSummaryMessage)
                && range.Messages.All(IsSafeArchiveDetailMessage)
                && FitsArchiveMaterializationBudget(range.Messages);
     }
@@ -402,6 +411,21 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
         }
 
         return message.Parts.Count > 0;
+    }
+
+    private bool IsSafePrecedingSummary(OpenCodeMessage? message)
+    {
+        if (string.IsNullOrWhiteSpace(Descriptor?.PrecedingSummaryMessageId))
+        {
+            return message is null;
+        }
+
+        return message is not null
+               && string.Equals(Descriptor.PrecedingSummaryMessageId, message.Id, StringComparison.Ordinal)
+               && message.Role == OpenCodeMessageRole.Assistant
+               && message.Metadata.IsSummaryMessage
+               && string.Equals(Descriptor.PrecedingSummaryMarkerId, message.Metadata.ParentMessageId, StringComparison.Ordinal)
+               && message.Parts.Any(static part => part is OpenCodeTextMessagePart { Text.Length: > 0 });
     }
 }
 

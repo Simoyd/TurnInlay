@@ -5,6 +5,16 @@ namespace OpenCodeAvalonia.Controls.Tests;
 public sealed class OpenCodeMarkdownRendererTests
 {
     [Fact]
+    public void RenderPreservesCompactionSummaryHeadingAndList()
+    {
+        var result = OpenCodeMarkdownRenderer.Render("# Goal\n\n- Preserve **Markdown**");
+
+        Assert.Equal(
+            [OpenCodeTextBlockKind.Heading, OpenCodeTextBlockKind.ListItem],
+            result.Blocks.Select(block => block.Kind).ToArray());
+    }
+
+    [Fact]
     [Trait("Risk", "TranscriptRendering")]
     public void RenderParsesCommonMarkAndCoreGfmConstructsThroughInternalBlocks()
     {

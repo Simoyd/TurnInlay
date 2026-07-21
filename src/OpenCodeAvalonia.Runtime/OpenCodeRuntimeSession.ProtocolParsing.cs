@@ -701,6 +701,52 @@ public sealed partial class OpenCodeRuntimeSession
             }
         }
 
+        OpenCodeMessage? precedingSummaryMessage = null;
+        var precedingSummaryPartCount = 0;
+        var precedingSummaryRaw = string.Empty;
+        if (root.TryGetProperty("precedingSummary", out var precedingSummaryElement))
+        {
+            if (precedingSummaryElement.ValueKind != JsonValueKind.Object)
+            {
+                throw new InvalidDataException("OpenCode compacted transcript preceding summary must be a message object.");
+            }
+
+            precedingSummaryRaw = precedingSummaryElement.GetRawText();
+            precedingSummaryPartCount = precedingSummaryElement.TryGetProperty("parts", out var precedingParts)
+                                        && precedingParts.ValueKind == JsonValueKind.Array
+                ? precedingParts.GetArrayLength()
+                : 0;
+            if (checked(parsedPartCount + precedingSummaryPartCount) > TranscriptWindowPartLimit)
+            {
+                throw new InvalidDataException("OpenCode compacted transcript range exceeds the safe message or part limit.");
+            }
+
+            if (precedingSummaryElement.TryGetProperty("info", out var precedingInfo) && precedingInfo.ValueKind == JsonValueKind.Object)
+            {
+                _ = RequireBoundedIdentity(GetOptionalString(precedingInfo, "id"), "preceding summary message ID");
+            }
+
+            if (precedingParts.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var rawPart in precedingParts.EnumerateArray())
+                {
+                    var rawPartId = GetOptionalString(rawPart, "id");
+                    if (rawPartId is not null)
+                    {
+                        _ = RequireBoundedIdentity(rawPartId, "preceding summary part ID");
+                    }
+                }
+            }
+
+            var parsed = ParseMessageWithPartIds(precedingSummaryElement);
+            foreach (var parsedPartId in parsed.PartIds)
+            {
+                _ = RequireBoundedIdentity(parsedPartId, "preceding summary part ID");
+            }
+
+            precedingSummaryMessage = parsed.Message;
+        }
+
         if (root.ValueKind != JsonValueKind.Object
             || !root.TryGetProperty("reference", out var referenceElement)
             || referenceElement.ValueKind != JsonValueKind.Object)
@@ -717,7 +763,7 @@ public sealed partial class OpenCodeRuntimeSession
                        && completeElement.ValueKind == JsonValueKind.True;
         if (!complete || status != OpenCodeCompactedTranscriptRangeStatus.Complete)
         {
-            if (parsedMessages.Count > 0)
+            if (parsedMessages.Count > 0 || precedingSummaryMessage is not null)
             {
                 throw new InvalidDataException("Incomplete OpenCode compacted transcript recall returned a partial body.");
             }
@@ -733,9 +779,14 @@ public sealed partial class OpenCodeRuntimeSession
 
         var messagesRaw = messagesElement.GetRawText();
         var messagesBytes = Encoding.UTF8.GetByteCount(messagesRaw);
-        var normalizedEstimate = messagesBytes * 2L + parsedMessages.Count * 512L + parsedPartCount * 256L;
-        if (messagesRaw.Length > TranscriptWindowTextLimit
-            || messagesBytes > TranscriptWindowBodyLimitBytes
+        var precedingSummaryBytes = Encoding.UTF8.GetByteCount(precedingSummaryRaw);
+        var totalTextUnits = checked(messagesRaw.Length + precedingSummaryRaw.Length);
+        var totalBytes = checked(messagesBytes + precedingSummaryBytes);
+        var normalizedEstimate = totalBytes * 2L
+                                 + (parsedMessages.Count + (precedingSummaryMessage is null ? 0 : 1)) * 512L
+                                 + (parsedPartCount + precedingSummaryPartCount) * 256L;
+        if (totalTextUnits > TranscriptWindowTextLimit
+            || totalBytes > TranscriptWindowBodyLimitBytes
             || normalizedEstimate > TranscriptWindowNormalizedLimitBytes)
         {
             throw new InvalidDataException("OpenCode compacted transcript range exceeds the safe normalized-memory limit.");
@@ -763,6 +814,23 @@ public sealed partial class OpenCodeRuntimeSession
             throw new InvalidOperationException("OpenCode compacted transcript range recall returned a different compaction row reference.");
         }
 
+        if (string.IsNullOrWhiteSpace(descriptor.PrecedingSummaryMessageId))
+        {
+            if (precedingSummaryMessage is not null)
+            {
+                throw new InvalidOperationException("The first compacted transcript range returned an unexpected preceding summary.");
+            }
+        }
+        else if (precedingSummaryMessage is null
+                 || !string.Equals(descriptor.PrecedingSummaryMessageId, precedingSummaryMessage.Id, StringComparison.Ordinal)
+                 || precedingSummaryMessage.Role != OpenCodeMessageRole.Assistant
+                 || !precedingSummaryMessage.Metadata.IsSummaryMessage
+                 || !string.Equals(descriptor.PrecedingSummaryMarkerId, precedingSummaryMessage.Metadata.ParentMessageId, StringComparison.Ordinal)
+                 || !precedingSummaryMessage.Parts.Any(static part => part is OpenCodeTextMessagePart { Text.Length: > 0 }))
+        {
+            throw new InvalidOperationException("OpenCode compacted transcript range returned a different preceding summary message.");
+        }
+
         _ = PreflightTurnFacts(root);
         if (!TryParseAuthoritativeWorkBoundaries(root, parsedMessages, out var workBoundaries))
         {
@@ -779,6 +847,7 @@ public sealed partial class OpenCodeRuntimeSession
             SourceGeneration = sourceGeneration,
             ArchiveId = archiveId,
             ArchiveRevision = archiveRevision,
+            PrecedingSummaryMessage = precedingSummaryMessage,
             WorkBoundaries = workBoundaries,
         };
     }

@@ -25,6 +25,56 @@ namespace OpenCodeAvalonia.Controls.Tests;
 public sealed partial class OpenCodeControlTests
 {
     [Fact]
+    public async Task SourceSummaryMessageRendersReasoningAndStructuredMarkdown()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            var fakeSession = FakeSession.CreateReady();
+            fakeSession.Messages =
+            [
+                new OpenCodeMessage(
+                    "msg-summary-source",
+                    OpenCodeMessageRole.Assistant,
+                    now,
+                    [
+                        new OpenCodeReasoningMessagePart("Updating the compaction summary") { StartedAt = now.AddSeconds(-1), CompletedAt = now },
+                        new OpenCodeTextMessagePart("# Goal\n\n- Preserve **Markdown**", OpenCodeTextFormat.Markdown),
+                    ],
+                    new OpenCodeMessageMetadata(null, null)
+                    {
+                        ParentMessageId = "msg-marker",
+                        IsSummaryMessage = true,
+                        FinishReason = "stop",
+                        CompletedAt = now,
+                    },
+                    Array.Empty<OpenCodeDiagnosticItem>(),
+                    OpenCodeMessageActionAvailability.Copy),
+            ];
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsMarkdown = true,
+                SupportsReasoning = true,
+                SupportsMessageActions = true,
+            };
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+            var message = Assert.Single(ReadViewModelMessages(control));
+
+            Assert.Equal("Reasoning", ReadEnumName(ReadTranscriptBlocks(message).First(), "Kind"));
+            Assert.Contains("Heading", ReadBlockKinds(message));
+            Assert.Contains("ListItem", ReadBlockKinds(message));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ReasoningTraceRendersBeforeAssistantOutput()
     {
         await _session.Dispatch(async () =>
@@ -689,7 +739,8 @@ public sealed partial class OpenCodeControlTests
             var userMenu = GetMessageContextMenu(window, "msg-user");
             var userItems = userMenu.Items.OfType<MenuItem>().Where(item => item.IsVisible).ToArray();
             Assert.Equal(["Copy all", "Fork", "Revert"], userItems.Select(item => item.Header?.ToString()).ToArray());
-            Assert.All(userItems, item => Assert.Equal("msg-user", item.CommandParameter));
+            Assert.IsType<OpenCodeMessageViewItem>(userItems.Single(item => Equals(item.Header, "Copy all")).CommandParameter);
+            Assert.All(userItems.Where(item => !Equals(item.Header, "Copy all")), item => Assert.Equal("msg-user", item.CommandParameter));
 
             InvokeNonPublicHandler(control, "OnCopyAllContextMenuClick", userItems.Single(item => Equals(item.Header, "Copy all")), new RoutedEventArgs(MenuItem.ClickEvent));
             Assert.Equal("Inspect the repo", await copied.Task.WaitAsync(TimeSpan.FromSeconds(3)));

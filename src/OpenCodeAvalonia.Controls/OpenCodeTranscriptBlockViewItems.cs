@@ -168,8 +168,7 @@ internal sealed record OpenCodeOriginalPromptMessagePart(string SourceMessageId,
 internal sealed record OpenCodeCompactionSummaryMessagePart(
     string SummaryPreview,
     string? SourceGeneration,
-    OpenCodeCompactionArchiveDescriptor? Descriptor,
-    string? CarriedSummaryPreview) : OpenCodeMessagePart;
+    OpenCodeCompactionArchiveDescriptor? Descriptor) : OpenCodeMessagePart;
 internal sealed record OpenCodeTodoBlockMessagePart(IReadOnlyList<OpenCodeTodoItem> Items) : OpenCodeMessagePart;
 internal sealed record OpenCodeActivityRowMessagePart(string Kind, string Title, string StatusText, string? DetailText) : OpenCodeMessagePart;
 internal sealed record OpenCodeTranscriptTodoBlockViewItem(IReadOnlyList<OpenCodeTranscriptTodoLineViewItem> Items)

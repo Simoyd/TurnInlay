@@ -1022,7 +1022,7 @@ public partial class OpenCodeControl
         {
             if (sender is Button button)
             {
-                await CopyMessageByIdAsync(button.CommandParameter as string).ConfigureAwait(false);
+                await CopyMessageAsync(button.CommandParameter as OpenCodeMessageViewItem).ConfigureAwait(false);
             }
         });
     }
@@ -1037,8 +1037,9 @@ public partial class OpenCodeControl
         var message = ResolveTranscriptMessageContextMenuMessage(menu);
         foreach (var item in menu.Items.OfType<MenuItem>())
         {
-            item.CommandParameter = message?.Id;
-            item.IsVisible = item.Header?.ToString() switch
+            var header = item.Header?.ToString();
+            item.CommandParameter = string.Equals(header, "Copy all", StringComparison.Ordinal) ? message : message?.Id;
+            item.IsVisible = header switch
             {
                 "Copy all" => message?.CanCopy == true,
                 "Fork" => message?.CanFork == true,
@@ -1064,7 +1065,8 @@ public partial class OpenCodeControl
         {
             return visual.GetVisualAncestors()
                 .OfType<Grid>()
-                .FirstOrDefault(IsTopLevelTranscriptMessageGroup)
+                .FirstOrDefault(static group => string.Equals(group.Name, "TranscriptMessageGroup", StringComparison.Ordinal)
+                                                && group.DataContext is OpenCodeMessageViewItem)
                 ?.DataContext as OpenCodeMessageViewItem;
         }
 
@@ -1077,14 +1079,13 @@ public partial class OpenCodeControl
         {
             if (sender is MenuItem item)
             {
-                await CopyMessageByIdAsync(item.CommandParameter as string).ConfigureAwait(false);
+                await CopyMessageAsync(item.CommandParameter as OpenCodeMessageViewItem).ConfigureAwait(false);
             }
         });
     }
 
-    private async Task CopyMessageByIdAsync(string? messageId)
+    private async Task CopyMessageAsync(OpenCodeMessageViewItem? message)
     {
-        var message = _viewModel.GetMessage(messageId);
         if (message is null || !message.CanCopy)
         {
             return;

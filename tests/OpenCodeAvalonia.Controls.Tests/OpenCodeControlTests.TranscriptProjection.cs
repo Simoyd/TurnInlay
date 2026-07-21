@@ -1528,7 +1528,7 @@ public sealed partial class OpenCodeControlTests
             var fakeSession = FakeSession.CreateRich();
             fakeSession.Messages = [fakeSession.Messages[0] with { Parts = [new OpenCodeTextMessagePart("Summary"), new OpenCodeCompactionMessagePart(true, true) { MarkerId = "marker-1", TailStartMessageId = "tail-1" }] }];
             fakeSession.Capabilities = fakeSession.Capabilities with { SupportsCompactionRecall = true };
-            var descriptor = new OpenCodeCompactionArchiveDescriptor("archive-1", "revision-1", "marker-1", "tail-1", fakeSession.Messages[0].Id, "Summary", 1, 1, 23, 23);
+            var descriptor = new OpenCodeCompactionArchiveDescriptor("archive-1", "revision-1", "marker-1", "tail-1", fakeSession.Messages[0].Id, "msg-summary", "Summary", 1, 1, 23, 23);
             fakeSession.TranscriptWindow = new OpenCodeTranscriptWindow(
                 OpenCodeTranscriptWindowStatus.Complete,
                 fakeSession.SessionId,
@@ -1581,7 +1581,7 @@ public sealed partial class OpenCodeControlTests
         {
             var fakeSession = FakeSession.CreateReady();
             var tail = CreateTestMessage("msg-tail", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("current tail")]);
-            var descriptor = new OpenCodeCompactionArchiveDescriptor("archive-1", "revision-1", "marker-1", "tail-1", "msg-compact", "Earlier work", 1, 1, 20, 20);
+            var descriptor = new OpenCodeCompactionArchiveDescriptor("archive-1", "revision-1", "marker-1", "tail-1", "msg-compact", "msg-summary", "Earlier work", 1, 1, 20, 20);
             fakeSession.Messages = [tail];
             fakeSession.TranscriptWindow = new OpenCodeTranscriptWindow(
                 OpenCodeTranscriptWindowStatus.Complete,
@@ -1711,6 +1711,7 @@ public sealed partial class OpenCodeControlTests
                 "marker-1",
                 "tail-1",
                 "msg-compact",
+                "msg-summary",
                 "Earlier work",
                 archived.Length,
                 archived.Sum(message => message.Parts.Count),
@@ -1793,14 +1794,19 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
-    public async Task LaterDescriptorArchiveStartsWithPreviousCompactionSummary()
+    public async Task LaterDescriptorArchiveRendersSourceSummaryMarkdownReasoningAndCopy()
     {
         await _session.Dispatch(async () =>
         {
             var fakeSession = FakeSession.CreateReady();
-            const string firstSummaryText = "First compaction summary";
-            var first = new OpenCodeCompactionArchiveDescriptor("archive-1", "revision-1", "marker-1", "tail-1", "msg-first", firstSummaryText, 1, 1, 30, 30);
-            var second = new OpenCodeCompactionArchiveDescriptor("archive-2", "revision-2", "marker-2", "tail-2", "msg-second", "Second compaction summary", 1, 1, 30, 30);
+            const string firstSummaryText = "# Goal\n\n- Preserve **Markdown**";
+            const string firstReasoningText = "**Updating the compaction summary**";
+            var first = new OpenCodeCompactionArchiveDescriptor("archive-1", "revision-1", "marker-1", "tail-1", "msg-first", "msg-summary-1", "Goal Preserve Markdown", 1, 1, 30, 30);
+            var second = new OpenCodeCompactionArchiveDescriptor("archive-2", "revision-2", "marker-2", "tail-2", "msg-second", "msg-summary-2", "Second compaction summary", 1, 1, 30, 30)
+            {
+                PrecedingSummaryMessageId = first.SummaryMessageId,
+                PrecedingSummaryMarkerId = first.MarkerId,
+            };
             var tail = CreateTestMessage("msg-tail", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("current tail")]);
             fakeSession.Messages = [tail];
             fakeSession.TranscriptWindow = new OpenCodeTranscriptWindow(
@@ -1812,13 +1818,42 @@ public sealed partial class OpenCodeControlTests
                 [first, second],
                 [tail],
                 new OpenCodeTranscriptWindowCounts(2, 1, 1, 20, 20));
-            fakeSession.Capabilities = fakeSession.Capabilities with { SupportsCompactionRecall = true };
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsCompactionRecall = true,
+                SupportsMarkdown = true,
+                SupportsReasoning = true,
+                SupportsMessageActions = true,
+            };
             fakeSession.CompactionRecallHandler = (descriptor, _) =>
             {
                 var message = CreateTestMessage(
                     $"msg-{descriptor.ArchiveId}",
                     OpenCodeMessageRole.Assistant,
                     [new OpenCodeTextMessagePart($"Body for {descriptor.ArchiveId}")]);
+                var precedingSummary = descriptor == second
+                    ? new OpenCodeMessage(
+                        first.SummaryMessageId,
+                        OpenCodeMessageRole.Assistant,
+                        DateTimeOffset.UtcNow,
+                        [
+                            new OpenCodeReasoningMessagePart(firstReasoningText)
+                            {
+                                StartedAt = DateTimeOffset.UtcNow.AddSeconds(-1),
+                                CompletedAt = DateTimeOffset.UtcNow,
+                            },
+                            new OpenCodeTextMessagePart(firstSummaryText, OpenCodeTextFormat.Markdown),
+                        ],
+                        new OpenCodeMessageMetadata(null, null)
+                        {
+                            ParentMessageId = first.MarkerId,
+                            IsSummaryMessage = true,
+                            FinishReason = "stop",
+                            CompletedAt = DateTimeOffset.UtcNow,
+                        },
+                        Array.Empty<OpenCodeDiagnosticItem>(),
+                        OpenCodeMessageActionAvailability.None)
+                    : null;
                 return Task.FromResult(new OpenCodeCompactedTranscriptRange(
                     new OpenCodeCompactionRangeReference(descriptor.MarkerId, descriptor.TailStartMessageId, descriptor.SourceMessageId),
                     [message],
@@ -1828,9 +1863,19 @@ public sealed partial class OpenCodeControlTests
                     SourceGeneration = "generation-1",
                     ArchiveId = descriptor.ArchiveId,
                     ArchiveRevision = descriptor.ArchiveRevision,
+                    PrecedingSummaryMessage = precedingSummary,
                 });
             };
+            var copied = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
             var control = new OpenCodeControl { Session = fakeSession };
+            InvokeNonPublicHandler(
+                control,
+                "SetClipboardTextSetterForTesting",
+                (Func<string, CancellationToken, Task>)((text, _) =>
+                {
+                    copied.TrySetResult(text);
+                    return Task.CompletedTask;
+                }));
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
@@ -1839,10 +1884,10 @@ public sealed partial class OpenCodeControlTests
             var secondSummary = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(archiveRows[1])), "CompactionSummary");
             InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = secondSummary }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await WaitUntilAsync(() => ReadProperty<IEnumerable<object>>(secondSummary, "Messages").Count() == 2, TimeSpan.FromSeconds(2));
+            await WaitForLayoutAsync(4);
 
             var projected = ReadProperty<IEnumerable<object>>(secondSummary, "Messages").ToArray();
             var carriedId = ReadProperty<string>(projected[0], "Id");
-            var carriedText = ReadProperty<string>(projected[0], "PlainText");
             var bodyId = ReadProperty<string>(projected[1], "Id");
             var archiveRegion = Assert.Single(window.GetVisualDescendants().OfType<ItemsControl>(), region =>
                 region.Name == "ArchiveDescriptorDetailRegion" && IsEffectivelyVisible(region));
@@ -1851,20 +1896,28 @@ public sealed partial class OpenCodeControlTests
                 .Select(grid => grid.DataContext)
                 .Where(item => item is not null)
                 .ToArray();
-            var renderedText = archiveRegion.GetVisualDescendants().OfType<TextBlock>()
-                .Where(block => block.IsVisible)
-                .Select(block => block.Text ?? string.Empty)
-                .ToArray();
+            var carriedBlocks = ReadTranscriptBlocks(projected[0]).ToArray();
+            var carriedGroup = Assert.Single(archiveRegion.GetVisualDescendants().OfType<Grid>(), group =>
+                group.Name == "TranscriptMessageGroup" && ReferenceEquals(group.DataContext, projected[0]));
+            var copyButton = Assert.Single(carriedGroup.GetVisualDescendants().OfType<Button>(), button =>
+                IsEffectivelyVisible(button) && AutomationProperties.GetName(button) == "Copy message");
+            InvokeNonPublicHandler(control, "OnCopyMessageClick", copyButton, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+
+            Assert.Equal(first.SummaryMessageId, carriedId);
+            Assert.Equal("msg-archive-2", bodyId);
+            Assert.Same(projected[0], renderedMessages[0]);
+            Assert.Equal("Reasoning", ReadEnumName(carriedBlocks[0], "Kind"));
+            Assert.Contains("Heading", ReadBlockKinds(projected[0]));
+            Assert.Contains("ListItem", ReadBlockKinds(projected[0]));
+            Assert.Contains(carriedGroup.GetVisualDescendants().OfType<TextBlock>(), block =>
+                IsEffectivelyVisible(block) && block.Text is not null && block.Text.Contains("Thought: Updating the compaction summary", StringComparison.Ordinal));
+            var copiedText = await copied.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.Contains(firstSummaryText, copiedText, StringComparison.Ordinal);
+            Assert.Contains(firstReasoningText, copiedText, StringComparison.Ordinal);
 
             await control.DrainArchiveMaterializationAsync();
             window.Close();
             await fakeSession.DisposeAsync();
-
-            Assert.StartsWith(OpenCodeTranscriptProjectionKeys.SyntheticArchiveSummaryMessagePrefix, carriedId, StringComparison.Ordinal);
-            Assert.Equal(firstSummaryText, carriedText);
-            Assert.Equal("msg-archive-2", bodyId);
-            Assert.Same(projected[0], renderedMessages[0]);
-            Assert.Contains(renderedText, text => text.Contains("First compaction summary", StringComparison.Ordinal));
             return true;
         }, CancellationToken.None);
     }
@@ -1876,8 +1929,12 @@ public sealed partial class OpenCodeControlTests
         {
             var fakeSession = FakeSession.CreateReady();
             var tail = CreateTestMessage("msg-tail", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("current tail")]);
-            var first = new OpenCodeCompactionArchiveDescriptor("archive-1", "revision-1", "marker-1", "tail-1", "msg-compact-1", "First", 1, 1, 10, 10);
-            var second = new OpenCodeCompactionArchiveDescriptor("archive-2", "revision-2", "marker-2", "tail-2", "msg-compact-2", "Second", 1, 1, 10, 10);
+            var first = new OpenCodeCompactionArchiveDescriptor("archive-1", "revision-1", "marker-1", "tail-1", "msg-compact-1", "msg-summary-1", "First", 1, 1, 10, 10);
+            var second = new OpenCodeCompactionArchiveDescriptor("archive-2", "revision-2", "marker-2", "tail-2", "msg-compact-2", "msg-summary-2", "Second", 1, 1, 10, 10)
+            {
+                PrecedingSummaryMessageId = first.SummaryMessageId,
+                PrecedingSummaryMarkerId = first.MarkerId,
+            };
             fakeSession.Messages = [tail];
             fakeSession.TranscriptWindow = new OpenCodeTranscriptWindow(
                 OpenCodeTranscriptWindowStatus.Complete,
@@ -1918,6 +1975,17 @@ public sealed partial class OpenCodeControlTests
                         SourceGeneration = "generation-1",
                         ArchiveId = descriptor.ArchiveId,
                         ArchiveRevision = descriptor.ArchiveRevision,
+                        PrecedingSummaryMessage = descriptor == second
+                            ? CreateTestMessage(
+                                first.SummaryMessageId,
+                                OpenCodeMessageRole.Assistant,
+                                [new OpenCodeTextMessagePart("First")],
+                                new OpenCodeMessageMetadata(null, null)
+                                {
+                                    ParentMessageId = first.MarkerId,
+                                    IsSummaryMessage = true,
+                                })
+                            : null,
                     };
                 }
                 finally
@@ -3284,7 +3352,7 @@ public sealed partial class OpenCodeControlTests
                 new OpenCodeMessage("msg-compact", OpenCodeMessageRole.User, now.AddMinutes(-1), [new OpenCodeCompactionMessagePart(true, false) { MarkerId = "marker-1", TailStartMessageId = "tail-1" }], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
                 new OpenCodeMessage("msg-summary", OpenCodeMessageRole.Assistant, now, [new OpenCodeTextMessagePart("Summary body")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-compact", IsSummaryMessage = true }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
             };
-            var descriptor = new OpenCodeCompactionArchiveDescriptor("archive-1", "archive-revision-1", "marker-1", "tail-1", "msg-earlier-archive-start", "Summary preview", 2, 2, 100, 100);
+            var descriptor = new OpenCodeCompactionArchiveDescriptor("archive-1", "archive-revision-1", "marker-1", "tail-1", "msg-earlier-archive-start", "msg-summary", "Summary preview", 2, 2, 100, 100);
             fakeSession.Messages = tail;
             fakeSession.Capabilities = fakeSession.Capabilities with
             {

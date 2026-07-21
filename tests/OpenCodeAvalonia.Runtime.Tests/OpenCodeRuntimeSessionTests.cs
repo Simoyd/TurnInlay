@@ -12317,7 +12317,16 @@ public sealed class OpenCodeRuntimeSessionTests
         var secondMessages = new[] { server.CreateAssistantMessage("msg-archive-2", "second archive") };
         var thirdMessages = new[] { server.CreateAssistantMessage("msg-archive-3", "third archive") };
         var secondDescriptor = server.CreateArchiveDescriptor("archive-2", "revision-2", "marker-2", "tail-2", "msg-compact-2", secondMessages);
-        var thirdDescriptor = server.CreateArchiveDescriptor("archive-3", "revision-3", "marker-3", "tail-3", "msg-compact-3", thirdMessages);
+        var thirdDescriptor = server.CreateArchiveDescriptor("archive-3", "revision-3", "marker-3", "tail-3", "msg-compact-3", thirdMessages) with
+        {
+            PrecedingSummaryMessageId = secondDescriptor.SummaryMessageId,
+            PrecedingSummaryMarkerId = secondDescriptor.MarkerId,
+        };
+        var precedingSummary = server.CreateReasoningSummaryMessage(
+            secondDescriptor.SummaryMessageId,
+            secondDescriptor.MarkerId,
+            "# Prior summary\n\n- Kept as **Markdown**",
+            "Updating prior summary");
         server.SetTranscriptWindowDescriptors(secondDescriptor, thirdDescriptor);
         server.SetCompactedRangePayload("marker-2", new
         {
@@ -12339,6 +12348,7 @@ public sealed class OpenCodeRuntimeSessionTests
             sourceGeneration = "generation-1",
             archiveID = "archive-3",
             archiveRevision = "revision-3",
+            precedingSummary,
             turns = Array.Empty<object>(),
         });
         await using var session = await server.CreateSessionAsync();
@@ -12350,6 +12360,9 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.Equal("tail-3", range.Reference.TailStartMessageId);
         Assert.Equal("msg-compact-3", range.Reference.SourceMessageId);
         Assert.Equal("third archive", Assert.Single(range.Messages).Parts.OfType<OpenCodeTextMessagePart>().Single().Text);
+        Assert.Equal(secondDescriptor.SummaryMessageId, range.PrecedingSummaryMessage?.Id);
+        Assert.Equal("Updating prior summary", range.PrecedingSummaryMessage?.Parts.OfType<OpenCodeReasoningMessagePart>().Single().Text);
+        Assert.Equal("# Prior summary\n\n- Kept as **Markdown**", range.PrecedingSummaryMessage?.Parts.OfType<OpenCodeTextMessagePart>().Single().Text);
         Assert.NotNull(server.LastCompactedRangePathAndQuery);
         Assert.Contains("marker=marker-3", server.LastCompactedRangePathAndQuery, StringComparison.Ordinal);
         Assert.DoesNotContain("marker=marker-2", server.LastCompactedRangePathAndQuery, StringComparison.Ordinal);
@@ -16378,6 +16391,35 @@ public sealed class OpenCodeRuntimeSessionTests
             };
         }
 
+        public object CreateReasoningSummaryMessage(string id, string parentId, string text, string reasoning)
+        {
+            var now = DateTimeOffset.UtcNow;
+            return new
+            {
+                info = new
+                {
+                    id,
+                    role = "assistant",
+                    parentID = parentId,
+                    summary = true,
+                    finish = "stop",
+                    agent = "assistant",
+                    time = new { created = now.ToUnixTimeMilliseconds(), completed = now.ToUnixTimeMilliseconds() },
+                    model = new { providerID = "opencode", modelID = "gpt-5-nano" },
+                },
+                parts = new object[]
+                {
+                    new
+                    {
+                        type = "reasoning",
+                        text = reasoning,
+                        time = new { start = now.AddSeconds(-1).ToUnixTimeMilliseconds(), end = now.ToUnixTimeMilliseconds() },
+                    },
+                    new { type = "text", text },
+                },
+            };
+        }
+
         public object CreateReasoningMessage(
             string id,
             string text,
@@ -16813,6 +16855,7 @@ public sealed class OpenCodeRuntimeSessionTests
                 markerId,
                 tailStartMessageId,
                 sourceMessageId,
+                $"summary-{archiveId}",
                 "summary",
                 encoded.GetArrayLength(),
                 partCount,
@@ -16831,6 +16874,7 @@ public sealed class OpenCodeRuntimeSessionTests
                     markerID = descriptor.MarkerId,
                     tailStartID = descriptor.TailStartMessageId,
                     sourceMessageID = descriptor.SourceMessageId,
+                    summaryMessageID = descriptor.SummaryMessageId,
                     summaryPreview = descriptor.SummaryPreview,
                     messageCount = descriptor.MessageCount,
                     partCount = descriptor.PartCount,

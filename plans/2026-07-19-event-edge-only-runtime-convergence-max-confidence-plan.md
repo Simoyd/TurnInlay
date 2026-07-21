@@ -3,7 +3,7 @@
 Date: 2026-07-19
 Terminal synthesis: 2026-07-20
 
-Status: terminal planning synthesis closed and implementation authority received. WU0/WU1 direct repairs and the approved unified Runner ownership repair are complete in clean local upstream commits `U1` and `U2`. Later user-reported acceptance gaps reopened the transcript projection path. Failed-strategy history is retained through U3, U4/U5, and U6. U6 corrected operation-owned writer finality, RC-02 corrected Runtime's authoritative bounded-window merge, U7 restored non-prompt busy-to-idle settlement plus structured archive-local projection, and U8 partitions complete multi-turn repeated archives. Clean local upstream remains `U8` `942d4abc7d6e50534dc59204f5798806451716dd`; Controls now restores bounded preceding-summary continuity for non-first lazy archives, and Zellij close eligibility now reads the attached session's current state before its cache fallback. Exact selected-artifact repeated-compaction Live Smoke and broad validation pass. Publication remains not requested. Earlier parent handoff commits remain historical checkpoints rather than final acceptance. B-01 is retired and the former B-03a/B-03b ownership paths are resolved. This handoff remains **not** claimed `planning-saturated` and does not claim an exact byte-for-byte Plan v3 restoration.
+Status: terminal planning synthesis closed and implementation authority received. WU0/WU1 direct repairs and the approved unified Runner ownership repair are complete in clean local upstream commits `U1` and `U2`. Later user-reported acceptance gaps reopened the transcript projection path. Failed-strategy history is retained through U3, U4/U5, and U6. U6 corrected operation-owned writer finality, RC-02 corrected Runtime's authoritative bounded-window merge, U7 restored non-prompt busy-to-idle settlement plus structured archive-local projection, and U8 partitions complete multi-turn repeated archives. Clean local upstream `U9` `4e676470dc417205af545ee86b738470cd9e144f` now returns the exact preceding persisted summary message separately from each later archive body. Parent implementation replaces the bounded-preview synthetic row with canonical source-summary rendering/copy and removes pending pane-operation state as an independent Zellij close blocker; exact-artifact and provider-backed final validation remain in progress. Publication remains not requested. Earlier parent handoff commits remain historical checkpoints rather than final acceptance. B-01 is retired and the former B-03a/B-03b ownership paths are resolved. This handoff remains **not** claimed `planning-saturated` and does not claim an exact byte-for-byte Plan v3 restoration.
 
 Architectural baseline: frozen Plan v3, SHA-256 `7dfc6cf3266d12bfeed4134dadd74c25e0a955866ddea8cf81d453e65e5207a1`, 106,783 bytes, 734 lines.
 
@@ -11,7 +11,7 @@ Review evidence source: frozen Plan v4, SHA-256 `f582ef5c27294e2698ca81ea0e3d93c
 
 Confidence: focused upstream source, generated-contract, Runtime, selected-sidecar exact-artifact, fast-suite, slow-risk, and manual Live Smoke evidence is recorded below. Publication is not a prerequisite for these completed local phases.
 
-Next action: retain the assigned worktree and await separately authorized publication closeout.
+Next action: record U9 in a provisional parent candidate, build exact selected bytes, run the strengthened repeated-compaction Live Smoke, complete broad validation/docs reconciliation, and create the final local handoff commit without publication.
 
 ## Decisions for Review
 
@@ -27,12 +27,12 @@ Next action: retain the assigned worktree and await separately authorized public
 10. **Canonical runtime-action settlement:** an idle status following an observed busy status settles the session even when no prompt terminal phase owns that busy cycle. This directly covers manual compaction and other existing non-prompt runtime actions without polling, retries, or new lifecycle state.
 11. **Complete archive partition:** the first ordinary prompt after the preceding completed compaction remains the next descriptor's range start; later prompts before that descriptor's marker do not reset ownership. Each descriptor therefore recalls every ordinary turn compacted by that operation.
 12. **No cross-descriptor protocol continuity:** previous summary/replay/continue rows remain compaction protocol machinery owned by their prior boundary and are not returned as ordinary messages inside the next descriptor. Descriptor-to-tail association uses the unique marker plus available tail-start fence because the archive-start source reference can precede the marker's current-tail turn.
-13. **Summary continuity remains presentation-owned:** a later descriptor receives the immediately preceding descriptor's bounded summary preview as a canonical read-only assistant message at the top of its materialized body. Raw summary/replay/continue protocol rows remain excluded from recall and no second archive renderer is admitted.
-14. **Close eligibility uses current session authority:** Zellij window close retains the conservative busy states and graceful-shutdown barrier, but an attached control's current `IOpenCodeSession.State` is authoritative over the event-maintained `LastKnownSessionState` cache at the close decision edge. No force-close, timeout, polling, or visible bypass is admitted.
+13. **Summary continuity remains presentation-owned:** a later descriptor receives the immediately preceding descriptor's exact persisted source summary separately from its independent body, fenced by descriptor/message/marker identity and summary metadata. Controls renders that source message canonically with reasoning, Markdown, and the existing whole-message Copy action. Raw summary/replay/continue protocol rows remain excluded from recall and no second archive renderer is admitted.
+14. **Close eligibility uses current session authority:** Zellij window close retains the conservative active session states and graceful-shutdown barrier, but an attached control's current `IOpenCodeSession.State` is authoritative over the event-maintained `LastKnownSessionState` cache at the close decision edge. Pending pane-operation state is absorbed by the existing shutdown generation-supersession path rather than acting as an independent close blocker. No force-close, timeout, polling, or visible bypass is admitted.
 
 ## Blockers
 
-- **B-01 retired — deferred remote closeout:** clean local upstream `U8` is `942d4abc7d6e50534dc59204f5798806451716dd` on `avalonia/event-runtime-convergence-plan`. Current `AGENTS.md` and the 2026-07-20 local-completion policy require a local parent candidate to record that gitlink and complete parent implementation/validation before publication. Remote reachability is required only before authorized parent integration/push.
+- **B-01 retired — deferred remote closeout:** clean local upstream `U9` is `4e676470dc417205af545ee86b738470cd9e144f` on `avalonia/event-runtime-convergence-plan`. Current `AGENTS.md` and the 2026-07-20 local-completion policy require a local parent candidate to record that gitlink and complete parent implementation/validation before publication. Remote reachability is required only before authorized parent integration/push.
 - **Former B-03a resolved:** manual and automatic compaction now share the Runner owner; selected-TUI queue and Stop semantics were audited and retained.
 - **Former B-03b resolved:** prompt and command preliminary effects now execute behind the same Runner owner; focused ownership tests pass.
 
@@ -101,6 +101,17 @@ Next action: retain the assigned worktree and await separately authorized public
 - Live budget ledger: 13/50 prompt submissions consumed in the current reopened run—four baseline, one close-state probe, four first repaired proof, and four final proof; 37 remain. Provider-backed compactions are recorded separately and do not alter the prompt count.
 - Final validation passes: solution build has zero warnings/errors; canonical fast has 2,391 passed with 12 declared skips; complete sidecar-aware slow validation has Runtime 16/16 and Controls 19/19; focused Controls, Zellij, and Live Smoke tests pass; Live Smoke harness tests pass 24/24; and upstream remains clean at exact `U8`. The first broad fast run exposed one stale Controls count assertion plus two Runtime timing failures; the controlled assertion was corrected, all three exact reruns passed, and the complete serial fast rerun passed.
 - Manual Blocker And Bypass Ledger: clear. Live provider use is explicitly authorized up to fifty prompts; no bypass, force-close, alternate sidecar, polling, retry, or publication action is authorized or used.
+
+## Canonical Archive Summary/Copy Parity And Pending-Operation Close — 2026-07-21
+
+- User screenshots prove the bounded-preview continuity message is not acceptance-complete: descriptor preview normalization removes Markdown line structure, the synthetic text-only row cannot carry authoritative compaction reasoning, and recalled rows expose no canonical message-copy button. The same report shows Zellij close still blocked on `Pane 45` because `IsOperationInProgress` remains a separate close gate after session state reaches terminal readiness.
+- Updated UI Affordance Precedent Brief `session-id-0107` selects the existing `TranscriptMessageTemplate`, normal Markdown/reasoning block order, existing outline-copy message button, keyboard activation, and `Copy all` context action. It rejects a second archive renderer, invented thought text, new icons/rows/toolbars, archive runtime actions, and new close chrome.
+- Archive producer-to-consumer repair implemented: selected-sidecar U9 returns the immediately preceding manifest's exact persisted summary message separately from archive N's independent body, fenced by source generation/current archive identity and the previous descriptor's summary-message and marker identities. Runtime parses and verifies that typed presentation fact under existing transcript limits; Controls prepends it only after exact recall validation and renders its authoritative reasoning/text parts through the normal nested message path. The flattened preview-only synthetic row is removed.
+- Copy repair implemented: archive materialization exposes only the existing whole-message Copy action for recalled messages with textual/reasoning content. The existing button and context menu carry the concrete nested message item to one copy routine; fork/revert and other active/runtime actions remain unavailable.
+- Close repair implemented: `ShutdownStartedPanesAsync` already owns both started and pending-operation panes and supersedes their operation generation before graceful control shutdown. Window close now blocks only genuinely active session states, then lets the existing save/cancel/shutdown flow absorb a stale or pending host operation instead of requiring its boolean cache to clear first. No force close, timeout, polling, process kill, or second shutdown path is added.
+- Deterministic candidate proof passes: upstream transcript routes 14/14, generated OpenAPI and SDK output is idempotent, JavaScript SDK typecheck passes, focused Runtime predecessor parsing passes, focused Controls canonical reasoning/Markdown/copy and archive lifecycle tests pass, Zellij pending-operation close absorption passes, Live Smoke harness tests pass 24/24, and a serial solution build passes with zero warnings/errors. Exact selected-artifact/provider proof and broad final validation remain pending.
+- Live budget ledger: this reopened iteration has explicit authority for 50 prompt submissions, with 0/50 consumed. The preceding repair used 13 prompts under its earlier ledger; provider-backed compactions remain recorded separately.
+- Manual Blocker And Bypass Ledger: clear. Exact selected-sidecar build and provider-backed visual/interaction proof remain required before completion; no bypass is accepted.
 
 ## Goal And Current Authority
 
@@ -595,6 +606,13 @@ No implementation limit or product fallback was adopted. The async endpoint uses
 - [x] Strengthen Live Smoke with objective summary-first and state-publication evidence.
 - [x] Pass exact selected-artifact repeated-compaction proof within the 13/50 prompt ledger.
 - [x] Run final build, canonical fast, complete sidecar-aware slow, docs, diff, and clean-upstream validation.
+- [x] Reopen canonical source-summary rendering/copy parity and pending-operation close from user screenshot evidence.
+- [x] Obtain the restoration-only UI Affordance Precedent Brief and retain the canonical renderer/copy/close surfaces.
+- [x] Commit upstream exact preceding-summary transport as `U9` and regenerate the OpenAPI/SDK contract idempotently.
+- [x] Implement and focus-test Runtime identity validation, canonical Controls source-summary/copy projection, and Zellij pending-operation close absorption.
+- [ ] Record U9 in a provisional parent candidate and build exact selected bytes.
+- [ ] Pass strengthened four-prompt/two-compaction provider-backed Live Smoke within the new 0/50 prompt ledger.
+- [ ] Run broad final validation, reconcile docs/ledger, and create the superseding local handoff commit.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -602,8 +620,8 @@ No implementation limit or product fallback was adopted. The async endpoint uses
 | --- | --- | --- | --- |
 | Product implementation | separate explicit implementation prompt | authority received; independent WU1 repair complete | none |
 | Direct-repair-only implementation | WU0 proves existing mechanisms cover each required path | direct event/result repairs and minimum approved Runner ownership complete | no new architecture |
-| Upstream publication/recoverability | separate authorization and approved-remote containment of final selected upstream tip `U8` | not requested; deferred remote closeout at local `942d4abc7d6e50534dc59204f5798806451716dd` | retained worktree/local parent candidate is the required local validation state |
-| Exact selected behavior | committed parent candidate plus source/artifact/runtime proof | U8 forced exact-source build, summary-first four-prompt/two-compaction Live Smoke, final upstream routes, canonical fast, and complete slow suite pass | no bypass; source-only/fake-server proof was not accepted as completion |
+| Upstream publication/recoverability | separate authorization and approved-remote containment of final selected upstream tip `U9` | not requested; deferred remote closeout at local `4e676470dc417205af545ee86b738470cd9e144f` | retained worktree/local parent candidate is the required local validation state |
+| Exact selected behavior | committed parent candidate plus source/artifact/runtime proof | U9 source/generated/focused deterministic proof passes; exact selected-artifact Live Smoke and broad final validation remain pending | no bypass; source-only/fake-server proof is not accepted as completion |
 | Generator output | repository generation, idempotence, package/type proof | generated and idempotent; package typechecks retain the recorded non-task failures | hand-edited tracked OpenAPI is not completion |
 | Windows-native behavior if reached | separate Windows-native operator run | operator-owned/not run from WSL | none |
 

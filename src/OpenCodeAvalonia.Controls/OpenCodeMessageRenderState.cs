@@ -200,12 +200,7 @@ internal sealed class OpenCodeMessageRenderState
                 summaryPart.Descriptor,
                 options.ShowCompactionRecall,
                 (nestedMessages, workBoundaries) => CreateNestedMessageViewItems(
-                    OpenCodeControlViewModel.ProjectArchiveTranscriptMessages(
-                        nestedMessages,
-                        workBoundaries,
-                        options,
-                        summaryPart.Descriptor?.ArchiveId,
-                        summaryPart.CarriedSummaryPreview),
+                    OpenCodeControlViewModel.ProjectArchiveTranscriptMessages(nestedMessages, workBoundaries, options),
                     options,
                     getMarkdownParseResult,
                     restoreToolExpansionOverride,
@@ -852,8 +847,6 @@ internal sealed class OpenCodeMessageRenderState
                         hash.Add(archiveDescriptor.TextCodeUnits);
                         hash.Add(archiveDescriptor.DecodedBytes);
                     }
-
-                    hash.Add(summary.CarriedSummaryPreview, StringComparer.Ordinal);
 
                     break;
                 case OpenCodeOriginalPromptMessagePart originalPrompt:

@@ -670,7 +670,7 @@
                       </Border>
                             </StackPanel>
                             <StackPanel x:Name="MessageActionCluster" IsVisible="{Binding HostsMessageActionCluster}" Orientation="Horizontal" VerticalAlignment="Top" Spacing="{DynamicResource OpenCodeControlMessageFooterGap}">
-                              <Button Classes="ocaChrome messageIconAction" DataContext="{Binding $parent[ItemsControl].DataContext}" Click="OnCopyMessageClick" CommandParameter="{Binding Id}" IsVisible="{Binding CanCopy}" ToolTip.Tip="Copy message" automation:AutomationProperties.Name="Copy message">
+                              <Button Classes="ocaChrome messageIconAction" DataContext="{Binding $parent[ItemsControl].DataContext}" Click="OnCopyMessageClick" CommandParameter="{Binding}" IsVisible="{Binding CanCopy}" ToolTip.Tip="Copy message" automation:AutomationProperties.Name="Copy message">
                                 <Path Width="13" Height="13" Stretch="Uniform" Fill="{DynamicResource OpenCodeControlTextMutedBrush}" Data="M4,4 L10,4 L10,12 L4,12 Z M2,2 L8,2 L8,4 L4,4 L4,10 L2,10 Z" />
                               </Button>
                             </StackPanel>

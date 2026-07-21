@@ -47,7 +47,7 @@ public sealed partial class OpenCodeControlTests : IClassFixture<OpenCodeControl
             "v1:test-compaction-summary",
             "Summary preview",
             "generation-1",
-            new OpenCodeCompactionArchiveDescriptor("archive-1", "revision-1", "marker-1", "tail-1", "msg-compact", "Summary preview", messageCount, messageCount, 15, 15),
+            new OpenCodeCompactionArchiveDescriptor("archive-1", "revision-1", "marker-1", "tail-1", "msg-compact", "msg-summary", "Summary preview", messageCount, messageCount, 15, 15),
             canRecall,
             (messages, _) => messages.Select(message => new OpenCodeMessageViewItem(message.Id)).ToArray());
     }

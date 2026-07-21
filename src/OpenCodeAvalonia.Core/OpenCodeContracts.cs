@@ -698,11 +698,17 @@ public sealed record OpenCodeCompactionArchiveDescriptor(
     string MarkerId,
     string? TailStartMessageId,
     string SourceMessageId,
+    string SummaryMessageId,
     string SummaryPreview,
     int MessageCount,
     int PartCount,
     int TextCodeUnits,
-    int DecodedBytes);
+    int DecodedBytes)
+{
+    public string? PrecedingSummaryMessageId { get; init; }
+
+    public string? PrecedingSummaryMarkerId { get; init; }
+}
 
 public sealed record OpenCodeTranscriptWindow(
     OpenCodeTranscriptWindowStatus Status,
@@ -747,6 +753,8 @@ public sealed record OpenCodeCompactedTranscriptRange(
     public string? ArchiveId { get; init; }
 
     public string? ArchiveRevision { get; init; }
+
+    public OpenCodeMessage? PrecedingSummaryMessage { get; init; }
 
     public IReadOnlyList<OpenCodeTranscriptWorkBoundary> WorkBoundaries { get; init; } = Array.Empty<OpenCodeTranscriptWorkBoundary>();
 }

@@ -12986,7 +12986,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     }
 
     [Fact]
-    public async Task WindowCloseBlocksPendingPanesAndThenShutsDownStartedHiddenPanes()
+    public async Task WindowCloseAbsorbsPendingPaneOperationsAndShutsDownStartedHiddenPanes()
     {
         using var workspace = TemporaryDirectory.Create();
 
@@ -13026,26 +13026,20 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
 
             visibleStartedPane.IsStarted = true;
             pendingPane.IsOperationInProgress = true;
+            pendingPane.OperationKind = ZellijSamplePaneOperationKind.Starting;
             hiddenPane.IsStarted = true;
 
             Assert.DoesNotContain(hiddenPane.Control, window.GetVisualDescendants().OfType<OpenCodeControl>());
 
             window.Close();
-            await WaitUntilAsync(() => messages.Count == 1);
+            await WaitUntilAsync(() => shutdowns.Contains("a-1") && shutdowns.Contains("a-2") && shutdowns.Contains(hiddenPane.Id));
 
-            Assert.Empty(shutdowns);
-            Assert.Single(messages);
-            Assert.True(pendingPane.IsOperationInProgress);
-
-            pendingPane.IsOperationInProgress = false;
-            window.Close();
-            await WaitUntilAsync(() => shutdowns.Contains("a-1") && shutdowns.Contains(hiddenPane.Id));
-
+            Assert.Empty(messages);
             Assert.Contains("a-1", shutdowns);
+            Assert.Contains("a-2", shutdowns);
             Assert.Contains(hiddenPane.Id, shutdowns);
-            Assert.DoesNotContain("a-2", shutdowns);
             Assert.DoesNotContain(untouchedPane.Id, shutdowns);
-            Assert.All(new[] { visibleStartedPane, hiddenPane }, pane =>
+            Assert.All(new[] { visibleStartedPane, pendingPane, hiddenPane }, pane =>
             {
                 Assert.False(pane.IsStarted);
                 Assert.False(pane.IsOperationInProgress);

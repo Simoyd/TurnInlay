@@ -250,11 +250,16 @@ public sealed partial class OpenCodeRuntimeSession
                 RequireBoundedIdentity(GetOptionalString(item, "markerID") ?? GetOptionalString(item, "markerId"), "marker ID"),
                 ValidateOptionalIdentity(GetOptionalString(item, "tailStartID") ?? GetOptionalString(item, "tailStartId"), "tail start ID"),
                 RequireBoundedIdentity(GetOptionalString(item, "sourceMessageID") ?? GetOptionalString(item, "sourceMessageId"), "source message ID"),
+                RequireBoundedIdentity(GetOptionalString(item, "summaryMessageID") ?? GetOptionalString(item, "summaryMessageId"), "summary message ID"),
                 summary,
                 RequireNonNegativeInt(item, "messageCount"),
                 RequireNonNegativeInt(item, "partCount"),
                 RequireNonNegativeInt(item, "textUnits"),
-                RequireNonNegativeInt(item, "decodedBytes"));
+                RequireNonNegativeInt(item, "decodedBytes"))
+            {
+                PrecedingSummaryMessageId = descriptors.Count > 0 ? descriptors[^1].SummaryMessageId : null,
+                PrecedingSummaryMarkerId = descriptors.Count > 0 ? descriptors[^1].MarkerId : null,
+            };
             if (descriptor.MessageCount > TranscriptWindowMessageLimit
                 || descriptor.PartCount > TranscriptWindowPartLimit
                 || descriptor.TextCodeUnits > TranscriptWindowTextLimit

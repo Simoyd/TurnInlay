@@ -228,7 +228,6 @@ internal static class Program
                 await WaitForSessionReadyAsync(session, cancellationToken);
                 await uiHost.WaitForCompactionRegionCountAsync(1, cancellationToken);
                 compactionCompleted = true;
-                var firstCompactionSummaryPreview = uiHost.GetCompactionRegionSummaryPreview(0);
                 await CaptureFrameAsync(frames.Count, "first-compaction-collapsed", runRoot, session, control, uiHost, tokens, frames, diagnosticCollector, false, cancellationToken);
                 await uiHost.ExpandCompactionRegionAsync(0, [options.SetupPrompt!, options.Prompt], cancellationToken);
                 await CaptureFrameAsync(frames.Count, "first-compaction-expanded", runRoot, session, control, uiHost, tokens, frames, diagnosticCollector, false, cancellationToken);
@@ -250,7 +249,7 @@ internal static class Program
                     1,
                     [firstPostCompactionPrompt, secondPostCompactionPrompt],
                     cancellationToken,
-                    firstCompactionSummaryPreview);
+                    verifyPrecedingSummaryParity: true);
                 await CaptureFrameAsync(frames.Count, "second-compaction-expanded", runRoot, session, control, uiHost, tokens, frames, diagnosticCollector, false, cancellationToken);
 
                 await diagnosticCollector.CaptureAsync(control, session, cancellationToken);

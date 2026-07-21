@@ -1,7 +1,9 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Headless;
+using Avalonia.Input.Platform;
 using Avalonia.Skia;
 using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
@@ -267,35 +269,86 @@ internal sealed class LiveSmokeUiHost
             cancellationToken);
     }
 
-    internal string GetCompactionRegionSummaryPreview(int regionIndex)
-    {
-        var dataContext = GetCompactionRegionButton(regionIndex).DataContext
-            ?? throw new InvalidOperationException("The rendered Compacted row did not expose its summary data context.");
-        var summary = dataContext.GetType().GetProperty("SummaryPreview")?.GetValue(dataContext) as string;
-        return !string.IsNullOrWhiteSpace(summary)
-            ? summary
-            : throw new InvalidOperationException("The rendered Compacted row did not expose a bounded summary preview.");
-    }
-
     internal async Task ExpandCompactionRegionAsync(
         int regionIndex,
         IReadOnlyList<string> expectedPromptTexts,
         CancellationToken cancellationToken,
-        string? expectedFirstMessageText = null)
+        bool verifyPrecedingSummaryParity = false)
     {
         GetCompactionRegionButton(regionIndex).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         await WaitForVisualAsync(
             () => FindMaterializedArchiveRegion() is { } region
                 && expectedPromptTexts.All(expected => ReadVisibleText(region).Any(text => text.Contains(expected, StringComparison.Ordinal)))
-                && (string.IsNullOrWhiteSpace(expectedFirstMessageText)
-                    || string.Equals(ReadFirstMaterializedArchiveMessageText(region), expectedFirstMessageText, StringComparison.Ordinal)),
+                && (!verifyPrecedingSummaryParity || HasCanonicalPrecedingSummary(region)),
             cancellationToken);
+        if (verifyPrecedingSummaryParity)
+        {
+            await VerifyCanonicalPrecedingSummaryCopyAsync(cancellationToken);
+        }
     }
 
-    private static string? ReadFirstMaterializedArchiveMessageText(ItemsControl region)
+    private static bool HasCanonicalPrecedingSummary(ItemsControl region)
     {
         var first = region.ItemsSource?.Cast<object>().FirstOrDefault();
-        return first?.GetType().GetProperty("PlainText")?.GetValue(first) as string;
+        if (first is null
+            || first.GetType().GetProperty("IsSummaryMessage")?.GetValue(first) is not true
+            || first.GetType().GetProperty("CanCopy")?.GetValue(first) is not true
+            || first.GetType().GetProperty("Blocks")?.GetValue(first) is not IEnumerable<object> blocks)
+        {
+            return false;
+        }
+
+        var blockArray = blocks.ToArray();
+        var hasReasoning = blockArray.Any(block => string.Equals(
+            block.GetType().GetProperty("Kind")?.GetValue(block)?.ToString(),
+            "Reasoning",
+            StringComparison.Ordinal));
+        var renderedKinds = blockArray
+            .SelectMany(block => (block.GetType().GetProperty("RenderedTextBlocks")?.GetValue(block) as IEnumerable<object>) ?? [])
+            .Select(block => block.GetType().GetProperty("Kind")?.GetValue(block)?.ToString())
+            .Where(static kind => kind is not null)
+            .ToArray();
+        var hasStructuredMarkdown = renderedKinds.Contains("Heading", StringComparer.Ordinal)
+                                    && renderedKinds.Contains("ListItem", StringComparer.Ordinal);
+        var hasCopyButton = region.GetVisualDescendants()
+            .OfType<Button>()
+            .Any(button => IsEffectivelyVisible(button)
+                           && AutomationProperties.GetName(button) == "Copy message"
+                           && ReferenceEquals(button.DataContext, first));
+        return hasReasoning && hasStructuredMarkdown && hasCopyButton;
+    }
+
+    private async Task VerifyCanonicalPrecedingSummaryCopyAsync(CancellationToken cancellationToken)
+    {
+        var region = FindMaterializedArchiveRegion()
+            ?? throw new InvalidOperationException("The materialized compacted range disappeared before copy verification.");
+        var first = region.ItemsSource?.Cast<object>().FirstOrDefault()
+            ?? throw new InvalidOperationException("The materialized compacted range omitted its preceding summary message.");
+        var expected = first.GetType().GetProperty("PlainText")?.GetValue(first) as string;
+        if (string.IsNullOrWhiteSpace(expected))
+        {
+            throw new InvalidOperationException("The preceding summary message exposed no copyable source text.");
+        }
+
+        var copyButton = region.GetVisualDescendants()
+            .OfType<Button>()
+            .Single(button => IsEffectivelyVisible(button)
+                              && AutomationProperties.GetName(button) == "Copy message"
+                              && ReferenceEquals(button.DataContext, first));
+        var clipboard = TopLevel.GetTopLevel(_window)?.Clipboard
+            ?? throw new InvalidOperationException("The Live Smoke host has no clipboard for message-copy verification.");
+        await clipboard.SetTextAsync("__oca_archive_copy_sentinel__");
+        copyButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (string.Equals(await clipboard.TryGetTextAsync(), expected, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            await Task.Delay(25, cancellationToken);
+        }
     }
 
     internal async Task CollapseCompactionRegionAsync(int regionIndex, CancellationToken cancellationToken)
