@@ -158,8 +158,8 @@ internal sealed class LiveSmokeUiHost
         var compactionRegionCount = CountVisibleNamedButtons(_control, "CompactionSummaryToggleButton", "ArchiveDescriptorToggleButton");
         var expandedWorkingDetailCount = _control.GetVisualDescendants().OfType<ItemsControl>()
             .Count(static region => region.Name == "WorkingTranscriptDetailRegion" && IsEffectivelyVisible(region));
-        var expandedCompactionDetailCount = _control.GetVisualDescendants().OfType<StackPanel>()
-            .Count(static region => region.Name == "CompactionSummaryDetailRegion" && IsEffectivelyVisible(region));
+        var expandedCompactionDetailCount = _control.GetVisualDescendants().OfType<ItemsControl>()
+            .Count(IsMaterializedArchiveRegion);
         var bitmap = _window.CaptureRenderedFrame();
         if (bitmap is null)
         {
@@ -210,9 +210,7 @@ internal sealed class LiveSmokeUiHost
         button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         await WaitForVisualAsync(
             () => _control.GetVisualDescendants().OfType<ItemsControl>()
-                .Any(static region => region.Classes.Contains("archiveMaterializedRegion")
-                    && IsEffectivelyVisible(region)
-                    && region.ItemCount > 0),
+                .Any(IsMaterializedArchiveRegion),
             cancellationToken);
     }
 
@@ -349,6 +347,13 @@ internal sealed class LiveSmokeUiHost
         var accepted = names.ToHashSet(StringComparer.Ordinal);
         return root.GetVisualDescendants().OfType<Button>()
             .Count(button => accepted.Contains(button.Name ?? string.Empty) && IsEffectivelyVisible(button));
+    }
+
+    private static bool IsMaterializedArchiveRegion(ItemsControl region)
+    {
+        return region.Classes.Contains("archiveMaterializedRegion")
+            && IsEffectivelyVisible(region)
+            && region.ItemCount > 0;
     }
 
     private static async Task WaitForVisualAsync(Func<bool> predicate, CancellationToken cancellationToken)
