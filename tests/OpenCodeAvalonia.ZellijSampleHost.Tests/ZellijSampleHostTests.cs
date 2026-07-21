@@ -4173,7 +4173,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     }
 
     [Fact]
-    public async Task WindowCloseBlocksParallelDefaultSeededStartupUntilPaneOperationsFinish()
+    public async Task WindowCloseAbsorbsParallelDefaultSeededStartupOperations()
     {
         using var workspace = TemporaryDirectory.Create();
 
@@ -4200,15 +4200,13 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
                 && window.Tabs.SelectMany(tab => tab.Panes).All(pane => pane.IsOperationInProgress));
 
             window.Close();
+            await WaitUntilAsync(() => !window.IsVisible
+                && window.Tabs.SelectMany(tab => tab.Panes).All(pane => !pane.IsOperationInProgress));
+            releaseStartup.TrySetResult();
 
-            Assert.True(window.IsVisible);
-            Assert.Single(messages);
-            Assert.All(window.Tabs.SelectMany(tab => tab.Panes), pane => Assert.True(pane.IsOperationInProgress));
-
-            releaseStartup.SetResult();
-            await WaitForDefaultStartupAsync(window);
-            window.Close();
-
+            Assert.False(window.IsVisible);
+            Assert.Empty(messages);
+            Assert.All(window.Tabs.SelectMany(tab => tab.Panes), pane => Assert.False(pane.IsOperationInProgress));
             Assert.Equal(expectedPaneIds.Order(StringComparer.Ordinal), attempts.Order(StringComparer.Ordinal));
 
             return true;

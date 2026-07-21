@@ -618,7 +618,7 @@ public sealed partial class OpenCodeControlTests
                     && ReadStringProperty(button.DataContext!, "Role") == "User"));
 
             Assert.Empty(retryButtons);
-            Assert.Equal("msg-user", userCopyButton.CommandParameter);
+            Assert.Same(userCopyButton.DataContext, userCopyButton.CommandParameter);
             Assert.True(ReadBoolProperty(userCopyButton.DataContext!, "CanRetry"), "The retry-capable user message should keep its non-visual retry state for command palette and programmatic retry paths.");
             Assert.Equal(0, fakeSession.RetryLastTurnAsyncCallCount);
 
@@ -856,7 +856,9 @@ public sealed partial class OpenCodeControlTests
             Assert.True(menu.IsOpen);
             var items = menu.Items.OfType<MenuItem>().Where(item => item.IsVisible).ToArray();
             Assert.Equal(["Copy all", "Fork", "Revert"], items.Select(item => item.Header?.ToString()).ToArray());
-            Assert.All(items, item => Assert.Equal("msg-user", item.CommandParameter));
+            var copyItem = items.Single(item => Equals(item.Header, "Copy all"));
+            Assert.Equal("msg-user", ReadStringProperty(Assert.IsType<OpenCodeMessageViewItem>(copyItem.CommandParameter), "Id"));
+            Assert.All(items.Where(item => !ReferenceEquals(item, copyItem)), item => Assert.Equal("msg-user", item.CommandParameter));
 
             window.Close();
             await control.ResetAsync();

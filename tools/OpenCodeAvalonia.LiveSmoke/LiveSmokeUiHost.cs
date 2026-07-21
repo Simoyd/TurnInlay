@@ -278,44 +278,69 @@ internal sealed class LiveSmokeUiHost
         GetCompactionRegionButton(regionIndex).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         await WaitForVisualAsync(
             () => FindMaterializedArchiveRegion() is { } region
-                && expectedPromptTexts.All(expected => ReadVisibleText(region).Any(text => text.Contains(expected, StringComparison.Ordinal)))
-                && (!verifyPrecedingSummaryParity || HasCanonicalPrecedingSummary(region)),
+                && expectedPromptTexts.All(expected => ReadVisibleText(region).Any(text => text.Contains(expected, StringComparison.Ordinal))),
             cancellationToken);
         if (verifyPrecedingSummaryParity)
         {
+            VerifyCanonicalPrecedingSummaryStructure();
             await VerifyCanonicalPrecedingSummaryCopyAsync(cancellationToken);
         }
     }
 
-    private static bool HasCanonicalPrecedingSummary(ItemsControl region)
+    private void VerifyCanonicalPrecedingSummaryStructure()
     {
+        var region = FindMaterializedArchiveRegion()
+            ?? throw new InvalidOperationException("The materialized compacted range disappeared before source-summary verification.");
         var first = region.ItemsSource?.Cast<object>().FirstOrDefault();
-        if (first is null
-            || first.GetType().GetProperty("IsSummaryMessage")?.GetValue(first) is not true
-            || first.GetType().GetProperty("CanCopy")?.GetValue(first) is not true
-            || first.GetType().GetProperty("Blocks")?.GetValue(first) is not IEnumerable<object> blocks)
+        if (first is null)
         {
-            return false;
+            throw new InvalidOperationException("The materialized compacted range omitted its preceding source summary.");
         }
 
-        var blockArray = blocks.ToArray();
+        if (first.GetType().GetProperty("IsSummaryMessage")?.GetValue(first) is not true)
+        {
+            throw new InvalidOperationException("The first materialized archive message was not the authoritative source summary.");
+        }
+
+        if (first.GetType().GetProperty("CanCopy")?.GetValue(first) is not true)
+        {
+            throw new InvalidOperationException("The preceding source summary did not expose the existing whole-message Copy action.");
+        }
+
+        if (first.GetType().GetProperty("Blocks")?.GetValue(first) is not System.Collections.IEnumerable blocks)
+        {
+            throw new InvalidOperationException("The preceding source summary exposed no canonical transcript blocks.");
+        }
+
+        var blockArray = blocks.Cast<object>().ToArray();
         var hasReasoning = blockArray.Any(block => string.Equals(
             block.GetType().GetProperty("Kind")?.GetValue(block)?.ToString(),
             "Reasoning",
             StringComparison.Ordinal));
-        var renderedKinds = blockArray
-            .SelectMany(block => (block.GetType().GetProperty("RenderedTextBlocks")?.GetValue(block) as IEnumerable<object>) ?? [])
+        var renderedKinds = (first.GetType().GetProperty("TextBlocks")?.GetValue(first) as System.Collections.IEnumerable)?.Cast<object>()
             .Select(block => block.GetType().GetProperty("Kind")?.GetValue(block)?.ToString())
             .Where(static kind => kind is not null)
-            .ToArray();
-        var hasStructuredMarkdown = renderedKinds.Contains("Heading", StringComparer.Ordinal)
-                                    && renderedKinds.Contains("ListItem", StringComparer.Ordinal);
-        var hasCopyButton = region.GetVisualDescendants()
+            .ToArray()
+            ?? [];
+        if (!hasReasoning)
+        {
+            throw new InvalidOperationException("The preceding source summary lost its authoritative reasoning block.");
+        }
+
+        if (!renderedKinds.Contains("Heading", StringComparer.Ordinal)
+            || !renderedKinds.Contains("ListItem", StringComparer.Ordinal))
+        {
+            throw new InvalidOperationException("The preceding source summary did not retain Markdown heading/list structure.");
+        }
+
+        if (!region.GetVisualDescendants()
             .OfType<Button>()
             .Any(button => IsEffectivelyVisible(button)
                            && AutomationProperties.GetName(button) == "Copy message"
-                           && ReferenceEquals(button.DataContext, first));
-        return hasReasoning && hasStructuredMarkdown && hasCopyButton;
+                           && ReferenceEquals(button.CommandParameter, first)))
+        {
+            throw new InvalidOperationException("The preceding source summary did not render the existing message-copy button.");
+        }
     }
 
     private async Task VerifyCanonicalPrecedingSummaryCopyAsync(CancellationToken cancellationToken)
@@ -334,7 +359,7 @@ internal sealed class LiveSmokeUiHost
             .OfType<Button>()
             .Single(button => IsEffectivelyVisible(button)
                               && AutomationProperties.GetName(button) == "Copy message"
-                              && ReferenceEquals(button.DataContext, first));
+                              && ReferenceEquals(button.CommandParameter, first));
         var clipboard = TopLevel.GetTopLevel(_window)?.Clipboard
             ?? throw new InvalidOperationException("The Live Smoke host has no clipboard for message-copy verification.");
         await clipboard.SetTextAsync("__oca_archive_copy_sentinel__");

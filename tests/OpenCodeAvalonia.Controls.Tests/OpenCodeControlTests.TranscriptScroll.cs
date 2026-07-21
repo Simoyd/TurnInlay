@@ -252,7 +252,8 @@ const shortLine = 1;
             return Assert.Single(window.GetVisualDescendants()
                 .OfType<Button>()
                 .Where(button => AutomationProperties.GetName(button) == "Copy message"
-                    && string.Equals(button.CommandParameter?.ToString(), messageId, StringComparison.Ordinal)));
+                    && button.CommandParameter is OpenCodeMessageViewItem message
+                    && string.Equals(message.Id, messageId, StringComparison.Ordinal)));
         }
     }
 
