@@ -3,7 +3,7 @@
 Date: 2026-07-19
 Terminal synthesis: 2026-07-20
 
-Status: terminal planning synthesis closed and implementation authority received. WU0/WU1 direct repairs and the approved unified Runner ownership repair are complete in clean local upstream commits `U1` and `U2`. A later user-reported acceptance gap proved that Live Smoke had validated compaction lifecycle but not the required `Working`/`Compacted` region projection. Failed-strategy history is retained through U3, U4/U5, and U6. U6 corrected operation-owned writer finality, and RC-02 corrected Runtime's authoritative bounded-window merge. Clean local upstream remains `U6` `dbf8577895d394187b56f227edde784f7da9379a`; exact selected-artifact region proof, canonical fast, matching risk groups, and all-slow validation now pass. Final local handoff documentation/commit is in progress, with publication still not requested. Earlier parent handoff commits remain historical checkpoints rather than final acceptance. B-01 is retired and the former B-03a/B-03b ownership paths are resolved. This handoff remains **not** claimed `planning-saturated` and does not claim an exact byte-for-byte Plan v3 restoration.
+Status: terminal planning synthesis closed and implementation authority received. WU0/WU1 direct repairs and the approved unified Runner ownership repair are complete in clean local upstream commits `U1` and `U2`. A later user-reported acceptance gap proved that Live Smoke had validated compaction lifecycle but not the required `Working`/`Compacted` region projection. Failed-strategy history is retained through U3, U4/U5, and U6. U6 corrected operation-owned writer finality, and RC-02 corrected Runtime's authoritative bounded-window merge. Clean local upstream remains `U6` `dbf8577895d394187b56f227edde784f7da9379a`; exact selected-artifact region proof, canonical fast, matching risk groups, and all-slow validation pass. The complete local parent handoff is committed on `ai/event-runtime-convergence-plan`; publication remains not requested. Earlier parent handoff commits remain historical checkpoints rather than final acceptance. B-01 is retired and the former B-03a/B-03b ownership paths are resolved. This handoff remains **not** claimed `planning-saturated` and does not claim an exact byte-for-byte Plan v3 restoration.
 
 Architectural baseline: frozen Plan v3, SHA-256 `7dfc6cf3266d12bfeed4134dadd74c25e0a955866ddea8cf81d453e65e5207a1`, 106,783 bytes, 734 lines.
 
@@ -11,7 +11,7 @@ Review evidence source: frozen Plan v4, SHA-256 `f582ef5c27294e2698ca81ea0e3d93c
 
 Confidence: focused upstream source, generated-contract, Runtime, selected-sidecar exact-artifact, fast-suite, slow-risk, and manual Live Smoke evidence is recorded below. Publication is not a prerequisite for these completed local phases.
 
-Next action: create the final local handoff commit and retain the assigned worktree for separately authorized publication closeout.
+Next action: retain the assigned worktree and await separately authorized publication closeout.
 
 ## Decisions for Review
 
@@ -531,7 +531,7 @@ No implementation limit or product fallback was adopted. The async endpoint uses
 - [x] Commit the parent RC-02 candidate.
 - [x] Pass final Live Smoke Working/Compacted presence, expansion, and archive-materialization proof.
 - [x] Run final parent validation and reconcile docs/ledgers.
-- [ ] Create the final local handoff commit.
+- [x] Create the final local handoff commit.
 
 ## Manual Blocker And Bypass Ledger
 
