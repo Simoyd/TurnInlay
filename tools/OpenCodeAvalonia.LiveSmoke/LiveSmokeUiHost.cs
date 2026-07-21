@@ -42,6 +42,9 @@ internal sealed record LiveSmokeRenderProof(
     int ArchiveToolRegionCount,
     int ExpandedArchiveWorkingDetailCount,
     int ExpandedArchiveToolDetailCount,
+    OpenCodeSessionState? LastPublishedSessionState,
+    string? LastPublishedSessionStatusText,
+    int PublishedSessionStateChangeCount,
     IReadOnlyList<string> VisibleText);
 
 internal sealed class LiveSmokeUiHost
@@ -65,6 +68,12 @@ internal sealed class LiveSmokeUiHost
         _activePaneHost = CreatePaneHost(control);
         _paneGrid.Children.Add(_activePaneHost);
         _window.Content = _paneGrid;
+        _control.SessionStateChanged += (_, args) =>
+        {
+            LastPublishedSessionState = args.State;
+            LastPublishedSessionStatusText = args.StatusText;
+            PublishedSessionStateChangeCount++;
+        };
     }
 
     internal bool IsTargetControlMounted => ReferenceEquals(_activePaneHost.Parent, _paneGrid)
@@ -73,6 +82,12 @@ internal sealed class LiveSmokeUiHost
     internal bool DetachedDuringTask { get; private set; }
 
     internal int ControlSwitchCount { get; private set; }
+
+    internal OpenCodeSessionState? LastPublishedSessionState { get; private set; }
+
+    internal string? LastPublishedSessionStatusText { get; private set; }
+
+    internal int PublishedSessionStateChangeCount { get; private set; }
 
     internal void Attach(IOpenCodeSession session)
     {
@@ -209,6 +224,9 @@ internal sealed class LiveSmokeUiHost
                 archiveToolRegionCount,
                 expandedArchiveWorkingDetailCount,
                 expandedArchiveToolDetailCount,
+                LastPublishedSessionState,
+                LastPublishedSessionStatusText,
+                PublishedSessionStateChangeCount,
                 visibleText);
         }
     }
@@ -249,16 +267,35 @@ internal sealed class LiveSmokeUiHost
             cancellationToken);
     }
 
+    internal string GetCompactionRegionSummaryPreview(int regionIndex)
+    {
+        var dataContext = GetCompactionRegionButton(regionIndex).DataContext
+            ?? throw new InvalidOperationException("The rendered Compacted row did not expose its summary data context.");
+        var summary = dataContext.GetType().GetProperty("SummaryPreview")?.GetValue(dataContext) as string;
+        return !string.IsNullOrWhiteSpace(summary)
+            ? summary
+            : throw new InvalidOperationException("The rendered Compacted row did not expose a bounded summary preview.");
+    }
+
     internal async Task ExpandCompactionRegionAsync(
         int regionIndex,
         IReadOnlyList<string> expectedPromptTexts,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? expectedFirstMessageText = null)
     {
         GetCompactionRegionButton(regionIndex).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         await WaitForVisualAsync(
             () => FindMaterializedArchiveRegion() is { } region
-                && expectedPromptTexts.All(expected => ReadVisibleText(region).Any(text => text.Contains(expected, StringComparison.Ordinal))),
+                && expectedPromptTexts.All(expected => ReadVisibleText(region).Any(text => text.Contains(expected, StringComparison.Ordinal)))
+                && (string.IsNullOrWhiteSpace(expectedFirstMessageText)
+                    || string.Equals(ReadFirstMaterializedArchiveMessageText(region), expectedFirstMessageText, StringComparison.Ordinal)),
             cancellationToken);
+    }
+
+    private static string? ReadFirstMaterializedArchiveMessageText(ItemsControl region)
+    {
+        var first = region.ItemsSource?.Cast<object>().FirstOrDefault();
+        return first?.GetType().GetProperty("PlainText")?.GetValue(first) as string;
     }
 
     internal async Task CollapseCompactionRegionAsync(int regionIndex, CancellationToken cancellationToken)

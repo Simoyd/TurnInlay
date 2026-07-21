@@ -1793,6 +1793,83 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task LaterDescriptorArchiveStartsWithPreviousCompactionSummary()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateReady();
+            const string firstSummaryText = "First compaction summary";
+            var first = new OpenCodeCompactionArchiveDescriptor("archive-1", "revision-1", "marker-1", "tail-1", "msg-first", firstSummaryText, 1, 1, 30, 30);
+            var second = new OpenCodeCompactionArchiveDescriptor("archive-2", "revision-2", "marker-2", "tail-2", "msg-second", "Second compaction summary", 1, 1, 30, 30);
+            var tail = CreateTestMessage("msg-tail", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("current tail")]);
+            fakeSession.Messages = [tail];
+            fakeSession.TranscriptWindow = new OpenCodeTranscriptWindow(
+                OpenCodeTranscriptWindowStatus.Complete,
+                fakeSession.SessionId,
+                "generation-1",
+                "window-1",
+                "tail-2",
+                [first, second],
+                [tail],
+                new OpenCodeTranscriptWindowCounts(2, 1, 1, 20, 20));
+            fakeSession.Capabilities = fakeSession.Capabilities with { SupportsCompactionRecall = true };
+            fakeSession.CompactionRecallHandler = (descriptor, _) =>
+            {
+                var message = CreateTestMessage(
+                    $"msg-{descriptor.ArchiveId}",
+                    OpenCodeMessageRole.Assistant,
+                    [new OpenCodeTextMessagePart($"Body for {descriptor.ArchiveId}")]);
+                return Task.FromResult(new OpenCodeCompactedTranscriptRange(
+                    new OpenCodeCompactionRangeReference(descriptor.MarkerId, descriptor.TailStartMessageId, descriptor.SourceMessageId),
+                    [message],
+                    true)
+                {
+                    Status = OpenCodeCompactedTranscriptRangeStatus.Complete,
+                    SourceGeneration = "generation-1",
+                    ArchiveId = descriptor.ArchiveId,
+                    ArchiveRevision = descriptor.ArchiveRevision,
+                });
+            };
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await Task.Delay(100);
+            var archiveRows = ReadViewModelMessages(control).Take(2).ToArray();
+            var secondSummary = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(archiveRows[1])), "CompactionSummary");
+            InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = secondSummary }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => ReadProperty<IEnumerable<object>>(secondSummary, "Messages").Count() == 2, TimeSpan.FromSeconds(2));
+
+            var projected = ReadProperty<IEnumerable<object>>(secondSummary, "Messages").ToArray();
+            var carriedId = ReadProperty<string>(projected[0], "Id");
+            var carriedText = ReadProperty<string>(projected[0], "PlainText");
+            var bodyId = ReadProperty<string>(projected[1], "Id");
+            var archiveRegion = Assert.Single(window.GetVisualDescendants().OfType<ItemsControl>(), region =>
+                region.Name == "ArchiveDescriptorDetailRegion" && IsEffectivelyVisible(region));
+            var renderedMessages = archiveRegion.GetVisualDescendants().OfType<Grid>()
+                .Where(grid => grid.Name == "TranscriptMessageGroup")
+                .Select(grid => grid.DataContext)
+                .Where(item => item is not null)
+                .ToArray();
+            var renderedText = archiveRegion.GetVisualDescendants().OfType<TextBlock>()
+                .Where(block => block.IsVisible)
+                .Select(block => block.Text ?? string.Empty)
+                .ToArray();
+
+            await control.DrainArchiveMaterializationAsync();
+            window.Close();
+            await fakeSession.DisposeAsync();
+
+            Assert.StartsWith(OpenCodeTranscriptProjectionKeys.SyntheticArchiveSummaryMessagePrefix, carriedId, StringComparison.Ordinal);
+            Assert.Equal(firstSummaryText, carriedText);
+            Assert.Equal("msg-archive-2", bodyId);
+            Assert.Same(projected[0], renderedMessages[0]);
+            Assert.Contains(renderedText, text => text.Contains("First compaction summary", StringComparison.Ordinal));
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task SwitchingDescriptorArchivesCancelsAndDrainsBeforeStartingNextTransport()
     {
         await _session.Dispatch(async () =>
@@ -1861,7 +1938,7 @@ public sealed partial class OpenCodeControlTests
             await firstStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
             InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = secondSummary }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await WaitUntilAsync(() => fakeSession.CompactionRecallCallCount == 2, TimeSpan.FromSeconds(2));
-            await WaitUntilAsync(() => ReadProperty<IEnumerable<object>>(secondSummary, "Messages").Count() == 1, TimeSpan.FromSeconds(2));
+            await WaitUntilAsync(() => ReadProperty<IEnumerable<object>>(secondSummary, "Messages").Count() == 2, TimeSpan.FromSeconds(2));
 
             Assert.Equal(1, maximumActiveTransports);
             Assert.Empty(ReadProperty<IEnumerable<object>>(firstSummary, "Messages"));

@@ -9,6 +9,7 @@ internal static class OpenCodeTranscriptProjectionKeys
     public const string SyntheticWorkingMessagePrefix = "oca-working:";
     public const string SyntheticCompactionSummaryMessagePrefix = "oca-compacted:";
     public const string SyntheticOriginalPromptMessagePrefix = "oca-original-prompt:";
+    public const string SyntheticArchiveSummaryMessagePrefix = "oca-archive-summary:";
     public const string SyntheticTodoBlockMessagePrefix = "oca-todos:";
     public const string SyntheticActivityMessagePrefix = "oca-activity:";
 
@@ -47,6 +48,11 @@ internal static class OpenCodeTranscriptProjectionKeys
     public static string CreateOriginalPromptMessageId(string workId)
     {
         return $"{SyntheticOriginalPromptMessagePrefix}v2:{EncodeComponent(workId)}";
+    }
+
+    public static string CreateArchiveSummaryMessageId(string archiveId)
+    {
+        return $"{SyntheticArchiveSummaryMessagePrefix}v1:{EncodeComponent(archiveId)}";
     }
 
     public static string CreateTodoToolContextKey(string messageId, string callId)

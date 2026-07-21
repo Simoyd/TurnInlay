@@ -12925,6 +12925,67 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
     }
 
     [Fact]
+    public async Task WindowCloseUsesAttachedSessionStateInsteadOfStalePaneCache()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            var messages = new List<ZellijSampleModalMessage>();
+            window.ModalDialogForTesting = (_, message) =>
+            {
+                messages.Add(message);
+                return Task.CompletedTask;
+            };
+            var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            window.Closed += (_, _) => closed.TrySetResult();
+            window.Show();
+            await WaitForDefaultStartupAsync(window);
+            await WaitForRenderHydrationAsync(window);
+            foreach (var candidate in window.Tabs.SelectMany(tab => tab.Panes))
+            {
+                candidate.IsStarted = false;
+                candidate.IsOperationInProgress = false;
+            }
+
+            var pane = window.Tabs[0].Panes[0];
+            var session = new ZellijTestSession("session-close-authority");
+            session.SetState(OpenCodeSessionState.Running, "Working");
+            pane.Control.Session = session;
+            pane.IsStarted = true;
+            pane.LastKnownSessionState = OpenCodeSessionState.Ready;
+            pane.LastKnownSessionStatusText = "Stale ready cache";
+            var shutdowns = 0;
+            pane.ShutdownControlAsync = (_, _) =>
+            {
+                shutdowns++;
+                return Task.CompletedTask;
+            };
+
+            window.Close();
+            await WaitUntilAsync(() => messages.Count == 1);
+
+            Assert.True(window.IsVisible);
+            Assert.Equal(0, shutdowns);
+            Assert.Contains("work is in progress", messages[0].Message, StringComparison.OrdinalIgnoreCase);
+
+            session.SetState(OpenCodeSessionState.Ready, "Ready");
+            pane.LastKnownSessionState = OpenCodeSessionState.Running;
+            pane.LastKnownSessionStatusText = "Stale running cache";
+            window.Close();
+            await closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.Equal(1, shutdowns);
+            Assert.Single(messages);
+            Assert.False(pane.IsStarted);
+            await session.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task WindowCloseBlocksPendingPanesAndThenShutsDownStartedHiddenPanes()
     {
         using var workspace = TemporaryDirectory.Create();
