@@ -34,6 +34,7 @@ Implement one durable, sanitized, end-to-end incident trace for every host-initi
 - **State:** used.
 - **Choice:** one incident-local Compact action token, incident-local opaque event/subscriber/Runtime/control/pane tokens, actual hub connection epoch/event ordinal, and monotonic per-recorder sequences. Explicit cause-token lists join refresh, notification, sync, and projection records.
 - **Rationale:** asynchronous observer timestamps and aggregate counts cannot prove actual product-path delivery.
+- **Action-token boundary:** `ocac-` plus 24 lowercase hexadecimal digits (96 random bits). Tokens below, above, or outside that exact grammar are rejected before any file lookup or recorder activation; the token is causal identity, not authentication, inside the trusted local host/sidecar boundary.
 
 ### D3 — Persistence shape
 
