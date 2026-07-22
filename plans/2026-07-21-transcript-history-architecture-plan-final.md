@@ -2,9 +2,9 @@
 
 Date: 2026-07-22
 
-Phase: **Planning-saturated — consolidated remediation and direct targeted consistency review complete; ready for a later explicit implementation prompt**
+Phase: **Implementation in progress — Candidate B source, contracts, Runtime, Controls, schema, and generated APIs are locally implemented; final deletion and exact-sidecar closure remain**
 
-Planning state: frozen F1 digest `1ecf2418bc23f844107ed9eea6a150f1e515f7bac03106c0c2099ee2f5b998a9` received one comprehensive and seven materially distinct specialist reviews, with an incomplete Runtime lane replaced. The consolidated remediation deliberately simplifies rather than expands: exact Desktop parity for ordinary message/event convergence, authoritative full compact-metadata refresh instead of incremental neighborhood repair, one attached Control per Runtime, current measured Controls layout instead of whole-timeline virtualization, no replay/sequence/FIFO/fallback, and clean deletion without migration compatibility. A final direct no-subagent consistency review closed gate sequencing, coherent catalog/current-seam publication, live invalidation ownership, Runtime-local presentation ownership, existing preview/snapshot bounds, fixed catalog paging, stale terminology, and the UI precedent checkpoint. Planning review is complete. No product implementation or executable proof occurred in this phase.
+Planning state: frozen F1 digest `1ecf2418bc23f844107ed9eea6a150f1e515f7bac03106c0c2099ee2f5b998a9` remains the reviewed planning baseline. Implementation now uses persisted ordinary messages plus transactional compact metadata, coherent baseline/current-seam publication, one attached Control and one selected region, generated fresh-schema/API output, mutually exclusive selected event adapters, one active Runtime acquisition, and bounded event/HTTP overlap state. No replay, source sequence, FIFO, polling, fallback, compatibility reader, nested scroller, or whole-timeline virtualization was added.
 
 Supersession: this file is the sole current implementation plan. V0 and Plans V1–V12 remain historical evidence and are not implementation authority.
 
@@ -27,8 +27,8 @@ These are the final adopted planning decisions:
 ## Blockers
 
 - Planning blockers: none.
-- Product implementation still requires a later explicit implementation prompt.
-- Gate A exact-sidecar, build, rendered Avalonia, generated-schema, and Windows-native evidence are implementation-phase proof and are not claimed here. Gate A blocks all broader replacement work if the direct source-cut sentinel fails.
+- Implementation blocker: the exact current-RID producer-to-adapter-to-Runtime held-event/source-cut sentinel remains unproved for both supported event topologies.
+- Windows-native visual/lifecycle evidence remains operator-owned and is not runnable from WSL.
 
 Human decisions: none.
 
@@ -189,6 +189,8 @@ Snapshots remain body-free and contain no transcript/region bodies, cursor, sele
 
 ### 6. Controls projection
 
+**UI Affordance Precedent Brief:** retain the existing dense `Compacted - <preview>` disclosure, current text and `+`/`-` marker, existing margins/resources, pointer plus Enter/Space activation, automation semantics, focus restoration, scroll-anchor behavior, one-open-region rule, measured `NonVirtualizingStackLayout`, and one top-level scroll surface. Runtime owns history I/O; Controls owns only selected presentation state. Reject new glyphs, icons, toolbars, cards, rows, nested scrollers, partial-region UI, viewport demand, and whole-timeline virtualization. This implementation changes no visible chrome or affordance metaphor; Windows-native visual confirmation remains operator-owned.
+
 Before editing visible Controls projection or layout, record a bounded UI Affordance Precedent Brief from the current compact disclosure, keyboard/pointer behavior, focus/anchor tests, and one-scroll-surface layout; the brief must preserve rather than redesign the affordance. Then use one stable-key top-level timeline for normal messages, provisional/completed compacted rows, predecessor continuity, the one selected expanded body, replay/continuation output, and scalable `Working` children. Preserve the current measured/nonvirtualizing layout and one scroll surface. Remove process-static archive ownership and superseded archive materialization, but do not introduce whole-timeline virtualization, a new layout algorithm, or a nested scroller.
 
 Preserve existing behavior:
@@ -296,7 +298,7 @@ Later write-mode validation after the applicable Gate A/B1/B2 prerequisites:
 - rendered Avalonia/scroll/focus evidence where affected;
 - Windows-native visual and lifecycle validation by the operator in a separate context.
 
-Validation status: **not run — planning only**.
+Validation status: **in progress**. Focused upstream catalog tests pass 18/18; core rollback/fresh-migration tests pass 61/61; focused Runtime catalog/delta/prompt/reconnect tests pass. The latest Runtime fast suite still has superseded route/window test failures that must be deleted or replaced before final validation. Exact-sidecar proof must be rebuilt for the final upstream pin.
 
 ## Expansion Options
 
@@ -342,7 +344,15 @@ Rejected reviewer candidates: a follow-on legacy cleanup migration, a new event-
 - [x] Complete frozen F1 comprehensive/specialist challenge and consolidate every admitted finding by root mechanism.
 - [x] Remediate F1 in one working revision: simplify catalog refresh, remove multi-Control and whole-timeline virtualization scope, lock exact parity/retry/orphan/snapshot/topology semantics, and close schema/generated deletion reach.
 - [x] Complete one direct no-subagent targeted consistency review of F1-G1 through F1-G7 and material adjacency; close gate sequencing, coherent refresh publication, invalidation ownership, local attachment ownership, current finite bounds, stale terminology, and UI precedent routing.
-- [ ] Receive a later explicit implementation prompt.
+- [x] Receive a later explicit implementation prompt.
+- [x] Replace product window/range contracts with coherent baseline and selected-region contracts.
+- [x] Implement transactional compact metadata, fixed paging/preview, post-commit invalidation, and generated fresh-schema/API output.
+- [x] Implement Runtime baseline coordination, catalog-dirty priority, selected-region retirement, attempt-local event overlap, bounded delta accumulation, and one-Control ownership.
+- [x] Preserve the existing compact disclosure, copy policy, focus/anchor, one-scroll-surface, and nonvirtualizing layout without adding chrome.
+- [ ] Delete remaining superseded route/window fixtures and tests.
+- [ ] Pass exact current-RID source-cut proof for managed and advanced event topologies.
+- [ ] Rebuild the final exact sidecar and pass full required parent validation.
+- [ ] Reconcile final docs, validation evidence, and blockers.
 - [ ] Implement, validate, document, and create local handoff commits.
 
 ## Manual Blocker And Bypass Ledger
@@ -360,14 +370,16 @@ Rejected reviewer candidates: a follow-on legacy cleanup migration, a new event-
 | Technical limits L4–L6 | adopted from current source precedent and existing envelopes | 50 descriptors per catalog page with no total cap; normalized 80-code-unit persisted preview; preserved 2,048-entry/1,024-code-unit/8 MiB snapshot envelope | Gate B1/B2 and snapshot tests provide executable proof |
 | F1 comprehensive review wave | complete against frozen digest `1ecf2418bc23f844107ed9eea6a150f1e515f7bac03106c0c2099ee2f5b998a9` | seven root groups remediated; no fallback architecture admitted | direct targeted consistency review complete; no broad follow-up wave |
 | Consolidated remediation verification | complete by direct no-subagent consistency review | planning is saturated and implementation handoff may begin only after a later explicit prompt | no proof obligations were executed in planning mode |
-| Product implementation authorization | not yet requested | product/test/config edits remain suspended | later explicit implementation prompt |
-| Gate A exact-sidecar/build proof | not run | no product correctness claim; step 3+ remains hard-gated after later minimum kernel implementation | implementation-phase validation only; failure blocks without fallback |
+| Product implementation authorization | complete | direct implementation is active in the assigned task worktree | no bypass |
+| Gate A deterministic source/fake proof | substantially complete | convergence kernel, selected adapters, baseline write closure, overlap, delta, and retirement tests are present; exact topology source-cut proof remains open | no fallback or source sequence admitted |
+| Gate B1 metadata/schema/API proof | substantially complete | paging, preview, retirement, post-commit invalidation, rollback publication silence, session cascade, generated fresh schema, and generated API deletion pass focused tests; import transaction source is integrated but lacks a focused executable import fixture | no compatibility migration |
+| Gate B2 Runtime integration proof | substantially complete | coherent invalidation replacement, selected-scope retirement, prompt overlap, delta convergence, and reconnect write closure pass focused tests; final full-suite and controlled-host closure remain | no polling/fallback |
 | Windows visual/lifecycle proof | operator-owned, not run | visible Windows acceptance remains unproved | no WSL substitute |
 | Pre-existing Runtime/test candidate in worktree | preserved unrelated evidence | must not be staged or extended during planning; later implementation must replace/delete only if in scope | none |
 
 ## Next Action
 
-Await a later explicit implementation prompt. Then begin only implementation steps 1–2 and require Gate A before step 3; require Gate B1 after the metadata-index step and Gate B2 after Core/Runtime integration. Do not run broader replacement work before its gate, reopen Decision 1, restore targeted-neighborhood/multi-view/virtualization machinery, or reopen V5–V12 without new current authority.
+Delete or replace the remaining superseded test/fake surfaces, add the exact selected-sidecar held-event/source-cut proof for both mutually exclusive topologies, rebuild the exact sidecar at the final upstream pin, run required full validation, reconcile current docs and this ledger, and create the final local parent handoff commit without publishing.
 
 ## Bounded Synchronization Revision Record
 

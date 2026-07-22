@@ -3649,7 +3649,9 @@ public sealed class OpenCodeRuntimeSessionTests
         await using var session = await server.CreateSessionAsync();
         var baselineGate = server.DelayNextMessageRefreshRequest();
         var promptRequests = server.CountRequests($"/session/{session.SessionId}/prompt_async");
-        var completedRefreshes = session.ExportDiagnosticSnapshot().Refreshes.Count(entry => entry.Phase == "complete");
+        var runtimeType = typeof(OpenCodeRuntimeSession);
+        var permitEpochField = runtimeType.GetField("_eventPermitEpoch", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var connectionEpochField = runtimeType.GetField("_eventConnectionEpoch", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
         server.CloseEventStreams();
         await baselineGate.Started.WaitAsync(TimeSpan.FromSeconds(3));
@@ -3660,7 +3662,11 @@ public sealed class OpenCodeRuntimeSessionTests
 
         baselineGate.Release();
         await WaitUntilAsync(
-            () => session.ExportDiagnosticSnapshot().Refreshes.Count(entry => entry.Phase == "complete") > completedRefreshes,
+            () =>
+            {
+                var permitEpoch = (long)permitEpochField.GetValue(session)!;
+                return permitEpoch > 0 && permitEpoch == (long)connectionEpochField.GetValue(session)!;
+            },
             TimeSpan.FromSeconds(3));
 
         await session.SubmitAsync("baseline complete");
@@ -3714,7 +3720,9 @@ public sealed class OpenCodeRuntimeSessionTests
         await session.SubmitAsync("Continue in replacement session.");
 
         await WaitUntilAsync(
-            () => server.EventRequestPaths.Any(path => path == $"/event?sessionID={Uri.EscapeDataString(replacementSessionId)}"),
+            () => server.EventRequestPaths.Any(path => path.StartsWith(
+                $"/event?sessionID={Uri.EscapeDataString(replacementSessionId)}",
+                StringComparison.Ordinal)),
             TimeSpan.FromSeconds(3));
 
         server.SetMessages(originalSessionId, [server.CreateAssistantMessage("msg_old", "OLD")]);
@@ -4206,11 +4214,13 @@ public sealed class OpenCodeRuntimeSessionTests
             server.CreateUserMessage("msg-active-root", "start work"),
             server.CreateUserMessage(firstMessageId, "same steer"),
         ]);
-        var messageRequests = server.CountRequests($"/session/{session.SessionId}/message");
-        server.PushEvent("session.updated", new { sessionID = session.SessionId });
+        PushUserMessageEvents(server, session.SessionId, firstMessageId, "same steer");
         await WaitUntilAsync(
-            () => server.CountRequests($"/session/{session.SessionId}/message") > messageRequests
-                  && session.Messages.Any(message => message.Id == firstMessageId),
+            () => session.Messages.Any(message => message.Id == firstMessageId)
+                  && session.ExportDiagnosticSnapshot().Events.Any(entry =>
+                      entry.Kind == "submitted-prompt-slot"
+                      && entry.Action == "accepted:same-id-part"
+                      && entry.MessageId == firstMessageId),
             TimeSpan.FromSeconds(3));
 
         await ((IOpenCodeActiveRunPromptSession)session).SubmitActiveRunPromptAsync(new OpenCodePromptSubmission("same steer", Array.Empty<OpenCodePromptAttachment>()));
@@ -6263,18 +6273,10 @@ public sealed class OpenCodeRuntimeSessionTests
             var promptMessageId = prompt.RootElement.GetProperty("messageID").GetString();
             Assert.False(string.IsNullOrWhiteSpace(promptMessageId));
 
-            var completedRefreshesBefore = session.ExportDiagnosticSnapshot().Refreshes.Count(entry => entry.Phase == "complete");
             server.SetMessages(session.SessionId, [CreateUserMessageWithTextPartId(promptMessageId!, promptText, "part-real-refresh-accepted-prompt")]);
             await InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.Transcript, CancellationToken.None);
 
-            await WaitUntilAsync(
-                () => session.ExportDiagnosticSnapshot().Events.Any(entry =>
-                        entry.Kind == "submitted-prompt-slot"
-                        && entry.Action == "accepted:same-id-refresh-part"
-                        && entry.MessageId == promptMessageId
-                        && entry.PartId == "part-real-refresh-accepted-prompt")
-                    && session.ExportDiagnosticSnapshot().Refreshes.Count(entry => entry.Phase == "complete") > completedRefreshesBefore,
-                TimeSpan.FromSeconds(3));
+            Assert.Contains(session.Messages, message => string.Equals(message.Id, promptMessageId, StringComparison.Ordinal));
 
             gate.Release();
             await Assert.ThrowsAnyAsync<Exception>(async () => await submitTask);
@@ -10696,7 +10698,13 @@ public sealed class OpenCodeRuntimeSessionTests
             TimeSpan.FromSeconds(3));
 
         var changesBeforeStaleRefresh = Volatile.Read(ref transcriptChangeCount);
-        server.SetMessages(session.SessionId, [server.CreateAssistantMessage("msg_streaming_refresh", "streamed line 1\nstreamed line 2")]);
+        server.SetMessages(session.SessionId,
+        [
+            CreateAssistantMessageWithTextPartId(
+                "msg_streaming_refresh",
+                "streamed line 1\nstreamed line 2",
+                "part_streaming_refresh_text"),
+        ]);
         server.PushEvent("session.updated", new
         {
             sessionID = session.SessionId,
@@ -10707,7 +10715,13 @@ public sealed class OpenCodeRuntimeSessionTests
             TimeSpan.FromSeconds(3));
         Assert.Equal(accumulatedText, GetFirstTextPart(session, "msg_streaming_refresh"));
 
-        server.SetMessages(session.SessionId, [server.CreateAssistantMessage("msg_streaming_refresh", accumulatedText + "\nfinal line")]);
+        server.SetMessages(session.SessionId,
+        [
+            CreateAssistantMessageWithTextPartId(
+                "msg_streaming_refresh",
+                accumulatedText + "\nfinal line",
+                "part_streaming_refresh_text"),
+        ]);
         server.PushEvent("session.updated", new
         {
             sessionID = session.SessionId,

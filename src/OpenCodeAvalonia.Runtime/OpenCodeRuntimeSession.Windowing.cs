@@ -34,13 +34,27 @@ public sealed partial class OpenCodeRuntimeSession
             : null;
         var optimisticPromptCoalesced = optimisticPrompt is not null
             && TryCoalesceEquivalentActivePendingSubmittedPrompt(fetched.Messages, partIds, optimisticPrompt);
+        var provisionalPromptSuppressed = false;
         if (optimisticPrompt is not null && !optimisticPromptCoalesced)
         {
-            TrySuppressRefreshedProvisionalActivePendingSubmittedPrompt(fetched.Messages, partIds, optimisticPrompt);
+            provisionalPromptSuppressed = TrySuppressRefreshedProvisionalActivePendingSubmittedPrompt(
+                fetched.Messages,
+                partIds,
+                optimisticPrompt);
         }
 
         foreach (var fetchedMessage in fetched.Messages)
         {
+            if (provisionalPromptSuppressed
+                && string.Equals(
+                    fetchedMessage.Id,
+                    _activePendingSubmittedPromptProvisionalMessageId,
+                    StringComparison.Ordinal))
+            {
+                partIds.Remove(fetchedMessage.Id);
+                continue;
+            }
+
             if (_removedLiveMessageRevisions.TryGetValue(fetchedMessage.Id, out var removedRevision)
                 && removedRevision >= attemptStartRevision)
             {
@@ -57,6 +71,19 @@ public sealed partial class OpenCodeRuntimeSession
 
             var fetchedIds = GetLivePartIdsSnapshot(fetchedMessage, partIds);
             var liveIds = GetLivePartIdsSnapshot(live, _livePartIdsByMessageId);
+            if (optimisticPrompt is not null
+                && TryAdoptActiveSubmittedPromptRefresh(
+                    fetchedMessage,
+                    fetchedIds,
+                    live,
+                    liveIds,
+                    out var adoptedPrompt))
+            {
+                result[fetchedMessage.Id] = adoptedPrompt.Message;
+                partIds[fetchedMessage.Id] = adoptedPrompt.PartIds;
+                continue;
+            }
+
             var mergedParts = fetchedMessage.Parts.ToList();
             var mergedIds = fetchedIds.ToList();
             for (var index = mergedIds.Count - 1; index >= 0; index--)
