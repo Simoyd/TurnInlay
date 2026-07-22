@@ -1533,7 +1533,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         var sessionState = session.State;
         var queuedUserMessageIds = GetQueuedUserMessageIds(source, sessionState);
         var renderOptions = OpenCodeMessageRenderOptions.Create(capabilities, toggles, diagnosticsEnabled, GetCompleteFinalOutputMessageIds(workBoundaries));
-        var projected = ProjectTranscriptWindow(session, source, workBoundaries, renderOptions);
+        var projected = ProjectTranscriptBaseline(session, source, workBoundaries, renderOptions);
         renderOptions = renderOptions with
         {
             QueuedUserMessageIds = queuedUserMessageIds,
@@ -1586,7 +1586,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         var sessionState = session.State;
         var queuedUserMessageIds = GetQueuedUserMessageIds(source, sessionState);
         var renderOptions = OpenCodeMessageRenderOptions.Create(capabilities, toggles, diagnosticsEnabled, GetCompleteFinalOutputMessageIds(workBoundaries));
-        var projected = ProjectTranscriptWindow(session, source, workBoundaries, renderOptions);
+        var projected = ProjectTranscriptBaseline(session, source, workBoundaries, renderOptions);
         if (!HasSameMessageOrder(projected))
         {
             SyncMessages(session, workBoundaries, sessionBoundTasks, toggles, diagnosticsEnabled);

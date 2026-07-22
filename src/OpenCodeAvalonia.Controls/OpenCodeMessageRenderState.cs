@@ -353,7 +353,7 @@ internal sealed class OpenCodeMessageRenderState
                     break;
                 case OpenCodeCompactionMessagePart compactionPart when options.ShowCompactionMarkers:
                     FlushPendingTextParts();
-                    var compaction = CreateCompactionMarker(message.Id, compactionPart, compactionOrdinal++, options.ShowCompactionRecall);
+                    var compaction = CreateCompactionMarker(compactionPart);
                     compactionSegments.Add(compaction);
                     blocks.Add(OpenCodeTranscriptBlockViewItem.CreateCompaction(message.Id, compactionOrdinal - 1, compaction));
                     break;
@@ -929,22 +929,12 @@ internal sealed class OpenCodeMessageRenderState
         Interrupted,
     }
 
-    private static OpenCodeCompactionMarkerViewItem CreateCompactionMarker(
-        string messageId,
-        OpenCodeCompactionMessagePart part,
-        int ordinal,
-        bool canRecall)
+    private static OpenCodeCompactionMarkerViewItem CreateCompactionMarker(OpenCodeCompactionMessagePart part)
     {
         var text = part.IsOverflow
             ? "Compacted - context overflow"
             : "Compacted - earlier transcript content summarized";
-        var markerId = string.IsNullOrWhiteSpace(part.MarkerId)
-            ? OpenCodeTranscriptProjectionKeys.CreateCompactionBlockKey(messageId, ordinal)
-            : part.MarkerId.Trim();
-        var reference = canRecall
-            ? new OpenCodeCompactionRangeReference(markerId, part.TailStartMessageId, messageId)
-            : null;
-        return new OpenCodeCompactionMarkerViewItem(text, reference);
+        return new OpenCodeCompactionMarkerViewItem(text);
     }
 
     private static OpenCodeExternalTargetViewItem? ResolvePrimaryExternalTarget(

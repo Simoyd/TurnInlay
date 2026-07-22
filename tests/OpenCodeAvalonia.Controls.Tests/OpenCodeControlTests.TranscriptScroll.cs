@@ -907,7 +907,10 @@ const shortLine = 1;
                 },
             };
             var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Running, "Waiting for final response");
-            fakeSession.Messages = messages;
+            fakeSession.Messages = [messages[^1]];
+            fakeSession.TranscriptBaseline = new OpenCodeTranscriptBaseline(
+                [new OpenCodeCompactionRegionDescriptor("msg-start", "marker-1", "cursor-1", 2, 2, 2, "msg-summary", "Summary preview")],
+                fakeSession.Messages);
             fakeSession.WorkBoundaries = boundaries;
             fakeSession.Capabilities = fakeSession.Capabilities with
             {

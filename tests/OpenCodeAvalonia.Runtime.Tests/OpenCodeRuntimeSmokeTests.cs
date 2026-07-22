@@ -732,7 +732,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
             await WaitUntilAsync(
                 () => session.State == OpenCodeSessionState.Ready,
                 TimeSpan.FromSeconds(30),
-                () => $"State={session.State}; Status={session.StatusText}; LastError={session.LastError ?? "<none>"}; Window={((IOpenCodeTranscriptWindowSession)session).TranscriptWindow.Status}; Messages={session.Messages.Count}");
+                () => $"State={session.State}; Status={session.StatusText}; LastError={session.LastError ?? "<none>"}; Regions={((IOpenCodeTranscriptHistorySession)session).TranscriptBaseline.Regions.Count}; Messages={session.Messages.Count}");
 
             var forkSourceMessage = session.Messages.Last(message => message.Role == OpenCodeMessageRole.User);
             var forkResult = await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(
@@ -1869,8 +1869,8 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
                 TimeSpan.FromSeconds(30),
                 () =>
                 {
-                    var window = Assert.IsAssignableFrom<IOpenCodeTranscriptWindowSession>(session).TranscriptWindow;
-                    return $"{DescribeSessionWithRefreshTrace(Assert.IsType<OpenCodeRuntimeSession>(session))}; Window={window.Status}; SupportsBoundaries={session.Capabilities.SupportsAuthoritativeWorkBoundaries}; Boundaries={boundarySession.WorkBoundaries.Count}";
+                    var baseline = Assert.IsAssignableFrom<IOpenCodeTranscriptHistorySession>(session).TranscriptBaseline;
+                    return $"{DescribeSessionWithRefreshTrace(Assert.IsType<OpenCodeRuntimeSession>(session))}; Regions={baseline.Regions.Count}; SupportsBoundaries={session.Capabilities.SupportsAuthoritativeWorkBoundaries}; Boundaries={boundarySession.WorkBoundaries.Count}";
                 });
             var boundary = Assert.Single(boundarySession.WorkBoundaries.Where(item => string.Equals(item.StartMessageId, userMessage.Id, StringComparison.Ordinal)));
             Assert.True(boundary.IsComplete);

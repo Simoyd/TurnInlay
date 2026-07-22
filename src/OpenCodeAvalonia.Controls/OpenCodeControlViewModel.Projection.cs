@@ -4,10 +4,6 @@ namespace OpenCodeAvalonia.Controls;
 
 internal sealed partial class OpenCodeControlViewModel
 {
-    private const int LegacyTranscriptMessageLimit = 4_096;
-    private const int LegacyTranscriptPartLimit = 32_768;
-    private const int LegacyTranscriptTextLimit = 8_000_000;
-
     private sealed record TranscriptProjectionItem(
         OpenCodeTranscriptWorkBoundary Boundary,
         string AnchorMessageId,
@@ -53,7 +49,7 @@ internal sealed partial class OpenCodeControlViewModel
         return ids;
     }
 
-    private static IReadOnlyList<OpenCodeMessage> ProjectTranscriptWindow(
+    private static IReadOnlyList<OpenCodeMessage> ProjectTranscriptBaseline(
         IOpenCodeSession session,
         IReadOnlyList<OpenCodeMessage> source,
         IReadOnlyList<OpenCodeTranscriptWorkBoundary> workBoundaries,
@@ -66,11 +62,6 @@ internal sealed partial class OpenCodeControlViewModel
                 workBoundaries,
                 renderOptions,
                 historySession.TranscriptBaseline.Regions);
-        }
-
-        if (!IsBoundedLegacyTail(source))
-        {
-            return Array.Empty<OpenCodeMessage>();
         }
 
         return ProjectMessagesForWorkBoundaries(source, workBoundaries, renderOptions);
@@ -96,37 +87,6 @@ internal sealed partial class OpenCodeControlViewModel
             ],
             AvailableActions = OpenCodeMessageActionAvailability.Copy,
         }).ToArray();
-    }
-
-    private static bool IsBoundedLegacyTail(IReadOnlyList<OpenCodeMessage> source)
-    {
-        if (source.Count > LegacyTranscriptMessageLimit)
-        {
-            return false;
-        }
-
-        var partCount = 0;
-        var textCodeUnits = 0;
-        foreach (var message in source)
-        {
-            partCount = checked(partCount + message.Parts.Count);
-            if (partCount > LegacyTranscriptPartLimit
-                || message.Parts.Any(part => part is OpenCodeWorkingSpanMessagePart or OpenCodeCompactionSummaryMessagePart))
-            {
-                return false;
-            }
-
-            foreach (var text in message.Parts.OfType<OpenCodeTextMessagePart>())
-            {
-                textCodeUnits = checked(textCodeUnits + text.Text.Length);
-                if (textCodeUnits > LegacyTranscriptTextLimit)
-                {
-                    return false;
-                }
-            }
-        }
-
-        return true;
     }
 
     private static IReadOnlyList<OpenCodeMessage> ProjectMessagesForWorkBoundaries(

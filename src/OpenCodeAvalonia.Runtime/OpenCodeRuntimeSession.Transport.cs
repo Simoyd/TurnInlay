@@ -652,9 +652,7 @@ public sealed partial class OpenCodeRuntimeSession
             return Metadata512K;
         }
 
-        if (route.Contains("/transcript_window", StringComparison.Ordinal)
-            || route.Contains("/compacted_range", StringComparison.Ordinal)
-            || route == "/debug/compaction-incident"
+        if (route == "/debug/compaction-incident"
             || route.EndsWith("/message", StringComparison.Ordinal) && string.Equals(path, route, StringComparison.Ordinal))
         {
             return LargeBody80M;

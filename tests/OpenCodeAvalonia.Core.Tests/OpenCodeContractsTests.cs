@@ -223,7 +223,15 @@ public sealed class OpenCodeContractsTests
             "msg-1",
             "call-1");
         var request = new OpenCodeSessionNavigationRequest(reference, OpenCodeSessionNavigationDirection.Specific, "test");
-        var marker = new OpenCodeCompactionRangeReference("marker-1", "tail-1", "msg-compact");
+        var region = new OpenCodeCompactionRegionDescriptor(
+            "msg-start",
+            "marker-1",
+            "cursor-1",
+            3,
+            2,
+            4,
+            "msg-summary",
+            "summary");
         var action = new OpenCodeRuntimeActionOption(OpenCodeRuntimeActionKind.Share, "Share", RequiresHostPolicy: true)
         {
             DisabledReason = "Host policy has not allowed sharing.",
@@ -242,7 +250,7 @@ public sealed class OpenCodeContractsTests
 
         Assert.Equal("ses-child", request.Target.SessionId);
         Assert.Equal("Child session", reference.DisplayTitle);
-        Assert.Equal("tail-1", marker.TailStartMessageId);
+        Assert.Equal("cursor-1", region.EndExclusiveCursor);
         Assert.True(action.RequiresHostPolicy);
         Assert.True(action.IsDisabled);
         Assert.True(action.SupportsSourceMessage);
@@ -300,7 +308,7 @@ public sealed class OpenCodeContractsTests
             typeof(IOpenCodeFileMentionSession),
             typeof(IOpenCodeConversationLifecycleSession),
             typeof(IOpenCodeSessionCatalogSession),
-            typeof(IOpenCodeTranscriptWindowSession),
+            typeof(IOpenCodeTranscriptHistorySession),
             typeof(IOpenCodeRuntimeActionSession),
             typeof(IOpenCodeTaskProgressSession),
             typeof(IOpenCodeTranscriptWorkBoundarySession),

@@ -114,7 +114,7 @@ public sealed partial class OpenCodeRuntimeSession
             throw new InvalidOperationException("The snapshot source session belongs to a different workspace.");
         }
 
-        var candidate = await LoadTranscriptBaselineSnapshotAsync(snapshot.SessionId, cancellationToken).ConfigureAwait(false);
+        var candidate = await LoadTranscriptBaselineSnapshotCoreAsync(snapshot.SessionId, cancellationToken).ConfigureAwait(false);
 
         var statusTask = LoadSessionStatusAsync(cancellationToken, snapshot.SessionId);
         var approvalTask = LoadPendingApprovalAsync(

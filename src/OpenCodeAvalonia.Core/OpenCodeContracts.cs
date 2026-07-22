@@ -654,114 +654,6 @@ public sealed class OpenCodeSessionCatalogInvalidatedEventArgs : EventArgs
     public string? SessionId { get; }
 }
 
-public sealed record OpenCodeCompactionRangeReference(
-    string MarkerId,
-    string? TailStartMessageId = null,
-    string? SourceMessageId = null);
-
-public enum OpenCodeTranscriptWindowStatus
-{
-    Complete,
-    IndexRequired,
-    Indexing,
-    IndexFailed,
-    Stale,
-    RevertUnrepresentable,
-    TooLarge,
-}
-
-public enum OpenCodeCompactedTranscriptRangeStatus
-{
-    Complete,
-    Stale,
-    Unavailable,
-    TooLarge,
-}
-
-public sealed record OpenCodeTranscriptWindowCounts(
-    int DescriptorCount,
-    int MessageCount,
-    int PartCount,
-    int TextCodeUnits,
-    int DecodedBytes)
-{
-    public int TurnCount { get; init; }
-
-    public int TurnIdentityCount { get; init; }
-
-    public int TurnTextCodeUnits { get; init; }
-
-    public int TurnDecodedBytes { get; init; }
-}
-
-public sealed record OpenCodeCompactionArchiveDescriptor(
-    string ArchiveId,
-    string ArchiveRevision,
-    string MarkerId,
-    string? TailStartMessageId,
-    string SourceMessageId,
-    string SummaryMessageId,
-    string SummaryPreview,
-    int MessageCount,
-    int PartCount,
-    int TextCodeUnits,
-    int DecodedBytes)
-{
-    public string? PrecedingSummaryMessageId { get; init; }
-
-    public string? PrecedingSummaryMarkerId { get; init; }
-}
-
-public sealed record OpenCodeTranscriptWindow(
-    OpenCodeTranscriptWindowStatus Status,
-    string SessionId,
-    string? SourceGeneration,
-    string? WindowRevision,
-    string? TailStartMessageId,
-    IReadOnlyList<OpenCodeCompactionArchiveDescriptor> ArchiveDescriptors,
-    IReadOnlyList<OpenCodeMessage> Tail,
-    OpenCodeTranscriptWindowCounts Counts)
-{
-    public static OpenCodeTranscriptWindow Empty(string sessionId, OpenCodeTranscriptWindowStatus status = OpenCodeTranscriptWindowStatus.Stale)
-    {
-        return new OpenCodeTranscriptWindow(
-            status,
-            sessionId,
-            null,
-            null,
-            null,
-            Array.Empty<OpenCodeCompactionArchiveDescriptor>(),
-            Array.Empty<OpenCodeMessage>(),
-            new OpenCodeTranscriptWindowCounts(0, 0, 0, 0, 0));
-    }
-
-    public bool IsArchiveEligible => Status == OpenCodeTranscriptWindowStatus.Complete
-                                     && !string.IsNullOrWhiteSpace(SourceGeneration)
-                                     && !string.IsNullOrWhiteSpace(WindowRevision);
-}
-
-public sealed record OpenCodeCompactedTranscriptRange(
-    OpenCodeCompactionRangeReference Reference,
-    IReadOnlyList<OpenCodeMessage> Messages,
-    bool IsComplete,
-    string? Notice = null)
-{
-    public OpenCodeCompactedTranscriptRangeStatus Status { get; init; } = IsComplete
-        ? OpenCodeCompactedTranscriptRangeStatus.Complete
-        : OpenCodeCompactedTranscriptRangeStatus.Unavailable;
-
-    public string? SourceGeneration { get; init; }
-
-    public string? ArchiveId { get; init; }
-
-    public string? ArchiveRevision { get; init; }
-
-    public OpenCodeMessage? PrecedingSummaryMessage { get; init; }
-
-    public IReadOnlyList<OpenCodeTranscriptWorkBoundary> WorkBoundaries { get; init; } = Array.Empty<OpenCodeTranscriptWorkBoundary>();
-}
-
-
 public sealed record OpenCodeCompactionRegionDescriptor(
     string StartMessageId,
     string MarkerId,
@@ -1058,8 +950,6 @@ public sealed record OpenCodeSessionSnapshot(
     string? Title = null)
 {
     public const int CurrentSchemaVersion = 2;
-
-    public string? SourceGeneration { get; init; }
 
     public OpenCodeTranscriptPresentationState? TranscriptPresentationState { get; init; }
 
@@ -1737,17 +1627,6 @@ public interface IOpenCodeChildTaskActivitySession
 {
     IReadOnlyDictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary> ChildTaskActivitySummaries { get; }
 }
-
-[EditorBrowsable(EditorBrowsableState.Advanced)]
-public interface IOpenCodeTranscriptWindowSession
-{
-    OpenCodeTranscriptWindow TranscriptWindow { get; }
-
-    Task<OpenCodeCompactedTranscriptRange> RecallCompactedRangeAsync(
-        OpenCodeCompactionArchiveDescriptor descriptor,
-        CancellationToken cancellationToken = default);
-}
-
 
 [EditorBrowsable(EditorBrowsableState.Advanced)]
 public interface IOpenCodeTranscriptHistorySession

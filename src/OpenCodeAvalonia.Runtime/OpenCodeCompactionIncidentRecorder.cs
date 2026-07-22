@@ -99,7 +99,7 @@ internal sealed partial class OpenCodeCompactionIncidentRecorder
 
     internal static bool IsRelevantEventType(string? eventType)
     {
-        return eventType is "session.status" or "session.compacted" or "session.transcript.reconciled";
+        return eventType is "session.status" or "session.compacted";
     }
 
     internal void Record(

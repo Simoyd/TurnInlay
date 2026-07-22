@@ -1269,10 +1269,7 @@ internal sealed record OpenCodePatchFileViewItem(string Action, string Path, int
     public string ChangeText => $"+{Additions.ToString(CultureInfo.InvariantCulture)}/-{Deletions.ToString(CultureInfo.InvariantCulture)}";
 }
 
-internal sealed record OpenCodeCompactionMarkerViewItem(string DisplayText, OpenCodeCompactionRangeReference? Reference)
-{
-    public bool CanRecall => Reference is not null;
-}
+internal sealed record OpenCodeCompactionMarkerViewItem(string DisplayText);
 
 internal sealed record OpenCodeDiagnosticViewItem(string Label, string Value)
 {

@@ -1438,7 +1438,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
             or "permission.asked" or "permission.replied"
             or "question.asked" or "question.replied" or "question.rejected"
             or "todo.updated" or "session.updated" or "session.created" or "session.deleted"
-            or "session.compacted" or "session.transcript.reconciled" or "session.error";
+            or "session.compacted" or "session.error";
     }
 
     private static bool HasBoundedIdentity(JsonElement element, string propertyName)
