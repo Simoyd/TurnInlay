@@ -664,7 +664,8 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
     {
         EnsureEndpointRunning();
         using var client = CreateHttpClient();
-        using var request = new HttpRequestMessage(HttpMethod.Get, "/global/event");
+        var eventPath = OpenCodeSelectedEventProjection.AddToPath("/global/event");
+        using var request = new HttpRequestMessage(HttpMethod.Get, eventPath);
         var connectStarted = Stopwatch.GetTimestamp();
         var connectDeadline = initialStartupPending
             ? startupDeadline
@@ -675,7 +676,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
             "OpenCode global event stream exceeded its connect/startup deadline.",
             cancellationToken).ConfigureAwait(false);
 
-        var expectedRequestUri = new Uri(client.BaseAddress!, "/global/event");
+        var expectedRequestUri = new Uri(client.BaseAddress!, eventPath);
         try
         {
             OpenCodeSidecarConnectionSecurity.EnsureExactResponseUri(expectedRequestUri, response);
@@ -692,6 +693,15 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                 $"OpenCode global event stream returned {(int)response.StatusCode} ({reasonPhrase}).",
                 null,
                 response.StatusCode);
+        }
+
+        try
+        {
+            OpenCodeSelectedEventProjection.RequireAcknowledgement(response);
+        }
+        catch (InvalidDataException ex)
+        {
+            throw new OpenCodeGlobalEventEnvelopeException(ex.Message, ex);
         }
 
         if (!string.Equals(response.Content.Headers.ContentType?.MediaType, "text/event-stream", StringComparison.OrdinalIgnoreCase))

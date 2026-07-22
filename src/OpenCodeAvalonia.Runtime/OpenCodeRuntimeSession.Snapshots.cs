@@ -114,13 +114,7 @@ public sealed partial class OpenCodeRuntimeSession
             throw new InvalidOperationException("The snapshot source session belongs to a different workspace.");
         }
 
-        var candidate = await LoadTranscriptWindowSnapshotAsync(snapshot.SessionId, cancellationToken).ConfigureAwait(false);
-
-        if (candidate.Window is not { Status: OpenCodeTranscriptWindowStatus.Complete } candidateWindow
-            || !string.Equals(candidateWindow.SourceGeneration, snapshot.SourceGeneration, StringComparison.Ordinal))
-        {
-            throw new InvalidOperationException("The snapshot source generation is missing, stale, or was recreated.");
-        }
+        var candidate = await LoadTranscriptBaselineSnapshotAsync(snapshot.SessionId, cancellationToken).ConfigureAwait(false);
 
         var statusTask = LoadSessionStatusAsync(cancellationToken, snapshot.SessionId);
         var approvalTask = LoadPendingApprovalAsync(
@@ -147,7 +141,9 @@ public sealed partial class OpenCodeRuntimeSession
                 pair => pair.Key,
                 pair => pair.Value.ToList(),
                 StringComparer.Ordinal);
-            TranscriptWindow = candidateWindow;
+            TranscriptBaseline = candidate.Baseline
+                ?? throw new InvalidOperationException("The snapshot source baseline was not available.");
+            RetireSelectedRegionIfCatalogChanged();
             WorkBoundaries = candidate.WorkBoundaries ?? Array.Empty<OpenCodeTranscriptWorkBoundary>();
             SetRouteState(RuntimeRoute.CompactionRecall, OpenCodeRuntimeRouteSupport.Supported, notify: false);
             SetRouteState(
@@ -316,7 +312,6 @@ public sealed partial class OpenCodeRuntimeSession
 
         RequireText(snapshot.SessionId, "SessionId");
         RequireText(snapshot.WorkspacePath, "WorkspacePath");
-        RequireText(snapshot.SourceGeneration, "SourceGeneration");
         var notices = SanitizeSnapshotNotices(BuildImportNotices(snapshot));
         return new SnapshotImportPlan(snapshot, Array.Empty<OpenCodeTranscriptWorkBoundary>(), notices);
     }
@@ -1108,8 +1103,7 @@ public sealed partial class OpenCodeRuntimeSession
     private bool TryBuildStableSnapshotForCurrentState(OpenCodeSessionState capturedState, out OpenCodeSessionSnapshot snapshot)
     {
         snapshot = default!;
-        if (capturedState != OpenCodeSessionState.Ready
-            || TranscriptWindow is not { Status: OpenCodeTranscriptWindowStatus.Complete, SourceGeneration: not null })
+        if (capturedState != OpenCodeSessionState.Ready || !HasActiveSession)
         {
             return false;
         }
@@ -1156,7 +1150,6 @@ public sealed partial class OpenCodeRuntimeSession
             SanitizeSnapshotNotices(restoreNotices),
             SanitizeSnapshotOwnedText(Title))
         {
-            SourceGeneration = TranscriptWindow.SourceGeneration,
             WorkBoundaries = Array.Empty<OpenCodeTranscriptWorkBoundary>(),
         };
     }
@@ -1728,8 +1721,7 @@ public sealed partial class OpenCodeRuntimeSession
             }
 
             if (string.IsNullOrWhiteSpace(snapshot.SessionId)
-                || string.IsNullOrWhiteSpace(snapshot.WorkspacePath)
-                || string.IsNullOrWhiteSpace(snapshot.SourceGeneration))
+                || string.IsNullOrWhiteSpace(snapshot.WorkspacePath))
             {
                 return null;
             }

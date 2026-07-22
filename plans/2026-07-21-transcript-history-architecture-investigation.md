@@ -1,8 +1,8 @@
-# Transcript History Architecture Investigation Handoff
+# Clean Candidate B Transcript History Implementation Plan
 
 Date: 2026-07-21
 
-Status: active architecture investigation and conversation handoff. The compaction disappearance/fault mechanism is proven, but no replacement architecture is selected. Do not implement the earlier revision-fenced design or the uncommitted idle-barrier candidate until this investigation chooses the least-complex model that preserves current archive requirements.
+Status: initial selected-direction plan, intentionally written before the requested later max-confidence investigation. Candidate B is selected as the current direction. This file authorizes planning only: do not implement, stage, or commit product/test changes until a later explicit implementation request follows the max-confidence review.
 
 ## Resume Here
 
@@ -10,19 +10,23 @@ Status: active architecture investigation and conversation handoff. The compacti
 - Parent branch: `ai/event-runtime-convergence-plan`
 - Upstream branch retained for any later authorized source work: `avalonia/event-runtime-convergence-plan`
 - Read this file first, then read `plans/2026-07-21-compaction-region-disappearance-root-cause-handoff.md` for incident proof.
-- Treat `plans/2026-07-21-transcript-revision-fenced-convergence-replan.md` as the detailed design for **Candidate A**, not current implementation authority.
-- The user explicitly requested continued design discussion and investigation before implementation.
+- Treat `plans/2026-07-21-transcript-revision-fenced-convergence-replan.md` as a rejected-for-current-scope alternative, not implementation authority or a runtime fallback.
+- The existing uncommitted Runtime/test idle-barrier candidate is evidence only. A later implementation must replace/delete it rather than stage or extend it.
+- The next authorized activity is a later explicit max-confidence investigation of this plan. Do not start that investigation or implementation from this update alone.
 
 ## Goal
 
-Decide whether OpenCodeAvalonia needs a revision-fenced, repeatedly replaced authoritative transcript window at all, or whether it can use the simpler upstream shape:
+Replace the custom repeatedly refreshed transcript-window replica with the clean Candidate B model:
 
-1. persisted normal message pages;
-2. an event-driven live tail;
-3. a small sidecar-owned compact-region index for efficient discovery after restart; and
-4. Runtime/Controls-owned collapse, virtualization, and row-local historical loading.
+1. upstream persisted messages and ordinary cursor pagination remain the only archive-body authority;
+2. the event stream remains the authority for the mutable live tail;
+3. the sidecar persists one small metadata-only index row per completed compacted region;
+4. the sidecar catalog API generates an end-exclusive ordinary-message cursor and returns the exact region message count;
+5. Runtime uses the ordinary message API to page directly into a selected region and owns deterministic page/event convergence and residency;
+6. Controls project and virtualize compacted rows without owning sidecar transport or process-global archive coordination; and
+7. all superseded transcript-window, range-recall, retry, stale-window, settlement, fixed-limit, and fallback machinery is deleted rather than retained beside the new path.
 
-The chosen design must preserve current required compaction-region behavior without reintroducing polling, unbounded history hydration, stale snapshot overwrite, or control-side guesses about sidecar persistence.
+The final implementation must preserve current required archive behavior and prove every supported normal-operation HTTP/event overlap deterministically. It must not use timing, idle state, retry counts, fallback snapshots, polling, truncation, or arbitrary product limits as synchronization or correctness mechanisms.
 
 ## Plain-English Problem Statement
 
@@ -64,11 +68,13 @@ The UI does not necessarily need the sidecar to materialize and repeatedly repla
 - row-local loading; and
 - release of materialized archive bodies.
 
-### Efficient restart does not require loading all history
+### The persisted catalog is the compact-region index
 
-Without metadata, a client might need to page through all history to discover every compacted region. That is not required if the sidecar exposes a small region catalog/index containing stable boundaries and page/range references. Runtime could fetch that catalog plus only the recent message page at startup, then load old bodies on demand.
+Without metadata, a client would need to page through all history to rediscover compacted regions. Candidate B therefore persists a small metadata-only index. “Catalog” means the API representation of that same index; it is not a second body store or another transcript replica.
 
-A sidecar-owned compact-region index therefore remains useful even if the current transcript-window replacement model is removed.
+Normal compaction appends only the newest completed region row. It reads the latest cumulative predecessor summary and the new uncompacted region; it does not reread or resummarize every older compacted region. Normal restart reads the persisted index and does not rebuild it from message history.
+
+The index returns stable boundary identities, the exact region message count, and a server-generated ordinary-message cursor for the end-exclusive marker. Runtime can then use upstream pagination directly. The cursor is a stateless bookmark, not a live database resource, and remains valid across later appends. Structural mutation events invalidate affected cached descriptors.
 
 ### Why not force everything through one channel?
 
@@ -158,12 +164,12 @@ The next investigation must not treat these as one mechanism:
 | --- | --- |
 | Durable sessions/messages across restart | Already upstream-owned persistence |
 | Model-context compaction and summary | Upstream/sidecar semantic authority |
-| Efficient discovery of compacted regions | Likely sidecar-owned index/catalog |
+| Efficient discovery of compacted regions | Sidecar-owned persisted metadata index; catalog is its API representation |
 | Which history pages are resident | Runtime ownership |
 | Collapse/expand and virtualization | Controls/Runtime presentation ownership |
 | Live current-tail updates | Event-driven Runtime replica |
-| Historical body loading | Bounded row-local HTTP read |
-| Snapshot/event cut during a mutable read | Explicit buffer/replay or source revision, only where that overlap still exists |
+| Historical body loading | Ordinary upstream message pages from a generated end-exclusive cursor |
+| HTTP/event cut during a mutable read | Listener-first identity/tombstone preservation or buffer/install/replay |
 | Runtime-owned optimistic/terminal rows | Runtime-local overlay, never sidecar history authority |
 
 ## Candidate A: Revision-Fenced Authoritative Window
@@ -193,190 +199,357 @@ Costs:
 - retains repeated whole-window materialization and its state machine; and
 - may solve complexity created by an architecture the product does not need.
 
-Candidate A remains valid if repeated authoritative current-window replacement is a binding requirement. It is no longer selected merely because the current merge is broken.
+Candidate A is not the selected implementation and must not survive as a runtime fallback or parallel code path. If a later max-confidence review proves a binding requirement that Candidate B cannot satisfy, implementation stops and this plan is rewritten; it does not silently combine both architectures.
 
 ## Candidate B: Paged Persisted Log Plus Compact-Region Index
 
-Provisional shape to investigate:
+Candidate B is selected with the following exact shape.
 
-### Sidecar owns durable facts
+### Canonical data rule
 
-- ordinary persisted messages and normal cursor pagination;
-- compaction execution and persisted summary messages;
-- a small compact-region catalog/index;
-- stable region identity and immutable completed-region boundaries;
-- exact summary/marker identities needed by projection;
-- bounded range/page retrieval for expanded history; and
-- enough catalog metadata to discover all regions after restart without scanning all message pages.
+- Upstream `MessageTable`/`PartTable` rows and ordinary message APIs are the only persisted transcript-body authority.
+- The compact-region index stores metadata only. It never copies historical message or part bodies.
+- The event-driven live Runtime replica remains authoritative for current mutable presentation state after hydration.
+- No complete or partial `transcript_window` replica remains.
 
-Potential catalog facts, subject to evidence rather than preselection:
+### Sidecar customization
 
-- source/session generation;
-- stable archive/region id;
-- completion state;
-- first/last or boundary message identities;
-- compaction marker identity;
-- summary message identity;
-- predecessor-summary relationship;
-- message/turn counts;
-- bounded range or page cursor references; and
-- an optional catalog revision only if catalog replacement/concurrent mutation needs one.
+Persist one row for each **completed** compacted region. The semantic row contains:
 
-No field list is an adopted public contract yet.
+- session/source identity;
+- stable region identity, using the compaction marker identity unless later source proof rejects it;
+- start message identity, inclusive;
+- compaction marker identity, end-exclusive;
+- marker ordering facts needed to generate the normal opaque `before` cursor;
+- exact message count for `[start, end)`;
+- completed summary message identity and summary preview;
+- predecessor-summary identity for region N>0; and
+- no copied transcript bodies, mutable ordinal that forces suffix renumbering, whole-window revision, or persisted opaque cursor.
 
-### Runtime owns residency and the live tail
+The public catalog response is a projection of those rows. It generates the opaque cursor from the current end marker when read. The cursor is not persisted and is not a lease or server-side resource.
 
-- subscribe before hydration;
-- hydrate one recent normal message page;
-- use TUI-style buffering/replay or an equivalent deterministic cut for events arriving during that page read;
-- apply later message/part/removal events directly;
-- retain optimistic and Runtime-owned rows separately;
-- fetch the small region catalog on startup/reconnect and named compaction edges;
-- load historical bodies only after explicit expansion; and
-- release materialized history under existing bounded ownership rules.
+Normal index maintenance is transactional and incremental:
 
-### Controls owns presentation
+1. upstream compaction persists its normal marker/summary/continuation facts;
+2. durable compaction completion appends exactly one newest catalog row in the same authoritative completion path;
+3. the new row is derived from the latest prior catalog row/summary and only the newly completed region;
+4. normal compaction never scans, reloads, or resummarizes every previous compacted region;
+5. message/part updates that affect indexed summary metadata update the affected row;
+6. revert or deletion removes or reshapes only affected rows and predecessor links in the same durable mutation path; and
+7. a crash cannot commit the completion fact without its catalog mutation or vice versa.
 
-- project one collapsed row per completed region;
-- virtualize the normal transcript/history page collection;
-- request older pages or one region body on demand;
-- keep active actions unavailable in recalled history; and
-- preserve existing nested rendering, copy, expansion, and drain semantics where still required.
+The normal path has no background index builder, staging manifest, maintenance lease, polling refresh, rebuild status machine, startup scan, or automatic repair fallback. A prerelease clean schema replacement is the default; no dual-read/write or legacy compatibility path is planned. If later authority requires preserving databases created before this index, that requirement must be promoted explicitly and planned separately rather than hidden in normal startup.
 
-Benefits:
+### Catalog and ordinary-page contract
 
-- aligns with upstream TUI/Desktop's normal persisted message APIs;
-- avoids repeatedly replacing live transcript state with a separate aggregate;
-- keeps UI virtualization where it belongs;
-- retains fast restart through a small sidecar index; and
-- may delete much of the heuristic snapshot merge, pending settlement, and retry machinery.
+The sidecar exposes one compact-region catalog API. For each region it returns the persisted descriptor plus a generated cursor positioned at the end-exclusive marker.
 
-Costs/questions:
+Runtime loads a region using the ordinary upstream message API:
 
-- must prove ordinary message pagination retains every body required after repeated compaction;
-- must prove compaction does not delete or rewrite history in a way that normal pages cannot safely expose;
-- must define region boundaries without forcing Runtime to scan all pages;
-- must preserve exact predecessor-summary and current-tail projection behavior or explicitly simplify the requirement;
-- must determine reconnect behavior if events were missed; and
-- may still need a narrow cut/version for the recent page or mutable region catalog.
+1. begin at the region's generated end cursor;
+2. page backward through ordinary messages;
+3. continue until the catalog's exact message count has been obtained;
+4. require the first returned identity to equal the catalog start identity;
+5. require exactly the declared count with no duplicates or boundary crossing; and
+6. obtain predecessor-summary continuity through an ordinary message identity/page route proven by the later review.
 
-## Candidate C: TUI-Style Cut As A Local Mechanism
+A transport page batch is not a product acceptance limit. If a region spans more than one normal page, Runtime continues through ordinary cursors until the descriptor count is satisfied. No truncation, maximum region count, fixed byte ceiling, or degraded partial region is introduced.
 
-Buffering/replaying events around an HTTP read is a mechanism, not necessarily a whole architecture.
+No dedicated `compacted_range` body endpoint is selected. If the later max-confidence review proves that ordinary APIs cannot retrieve exact predecessor continuity or cannot provide a coherent supported read, that is a plan blocker requiring an explicit design update—not permission to retain the old endpoint as a fallback.
 
-It may be sufficient when:
+### Runtime ownership
 
-- the event listener is active before the request starts;
-- every relevant event during the request is captured in order;
-- the response is installed once;
-- captured events are replayed afterward;
-- reconnect/loss is handled by a fresh bounded hydration; and
-- historical regions are immutable and do not compete with the live tail.
+Runtime owns one centralized transcript hydration/reduction mechanism:
 
-It is not sufficient by itself when:
+- subscribe before every initial mutable hydration;
+- fetch the recent ordinary message page and compact-region catalog without allowing either response to replace event-established state blindly;
+- preserve identities and tombstones touched by events while a read is in flight, or equivalently buffer/install/replay through one shared coordinator;
+- reduce later message, part, delta, removal, compaction, and revert events directly in delivery order;
+- serialize catalog reads on the same per-session event/application lane so later events queue behind the catalog-triggering event;
+- cache catalog descriptors and generated cursors for the active session;
+- treat cursors as stateless bookmarks that remain valid across later appends;
+- invalidate only affected descriptors and in-flight historical loads after structural mutation events;
+- load ordinary historical pages only for expanded/visible demand;
+- retain loaded pages only while their owning UI state requires them, then release them on collapse, session change, reset, or disposal; and
+- cancel retired reads by session/attachment generation so no late response can install into a new owner.
 
-- a response can represent events accepted before buffering began but not yet delivered;
-- the stream can reconnect with an unobservable gap;
-- multiple independently mutable snapshots replace the same state; or
-- the client must prove which removals/archives a response includes.
+There is no process-global archive reservation, fixed archive byte budget, fixed retry count, busy/idle gate, delay, polling loop, stale-window projection, pending-identity disappearance test, or alternate snapshot path. A protocol mismatch fails the affected operation explicitly; it never silently installs partial or guessed state.
 
-Candidate C is likely a component of Candidate B. It is not a return to busy/idle/content guessing.
+### Controls ownership
 
-## Does A Region Index Require Full Revision Fencing?
+- Project one collapsed summary row per completed region in chronological position before the live tail; these are not arbitrary lines pinned to the top.
+- Bind rows to Runtime catalog descriptors, not a global transcript-window revision.
+- Expand a row by requesting its page-backed history from Runtime.
+- Virtualize normal and expanded history so region size affects only demanded body work.
+- Preserve exact summary preview, predecessor continuity, normal message rendering, and copy-only/no-active-action behavior for historical content.
+- Keep transport, cursor, catalog mutation, process-static ownership, and stale-response logic out of Controls.
+- Drain page/render ownership deterministically on collapse, detach, reset, session switch, and disposal.
 
-No.
+### Deterministic synchronization cuts
 
-A region index requires stable identities, boundaries, and a clear mutation contract. If completed regions are immutable and catalog updates are additive, Runtime may only need idempotent region ids plus a bounded refresh after a named compaction/reconnect edge.
+| Operation | Selected cut |
+| --- | --- |
+| Initial recent-page and catalog hydration | Listener active first; identity/tombstone preservation or buffer/install/replay; no event-established fact may be overwritten |
+| Normal live message/part/delta/removal | Direct ordered event reduction; no transcript HTTP refresh |
+| Compaction completion | Catalog row is durable before event delivery; event-lane catalog read sees at least that completion while later events remain queued |
+| Older ordinary-page load | Event-touched current values/removals win; event-only rows remain; boundary/count checks must hold after merge |
+| Expanded region load | Descriptor-scoped generation plus the same touched/removal rules; structural mutation invalidates the load instead of retrying or degrading |
+| Revert/delete | Direct removal plus affected descriptor/page invalidation; no whole-window replacement |
+| Session switch/reset/disposal | Generation cancellation and awaited ownership drain; retired responses cannot publish |
 
-A small catalog revision could still be useful, but that is materially different from requiring every transcript event and every current-window snapshot to share one revisioned replica.
+The plan intentionally does not adopt source-sequence revision fencing. If the later review proves any remaining mutable read cannot satisfy its selected deterministic cut, that path blocks implementation and forces a plan correction; Candidate A does not run beside Candidate B.
 
-Full source revision fencing becomes necessary only if the selected architecture continues to replace mutable live state with snapshots that overlap the event stream and cannot be deterministically cut by listener-first buffering/replay.
+### Cost model
 
-## Current Recommendation
+- Cursor generation from one descriptor: O(1).
+- Cached descriptor lookup in Runtime: O(1).
+- Database seek to an end cursor: indexed lookup, approximately O(log N) in session messages.
+- Loading one region: O(R) in the messages/parts actually requested for that region.
+- Normal compaction catalog work: O(new region), not O(total transcript) or O(previous regions).
+- Catalog read: O(C) in completed compacted regions, not O(total messages); the expected current shape is dozens rather than transcript-sized bodies.
 
-Investigate Candidate B first because it may remove the mechanism that repeatedly failed. Keep Candidate A as the proven stronger fallback if current archive requirements cannot be met with ordinary pages plus a region catalog.
+Age does not make a historical region slower to find. The meaningful work is loading and rendering the selected region body, not generating or caching its cursor.
 
-Do not select Candidate B merely because it sounds simpler. Promote it only after proving the sidecar storage/page behavior and all current required consumers. Conversely, do not implement Candidate A merely because the needed source sequence already exists internally.
+## Selected Direction
 
-## Required Investigation Before Selection
+Implement only clean Candidate B after the later review gate. The six-lane product-source investigation that preceded this draft found that ordinary pages retain compaction history, TUI/Desktop use page-plus-event models, and the custom whole-window replacement is the divergent failure surface. The selected route preserves Event Edge and removes the second transcript authority.
 
-### 1. Prove persisted message semantics across compaction
+Candidate A is neither a fallback nor retained insurance. The implementation must be one coherent page/event/index model.
 
-Trace producer/storage behavior through:
+The selected custom source currently reports OpenCode `1.16.2`; the investigation verified upstream release `v1.18.4` and newer `dev` source as of 2026-07-21. Current upstream Desktop has moved toward a centralized identity/tombstone-aware page/event reducer and still has no official transcript-window or compact-region catalog. That drift strengthens Candidate B while leaving the small region index as an intentionally narrow OpenCodeAvalonia sidecar extension.
 
-- message persistence tables/repositories;
-- compaction summary and prune writers;
-- normal `session.messages` pagination;
-- `TranscriptWindowProjection` and `SessionTranscriptIndex`; and
-- compacted-range recall.
+## Next Gate: Full Max-Confidence Review
 
-Answer with code evidence:
+This initial plan intentionally stops before max-confidence review. A later explicit request must challenge and remediate this exact plan before implementation. That review must close these code-backed questions without expanding into speculative compatibility or unsupported operating modes:
 
-1. Are pre-compaction ordinary messages retained indefinitely, deleted, rewritten, or hidden?
-2. Can normal pagination retrieve them after one and multiple compactions and after restart?
-3. Are message ids/order/cursors stable enough for virtualized history?
-4. Which facts exist only in `transcript_window` or compacted-range recall?
+1. prove the end-exclusive cursor can be generated from the marker and used by the ordinary page route without constructing opaque cursors in Runtime;
+2. prove descriptor count/start validation is sufficient across every supported message/part mutation, or name the exact missing contract;
+3. prove compaction completion and index-row append can share one durable authoritative completion path;
+4. map revert, message deletion, part deletion, summary update, import, and other current structural writers to precise incremental index changes;
+5. prove predecessor-summary continuity and bounded turn/working projection can be obtained through ordinary message/page facts without retaining archive-body or whole-tail endpoints;
+6. prove one Runtime hydration coordinator can serve initial pages, older pages, catalog reads, region expansion, snapshot import, and both supported event topologies;
+7. verify every current whole-window/range/index lease/limit/fallback caller can be deleted, not merely bypassed;
+8. verify latest authoritative upstream source has not changed cursor, compaction, message persistence, or event ordering semantics; and
+9. return one remediated implementation plan, not implementation.
 
-### 2. Inventory current required archive consumers
+## Later Implementation Phases
 
-Map each current requirement from producer to Controls outcome:
+### Phase 0 — Review barrier
 
-- one row per non-overlapping completed region;
-- summary preview;
-- exact region expansion;
-- turn/working projection inside recalled bodies;
-- predecessor source-summary continuity for region N>0;
-- current tail after manual and automatic compaction;
-- copy-only recalled messages;
-- one materialized archive per control/process generation;
-- snapshot import/reprojection behavior;
-- repeated compaction Live Smoke expectations; and
-- bounded resident memory.
+- Run the explicitly requested max-confidence investigation in plan-only mode.
+- Incorporate accepted findings by semantic mechanism.
+- Stop if a required ordinary-page or transactional-index invariant cannot be proven; do not activate Candidate A or invent a fallback.
 
-Classify each as:
+### Phase 1 — Sidecar index and API
 
-- binding current requirement;
-- current implementation detail that can be simplified; or
-- historical/future-only behavior.
+- Replace current transcript-window/index schema with the minimal persisted region index.
+- Add transactional incremental maintenance at compaction completion and current structural mutation paths.
+- Add the catalog response with generated end cursors and exact counts.
+- Use upstream ordinary message persistence/pagination unchanged for bodies.
+- Delete the special range-body and whole-window APIs in the same phase so no dual authority remains.
+- Locally commit upstream changes on the retained `avalonia/...` branch and record the exact gitlink in the parent candidate, following repository upstream policy.
 
-### 3. Compare end-to-end state machines
+### Phase 2 — Core contracts and Runtime
 
-For Candidate A and Candidate B, draw startup, live prompt, streaming, compaction, region expansion, reconnect, session switch, reset, and disposal paths. Count ownership/state surfaces rather than files.
+- Replace window/archive DTOs with region descriptor and page-backed history contracts.
+- Implement one session-owned listener-first hydration coordinator.
+- Move all recent-page, older-page, catalog, expansion, optimistic-row, and event reduction ownership through that coordinator.
+- Cache active-session descriptors/cursors and page bodies required by currently expanded/visible UI state.
+- Implement exact boundary/count validation and generation cancellation.
+- Remove every old transcript materialization trigger and merge path before calling the phase complete.
 
-Candidate B wins only if it can remove the repeated authoritative-window merge and materially reduce state/lifetime complexity without weakening current accepted behavior.
+### Phase 3 — Controls
 
-### 4. Decide the minimum synchronization cut
+- Project stable compacted rows from catalog descriptors independently of live-tail updates.
+- Replace range-recall materialization with page-backed expansion.
+- Preserve exact predecessor continuity and copy-only historical behavior.
+- Virtualize normal and expanded history.
+- Move transport, process-static archive ownership, reservation, and stale-response logic out of Controls.
+- Prove collapse/detach/reset/session-switch/disposal drains all page and render ownership.
 
-For every remaining HTTP read that can overlap live events, state exactly one rule:
+### Phase 4 — Delete superseded machinery
 
-- immutable/history-only read needing no event merge;
-- listener-first buffer/install/replay;
-- source-revision fence; or
-- affected-path blocker if the source cannot provide an honest cut.
+Deletion is required scope, not optional cleanup. Remove implementations, contracts, events, schemas, tests, configuration, docs, and comments whose only purpose was the old model or a failed repair. Do not retain compatibility aliases, feature flags, dead adapters, dual routes, dormant fallback branches, or “temporary” retry paths.
 
-Do not mix local revision, idle, pending-id disappearance, descriptor presence, content length, retries, or delays as freshness proof.
+### Phase 5 — Deterministic synchronization proof
 
-### 5. Produce one selected implementation plan
+- Add the complete normal-operation interleaving matrix below.
+- Run focused product tests, then the fast suite and every matching slow sidecar risk group through repository-authorized routes.
+- Build/provision the exact current-RID selected custom sidecar and prove the real routes/events, because fake HTTP/SSE tests are supplemental.
+- Preserve real-provider Live Smoke budget until deterministic and exact-sidecar proof is green; provider output is not used as a synchronization oracle.
+- Windows-native validation remains operator-owned and separate.
 
-After the evidence closes the questions above:
+### Phase 6 — Documentation and handoff
 
-- select A, B, or a minimal combination;
-- list deleted/superseded machinery;
-- update controlled contracts/docs directly;
-- define focused deterministic proof;
-- identify exact selected-sidecar artifact proof; and
-- only then request/accept implementation authorization.
+- Update current architecture truth, control/runtime contracts, sidecar provenance, and deletion records to describe only Candidate B.
+- Create clean upstream and parent local handoff commits after final validation.
+- Do not publish or integrate until separately authorized.
 
-## Closed Acceptance Set For The Investigation
+## Required Deletion Inventory
 
-The investigation is complete when it can answer, with source references:
+The later implementation must sibling-search and delete at least these semantic groups.
 
-1. whether normal message pages retain all required historical bodies across repeated compaction/restart;
-2. whether a compact-region catalog can replace the current `transcript_window` for archive discovery;
-3. which exact current behavior would be lost or changed by Candidate B;
-4. which synchronization mechanism remains for startup, reconnect, live tail, and catalog refresh;
-5. why the chosen route is materially simpler or why the stronger revision replica is necessary; and
-6. what current code/endpoints/tests/docs can be deleted, retained, or reshaped.
+### Sidecar
+
+- `transcript_window` endpoint, schemas, current-tail payload, whole-window counts, and loaders.
+- Dedicated `compacted_range` body endpoint and archive-body response contract.
+- Whole-window revision/source-frontier semantics used only for replacement.
+- Full-history transcript scan/rebuild state machine used by the current manifest design.
+- Staging tables/rows, index owners, maintenance leases/admissions, write-blocking lease triggers, indexing statuses, batch cursor persistence, and interrupted-index recovery machinery.
+- Persisted continuity/replay body lists that ordinary pages and predecessor identity make unnecessary.
+- Current full-tail refresh/projection after message and part events.
+- Obsolete payload count/byte ceilings and “too large” states belonging only to whole-window/range materialization.
+
+### Core and Runtime
+
+- `OpenCodeTranscriptWindow` and whole-window/archive recall DTOs, status variants, and parsing.
+- `OpenCodeRuntimeSession.Windowing` whole-window loader and its local-revision retry loop.
+- `_liveTranscriptRevision` uses whose only purpose is HTTP-window freshness.
+- every `QueueTranscriptWindowMaterialization` trigger and repeated transcript refresh edge.
+- `MergeRefreshedSnapshotWithLiveState` and all pending-settlement, descriptor-presence, busy/idle, content-shape, and local-overlap heuristics.
+- the current uncommitted idle-barrier candidate and tests that encode it.
+- stale-window publication/projection and archive invalidation tied to a global window revision.
+- compacted-range transport/parsing and descriptor equality checks made obsolete by page boundary/count validation.
+- snapshot import's preliminary whole-window install and any duplicate transcript hydration.
+- child/session repair paths that hydrate or replace transcript state outside the one coordinator.
+- fixed retry counts, delays, truncation, archive byte/message/part caps, and fallback result modes introduced for the old mechanism.
+
+### Controls
+
+- stale-window suppression of otherwise stable compact-region rows.
+- archive validity coupled to global `WindowRevision`.
+- Controls-owned sidecar request admission and compacted-range transport coordination.
+- process-static archive ownership/reservation and the fixed 384 MiB transition reservation.
+- one-off stale/retry/error presentation that exists only because old range/window retrieval was replaceable.
+- nonvirtualized archive-body structures where they prevent page-backed expansion.
+- duplicate predecessor-summary handling; predecessor continuity must render exactly once.
+
+### Tests and docs
+
+- Tests that assert obsolete window retries, busy/idle settlement, stale windows, fixed whole-window limits, dedicated range responses, or fallback behavior.
+- Historical current-state wording that presents `transcript_window`, window revision, compacted-range recall, static archive reservation, or Candidate A as live architecture.
+- Keep incident and failed-strategy plans as historical evidence; do not rewrite them as current truth.
+
+## Comprehensive Normal-Operation Synchronization Test Plan
+
+The user requires comprehensive proof against desynchronization during correctly functioning runtime operations. This suite is deterministic application testing. It does not use an LLM to judge behavior and does not treat sleeps, eventual retries, or provider responses as proof.
+
+Disconnects, process crashes, hostile corruption, and unsupported out-of-order transport are not the target of this matrix. Existing unrelated lifecycle tests remain, but they do not substitute for the normal-operation overlap proof below.
+
+### Test harness requirements
+
+The harness must independently gate:
+
+1. event commit;
+2. event acceptance into the Runtime subscriber queue;
+3. event reducer application;
+4. HTTP query start;
+5. HTTP database snapshot/read completion;
+6. HTTP response delivery;
+7. candidate snapshot/page installation; and
+8. Controls projection notification.
+
+Tests must not infer these boundaries from delay or idle status. Each gate is explicit and deterministic.
+
+### Read surfaces to cover
+
+- initial recent-message hydration;
+- initial compact-region catalog hydration;
+- older ordinary-page hydration;
+- compacted-region expansion across one page and across multiple ordinary pages;
+- catalog read caused by compaction completion;
+- descriptor invalidation caused by revert/delete;
+- body-free snapshot import/reprojection if retained; and
+- session switch/reset/disposal while any of the above is in flight.
+
+### Event classes to cover
+
+- message create/update/remove;
+- part create/full update/delta/remove;
+- complete update settling an earlier delta;
+- optimistic local message followed by server confirmation;
+- manual compaction completion;
+- automatic compaction completion and continuation;
+- repeated second and third compactions;
+- immediate new prompt activity after compaction;
+- summary/marker metadata update;
+- revert cleanup and explicit historical deletion; and
+- catalog row create/update/remove effects.
+
+### Relative positions to cover
+
+For every semantically valid read/event pairing, cover the event:
+
+1. committed and applied before the read starts;
+2. committed before the read but queued and unapplied when the HTTP response is produced;
+3. committed during the HTTP read and included in its database result;
+4. committed during the HTTP read but excluded from its database result;
+5. committed after the database read but before Runtime installs the response; and
+6. committed and applied after installation.
+
+Where multiple event types form one valid sequence—such as part creation, deltas, and final full update—place the HTTP read at every boundary in that sequence. Cover both a row already represented in the response and an event-only row omitted from it.
+
+### Required outcome assertions
+
+Every scenario must prove all applicable invariants:
+
+- no accepted message, part, delta, removal, or catalog mutation is lost;
+- stale HTTP data never overwrites a newer event value;
+- removed identities are never resurrected;
+- event-only identities remain when they belong in resident state;
+- a part event with a valid nonresident owner does not fault Runtime;
+- deltas are neither duplicated nor dropped when the final full part overlaps hydration;
+- optimistic rows settle exactly once;
+- page ordering is deterministic with no duplicate or skipped identities;
+- catalog start identity, end-exclusive cursor, and message count select exactly one region;
+- unrelated live-tail events do not invalidate a stable historical expansion;
+- affected revert/delete events invalidate only affected descriptors/pages;
+- second and third compacted regions expand successfully with predecessor summary exactly once;
+- current live-tail messages remain visible through manual/automatic/repeated compaction;
+- no whole-window HTTP request, fallback refresh, polling call, retry loop, idle gate, delay, or stale projection occurs;
+- session switch/reset/disposal prevents every retired response from publishing;
+- Runtime never enters `Faulted` for a valid supported interleaving; and
+- Controls converge to the exact Runtime state without hiding a valid compacted row.
+
+### Coverage synthesis
+
+Use table-driven/model-based generation to cover the complete finite set of supported read boundary × event class × relative position combinations. The model oracle is the canonical ordered event reduction plus ordinary persisted-page facts. Tests must report uncovered combinations explicitly; aggregate line coverage or a few named regressions is not acceptance.
+
+Add focused regressions for both known failed strategies:
+
+- the committed zero-pending settlement that still allowed a queued late part update to fault; and
+- the uncommitted upstream-idle barrier that still lacked a common HTTP/event cut.
+
+Both regressions must pass because the replacement mechanism removes whole-window replacement, not because another condition suppresses the race.
+
+### Exact-sidecar proof
+
+After deterministic tests pass, run the same representative overlap classes against the repo-selected exact current-RID sidecar artifact:
+
+- event committed but queued before page installation;
+- compaction completion followed immediately by new prompt activity;
+- repeated compaction and expansion of regions 1, 2, and 3;
+- historical update/removal during a page-backed expansion; and
+- session switch/reset during in-flight page retrieval.
+
+Exact-sidecar proof must assert route/event payloads and final Runtime/Controls state. Source-only and fake-server evidence remain supplemental.
+
+## Closed Acceptance Set
+
+Implementation can be called complete only when:
+
+1. max-confidence review has challenged and remediated this plan;
+2. ordinary message pages are the only historical body source;
+3. the persisted compact-region index is transactionally correct for all current structural writers;
+4. normal startup reads the index without scanning historical messages;
+5. normal compaction appends only the newest region and never revisits every prior region;
+6. generated end cursors and exact counts retrieve every region through normal pagination;
+7. all normal-operation synchronization matrix combinations pass deterministically;
+8. exact-sidecar representative overlaps pass;
+9. every superseded mechanism in the deletion inventory is removed with no dual path;
+10. no new mechanism-specific numeric acceptance limit, retry, polling loop, timing gate, degraded fallback, or silent truncation exists;
+11. current required UI behavior, lifecycle drains, snapshots, and docs are coherent with the new model; and
+12. upstream and parent task commits provide a clean local handoff under repository policy.
 
 ## Preserved Failed-Strategy And Validation State
 
@@ -385,30 +558,37 @@ The investigation is complete when it can answer, with source references:
 - The uncommitted Runtime/test candidate adds an upstream-idle barrier and deterministic regression. It is evidence only, unvalidated after the source edit, and rejected as a final design.
 - Prior proof for `87a45b81` remains scoped to that candidate: focused Runtime 3/3, focused Controls 1/1, solution build with no warnings/errors, fast suite 2,400 passed with 12 expected skips, and `Risk=RuntimeSidecar` 64/64.
 - The deterministic latest-incident regression failed against `87a45b81` as intended by observing Runtime `Faulted` after the late part update.
-- No product test/build/sidecar/Live Smoke/Windows proof applies to either new architecture candidate.
+- No product test/build/sidecar/Live Smoke/Windows proof applies to clean Candidate B yet.
 - Live Smoke remains 6/50 authorized prompt submissions consumed; do not spend more before deterministic and exact-sidecar proof of a selected candidate.
 
 ## Decisions For Review
 
 - **Adopted:** the current heuristic transcript-window merge is unsafe and must not receive another incremental condition.
-- **Adopted:** preserve event-driven live updates; Event Edge was the correct direction, but its snapshot interaction is incomplete.
+- **Adopted:** clean Candidate B is the selected direction: ordinary persisted pages, event-driven live tail, persisted metadata-only region index, and Runtime/Controls-owned residency/presentation.
+- **Adopted:** preserve event-driven live updates; Event Edge was the correct direction, and repeated whole-window replacement is the mechanism to remove.
 - **Adopted:** upstream already persists/reopens conversations; persistence alone does not justify the custom archive-window model.
-- **Adopted:** sidecar authority for durable compaction facts does not imply sidecar ownership of UI virtualization or repeated current-window replacement.
-- **Adopted for investigation:** evaluate paged normal history plus a small compact-region index before selecting full revision fencing.
-- **Proposed, not adopted:** Runtime/Controls own page residency, virtualization, and collapse while sidecar owns persisted history and region metadata.
-- **Candidate only:** EventV2 `seq` plus `windowRevision` as the full live replica authority.
+- **Adopted:** the persisted catalog is the index; it contains boundaries/counts/summary facts but no copied message bodies.
+- **Adopted:** generate an end-exclusive ordinary-message cursor from the compaction marker and retrieve bodies through normal pagination.
+- **Adopted:** normal compaction appends only the newest region row and uses only the latest cumulative predecessor summary plus the new region.
+- **Adopted:** no dedicated compacted-range body endpoint, whole-window revision, catalog revision, background rebuild, index lease, automatic repair, or startup history scan is part of the selected model.
+- **Adopted:** Runtime caches active-session descriptors/cursors; cursors are stateless and append-safe, while structural events invalidate affected entries.
+- **Adopted:** every valid normal-operation page/event interleaving receives deterministic test coverage; disconnect/crash scenarios are not substitutes for that proof.
+- **Adopted:** delete superseded code and failed attempts rather than retaining compatibility or fallback paths.
+- **Rejected:** Candidate A as a runtime fallback, parallel implementation, or dormant insurance path.
 - **Rejected:** treating TUI hydration protection as hand-wavy; it has explicit buffering/touch tracking and focused race tests.
 - **Rejected:** claiming Desktop/TUI cannot reopen sessions or load history.
-- **Rejected:** implementing from this discussion before the persistence/page/index evidence is complete.
+- **Rejected:** implementing before a later explicit max-confidence review remediates this initial plan.
 
 ## Limits, Alternate Paths, And Safe Defaults
 
-- No new numeric limit is adopted by this investigation. Existing TUI page sizes are evidence, not OpenCodeAvalonia design choices.
-- Current OpenCodeAvalonia bounded payload, transcript, archive ownership, and transport limits remain unchanged until a selected plan explicitly revisits them.
-- TUI-style buffer/install/replay is a candidate primary synchronization mechanism for bounded hydration, not a defect fallback.
-- Revision fencing remains a candidate primary mechanism if mutable snapshot replacement remains necessary.
+- No new product numeric limit is adopted. Existing TUI/Desktop page sizes are evidence, not OpenCodeAvalonia decisions.
+- Ordinary transport pagination may batch work, but batch size cannot truncate, reject, or degrade a valid region; Runtime continues until the catalog count is satisfied.
+- Old mechanism-specific message/part/byte/archive/retry limits are deletion candidates, not inherited defaults. The later review must distinguish unrelated external transport safety from obsolete product acceptance limits.
+- Listener-first identity/tombstone preservation or buffer/install/replay is the one primary hydration protocol, not a fallback.
+- No periodic polling, refresh-on-idle, retry loop, delay, stale snapshot, partial archive, alternate body endpoint, or revision-fenced replica is authorized.
 - Narrow operating assumption remains one repo-selected custom sidecar, one Runtime subscriber per active session, and current-RID first-RC scope.
-- Official/ambient sidecars, multi-writer Runtime state, compatibility adapters, event replay services, periodic polling, and broad per-event refresh remain excluded.
+- Preview schema/API compatibility is not locked. Replace the old shape directly and update all controlled callers; do not add migration adapters or dual contracts.
+- Official/ambient sidecars, multi-writer Runtime state, compatibility adapters, durable event replay services, and broad per-event refresh remain excluded.
 
 ## Done Ledger
 
@@ -419,28 +599,35 @@ The investigation is complete when it can answer, with source references:
 - [x] Inspect Desktop's shared-app message pagination, event reduction, optimistic merge, reconnect, and stale-page refresh shape.
 - [x] Confirm TUI/Desktop persist and reopen ordinary sessions rather than using the custom transcript-window contract.
 - [x] Separate durable compaction facts, archive discovery, page residency, UI virtualization, live-tail convergence, and historical recall.
-- [x] Reopen architecture selection and preserve revision fencing as Candidate A.
-- [ ] Prove normal persisted message-page behavior across repeated compaction and restart.
-- [ ] Inventory every binding current archive consumer and classify removable implementation detail.
-- [ ] Compare Candidate A and Candidate B state/lifecycle complexity end to end.
-- [ ] Select the minimum synchronization mechanism for each remaining mutable HTTP/event overlap.
-- [ ] Write the selected implementation/proof plan.
+- [x] Reopen architecture selection and preserve Candidate A long enough to compare it before rejecting it for current scope.
+- [x] Complete the six-lane product-source investigation across persistence, sidecar index, Runtime, Controls, TUI, Desktop, and current upstream drift.
+- [x] Prove normal persisted message pages retain compaction bodies and stable cursor ordering, with destructive revert/delete as explicit mutations.
+- [x] Inventory current archive behavior and identify whole-window implementation details that can be removed.
+- [x] Select clean Candidate B and reject Candidate A/idle-barrier parallel paths.
+- [x] Bottom out the simplified sidecar model: persisted metadata index, generated end cursor/count, ordinary body pages, incremental append/update/delete.
+- [x] Write this initial implementation/deletion/synchronization-proof plan.
+- [ ] Run the later explicitly requested max-confidence plan investigation.
+- [ ] Prove exact ordinary-route predecessor-summary and bounded turn/working facts.
+- [ ] Prove the exact transactional compaction-completion/index-write seam and every structural mutation writer.
+- [ ] Remediate and freeze the reviewed implementation plan.
 - [ ] Implement; not authorized by this handoff.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | State | Effect | Bypass |
 | --- | --- | --- | --- |
-| Architecture selection | intentionally open | no revision-fence or paged-history implementation may be called current direction yet | none; complete the source-backed investigation |
-| Uncommitted Runtime/test candidate | preserved, unstaged, unvalidated, rejected as final | useful deterministic evidence but unsafe to commit as product repair | do not stage; replace only after architecture selection |
-| Exact selected-sidecar proof | not run for either architecture | no runtime/artifact acceptance claim exists | required after an exact upstream/parent candidate exists |
-| Real-provider repeated-compaction smoke | deferred at 6/50 prompts consumed | no new provider evidence should drive architecture selection | deterministic/source proof first |
+| Max-confidence review | not run by explicit user instruction in this turn | blocks implementation authorization and final contract freeze | none; run only after a later explicit request |
+| Ordinary-route predecessor/turn proof | initial plan assumption, not yet max-confidence-verified | dedicated range endpoint cannot be deleted until exact ordinary-route proof closes | no fallback; block and revise plan if unavailable |
+| Transactional index maintenance reach | initial plan shape, not yet max-confidence-verified | sidecar implementation cannot begin until every completion/mutation writer is mapped | no background rebuild or repair bypass |
+| Uncommitted Runtime/test candidate | preserved, unstaged, unvalidated, rejected as final | useful deterministic evidence but unsafe to commit as product repair | do not stage; later implementation deletes/replaces it |
+| Exact selected-sidecar proof | not run for Candidate B | no runtime/artifact acceptance claim exists | required after an exact upstream/parent candidate exists |
+| Real-provider repeated-compaction smoke | deferred at 6/50 prompts consumed | no provider evidence may substitute for deterministic synchronization proof | deterministic and exact-sidecar proof first |
 | Windows SampleHost proof | operator-owned and not run for a future candidate | final original-host scenario remains unverified | WSL proof cannot replace it |
 | Persistent false-busy/close-blocked symptom | separate incident class | excluded unless new evidence joins it to this mechanism | none |
 
 ## Next Action For A New Conversation
 
-Continue in read-only investigation mode from this file. First trace ordinary message persistence/pagination through one and repeated compactions, then determine whether every current archive descriptor/recall requirement can be served by a small sidecar region catalog plus normal paged messages. Do not edit product code or adopt either architecture until that producer-to-consumer map is complete.
+When the user explicitly requests it, invoke max-confidence against this plan in plan-only mode. Challenge the selected clean Candidate B end to end, update only this plan artifact, and stop without implementation. Until then, preserve the assigned worktree and its existing evidence state.
 
 ## Relevant Files
 
@@ -457,8 +644,12 @@ Continue in read-only investigation mode from this file. First trace ordinary me
 ### Sidecar transcript/archive mechanism
 
 - `upstream/opencode/packages/core/src/event.ts`
+- `upstream/opencode/packages/core/src/session/sql.ts`
 - `upstream/opencode/packages/core/src/session/projector.ts`
 - `upstream/opencode/packages/core/src/session/transcript-window.ts`
+- `upstream/opencode/packages/opencode/src/session/message-v2.ts`
+- `upstream/opencode/packages/opencode/src/session/compaction.ts`
+- `upstream/opencode/packages/opencode/src/session/revert.ts`
 - `upstream/opencode/packages/opencode/src/session/transcript-window.ts`
 - `upstream/opencode/packages/opencode/src/session/transcript-index.ts`
 - `upstream/opencode/packages/opencode/src/server/routes/instance/httpapi/handlers/session.ts`

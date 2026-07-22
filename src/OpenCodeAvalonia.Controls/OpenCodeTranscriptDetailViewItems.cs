@@ -108,18 +108,14 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
     public OpenCodeCompactionSummaryViewItem(
         string expansionKey,
         string summaryPreview,
-        string? sourceGeneration,
-        OpenCodeCompactionArchiveDescriptor? descriptor,
+        OpenCodeCompactionRegionDescriptor? descriptor,
         bool canRecall,
         Func<IReadOnlyList<OpenCodeMessage>, IReadOnlyList<OpenCodeTranscriptWorkBoundary>, IReadOnlyList<OpenCodeMessageViewItem>> messageFactory)
     {
         ExpansionKey = expansionKey;
         SummaryPreview = summaryPreview;
-        SourceGeneration = sourceGeneration;
         Descriptor = descriptor;
-        _canRecall = canRecall
-                     && descriptor is not null
-                     && !string.IsNullOrWhiteSpace(sourceGeneration);
+        _canRecall = canRecall && descriptor is not null;
         MessageFactory = messageFactory;
     }
 
@@ -127,13 +123,7 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
 
     public string SummaryPreview { get; }
 
-    public string? SourceGeneration { get; }
-
-    public OpenCodeCompactionArchiveDescriptor? Descriptor { get; }
-
-    public OpenCodeCompactionRangeReference? Reference => Descriptor is null
-        ? null
-        : new OpenCodeCompactionRangeReference(Descriptor.MarkerId, Descriptor.TailStartMessageId, Descriptor.SourceMessageId);
+    public OpenCodeCompactionRegionDescriptor? Descriptor { get; }
 
     private Func<IReadOnlyList<OpenCodeMessage>, IReadOnlyList<OpenCodeTranscriptWorkBoundary>, IReadOnlyList<OpenCodeMessageViewItem>> MessageFactory { get; }
 
@@ -200,6 +190,7 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
                 OnPropertyChanged(nameof(Messages));
                 OnPropertyChanged(nameof(ShowEmptyRecallState));
                 OnPropertyChanged(nameof(ShouldRequestFallbackRecall));
+                OnPropertyChanged(nameof(AutomationName));
             }
         }
     }
@@ -209,6 +200,12 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
     public bool PersistsExpansionState => false;
 
     public string ToggleGlyph => IsExpanded ? "-" : "+";
+
+    public string AutomationName => IsExpanded
+        ? "Compaction summary details, expanded"
+        : "Compaction summary details, collapsed";
+
+    public string AutomationHelpText => "Press Enter or Space to toggle compacted transcript details.";
 
     public int BeginFallbackRecall()
     {
@@ -221,7 +218,7 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
         return _recallGeneration;
     }
 
-    public bool ApplyFallbackRecall(int generation, OpenCodeCompactedTranscriptRange range)
+    public bool ApplyFallbackRecall(int generation, OpenCodeCompactionRegionBody range)
     {
         if (generation != _recallGeneration || !IsExpanded)
         {
@@ -253,109 +250,24 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
             })
             .ToArray();
         var materialized = MessageFactory(source, range.WorkBoundaries);
-        if (!FitsDerivedArchiveBudget(materialized))
-        {
-            _messages = Array.Empty<OpenCodeMessageViewItem>();
-            _fallbackLoaded = false;
-            IsRecallLoading = false;
-            RecallErrorText = "This compacted range exceeds the safe presentation limit.";
-            RecallNoticeText = null;
-            RaiseRecallStateChanged();
-            return false;
-        }
 
         _messages = materialized;
         _fallbackLoaded = true;
         IsRecallLoading = false;
         RecallErrorText = null;
-        RecallNoticeText = string.IsNullOrWhiteSpace(range.Notice)
-            ? range.IsComplete ? "Loaded compacted range." : "Loaded partial compacted range."
-            : range.Notice.Trim();
+        RecallNoticeText = "Loaded compacted range.";
         RaiseRecallStateChanged();
         return true;
     }
 
-    private bool IsMatchingRecall(OpenCodeCompactedTranscriptRange range)
+    private bool IsMatchingRecall(OpenCodeCompactionRegionBody range)
     {
         return Descriptor is not null
-               && range.Status == OpenCodeCompactedTranscriptRangeStatus.Complete
-               && range.IsComplete
-               && string.Equals(SourceGeneration, range.SourceGeneration, StringComparison.Ordinal)
-               && string.Equals(Descriptor.ArchiveId, range.ArchiveId, StringComparison.Ordinal)
-               && string.Equals(Descriptor.ArchiveRevision, range.ArchiveRevision, StringComparison.Ordinal)
-               && string.Equals(Descriptor.MarkerId, range.Reference.MarkerId, StringComparison.Ordinal)
-               && string.Equals(Descriptor.TailStartMessageId, range.Reference.TailStartMessageId, StringComparison.Ordinal)
-               && string.Equals(Descriptor.SourceMessageId, range.Reference.SourceMessageId, StringComparison.Ordinal)
-               && Descriptor.MessageCount == range.Messages.Count
+               && range.Status == OpenCodeCompactionRegionBodyStatus.Complete
+               && range.Descriptor == Descriptor
+               && Descriptor.PhysicalMessageCount == range.Messages.Count
                && IsSafePrecedingSummary(range.PrecedingSummaryMessage)
-               && range.Messages.All(IsSafeArchiveDetailMessage)
-               && FitsArchiveMaterializationBudget(range.Messages);
-    }
-
-    private static bool FitsArchiveMaterializationBudget(IReadOnlyList<OpenCodeMessage> messages)
-    {
-        const long maxDerivedBytes = 64L * 1024 * 1024;
-        var estimatedBytes = 0L;
-        var partCount = 0;
-        foreach (var message in messages)
-        {
-            partCount = checked(partCount + message.Parts.Count);
-            if (partCount > 32_768)
-            {
-                return false;
-            }
-
-            estimatedBytes = checked(estimatedBytes + 1_024L + message.Id.Length * 2L + message.Parts.Count * 1_024L);
-            foreach (var part in message.Parts)
-            {
-                estimatedBytes = checked(estimatedBytes + part switch
-                {
-                    OpenCodeTextMessagePart text => text.Text.Length * 2L,
-                    OpenCodeReasoningMessagePart reasoning => reasoning.Text.Length * 2L,
-                    OpenCodeFileMessagePart file => (file.Target.Length + file.MimeType.Length + (file.FileName?.Length ?? 0)) * 2L,
-                    OpenCodeToolMessagePart tool => (tool.ToolName.Length + (tool.Title?.Length ?? 0) + (tool.Summary?.Length ?? 0)
-                                                        + (tool.ErrorText?.Length ?? 0) + (tool.Input?.Length ?? 0)) * 2L,
-                    _ => 0L,
-                });
-                if (estimatedBytes > maxDerivedBytes)
-                {
-                    return false;
-                }
-            }
-        }
-
-        return estimatedBytes <= maxDerivedBytes / 3;
-    }
-
-    private static bool FitsDerivedArchiveBudget(IReadOnlyList<OpenCodeMessageViewItem> messages)
-    {
-        var viewItems = messages.Count;
-        var markdownBlocks = 0;
-        var inlineNodes = 0;
-        foreach (var message in messages)
-        {
-            viewItems = checked(viewItems + message.Blocks.Count + message.ToolSegments.Count + message.Files.Count);
-            foreach (var block in message.Blocks)
-            {
-                markdownBlocks = checked(markdownBlocks + block.RenderedTextBlocks.Count);
-                foreach (var text in block.RenderedTextBlocks)
-                {
-                    inlineNodes = checked(inlineNodes
-                                          + text.CodeLines.Count
-                                          + text.Links.Count
-                                          + (text.RichLine?.Spans.Count ?? 0)
-                                          + (text.RichLine?.LinkSpans.Count ?? 0)
-                                          + 1);
-                }
-            }
-
-            if (viewItems > 32_768 || markdownBlocks > 16_384 || inlineNodes > 65_536)
-            {
-                return false;
-            }
-        }
-
-        return true;
+               && range.Messages.All(IsSafeArchiveDetailMessage);
     }
 
     public bool ApplyFallbackRecallFailure(int generation, string message)
@@ -424,7 +336,6 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
                && string.Equals(Descriptor.PrecedingSummaryMessageId, message.Id, StringComparison.Ordinal)
                && message.Role == OpenCodeMessageRole.Assistant
                && message.Metadata.IsSummaryMessage
-               && string.Equals(Descriptor.PrecedingSummaryMarkerId, message.Metadata.ParentMessageId, StringComparison.Ordinal)
                && message.Parts.Any(static part => part is OpenCodeTextMessagePart { Text.Length: > 0 });
     }
 }

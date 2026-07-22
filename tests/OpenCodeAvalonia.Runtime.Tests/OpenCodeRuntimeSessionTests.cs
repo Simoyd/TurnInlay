@@ -3622,7 +3622,8 @@ public sealed class OpenCodeRuntimeSessionTests
         using var server = new FakeOpenCodeServer();
         await using var session = await server.CreateSessionAsync();
 
-        Assert.Contains(server.EventRequestPaths, path => path == $"/event?sessionID={Uri.EscapeDataString(session.SessionId)}");
+        Assert.Contains(server.EventRequestPaths, path =>
+            path == $"/event?sessionID={Uri.EscapeDataString(session.SessionId)}&oca_event_projection=transcript-history-v1");
 
         server.PushEvent("session.status", new
         {
@@ -3667,12 +3668,10 @@ public sealed class OpenCodeRuntimeSessionTests
         await using var session = await server.CreateSessionAsync();
         var baselineGate = server.DelayNextMessageRefreshRequest();
         var promptRequests = server.CountRequests($"/session/{session.SessionId}/prompt_async");
+        var completedRefreshes = session.ExportDiagnosticSnapshot().Refreshes.Count(entry => entry.Phase == "complete");
 
         server.CloseEventStreams();
         await baselineGate.Started.WaitAsync(TimeSpan.FromSeconds(3));
-        await WaitUntilAsync(
-            () => session.TranscriptWindow.Status == OpenCodeTranscriptWindowStatus.Stale,
-            TimeSpan.FromSeconds(3));
 
         var submitError = await Assert.ThrowsAsync<InvalidOperationException>(() => session.SubmitAsync("must remain closed"));
         Assert.Contains("ordinary writes are closed", submitError.Message, StringComparison.Ordinal);
@@ -3680,7 +3679,7 @@ public sealed class OpenCodeRuntimeSessionTests
 
         baselineGate.Release();
         await WaitUntilAsync(
-            () => session.TranscriptWindow.Status == OpenCodeTranscriptWindowStatus.Complete,
+            () => session.ExportDiagnosticSnapshot().Refreshes.Count(entry => entry.Phase == "complete") > completedRefreshes,
             TimeSpan.FromSeconds(3));
 
         await session.SubmitAsync("baseline complete");
@@ -7737,8 +7736,7 @@ public sealed class OpenCodeRuntimeSessionTests
                 message.Id == "msg-assistant"
                 && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "Hello"));
             Assert.Contains(session.Messages, message => message.Id == "msg-user");
-            Assert.Equal(OpenCodeTranscriptWindowStatus.Stale, session.TranscriptWindow.Status);
-            Assert.Equal(descriptor, Assert.Single(session.TranscriptWindow.ArchiveDescriptors));
+            Assert.Equal(descriptor.MarkerId, Assert.Single(session.TranscriptBaseline.Regions).MarkerId);
         }
         finally
         {
@@ -8788,22 +8786,21 @@ public sealed class OpenCodeRuntimeSessionTests
             archived);
         server.SetMessages(session.SessionId, [summary]);
         server.SetTranscriptWindowDescriptors(descriptor);
-        var path = $"/session/{session.SessionId}/transcript_window";
+        var path = $"/session/{session.SessionId}/compaction";
         var before = server.CountRequests(path);
         var completedRefreshesBefore = session.ExportDiagnosticSnapshot().Refreshes.Count(entry => entry.Phase == "complete");
 
-        server.PushEvent("session.transcript.reconciled", new { sessionID = session.SessionId });
+        server.PushEvent("compaction.catalog.changed", new { sessionID = session.SessionId });
 
         await WaitUntilAsync(() => server.CountRequests(path) > before, TimeSpan.FromSeconds(3));
         await WaitUntilAsync(
             () => session.ExportDiagnosticSnapshot().Refreshes.Count(entry => entry.Phase == "complete") > completedRefreshesBefore,
             TimeSpan.FromSeconds(3));
-        Assert.Equal(OpenCodeTranscriptWindowStatus.Complete, session.TranscriptWindow.Status);
         Assert.DoesNotContain(session.Messages, message => message.Id == "msg-compact");
         Assert.Contains(session.Messages, message => message.Id == "msg-summary");
-        Assert.Equal(descriptor, Assert.Single(session.TranscriptWindow.ArchiveDescriptors));
+        Assert.Equal(descriptor.MarkerId, Assert.Single(session.TranscriptBaseline.Regions).MarkerId);
         Assert.Contains(session.ExportDiagnosticSnapshot().Events, entry =>
-            entry.EventType == "session.transcript.reconciled"
+            entry.EventType == "compaction.catalog.changed"
             && entry.Action == "received");
     }
 
@@ -8833,19 +8830,17 @@ public sealed class OpenCodeRuntimeSessionTests
             preCompactionMessages[..^1]);
         server.SetMessages(session.SessionId, [server.CreateReasoningMessage("msg-tail", "short", "msg-user-3")]);
         server.SetTranscriptWindowDescriptors(descriptor);
-        var path = $"/session/{session.SessionId}/transcript_window";
+        var path = $"/session/{session.SessionId}/compaction";
         var before = server.CountRequests(path);
 
-        server.PushEvent("session.transcript.reconciled", new { sessionID = session.SessionId });
+        server.PushEvent("compaction.catalog.changed", new { sessionID = session.SessionId });
 
         await WaitUntilAsync(() => server.CountRequests(path) > before, TimeSpan.FromSeconds(3));
-        await WaitUntilAsync(
-            () => session.TranscriptWindow.Status == OpenCodeTranscriptWindowStatus.Complete,
-            TimeSpan.FromSeconds(3));
+        await WaitUntilAsync(() => session.TranscriptBaseline.Regions.Count == 1, TimeSpan.FromSeconds(3));
         var tail = Assert.Single(session.Messages);
         Assert.Equal("msg-tail", tail.Id);
         Assert.Equal("short", Assert.Single(tail.Parts.OfType<OpenCodeReasoningMessagePart>()).Text);
-        Assert.Equal(descriptor, Assert.Single(session.TranscriptWindow.ArchiveDescriptors));
+        Assert.Equal(descriptor.MarkerId, Assert.Single(session.TranscriptBaseline.Regions).MarkerId);
     }
 
     [Fact]
@@ -8872,21 +8867,105 @@ public sealed class OpenCodeRuntimeSessionTests
             [prompt]);
         server.SetMessages(session.SessionId, Array.Empty<object>());
         server.SetTranscriptWindowDescriptors(descriptor);
-        var path = $"/session/{session.SessionId}/transcript_window";
+        var path = $"/session/{session.SessionId}/compaction";
         var before = server.CountRequests(path);
 
-        server.PushEvent("session.transcript.reconciled", new { sessionID = session.SessionId });
+        server.PushEvent("compaction.catalog.changed", new { sessionID = session.SessionId });
 
         await WaitUntilAsync(() => server.CountRequests(path) > before, TimeSpan.FromSeconds(3));
-        await WaitUntilAsync(
-            () => session.TranscriptWindow.Status == OpenCodeTranscriptWindowStatus.Stale,
-            TimeSpan.FromSeconds(3));
+        await WaitUntilAsync(() => session.TranscriptBaseline.Regions.Count == 1, TimeSpan.FromSeconds(3));
         Assert.Contains(session.Messages, message => message.Id == "msg-unfinished");
         Assert.Contains(session.Messages, message => IsRuntimeTerminalPromptMessage(
             message,
             "opencodeavalonia_runtime_prompt_interrupted",
             "msg-unfinished"));
-        Assert.Equal(descriptor, Assert.Single(session.TranscriptWindow.ArchiveDescriptors));
+        Assert.Equal(descriptor.MarkerId, Assert.Single(session.TranscriptBaseline.Regions).MarkerId);
+    }
+
+    [Fact]
+    public async Task CompactedWindowWaitsForIdleBarrierBeforeSettlingPendingArchivedMessage()
+    {
+        using var server = new FakeOpenCodeServer();
+        var createdAt = DateTimeOffset.UtcNow.AddMinutes(-1);
+        var archivedUser = server.CreateUserMessage("msg-archived-user", "archived prompt");
+        var archivedAssistant = server.CreateAssistantMessage(
+            "msg-archived-assistant",
+            "archived answer",
+            "msg-archived-user",
+            "stop",
+            createdAt);
+        server.SetMessages(server.SessionId, [archivedUser, archivedAssistant]);
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(() => session.Messages.Count == 2, TimeSpan.FromSeconds(3));
+
+        server.SetStatus(session.SessionId, new { type = "busy" });
+        server.PushEventWithoutTranscriptProjection("session.status", new
+        {
+            sessionID = session.SessionId,
+            status = new { type = "busy" },
+        });
+        await WaitUntilAsync(() => session.State == OpenCodeSessionState.Running, TimeSpan.FromSeconds(3));
+
+        server.PushEventWithoutTranscriptProjection("message.updated", new
+        {
+            sessionID = session.SessionId,
+            info = new
+            {
+                id = "msg-archived-assistant",
+                role = "assistant",
+                parentID = "msg-archived-user",
+                finish = "stop",
+                agent = "assistant",
+                time = new { created = createdAt.ToUnixTimeMilliseconds() },
+                model = new { providerID = "opencode", modelID = "gpt-5-nano" },
+            },
+        });
+        await WaitUntilAsync(() => GetPendingLiveMessageCount(session) == 1, TimeSpan.FromSeconds(3));
+
+        var summary = server.CreateSummaryMessage("msg-summary", "summary", "msg-compact");
+        var descriptor = server.CreateArchiveDescriptor(
+            "archive-1",
+            "archive-revision-1",
+            "marker-1",
+            "msg-summary",
+            "msg-archived-user",
+            [archivedUser, archivedAssistant]);
+        server.SetMessages(session.SessionId, [summary]);
+        server.SetTranscriptWindowDescriptors(descriptor);
+
+        await InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.Transcript, CancellationToken.None);
+        Assert.Equal(descriptor.MarkerId, Assert.Single(session.TranscriptBaseline.Regions).MarkerId);
+
+        server.PushEventWithoutTranscriptProjection("message.part.updated", new
+        {
+            sessionID = session.SessionId,
+            part = new
+            {
+                id = "0",
+                messageID = "msg-archived-assistant",
+                type = "text",
+                text = "archived answer updated",
+            },
+        });
+        await WaitUntilAsync(
+            () => session.State == OpenCodeSessionState.Faulted
+                || session.Messages.Any(message => message.Id == "msg-archived-assistant"
+                    && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "archived answer updated")),
+            TimeSpan.FromSeconds(3));
+        Assert.NotEqual(OpenCodeSessionState.Faulted, session.State);
+
+        server.SetStatus(session.SessionId, new { type = "idle" });
+        server.PushEvent("session.idle", new { sessionID = session.SessionId });
+        server.PushEvent("compaction.catalog.changed", new { sessionID = session.SessionId });
+
+        await WaitUntilAsync(
+            () => session.State == OpenCodeSessionState.Ready
+                && session.TranscriptBaseline.Regions.Count == 1,
+            TimeSpan.FromSeconds(3));
+        Assert.Equal("msg-summary", Assert.Single(session.Messages).Id);
+        Assert.Equal(descriptor.MarkerId, Assert.Single(session.TranscriptBaseline.Regions).MarkerId);
+        Assert.Equal(0, GetPendingLiveMessageCount(session));
+        Assert.Equal(0, GetPendingLivePartCount(session));
     }
 
     [Fact]
@@ -10929,7 +11008,6 @@ public sealed class OpenCodeRuntimeSessionTests
         await InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.Transcript, CancellationToken.None);
 
         Assert.Equal("provider proof reply", GetFirstTextPart(session, "msg_final"));
-        Assert.Equal(OpenCodeTranscriptWindowStatus.Complete, session.TranscriptWindow.Status);
         var boundary = Assert.Single(session.WorkBoundaries);
         Assert.Equal("msg_final", boundary.FinalOutputMessageId);
         Assert.True(boundary.IsComplete);
@@ -12290,179 +12368,6 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
-    public async Task RuntimeRecallsCompactedRangeAndExecutesActionsThroughRoutes()
-    {
-        using var server = new FakeOpenCodeServer();
-        server.SetProviderPayload(new
-        {
-            connected = new[] { "anthropic" },
-            @default = new Dictionary<string, string> { ["anthropic"] = "claude-opus" },
-            all = new object[]
-            {
-                new
-                {
-                    id = "anthropic",
-                    name = "Anthropic",
-                    models = new Dictionary<string, object>
-                    {
-                        ["claude-opus"] = new
-                        {
-                            id = "claude-opus",
-                            providerID = "anthropic",
-                            name = "Claude Opus",
-                            capabilities = new { reasoning = true, toolcall = true },
-                        },
-                    },
-                },
-            },
-        });
-        server.SetMessages(server.SessionId, [server.CreateUserMessage("msg-user", "please help"), server.CreateAssistantMessage("msg-assistant", "ready")]);
-        var archivedMessages = new[]
-        {
-            server.CreateUserMessage("msg-archive-user", "archived prompt"),
-            server.CreateAssistantMessage("msg-archive-work", "archived work", "msg-archive-user", "tool-calls"),
-            server.CreateAssistantMessage("msg-archive-final", "archived turn", "msg-archive-user", "stop"),
-        };
-        var descriptor = server.CreateArchiveDescriptor("archive-1", "revision-1", "marker-1", "tail-1", "msg-compact", archivedMessages);
-        server.SetTranscriptWindowDescriptors(descriptor);
-        server.SetCompactedRangePayload(new
-        {
-            reference = new { markerID = "marker-1", tailStartID = "tail-1", messageID = "marker-1", sourceMessageID = "msg-compact" },
-            notice = "Loaded archive",
-            complete = true,
-            status = "complete",
-            sourceGeneration = "generation-1",
-            archiveID = "archive-1",
-            archiveRevision = "revision-1",
-            messages = archivedMessages,
-            turns = new object[]
-            {
-                new
-                {
-                    id = "turn:msg-archive-user",
-                    startMessageID = "msg-archive-user",
-                    messageIDs = new[] { "msg-archive-user", "msg-archive-work", "msg-archive-final" },
-                    intermediateMessageIDs = new[] { "msg-archive-work" },
-                    compactionBoundaryMessageIDs = Array.Empty<string>(),
-                    finalOutputMessageID = "msg-archive-final",
-                    status = "complete",
-                },
-            },
-        });
-        server.SetShareUri(new Uri("https://example.com/share/existing"));
-        await using var session = await server.CreateSessionAsync();
-
-        Assert.True(session.Capabilities.SupportsCompactionRecall);
-        Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, session.Capabilities.CompactionRecallRouteState);
-
-        var range = await ((IOpenCodeTranscriptWindowSession)session).RecallCompactedRangeAsync(
-            descriptor);
-        Assert.Equal("Loaded archive", range.Notice);
-        Assert.Equal("marker-1", range.Reference.MarkerId);
-        Assert.Equal("tail-1", range.Reference.TailStartMessageId);
-        Assert.Equal("msg-compact", range.Reference.SourceMessageId);
-        Assert.NotNull(server.LastCompactedRangePathAndQuery);
-        Assert.Contains("marker=marker-1", server.LastCompactedRangePathAndQuery, StringComparison.Ordinal);
-        Assert.Contains("tail_start_id=tail-1", server.LastCompactedRangePathAndQuery, StringComparison.Ordinal);
-        Assert.Contains("message_id=marker-1", server.LastCompactedRangePathAndQuery, StringComparison.Ordinal);
-        Assert.Contains("source_message_id=msg-compact", server.LastCompactedRangePathAndQuery, StringComparison.Ordinal);
-        Assert.Contains(range.Messages, message => message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "archived turn"));
-        var archiveBoundary = Assert.Single(range.WorkBoundaries);
-        Assert.Equal("msg-archive-user", archiveBoundary.StartMessageId);
-        Assert.Equal(["msg-archive-work"], archiveBoundary.IntermediateMessageIds);
-        Assert.Equal("msg-archive-final", archiveBoundary.FinalOutputMessageId);
-        Assert.True(session.Capabilities.SupportsCompactionRecall);
-        Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, session.Capabilities.CompactionRecallRouteState);
-
-        var fork = await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Fork);
-        Assert.Equal("ses-fork", fork.SessionReference?.SessionId);
-        Assert.Equal(session.SessionId, fork.SessionReference?.ParentSessionId);
-        Assert.Null(fork.SessionReference?.SourceMessageId);
-        Assert.Equal($"/session/{session.SessionId}/fork", server.LastRuntimeActionPath);
-        Assert.Null(server.LastRuntimeActionBodyJson);
-
-        await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Compact);
-        Assert.Equal("POST", server.LastRuntimeActionMethod);
-        Assert.Equal($"/session/{session.SessionId}/summarize", server.LastRuntimeActionPath);
-        Assert.NotNull(server.LastRuntimeActionBodyJson);
-        using (var compact = JsonDocument.Parse(server.LastRuntimeActionBodyJson!))
-        {
-            Assert.Equal("anthropic", compact.RootElement.GetProperty("providerID").GetString());
-            Assert.Equal("claude-opus", compact.RootElement.GetProperty("modelID").GetString());
-        }
-
-        await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Undo);
-        Assert.Equal($"/session/{session.SessionId}/revert", server.LastRuntimeActionPath);
-        Assert.NotNull(server.LastRuntimeActionBodyJson);
-        using (var undo = JsonDocument.Parse(server.LastRuntimeActionBodyJson!))
-        {
-            Assert.Equal("msg-user", undo.RootElement.GetProperty("messageID").GetString());
-        }
-
-        await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Unshare);
-        Assert.Equal("DELETE", server.LastRuntimeActionMethod);
-        Assert.Equal($"/session/{session.SessionId}/share", server.LastRuntimeActionPath);
-    }
-
-    [Fact]
-    public async Task RuntimeCompactedRangeRecallUsesRequestedMarkerSpecificPayload()
-    {
-        using var server = new FakeOpenCodeServer();
-        var secondMessages = new[] { server.CreateAssistantMessage("msg-archive-2", "second archive") };
-        var thirdMessages = new[] { server.CreateAssistantMessage("msg-archive-3", "third archive") };
-        var secondDescriptor = server.CreateArchiveDescriptor("archive-2", "revision-2", "marker-2", "tail-2", "msg-compact-2", secondMessages);
-        var thirdDescriptor = server.CreateArchiveDescriptor("archive-3", "revision-3", "marker-3", "tail-3", "msg-compact-3", thirdMessages) with
-        {
-            PrecedingSummaryMessageId = secondDescriptor.SummaryMessageId,
-            PrecedingSummaryMarkerId = secondDescriptor.MarkerId,
-        };
-        var precedingSummary = server.CreateReasoningSummaryMessage(
-            secondDescriptor.SummaryMessageId,
-            secondDescriptor.MarkerId,
-            "# Prior summary\n\n- Kept as **Markdown**",
-            "Updating prior summary");
-        server.SetTranscriptWindowDescriptors(secondDescriptor, thirdDescriptor);
-        server.SetCompactedRangePayload("marker-2", new
-        {
-            reference = new { markerID = "marker-2", tailStartID = "tail-2", messageID = "marker-2", sourceMessageID = "msg-compact-2" },
-            messages = secondMessages,
-            complete = true,
-            status = "complete",
-            sourceGeneration = "generation-1",
-            archiveID = "archive-2",
-            archiveRevision = "revision-2",
-            turns = Array.Empty<object>(),
-        });
-        server.SetCompactedRangePayload("marker-3", new
-        {
-            reference = new { markerID = "marker-3", tailStartID = "tail-3", messageID = "marker-3", sourceMessageID = "msg-compact-3" },
-            messages = thirdMessages,
-            complete = true,
-            status = "complete",
-            sourceGeneration = "generation-1",
-            archiveID = "archive-3",
-            archiveRevision = "revision-3",
-            precedingSummary,
-            turns = Array.Empty<object>(),
-        });
-        await using var session = await server.CreateSessionAsync();
-
-        var range = await ((IOpenCodeTranscriptWindowSession)session).RecallCompactedRangeAsync(
-            thirdDescriptor);
-
-        Assert.Equal("marker-3", range.Reference.MarkerId);
-        Assert.Equal("tail-3", range.Reference.TailStartMessageId);
-        Assert.Equal("msg-compact-3", range.Reference.SourceMessageId);
-        Assert.Equal("third archive", Assert.Single(range.Messages).Parts.OfType<OpenCodeTextMessagePart>().Single().Text);
-        Assert.Equal(secondDescriptor.SummaryMessageId, range.PrecedingSummaryMessage?.Id);
-        Assert.Equal("Updating prior summary", range.PrecedingSummaryMessage?.Parts.OfType<OpenCodeReasoningMessagePart>().Single().Text);
-        Assert.Equal("# Prior summary\n\n- Kept as **Markdown**", range.PrecedingSummaryMessage?.Parts.OfType<OpenCodeTextMessagePart>().Single().Text);
-        Assert.NotNull(server.LastCompactedRangePathAndQuery);
-        Assert.Contains("marker=marker-3", server.LastCompactedRangePathAndQuery, StringComparison.Ordinal);
-        Assert.DoesNotContain("marker=marker-2", server.LastCompactedRangePathAndQuery, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public async Task CompactActionPersistsHostIncidentAndCapturesSanitizedSidecarFragment()
     {
         using var server = new FakeOpenCodeServer();
@@ -12524,79 +12429,6 @@ public sealed class OpenCodeRuntimeSessionTests
         {
             Directory.Delete(diagnosticsRoot, recursive: true);
         }
-    }
-
-    [Fact]
-    public async Task RuntimeCompactedRangeRecallRejectsMismatchedReferenceEcho()
-    {
-        using var server = new FakeOpenCodeServer();
-        var archivedMessages = new[] { server.CreateAssistantMessage("msg-archive", "wrong archive") };
-        var descriptor = server.CreateArchiveDescriptor("archive-1", "revision-1", "marker-1", "tail-1", "msg-compact", archivedMessages);
-        server.SetTranscriptWindowDescriptors(descriptor);
-        server.SetCompactedRangePayload(new
-        {
-            reference = new { markerID = "marker-other", tailStartID = "tail-1", messageID = "marker-1", sourceMessageID = "msg-compact" },
-            messages = archivedMessages,
-            complete = true,
-            status = "complete",
-            sourceGeneration = "generation-1",
-            archiveID = "archive-1",
-            archiveRevision = "revision-1",
-        });
-        await using var session = await server.CreateSessionAsync();
-
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            ((IOpenCodeTranscriptWindowSession)session).RecallCompactedRangeAsync(
-                descriptor));
-
-        Assert.Contains("different compaction row", error.Message, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public async Task RuntimeCompactedRangeRecallRequiresReferenceEchoForRequestedIdentity()
-    {
-        using var server = new FakeOpenCodeServer();
-        var archivedMessages = new[] { server.CreateAssistantMessage("msg-archive", "archive without echo") };
-        var descriptor = server.CreateArchiveDescriptor("archive-1", "revision-1", "marker-1", "tail-1", "msg-compact", archivedMessages);
-        server.SetTranscriptWindowDescriptors(descriptor);
-        server.SetCompactedRangePayload(new
-        {
-            messages = archivedMessages,
-            complete = true,
-            status = "complete",
-            sourceGeneration = "generation-1",
-            archiveID = "archive-1",
-            archiveRevision = "revision-1",
-        });
-        await using var session = await server.CreateSessionAsync();
-
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            ((IOpenCodeTranscriptWindowSession)session).RecallCompactedRangeAsync(
-                descriptor));
-
-        Assert.Contains("echo", error.Message, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public async Task CompactionRecallFailsClosedWhenRuntimeRouteIsMissing()
-    {
-        using var server = new FakeOpenCodeServer();
-        var archivedMessages = new[] { server.CreateAssistantMessage("msg-archive", "archive") };
-        var descriptor = server.CreateArchiveDescriptor("archive-1", "revision-1", "marker-1", "tail-1", "msg-compact", archivedMessages);
-        server.SetTranscriptWindowDescriptors(descriptor);
-        server.DisableCompactionRecallRoute();
-        await using var session = await server.CreateSessionAsync();
-
-        Assert.True(session.Capabilities.SupportsCompactionRecall);
-        Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, session.Capabilities.CompactionRecallRouteState);
-
-        var error = await Assert.ThrowsAsync<NotSupportedException>(() =>
-            ((IOpenCodeTranscriptWindowSession)session).RecallCompactedRangeAsync(
-                descriptor));
-
-        Assert.Contains("compacted transcript range", error.Message, StringComparison.OrdinalIgnoreCase);
-        Assert.False(session.Capabilities.SupportsCompactionRecall);
-        Assert.Equal(OpenCodeRuntimeRouteSupport.Unsupported, session.Capabilities.CompactionRecallRouteState);
     }
 
     [Fact]
@@ -15995,6 +15827,15 @@ public sealed class OpenCodeRuntimeSessionTests
         return Assert.IsType<int>(method!.Invoke(session, Array.Empty<object?>()));
     }
 
+    private static int GetPendingLiveMessageCount(OpenCodeRuntimeSession session)
+    {
+        var field = typeof(OpenCodeRuntimeSession).GetField(
+            "_pendingLiveMessageIds",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(field);
+        return Assert.IsType<HashSet<string>>(field!.GetValue(session)).Count;
+    }
+
     private static Task InvokeRefreshAllAsync(
         OpenCodeRuntimeSession session,
         OpenCodeSessionChangeKind kind,
@@ -16162,6 +16003,7 @@ public sealed class OpenCodeRuntimeSessionTests
         private readonly Dictionary<string, JsonElement> _todosBySession = new(StringComparer.Ordinal);
         private readonly Dictionary<string, JsonElement> _turnsBySession = new(StringComparer.Ordinal);
         private readonly Dictionary<string, JsonElement> _transcriptDescriptorsBySession = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, JsonElement> _compactionRegionsBySession = new(StringComparer.Ordinal);
         private readonly Dictionary<string, string> _rawTurnsBySession = new(StringComparer.Ordinal);
         private readonly Dictionary<string, int> _requestCountsByPath = new(StringComparer.Ordinal);
         private readonly List<string> _requestPaths = [];
@@ -17044,6 +16886,18 @@ public sealed class OpenCodeRuntimeSessionTests
                     decodedBytes = descriptor.DecodedBytes,
                 }).ToArray();
                 _transcriptDescriptorsBySession[SessionId] = SerializeToElement(payload);
+                _compactionRegionsBySession[SessionId] = SerializeToElement(descriptors.Select(descriptor => new
+                {
+                    startMessageID = descriptor.SourceMessageId,
+                    markerID = descriptor.MarkerId,
+                    endExclusiveCursor = descriptor.TailStartMessageId ?? descriptor.MarkerId,
+                    physicalMessageCount = descriptor.MessageCount,
+                    semanticMessageCount = descriptor.MessageCount,
+                    partCount = descriptor.PartCount,
+                    summaryMessageID = descriptor.SummaryMessageId,
+                    summaryPreview = descriptor.SummaryPreview,
+                    precedingSummaryMessageID = descriptor.PrecedingSummaryMessageId,
+                }).ToArray());
             }
         }
 
@@ -18044,7 +17898,7 @@ public sealed class OpenCodeRuntimeSessionTests
                 return await HandlePromptAsync(request, cancellationToken).ConfigureAwait(false);
             }
 
-            if (request.Method == HttpMethod.Get && path == $"/session/{SessionId}/transcript_window")
+            if (request.Method == HttpMethod.Get && path == $"/session/{SessionId}/message")
             {
                 DelayedResponseGate? gate;
                 lock (_sync)
@@ -18055,7 +17909,7 @@ public sealed class OpenCodeRuntimeSessionTests
 
                 if (gate is not null)
                 {
-                    var response = JsonResponse(GetTranscriptWindow(SessionId));
+                    var response = JsonResponse(GetMessages(SessionId));
                     gate.MarkStarted();
                     await gate.WaitForReleaseAsync(cancellationToken).ConfigureAwait(false);
                     return response;
@@ -18421,6 +18275,7 @@ public sealed class OpenCodeRuntimeSessionTests
                 && !path.Contains("/todo", StringComparison.Ordinal)
                 && !path.Contains("/turns", StringComparison.Ordinal)
                 && !path.Contains("/children", StringComparison.Ordinal)
+                && !path.Contains("/compaction", StringComparison.Ordinal)
                 && !path.Contains("/compacted_range", StringComparison.Ordinal)
                 && !path.Contains("/transcript_window", StringComparison.Ordinal)
                 && !path.Contains("/prompt_async", StringComparison.Ordinal)
@@ -18504,7 +18359,23 @@ public sealed class OpenCodeRuntimeSessionTests
                     Content = new StreamContent(stream),
                 };
                 response.Content.Headers.ContentType = MediaTypeHeaderValue.Parse("text/event-stream");
+                response.Headers.Add("X-OpenCode-Avalonia-Event-Projection", "transcript-history-v1");
                 return response;
+            }
+
+            if (request.Method == HttpMethod.Get
+                && path.StartsWith("/session/", StringComparison.Ordinal)
+                && path.EndsWith("/compaction", StringComparison.Ordinal))
+            {
+                var encodedSessionId = path["/session/".Length..^"/compaction".Length].Trim('/');
+                var sessionId = Uri.UnescapeDataString(encodedSessionId);
+                lock (_sync)
+                {
+                    var items = _compactionRegionsBySession.TryGetValue(sessionId, out var configured)
+                        ? configured.Clone()
+                        : SerializeToElement(Array.Empty<object>());
+                    return JsonResponse(new { items });
+                }
             }
 
             if (request.Method == HttpMethod.Get && path == "/session/status")

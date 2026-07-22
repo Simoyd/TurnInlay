@@ -1,6 +1,5 @@
 using System.Collections.ObjectModel;
-using System.Globalization;
-using System.Text;
+using System.Net.Http.Headers;
 using System.Text.Json;
 using OpenCodeAvalonia.Core;
 
@@ -8,578 +7,608 @@ namespace OpenCodeAvalonia.Runtime;
 
 public sealed partial class OpenCodeRuntimeSession
 {
-    private const int TranscriptWindowDescriptorLimit = 512;
-    private const int TranscriptWindowMessageLimit = 4_096;
-    private const int TranscriptWindowPartLimit = 32_768;
-    private const int TranscriptWindowTextLimit = 80_000_000;
-    private const int TranscriptWindowBodyLimitBytes = 80 * 1024 * 1024;
-    private const long TranscriptWindowNormalizedLimitBytes = 192L * 1024 * 1024;
-    private const int TranscriptWindowIdentityLimit = 4_096;
-    private const int TranscriptWindowSummaryLimit = 512;
-    private const int TranscriptWindowDescriptorBodyLimitBytes = 2 * 1024 * 1024;
-    private static readonly TimeSpan TranscriptWindowOperationTimeout = TimeSpan.FromSeconds(30);
+    private readonly object _transcriptPresentationSync = new();
+    private object? _transcriptPresentationOwner;
+    private Task _presentationDrainTask = Task.CompletedTask;
+    private CancellationTokenSource? _selectedRegionCancellation;
+    private long _selectedRegionGeneration;
 
-    private async Task<LiveMessageSnapshot> LoadTranscriptWindowSnapshotAsync(CancellationToken cancellationToken)
+
+    private LiveMessageSnapshot ConvergeBaselineWithLiveState(
+        LiveMessageSnapshot fetched,
+        long attemptStartRevision)
     {
-        return await LoadTranscriptWindowSnapshotAsync(SessionId, cancellationToken).ConfigureAwait(false);
+        var fetchedById = fetched.Messages.ToDictionary(static message => message.Id, StringComparer.Ordinal);
+        var result = new Dictionary<string, OpenCodeMessage>(StringComparer.Ordinal);
+        var partIds = fetched.PartIdsByMessageId.ToDictionary(
+            static pair => pair.Key,
+            static pair => pair.Value.ToList(),
+            StringComparer.Ordinal);
+
+        foreach (var fetchedMessage in fetched.Messages)
+        {
+            if (_removedLiveMessageRevisions.TryGetValue(fetchedMessage.Id, out var removedRevision)
+                && removedRevision >= attemptStartRevision)
+            {
+                partIds.Remove(fetchedMessage.Id);
+                continue;
+            }
+
+            var live = _liveMessages.FirstOrDefault(message => string.Equals(message.Id, fetchedMessage.Id, StringComparison.Ordinal));
+            if (live is null)
+            {
+                result[fetchedMessage.Id] = fetchedMessage;
+                continue;
+            }
+
+            var fetchedIds = GetLivePartIdsSnapshot(fetchedMessage, partIds);
+            var liveIds = GetLivePartIdsSnapshot(live, _livePartIdsByMessageId);
+            var mergedParts = fetchedMessage.Parts.ToList();
+            var mergedIds = fetchedIds.ToList();
+            for (var index = mergedIds.Count - 1; index >= 0; index--)
+            {
+                var fetchedPartId = mergedIds[index];
+                if (_removedLivePartRevisionsByMessageId.TryGetValue(fetchedMessage.Id, out var removedFetchedParts)
+                    && removedFetchedParts.TryGetValue(fetchedPartId, out var fetchedPartRemovedRevision)
+                    && fetchedPartRemovedRevision >= attemptStartRevision)
+                {
+                    mergedIds.RemoveAt(index);
+                    mergedParts.RemoveAt(index);
+                }
+            }
+
+            for (var index = 0; index < liveIds.Count && index < live.Parts.Count; index++)
+            {
+                var partId = liveIds[index];
+                var keyRemoved = _removedLivePartRevisionsByMessageId.TryGetValue(fetchedMessage.Id, out var removedParts)
+                                 && removedParts.TryGetValue(partId, out var partRemovedRevision)
+                                 && partRemovedRevision >= attemptStartRevision;
+                var fetchedIndex = mergedIds.FindIndex(id => string.Equals(id, partId, StringComparison.Ordinal));
+                if (keyRemoved)
+                {
+                    if (fetchedIndex >= 0)
+                    {
+                        mergedIds.RemoveAt(fetchedIndex);
+                        mergedParts.RemoveAt(fetchedIndex);
+                    }
+                    continue;
+                }
+
+                var touched = _pendingLivePartIdsByMessageId.TryGetValue(fetchedMessage.Id, out var touchedParts)
+                              && touchedParts.Contains(partId);
+                if (!touched && fetchedIndex >= 0)
+                {
+                    continue;
+                }
+
+                if (fetchedIndex >= 0)
+                {
+                    mergedParts[fetchedIndex] = live.Parts[index];
+                }
+                else
+                {
+                    var insertion = GetPartInsertIndex(mergedIds, partId);
+                    mergedIds.Insert(insertion, partId);
+                    mergedParts.Insert(insertion, live.Parts[index]);
+                }
+            }
+
+            var metadataOwner = _pendingLiveMessageIds.Contains(fetchedMessage.Id) ? live : fetchedMessage;
+            result[fetchedMessage.Id] = metadataOwner with
+            {
+                Parts = new ReadOnlyCollection<OpenCodeMessagePart>(mergedParts),
+            };
+            partIds[fetchedMessage.Id] = mergedIds;
+        }
+
+        foreach (var live in _liveMessages)
+        {
+            if (result.ContainsKey(live.Id)
+                || fetchedById.ContainsKey(live.Id)
+                || (!_pendingLiveMessageIds.Contains(live.Id)
+                    && !_pendingLivePartIdsByMessageId.ContainsKey(live.Id)))
+            {
+                continue;
+            }
+
+            if (!_removedLiveMessageRevisions.TryGetValue(live.Id, out var removedRevision)
+                || removedRevision < attemptStartRevision)
+            {
+                result[live.Id] = live;
+                partIds[live.Id] = GetLivePartIdsSnapshot(live, _livePartIdsByMessageId).ToList();
+            }
+        }
+
+        var fetchedOrder = fetched.Messages.Select(static message => message.Id).ToHashSet(StringComparer.Ordinal);
+        var ordered = fetched.Messages
+            .Where(message => result.ContainsKey(message.Id))
+            .Select(message => result[message.Id])
+            .Concat(result.Values
+                .Where(message => !fetchedOrder.Contains(message.Id))
+                .OrderBy(static message => message.CreatedAt)
+                .ThenBy(static message => message.Id, StringComparer.Ordinal))
+            .ToArray();
+        foreach (var message in ordered)
+        {
+            ClearPendingLiveMessage(message.Id);
+        }
+
+        var baseline = (fetched.Baseline ?? OpenCodeTranscriptBaseline.Empty) with
+        {
+            CurrentMessages = ordered,
+        };
+        return fetched with
+        {
+            Messages = ordered,
+            PartIdsByMessageId = partIds,
+            Baseline = baseline,
+        };
     }
 
-    private async Task<LiveMessageSnapshot> LoadTranscriptWindowSnapshotAsync(
+    private void PublishLiveTranscriptBaseline()
+    {
+        TranscriptBaseline = TranscriptBaseline with { CurrentMessages = _liveMessages };
+    }
+
+    private void RetireSelectedRegionIfCatalogChanged()
+    {
+        var descriptor = SelectedCompactionRegion.Descriptor;
+        if (descriptor is null || TranscriptBaseline.Regions.Contains(descriptor))
+        {
+            return;
+        }
+
+        Interlocked.Increment(ref _selectedRegionGeneration);
+        lock (_transcriptPresentationSync)
+        {
+            _selectedRegionCancellation?.Cancel();
+        }
+
+        SelectedCompactionRegion = OpenCodeCompactionRegionBody.Empty;
+    }
+
+    private async Task<LiveMessageSnapshot> LoadTranscriptBaselineSnapshotAsync(CancellationToken cancellationToken) =>
+        await LoadTranscriptBaselineSnapshotAsync(SessionId, cancellationToken).ConfigureAwait(false);
+
+    private async Task<LiveMessageSnapshot> LoadTranscriptBaselineSnapshotAsync(
         string expectedSessionId,
         CancellationToken cancellationToken)
     {
-        using var operationCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _disposeCts.Token);
-        operationCts.CancelAfter(TranscriptWindowOperationTimeout);
-        await _transcriptWindowOperationLock.WaitAsync(operationCts.Token).ConfigureAwait(false);
-        try
-        {
-            for (var attempt = 0; attempt < 3; attempt++)
-            {
-                var startedRevision = Interlocked.Read(ref _liveTranscriptRevision);
-                CurrentCompactionIncident?.Record("runtime.window", "attempt-started", new Dictionary<string, object?>
-                {
-                    ["attempt"] = attempt + 1,
-                    ["liveRevision"] = startedRevision,
-                });
-                var snapshot = await FetchTranscriptWindowSnapshotAsync(expectedSessionId, operationCts.Token).ConfigureAwait(false);
-                var completedRevision = Interlocked.Read(ref _liveTranscriptRevision);
-                CurrentCompactionIncident?.Record("runtime.window", "attempt-returned", new Dictionary<string, object?>
-                {
-                    ["attempt"] = attempt + 1,
-                    ["status"] = snapshot.Window?.Status ?? OpenCodeTranscriptWindowStatus.Stale,
-                    ["descriptors"] = snapshot.Window?.ArchiveDescriptors.Count ?? 0,
-                    ["messages"] = snapshot.Messages.Count,
-                    ["revisionChanged"] = completedRevision != startedRevision,
-                });
-                if (completedRevision == startedRevision)
-                {
-                    CurrentCompactionIncident?.Record("runtime.window", "attempt-accepted", new Dictionary<string, object?>
-                    {
-                        ["attempt"] = attempt + 1,
-                    });
-                    return snapshot;
-                }
+        var catalog = await LoadCompactionCatalogAsync(expectedSessionId, cancellationToken).ConfigureAwait(false);
+        var newestMarker = catalog.LastOrDefault()?.MarkerId;
+        var seam = await LoadCurrentSeamAsync(expectedSessionId, newestMarker, cancellationToken).ConfigureAwait(false);
+        var currentMessages = seam.Select(static value => value.Message).ToArray();
+        var baseline = new OpenCodeTranscriptBaseline(catalog, currentMessages);
+        return new LiveMessageSnapshot(
+            baseline.CurrentMessages,
+            seam.ToDictionary(
+                static item => item.Message.Id,
+                static item => item.PartIds.ToList(),
+                StringComparer.Ordinal),
+            WorkBoundaries: BuildCanonicalWorkBoundaries(currentMessages),
+            WorkBoundaryFactsValid: true,
+            Baseline: baseline);
+    }
 
-                CurrentCompactionIncident?.Record("runtime.window", "attempt-retried", new Dictionary<string, object?>
-                {
-                    ["attempt"] = attempt + 1,
-                    ["reason"] = "live-revision-changed",
-                });
+    private static IReadOnlyList<OpenCodeTranscriptWorkBoundary> BuildCanonicalWorkBoundaries(
+        IReadOnlyList<OpenCodeMessage> messages)
+    {
+        var promptIndexes = messages
+            .Select((message, index) => (Message: message, Index: index))
+            .Where(static item => IsAssistantReplyExpectedUserMessage(item.Message))
+            .ToArray();
+        if (promptIndexes.Length == 0)
+        {
+            return Array.Empty<OpenCodeTranscriptWorkBoundary>();
+        }
+
+        var boundaries = new List<OpenCodeTranscriptWorkBoundary>(promptIndexes.Length);
+        for (var promptIndex = 0; promptIndex < promptIndexes.Length; promptIndex++)
+        {
+            var prompt = promptIndexes[promptIndex];
+            var end = promptIndex + 1 < promptIndexes.Length
+                ? promptIndexes[promptIndex + 1].Index
+                : messages.Count;
+            var assistants = messages
+                .Skip(prompt.Index + 1)
+                .Take(end - prompt.Index - 1)
+                .Where(static message => message.Role == OpenCodeMessageRole.Assistant)
+                .ToArray();
+            var final = assistants.LastOrDefault(message =>
+                !message.Metadata.IsSummaryMessage
+                && IsTerminalAssistantTurnMessageForPrompt(message, prompt.Message.Id));
+            var compactionIds = assistants
+                .Where(static message => message.Parts.OfType<OpenCodeCompactionMessagePart>().Any())
+                .Select(static message => message.Id)
+                .ToArray();
+            var intermediateIds = assistants
+                .Where(message => !ReferenceEquals(message, final)
+                                  && !message.Metadata.IsSummaryMessage
+                                  && !compactionIds.Contains(message.Id, StringComparer.Ordinal))
+                .Select(static message => message.Id)
+                .ToArray();
+
+            boundaries.Add(new OpenCodeTranscriptWorkBoundary(
+                $"turn:{prompt.Message.Id}",
+                prompt.Message.Id,
+                intermediateIds,
+                compactionIds,
+                final?.Id,
+                final is null
+                    ? OpenCodeTranscriptWorkBoundaryStatus.Incomplete
+                    : OpenCodeTranscriptWorkBoundaryStatus.Complete));
+        }
+
+        return new ReadOnlyCollection<OpenCodeTranscriptWorkBoundary>(boundaries);
+    }
+
+    private async Task<IReadOnlyList<OpenCodeCompactionRegionDescriptor>> LoadCompactionCatalogAsync(
+        string sessionId,
+        CancellationToken cancellationToken)
+    {
+        var result = new List<OpenCodeCompactionRegionDescriptor>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        string? cursor = null;
+        do
+        {
+            var path = $"/session/{Uri.EscapeDataString(sessionId)}/compaction";
+            if (cursor is not null)
+            {
+                path += $"?cursor={Uri.EscapeDataString(cursor)}";
             }
 
-            CurrentCompactionIncident?.Record("runtime.window", "downgraded", new Dictionary<string, object?>
+            using var page = await SendIdempotentGetAsync(path, cancellationToken).ConfigureAwait(false);
+            var root = page.RootElement;
+            if (root.ValueKind != JsonValueKind.Object
+                || !root.TryGetProperty("items", out var items)
+                || items.ValueKind != JsonValueKind.Array
+                || items.GetArrayLength() > 50)
             {
-                ["reason"] = "retry-exhausted",
-                ["attempts"] = 3,
-            });
-            return new LiveMessageSnapshot(
-                Array.Empty<OpenCodeMessage>(),
-                new Dictionary<string, List<string>>(StringComparer.Ordinal),
-                TranscriptWindow with { Status = OpenCodeTranscriptWindowStatus.Stale },
-                Array.Empty<OpenCodeTranscriptWorkBoundary>());
+                throw new InvalidDataException("OpenCode compaction catalog returned an invalid fixed page.");
+            }
+
+            foreach (var item in items.EnumerateArray())
+            {
+                result.Add(ParseCompactionRegionDescriptor(item));
+            }
+
+            cursor = GetOptionalString(root, "nextCursor");
+            if (cursor is not null && !seen.Add(cursor))
+            {
+                throw new InvalidDataException("OpenCode compaction catalog repeated an opaque cursor.");
+            }
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested
-                                                 && !_disposeCts.IsCancellationRequested
-                                                 && operationCts.IsCancellationRequested)
+        while (cursor is not null);
+
+        return new ReadOnlyCollection<OpenCodeCompactionRegionDescriptor>(result);
+    }
+
+    private static OpenCodeCompactionRegionDescriptor ParseCompactionRegionDescriptor(JsonElement item)
+    {
+        static string Required(JsonElement value, string name) =>
+            GetOptionalString(value, name) is { Length: > 0 } text
+                ? text
+                : throw new InvalidDataException($"OpenCode compaction descriptor omitted {name}.");
+        static int Count(JsonElement value, string name) =>
+            value.TryGetProperty(name, out var count) && count.TryGetInt32(out var parsed) && parsed >= 0
+                ? parsed
+                : throw new InvalidDataException($"OpenCode compaction descriptor returned invalid {name}.");
+
+        var preview = Required(item, "summaryPreview");
+        if (preview.Length > 80)
         {
-            throw new TimeoutException("OpenCode transcript window loading exceeded the 30 second safety deadline.");
+            throw new InvalidDataException("OpenCode compaction descriptor preview exceeds 80 UTF-16 code units.");
+        }
+
+        return new OpenCodeCompactionRegionDescriptor(
+            Required(item, "startMessageID"),
+            Required(item, "markerID"),
+            Required(item, "endExclusiveCursor"),
+            Count(item, "physicalMessageCount"),
+            Count(item, "semanticMessageCount"),
+            Count(item, "partCount"),
+            Required(item, "summaryMessageID"),
+            preview)
+        {
+            PrecedingSummaryMessageId = GetOptionalString(item, "precedingSummaryMessageID"),
+        };
+    }
+
+    private async Task<IReadOnlyList<ParsedMessage>> LoadCurrentSeamAsync(
+        string sessionId,
+        string? markerId,
+        CancellationToken cancellationToken)
+    {
+        var pages = new List<IReadOnlyList<ParsedMessage>>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        string? cursor = null;
+        var foundMarker = markerId is null;
+        while (true)
+        {
+            var page = await LoadMessagePageAsync(sessionId, cursor, cancellationToken).ConfigureAwait(false);
+            pages.Add(page.Messages);
+            if (markerId is not null && page.Messages.Any(item => string.Equals(item.Message.Id, markerId, StringComparison.Ordinal)))
+            {
+                foundMarker = true;
+                break;
+            }
+
+            if (page.NextCursor is null)
+            {
+                break;
+            }
+
+            if (!seen.Add(page.NextCursor))
+            {
+                throw new InvalidDataException("OpenCode ordinary message pagination repeated an opaque cursor.");
+            }
+
+            cursor = page.NextCursor;
+        }
+
+        if (!foundMarker)
+        {
+            throw new InvalidDataException("OpenCode current-seam boundary marker is missing from ordinary messages.");
+        }
+
+        var ordered = pages.AsEnumerable().Reverse().SelectMany(static page => page).ToList();
+        if (markerId is not null)
+        {
+            var markerIndex = ordered.FindIndex(item => string.Equals(item.Message.Id, markerId, StringComparison.Ordinal));
+            ordered = ordered.Skip(markerIndex + 1).ToList();
+        }
+
+        return ordered;
+    }
+
+    private async Task<MessagePage> LoadMessagePageAsync(
+        string sessionId,
+        string? before,
+        CancellationToken cancellationToken)
+    {
+        var path = $"/session/{Uri.EscapeDataString(sessionId)}/message?limit=50";
+        if (before is not null)
+        {
+            path += $"&before={Uri.EscapeDataString(before)}";
+        }
+
+        var (document, nextCursor) = await SendIdempotentGetWithCursorAsync(path, cancellationToken).ConfigureAwait(false);
+        using (document)
+        {
+            if (document.RootElement.ValueKind != JsonValueKind.Array || document.RootElement.GetArrayLength() > 50)
+            {
+                throw new InvalidDataException("OpenCode ordinary message route returned an invalid fixed page.");
+            }
+
+            return new MessagePage(
+                document.RootElement.EnumerateArray().Select(ParseMessageWithPartIds).ToArray(),
+                nextCursor);
+        }
+    }
+
+    private async Task<JsonDocument> SendIdempotentGetAsync(string path, CancellationToken cancellationToken)
+    {
+        var result = await SendIdempotentGetWithCursorAsync(path, cancellationToken).ConfigureAwait(false);
+        return result.Document;
+    }
+
+    private async Task<(JsonDocument Document, string? NextCursor)> SendIdempotentGetWithCursorAsync(
+        string path,
+        CancellationToken cancellationToken)
+    {
+        using var deadline = new CancellationTokenSource(TranscriptGetRetryPolicy.AggregateDeadline);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(
+            cancellationToken,
+            _disposeCts.Token,
+            deadline.Token);
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                EnsureServerLeaseRunning();
+                using var request = new HttpRequestMessage(HttpMethod.Get, path);
+                using var response = await _httpClient!
+                    .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, linked.Token)
+                    .ConfigureAwait(false);
+                EnsureNoRedirect(_httpClient, request, response);
+                await EnsureSuccessAsync(response, linked.Token).ConfigureAwait(false);
+                var document = await ReadBoundedDocumentAsync(response, Facts8M, linked.Token).ConfigureAwait(false);
+                var nextCursor = response.Headers.TryGetValues("X-Next-Cursor", out var values)
+                    ? values.SingleOrDefault()
+                    : null;
+                return (document, string.IsNullOrWhiteSpace(nextCursor) ? null : nextCursor);
+            }
+            catch (Exception exception) when (
+                !linked.IsCancellationRequested
+                && TranscriptGetRetryPolicy.ShouldRetry(HttpMethod.Get, exception, attempt))
+            {
+                await Task.Delay(TranscriptGetRetryPolicy.Delays[attempt - 1], _timeProvider, linked.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException exception) when (
+                deadline.IsCancellationRequested
+                && !cancellationToken.IsCancellationRequested
+                && !_disposeCts.IsCancellationRequested)
+            {
+                throw new TimeoutException("OpenCode transcript GET exceeded the aggregate 30 second deadline.", exception);
+            }
+        }
+    }
+
+    public void AttachTranscriptPresentation(object owner)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        lock (_transcriptPresentationSync)
+        {
+            if (_transcriptPresentationOwner is not null && !ReferenceEquals(_transcriptPresentationOwner, owner))
+            {
+                throw new InvalidOperationException("One OpenCode Runtime session supports only one attached transcript presentation owner.");
+            }
+
+            _transcriptPresentationOwner = owner;
+        }
+    }
+
+    public void DetachTranscriptPresentation(object owner)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        lock (_transcriptPresentationSync)
+        {
+            if (ReferenceEquals(_transcriptPresentationOwner, owner))
+            {
+                _transcriptPresentationOwner = null;
+                Interlocked.Increment(ref _selectedRegionGeneration);
+                _selectedRegionCancellation?.Cancel();
+                SelectedCompactionRegion = OpenCodeCompactionRegionBody.Empty;
+            }
+        }
+    }
+
+    public async Task SelectCompactionRegionAsync(
+        OpenCodeCompactionRegionDescriptor? descriptor,
+        CancellationToken cancellationToken = default)
+    {
+        if (descriptor is null)
+        {
+            Interlocked.Increment(ref _selectedRegionGeneration);
+            lock (_transcriptPresentationSync)
+            {
+                _selectedRegionCancellation?.Cancel();
+                _selectedRegionCancellation?.Dispose();
+                _selectedRegionCancellation = null;
+            }
+            SelectedCompactionRegion = OpenCodeCompactionRegionBody.Empty;
+            NotifyChanged(OpenCodeSessionChangeKind.Transcript);
+            return;
+        }
+
+        if (!TranscriptBaseline.Regions.Contains(descriptor))
+        {
+            throw new InvalidOperationException("The selected compaction region is not present in the current catalog.");
+        }
+
+        var generation = Interlocked.Increment(ref _selectedRegionGeneration);
+        CancellationTokenSource selectionCancellation;
+        lock (_transcriptPresentationSync)
+        {
+            _selectedRegionCancellation?.Cancel();
+            _selectedRegionCancellation?.Dispose();
+            selectionCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _disposeCts.Token);
+            _selectedRegionCancellation = selectionCancellation;
+        }
+
+        SelectedCompactionRegion = new OpenCodeCompactionRegionBody(
+            descriptor,
+            OpenCodeCompactionRegionBodyStatus.Loading,
+            Array.Empty<OpenCodeMessage>());
+        NotifyChanged(OpenCodeSessionChangeKind.Transcript);
+        var load = LoadCompactionRegionBodyAsync(descriptor, selectionCancellation.Token);
+        lock (_transcriptPresentationSync)
+        {
+            _presentationDrainTask = load;
+        }
+
+        try
+        {
+            var loaded = await load.ConfigureAwait(false);
+            if (generation == Interlocked.Read(ref _selectedRegionGeneration)
+                && TranscriptBaseline.Regions.Contains(descriptor))
+            {
+                SelectedCompactionRegion = loaded;
+            }
+        }
+        catch (OperationCanceledException) when (selectionCancellation.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception exception)
+        {
+            if (generation == Interlocked.Read(ref _selectedRegionGeneration))
+            {
+                SelectedCompactionRegion = new OpenCodeCompactionRegionBody(
+                    descriptor,
+                    OpenCodeCompactionRegionBodyStatus.Error,
+                    Array.Empty<OpenCodeMessage>(),
+                    NormalizeRuntimeOwnedErrorText(exception.Message));
+            }
         }
         finally
         {
-            _transcriptWindowOperationLock.Release();
-        }
-    }
-
-    private async Task<LiveMessageSnapshot> FetchTranscriptWindowSnapshotAsync(string expectedSessionId, CancellationToken cancellationToken)
-    {
-        using var document = await SendAndReadBoundedDocumentAsync(
-            HttpMethod.Get,
-            $"/session/{Uri.EscapeDataString(expectedSessionId)}/transcript_window",
-            TranscriptWindowBodyLimitBytes,
-            null,
-            cancellationToken).ConfigureAwait(false);
-        var root = document.RootElement;
-        if (root.ValueKind != JsonValueKind.Object)
-        {
-            throw new InvalidDataException("OpenCode transcript window response must be an object.");
-        }
-
-        var status = ParseTranscriptWindowStatus(GetOptionalString(root, "status"));
-        var responseSessionId = RequireBoundedIdentity(GetOptionalString(root, "sessionID") ?? GetOptionalString(root, "sessionId"), "session ID");
-        if (!string.Equals(responseSessionId, expectedSessionId, StringComparison.Ordinal))
-        {
-            throw new InvalidDataException("OpenCode transcript window returned a different session identity.");
-        }
-
-        var sourceGeneration = GetOptionalString(root, "sourceGeneration");
-        var windowRevision = GetOptionalString(root, "windowRevision");
-        var tailStartId = GetOptionalString(root, "tailStartID") ?? GetOptionalString(root, "tailStartId");
-        ValidateOptionalIdentity(sourceGeneration, "source generation");
-        ValidateOptionalIdentity(windowRevision, "window revision");
-        ValidateOptionalIdentity(tailStartId, "tail start ID");
-
-        var descriptors = ParseArchiveDescriptors(root);
-        var messages = new List<OpenCodeMessage>();
-        var partIdsByMessageId = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-        var partCount = 0;
-        var tailTextUnits = 2;
-        var tailBytes = 2;
-        if (root.TryGetProperty("tail", out var tail) && tail.ValueKind == JsonValueKind.Array)
-        {
-            var tailRaw = tail.GetRawText();
-            tailTextUnits = tailRaw.Length;
-            tailBytes = Encoding.UTF8.GetByteCount(tailRaw);
-            if (tail.GetArrayLength() > TranscriptWindowMessageLimit)
+            lock (_transcriptPresentationSync)
             {
-                throw new InvalidDataException("OpenCode transcript window exceeds the safe message limit.");
-            }
-
-            foreach (var item in tail.EnumerateArray())
-            {
-                var parsed = ParseMessageWithPartIds(item);
-                ValidateOptionalIdentity(parsed.Message.Id, "message ID");
-                foreach (var partId in parsed.PartIds)
+                if (ReferenceEquals(_selectedRegionCancellation, selectionCancellation))
                 {
-                    _ = RequireBoundedIdentity(partId, "part ID");
-                }
-                messages.Add(parsed.Message);
-                partIdsByMessageId[parsed.Message.Id] = parsed.PartIds.ToList();
-                var rawPartCount = item.TryGetProperty("parts", out var rawParts) && rawParts.ValueKind == JsonValueKind.Array
-                    ? rawParts.GetArrayLength()
-                    : 0;
-                partCount = checked(partCount + rawPartCount);
-                if (partCount > TranscriptWindowPartLimit)
-                {
-                    throw new InvalidDataException("OpenCode transcript window exceeds the safe part limit.");
+                    _selectedRegionCancellation = null;
                 }
             }
+
+            selectionCancellation.Dispose();
         }
 
-        if (status != OpenCodeTranscriptWindowStatus.Complete && (descriptors.Count > 0 || messages.Count > 0))
-        {
-            throw new InvalidDataException("Incomplete OpenCode transcript windows must not contain transcript bodies.");
-        }
-
-        var counts = ParseTranscriptWindowCounts(root);
-        var turnFacts = PreflightTurnFacts(root);
-        var rawTextUnits = root.GetRawText().Length;
-        var rawBytes = Encoding.UTF8.GetByteCount(root.GetRawText());
-        if (rawTextUnits > TranscriptWindowTextLimit || rawBytes > TranscriptWindowBodyLimitBytes)
-        {
-            throw new InvalidDataException("OpenCode transcript window exceeds the safe text or body limit.");
-        }
-
-        if (counts.DescriptorCount != descriptors.Count
-            || counts.MessageCount != messages.Count
-            || counts.PartCount != partCount
-            || counts.TextCodeUnits != tailTextUnits
-            || counts.DecodedBytes != tailBytes
-            || counts.TurnCount != turnFacts.TurnCount
-            || counts.TurnIdentityCount != turnFacts.IdentityCount
-            || counts.TurnTextCodeUnits != turnFacts.TextCodeUnits
-            || counts.TurnDecodedBytes != turnFacts.DecodedBytes)
-        {
-            throw new InvalidDataException(string.Format(
-                CultureInfo.InvariantCulture,
-                "OpenCode transcript window counts did not match the received body. descriptors={0}/{1}; messages={2}/{3}; parts={4}/{5}; tailTextUnits={6}/{7}; tailBytes={8}/{9}; turns={10}/{11}; turnIdentities={12}/{13}; turnTextUnits={14}/{15}; turnBytes={16}/{17}.",
-                counts.DescriptorCount,
-                descriptors.Count,
-                counts.MessageCount,
-                messages.Count,
-                counts.PartCount,
-                partCount,
-                counts.TextCodeUnits,
-                tailTextUnits,
-                counts.DecodedBytes,
-                tailBytes,
-                counts.TurnCount,
-                turnFacts.TurnCount,
-                counts.TurnIdentityCount,
-                turnFacts.IdentityCount,
-                counts.TurnTextCodeUnits,
-                turnFacts.TextCodeUnits,
-                counts.TurnDecodedBytes,
-                turnFacts.DecodedBytes));
-        }
-
-        var normalizedEstimate = rawBytes * 2L + messages.Count * 512L + partCount * 256L;
-        if (normalizedEstimate > TranscriptWindowNormalizedLimitBytes)
-        {
-            throw new InvalidDataException("OpenCode transcript window exceeds the safe normalized-memory limit.");
-        }
-
-        if (status == OpenCodeTranscriptWindowStatus.Complete
-            && (string.IsNullOrWhiteSpace(sourceGeneration) || string.IsNullOrWhiteSpace(windowRevision)))
-        {
-            throw new InvalidDataException("Complete OpenCode transcript windows require source and revision fences.");
-        }
-
-        var workBoundaryFactsValid = TryParseAuthoritativeWorkBoundaries(root, messages, out var workBoundaries);
-        RecordDiagnosticEvent(
-            "transcript-window",
-            null,
-            true,
-            workBoundaryFactsValid
-                ? $"loaded:{workBoundaries.Count.ToString(CultureInfo.InvariantCulture)}"
-                : "facts-invalid",
-            null,
-            null,
-            null,
-            null);
-
-        var window = new OpenCodeTranscriptWindow(
-            status,
-            responseSessionId,
-            sourceGeneration,
-            windowRevision,
-            tailStartId,
-            descriptors,
-            messages.ToReadOnly(),
-            counts);
-        return new LiveMessageSnapshot(messages.ToReadOnly(), partIdsByMessageId, window, workBoundaries, workBoundaryFactsValid);
+        NotifyChanged(OpenCodeSessionChangeKind.Transcript);
     }
 
-    private static IReadOnlyList<OpenCodeCompactionArchiveDescriptor> ParseArchiveDescriptors(JsonElement root)
+    private async Task<OpenCodeCompactionRegionBody> LoadCompactionRegionBodyAsync(
+        OpenCodeCompactionRegionDescriptor descriptor,
+        CancellationToken cancellationToken)
     {
-        if (!root.TryGetProperty("archiveDescriptors", out var descriptorsElement)
-            || descriptorsElement.ValueKind != JsonValueKind.Array)
+        var pages = new List<IReadOnlyList<ParsedMessage>>();
+        var cursor = descriptor.EndExclusiveCursor;
+        var seen = new HashSet<string>(StringComparer.Ordinal) { cursor };
+        var foundStart = false;
+        while (!foundStart)
         {
-            return Array.Empty<OpenCodeCompactionArchiveDescriptor>();
-        }
-
-        if (descriptorsElement.GetArrayLength() > TranscriptWindowDescriptorLimit)
-        {
-            throw new InvalidDataException("OpenCode transcript window exceeds the safe descriptor limit.");
-        }
-
-        var descriptors = new List<OpenCodeCompactionArchiveDescriptor>(descriptorsElement.GetArrayLength());
-        var descriptorBytes = 2;
-        foreach (var item in descriptorsElement.EnumerateArray())
-        {
-            if (item.ValueKind != JsonValueKind.Object)
+            var page = await LoadMessagePageAsync(SessionId, cursor, cancellationToken).ConfigureAwait(false);
+            pages.Add(page.Messages);
+            foundStart = page.Messages.Any(item => string.Equals(item.Message.Id, descriptor.StartMessageId, StringComparison.Ordinal));
+            if (foundStart)
             {
-                throw new InvalidDataException("OpenCode transcript archive descriptor must be an object.");
+                break;
             }
 
-            var summary = GetOptionalString(item, "summaryPreview") ?? string.Empty;
-            if (summary.Length > TranscriptWindowSummaryLimit)
+            cursor = page.NextCursor ?? throw new InvalidDataException("Compaction region ended before its start identity was found.");
+            if (!seen.Add(cursor))
             {
-                throw new InvalidDataException("OpenCode transcript archive summary exceeds the safe preview limit.");
+                throw new InvalidDataException("Compaction region pagination repeated an opaque cursor.");
             }
-
-            descriptorBytes = checked(descriptorBytes + Encoding.UTF8.GetByteCount(item.GetRawText()) + (descriptors.Count == 0 ? 0 : 1));
-            if (descriptorBytes > TranscriptWindowDescriptorBodyLimitBytes)
-            {
-                throw new InvalidDataException("OpenCode transcript archive descriptors exceed the safe body limit.");
-            }
-
-            var descriptor = new OpenCodeCompactionArchiveDescriptor(
-                RequireBoundedIdentity(GetOptionalString(item, "archiveID") ?? GetOptionalString(item, "archiveId"), "archive ID"),
-                RequireBoundedIdentity(GetOptionalString(item, "archiveRevision"), "archive revision"),
-                RequireBoundedIdentity(GetOptionalString(item, "markerID") ?? GetOptionalString(item, "markerId"), "marker ID"),
-                ValidateOptionalIdentity(GetOptionalString(item, "tailStartID") ?? GetOptionalString(item, "tailStartId"), "tail start ID"),
-                RequireBoundedIdentity(GetOptionalString(item, "sourceMessageID") ?? GetOptionalString(item, "sourceMessageId"), "source message ID"),
-                RequireBoundedIdentity(GetOptionalString(item, "summaryMessageID") ?? GetOptionalString(item, "summaryMessageId"), "summary message ID"),
-                summary,
-                RequireNonNegativeInt(item, "messageCount"),
-                RequireNonNegativeInt(item, "partCount"),
-                RequireNonNegativeInt(item, "textUnits"),
-                RequireNonNegativeInt(item, "decodedBytes"))
-            {
-                PrecedingSummaryMessageId = descriptors.Count > 0 ? descriptors[^1].SummaryMessageId : null,
-                PrecedingSummaryMarkerId = descriptors.Count > 0 ? descriptors[^1].MarkerId : null,
-            };
-            if (descriptor.MessageCount > TranscriptWindowMessageLimit
-                || descriptor.PartCount > TranscriptWindowPartLimit
-                || descriptor.TextCodeUnits > TranscriptWindowTextLimit
-                || descriptor.DecodedBytes > TranscriptWindowBodyLimitBytes)
-            {
-                throw new InvalidDataException("OpenCode transcript archive descriptor exceeds the safe archive limits.");
-            }
-
-            descriptors.Add(descriptor);
         }
 
-        return new ReadOnlyCollection<OpenCodeCompactionArchiveDescriptor>(descriptors);
-    }
-
-    private static OpenCodeTranscriptWindowCounts ParseTranscriptWindowCounts(JsonElement root)
-    {
-        if (!root.TryGetProperty("counts", out var counts) || counts.ValueKind != JsonValueKind.Object)
+        var ordered = pages.AsEnumerable().Reverse().SelectMany(static page => page).ToList();
+        var start = ordered.FindIndex(item => string.Equals(item.Message.Id, descriptor.StartMessageId, StringComparison.Ordinal));
+        ordered = ordered.Skip(start).Take(descriptor.PhysicalMessageCount).ToList();
+        if (ordered.Count != descriptor.PhysicalMessageCount)
         {
-            throw new InvalidDataException("OpenCode transcript window omitted declared counts.");
+            throw new InvalidDataException("Compaction region physical count does not match ordinary message bodies.");
         }
 
-        return new OpenCodeTranscriptWindowCounts(
-            RequireNonNegativeInt(counts, "descriptors"),
-            RequireNonNegativeInt(counts, "messages"),
-            RequireNonNegativeInt(counts, "parts"),
-            RequireNonNegativeInt(counts, "textUnits"),
-            RequireNonNegativeInt(counts, "decodedBytes"))
+        OpenCodeMessage? preceding = null;
+        if (descriptor.PrecedingSummaryMessageId is { Length: > 0 } precedingId)
         {
-            TurnCount = RequireNonNegativeInt(counts, "turns"),
-            TurnIdentityCount = RequireNonNegativeInt(counts, "turnIdentities"),
-            TurnTextCodeUnits = RequireNonNegativeInt(counts, "turnTextUnits"),
-            TurnDecodedBytes = RequireNonNegativeInt(counts, "turnDecodedBytes"),
+            using var exact = await SendIdempotentGetAsync(
+                $"/session/{Uri.EscapeDataString(SessionId)}/message/{Uri.EscapeDataString(precedingId)}",
+                cancellationToken).ConfigureAwait(false);
+            preceding = ParseMessage(exact.RootElement);
+        }
+
+        return new OpenCodeCompactionRegionBody(
+            descriptor,
+            OpenCodeCompactionRegionBodyStatus.Complete,
+            ordered.Select(static item => item.Message).ToArray())
+        {
+            PrecedingSummaryMessage = preceding,
+            WorkBoundaries = BuildCanonicalWorkBoundaries(ordered.Select(static item => item.Message).ToArray()),
         };
     }
 
-    private static TurnFactCounts PreflightTurnFacts(JsonElement root)
+    public async Task DrainPresentationAsync(CancellationToken cancellationToken = default)
     {
-        if (!root.TryGetProperty("turns", out var turns) || turns.ValueKind != JsonValueKind.Array)
+        Task drain;
+        lock (_transcriptPresentationSync)
         {
-            throw new InvalidDataException("OpenCode transcript window omitted bounded turn facts.");
+            drain = _presentationDrainTask;
         }
 
-        if (turns.GetArrayLength() > TranscriptWindowMessageLimit)
-        {
-            throw new InvalidDataException("OpenCode transcript window exceeds the safe turn limit.");
-        }
-
-        var identities = 0;
-        foreach (var turn in turns.EnumerateArray())
-        {
-            if (turn.ValueKind != JsonValueKind.Object)
-            {
-                throw new InvalidDataException("OpenCode transcript turn must be an object.");
-            }
-
-            identities = checked(identities + ValidateRequiredTurnIdentity(turn, "id") + ValidateRequiredTurnIdentity(turn, "startMessageID"));
-            identities = checked(identities + ValidateOptionalTurnIdentityArray(turn, "messageIDs"));
-            identities = checked(identities + ValidateTurnIdentityArray(turn, "intermediateMessageIDs"));
-            identities = checked(identities + ValidateTurnIdentityArray(turn, "compactionBoundaryMessageIDs"));
-            identities = checked(identities + ValidateOptionalTurnIdentity(turn, "finalOutputMessageID"));
-            if (turn.TryGetProperty("compaction", out var compaction) && compaction.ValueKind == JsonValueKind.Object)
-            {
-                identities = checked(identities + ValidateRequiredTurnIdentity(compaction, "compactionMessageID"));
-                identities = checked(identities + ValidateRequiredTurnIdentity(compaction, "summaryMessageID"));
-                var preview = GetOptionalString(compaction, "summaryPreview");
-                if (preview is null || preview.Length > TranscriptWindowSummaryLimit)
-                {
-                    throw new InvalidDataException("OpenCode transcript compaction preview is invalid.");
-                }
-
-                identities = checked(identities + ValidateTurnIdentityArray(compaction, "preCompactionMessageIDs"));
-                identities = checked(identities + ValidateTurnIdentityArray(compaction, "postCompactionMessageIDs"));
-                identities = checked(identities + ValidateTurnIdentityArray(compaction, "syntheticPromptMessageIDs"));
-                identities = checked(identities + ValidateTurnIdentityArray(compaction, "replayPromptMessageIDs"));
-                identities = checked(identities + ValidateOptionalTurnIdentity(compaction, "recallMarkerID"));
-                identities = checked(identities + ValidateOptionalTurnIdentity(compaction, "recallTailStartMessageID"));
-            }
-
-            if (identities > TranscriptWindowPartLimit)
-            {
-                throw new InvalidDataException("OpenCode transcript window exceeds the safe turn identity limit.");
-            }
-        }
-
-        var raw = turns.GetRawText();
-        return new TurnFactCounts(turns.GetArrayLength(), identities, raw.Length, Encoding.UTF8.GetByteCount(raw));
+        await drain.WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    private static int ValidateRequiredTurnIdentity(JsonElement element, string propertyName)
-    {
-        _ = RequireBoundedIdentity(GetOptionalString(element, propertyName), propertyName);
-        return 1;
-    }
-
-    private static int ValidateOptionalTurnIdentity(JsonElement element, string propertyName)
-    {
-        if (!element.TryGetProperty(propertyName, out var value))
-        {
-            return 0;
-        }
-
-        if (value.ValueKind == JsonValueKind.Null)
-        {
-            return 0;
-        }
-
-        if (value.ValueKind != JsonValueKind.String)
-        {
-            throw new InvalidDataException($"OpenCode transcript turn field '{propertyName}' is invalid.");
-        }
-
-        _ = RequireBoundedIdentity(value.GetString(), propertyName);
-        return 1;
-    }
-
-    private static int ValidateTurnIdentityArray(JsonElement element, string propertyName)
-    {
-        if (!element.TryGetProperty(propertyName, out var values) || values.ValueKind != JsonValueKind.Array)
-        {
-            throw new InvalidDataException($"OpenCode transcript turn field '{propertyName}' is invalid.");
-        }
-
-        if (values.GetArrayLength() > TranscriptWindowPartLimit)
-        {
-            throw new InvalidDataException("OpenCode transcript turn identity array exceeds the safe limit.");
-        }
-
-        foreach (var value in values.EnumerateArray())
-        {
-            if (value.ValueKind != JsonValueKind.String)
-            {
-                throw new InvalidDataException($"OpenCode transcript turn field '{propertyName}' is invalid.");
-            }
-
-            _ = RequireBoundedIdentity(value.GetString(), propertyName);
-        }
-
-        return values.GetArrayLength();
-    }
-
-    private static int ValidateOptionalTurnIdentityArray(JsonElement element, string propertyName)
-    {
-        return element.TryGetProperty(propertyName, out _)
-            ? ValidateTurnIdentityArray(element, propertyName)
-            : 0;
-    }
-
-    private readonly record struct TurnFactCounts(int TurnCount, int IdentityCount, int TextCodeUnits, int DecodedBytes);
-
-    private static int RequireNonNegativeInt(JsonElement element, string propertyName)
-    {
-        if (!element.TryGetProperty(propertyName, out var value)
-            || value.ValueKind != JsonValueKind.Number
-            || !value.TryGetInt32(out var parsed)
-            || parsed < 0)
-        {
-            throw new InvalidDataException(string.Format(CultureInfo.InvariantCulture, "OpenCode transcript field '{0}' is invalid.", propertyName));
-        }
-
-        return parsed;
-    }
-
-    private static OpenCodeTranscriptWindowStatus ParseTranscriptWindowStatus(string? value)
-    {
-        return value switch
-        {
-            "complete" => OpenCodeTranscriptWindowStatus.Complete,
-            "index_required" => OpenCodeTranscriptWindowStatus.IndexRequired,
-            "indexing" => OpenCodeTranscriptWindowStatus.Indexing,
-            "index_failed" => OpenCodeTranscriptWindowStatus.IndexFailed,
-            "stale" => OpenCodeTranscriptWindowStatus.Stale,
-            "revert_unrepresentable" => OpenCodeTranscriptWindowStatus.RevertUnrepresentable,
-            "too_large" => OpenCodeTranscriptWindowStatus.TooLarge,
-            _ => throw new InvalidDataException("OpenCode transcript window returned an unknown status."),
-        };
-    }
-
-    private static string RequireBoundedIdentity(string? value, string name)
-    {
-        return ValidateOptionalIdentity(value, name)
-               ?? throw new InvalidDataException(string.Format(CultureInfo.InvariantCulture, "OpenCode transcript window omitted {0}.", name));
-    }
-
-    private static string? ValidateOptionalIdentity(string? value, string name)
-    {
-        if (value is null)
-        {
-            return null;
-        }
-
-        if (string.IsNullOrWhiteSpace(value) || value.Length > TranscriptWindowIdentityLimit)
-        {
-            throw new InvalidDataException(string.Format(CultureInfo.InvariantCulture, "OpenCode transcript {0} is invalid.", name));
-        }
-
-        return value;
-    }
-
-    private void PublishBoundedStaleLiveTranscriptWindow()
-    {
-        var partCount = 0;
-        foreach (var message in _liveMessages)
-        {
-            partCount = checked(partCount + message.Parts.Count);
-        }
-
-        var encoded = JsonSerializer.Serialize(_liveMessages);
-        var decodedBytes = Encoding.UTF8.GetByteCount(encoded);
-        var normalizedEstimate = decodedBytes * 2L + _liveMessages.Count * 512L + partCount * 256L;
-        if (_liveMessages.Count > TranscriptWindowMessageLimit
-            || partCount > TranscriptWindowPartLimit
-            || encoded.Length > TranscriptWindowTextLimit
-            || decodedBytes > TranscriptWindowBodyLimitBytes
-            || normalizedEstimate > TranscriptWindowNormalizedLimitBytes)
-        {
-            _liveMessages = Array.Empty<OpenCodeMessage>();
-            _livePartIdsByMessageId.Clear();
-            TranscriptWindow = OpenCodeTranscriptWindow.Empty(SessionId, OpenCodeTranscriptWindowStatus.TooLarge);
-            throw new InvalidDataException("OpenCode live transcript exceeded the safe current-tail limit.");
-        }
-
-        TranscriptWindow = TranscriptWindow with
-        {
-            Status = OpenCodeTranscriptWindowStatus.Stale,
-            Tail = _liveMessages,
-            Counts = new OpenCodeTranscriptWindowCounts(
-                TranscriptWindow.ArchiveDescriptors.Count,
-                _liveMessages.Count,
-                partCount,
-                encoded.Length,
-                decodedBytes),
-        };
-    }
-
-    private static bool FitsBoundedLiveTail(IReadOnlyList<OpenCodeMessage> messages)
-    {
-        if (messages.Count > TranscriptWindowMessageLimit)
-        {
-            return false;
-        }
-
-        var partCount = 0;
-        long estimatedBytes = 2;
-        foreach (var message in messages)
-        {
-            partCount = checked(partCount + message.Parts.Count);
-            if (partCount > TranscriptWindowPartLimit)
-            {
-                return false;
-            }
-
-            estimatedBytes = checked(estimatedBytes + 512L + EstimateStringBytes(message.Id));
-            foreach (var part in message.Parts)
-            {
-                estimatedBytes = checked(estimatedBytes + 256L + EstimatePartBytes(part));
-            }
-
-            if (estimatedBytes > TranscriptWindowBodyLimitBytes)
-            {
-                return false;
-            }
-        }
-
-        return estimatedBytes * 2L + messages.Count * 512L + partCount * 256L <= TranscriptWindowNormalizedLimitBytes;
-    }
-
-    private static long EstimatePartBytes(OpenCodeMessagePart part)
-    {
-        return part switch
-        {
-            OpenCodeTextMessagePart text => EstimateStringBytes(text.Text)
-                                                + text.Metadata.Sum(static pair => EstimateStringBytes(pair.Key) + EstimateStringBytes(pair.Value)),
-            OpenCodeReasoningMessagePart reasoning => EstimateStringBytes(reasoning.Text),
-            OpenCodeCompactionMessagePart compaction => EstimateStringBytes(compaction.MarkerId) + EstimateStringBytes(compaction.TailStartMessageId),
-            OpenCodeFileMessagePart file => EstimateStringBytes(file.Target) + EstimateStringBytes(file.MimeType) + EstimateStringBytes(file.FileName),
-            OpenCodeToolMessagePart tool => EstimateStringBytes(tool.CallId)
-                                                + EstimateStringBytes(tool.ToolName)
-                                                + EstimateStringBytes(tool.Title)
-                                                + EstimateStringBytes(tool.Summary)
-                                                + EstimateStringBytes(tool.ErrorText)
-                                                + EstimateStringBytes(tool.Input)
-                                                + tool.Details.Sum(static pair => EstimateStringBytes(pair.Key) + EstimateStringBytes(pair.Value)),
-            OpenCodeChildSessionMessagePart child => EstimateStringBytes(child.Reference.SessionId)
-                                                      + EstimateStringBytes(child.Reference.ParentSessionId)
-                                                      + EstimateStringBytes(child.Reference.Title),
-            _ => 0,
-        };
-    }
-
-    private static long EstimateStringBytes(string? value)
-    {
-        return value is null ? 0 : checked((long)value.Length * 4L + 8L);
-    }
+    private sealed record MessagePage(IReadOnlyList<ParsedMessage> Messages, string? NextCursor);
 }

@@ -761,6 +761,53 @@ public sealed record OpenCodeCompactedTranscriptRange(
     public IReadOnlyList<OpenCodeTranscriptWorkBoundary> WorkBoundaries { get; init; } = Array.Empty<OpenCodeTranscriptWorkBoundary>();
 }
 
+
+public sealed record OpenCodeCompactionRegionDescriptor(
+    string StartMessageId,
+    string MarkerId,
+    string EndExclusiveCursor,
+    int PhysicalMessageCount,
+    int SemanticMessageCount,
+    int PartCount,
+    string SummaryMessageId,
+    string SummaryPreview)
+{
+    public string? PrecedingSummaryMessageId { get; init; }
+}
+
+public sealed record OpenCodeTranscriptBaseline(
+    IReadOnlyList<OpenCodeCompactionRegionDescriptor> Regions,
+    IReadOnlyList<OpenCodeMessage> CurrentMessages)
+{
+    public static OpenCodeTranscriptBaseline Empty { get; } = new(
+        Array.Empty<OpenCodeCompactionRegionDescriptor>(),
+        Array.Empty<OpenCodeMessage>());
+}
+
+public enum OpenCodeCompactionRegionBodyStatus
+{
+    None,
+    Loading,
+    Complete,
+    Error,
+}
+
+public sealed record OpenCodeCompactionRegionBody(
+    OpenCodeCompactionRegionDescriptor? Descriptor,
+    OpenCodeCompactionRegionBodyStatus Status,
+    IReadOnlyList<OpenCodeMessage> Messages,
+    string? Error = null)
+{
+    public OpenCodeMessage? PrecedingSummaryMessage { get; init; }
+
+    public IReadOnlyList<OpenCodeTranscriptWorkBoundary> WorkBoundaries { get; init; } = Array.Empty<OpenCodeTranscriptWorkBoundary>();
+
+    public static OpenCodeCompactionRegionBody Empty { get; } = new(
+        null,
+        OpenCodeCompactionRegionBodyStatus.None,
+        Array.Empty<OpenCodeMessage>());
+}
+
 public enum OpenCodeTodoStatus
 {
     Unknown,
@@ -1699,6 +1746,25 @@ public interface IOpenCodeTranscriptWindowSession
     Task<OpenCodeCompactedTranscriptRange> RecallCompactedRangeAsync(
         OpenCodeCompactionArchiveDescriptor descriptor,
         CancellationToken cancellationToken = default);
+}
+
+
+[EditorBrowsable(EditorBrowsableState.Advanced)]
+public interface IOpenCodeTranscriptHistorySession
+{
+    OpenCodeTranscriptBaseline TranscriptBaseline { get; }
+
+    OpenCodeCompactionRegionBody SelectedCompactionRegion { get; }
+
+    void AttachTranscriptPresentation(object owner);
+
+    void DetachTranscriptPresentation(object owner);
+
+    Task SelectCompactionRegionAsync(
+        OpenCodeCompactionRegionDescriptor? descriptor,
+        CancellationToken cancellationToken = default);
+
+    Task DrainPresentationAsync(CancellationToken cancellationToken = default);
 }
 
 [EditorBrowsable(EditorBrowsableState.Advanced)]

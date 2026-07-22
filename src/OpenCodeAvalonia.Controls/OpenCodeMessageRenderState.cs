@@ -196,7 +196,6 @@ internal sealed class OpenCodeMessageRenderState
             var summary = new OpenCodeCompactionSummaryViewItem(
                 OpenCodeTranscriptProjectionKeys.CreateCompactionSummaryExpansionKey(message.Id),
                 summaryPart.SummaryPreview,
-                summaryPart.SourceGeneration,
                 summaryPart.Descriptor,
                 options.ShowCompactionRecall,
                 (nestedMessages, workBoundaries) => CreateNestedMessageViewItems(
@@ -834,18 +833,15 @@ internal sealed class OpenCodeMessageRenderState
                 case OpenCodeCompactionSummaryMessagePart summary:
                     hash.Add(8);
                     hash.Add(summary.SummaryPreview, StringComparer.Ordinal);
-                    hash.Add(summary.SourceGeneration, StringComparer.Ordinal);
                     if (summary.Descriptor is { } archiveDescriptor)
                     {
-                        hash.Add(archiveDescriptor.ArchiveId, StringComparer.Ordinal);
-                        hash.Add(archiveDescriptor.ArchiveRevision, StringComparer.Ordinal);
+                        hash.Add(archiveDescriptor.StartMessageId, StringComparer.Ordinal);
                         hash.Add(archiveDescriptor.MarkerId, StringComparer.Ordinal);
-                        hash.Add(archiveDescriptor.TailStartMessageId, StringComparer.Ordinal);
-                        hash.Add(archiveDescriptor.SourceMessageId, StringComparer.Ordinal);
-                        hash.Add(archiveDescriptor.MessageCount);
+                        hash.Add(archiveDescriptor.EndExclusiveCursor, StringComparer.Ordinal);
+                        hash.Add(archiveDescriptor.PhysicalMessageCount);
+                        hash.Add(archiveDescriptor.SemanticMessageCount);
                         hash.Add(archiveDescriptor.PartCount);
-                        hash.Add(archiveDescriptor.TextCodeUnits);
-                        hash.Add(archiveDescriptor.DecodedBytes);
+                        hash.Add(archiveDescriptor.SummaryMessageId, StringComparer.Ordinal);
                     }
 
                     break;

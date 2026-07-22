@@ -46,8 +46,7 @@ public sealed partial class OpenCodeControlTests : IClassFixture<OpenCodeControl
         return new OpenCodeCompactionSummaryViewItem(
             "v1:test-compaction-summary",
             "Summary preview",
-            "generation-1",
-            new OpenCodeCompactionArchiveDescriptor("archive-1", "revision-1", "marker-1", "tail-1", "msg-compact", "msg-summary", "Summary preview", messageCount, messageCount, 15, 15),
+            new OpenCodeCompactionRegionDescriptor("msg-start", "marker-1", "cursor-1", messageCount, messageCount, messageCount, "msg-summary", "Summary preview"),
             canRecall,
             (messages, _) => messages.Select(message => new OpenCodeMessageViewItem(message.Id)).ToArray());
     }
@@ -117,7 +116,7 @@ public sealed partial class OpenCodeControlTests : IClassFixture<OpenCodeControl
         }
     }
 
-    private sealed class FakeSession : IOpenCodeSession, IOpenCodePromptSubmissionSession, IOpenCodeActiveRunPromptSession, IOpenCodeStagedContextSession, IOpenCodeStagedContextStatusSession, IOpenCodeVisibleContextSession, IOpenCodeSnapshotSession, IOpenCodeAgentSession, IOpenCodeCommandSession, IOpenCodeShellCommandSession, IOpenCodeFileMentionSession, IOpenCodeConversationLifecycleSession, IOpenCodeTranscriptWindowSession, IOpenCodeRuntimeActionSession, IOpenCodeTaskProgressSession, IOpenCodeTranscriptWorkBoundarySession, IOpenCodeApprovalHistorySession, IOpenCodeChildTaskLifecycleSession, IOpenCodeChildTaskActivitySession, IOpenCodeRoutedPendingInteractionSession
+    private sealed class FakeSession : IOpenCodeSession, IOpenCodePromptSubmissionSession, IOpenCodeActiveRunPromptSession, IOpenCodeStagedContextSession, IOpenCodeStagedContextStatusSession, IOpenCodeVisibleContextSession, IOpenCodeSnapshotSession, IOpenCodeAgentSession, IOpenCodeCommandSession, IOpenCodeShellCommandSession, IOpenCodeFileMentionSession, IOpenCodeConversationLifecycleSession, IOpenCodeTranscriptWindowSession, IOpenCodeTranscriptHistorySession, IOpenCodeRuntimeActionSession, IOpenCodeTaskProgressSession, IOpenCodeTranscriptWorkBoundarySession, IOpenCodeApprovalHistorySession, IOpenCodeChildTaskLifecycleSession, IOpenCodeChildTaskActivitySession, IOpenCodeRoutedPendingInteractionSession
     {
         private const string MarkdownSample = """
 # Build Plan
@@ -182,6 +181,25 @@ console.log("markdown");
         public IReadOnlyList<OpenCodeTranscriptWorkBoundary> WorkBoundaries { get; set; } = Array.Empty<OpenCodeTranscriptWorkBoundary>();
 
         public OpenCodeTranscriptWindow TranscriptWindow { get; set; } = null!;
+
+        public OpenCodeTranscriptBaseline TranscriptBaseline => TranscriptWindow is null
+            ? new OpenCodeTranscriptBaseline(Array.Empty<OpenCodeCompactionRegionDescriptor>(), Messages)
+            : new OpenCodeTranscriptBaseline(
+                TranscriptWindow.ArchiveDescriptors.Select(descriptor => new OpenCodeCompactionRegionDescriptor(
+                    descriptor.SourceMessageId,
+                    descriptor.MarkerId,
+                    $"cursor:{descriptor.MarkerId}",
+                    descriptor.MessageCount,
+                    descriptor.MessageCount,
+                    descriptor.PartCount,
+                    descriptor.SummaryMessageId,
+                    descriptor.SummaryPreview)
+                {
+                    PrecedingSummaryMessageId = descriptor.PrecedingSummaryMessageId,
+                }).ToArray(),
+                TranscriptWindow.Tail);
+
+        public OpenCodeCompactionRegionBody SelectedCompactionRegion { get; private set; } = OpenCodeCompactionRegionBody.Empty;
 
         public IReadOnlyList<OpenCodeApprovalHistoryRecord> ApprovalHistory { get; private set; } = Array.Empty<OpenCodeApprovalHistoryRecord>();
 
@@ -1566,6 +1584,41 @@ var value = {index};
                 ArchiveRevision = descriptor.ArchiveRevision,
             });
         }
+
+        public void AttachTranscriptPresentation(object owner)
+        {
+        }
+
+        public void DetachTranscriptPresentation(object owner)
+        {
+            SelectedCompactionRegion = OpenCodeCompactionRegionBody.Empty;
+        }
+
+        public async Task SelectCompactionRegionAsync(OpenCodeCompactionRegionDescriptor? descriptor, CancellationToken cancellationToken = default)
+        {
+            if (descriptor is null)
+            {
+                SelectedCompactionRegion = OpenCodeCompactionRegionBody.Empty;
+                return;
+            }
+
+            var legacy = TranscriptWindow.ArchiveDescriptors.Single(candidate =>
+                string.Equals(candidate.MarkerId, descriptor.MarkerId, StringComparison.Ordinal));
+            var range = await RecallCompactedRangeAsync(legacy, cancellationToken);
+            SelectedCompactionRegion = new OpenCodeCompactionRegionBody(
+                descriptor,
+                range.Status == OpenCodeCompactedTranscriptRangeStatus.Complete
+                    ? OpenCodeCompactionRegionBodyStatus.Complete
+                    : OpenCodeCompactionRegionBodyStatus.Error,
+                range.Messages,
+                range.Notice)
+            {
+                PrecedingSummaryMessage = range.PrecedingSummaryMessage,
+                WorkBoundaries = range.WorkBoundaries,
+            };
+        }
+
+        public Task DrainPresentationAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 
         public async Task<OpenCodeRuntimeActionResult> ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind action, CancellationToken cancellationToken = default)
         {

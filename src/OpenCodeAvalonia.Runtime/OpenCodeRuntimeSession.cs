@@ -30,7 +30,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     IOpenCodeSessionCatalogSession,
     IOpenCodeChildTaskLifecycleSession,
     IOpenCodeChildTaskActivitySession,
-    IOpenCodeTranscriptWindowSession,
+    IOpenCodeTranscriptHistorySession,
     IOpenCodeRuntimeActionSession,
     IOpenCodeTaskProgressSession,
     IOpenCodeTranscriptWorkBoundarySession,
@@ -424,7 +424,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         _hasExplicitPreferredAgent = _preferredAgent is not null;
         StatusText = "Not started";
         Messages = Array.Empty<OpenCodeMessage>();
-        TranscriptWindow = OpenCodeTranscriptWindow.Empty(string.Empty);
+        TranscriptBaseline = OpenCodeTranscriptBaseline.Empty;
+        SelectedCompactionRegion = OpenCodeCompactionRegionBody.Empty;
         ToolActivities = Array.Empty<OpenCodeToolActivity>();
         ChildTaskActivitySummaries = new ReadOnlyDictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary>(
             new Dictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary>());
@@ -620,7 +621,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     public IReadOnlyList<OpenCodeMessage> Messages { get; private set; }
 
-    public OpenCodeTranscriptWindow TranscriptWindow { get; private set; }
+    public OpenCodeTranscriptBaseline TranscriptBaseline { get; private set; }
+
+    public OpenCodeCompactionRegionBody SelectedCompactionRegion { get; private set; }
 
     public IReadOnlyList<OpenCodeToolActivity> ToolActivities { get; private set; }
 
@@ -1913,7 +1916,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         using var document = await SendAndReadOptionalBoundedDocumentAsync(
             HttpMethod.Post,
             $"/session/{SessionId}/message",
-            TranscriptWindowBodyLimitBytes,
+            SingleMessageBodyLimitBytes,
             body,
             _disposeCts.Token).ConfigureAwait(false);
         if (document is null)
@@ -3100,83 +3103,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         var path = $"/find/file?query={Uri.EscapeDataString(query ?? string.Empty)}&dirs={includeDirectories.ToString().ToLowerInvariant()}&limit={safeLimit.ToString(CultureInfo.InvariantCulture)}";
         using var document = await SendAndReadDocumentAsync(HttpMethod.Get, path, null, cancellationToken).ConfigureAwait(false);
         return ParseFileMentionOptions(document.RootElement).ToReadOnly();
-    }
-
-    public async Task<OpenCodeCompactedTranscriptRange> RecallCompactedRangeAsync(OpenCodeCompactionArchiveDescriptor descriptor, CancellationToken cancellationToken = default)
-    {
-        ThrowIfDisposed();
-        EnsureActiveSession();
-        ArgumentNullException.ThrowIfNull(descriptor);
-        var window = TranscriptWindow;
-        if (!window.IsArchiveEligible || string.IsNullOrWhiteSpace(window.SourceGeneration))
-        {
-            throw new InvalidOperationException("The current transcript window is not eligible for archive recall.");
-        }
-
-        var query = $"marker={Uri.EscapeDataString(descriptor.MarkerId)}"
-                    + $"&message_id={Uri.EscapeDataString(descriptor.MarkerId)}"
-                    + $"&source_generation={Uri.EscapeDataString(window.SourceGeneration)}"
-                    + $"&archive_id={Uri.EscapeDataString(descriptor.ArchiveId)}"
-                    + $"&archive_revision={Uri.EscapeDataString(descriptor.ArchiveRevision)}"
-                    + $"&source_message_id={Uri.EscapeDataString(descriptor.SourceMessageId)}";
-        if (!string.IsNullOrWhiteSpace(descriptor.TailStartMessageId))
-        {
-            query += $"&tail_start_id={Uri.EscapeDataString(descriptor.TailStartMessageId)}";
-        }
-
-        if (IsRouteUnsupported(_routeSupport.CompactionRecall))
-        {
-            throw new NotSupportedException("The active OpenCode runtime does not expose compacted transcript range recall.");
-        }
-
-        using var operationCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _disposeCts.Token);
-        operationCts.CancelAfter(TranscriptWindowOperationTimeout);
-        await _transcriptWindowOperationLock.WaitAsync(operationCts.Token).ConfigureAwait(false);
-        try
-        {
-            using var document = await SendAndReadOptionalBoundedDocumentAsync(
-                HttpMethod.Get,
-                $"/session/{SessionId}/compacted_range?{query}",
-                TranscriptWindowBodyLimitBytes,
-                operationCts.Token).ConfigureAwait(false);
-            if (document is null)
-            {
-                MarkCompactionRecallRouteUnsupported();
-                throw new NotSupportedException("The active OpenCode runtime does not expose compacted transcript range recall.");
-            }
-
-            MarkCompactionRecallRouteSupported();
-            var result = ParseCompactedTranscriptRange(document.RootElement, descriptor, window.SourceGeneration);
-            var current = TranscriptWindow;
-            if (!string.Equals(current.SourceGeneration, window.SourceGeneration, StringComparison.Ordinal)
-                || !string.Equals(current.WindowRevision, window.WindowRevision, StringComparison.Ordinal)
-                || !current.ArchiveDescriptors.Any(candidate => candidate == descriptor))
-            {
-                return new OpenCodeCompactedTranscriptRange(
-                    new OpenCodeCompactionRangeReference(descriptor.MarkerId, descriptor.TailStartMessageId, descriptor.SourceMessageId),
-                    Array.Empty<OpenCodeMessage>(),
-                    false,
-                    "Compacted transcript range became stale while loading.")
-                {
-                    Status = OpenCodeCompactedTranscriptRangeStatus.Stale,
-                    SourceGeneration = current.SourceGeneration,
-                    ArchiveId = descriptor.ArchiveId,
-                    ArchiveRevision = descriptor.ArchiveRevision,
-                };
-            }
-
-            return result;
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested
-                                                 && !_disposeCts.IsCancellationRequested
-                                                 && operationCts.IsCancellationRequested)
-        {
-            throw new TimeoutException("OpenCode compacted transcript recall exceeded the 30 second safety deadline.");
-        }
-        finally
-        {
-            _transcriptWindowOperationLock.Release();
-        }
     }
 
     public Task<OpenCodeRuntimeActionResult> ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind action, CancellationToken cancellationToken = default)
@@ -5655,22 +5581,18 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             {
                 return;
             }
+            catch (InvalidDataException exception) when (!_disposed)
+            {
+                var terminal = new RuntimeTerminalEventException(
+                    NormalizeRuntimeOwnedErrorText(exception.Message),
+                    activeSessionDeleted: false);
+                await LatchAndNotifyTerminalEventAsync(sessionId, generation, terminal).ConfigureAwait(false);
+                return;
+            }
             catch (Exception) when (!_disposed)
             {
                 CloseEventWritePermit(sessionId, generation);
-                await _stateLock.WaitAsync().ConfigureAwait(false);
-                try
-                {
-                    if (IsCurrentEventLoopSession(sessionId, generation))
-                    {
-                        TranscriptWindow = TranscriptWindow with { Status = OpenCodeTranscriptWindowStatus.Stale };
-                    }
-                }
-                finally
-                {
-                    _stateLock.Release();
-                }
-                NotifyChanged(OpenCodeSessionChangeKind.Transcript);
+                QueueTranscriptBaselineRefresh("event-stream-disconnected");
 
                 try
                 {
@@ -5829,6 +5751,16 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 statusCode);
         }
 
+        try
+        {
+            OpenCodeSelectedEventProjection.RequireAcknowledgement(response);
+        }
+        catch
+        {
+            response.Dispose();
+            throw;
+        }
+
         return response;
     }
 
@@ -5836,7 +5768,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     {
         return string.IsNullOrWhiteSpace(sessionId)
             ? throw new InvalidOperationException("The filtered OpenCode event stream requires an active session identity.")
-            : $"/event?sessionID={Uri.EscapeDataString(sessionId)}";
+            : OpenCodeSelectedEventProjection.AddToPath($"/event?sessionID={Uri.EscapeDataString(sessionId)}");
     }
 
     private async Task HandleServerSentEventAsync(
@@ -6044,7 +5976,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                         setLastError: true,
                         cancellationToken,
                         deferPersistence: true).ConfigureAwait(false);
-                    QueueTranscriptWindowMaterialization("session-status-error");
+                    QueueTranscriptBaselineRefresh("session-status-error");
                     return;
                 }
 
@@ -6052,7 +5984,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 if (string.Equals(status.Type, "idle", StringComparison.OrdinalIgnoreCase)
                     && _eventTranscriptDirty)
                 {
-                    QueueTranscriptWindowMaterialization("session-status-idle");
+                    QueueTranscriptBaselineRefresh("session-status-idle");
                 }
                 return;
             case "session.idle":
@@ -6086,7 +6018,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 {
                     throw new InvalidDataException("OpenCode message.removed event did not contain a complete applicable removal fact.");
                 }
-                QueueTranscriptWindowMaterialization("message-removed");
+                QueueTranscriptBaselineRefresh("message-removed");
                 return;
             case "message.part.updated":
                 ObserveStagedAssistantPart(properties);
@@ -6110,7 +6042,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 {
                     throw new InvalidDataException("OpenCode message.part.removed event did not contain a complete applicable removal fact.");
                 }
-                QueueTranscriptWindowMaterialization("message-part-removed");
+                QueueTranscriptBaselineRefresh("message-part-removed");
                 return;
             case "session.updated":
                 Interlocked.Increment(ref _sessionInfoRevision);
@@ -6128,7 +6060,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 NotifyChanged(OpenCodeSessionChangeKind.Capabilities);
                 if (sessionInfoResult.RevertChanged || _eventTranscriptDirty)
                 {
-                    QueueTranscriptWindowMaterialization(sessionInfoResult.RevertChanged ? "session-revert-updated" : "session-updated");
+                    QueueTranscriptBaselineRefresh(sessionInfoResult.RevertChanged ? "session-revert-updated" : "session-updated");
                 }
                 return;
             case "todo.updated":
@@ -6157,11 +6089,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 }
                 QueueRefresh(OpenCodeSessionChangeKind.Children | OpenCodeSessionChangeKind.SessionCatalog | OpenCodeSessionChangeKind.Capabilities, "sse-event", CreateChildLifecycleReconcilePlan());
                 return;
-            case "session.compacted":
-                QueueTranscriptWindowMaterialization("session-compacted");
+            case "compaction.catalog.changed":
+                QueueTranscriptBaselineRefresh("compaction-catalog-changed");
                 return;
-            case "session.transcript.reconciled":
-                QueueTranscriptWindowMaterialization("session-transcript-reconciled");
+            case "session.compacted":
                 return;
             case "session.error":
                 var errorText = ExtractPromptErrorText(properties);
@@ -6172,7 +6103,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     _retryAttempt = null;
                     _retryMessage = null;
                     await ApplyUpstreamStatusAsync(IdleStatus, cancellationToken).ConfigureAwait(false);
-                    QueueTranscriptWindowMaterialization("session-aborted");
+                    QueueTranscriptBaselineRefresh("session-aborted");
                     return;
                 }
 
@@ -6184,7 +6115,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                         setLastError: true,
                         cancellationToken,
                         deferPersistence: true).ConfigureAwait(false);
-                    QueueTranscriptWindowMaterialization("session-error");
+                    QueueTranscriptBaselineRefresh("session-error");
                 }
                 else
                 {
@@ -6197,7 +6128,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
     }
 
-    private void QueueTranscriptWindowMaterialization(string source)
+    private void QueueTranscriptBaselineRefresh(string source)
     {
         _eventTranscriptDirty = false;
         QueueRefresh(
@@ -6299,7 +6230,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             or "session.deleted"
             or "session.diff"
             or "session.compacted"
-            or "session.transcript.reconciled"
+            or "compaction.catalog.changed"
             or "session.error";
     }
 
@@ -6361,8 +6292,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             {
                 ["state"] = State,
                 ["upstreamBusy"] = _upstreamBusy,
-                ["windowStatus"] = TranscriptWindow.Status,
-                ["descriptors"] = TranscriptWindow.ArchiveDescriptors.Count,
+                ["descriptors"] = TranscriptBaseline.Regions.Count,
             }, delivery.EventType, delivery.EventId, delivery.ConnectionEpoch, delivery.EventOrdinal);
             if (incident is not null
                 && delivery.EventType is "session.compacted" or "session.transcript.reconciled" or "session.status")
@@ -8082,10 +8012,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             var existing = _liveMessages.FirstOrDefault(message => string.Equals(message.Id, messageId, StringComparison.Ordinal));
             var message = ParseMessageInfo(info, existing?.Parts ?? Array.Empty<OpenCodeMessagePart>());
             var candidateMessages = UpsertLiveMessage(_liveMessages, message);
-            if (!FitsBoundedLiveTail(candidateMessages))
-            {
-                return false;
-            }
             if (_removedLiveMessageRevisions.ContainsKey(messageId)
                 && IsActivePendingSubmittedPrompt(null, out _))
             {
@@ -8293,10 +8219,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 var updatedMessage = message with { Parts = new ReadOnlyCollection<OpenCodeMessagePart>(parts) };
                 var candidateMessages = _liveMessages.ToArray();
                 candidateMessages[messageIndex] = updatedMessage;
-                if (!FitsBoundedLiveTail(candidateMessages))
-                {
-                    return false;
-                }
 
                 ReplaceLiveMessagePartList(messageIndex, updatedMessage, partIds);
                 UpdateCompletedLiveStreamingPartBoundary(message.Id, partId, isCompletedStreamingBoundary);
@@ -8374,10 +8296,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             };
             var candidateMessages = _liveMessages.ToArray();
             candidateMessages[messageIndex] = updatedMessage;
-            if (!FitsBoundedLiveTail(candidateMessages))
-            {
-                return false;
-            }
 
             ReplaceLiveMessagePartList(messageIndex, updatedMessage, GetLivePartIds(message.Id, message.Parts.Count));
             MarkPendingLiveMessage(messageId);
@@ -8541,16 +8459,11 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                             var updatedMessage = message with { Parts = new ReadOnlyCollection<OpenCodeMessagePart>(parts) };
                             var candidateMessages = _liveMessages.ToArray();
                             candidateMessages[messageIndex] = updatedMessage;
-                            if (!FitsBoundedLiveTail(candidateMessages))
-                            {
-                                rejectReason = "tail-limit";
-                            }
-                            else
                             {
                                 ReplaceLiveMessagePartList(messageIndex, updatedMessage, partIds);
                                 MarkPendingLivePart(message.Id, validPartId);
                                 _liveTranscriptRevision++;
-                                PublishBoundedStaleLiveTranscriptWindow();
+                                PublishLiveTranscriptBaseline();
                                 RebuildCombinedState();
                                 RefreshStreamingCompactionBoundaries();
                                 _pendingStreamingDeltaCharacters += validDelta.Length;
@@ -8789,7 +8702,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private OpenCodeSessionChangeKind ApplyLiveTranscriptMutation()
     {
         _liveTranscriptRevision++;
-        PublishBoundedStaleLiveTranscriptWindow();
+        PublishLiveTranscriptBaseline();
         RebuildCombinedState();
         UpdateCapabilitiesFromMessages(Messages);
         RefreshStreamingCompactionBoundaries();
@@ -10685,38 +10598,13 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                             changedKind |= OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity | OpenCodeSessionChangeKind.Capabilities;
                             pendingLiveMessageCountBeforeMerge = _pendingLiveMessageIds.Count;
                             pendingLivePartCountBeforeMerge = CountPendingLivePartIds();
-                            var priorWindow = TranscriptWindow;
-                            var returnedWindow = loadedMessages.Window;
-                            CurrentCompactionIncident?.Record("runtime.window-merge", "evaluating", new Dictionary<string, object?>
-                            {
-                                ["source"] = NormalizeDiagnosticRefreshSource(source),
-                                ["priorStatus"] = priorWindow.Status,
-                                ["priorDescriptors"] = priorWindow.ArchiveDescriptors.Count,
-                                ["returnedStatus"] = returnedWindow?.Status ?? OpenCodeTranscriptWindowStatus.Stale,
-                                ["returnedDescriptors"] = returnedWindow?.ArchiveDescriptors.Count ?? 0,
-                                ["liveRevisionChanged"] = _liveTranscriptRevision != refreshStartedRevision,
-                                ["pendingLiveMessages"] = pendingLiveMessageCountBeforeMerge,
-                                ["pendingLiveParts"] = pendingLivePartCountBeforeMerge,
-                            });
-                            loadedMessages = MergeRefreshedSnapshotWithLiveState(loadedMessages, refreshStartedRevision);
+                            loadedMessages = ConvergeBaselineWithLiveState(loadedMessages, refreshStartedRevision);
                             _liveMessages = loadedMessages.Messages;
                             _livePartIdsByMessageId = loadedMessages.PartIdsByMessageId;
-                            TranscriptWindow = loadedMessages.Window
-                                               ?? OpenCodeTranscriptWindow.Empty(SessionId, OpenCodeTranscriptWindowStatus.Stale);
-                            CurrentCompactionIncident?.Record("runtime.window-merge", "applied", new Dictionary<string, object?>
-                            {
-                                ["priorStatus"] = priorWindow.Status,
-                                ["returnedStatus"] = returnedWindow?.Status ?? OpenCodeTranscriptWindowStatus.Stale,
-                                ["resultStatus"] = TranscriptWindow.Status,
-                                ["priorDescriptors"] = priorWindow.ArchiveDescriptors.Count,
-                                ["returnedDescriptors"] = returnedWindow?.ArchiveDescriptors.Count ?? 0,
-                                ["resultDescriptors"] = TranscriptWindow.ArchiveDescriptors.Count,
-                                ["completeToStale"] = returnedWindow?.Status == OpenCodeTranscriptWindowStatus.Complete
-                                    && TranscriptWindow.Status == OpenCodeTranscriptWindowStatus.Stale,
-                            });
+                            TranscriptBaseline = loadedMessages.Baseline ?? OpenCodeTranscriptBaseline.Empty;
+                            RetireSelectedRegionIfCatalogChanged();
                             RebuildCombinedState();
-                            if (TranscriptWindow.Status == OpenCodeTranscriptWindowStatus.Complete
-                                && loadedMessages.WorkBoundaries is not null)
+                            if (loadedMessages.WorkBoundaries is not null)
                             {
                                 WorkBoundaries = loadedMessages.WorkBoundaries;
                                 SetRouteState(
@@ -11673,154 +11561,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             .Trim();
     }
 
-    private LiveMessageSnapshot MergeRefreshedSnapshotWithLiveState(LiveMessageSnapshot refreshed, long refreshStartedRevision)
-    {
-        var preserveLiveTranscriptRace = _liveTranscriptRevision != refreshStartedRevision;
-        refreshed = ApplyLiveRemovalTombstones(refreshed, refreshStartedRevision);
-        var authoritativeCompleteWithoutOverlap = !preserveLiveTranscriptRace
-            && refreshed.Window?.Status == OpenCodeTranscriptWindowStatus.Complete;
-        if (_liveMessages.Count == 0)
-        {
-            return refreshed;
-        }
-
-        var hasPendingLiveSseState = HasPendingLiveSseState();
-        var acceptAuthoritativeCompactedWindow = authoritativeCompleteWithoutOverlap
-            && !hasPendingLiveSseState
-            && refreshed.Window!.ArchiveDescriptors.Count > 0;
-        var preserveRuntimeTerminalState = acceptAuthoritativeCompactedWindow
-            && HasRuntimeTerminalPromptStateNotCaughtUpByRefresh(refreshed.Messages);
-        var preserveGeneralLiveState = preserveLiveTranscriptRace
-            || (!acceptAuthoritativeCompactedWindow && ShouldPreserveLiveStateOnRefresh(refreshed.Messages));
-        if (!preserveGeneralLiveState && !hasPendingLiveSseState && !preserveRuntimeTerminalState)
-        {
-            return refreshed;
-        }
-
-        var messages = refreshed.Messages.ToList();
-        var partIdsByMessageId = refreshed.PartIdsByMessageId.ToDictionary(
-            pair => pair.Key,
-            pair => pair.Value.ToList(),
-            StringComparer.Ordinal);
-
-        foreach (var liveMessage in _liveMessages)
-        {
-            var refreshedIndex = messages.FindIndex(message => string.Equals(message.Id, liveMessage.Id, StringComparison.Ordinal));
-            var livePartIds = GetLivePartIdsSnapshot(liveMessage, _livePartIdsByMessageId);
-            var hasPendingLiveMessage = IsPendingLiveMessage(liveMessage.Id);
-            if (refreshedIndex < 0)
-            {
-                if (TryCoalesceEquivalentActivePendingSubmittedPrompt(messages, partIdsByMessageId, liveMessage))
-                {
-                    continue;
-                }
-
-                if (TrySuppressRefreshedProvisionalActivePendingSubmittedPrompt(messages, partIdsByMessageId, liveMessage))
-                {
-                    messages = messages
-                        .Where(message => !string.Equals(message.Id, _activePendingSubmittedPromptProvisionalMessageId, StringComparison.Ordinal))
-                        .ToList();
-                    if (!string.IsNullOrWhiteSpace(_activePendingSubmittedPromptProvisionalMessageId))
-                    {
-                        partIdsByMessageId.Remove(_activePendingSubmittedPromptProvisionalMessageId);
-                    }
-                }
-
-                if (authoritativeCompleteWithoutOverlap
-                    && hasPendingLiveMessage
-                    && !_optimisticRollbackMessageIds.Contains(liveMessage.Id)
-                    && !IsActiveSubmittedPromptMessageId(liveMessage.Id)
-                    && !string.Equals(_activePendingSubmittedPromptProvisionalMessageId, liveMessage.Id, StringComparison.Ordinal)
-                    && !IsRuntimeTerminalPromptMessage(liveMessage)
-                    && !IsPromptForRuntimeTerminalPromptMessage(liveMessage.Id))
-                {
-                    ClearPendingLiveMessage(liveMessage.Id);
-                    continue;
-                }
-
-                if (!preserveGeneralLiveState
-                    && !hasPendingLiveMessage
-                    && !IsRuntimeTerminalPromptMessage(liveMessage)
-                    && !IsPromptForRuntimeTerminalPromptMessage(liveMessage.Id))
-                {
-                    continue;
-                }
-
-                messages = UpsertLiveMessage(messages, liveMessage).ToList();
-                partIdsByMessageId[liveMessage.Id] = livePartIds;
-                continue;
-            }
-
-            var refreshedMessage = messages[refreshedIndex];
-            var refreshedPartIds = GetLivePartIdsSnapshot(refreshedMessage, partIdsByMessageId);
-            var isAuthoritativeCompletedFinalOutput = refreshed.WorkBoundaryFactsValid
-                && refreshed.WorkBoundaries?.Any(boundary =>
-                    boundary.IsComplete
-                    && string.Equals(boundary.FinalOutputMessageId, refreshedMessage.Id, StringComparison.Ordinal)) == true;
-            var activeSubmittedPromptRefresh = IsActiveSubmittedPromptMessageId(liveMessage.Id)
-                && IsActiveSubmittedPromptMessageId(refreshedMessage.Id)
-                && _optimisticRollbackMessageIds.Contains(liveMessage.Id);
-            (OpenCodeMessage Message, List<string> PartIds) adoptedSubmittedPromptRefresh = (liveMessage, livePartIds.ToList());
-            var activeSubmittedPromptRefreshAccepted = activeSubmittedPromptRefresh
-                && TryAdoptActiveSubmittedPromptRefresh(refreshedMessage, refreshedPartIds, liveMessage, livePartIds, out adoptedSubmittedPromptRefresh);
-            if (!activeSubmittedPromptRefresh || activeSubmittedPromptRefreshAccepted || IsActiveSubmittedPromptAccepted(liveMessage.Id))
-            {
-                _optimisticRollbackMessageIds.Remove(liveMessage.Id);
-                ClearActivePendingSubmittedPromptProvisionalAliasWhenNoRollbackPending();
-            }
-
-            ClearCaughtUpPendingLiveState(
-                refreshedMessage,
-                refreshedPartIds,
-                liveMessage,
-                livePartIds,
-                isAuthoritativeCompletedFinalOutput);
-            (OpenCodeMessage Message, List<string> PartIds) merged;
-            if (isAuthoritativeCompletedFinalOutput)
-            {
-                merged = (refreshedMessage, refreshedPartIds.ToList());
-            }
-            else if (activeSubmittedPromptRefreshAccepted)
-            {
-                merged = adoptedSubmittedPromptRefresh;
-            }
-            else if (activeSubmittedPromptRefresh)
-            {
-                merged = (liveMessage, livePartIds.ToList());
-            }
-            else
-            {
-                merged = preserveGeneralLiveState
-                    ? PreserveLongerLiveTextParts(refreshedMessage, refreshedPartIds, liveMessage, livePartIds)
-                    : (refreshedMessage, refreshedPartIds.ToList());
-                if (IsPendingLiveMessage(liveMessage.Id))
-                {
-                    merged = PreservePendingLiveState(merged.Message, merged.PartIds, liveMessage, livePartIds);
-                }
-            }
-
-            messages[refreshedIndex] = merged.Message;
-            partIdsByMessageId[merged.Message.Id] = merged.PartIds;
-        }
-
-        var mergedMessages = messages.ToReadOnly();
-        var window = refreshed.Window;
-        if (window is not null
-            && (preserveLiveTranscriptRace
-                || HasPendingLiveSseState()
-                || !mergedMessages.SequenceEqual(refreshed.Messages)))
-        {
-            window = window with { Status = OpenCodeTranscriptWindowStatus.Stale };
-        }
-
-        return refreshed with
-        {
-            Messages = mergedMessages,
-            PartIdsByMessageId = partIdsByMessageId,
-            Window = window,
-        };
-    }
-
     private int CountPendingLivePartIds()
     {
         return _pendingLivePartIdsByMessageId.Values.Sum(static partIds => partIds.Count);
@@ -12164,18 +11904,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             ClearLivePartRemovalTombstone(messageId, partId);
         }
 
-        var mergedMessages = messages.ToReadOnly();
-        var window = refreshed.Window;
-        if (window is not null && !mergedMessages.SequenceEqual(refreshed.Messages))
-        {
-            window = window with { Status = OpenCodeTranscriptWindowStatus.Stale };
-        }
-
         return refreshed with
         {
-            Messages = mergedMessages,
+            Messages = messages.ToReadOnly(),
             PartIdsByMessageId = partIdsByMessageId,
-            Window = window,
         };
     }
 
@@ -12942,7 +12674,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private async Task<LiveMessageSnapshot> LoadMessagesAsync(CancellationToken cancellationToken)
     {
-        return await LoadTranscriptWindowSnapshotAsync(cancellationToken).ConfigureAwait(false);
+        return await LoadTranscriptBaselineSnapshotAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<UpstreamSessionStatus> LoadSessionStatusAsync(CancellationToken cancellationToken, string? targetSessionId = null)
@@ -14515,10 +14247,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         {
             EnsureInitialized();
             var candidateMessages = UpsertLiveMessage(_liveMessages, parsed.Message);
-            if (!FitsBoundedLiveTail(candidateMessages))
-            {
-                throw new InvalidDataException("The committed OpenCode noReply response exceeds the bounded live transcript tail.");
-            }
 
             _liveMessages = candidateMessages;
             _livePartIdsByMessageId[parsed.Message.Id] = parsed.PartIds.ToList();
@@ -15547,7 +15275,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         ClearVerifiedCompletedTaskReceipts();
         _refreshGeneration++;
         SessionId = string.Empty;
-        TranscriptWindow = OpenCodeTranscriptWindow.Empty(string.Empty);
+        TranscriptBaseline = OpenCodeTranscriptBaseline.Empty;
+        SelectedCompactionRegion = OpenCodeCompactionRegionBody.Empty;
         Title = null;
         LastError = null;
         _shareUri = null;
@@ -15848,7 +15577,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             ["kind"] = (int)kind,
             ["state"] = State,
             ["messages"] = Messages.Count,
-            ["descriptors"] = TranscriptWindow.ArchiveDescriptors.Count,
+            ["descriptors"] = TranscriptBaseline.Regions.Count,
             ["causeEventToken"] = _activeCompactionEventToken,
         });
         PublishObservers(_changedObservers, new OpenCodeSessionChangedEventArgs(kind));
@@ -16213,9 +15942,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private sealed record LiveMessageSnapshot(
         IReadOnlyList<OpenCodeMessage> Messages,
         Dictionary<string, List<string>> PartIdsByMessageId,
-        OpenCodeTranscriptWindow? Window = null,
         IReadOnlyList<OpenCodeTranscriptWorkBoundary>? WorkBoundaries = null,
-        bool WorkBoundaryFactsValid = true);
+        bool WorkBoundaryFactsValid = true,
+        OpenCodeTranscriptBaseline? Baseline = null);
 
     private sealed record TodoItemsLoadResult(
         IReadOnlyList<OpenCodeTodoItem> Items,

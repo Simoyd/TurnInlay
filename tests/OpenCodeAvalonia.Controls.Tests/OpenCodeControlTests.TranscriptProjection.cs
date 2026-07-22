@@ -1611,10 +1611,9 @@ public sealed partial class OpenCodeControlTests
             await control.DrainArchiveMaterializationAsync();
 
             Assert.Empty(ReadProperty<IEnumerable<object>>(summary, "Messages"));
-            var coordinators = typeof(OpenCodeControl).GetField(
+            Assert.Null(typeof(OpenCodeControl).GetField(
                 "SourceArchiveCoordinators",
-                BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
-            Assert.Equal(0, ReadProperty<int>(coordinators, "Count"));
+                BindingFlags.Static | BindingFlags.NonPublic));
             window.Close();
             await fakeSession.DisposeAsync();
             return true;
@@ -2044,16 +2043,11 @@ public sealed partial class OpenCodeControlTests
 
         summary.RestoreExpansionState(isExpanded: true, hasOperatorExpansionState: true);
         var generation = summary.BeginFallbackRecall();
-        var applied = summary.ApplyFallbackRecall(generation, new OpenCodeCompactedTranscriptRange(
-            new OpenCodeCompactionRangeReference("marker-1", "tail-1", "msg-compact"),
+        var applied = summary.ApplyFallbackRecall(generation, new OpenCodeCompactionRegionBody(
+            summary.Descriptor,
+            OpenCodeCompactionRegionBodyStatus.Complete,
             protocolMessages,
-            true)
-        {
-            Status = OpenCodeCompactedTranscriptRangeStatus.Complete,
-            SourceGeneration = "generation-1",
-            ArchiveId = "archive-1",
-            ArchiveRevision = "revision-1",
-        });
+            null));
 
         Assert.False(applied);
         Assert.Empty(summary.Messages);
@@ -2082,10 +2076,10 @@ public sealed partial class OpenCodeControlTests
 
         summary.RestoreExpansionState(isExpanded: true, hasOperatorExpansionState: true);
         var generation = summary.BeginFallbackRecall();
-        var applied = summary.ApplyFallbackRecall(generation, new OpenCodeCompactedTranscriptRange(
-            new OpenCodeCompactionRangeReference("marker-other", "tail-1", "msg-compact"),
+        var applied = summary.ApplyFallbackRecall(generation, new OpenCodeCompactionRegionBody(
+            new OpenCodeCompactionRegionDescriptor("msg-start", "marker-other", "cursor-other", 1, 1, 1, "msg-summary", "Summary preview"),
+            OpenCodeCompactionRegionBodyStatus.Complete,
             [CreateTestMessage("msg-runtime-archive", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("runtime archive")])],
-            true,
             null));
 
         Assert.False(applied);

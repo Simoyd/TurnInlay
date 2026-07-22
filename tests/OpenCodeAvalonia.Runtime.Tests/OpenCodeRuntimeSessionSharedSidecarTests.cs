@@ -7666,7 +7666,9 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             {
                 lock (_sync)
                 {
-                    _eventRequestPaths.Add(request.RequestUri?.PathAndQuery ?? path);
+                    _eventRequestPaths.Add((request.RequestUri?.PathAndQuery ?? path)
+                        .Replace("&oca_event_projection=transcript-history-v1", string.Empty, StringComparison.Ordinal)
+                        .Replace("?oca_event_projection=transcript-history-v1", string.Empty, StringComparison.Ordinal));
                 }
 
                 if (RejectFilteredEventStreams && !string.IsNullOrWhiteSpace(request.RequestUri?.Query))
@@ -7686,6 +7688,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                     Content = new StreamContent(stream),
                 };
                 response.Content.Headers.ContentType = MediaTypeHeaderValue.Parse("text/event-stream");
+                response.Headers.Add("X-OpenCode-Avalonia-Event-Projection", "transcript-history-v1");
                 return response;
             }
 
@@ -7693,7 +7696,8 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             {
                 lock (_sync)
                 {
-                    _globalEventRequestPaths.Add(request.RequestUri?.PathAndQuery ?? path);
+                    _globalEventRequestPaths.Add((request.RequestUri?.PathAndQuery ?? path)
+                        .Replace("?oca_event_projection=transcript-history-v1", string.Empty, StringComparison.Ordinal));
                     _globalEventRequests.Add(new CapturedRequest(path, authorization, workspaceHeader));
                 }
 
@@ -7740,7 +7744,15 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                     Content = new StreamContent(stream),
                 };
                 response.Content.Headers.ContentType = MediaTypeHeaderValue.Parse("text/event-stream");
+                response.Headers.Add("X-OpenCode-Avalonia-Event-Projection", "transcript-history-v1");
                 return response;
+            }
+
+            if (request.Method == HttpMethod.Get
+                && path.StartsWith("/session/", StringComparison.Ordinal)
+                && path.EndsWith("/compaction", StringComparison.Ordinal))
+            {
+                return JsonResponse(new { items = Array.Empty<object>() });
             }
 
             if (request.Method == HttpMethod.Get && path == "/session/status")
@@ -7767,6 +7779,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 
                 if (request.Method == HttpMethod.Get && suffix == "/message")
                 {
+                    Interlocked.Increment(ref _transcriptWindowRequestCount);
                     lock (_sync)
                     {
                         _messageRequestPaths.Add(request.RequestUri?.PathAndQuery ?? path);

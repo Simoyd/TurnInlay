@@ -11,6 +11,7 @@ public sealed partial class OpenCodeRuntimeSession
 {
     private const int TransportErrorBodyLimitBytes = 64 * 1024;
     private const int TransportPublicErrorLimitCharacters = 2_000;
+    private const int SingleMessageBodyLimitBytes = 80 * 1024 * 1024;
     private static readonly TimeSpan TransportDeadline = TimeSpan.FromSeconds(30);
     private static readonly RuntimeHttpResponseProfile Metadata512K = new(512 * 1024, 512 * 1024, 32, 1_572_864);
     private static readonly RuntimeHttpResponseProfile Facts8M = new(8 * 1024 * 1024, 8 * 1024 * 1024, 32, 24 * 1024 * 1024);

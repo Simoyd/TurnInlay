@@ -38,6 +38,10 @@ public partial class OpenCodeControl
         if (_activeSession is not null)
         {
             _activeSession.Changed -= OnSessionChanged;
+            if (_activeSession is IOpenCodeTranscriptHistorySession previousHistory)
+            {
+                previousHistory.DetachTranscriptPresentation(this);
+            }
         }
 
         _activeSession = session;
@@ -52,6 +56,10 @@ public partial class OpenCodeControl
 
         if (session is not null)
         {
+            if (session is IOpenCodeTranscriptHistorySession history)
+            {
+                history.AttachTranscriptPresentation(this);
+            }
             session.Changed += OnSessionChanged;
         }
 
@@ -70,6 +78,10 @@ public partial class OpenCodeControl
         if (previous is not null)
         {
             previous.Changed -= OnSessionChanged;
+            if (previous is IOpenCodeTranscriptHistorySession history)
+            {
+                history.DetachTranscriptPresentation(this);
+            }
         }
 
         _activeSession = null;
@@ -364,7 +376,7 @@ public partial class OpenCodeControl
                 {
                     ["scope"] = (int)scope,
                     ["messages"] = appliedRuntime.Messages.Count,
-                    ["descriptors"] = appliedRuntime.TranscriptWindow.ArchiveDescriptors.Count,
+                    ["descriptors"] = appliedRuntime.TranscriptBaseline.Regions.Count,
                     ["state"] = appliedRuntime.State,
                 });
             }
