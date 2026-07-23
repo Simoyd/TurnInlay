@@ -64,7 +64,6 @@ public sealed class MainWindow : Window
     private readonly List<ZellijSampleTab> _tabs;
     private readonly ZellijSampleHostSettings _settings;
     private readonly string? _paneStorageRoot;
-    private readonly string _compactionIncidentDiagnosticsRoot;
     private readonly List<ZellijSampleModalMessage> _startupModalMessages = [];
     private readonly HashSet<string> _workspacesPendingRemoval = new(StringComparer.Ordinal);
     private readonly IReadOnlyList<ZellijSamplePane> _seededPanes;
@@ -216,7 +215,6 @@ public sealed class MainWindow : Window
     {
         _settings = settings;
         _paneStorageRoot = ResolvePaneStorageRoot(settings);
-        _compactionIncidentDiagnosticsRoot = ResolveCompactionIncidentDiagnosticsRoot(settings, _paneStorageRoot);
         _shellStateAutosaveTimer.Tick += OnShellStateAutosaveTimerTick;
         _promptDraftPersistenceTimer.Tick += OnPromptDraftPersistenceTimerTick;
         _layoutDocument = ZellijLayoutParser.Parse(ZellijSampleLayouts.LayoutText);
@@ -3439,7 +3437,7 @@ public sealed class MainWindow : Window
                                           && CanRefreshExistingPaneSlots(paneSlotAssignments);
             var willRebuildPaneGrid = !canCommitStableLayout && !canRefreshExistingSlots;
             var controlsToDrain = GetControlsThatWillDetach(paneSlotAssignments, visiblePaneIds, willRebuildPaneGrid);
-            await Task.WhenAll(controlsToDrain.Select(control => control.DrainArchiveMaterializationAsync()));
+            await Task.WhenAll(controlsToDrain.Select(control => control.DrainPresentationAsync()));
             cancellationToken.ThrowIfCancellationRequested();
             if (generation != _renderGeneration)
             {
@@ -5265,7 +5263,6 @@ public sealed class MainWindow : Window
             RestoreLatestAutosaveOnStart = false,
             PreferredModel = ToModelSelection(sessionRunTarget) ?? (pane.RestoredSessionId is null && includeFreshPreferredModel ? pane.PreferredModel : null),
             PreferredAgent = sessionRunTarget?.Agent,
-            CompactionIncidentDiagnosticsRoot = _compactionIncidentDiagnosticsRoot,
         };
     }
 
@@ -8986,36 +8983,6 @@ public sealed class MainWindow : Window
         return string.IsNullOrWhiteSpace(shellStateRoot)
             ? null
             : Path.Combine(shellStateRoot, "runtime-storage");
-    }
-
-    internal static string ResolveCompactionIncidentDiagnosticsRoot(
-        ZellijSampleHostSettings settings,
-        string? paneStorageRoot = null)
-    {
-        if (!string.IsNullOrWhiteSpace(paneStorageRoot))
-        {
-            var runtimeStorageRoot = Path.GetFullPath(paneStorageRoot);
-            var hostStateRoot = Directory.GetParent(runtimeStorageRoot)?.FullName;
-            if (!string.IsNullOrWhiteSpace(hostStateRoot))
-            {
-                return Path.Combine(hostStateRoot, "compaction-incidents");
-            }
-        }
-
-        if (!string.IsNullOrWhiteSpace(settings.ShellStatePath))
-        {
-            var shellStateRoot = Path.GetDirectoryName(Path.GetFullPath(settings.ShellStatePath));
-            if (!string.IsNullOrWhiteSpace(shellStateRoot))
-            {
-                return Path.Combine(shellStateRoot, "compaction-incidents");
-            }
-        }
-
-        var localData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        var root = string.IsNullOrWhiteSpace(localData)
-            ? Path.GetTempPath()
-            : localData;
-        return Path.Combine(root, "OpenCodeAvalonia", "ZellijSampleHost", "compaction-incidents");
     }
 
     private bool TrackPaneSessionIdentity(ZellijSamplePane pane)

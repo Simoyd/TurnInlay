@@ -286,6 +286,57 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task VisualAttachDetachAndRemountOwnTranscriptPresentationLifetime()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var session = FakeSession.CreateWithState(OpenCodeSessionState.Ready, "Ready");
+            var control = new OpenCodeControl { Session = session };
+            Assert.Null(session.TranscriptPresentationOwner);
+
+            var descriptor = new OpenCodeCompactionRegionDescriptor(
+                "msg-start",
+                "marker-1",
+                "cursor-1",
+                1,
+                1,
+                1,
+                "msg-summary",
+                "summary");
+            session.TranscriptBaseline = new OpenCodeTranscriptBaseline([descriptor], Array.Empty<OpenCodeMessage>());
+
+            var firstWindow = new Window { Content = control };
+            firstWindow.Show();
+            await Task.Delay(100);
+            Assert.Same(control, session.TranscriptPresentationOwner);
+            Assert.Equal(1, session.TranscriptPresentationAttachCallCount);
+
+            await session.SelectCompactionRegionAsync(descriptor);
+            Assert.Equal(OpenCodeCompactionRegionBodyStatus.Complete, session.SelectedCompactionRegion.Status);
+
+            firstWindow.Content = null;
+            await Task.Delay(100);
+            Assert.Null(session.TranscriptPresentationOwner);
+            Assert.Equal(1, session.TranscriptPresentationDetachCallCount);
+            Assert.Equal(OpenCodeCompactionRegionBodyStatus.None, session.SelectedCompactionRegion.Status);
+
+            var secondWindow = new Window { Content = control };
+            secondWindow.Show();
+            await Task.Delay(100);
+            Assert.Same(control, session.TranscriptPresentationOwner);
+            Assert.Equal(2, session.TranscriptPresentationAttachCallCount);
+
+            secondWindow.Close();
+            firstWindow.Close();
+            await Task.Delay(100);
+            Assert.Null(session.TranscriptPresentationOwner);
+            Assert.Equal(2, session.TranscriptPresentationDetachCallCount);
+            await session.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public void SyntheticTranscriptProjectionKeysPreserveGeneratedValues()
     {
         Assert.StartsWith("oca-working:v2:", OpenCodeTranscriptProjectionKeys.CreateWorkingMessageId("work", OpenCodeTranscriptProjectionKeys.SpanPre), StringComparison.Ordinal);
@@ -309,8 +360,6 @@ public sealed partial class OpenCodeControlTests
         Assert.Equal("v1:reasoning|message:msg|part:3", OpenCodeTranscriptProjectionKeys.CreateReasoningExpansionKey("msg", 3));
         Assert.Equal("v2:tool|m:bXNn|c:Y2FsbC0x", OpenCodeTranscriptProjectionKeys.CreateToolCallExpansionKey("msg", "call-1"));
         Assert.Equal("v2:tool|m:dW5rbm93bg|o:4|n:YWJjZGVm", OpenCodeTranscriptProjectionKeys.CreateToolOrdinalExpansionKey(string.Empty, 4, "abcdef"));
-        Assert.Equal("v1:tool|message:msg|call:call-1", OpenCodeTranscriptProjectionKeys.CreateLegacyToolCallExpansionKey("msg", "call-1"));
-        Assert.Equal("v1:tool|message:unknown|ordinal:4|hash:abcdef", OpenCodeTranscriptProjectionKeys.CreateLegacyToolOrdinalExpansionKey(string.Empty, 4, "abcdef"));
         Assert.Equal("msg:working", OpenCodeTranscriptProjectionKeys.CreateWorkingBlockKey("msg"));
         Assert.Equal("msg:compaction-summary", OpenCodeTranscriptProjectionKeys.CreateCompactionSummaryBlockKey("msg"));
         Assert.Equal("msg:generated-context:2", OpenCodeTranscriptProjectionKeys.CreateGeneratedContextBlockKey("msg", 2));
@@ -337,7 +386,6 @@ public sealed partial class OpenCodeControlTests
         Assert.False(OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey("v2:tool|m:bXNn|o:01|n:YmFzaA"));
         Assert.False(OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey("v2:tool|m:bXNn|o:1|n:"));
         Assert.False(OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey("v1:tool|message:msg|call:call-1"));
-        Assert.True(OpenCodeTranscriptProjectionKeys.IsLegacyToolExpansionKey("v1:tool|message:msg|call:call-1"));
         Assert.True(OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey("v1:working|message:msg"));
         Assert.True(OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey("v1:generated-context|message:msg|part:2"));
         Assert.False(OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey("v1:compaction-summary|message:msg"));
@@ -399,7 +447,7 @@ public sealed partial class OpenCodeControlTests
             typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.ExecuteShellCommandAsync), [typeof(OpenCodeShellCommandInvocation), typeof(CancellationToken)])!,
             typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.ExecuteRuntimeActionAsync), [typeof(OpenCodeRuntimeActionKind), typeof(CancellationToken)])!,
             typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.ExecuteRuntimeActionAsync), [typeof(OpenCodeRuntimeActionInvocation), typeof(CancellationToken)])!,
-            typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.DrainArchiveMaterializationAsync))!,
+            typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.DrainPresentationAsync))!,
             typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.ExportSessionSnapshotAsync))!,
             typeof(OpenCodeControl).GetMethod(nameof(OpenCodeControl.ImportSessionSnapshotAsync), [typeof(OpenCodeSessionSnapshot), typeof(CancellationToken)])!,
             typeof(OpenCodeControl).GetEvent(nameof(OpenCodeControl.PromptSubmitted))!,

@@ -206,10 +206,10 @@ public partial class OpenCodeControl
         }
 
         started = true;
-        return _archivePreSyncDrainTask = DrainArchiveMaterializationAsync();
+        return _archivePreSyncDrainTask = DrainPresentationAsync();
     }
 
-    public async Task DrainArchiveMaterializationAsync()
+    public async Task DrainPresentationAsync()
     {
         Interlocked.Increment(ref _archiveTransitionGeneration);
         await _archiveTransitionGate.WaitAsync().ConfigureAwait(false);

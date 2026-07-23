@@ -1,0 +1,74 @@
+using System.Text.Json;
+using OpenCodeAvalonia.Runtime;
+
+namespace OpenCodeAvalonia.Runtime.Tests;
+
+public sealed class TranscriptSynchronizationPolicyTests
+{
+    [Fact]
+    public void SelectedEventCoalescerKeepsLatestAdjacentCompletePartPayload()
+    {
+        const string first = """
+            {"type":"message.part.updated","properties":{"sessionID":"s","part":{"id":"p","messageID":"m","sessionID":"s","type":"text","text":"first"}}}
+            """;
+        const string second = """
+            {"type":"message.part.updated","properties":{"sessionID":"s","part":{"id":"p","messageID":"m","sessionID":"s","type":"text","text":"second"}}}
+            """;
+
+        Assert.True(OpenCodeSelectedEventCoalescer.TryMerge("d", first, "d", second, out var merged));
+        Assert.Equal(second, merged);
+    }
+
+    [Fact]
+    public void SelectedEventCoalescerConcatenatesOnlyAdjacentFullKeyTextDeltas()
+    {
+        const string first = """
+            {"type":"message.part.delta","properties":{"sessionID":"s","messageID":"m","partID":"p","field":"text","delta":"a"}}
+            """;
+        const string second = """
+            {"type":"message.part.delta","properties":{"sessionID":"s","messageID":"m","partID":"p","field":"text","delta":"b"}}
+            """;
+
+        Assert.True(OpenCodeSelectedEventCoalescer.TryMerge("d", first, "d", second, out var merged));
+        using var document = JsonDocument.Parse(merged);
+        Assert.Equal("ab", document.RootElement.GetProperty("properties").GetProperty("delta").GetString());
+        Assert.False(OpenCodeSelectedEventCoalescer.TryMerge("d1", first, "d2", second, out _));
+    }
+
+    [Theory]
+    [InlineData("load failed")]
+    [InlineData("Network connection was lost")]
+    [InlineData("ECONNRESET")]
+    [InlineData("socket hang up")]
+    public void RetryClassifierAllowsOnlyNamedTransientGetFailures(string message)
+    {
+        Assert.True(TranscriptGetRetryPolicy.IsTransient(new HttpRequestException(message)));
+        Assert.False(TranscriptGetRetryPolicy.ShouldRetry(HttpMethod.Post, new HttpRequestException(message), 1));
+        Assert.True(TranscriptGetRetryPolicy.ShouldRetry(HttpMethod.Get, new HttpRequestException(message), 1));
+        Assert.False(TranscriptGetRetryPolicy.ShouldRetry(HttpMethod.Get, new HttpRequestException(message), 3));
+    }
+
+    [Fact]
+    public void RetryScheduleIsThreeAttemptsInsideOneAggregateDeadline()
+    {
+        Assert.Equal([TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(1)], TranscriptGetRetryPolicy.Delays);
+        Assert.Equal(3, TranscriptGetRetryPolicy.MaximumAttempts);
+        Assert.Equal(TimeSpan.FromSeconds(30), TranscriptGetRetryPolicy.AggregateDeadline);
+    }
+
+    [Fact]
+    public void SelectedEventProjectionUsesFixedSelectorAndExactAcknowledgement()
+    {
+        var path = OpenCodeSelectedEventProjection.AddToPath("/event?sessionID=s");
+        Assert.Equal("/event?sessionID=s&oca_event_projection=transcript-history-v1", path);
+        using var accepted = new HttpResponseMessage();
+        accepted.Headers.Add(OpenCodeSelectedEventProjection.AcknowledgementHeaderName, OpenCodeSelectedEventProjection.Selector);
+        OpenCodeSelectedEventProjection.RequireAcknowledgement(accepted);
+
+        using var missing = new HttpResponseMessage();
+        Assert.Throws<InvalidDataException>(() => OpenCodeSelectedEventProjection.RequireAcknowledgement(missing));
+        using var wrong = new HttpResponseMessage();
+        wrong.Headers.Add(OpenCodeSelectedEventProjection.AcknowledgementHeaderName, "unknown");
+        Assert.Throws<InvalidDataException>(() => OpenCodeSelectedEventProjection.RequireAcknowledgement(wrong));
+    }
+}

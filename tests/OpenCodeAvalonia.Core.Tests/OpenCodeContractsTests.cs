@@ -311,7 +311,6 @@ public sealed class OpenCodeContractsTests
             typeof(IOpenCodeTranscriptHistorySession),
             typeof(IOpenCodeRuntimeActionSession),
             typeof(IOpenCodeTaskProgressSession),
-            typeof(IOpenCodeTranscriptWorkBoundarySession),
             typeof(IOpenCodeSnapshotSession),
         ];
 
@@ -352,11 +351,9 @@ public sealed class OpenCodeContractsTests
         {
             SupportsTaskProgress = true,
             SupportsSessionCatalog = true,
-            SupportsAuthoritativeWorkBoundaries = true,
             SupportsActiveRunPromptFollowUp = true,
             TaskProgressRouteState = OpenCodeRuntimeRouteSupport.Supported,
             SessionCatalogRouteState = OpenCodeRuntimeRouteSupport.Supported,
-            AuthoritativeWorkBoundariesRouteState = OpenCodeRuntimeRouteSupport.Supported,
             VisibleContextHistoryRouteState = OpenCodeRuntimeRouteSupport.Unsupported,
             TodoItems = [todo],
         };
@@ -367,11 +364,9 @@ public sealed class OpenCodeContractsTests
         Assert.NotNull(restored);
         Assert.True(restored!.SupportsTaskProgress);
         Assert.True(restored.SupportsSessionCatalog);
-        Assert.True(restored.SupportsAuthoritativeWorkBoundaries);
         Assert.True(restored.SupportsActiveRunPromptFollowUp);
         Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, restored.TaskProgressRouteState);
         Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, restored.SessionCatalogRouteState);
-        Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, restored.AuthoritativeWorkBoundariesRouteState);
         Assert.Equal(OpenCodeRuntimeRouteSupport.Unsupported, restored.VisibleContextHistoryRouteState);
         Assert.Equal(OpenCodeRuntimeRouteSupport.Unknown, restored.StagedContextRouteState);
         var restoredTodo = Assert.Single(restored.TodoItems);
@@ -383,79 +378,7 @@ public sealed class OpenCodeContractsTests
     }
 
     [Fact]
-    public void TranscriptWorkBoundaryRequiresCompletedRuntimeBackedFinalOutput()
-    {
-        var incomplete = new OpenCodeTranscriptWorkBoundary(
-            "work-1",
-            "msg-user",
-            ["msg-tool"],
-            [],
-            null,
-            OpenCodeTranscriptWorkBoundaryStatus.Incomplete);
-        var complete = incomplete with
-        {
-            FinalOutputMessageId = "msg-final",
-            Status = OpenCodeTranscriptWorkBoundaryStatus.Complete,
-        };
-
-        Assert.False(incomplete.IsComplete);
-        Assert.True(complete.IsComplete);
-        Assert.Equal("msg-user", complete.StartMessageId);
-        Assert.Equal("msg-tool", Assert.Single(complete.IntermediateMessageIds));
-    }
-
-    [Fact]
-    public void TranscriptCompactionCollapseFactsRoundTripThroughJson()
-    {
-        var boundary = new OpenCodeTranscriptWorkBoundary(
-            "work-1",
-            "msg-user",
-            ["msg-pre", "msg-post"],
-            ["msg-compact"],
-            "msg-final",
-            OpenCodeTranscriptWorkBoundaryStatus.Complete)
-        {
-            CompactionCollapse = new OpenCodeTranscriptCompactionCollapse(
-                "msg-compact",
-                "msg-summary",
-                "summary preview",
-                "summary preview with full details",
-                ["msg-pre"],
-                ["msg-post"],
-                ["msg-continue"],
-                [],
-                "marker-1",
-                "tail-1"),
-        };
-        var message = new OpenCodeMessage(
-            "msg-continue",
-            OpenCodeMessageRole.User,
-            DateTimeOffset.UtcNow,
-            [new OpenCodeTextMessagePart("continue")
-            {
-                IsSynthetic = true,
-                Metadata = new Dictionary<string, string> { ["compaction_continue"] = "true" },
-            }],
-            new OpenCodeMessageMetadata(null, null) { IsSummaryMessage = true },
-            Array.Empty<OpenCodeDiagnosticItem>(),
-            OpenCodeMessageActionAvailability.None);
-
-        var json = JsonSerializer.Serialize(new { boundary, message });
-        var restored = JsonSerializer.Deserialize<JsonElement>(json);
-        var restoredBoundary = restored.GetProperty("boundary").Deserialize<OpenCodeTranscriptWorkBoundary>();
-        var restoredMessage = restored.GetProperty("message").Deserialize<OpenCodeMessage>();
-
-        Assert.NotNull(restoredBoundary?.CompactionCollapse);
-        Assert.True(restoredBoundary!.CompactionCollapse!.IsComplete);
-        Assert.Equal("summary preview", restoredBoundary.CompactionCollapse.SummaryPreview);
-        var restoredText = Assert.IsType<OpenCodeTextMessagePart>(Assert.Single(restoredMessage!.Parts));
-        Assert.True(restoredText.IsSynthetic);
-        Assert.True(restoredText.IsCompactionContinue);
-        Assert.True(restoredMessage.Metadata.IsSummaryMessage);
-    }
-
-    [Fact]
-    public void SessionSnapshotRoundTripsThroughJsonWithTypedMessageParts()
+    public void BodyFreeSessionSnapshotRoundTripsThroughJson()
     {
         var snapshot = new OpenCodeSessionSnapshot(
             OpenCodeSessionSnapshot.CurrentSchemaVersion,
@@ -466,60 +389,9 @@ public sealed class OpenCodeContractsTests
             OpenCodeSessionState.Ready,
             "Ready",
             null,
-            new OpenCodeMessage[]
-            {
-                new(
-                    "msg-1",
-                    OpenCodeMessageRole.Assistant,
-                    DateTimeOffset.UtcNow,
-                    new OpenCodeMessagePart[]
-                    {
-                        new OpenCodeTextMessagePart("hello", OpenCodeTextFormat.Markdown),
-                        new OpenCodeReasoningMessagePart("because"),
-                        new OpenCodeToolMessagePart("tool-1", "grep", OpenCodeToolStatus.Completed, "Grep", "done", null)
-                        {
-                            Input = "{\"pattern\":\"hello\"}",
-                            Details = new Dictionary<string, string>
-                            {
-                                ["duration"] = "10ms",
-                            },
-                            DisplayDescriptor = new OpenCodeToolDisplayDescriptor("Search - Completed", "Search", "Completed")
-                            {
-                                Details =
-                                [
-                                    new OpenCodeToolDisplayDetailDescriptor("Matches", "2"),
-                                ],
-                                PatchProgress = new OpenCodeToolPatchProgressDescriptor("Applied patch", "1 file")
-                                {
-                                    Files =
-                                    [
-                                        new OpenCodeToolPatchProgressFileDescriptor("src/App.cs", "Patched", 1, 0),
-                                    ],
-                                },
-                            },
-                        },
-                    },
-                    new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.4-mini-fast", "high"), "agent"),
-                    new OpenCodeDiagnosticItem[]
-                    {
-                        new("cost", "1"),
-                    },
-                    OpenCodeMessageActionAvailability.Copy),
-            },
-            new OpenCodeToolActivity[]
-            {
-                new("tool-1", "grep", OpenCodeToolStatus.Completed, "Grep", "done", DateTimeOffset.UtcNow),
-            },
-            new OpenCodeSessionCapabilities
-            {
-                SupportsModelSelection = true,
-                CurrentModel = new OpenCodeModelSelection("openai", "gpt-5.4-mini-fast", "high"),
-            },
             new OpenCodeModelSelection("openai", "gpt-5.4-mini-fast", "high"),
             "high",
             "agent",
-            null,
-            null,
             new OpenCodeSnapshotCheckpointReference[]
             {
                 new(OpenCodeSnapshotCheckpointKind.Workspace, "C:/repo", false, null),
@@ -533,18 +405,8 @@ public sealed class OpenCodeContractsTests
         {
             TranscriptPresentationState = new OpenCodeTranscriptPresentationState(
             [
-                new OpenCodeTranscriptDetailExpansionState("v1:tool|message:msg-1|call:tool-1", true, DateTimeOffset.UtcNow),
+                new OpenCodeTranscriptDetailExpansionState("v2:tool|m:bXNnLTE|c:dG9vbC0x", true, DateTimeOffset.UtcNow),
             ]),
-            WorkBoundaries =
-            [
-                new OpenCodeTranscriptWorkBoundary(
-                    "turn:msg-1",
-                    "msg-1",
-                    [],
-                    [],
-                    null,
-                    OpenCodeTranscriptWorkBoundaryStatus.Incomplete),
-            ],
         };
 
         var json = JsonSerializer.Serialize(snapshot);
@@ -563,9 +425,8 @@ public sealed class OpenCodeContractsTests
         Assert.Single(restored.RestoreNotices);
         Assert.NotNull(restored.TranscriptPresentationState);
         var detailState = Assert.Single(restored.TranscriptPresentationState!.DetailExpansionStates);
-        Assert.Equal("v1:tool|message:msg-1|call:tool-1", detailState.DetailKey);
+        Assert.Equal("v2:tool|m:bXNnLTE|c:dG9vbC0x", detailState.DetailKey);
         Assert.True(detailState.IsExpanded);
-        Assert.Empty(restored.WorkBoundaries);
     }
 
     [Fact]
@@ -573,22 +434,17 @@ public sealed class OpenCodeContractsTests
     {
         var json = """
         {
-          "schemaVersion": 1,
-          "sessionId": "ses-legacy",
+          "schemaVersion": 2,
+          "sessionId": "ses-current",
           "capturedAtUtc": "2026-04-24T00:00:00Z",
           "workspacePath": "C:/repo",
           "capturedState": "Ready",
           "restoredState": "Ready",
           "statusText": "Ready",
           "lastError": null,
-          "messages": [],
-          "toolActivities": [],
-          "capabilities": {},
           "preferredModel": null,
           "preferredVariant": null,
           "preferredAgent": null,
-          "pendingApproval": null,
-          "pendingQuestion": null,
           "checkpointReferences": [],
           "restoreNotices": [],
           "title": null

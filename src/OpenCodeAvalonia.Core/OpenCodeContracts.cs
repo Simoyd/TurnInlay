@@ -35,7 +35,6 @@ public sealed record OpenCodeRuntimeConfiguration
 
     public OpenCodeModelSelection? PreferredModel { get; init; }
 
-    public string? CompactionIncidentDiagnosticsRoot { get; init; }
 }
 
 public enum OpenCodeRuntimeAcquisitionKind
@@ -671,6 +670,8 @@ public sealed record OpenCodeTranscriptBaseline(
     IReadOnlyList<OpenCodeCompactionRegionDescriptor> Regions,
     IReadOnlyList<OpenCodeMessage> CurrentMessages)
 {
+    public IReadOnlyList<OpenCodeTranscriptSemanticRow> CurrentRows { get; init; } = Array.Empty<OpenCodeTranscriptSemanticRow>();
+
     public static OpenCodeTranscriptBaseline Empty { get; } = new(
         Array.Empty<OpenCodeCompactionRegionDescriptor>(),
         Array.Empty<OpenCodeMessage>());
@@ -690,14 +691,33 @@ public sealed record OpenCodeCompactionRegionBody(
     IReadOnlyList<OpenCodeMessage> Messages,
     string? Error = null)
 {
-    public OpenCodeMessage? PrecedingSummaryMessage { get; init; }
+    public IReadOnlyList<OpenCodeTranscriptSemanticRow> Rows { get; init; } = Array.Empty<OpenCodeTranscriptSemanticRow>();
 
-    public IReadOnlyList<OpenCodeTranscriptWorkBoundary> WorkBoundaries { get; init; } = Array.Empty<OpenCodeTranscriptWorkBoundary>();
+    public OpenCodeTranscriptSemanticRow? PrecedingSummaryRow { get; init; }
 
     public static OpenCodeCompactionRegionBody Empty { get; } = new(
         null,
         OpenCodeCompactionRegionBodyStatus.None,
         Array.Empty<OpenCodeMessage>());
+}
+
+public enum OpenCodeTranscriptSemanticRowKind
+{
+    Ordinary,
+    Replay,
+    Working,
+    Final,
+    PrecedingSummary,
+}
+
+public sealed record OpenCodeTranscriptSemanticRow(
+    string StableId,
+    OpenCodeTranscriptSemanticRowKind Kind,
+    OpenCodeMessage Message)
+{
+    public string? OwnerMarkerId { get; init; }
+
+    public string? SourceMessageId { get; init; }
 }
 
 public enum OpenCodeTodoStatus
@@ -866,68 +886,6 @@ public sealed record OpenCodeTranscriptDetailExpansionState(
     bool IsExpanded,
     DateTimeOffset UpdatedAtUtc);
 
-public enum OpenCodeTranscriptWorkBoundaryStatus
-{
-    Incomplete,
-    Complete,
-}
-
-public sealed record OpenCodeTranscriptWorkBoundary(
-    string WorkId,
-    string StartMessageId,
-    IReadOnlyList<string> IntermediateMessageIds,
-    IReadOnlyList<string> CompactionBoundaryMessageIds,
-    string? FinalOutputMessageId,
-    OpenCodeTranscriptWorkBoundaryStatus Status)
-{
-    public OpenCodeTranscriptCompactionCollapse? CompactionCollapse { get; init; }
-
-    public bool IsComplete => Status == OpenCodeTranscriptWorkBoundaryStatus.Complete
-                              && !string.IsNullOrWhiteSpace(FinalOutputMessageId);
-}
-
-[method: JsonConstructor]
-public sealed record OpenCodeTranscriptCompactionCollapse(
-    string CompactionMessageId,
-    string SummaryMessageId,
-    string SummaryPreview,
-    IReadOnlyList<string> PreCompactionMessageIds,
-    IReadOnlyList<string> PostCompactionMessageIds,
-    IReadOnlyList<string> SyntheticPromptMessageIds,
-    IReadOnlyList<string> ReplayPromptMessageIds,
-    string? RecallMarkerId,
-    string? RecallTailStartMessageId)
-{
-    public OpenCodeTranscriptCompactionCollapse(
-        string compactionMessageId,
-        string summaryMessageId,
-        string summaryPreview,
-        string fullSummary,
-        IReadOnlyList<string> preCompactionMessageIds,
-        IReadOnlyList<string> postCompactionMessageIds,
-        IReadOnlyList<string> syntheticPromptMessageIds,
-        IReadOnlyList<string> replayPromptMessageIds,
-        string? recallMarkerId,
-        string? recallTailStartMessageId)
-        : this(
-            compactionMessageId,
-            summaryMessageId,
-            summaryPreview,
-            preCompactionMessageIds,
-            postCompactionMessageIds,
-            syntheticPromptMessageIds,
-            replayPromptMessageIds,
-            recallMarkerId,
-            recallTailStartMessageId)
-    {
-        _ = fullSummary;
-    }
-
-    public bool IsComplete => !string.IsNullOrWhiteSpace(CompactionMessageId)
-                              && !string.IsNullOrWhiteSpace(SummaryMessageId)
-                              && !string.IsNullOrWhiteSpace(SummaryPreview);
-}
-
 public sealed record OpenCodeSessionSnapshot(
     int SchemaVersion,
     string SessionId,
@@ -937,14 +895,9 @@ public sealed record OpenCodeSessionSnapshot(
     OpenCodeSessionState RestoredState,
     string StatusText,
     string? LastError,
-    [property: JsonIgnore] IReadOnlyList<OpenCodeMessage> Messages,
-    [property: JsonIgnore] IReadOnlyList<OpenCodeToolActivity> ToolActivities,
-    [property: JsonIgnore] OpenCodeSessionCapabilities Capabilities,
     OpenCodeModelSelection? PreferredModel,
     string? PreferredVariant,
     string? PreferredAgent,
-    [property: JsonIgnore] OpenCodeApprovalRequest? PendingApproval,
-    [property: JsonIgnore] OpenCodeQuestionRequest? PendingQuestion,
     IReadOnlyList<OpenCodeSnapshotCheckpointReference> CheckpointReferences,
     IReadOnlyList<OpenCodeSnapshotNotice> RestoreNotices,
     string? Title = null)
@@ -952,9 +905,6 @@ public sealed record OpenCodeSessionSnapshot(
     public const int CurrentSchemaVersion = 2;
 
     public OpenCodeTranscriptPresentationState? TranscriptPresentationState { get; init; }
-
-    [JsonIgnore]
-    public IReadOnlyList<OpenCodeTranscriptWorkBoundary> WorkBoundaries { get; init; } = Array.Empty<OpenCodeTranscriptWorkBoundary>();
 }
 
 public sealed record OpenCodeSessionCapabilities
@@ -989,8 +939,6 @@ public sealed record OpenCodeSessionCapabilities
 
     public bool SupportsCompactionRecall { get; init; }
 
-    public bool SupportsAuthoritativeWorkBoundaries { get; init; }
-
     public bool SupportsRuntimeActions { get; init; }
 
     public bool SupportsTaskProgress { get; init; }
@@ -1008,8 +956,6 @@ public sealed record OpenCodeSessionCapabilities
     public OpenCodeRuntimeRouteSupport StagedContextRouteState { get; init; } = OpenCodeRuntimeRouteSupport.Unknown;
 
     public OpenCodeRuntimeRouteSupport CompactionRecallRouteState { get; init; } = OpenCodeRuntimeRouteSupport.Unknown;
-
-    public OpenCodeRuntimeRouteSupport AuthoritativeWorkBoundariesRouteState { get; init; } = OpenCodeRuntimeRouteSupport.Unknown;
 
     public OpenCodeRuntimeRouteSupport TaskProgressRouteState { get; init; } = OpenCodeRuntimeRouteSupport.Unknown;
 
@@ -1077,6 +1023,8 @@ public sealed record OpenCodeTextMessagePart(string Text, OpenCodeTextFormat For
 
     public string? CompactionReplaySourceMessageId => TryGetMetadataValue("compaction_replay_source_message_id")
                                                        ?? TryGetMetadataValue("source_message_id");
+
+    public string? CompactionOwnerMarkerId => TryGetMetadataValue("compaction_owner_marker_id");
 
     private bool HasMetadataFlag(string key)
     {
@@ -1666,12 +1614,6 @@ public interface IOpenCodeRuntimeActionSession
 public interface IOpenCodeTaskProgressSession
 {
     IReadOnlyList<OpenCodeTodoItem> TodoItems { get; }
-}
-
-[EditorBrowsable(EditorBrowsableState.Advanced)]
-public interface IOpenCodeTranscriptWorkBoundarySession
-{
-    IReadOnlyList<OpenCodeTranscriptWorkBoundary> WorkBoundaries { get; }
 }
 
 [EditorBrowsable(EditorBrowsableState.Advanced)]

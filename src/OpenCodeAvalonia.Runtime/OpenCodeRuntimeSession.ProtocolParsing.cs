@@ -21,12 +21,16 @@ public sealed partial class OpenCodeRuntimeSession
         var revertMessageId = info.TryGetProperty("revert", out var revert) && revert.ValueKind == JsonValueKind.Object
             ? GetOptionalString(revert, "messageID") ?? GetOptionalString(revert, "messageId")
             : null;
+        var revertPartId = revert.ValueKind == JsonValueKind.Object
+            ? GetOptionalString(revert, "partID") ?? GetOptionalString(revert, "partId")
+            : null;
 
         return new UpstreamSessionInfo(
             GetOptionalString(info, "id") ?? throw new InvalidOperationException("OpenCode did not return a session id."),
             NormalizeUpstreamSessionTitle(GetOptionalString(info, "title")),
             shareUri,
             revertMessageId,
+            revertPartId,
             GetOptionalString(info, "directory")
             ?? GetOptionalString(info, "workspace")
             ?? GetOptionalString(info, "workspacePath"));
@@ -1078,6 +1082,7 @@ public sealed partial class OpenCodeRuntimeSession
         var safeMetadata = new Dictionary<string, string>(StringComparer.Ordinal);
         AddSafeMetadataValue(metadata, safeMetadata, "compaction_continue");
         AddSafeMetadataValue(metadata, safeMetadata, "compaction_replay");
+        AddSafeMetadataValue(metadata, safeMetadata, "compaction_owner_marker_id");
         AddSafeMetadataValue(metadata, safeMetadata, "compaction_replay_source_message_id");
         AddSafeMetadataValue(metadata, safeMetadata, "source_message_id");
         AddSafeMetadataValue(metadata, safeMetadata, "source");
@@ -2140,7 +2145,10 @@ public sealed partial class OpenCodeRuntimeSession
         }
     }
 
-    private sealed record ParsedMessage(OpenCodeMessage Message, IReadOnlyList<string> PartIds);
+    private sealed record ParsedMessage(OpenCodeMessage Message, IReadOnlyList<string> PartIds)
+    {
+        public long AttemptStartRevision { get; init; }
+    }
 
     private enum ExactTaskOriginParseState
     {
@@ -2164,6 +2172,7 @@ public sealed partial class OpenCodeRuntimeSession
         string? Title,
         Uri? ShareUri,
         string? RevertMessageId,
+        string? RevertPartId,
         string? WorkspacePath);
 
     private readonly record struct UpstreamSessionStatus(string Type, int? RetryAttempt = null, string? RetryMessage = null);

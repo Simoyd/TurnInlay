@@ -8,7 +8,6 @@ internal static class OpenCodeControlDiagnosticSnapshotBuilder
     internal static OpenCodeControlDiagnosticSnapshot Build(
         IOpenCodeSession session,
         IReadOnlyList<OpenCodeMessage> messages,
-        IReadOnlyList<OpenCodeTranscriptWorkBoundary> workBoundaries,
         OpenCodeProjectionDiagnosticSnapshot projection,
         OpenCodeRuntimeDiagnosticSnapshot? runtime,
         IReadOnlyList<OpenCodeControlSyncDiagnosticEvent> syncEvents,
@@ -19,9 +18,8 @@ internal static class OpenCodeControlDiagnosticSnapshotBuilder
         var identifierTokens = new OpenCodeTaskTruthDiagnosticTokenMap();
         return new OpenCodeControlDiagnosticSnapshot(
             DateTimeOffset.UtcNow,
-            BuildSessionSummary(session, messages.Count, workBoundaries.Count),
+            BuildSessionSummary(session, messages.Count),
             messages.Select((message, index) => BuildMessageView(index, message, options, identifierTokens)).ToArray(),
-            BuildWorkBoundaryViews(workBoundaries, messages, options),
             projection,
             BuildRuntimeDiagnosticView(runtime),
             syncEvents,
@@ -31,8 +29,7 @@ internal static class OpenCodeControlDiagnosticSnapshotBuilder
 
     private static OpenCodeSessionDiagnosticSummary BuildSessionSummary(
         IOpenCodeSession session,
-        int messageCount,
-        int workBoundaryCount)
+        int messageCount)
     {
         return new OpenCodeSessionDiagnosticSummary(
             string.IsNullOrWhiteSpace(session.SessionId) ? null : session.SessionId,
@@ -44,8 +41,6 @@ internal static class OpenCodeControlDiagnosticSnapshotBuilder
             session.LastError,
             messageCount,
             session.ToolActivities.Count,
-            workBoundaryCount,
-            session.Capabilities.SupportsAuthoritativeWorkBoundaries,
             session.Capabilities.SupportsDiagnostics,
             session.Capabilities.SupportsRuntimeActions,
             session.Capabilities.SupportsTaskProgress,
@@ -127,49 +122,6 @@ internal static class OpenCodeControlDiagnosticSnapshotBuilder
             },
             _ => new OpenCodeMessagePartDiagnosticView(index, part.GetType().Name),
         };
-    }
-
-    private static IReadOnlyList<OpenCodeWorkBoundaryDiagnosticView> BuildWorkBoundaryViews(
-        IReadOnlyList<OpenCodeTranscriptWorkBoundary> boundaries,
-        IReadOnlyList<OpenCodeMessage> messages,
-        OpenCodeDiagnosticCaptureOptions options)
-    {
-        var indexById = messages
-            .Select((message, index) => new { message.Id, Index = index })
-            .ToDictionary(item => item.Id, item => item.Index, StringComparer.Ordinal);
-        return boundaries.Select((boundary, index) => new OpenCodeWorkBoundaryDiagnosticView(
-                index,
-                boundary.WorkId,
-                boundary.Status,
-                boundary.StartMessageId,
-                boundary.IntermediateMessageIds.ToArray(),
-                boundary.CompactionBoundaryMessageIds.ToArray(),
-                boundary.FinalOutputMessageId,
-                indexById.ContainsKey(boundary.StartMessageId),
-                boundary.FinalOutputMessageId is not null && indexById.ContainsKey(boundary.FinalOutputMessageId),
-                indexById.TryGetValue(boundary.StartMessageId, out var startIndex) ? startIndex : null,
-                boundary.FinalOutputMessageId is not null && indexById.TryGetValue(boundary.FinalOutputMessageId, out var finalIndex) ? finalIndex : null,
-                BuildCompactionCollapseView(boundary.CompactionCollapse, options)))
-            .ToArray();
-    }
-
-    private static OpenCodeCompactionCollapseDiagnosticView? BuildCompactionCollapseView(
-        OpenCodeTranscriptCompactionCollapse? compaction,
-        OpenCodeDiagnosticCaptureOptions options)
-    {
-        return compaction is null
-            ? null
-            : new OpenCodeCompactionCollapseDiagnosticView(
-                compaction.CompactionMessageId,
-                compaction.SummaryMessageId,
-                OpenCodeDiagnosticTextRedactor.RedactText(compaction.SummaryPreview, options)!,
-                compaction.PreCompactionMessageIds.ToArray(),
-                compaction.PostCompactionMessageIds.ToArray(),
-                compaction.SyntheticPromptMessageIds.ToArray(),
-                compaction.ReplayPromptMessageIds.ToArray(),
-                compaction.RecallMarkerId,
-                compaction.RecallTailStartMessageId,
-                compaction.IsComplete);
     }
 
     private static OpenCodeRuntimeDiagnosticView BuildRuntimeDiagnosticView(OpenCodeRuntimeDiagnosticSnapshot? runtime)

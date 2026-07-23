@@ -832,7 +832,7 @@ public partial class OpenCodeControl : UserControl
             cancellationToken.ThrowIfCancellationRequested();
             CancelAutomaticStartup();
             _shutdownCts.Cancel();
-            await DrainArchiveMaterializationAsync().ConfigureAwait(false);
+            await DrainPresentationAsync().ConfigureAwait(false);
 #if DEBUG
             timing.Mark("cancel-lifecycle");
 #endif
@@ -903,7 +903,7 @@ public partial class OpenCodeControl : UserControl
             renderDrain = dispatchedRenderDrain!;
         }
 
-        await Task.WhenAll(DrainArchiveMaterializationAsync(), renderDrain).ConfigureAwait(false);
+        await Task.WhenAll(DrainPresentationAsync(), renderDrain).ConfigureAwait(false);
 
         (IOpenCodeSession? Session, bool OwnsSession) previous;
         if (Dispatcher.UIThread.CheckAccess())

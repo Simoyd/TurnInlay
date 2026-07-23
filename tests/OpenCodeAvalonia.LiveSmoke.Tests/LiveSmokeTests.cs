@@ -11,44 +11,6 @@ namespace OpenCodeAvalonia.LiveSmoke.Tests;
 public sealed class LiveSmokeTests
 {
     [Fact]
-    public void RepeatedCompactionEvidenceRequiresAllCausalLayersAndProjectionRegression()
-    {
-        var root = Directory.CreateTempSubdirectory("oca-live-smoke-incidents-");
-        try
-        {
-            const string layers = """
-                {"layer":"compact.action","action":"armed"}
-                {"layer":"sidecar.summarize.route","action":"returned"}
-                {"layer":"hub.subscriber","action":"watermark-applied"}
-                {"layer":"runtime.state","action":"applied"}
-                {"layer":"runtime.window","action":"attempt-accepted"}
-                {"layer":"control.sync","action":"applied"}
-                {"layer":"control.projection","action":"applied"}
-                """;
-            const string manifest = """
-                {"persistenceFailed":false,"persistedThroughSequence":7,"coverage":{"A":true,"B":true,"C":true,"D":true,"E":true,"F":true,"G":true}}
-                """;
-            File.WriteAllText(Path.Combine(root.FullName, "ocac-000000000000000000000001.host.jsonl"), layers);
-            File.WriteAllText(Path.Combine(root.FullName, "ocac-000000000000000000000001.manifest.json"), manifest);
-            File.WriteAllText(
-                Path.Combine(root.FullName, "ocac-000000000000000000000002.host.jsonl"),
-                layers + "\n{\"layer\":\"control.projection\",\"action\":\"row-removed\"}\n{\"layer\":\"control.projection\",\"action\":\"row-restored\"}");
-            File.WriteAllText(Path.Combine(root.FullName, "ocac-000000000000000000000002.manifest.json"), manifest);
-
-            Assert.True(Program.HasCompactionIncidentEvidence(root.FullName, 2, true, out var reason), reason);
-            File.WriteAllText(
-                Path.Combine(root.FullName, "ocac-000000000000000000000002.host.jsonl"),
-                layers);
-            Assert.False(Program.HasCompactionIncidentEvidence(root.FullName, 2, true, out reason));
-            Assert.Equal("projection-regression-not-observed", reason);
-        }
-        finally
-        {
-            root.Delete(recursive: true);
-        }
-    }
-
-    [Fact]
     public void PromptIsRequired()
     {
         Assert.False(LiveSmokeOptions.TryParse([], out _, out var missingError));

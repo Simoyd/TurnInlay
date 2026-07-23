@@ -899,22 +899,13 @@ const shortLine = 1;
                 new OpenCodeMessage("msg-compact", OpenCodeMessageRole.User, now.AddMinutes(-4), [new OpenCodeCompactionMessagePart(true, false) { MarkerId = "marker-1", TailStartMessageId = "tail-1" }], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
                 new OpenCodeMessage("msg-summary", OpenCodeMessageRole.Assistant, now.AddMinutes(-3), [new OpenCodeTextMessagePart("Summary preview with compacted details")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-compact", IsSummaryMessage = true }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
             };
-            var boundaries = new[]
-            {
-                new OpenCodeTranscriptWorkBoundary("work-compact", "msg-start", ["msg-pre"], ["msg-compact"], null, OpenCodeTranscriptWorkBoundaryStatus.Incomplete)
-                {
-                    CompactionCollapse = new OpenCodeTranscriptCompactionCollapse("msg-compact", "msg-summary", "Summary preview", "Summary preview with compacted details", ["msg-pre"], [], [], [], "marker-1", "tail-1"),
-                },
-            };
             var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Running, "Waiting for final response");
             fakeSession.Messages = [messages[^1]];
             fakeSession.TranscriptBaseline = new OpenCodeTranscriptBaseline(
                 [new OpenCodeCompactionRegionDescriptor("msg-start", "marker-1", "cursor-1", 2, 2, 2, "msg-summary", "Summary preview")],
                 fakeSession.Messages);
-            fakeSession.WorkBoundaries = boundaries;
             fakeSession.Capabilities = fakeSession.Capabilities with
             {
-                SupportsAuthoritativeWorkBoundaries = true,
                 SupportsCompactionMarkers = true,
                 SupportsMessageActions = true,
             };

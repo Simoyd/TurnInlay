@@ -121,12 +121,9 @@ public sealed partial class OpenCodeRuntimeSession
 
     private void AddStreamingDiagnosticCorrelationHeader(HttpRequestMessage request, string path)
     {
-        var compactionActionToken = path.Contains("/summarize", StringComparison.Ordinal)
-            ? CurrentCompactionIncident?.ActionToken
-            : null;
         var correlationLabel = path.Contains("/prompt", StringComparison.Ordinal)
             ? _diagnosticActiveCorrelationLabel
-            : compactionActionToken;
+            : null;
         if (string.IsNullOrWhiteSpace(correlationLabel))
         {
             return;
@@ -134,10 +131,6 @@ public sealed partial class OpenCodeRuntimeSession
 
         request.Headers.Remove(OpenCodeRuntimeStreamDiagnostics.CorrelationHeaderName);
         request.Headers.Add(OpenCodeRuntimeStreamDiagnostics.CorrelationHeaderName, correlationLabel);
-        CurrentCompactionIncident?.Record("runtime.transport", "header-sent", new Dictionary<string, object?>
-        {
-            ["route"] = compactionActionToken is null ? "prompt" : "summarize",
-        });
         RecordDiagnosticTraceEvent(
             "route-correlation",
             "header-sent",
@@ -151,9 +144,7 @@ public sealed partial class OpenCodeRuntimeSession
             status: null,
             durationMs: null,
             messagesBefore: null,
-            messagesAfter: null,
-            workBoundariesBefore: null,
-            workBoundariesAfter: null);
+            messagesAfter: null);
     }
 
     private async Task StartStreamingDiagnosticsProbeIfNeededAsync(CancellationToken cancellationToken)
@@ -234,9 +225,7 @@ public sealed partial class OpenCodeRuntimeSession
                 status: null,
                 durationMs: null,
                 messagesBefore: null,
-                messagesAfter: null,
-                workBoundariesBefore: null,
-                workBoundariesAfter: null);
+                messagesAfter: null);
         }
     }
 
@@ -652,8 +641,7 @@ public sealed partial class OpenCodeRuntimeSession
             return Metadata512K;
         }
 
-        if (route == "/debug/compaction-incident"
-            || route.EndsWith("/message", StringComparison.Ordinal) && string.Equals(path, route, StringComparison.Ordinal))
+        if (route.EndsWith("/message", StringComparison.Ordinal) && string.Equals(path, route, StringComparison.Ordinal))
         {
             return LargeBody80M;
         }
@@ -834,9 +822,6 @@ public sealed partial class OpenCodeRuntimeSession
         OpenCodeSessionChangeKind requestedKind,
         int messagesBefore,
         int messagesAfter,
-        int workBoundariesBefore,
-        int workBoundariesAfter,
-        string? turnsRouteState,
         string? error)
     {
         var entry = new OpenCodeRuntimeDiagnosticRefresh(
@@ -846,9 +831,6 @@ public sealed partial class OpenCodeRuntimeSession
             NormalizeDiagnosticMetadata(requestedKind.ToString()) ?? string.Empty,
             messagesBefore,
             messagesAfter,
-            workBoundariesBefore,
-            workBoundariesAfter,
-            NormalizeDiagnosticMetadata(turnsRouteState),
             NormalizeDiagnosticMetadata(RedactSensitiveTransportText(error), MaxDiagnosticTraceErrorChars));
         lock (_diagnosticSync)
         {
@@ -860,16 +842,6 @@ public sealed partial class OpenCodeRuntimeSession
         }
 
         RecordDiagnosticTraceFromRefresh(entry);
-    }
-
-    private string GetAuthoritativeWorkBoundaryRouteState()
-    {
-        return _routeSupport.AuthoritativeWorkBoundary switch
-        {
-            OpenCodeRuntimeRouteSupport.Supported => "supported",
-            OpenCodeRuntimeRouteSupport.Unsupported => "unsupported",
-            _ => "unknown",
-        };
     }
 
     private static string? GetDiagnosticMessageId(JsonElement properties)

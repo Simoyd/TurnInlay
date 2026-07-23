@@ -18,10 +18,6 @@ public partial class OpenCodeControl
             cancellationToken.ThrowIfCancellationRequested();
             var session = _activeSession ?? EmptySessionInstance;
             var messages = session.Messages;
-            var workBoundaries = session.Capabilities.SupportsAuthoritativeWorkBoundaries
-                                 && session is IOpenCodeTranscriptWorkBoundarySession boundarySession
-                ? boundarySession.WorkBoundaries
-                : Array.Empty<OpenCodeTranscriptWorkBoundary>();
             var runtime = session is OpenCodeRuntimeSession runtimeSession
                 ? runtimeSession.ExportDiagnosticSnapshot(options.HistoryLimit, options.IncludeRawPayload, options.MaxPayloadChars)
                 : null;
@@ -29,7 +25,6 @@ public partial class OpenCodeControl
             return OpenCodeControlDiagnosticSnapshotBuilder.Build(
                 session,
                 messages,
-                workBoundaries,
                 _viewModel.ExportProjectionDiagnostics(options),
                 runtime,
                 ExportControlSyncDiagnostics(options.HistoryLimit),

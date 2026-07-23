@@ -330,7 +330,6 @@ internal sealed class DebugHostDiagnosticsServer : IAsyncDisposable
             "/debug/host" => snapshot.DebugHost,
             "/debug/session" => snapshot.Control.Session,
             "/debug/messages" => snapshot.Control.Messages,
-            "/debug/work-boundaries" => new { snapshot.Control.Session.SupportsAuthoritativeWorkBoundaries, Boundaries = snapshot.Control.WorkBoundaries },
             "/debug/projection" => snapshot.Control.Projection,
             "/debug/events" => snapshot.Control.Runtime,
             "/debug/diagnostic-snapshot" => snapshot,

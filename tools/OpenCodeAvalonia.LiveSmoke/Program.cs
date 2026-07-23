@@ -227,7 +227,6 @@ internal static class Program
                 await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Compact, cancellationToken);
                 await WaitForSessionReadyAsync(session, cancellationToken);
                 await uiHost.WaitForCompactionRegionCountAsync(1, cancellationToken);
-                await WaitForCompactionIncidentEvidenceAsync(runRoot, expectedIncidents: 1, requireProjectionRegression: false, cancellationToken);
                 compactionCompleted = true;
                 await CaptureFrameAsync(frames.Count, "first-compaction-collapsed", runRoot, session, control, uiHost, tokens, frames, diagnosticCollector, false, cancellationToken);
                 await uiHost.ExpandCompactionRegionAsync(0, [options.SetupPrompt!, options.Prompt], cancellationToken);
@@ -242,7 +241,6 @@ internal static class Program
                 await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Compact, cancellationToken);
                 await WaitForSessionReadyAsync(session, cancellationToken);
                 await uiHost.WaitForCompactionRegionCountAsync(2, cancellationToken);
-                await WaitForCompactionIncidentEvidenceAsync(runRoot, expectedIncidents: 2, requireProjectionRegression: true, cancellationToken);
                 await CaptureFrameAsync(frames.Count, "second-compaction-collapsed", runRoot, session, control, uiHost, tokens, frames, diagnosticCollector, false, cancellationToken);
                 await uiHost.ExpandCompactionRegionAsync(0, [options.SetupPrompt!, options.Prompt], cancellationToken);
                 await CaptureFrameAsync(frames.Count, "first-compaction-reexpanded", runRoot, session, control, uiHost, tokens, frames, diagnosticCollector, false, cancellationToken);
@@ -515,7 +513,7 @@ internal static class Program
         string runRoot,
         CancellationToken cancellationToken)
     {
-        var configuration = CreateRuntimeConfiguration(options, "OpenCodeAvalonia Live Smoke", runRoot);
+        var configuration = CreateRuntimeConfiguration(options, "OpenCodeAvalonia Live Smoke");
         if (!options.EnableBackgroundSubagents)
         {
             var session = await OpenCodeRuntime.StartSessionAsync(
@@ -615,7 +613,7 @@ internal static class Program
         CancellationToken cancellationToken)
     {
         return OpenCodeRuntime.StartSessionAsync(
-            CreateRuntimeConfiguration(options, "OpenCodeAvalonia Live Smoke Idle Workspace", profile.EnvironmentRoot),
+            CreateRuntimeConfiguration(options, "OpenCodeAvalonia Live Smoke Idle Workspace"),
             profile.RuntimeStorageRoot,
             OpenCodePersistenceOptions.Disabled,
             cancellationToken);
@@ -623,8 +621,7 @@ internal static class Program
 
     private static OpenCodeRuntimeConfiguration CreateRuntimeConfiguration(
         LiveSmokeOptions options,
-        string sessionTitle,
-        string diagnosticsParentRoot)
+        string sessionTitle)
     {
         return new OpenCodeRuntimeConfiguration
         {
@@ -634,109 +631,7 @@ internal static class Program
             SessionTitle = sessionTitle,
             PreferredAgent = options.Agent,
             PreferredModel = new OpenCodeModelSelection(options.ProviderId, options.ModelId, options.Variant),
-            CompactionIncidentDiagnosticsRoot = Path.Combine(diagnosticsParentRoot, "compaction-incidents"),
         };
-    }
-
-    private static async Task WaitForCompactionIncidentEvidenceAsync(
-        string runRoot,
-        int expectedIncidents,
-        bool requireProjectionRegression,
-        CancellationToken cancellationToken)
-    {
-        var diagnosticsRoot = Path.Combine(runRoot, "compaction-incidents");
-        while (true)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (HasCompactionIncidentEvidence(
-                    diagnosticsRoot,
-                    expectedIncidents,
-                    requireProjectionRegression,
-                    out _))
-            {
-                return;
-            }
-
-            await Task.Delay(100, cancellationToken);
-        }
-    }
-
-    internal static bool HasCompactionIncidentEvidence(
-        string diagnosticsRoot,
-        int expectedIncidents,
-        bool requireProjectionRegression,
-        out string reason)
-    {
-        if (!Directory.Exists(diagnosticsRoot))
-        {
-            reason = "diagnostics-root-missing";
-            return false;
-        }
-
-        var incidentFiles = Directory.GetFiles(diagnosticsRoot, "*.host.jsonl")
-            .OrderBy(File.GetLastWriteTimeUtc)
-            .ToArray();
-        if (incidentFiles.Length < expectedIncidents)
-        {
-            reason = "incident-count-incomplete";
-            return false;
-        }
-
-        var selected = incidentFiles.TakeLast(expectedIncidents).ToArray();
-        var requiredLayers = new[]
-        {
-            "compact.action",
-            "sidecar.summarize.route",
-            "hub.subscriber",
-            "runtime.state",
-            "runtime.window",
-            "control.sync",
-            "control.projection",
-        };
-        foreach (var incidentFile in selected)
-        {
-            var contents = File.ReadAllText(incidentFile);
-            if (requiredLayers.Any(layer => !contents.Contains($"\"layer\":\"{layer}\"", StringComparison.Ordinal)))
-            {
-                reason = "causal-layer-incomplete";
-                return false;
-            }
-
-            var token = Path.GetFileName(incidentFile)[..^".host.jsonl".Length];
-            var manifestPath = Path.Combine(diagnosticsRoot, $"{token}.manifest.json");
-            if (!File.Exists(manifestPath))
-            {
-                reason = "manifest-missing";
-                return false;
-            }
-
-            using var manifest = JsonDocument.Parse(File.ReadAllText(manifestPath));
-            var root = manifest.RootElement;
-            if (root.GetProperty("persistenceFailed").GetBoolean()
-                || root.GetProperty("persistedThroughSequence").GetInt64() <= 0
-                || root.GetProperty("coverage").EnumerateObject().Any(static item => !item.Value.GetBoolean()))
-            {
-                reason = "manifest-incomplete";
-                return false;
-            }
-        }
-
-        if (requireProjectionRegression)
-        {
-            var regressionObserved = selected
-                .Select(File.ReadAllText)
-                .Any(static incident =>
-                    incident.Contains("\"action\":\"row-removed\"", StringComparison.Ordinal)
-                    && incident.Contains("\"action\":\"row-restored\"", StringComparison.Ordinal));
-            if (!regressionObserved)
-            {
-                reason = "projection-regression-not-observed";
-                return false;
-            }
-        }
-
-        reason = "complete";
-        return true;
     }
 
     private static async Task DisposeSessionsAsync(IOpenCodeSession? targetSession, IOpenCodeSession? idleSession)

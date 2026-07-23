@@ -1227,17 +1227,9 @@ public sealed partial class OpenCodeControlTests
                     Array.Empty<OpenCodeDiagnosticItem>(),
                     OpenCodeMessageActionAvailability.None),
             ];
-            fakeSession.Capabilities = fakeSession.Capabilities with { SupportsAuthoritativeWorkBoundaries = true };
-            fakeSession.WorkBoundaries =
-            [
-                new OpenCodeTranscriptWorkBoundary(
-                    "work-spacing-collapsed",
-                    "msg-working-spacing-start",
-                    ["msg-working-spacing-hidden"],
-                    Array.Empty<string>(),
-                    "msg-working-spacing-final",
-                    OpenCodeTranscriptWorkBoundaryStatus.Complete),
-            ];
+            fakeSession.SetSemanticRows(
+                ("msg-working-spacing-hidden", OpenCodeTranscriptSemanticRowKind.Working, "msg-working-spacing-start"),
+                ("msg-working-spacing-final", OpenCodeTranscriptSemanticRowKind.Final, "msg-working-spacing-start"));
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window { Width = 900, Height = 700, Content = control };
 
@@ -1322,17 +1314,10 @@ public sealed partial class OpenCodeControlTests
                     Array.Empty<OpenCodeDiagnosticItem>(),
                     OpenCodeMessageActionAvailability.None),
             ];
-            fakeSession.Capabilities = fakeSession.Capabilities with { SupportsAuthoritativeWorkBoundaries = true };
-            fakeSession.WorkBoundaries =
-            [
-                new OpenCodeTranscriptWorkBoundary(
-                    "work-spacing-expanded",
-                    "msg-working-expanded-start",
-                    ["msg-working-expanded-hidden-first", "msg-working-expanded-hidden-last"],
-                    Array.Empty<string>(),
-                    "msg-working-expanded-final",
-                    OpenCodeTranscriptWorkBoundaryStatus.Complete),
-            ];
+            fakeSession.SetSemanticRows(
+                ("msg-working-expanded-hidden-first", OpenCodeTranscriptSemanticRowKind.Working, "msg-working-expanded-start"),
+                ("msg-working-expanded-hidden-last", OpenCodeTranscriptSemanticRowKind.Working, "msg-working-expanded-start"),
+                ("msg-working-expanded-final", OpenCodeTranscriptSemanticRowKind.Final, "msg-working-expanded-start"));
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window { Width = 900, Height = 700, Content = control };
 
@@ -1395,6 +1380,13 @@ public sealed partial class OpenCodeControlTests
                 new OpenCodeMessage("msg-intermediate", OpenCodeMessageRole.Assistant, now.AddSeconds(4), [new OpenCodeTextMessagePart("still streaming")], new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.5"), "build"), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
                 new OpenCodeMessage("msg-summary", OpenCodeMessageRole.Assistant, now.AddSeconds(5), [new OpenCodeTextMessagePart("summary")], new OpenCodeMessageMetadata(new OpenCodeModelSelection("openai", "gpt-5.5"), "build") { FinishReason = "stop", IsSummaryMessage = true }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.Copy),
             ];
+            fakeSession.SetSemanticRows(
+                ("msg-model-only", OpenCodeTranscriptSemanticRowKind.Final, null),
+                ("msg-agent-only", OpenCodeTranscriptSemanticRowKind.Final, null),
+                ("msg-no-metadata", OpenCodeTranscriptSemanticRowKind.Final, null),
+                ("msg-tool-call", OpenCodeTranscriptSemanticRowKind.Ordinary, null),
+                ("msg-intermediate", OpenCodeTranscriptSemanticRowKind.Ordinary, null),
+                ("msg-summary", OpenCodeTranscriptSemanticRowKind.Ordinary, null));
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window { Width = 900, Height = 700, Content = control };
 
@@ -3148,20 +3140,9 @@ Safe paragraph.
                 detailState.DetailKey);
             Assert.DoesNotContain("ls ..", detailState.DetailKey, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("command", detailState.DetailKey, StringComparison.OrdinalIgnoreCase);
-            var legacySnapshot = snapshot with
-            {
-                TranscriptPresentationState = new OpenCodeTranscriptPresentationState(
-                [
-                    detailState with
-                    {
-                        DetailKey = OpenCodeTranscriptProjectionKeys.CreateLegacyToolCallExpansionKey("msg-tool-only", "tool-1"),
-                    },
-                ]),
-            };
-
             exportWindow.Close();
 
-            var importSession = FakeSession.CreateWithState(OpenCodeSessionState.Ready, "Ready");
+            var importSession = FakeSession.CreateToolOnlyTranscript(OpenCodeToolStatus.Completed);
             var importControl = new OpenCodeControl
             {
                 Session = importSession,
@@ -3174,7 +3155,7 @@ Safe paragraph.
             };
 
             importWindow.Show();
-            await importControl.ImportSessionSnapshotAsync(legacySnapshot);
+            await importControl.ImportSessionSnapshotAsync(snapshot);
             await Task.Delay(150);
 
             var importedToggle = FindToolDetailToggle(importWindow, "bash");
@@ -3182,10 +3163,10 @@ Safe paragraph.
             var importedMessage = Assert.Single(ReadViewModelMessages(importControl));
             var importedToolSegment = Assert.Single(ReadProperty<IEnumerable<object>>(importedMessage, "ToolSegments"));
             Assert.True(ReadBoolProperty(importedToolSegment, "IsExpanded"));
-            var promotedSnapshot = await importControl.ExportSessionSnapshotAsync();
-            var promotedState = Assert.Single(promotedSnapshot.TranscriptPresentationState!.DetailExpansionStates);
-            Assert.Equal(detailState.DetailKey, promotedState.DetailKey);
-            Assert.True(promotedState.IsExpanded);
+            var importedSnapshot = await importControl.ExportSessionSnapshotAsync();
+            var importedState = Assert.Single(importedSnapshot.TranscriptPresentationState!.DetailExpansionStates);
+            Assert.Equal(detailState.DetailKey, importedState.DetailKey);
+            Assert.True(importedState.IsExpanded);
 
             importWindow.Close();
             await exportSession.DisposeAsync();
@@ -3232,11 +3213,6 @@ Safe paragraph.
                 OpenCodeSessionState.Ready,
                 OpenCodeSessionState.Ready,
                 "Ready",
-                null,
-                Array.Empty<OpenCodeMessage>(),
-                Array.Empty<OpenCodeToolActivity>(),
-                OpenCodeSessionCapabilities.Empty,
-                null,
                 null,
                 null,
                 null,

@@ -11,6 +11,7 @@ namespace OpenCodeAvalonia.Controls;
 public partial class OpenCodeControl
 {
     private readonly List<Visual> _archiveVisibilityAncestors = [];
+    private bool _transcriptPresentationAttached;
 
     private void EnsureCanAssignSession(IOpenCodeSession? session)
     {
@@ -29,8 +30,10 @@ public partial class OpenCodeControl
             throw new InvalidOperationException("ResetAsync() is required before replacing the active session.");
         }
 
-        if (ReferenceEquals(_activeSession, session) && _ownsSession == ownsSession)
+        if (ReferenceEquals(_activeSession, session))
         {
+            _ownsSession = ownsSession;
+            AttachTranscriptPresentationIfNeeded();
             QueueSyncFromSession(OpenCodeControlSyncScope.All);
             return;
         }
@@ -38,14 +41,19 @@ public partial class OpenCodeControl
         if (_activeSession is not null)
         {
             _activeSession.Changed -= OnSessionChanged;
-            if (_activeSession is IOpenCodeTranscriptHistorySession previousHistory)
-            {
-                previousHistory.DetachTranscriptPresentation(this);
-            }
+            DetachTranscriptPresentationIfNeeded(_activeSession);
+        }
+
+        var attachPresentation = _isAttachedToVisualTree
+                                 && session is IOpenCodeTranscriptHistorySession;
+        if (attachPresentation)
+        {
+            ((IOpenCodeTranscriptHistorySession)session!).AttachTranscriptPresentation(this);
         }
 
         _activeSession = session;
         _ownsSession = ownsSession;
+        _transcriptPresentationAttached = attachPresentation;
         ResetPublishedEventState();
         ResetHandledPendingRequestState();
         ClearQueuedSync();
@@ -56,10 +64,6 @@ public partial class OpenCodeControl
 
         if (session is not null)
         {
-            if (session is IOpenCodeTranscriptHistorySession history)
-            {
-                history.AttachTranscriptPresentation(this);
-            }
             session.Changed += OnSessionChanged;
         }
 
@@ -78,10 +82,7 @@ public partial class OpenCodeControl
         if (previous is not null)
         {
             previous.Changed -= OnSessionChanged;
-            if (previous is IOpenCodeTranscriptHistorySession history)
-            {
-                history.DetachTranscriptPresentation(this);
-            }
+            DetachTranscriptPresentationIfNeeded(previous);
         }
 
         _activeSession = null;
@@ -157,16 +158,6 @@ public partial class OpenCodeControl
             changeKind: null,
             startedDispatcherQueue: startedDispatcherQueue,
             messageCount: _activeSession?.Messages.Count);
-        if (_activeSession is OpenCodeRuntimeSession runtime)
-        {
-            runtime.RecordCompactionIncident("control.sync", "queued", new Dictionary<string, object?>
-            {
-                ["scope"] = (int)scope,
-                ["foreground"] = RequiresForegroundSyncPump(scope),
-                ["dispatcherQueued"] = startedDispatcherQueue,
-            });
-        }
-
         if (shouldQueueForeground)
         {
             if (canFlushForegroundInline)
@@ -203,14 +194,6 @@ public partial class OpenCodeControl
             e.Kind.ToString(),
             startedDispatcherQueue: null,
             messageCount: sender is IOpenCodeSession session ? session.Messages.Count : null);
-        if (sender is OpenCodeRuntimeSession runtime)
-        {
-            runtime.RecordCompactionIncident("control.sync", "notification-received", new Dictionary<string, object?>
-            {
-                ["scope"] = (int)scope,
-                ["changeKind"] = (int)e.Kind,
-            });
-        }
         QueueSyncFromSession(scope);
 
         if (e.Kind.HasFlag(OpenCodeSessionChangeKind.Approval)
@@ -225,6 +208,7 @@ public partial class OpenCodeControl
     private void OnAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
     {
         _isAttachedToVisualTree = true;
+        AttachTranscriptPresentationIfNeeded();
         TrackArchiveVisibilityAncestors();
         EnsureTranscriptScrollViewer();
         _transcriptFollowQueued = false;
@@ -259,13 +243,42 @@ public partial class OpenCodeControl
     private void OnDetachedFromVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
     {
         _isAttachedToVisualTree = false;
+        DetachTranscriptPresentationIfNeeded(_activeSession);
         UntrackArchiveVisibilityAncestors();
         CancelActiveArchiveMaterialization();
-        RunUiAction(DrainArchiveMaterializationAsync);
+        RunUiAction(DrainPresentationAsync);
         _thinkingAnimationTimer.Stop();
         _startupOverlayHideTimer.Stop();
         CancelUnreadOperatorInputClearTimer();
         ClearStartupBackdropSnapshot();
+    }
+
+    private void AttachTranscriptPresentationIfNeeded()
+    {
+        if (!_isAttachedToVisualTree
+            || _transcriptPresentationAttached
+            || _activeSession is not IOpenCodeTranscriptHistorySession history)
+        {
+            return;
+        }
+
+        history.AttachTranscriptPresentation(this);
+        _transcriptPresentationAttached = true;
+    }
+
+    private void DetachTranscriptPresentationIfNeeded(IOpenCodeSession? session)
+    {
+        if (!_transcriptPresentationAttached)
+        {
+            return;
+        }
+
+        if (session is IOpenCodeTranscriptHistorySession history)
+        {
+            history.DetachTranscriptPresentation(this);
+        }
+
+        _transcriptPresentationAttached = false;
     }
 
     private void TrackArchiveVisibilityAncestors()
@@ -297,7 +310,7 @@ public partial class OpenCodeControl
         }
 
         CancelActiveArchiveMaterialization();
-        RunUiAction(DrainArchiveMaterializationAsync);
+        RunUiAction(DrainPresentationAsync);
     }
 
     private void OnChromeRootSizeChanged(object? sender, SizeChangedEventArgs e)
@@ -354,14 +367,6 @@ public partial class OpenCodeControl
                 changeKind: null,
                 startedDispatcherQueue: null,
                 messageCount: _activeSession?.Messages.Count);
-            if (_activeSession is OpenCodeRuntimeSession runtime)
-            {
-                runtime.RecordCompactionIncident("control.sync", "flush-started", new Dictionary<string, object?>
-                {
-                    ["scope"] = (int)scope,
-                    ["foreground"] = foreground,
-                });
-            }
             SyncFromSession(scope);
             RecordControlSyncDiagnosticEvent(
                 "sync-applied",
@@ -370,16 +375,6 @@ public partial class OpenCodeControl
                 startedDispatcherQueue: null,
                 messageCount: _activeSession?.Messages.Count);
             RecordControlPresentationDiagnosticEvent("sync-applied", scope);
-            if (_activeSession is OpenCodeRuntimeSession appliedRuntime)
-            {
-                appliedRuntime.RecordCompactionIncident("control.sync", "applied", new Dictionary<string, object?>
-                {
-                    ["scope"] = (int)scope,
-                    ["messages"] = appliedRuntime.Messages.Count,
-                    ["descriptors"] = appliedRuntime.TranscriptBaseline.Regions.Count,
-                    ["state"] = appliedRuntime.State,
-                });
-            }
             QueueRenderPriorityPresentationDiagnostic(scope);
         }
         finally

@@ -16,7 +16,6 @@ internal sealed record OpenCodeControlDiagnosticSnapshot(
     DateTimeOffset CapturedAtUtc,
     OpenCodeSessionDiagnosticSummary Session,
     IReadOnlyList<OpenCodeMessageDiagnosticView> Messages,
-    IReadOnlyList<OpenCodeWorkBoundaryDiagnosticView> WorkBoundaries,
     OpenCodeProjectionDiagnosticSnapshot Projection,
     OpenCodeRuntimeDiagnosticView Runtime,
     IReadOnlyList<OpenCodeControlSyncDiagnosticEvent> SyncEvents,
@@ -105,8 +104,6 @@ internal sealed record OpenCodeSessionDiagnosticSummary(
     string? LastError,
     int MessageCount,
     int ToolActivityCount,
-    int WorkBoundaryCount,
-    bool SupportsAuthoritativeWorkBoundaries,
     bool SupportsDiagnostics,
     bool SupportsRuntimeActions,
     bool SupportsTaskProgress,
@@ -181,43 +178,15 @@ internal sealed record OpenCodeRedactedTextDiagnosticView(
     string? Preview,
     bool Truncated);
 
-internal sealed record OpenCodeWorkBoundaryDiagnosticView(
-    int Index,
-    string WorkId,
-    OpenCodeTranscriptWorkBoundaryStatus Status,
-    string StartMessageId,
-    IReadOnlyList<string> IntermediateMessageIds,
-    IReadOnlyList<string> CompactionBoundaryMessageIds,
-    string? FinalOutputMessageId,
-    bool StartMessagePresent,
-    bool FinalOutputMessagePresent,
-    int? StartMessageIndex,
-    int? FinalOutputMessageIndex,
-    OpenCodeCompactionCollapseDiagnosticView? CompactionCollapse);
-
-internal sealed record OpenCodeCompactionCollapseDiagnosticView(
-    string CompactionMessageId,
-    string SummaryMessageId,
-    OpenCodeRedactedTextDiagnosticView SummaryPreview,
-    IReadOnlyList<string> PreCompactionMessageIds,
-    IReadOnlyList<string> PostCompactionMessageIds,
-    IReadOnlyList<string> SyntheticPromptMessageIds,
-    IReadOnlyList<string> ReplayPromptMessageIds,
-    string? RecallMarkerId,
-    string? RecallTailStartMessageId,
-    bool IsComplete);
-
 internal sealed record OpenCodeProjectionDiagnosticSnapshot(
     DateTimeOffset CapturedAtUtc,
     IReadOnlyList<string> RawMessageIds,
-    IReadOnlyList<string> WorkBoundaryIds,
     IReadOnlyList<string> ProjectedRowIds,
     IReadOnlyList<OpenCodeProjectionRowDiagnosticView> Rows,
     IReadOnlyList<string> Decisions)
 {
     public static OpenCodeProjectionDiagnosticSnapshot Empty { get; } = new(
         DateTimeOffset.MinValue,
-        Array.Empty<string>(),
         Array.Empty<string>(),
         Array.Empty<string>(),
         Array.Empty<OpenCodeProjectionRowDiagnosticView>(),

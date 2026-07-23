@@ -331,26 +331,18 @@ public partial class OpenCodeControl
             return null;
         }
 
-        var sourceById = messages.ToDictionary(message => message.Id, StringComparer.Ordinal);
-        if (session.Capabilities.SupportsAuthoritativeWorkBoundaries
-            && session is IOpenCodeTranscriptWorkBoundarySession boundarySession)
+        if (session is IOpenCodeTranscriptHistorySession historySession)
         {
-            var boundaryKey = boundarySession.WorkBoundaries
-                .Where(static boundary => boundary.Status == OpenCodeTranscriptWorkBoundaryStatus.Complete
-                    && !string.IsNullOrWhiteSpace(boundary.FinalOutputMessageId))
-                .Select(boundary => new
-                {
-                    Boundary = boundary,
-                    FinalIndex = FindMessageIndex(messages, boundary.FinalOutputMessageId!),
-                })
-                .Where(item => item.FinalIndex > latestPromptIndex
-                    && sourceById.TryGetValue(item.Boundary.FinalOutputMessageId!, out var finalMessage)
-                    && IsAssistantTurnMessage(finalMessage))
-                .OrderBy(item => item.FinalIndex)
-                .LastOrDefault();
-            if (boundaryKey is not null)
+            var finalIds = historySession.TranscriptBaseline.CurrentRows
+                .Where(static row => row.Kind == OpenCodeTranscriptSemanticRowKind.Final)
+                .Select(static row => row.Message.Id)
+                .ToHashSet(StringComparer.Ordinal);
+            for (var index = messages.Count - 1; index > latestPromptIndex; index--)
             {
-                return CreateCompletedTurnKey(messages[latestPromptIndex].Id, boundaryKey.Boundary.FinalOutputMessageId!);
+                if (finalIds.Contains(messages[index].Id))
+                {
+                    return CreateCompletedTurnKey(messages[latestPromptIndex].Id, messages[index].Id);
+                }
             }
         }
 

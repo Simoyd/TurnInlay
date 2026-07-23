@@ -418,6 +418,8 @@ public sealed partial class OpenCodeControlTests
                 ]),
             };
             var importSession = FakeSession.CreateWithState(OpenCodeSessionState.Ready, "Ready");
+            importSession.Messages = exportSession.Messages;
+            importSession.Capabilities = exportSession.Capabilities;
             var importControl = new OpenCodeControl { Session = importSession };
             var importWindow = new Window { Width = 900, Height = 700, Content = importControl };
             importWindow.Show();

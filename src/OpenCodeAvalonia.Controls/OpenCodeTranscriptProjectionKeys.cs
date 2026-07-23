@@ -129,22 +129,6 @@ internal static class OpenCodeTranscriptProjectionKeys
         return $"v2:tool|m:{EncodeComponent(NormalizeMessageId(messageId))}|o:{FormatOrdinal(Math.Max(0, ordinal))}|n:{EncodeComponent(normalizedToolName)}";
     }
 
-    public static string CreateLegacyToolCallExpansionKey(string messageId, string callId)
-    {
-        return $"v1:tool|message:{NormalizeMessageId(messageId)}|call:{callId}";
-    }
-
-    public static string CreateLegacyToolOrdinalExpansionKey(string messageId, int ordinal, string hash)
-    {
-        return $"v1:tool|message:{NormalizeMessageId(messageId)}|ordinal:{FormatOrdinal(ordinal)}|hash:{hash}";
-    }
-
-    public static bool IsLegacyToolExpansionKey(string? expansionKey)
-    {
-        return !string.IsNullOrWhiteSpace(expansionKey)
-            && expansionKey.StartsWith("v1:tool|", StringComparison.Ordinal);
-    }
-
     public static bool IsPersistentExpansionKey(string? expansionKey)
     {
         return !string.IsNullOrWhiteSpace(expansionKey)

@@ -19,22 +19,18 @@ internal sealed partial class OpenCodeControlViewModel
 
     private OpenCodeProjectionDiagnosticSnapshot BuildProjectionDiagnostics(
         IReadOnlyList<OpenCodeMessage> source,
-        IReadOnlyList<OpenCodeTranscriptWorkBoundary> workBoundaries,
         IReadOnlyList<OpenCodeMessage> projected,
         OpenCodeMessageRenderOptions renderOptions,
         OpenCodeDiagnosticCaptureOptions options)
     {
-        var sourceById = source.ToDictionary(message => message.Id, StringComparer.Ordinal);
         var projectedRows = Messages.Select((message, index) => BuildProjectionRowDiagnostics(index, message, options)).ToArray();
         var projectedIds = projected.Select(message => message.Id).ToArray();
-        var projectedIdSet = projectedIds.ToHashSet(StringComparer.Ordinal);
         return new OpenCodeProjectionDiagnosticSnapshot(
             DateTimeOffset.UtcNow,
             source.Select(message => message.Id).ToArray(),
-            workBoundaries.Select(boundary => boundary.WorkId).ToArray(),
             projectedIds,
             projectedRows,
-            workBoundaries.Select(boundary => DescribeProjectionDecision(boundary, sourceById, projectedIdSet, renderOptions)).ToArray());
+            Array.Empty<string>());
     }
 
     private static OpenCodeProjectionRowDiagnosticView BuildProjectionRowDiagnostics(

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -21,6 +22,151 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
     public OpenCodeRuntimeSmokeTests(HeadlessFixture fixture)
     {
         _headless = fixture.Headless;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "RuntimeSidecar")]
+    public async Task CustomSidecarArtifactSourceCutConvergesInSelectedEventTopology(bool managedTopology)
+    {
+        var testName = $"{nameof(CustomSidecarArtifactSourceCutConvergesInSelectedEventTopology)}-{(managedTopology ? "managed" : "advanced")}";
+        var artifactRoot = GetRequiredArtifactRoot(testName);
+        var workspace = CreateTemporaryWorkspace(testName);
+        var poisonedPathDirectory = CreatePoisonedOpencodeDirectory();
+        var environmentRoot = CreateTemporaryEnvironmentRoot(testName);
+        await using var provider = await OpenAICompatibleCaptureServer.StartAsync();
+        var originalPath = Environment.GetEnvironmentVariable("PATH");
+        var originalDevLaunch = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH");
+        var originalAssetRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT");
+        var originalUpstreamRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT");
+        var originalConfigContent = Environment.GetEnvironmentVariable("OPENCODE_CONFIG_CONTENT");
+        var originalConfig = Environment.GetEnvironmentVariable("OPENCODE_CONFIG");
+        var originalDisableProjectConfig = Environment.GetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG");
+        var originalEnvironmentRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT");
+        OpenCodeSidecarLease? lease = null;
+        OpenCodeRuntimeSession? runtime = null;
+        HttpClient? producerClient = null;
+        var releaseHeldEvent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        try
+        {
+            Environment.SetEnvironmentVariable("PATH", poisonedPathDirectory + Path.PathSeparator + RemoveGlobalNpmBin(originalPath));
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", "0");
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", artifactRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", GetSidecarEnvironmentRoot(environmentRoot));
+            WriteOpenAICompatibleConfig(GetSidecarEnvironmentRoot(environmentRoot), provider.BaseUri);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", null);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", null);
+            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
+
+            _ = await AssertResolvedCustomOverrideSidecarAsync(artifactRoot, poisonedPathDirectory, environmentRoot, testName);
+            lease = await OpenCodeSharedSidecarLeaseManager.Shared.AcquireAsync(
+                new OpenCodeSidecarLeaseRequest(
+                    workspace,
+                    "127.0.0.1",
+                    0,
+                    false,
+                    SidecarEnvironmentRoot: GetSidecarEnvironmentRoot(environmentRoot)),
+                CancellationToken.None);
+            producerClient = CreateSidecarHttpClient(lease.Endpoint, lease.Credentials, workspace);
+
+            var configuration = new OpenCodeRuntimeConfiguration
+            {
+                WorkspacePath = workspace,
+                CreateSessionOnStart = true,
+                RestoreLatestAutosaveOnStart = false,
+                SessionTitle = $"Source cut {managedTopology}",
+                PreferredModel = new OpenCodeModelSelection("test", "test-model"),
+                ServerEndpoint = managedTopology ? null : lease.Endpoint,
+                ServerWorkspacePath = managedTopology ? null : workspace,
+            };
+            if (managedTopology)
+            {
+                runtime = Assert.IsType<OpenCodeRuntimeSession>(await OpenCodeRuntime.StartSessionAsync(
+                    configuration,
+                    GetRuntimeStorageRoot(environmentRoot)));
+            }
+            else
+            {
+                var runtimeClient = CreateSidecarHttpClient(lease.Endpoint, lease.Credentials, workspace);
+                runtime = new OpenCodeRuntimeSession(
+                    configuration,
+                    runtimeClient,
+                    GetRuntimeStorageRoot(environmentRoot));
+                await runtime.InitializeAsync(CancellationToken.None);
+            }
+
+            Assert.Equal(managedTopology, GetPrivateField(runtime, "_globalEventSubscription") is not null);
+            var heldEventObserved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var held = 0;
+            runtime.SelectedEventBeforeApplyForTestingAsync = async (payload, cancellationToken) =>
+            {
+                if (!payload.Contains("provider proof reply", StringComparison.Ordinal)
+                    || Interlocked.CompareExchange(ref held, 1, 0) != 0)
+                {
+                    return;
+                }
+
+                heldEventObserved.TrySetResult();
+                await releaseHeldEvent.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            };
+
+            var prompt = $"OCA source-cut {(managedTopology ? "managed" : "advanced")} {Guid.NewGuid():N}";
+            var promptMessageId = $"msg_{Guid.NewGuid():N}";
+            var producerPost = producerClient.PostAsJsonAsync(
+                $"/session/{Uri.EscapeDataString(runtime.SessionId)}/prompt_async",
+                new
+                {
+                    messageID = promptMessageId,
+                    model = new { providerID = "test", modelID = "test-model" },
+                    parts = new object[] { new { type = "text", text = prompt } },
+                });
+
+            await provider.WaitForRequestBodyAsync(body => body.Contains(prompt, StringComparison.Ordinal), TimeSpan.FromSeconds(90));
+            await heldEventObserved.Task.WaitAsync(TimeSpan.FromSeconds(90));
+            await WaitForSidecarTranscriptTextAsync(producerClient, runtime.SessionId, "provider proof reply", TimeSpan.FromSeconds(30));
+
+            await InvokeRefreshAllAsync(runtime, OpenCodeSessionChangeKind.Transcript, CancellationToken.None);
+            Assert.Contains(runtime.Messages, message =>
+                message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text.Contains("provider proof reply", StringComparison.Ordinal)));
+
+            releaseHeldEvent.TrySetResult();
+            using var producerResponse = await producerPost.WaitAsync(TimeSpan.FromSeconds(90));
+            producerResponse.EnsureSuccessStatusCode();
+            await WaitUntilAsync(() => runtime.State == OpenCodeSessionState.Ready, TimeSpan.FromSeconds(30));
+            Assert.Single(runtime.Messages.SelectMany(message => message.Parts).OfType<OpenCodeTextMessagePart>(), part =>
+                part.Text.Contains("provider proof reply", StringComparison.Ordinal));
+            Assert.Equal(managedTopology, GetPrivateField(runtime, "_globalEventSubscription") is not null);
+        }
+        finally
+        {
+            releaseHeldEvent.TrySetResult();
+            if (runtime is not null)
+            {
+                await runtime.DisposeAsync();
+            }
+
+            producerClient?.Dispose();
+            if (lease is not null)
+            {
+                await lease.DisposeAsync();
+            }
+
+            Environment.SetEnvironmentVariable("PATH", originalPath);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", originalDevLaunch);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", originalAssetRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", originalUpstreamRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", originalEnvironmentRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", originalConfigContent);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", originalConfig);
+            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", originalDisableProjectConfig);
+            TryDeleteDirectory(poisonedPathDirectory);
+            TryDeleteDirectory(environmentRoot);
+            TryDeleteDirectory(workspace);
+        }
     }
 
     public sealed class HeadlessFixture : IDisposable
@@ -1802,13 +1948,13 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
     [Fact]
     [Trait("Speed", "Slow")]
     [Trait("Risk", "RuntimeSidecar")]
-    public async Task CustomSidecarArtifactExposesAuthoritativeTurnBoundaries()
+    public async Task CustomSidecarArtifactExposesSemanticTranscriptRows()
     {
-        var artifactRoot = GetRequiredArtifactRoot(nameof(CustomSidecarArtifactExposesAuthoritativeTurnBoundaries));
+        var artifactRoot = GetRequiredArtifactRoot(nameof(CustomSidecarArtifactExposesSemanticTranscriptRows));
 
         var repoRoot = FindRepoRoot();
         var poisonedPathDirectory = CreatePoisonedOpencodeDirectory();
-        var environmentRoot = CreateTemporaryEnvironmentRoot(nameof(CustomSidecarArtifactExposesAuthoritativeTurnBoundaries));
+        var environmentRoot = CreateTemporaryEnvironmentRoot(nameof(CustomSidecarArtifactExposesSemanticTranscriptRows));
         await using var provider = await OpenAICompatibleCaptureServer.StartAsync();
         var originalPath = Environment.GetEnvironmentVariable("PATH");
         var originalDevLaunch = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH");
@@ -1831,7 +1977,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG", null);
             Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
 
-            _ = await AssertResolvedCustomOverrideSidecarAsync(artifactRoot, poisonedPathDirectory, environmentRoot, nameof(CustomSidecarArtifactExposesAuthoritativeTurnBoundaries));
+            _ = await AssertResolvedCustomOverrideSidecarAsync(artifactRoot, poisonedPathDirectory, environmentRoot, nameof(CustomSidecarArtifactExposesSemanticTranscriptRows));
 
             var configuration = new OpenCodeRuntimeConfiguration
             {
@@ -1848,7 +1994,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
             await provider.WaitForRequestBodyAsync(
                 body => body.Contains(prompt, StringComparison.Ordinal),
                 TimeSpan.FromSeconds(90));
-            var boundarySession = Assert.IsAssignableFrom<IOpenCodeTranscriptWorkBoundarySession>(session);
+            var historySession = Assert.IsAssignableFrom<IOpenCodeTranscriptHistorySession>(session);
             await WaitUntilAsync(() => session.State == OpenCodeSessionState.Ready, TimeSpan.FromSeconds(60));
             await WaitUntilAsync(
                 () => session.Messages.Any(message =>
@@ -1860,22 +2006,21 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
                 message.Role == OpenCodeMessageRole.User
                 && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text.Contains(prompt, StringComparison.Ordinal))));
             await WaitUntilAsync(
-                () => session.Capabilities.SupportsAuthoritativeWorkBoundaries
-                      && boundarySession.WorkBoundaries.Any(item =>
-                          string.Equals(item.StartMessageId, userMessage.Id, StringComparison.Ordinal)
-                          && item.IsComplete
-                          && !string.IsNullOrWhiteSpace(item.FinalOutputMessageId)
-                          && session.Messages.Any(message => string.Equals(message.Id, item.FinalOutputMessageId, StringComparison.Ordinal))),
+                () => historySession.TranscriptBaseline.CurrentRows.Any(row =>
+                          row.Kind == OpenCodeTranscriptSemanticRowKind.Ordinary
+                          && string.Equals(row.Message.Id, userMessage.Id, StringComparison.Ordinal))
+                      && historySession.TranscriptBaseline.CurrentRows.Any(row =>
+                          row.Kind == OpenCodeTranscriptSemanticRowKind.Final
+                          && row.Message.Role == OpenCodeMessageRole.Assistant),
                 TimeSpan.FromSeconds(30),
                 () =>
                 {
-                    var baseline = Assert.IsAssignableFrom<IOpenCodeTranscriptHistorySession>(session).TranscriptBaseline;
-                    return $"{DescribeSessionWithRefreshTrace(Assert.IsType<OpenCodeRuntimeSession>(session))}; Regions={baseline.Regions.Count}; SupportsBoundaries={session.Capabilities.SupportsAuthoritativeWorkBoundaries}; Boundaries={boundarySession.WorkBoundaries.Count}";
+                    var baseline = historySession.TranscriptBaseline;
+                    return $"{DescribeSessionWithRefreshTrace(Assert.IsType<OpenCodeRuntimeSession>(session))}; Regions={baseline.Regions.Count}; SemanticRows={baseline.CurrentRows.Count}";
                 });
-            var boundary = Assert.Single(boundarySession.WorkBoundaries.Where(item => string.Equals(item.StartMessageId, userMessage.Id, StringComparison.Ordinal)));
-            Assert.True(boundary.IsComplete);
-            Assert.False(string.IsNullOrWhiteSpace(boundary.FinalOutputMessageId));
-            Assert.Contains(session.Messages, message => string.Equals(message.Id, boundary.FinalOutputMessageId, StringComparison.Ordinal));
+            Assert.Contains(historySession.TranscriptBaseline.CurrentRows, row =>
+                row.Kind == OpenCodeTranscriptSemanticRowKind.Final
+                && row.Message.Role == OpenCodeMessageRole.Assistant);
         }
         finally
         {
@@ -2642,6 +2787,50 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
             {
             }
         }
+    }
+
+    private static object? GetPrivateField(OpenCodeRuntimeSession session, string fieldName)
+    {
+        var field = typeof(OpenCodeRuntimeSession).GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(field);
+        return field!.GetValue(session);
+    }
+
+    private static Task InvokeRefreshAllAsync(
+        OpenCodeRuntimeSession session,
+        OpenCodeSessionChangeKind kind,
+        CancellationToken cancellationToken)
+    {
+        var method = typeof(OpenCodeRuntimeSession).GetMethod(
+            "RefreshAllAsync",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(method);
+        return Assert.IsAssignableFrom<Task>(method!.Invoke(
+            session,
+            new object?[] { kind, cancellationToken, "source-cut-artifact-proof", true, 0L, null, 0, null, null, false, false, null }));
+    }
+
+    private static async Task WaitForSidecarTranscriptTextAsync(
+        HttpClient client,
+        string sessionId,
+        string expectedText,
+        TimeSpan timeout)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (DateTime.UtcNow < deadline)
+        {
+            var json = await client.GetStringAsync(
+                $"/session/{Uri.EscapeDataString(sessionId)}/message?limit=50",
+                CancellationToken.None);
+            if (json.Contains(expectedText, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            await Task.Delay(100);
+        }
+
+        throw new Xunit.Sdk.XunitException($"Timed out waiting for exact sidecar transcript text '{expectedText}'.");
     }
 
     private sealed class OpenAICompatibleCaptureServer : IAsyncDisposable

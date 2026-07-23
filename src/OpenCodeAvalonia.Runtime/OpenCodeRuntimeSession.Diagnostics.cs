@@ -88,9 +88,7 @@ public sealed partial class OpenCodeRuntimeSession
                 status: null,
                 durationMs: null,
                 messagesBefore: null,
-                messagesAfter: null,
-                workBoundariesBefore: null,
-                workBoundariesAfter: null);
+                messagesAfter: null);
         }
     }
 
@@ -127,9 +125,7 @@ public sealed partial class OpenCodeRuntimeSession
             status: statusCode?.ToString(CultureInfo.InvariantCulture),
             durationMs,
             messagesBefore: null,
-            messagesAfter: null,
-            workBoundariesBefore: null,
-            workBoundariesAfter: null);
+            messagesAfter: null);
     }
 
     private void RecordDiagnosticPromptShape(
@@ -183,8 +179,6 @@ public sealed partial class OpenCodeRuntimeSession
         double? durationMs,
         int? messagesBefore,
         int? messagesAfter,
-        int? workBoundariesBefore,
-        int? workBoundariesAfter,
         double? receiveToApplyMs = null,
         double? stateLockWaitMs = null,
         double? stateLockDurationMs = null,
@@ -212,8 +206,6 @@ public sealed partial class OpenCodeRuntimeSession
                 durationMs,
                 messagesBefore,
                 messagesAfter,
-                workBoundariesBefore,
-                workBoundariesAfter,
                 receiveToApplyMs: receiveToApplyMs,
                 stateLockWaitMs: stateLockWaitMs,
                 stateLockDurationMs: stateLockDurationMs,
@@ -261,8 +253,6 @@ public sealed partial class OpenCodeRuntimeSession
                 entry.MillisecondsSincePreviousStreamingDeltaNotification,
                 messagesBefore: null,
                 messagesAfter: null,
-                workBoundariesBefore: null,
-                workBoundariesAfter: null,
                 receiveState: entry.ReceiveState,
                 hubPhase: null,
                 sessionIdSource: entry.SessionIdSource,
@@ -295,9 +285,7 @@ public sealed partial class OpenCodeRuntimeSession
             status: entry.Error is null ? null : "error",
             durationMs: null,
             entry.MessagesBefore,
-            entry.MessagesAfter,
-            entry.WorkBoundariesBefore,
-            entry.WorkBoundariesAfter);
+            entry.MessagesAfter);
 
         if (entry.Phase is "complete" or "failed" or "cancelled" && IsDiagnosticTraceTerminalState())
         {
@@ -412,8 +400,6 @@ public sealed partial class OpenCodeRuntimeSession
                     durationMs: diagnostic.DispatchDurationMs,
                     messagesBefore: null,
                     messagesAfter: null,
-                    workBoundariesBefore: null,
-                    workBoundariesAfter: null,
                     receiveState: relevance.ReceiveState,
                     hubPhase: diagnostic.Phase,
                     sessionIdSource: diagnostic.SessionIdSource,
@@ -648,9 +634,7 @@ public sealed partial class OpenCodeRuntimeSession
             status,
             durationMs: null,
             messagesBefore: null,
-            messagesAfter: null,
-            workBoundariesBefore: null,
-            workBoundariesAfter: null);
+            messagesAfter: null);
 
         window.Status = status;
         window.CompletedAtUtc = DateTimeOffset.UtcNow;
@@ -671,9 +655,7 @@ public sealed partial class OpenCodeRuntimeSession
             status,
             durationMs: null,
             messagesBefore: null,
-            messagesAfter: null,
-            workBoundariesBefore: null,
-            workBoundariesAfter: null);
+            messagesAfter: null);
 
         var window = _diagnosticTraceCurrentWindow!;
         window.Status = status;
@@ -726,8 +708,6 @@ public sealed partial class OpenCodeRuntimeSession
         double? durationMs,
         int? messagesBefore,
         int? messagesAfter,
-        int? workBoundariesBefore,
-        int? workBoundariesAfter,
         string? receiveState = null,
         string? hubPhase = null,
         string? sessionIdSource = null,
@@ -768,8 +748,6 @@ public sealed partial class OpenCodeRuntimeSession
             durationMs,
             messagesBefore,
             messagesAfter,
-            workBoundariesBefore,
-            workBoundariesAfter,
             NormalizeDiagnosticMetadata(receiveState, MaxDiagnosticTraceMetadataChars),
             NormalizeDiagnosticMetadata(hubPhase, MaxDiagnosticTraceMetadataChars),
             NormalizeDiagnosticMetadata(sessionIdSource, MaxDiagnosticTraceMetadataChars),
@@ -870,9 +848,7 @@ public sealed partial class OpenCodeRuntimeSession
                 status: schema,
                 durationMs: null,
                 messagesBefore: null,
-                messagesAfter: null,
-                workBoundariesBefore: null,
-                workBoundariesAfter: null);
+                messagesAfter: null);
         }
     }
 

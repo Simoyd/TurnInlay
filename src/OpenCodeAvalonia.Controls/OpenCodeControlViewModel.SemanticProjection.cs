@@ -1,0 +1,108 @@
+using OpenCodeAvalonia.Core;
+
+namespace OpenCodeAvalonia.Controls;
+
+internal sealed partial class OpenCodeControlViewModel
+{
+    private static IReadOnlySet<string> GetFinalOutputMessageIds(IOpenCodeSession session)
+    {
+        if (session is not IOpenCodeTranscriptHistorySession history)
+        {
+            return new HashSet<string>(StringComparer.Ordinal);
+        }
+
+        return history.TranscriptBaseline.CurrentRows
+            .Where(static row => row.Kind == OpenCodeTranscriptSemanticRowKind.Final)
+            .Select(static row => row.Message.Id)
+            .Concat(session.Messages
+                .Where(static message => OpenCodeMessageRenderState.IsAcceptedTerminalFinish(message.Metadata.FinishReason))
+                .Select(static message => message.Id))
+            .ToHashSet(StringComparer.Ordinal);
+    }
+
+    private static IReadOnlyList<OpenCodeMessage> ProjectTranscriptBaseline(
+        IOpenCodeSession session,
+        IReadOnlyList<OpenCodeMessage> source)
+    {
+        if (session is not IOpenCodeTranscriptHistorySession historySession)
+        {
+            return source;
+        }
+
+        var representedMessageIds = historySession.TranscriptBaseline.CurrentRows
+            .Select(static row => row.Message.Id)
+            .ToHashSet(StringComparer.Ordinal);
+        return historySession.TranscriptBaseline.Regions
+            .Select((descriptor, ordinal) => CreateCompactionRegionMessage(descriptor, ordinal))
+            .Concat(ProjectSemanticTranscriptRows(historySession.TranscriptBaseline.CurrentRows))
+            .Concat(source.Where(message => !representedMessageIds.Contains(message.Id)))
+            .ToArray();
+    }
+
+    internal static IReadOnlyList<OpenCodeMessage> ProjectSemanticTranscriptRows(
+        IReadOnlyList<OpenCodeTranscriptSemanticRow> rows)
+    {
+        var projected = new List<OpenCodeMessage>(rows.Count);
+        for (var index = 0; index < rows.Count; index++)
+        {
+            var row = rows[index];
+            if (row.Kind != OpenCodeTranscriptSemanticRowKind.Working)
+            {
+                projected.Add(row.Message with { Id = row.StableId });
+                continue;
+            }
+
+            var ownerId = row.SourceMessageId ?? row.StableId;
+            var children = new List<OpenCodeMessage> { row.Message };
+            while (index + 1 < rows.Count
+                   && rows[index + 1] is { Kind: OpenCodeTranscriptSemanticRowKind.Working } next
+                   && string.Equals(next.SourceMessageId ?? next.StableId, ownerId, StringComparison.Ordinal))
+            {
+                children.Add(next.Message);
+                index++;
+            }
+
+            projected.Add(CreateWorkingMessage(ownerId, children, row.Message.CreatedAt));
+        }
+
+        return projected;
+    }
+
+    private static OpenCodeMessage CreateWorkingMessage(
+        string ownerId,
+        IReadOnlyList<OpenCodeMessage> children,
+        DateTimeOffset createdAt) =>
+        new(
+            OpenCodeTranscriptProjectionKeys.CreateWorkingMessageId(ownerId, OpenCodeTranscriptProjectionKeys.SpanPre),
+            OpenCodeMessageRole.Assistant,
+            createdAt,
+            [new OpenCodeWorkingSpanMessagePart(children)],
+            new OpenCodeMessageMetadata(null, null),
+            Array.Empty<OpenCodeDiagnosticItem>(),
+            OpenCodeMessageActionAvailability.None);
+
+    private static OpenCodeMessage CreateCompactionRegionMessage(
+        OpenCodeCompactionRegionDescriptor descriptor,
+        int ordinal) =>
+        new(
+            OpenCodeTranscriptProjectionKeys.CreateCompactionSummaryMessageId(descriptor.MarkerId),
+            OpenCodeMessageRole.Assistant,
+            DateTimeOffset.UnixEpoch.AddTicks(ordinal),
+            [new OpenCodeCompactionSummaryMessagePart(descriptor.SummaryPreview, descriptor)],
+            new OpenCodeMessageMetadata(null, null),
+            Array.Empty<OpenCodeDiagnosticItem>(),
+            OpenCodeMessageActionAvailability.None);
+
+    private static bool IsUserAuthoredPromptMessage(OpenCodeMessage message)
+    {
+        if (message.Role != OpenCodeMessageRole.User
+            || message.Parts.OfType<OpenCodeCompactionMessagePart>().Any())
+        {
+            return false;
+        }
+
+        var textParts = message.Parts.OfType<OpenCodeTextMessagePart>().ToArray();
+        return textParts.Any(static part => !string.IsNullOrWhiteSpace(part.Text))
+               && textParts.All(static part => !part.IsSynthetic && !part.IsCompactionContinue && !part.IsCompactionReplay);
+    }
+}

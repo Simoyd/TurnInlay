@@ -48,7 +48,7 @@ public sealed partial class OpenCodeControlTests : IClassFixture<OpenCodeControl
             "Summary preview",
             new OpenCodeCompactionRegionDescriptor("msg-start", "marker-1", "cursor-1", messageCount, messageCount, messageCount, "msg-summary", "Summary preview"),
             canRecall,
-            (messages, _) => messages.Select(message => new OpenCodeMessageViewItem(message.Id)).ToArray());
+            messages => messages.Select(message => new OpenCodeMessageViewItem(message.Id)).ToArray());
     }
 
     private static OpenCodeMessage CreateTestMessage(
@@ -116,7 +116,7 @@ public sealed partial class OpenCodeControlTests : IClassFixture<OpenCodeControl
         }
     }
 
-    private sealed class FakeSession : IOpenCodeSession, IOpenCodePromptSubmissionSession, IOpenCodeActiveRunPromptSession, IOpenCodeStagedContextSession, IOpenCodeStagedContextStatusSession, IOpenCodeVisibleContextSession, IOpenCodeSnapshotSession, IOpenCodeAgentSession, IOpenCodeCommandSession, IOpenCodeShellCommandSession, IOpenCodeFileMentionSession, IOpenCodeConversationLifecycleSession, IOpenCodeTranscriptHistorySession, IOpenCodeRuntimeActionSession, IOpenCodeTaskProgressSession, IOpenCodeTranscriptWorkBoundarySession, IOpenCodeApprovalHistorySession, IOpenCodeChildTaskLifecycleSession, IOpenCodeChildTaskActivitySession, IOpenCodeRoutedPendingInteractionSession
+    private sealed class FakeSession : IOpenCodeSession, IOpenCodePromptSubmissionSession, IOpenCodeActiveRunPromptSession, IOpenCodeStagedContextSession, IOpenCodeStagedContextStatusSession, IOpenCodeVisibleContextSession, IOpenCodeSnapshotSession, IOpenCodeAgentSession, IOpenCodeCommandSession, IOpenCodeShellCommandSession, IOpenCodeFileMentionSession, IOpenCodeConversationLifecycleSession, IOpenCodeTranscriptHistorySession, IOpenCodeRuntimeActionSession, IOpenCodeTaskProgressSession, IOpenCodeApprovalHistorySession, IOpenCodeChildTaskLifecycleSession, IOpenCodeChildTaskActivitySession, IOpenCodeRoutedPendingInteractionSession
     {
         private OpenCodeTranscriptBaseline? _transcriptBaseline;
         private IReadOnlyList<OpenCodeMessage> _messages = Array.Empty<OpenCodeMessage>();
@@ -178,7 +178,10 @@ console.log("markdown");
                 _messages = value;
                 if (_transcriptBaseline is not null)
                 {
-                    _transcriptBaseline = _transcriptBaseline with { CurrentMessages = value };
+                    _transcriptBaseline = (_transcriptBaseline with { CurrentMessages = value }) with
+                    {
+                        CurrentRows = Array.Empty<OpenCodeTranscriptSemanticRow>(),
+                    };
                 }
             }
         }
@@ -191,12 +194,57 @@ console.log("markdown");
 
         public IReadOnlyList<OpenCodeTodoItem> TodoItems { get; set; } = Array.Empty<OpenCodeTodoItem>();
 
-        public IReadOnlyList<OpenCodeTranscriptWorkBoundary> WorkBoundaries { get; set; } = Array.Empty<OpenCodeTranscriptWorkBoundary>();
-
         public OpenCodeTranscriptBaseline TranscriptBaseline
         {
-            get => _transcriptBaseline ?? new OpenCodeTranscriptBaseline(Array.Empty<OpenCodeCompactionRegionDescriptor>(), Messages);
+            get => WithSemanticRows(_transcriptBaseline ?? new OpenCodeTranscriptBaseline(Array.Empty<OpenCodeCompactionRegionDescriptor>(), Messages));
             set => _transcriptBaseline = value;
+        }
+
+        private static OpenCodeTranscriptBaseline WithSemanticRows(OpenCodeTranscriptBaseline baseline)
+        {
+            if (baseline.CurrentRows.Count > 0 || baseline.CurrentMessages.Count == 0)
+            {
+                return baseline;
+            }
+
+            return baseline with
+            {
+                CurrentRows = CreateSemanticRows(baseline.CurrentMessages),
+            };
+        }
+
+        private static IReadOnlyList<OpenCodeTranscriptSemanticRow> CreateSemanticRows(IReadOnlyList<OpenCodeMessage> messages) =>
+            messages.Select(message => new OpenCodeTranscriptSemanticRow(
+                    message.Id,
+                    message.Role == OpenCodeMessageRole.Assistant
+                        ? OpenCodeTranscriptSemanticRowKind.Final
+                        : OpenCodeTranscriptSemanticRowKind.Ordinary,
+                    message))
+                .ToArray();
+
+        public void SetSemanticRows(params (string MessageId, OpenCodeTranscriptSemanticRowKind Kind, string? SourceMessageId)[] overrides)
+        {
+            var byMessageId = overrides.ToDictionary(static item => item.MessageId, StringComparer.Ordinal);
+            _transcriptBaseline = new OpenCodeTranscriptBaseline(Array.Empty<OpenCodeCompactionRegionDescriptor>(), Messages)
+            {
+                CurrentRows = Messages.Select(message =>
+                {
+                    if (!byMessageId.TryGetValue(message.Id, out var item))
+                    {
+                        return new OpenCodeTranscriptSemanticRow(
+                            message.Id,
+                            message.Role == OpenCodeMessageRole.Assistant
+                                ? OpenCodeTranscriptSemanticRowKind.Final
+                                : OpenCodeTranscriptSemanticRowKind.Ordinary,
+                            message);
+                    }
+
+                    return new OpenCodeTranscriptSemanticRow(message.Id, item.Kind, message)
+                    {
+                        SourceMessageId = item.SourceMessageId,
+                    };
+                }).ToArray(),
+            };
         }
 
         public OpenCodeCompactionRegionBody SelectedCompactionRegion { get; private set; } = OpenCodeCompactionRegionBody.Empty;
@@ -284,6 +332,12 @@ console.log("markdown");
         public int StartNewConversationAsyncCallCount { get; private set; }
 
         public int DisposeAsyncCallCount { get; private set; }
+
+        public int TranscriptPresentationAttachCallCount { get; private set; }
+
+        public int TranscriptPresentationDetachCallCount { get; private set; }
+
+        public object? TranscriptPresentationOwner { get; private set; }
 
         public Exception? SubmitException { get; set; }
 
@@ -1108,7 +1162,6 @@ var value = {index};
             PendingApproval = null;
             PendingQuestion = null;
             TodoItems = Array.Empty<OpenCodeTodoItem>();
-            WorkBoundaries = Array.Empty<OpenCodeTranscriptWorkBoundary>();
             Capabilities = Capabilities with
             {
                 SupportsChildSessions = false,
@@ -1432,14 +1485,9 @@ var value = {index};
                 State,
                 StatusText,
                 LastError,
-                Messages,
-                ToolActivities,
-                Capabilities,
                 Capabilities.CurrentModel,
                 Capabilities.CurrentVariant,
                 null,
-                PendingApproval,
-                PendingQuestion,
                 Array.Empty<OpenCodeSnapshotCheckpointReference>(),
                 Array.Empty<OpenCodeSnapshotNotice>(),
                 Title));
@@ -1457,11 +1505,6 @@ var value = {index};
             State = snapshot.RestoredState;
             StatusText = snapshot.StatusText;
             LastError = snapshot.LastError;
-            Messages = snapshot.Messages;
-            ToolActivities = snapshot.ToolActivities;
-            Capabilities = snapshot.Capabilities;
-            PendingApproval = snapshot.PendingApproval;
-            PendingQuestion = snapshot.PendingQuestion;
             RaiseChanged(
                 OpenCodeSessionChangeKind.Transcript
                 | OpenCodeSessionChangeKind.ToolActivity
@@ -1564,10 +1607,25 @@ var value = {index};
 
         public void AttachTranscriptPresentation(object owner)
         {
+            ArgumentNullException.ThrowIfNull(owner);
+            if (TranscriptPresentationOwner is not null && !ReferenceEquals(TranscriptPresentationOwner, owner))
+            {
+                throw new InvalidOperationException("This session already has an attached transcript presentation owner.");
+            }
+
+            TranscriptPresentationOwner = owner;
+            TranscriptPresentationAttachCallCount++;
         }
 
         public void DetachTranscriptPresentation(object owner)
         {
+            if (!ReferenceEquals(TranscriptPresentationOwner, owner))
+            {
+                return;
+            }
+
+            TranscriptPresentationOwner = null;
+            TranscriptPresentationDetachCallCount++;
             SelectedCompactionRegion = OpenCodeCompactionRegionBody.Empty;
         }
 
@@ -1581,12 +1639,18 @@ var value = {index};
 
             LastSelectedRegionDescriptor = descriptor;
             CompactionRegionLoadCallCount++;
-            SelectedCompactionRegion = CompactionRegionHandler is not null
+            var result = CompactionRegionHandler is not null
                 ? await CompactionRegionHandler(descriptor, cancellationToken)
                 : CompactionRegionResult ?? new OpenCodeCompactionRegionBody(
                     descriptor,
                     OpenCodeCompactionRegionBodyStatus.Complete,
                     [CreateMessage("msg-recalled", OpenCodeMessageRole.Assistant, "recalled earlier turn", DateTimeOffset.UtcNow)]);
+            SelectedCompactionRegion = result with
+            {
+                Rows = result.Rows.Count > 0
+                    ? result.Rows
+                    : CreateSemanticRows(result.Messages),
+            };
         }
 
         public Task DrainPresentationAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;

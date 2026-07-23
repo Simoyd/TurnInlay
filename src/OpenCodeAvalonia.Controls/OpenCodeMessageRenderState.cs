@@ -198,8 +198,8 @@ internal sealed class OpenCodeMessageRenderState
                 summaryPart.SummaryPreview,
                 summaryPart.Descriptor,
                 options.ShowCompactionRecall,
-                (nestedMessages, workBoundaries) => CreateNestedMessageViewItems(
-                    OpenCodeControlViewModel.ProjectArchiveTranscriptMessages(nestedMessages, workBoundaries, options),
+                nestedMessages => CreateNestedMessageViewItems(
+                    nestedMessages,
                     options,
                     getMarkdownParseResult,
                     restoreToolExpansionOverride,

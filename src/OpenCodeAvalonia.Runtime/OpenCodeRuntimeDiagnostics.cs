@@ -437,8 +437,6 @@ internal sealed record OpenCodeRuntimeDiagnosticTraceEvent(
     double? DurationMs,
     int? MessagesBefore,
     int? MessagesAfter,
-    int? WorkBoundariesBefore,
-    int? WorkBoundariesAfter,
     string? ReceiveState,
     string? HubPhase,
     string? SessionIdSource,
@@ -520,7 +518,4 @@ internal sealed record OpenCodeRuntimeDiagnosticRefresh(
     string RequestedKind,
     int MessagesBefore,
     int MessagesAfter,
-    int WorkBoundariesBefore,
-    int WorkBoundariesAfter,
-    string? TurnsRouteState,
     string? Error);

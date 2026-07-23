@@ -137,27 +137,10 @@ public sealed class OpenCodeToolPresentationFactParsingTests
         var search = ParseTool("""
             {"type":"tool","callID":"search","tool":"websearch","state":{"status":"completed","input":{"query":42},"metadata":{"provider":"exa"}}}
             """);
-        var importedRead = ParseImportedFacts(new OpenCodeToolMessagePart("read", "read", OpenCodeToolStatus.Completed, null, null, null)
-        {
-            Input = "{\"offset\":4,\"limit\":20}",
-        });
-        var importedEdit = ParseImportedFacts(new OpenCodeToolMessagePart("edit", "edit", OpenCodeToolStatus.Completed, null, null, null)
-        {
-            Input = "{\"replaceAll\":true}",
-        });
-        var importedSearch = ParseImportedFacts(new OpenCodeToolMessagePart("search", "websearch", OpenCodeToolStatus.Completed, null, null, null)
-        {
-            Input = "{\"provider\":\"exa\"}",
-        });
-
         Assert.Null(read.PresentationFacts?.Offset);
         Assert.Null(read.PresentationFacts?.Limit);
         Assert.Null(edit.PresentationFacts?.ReplaceAll);
         Assert.Null(search.PresentationFacts?.SearchProvider);
-        Assert.Null(importedRead.Offset);
-        Assert.Null(importedRead.Limit);
-        Assert.Null(importedEdit.ReplaceAll);
-        Assert.Null(importedSearch.SearchProvider);
     }
 
     [Theory]
@@ -180,19 +163,12 @@ public sealed class OpenCodeToolPresentationFactParsingTests
               }
             }
             """);
-        var imported = ParseImportedFacts(new OpenCodeToolMessagePart("search", "websearch", OpenCodeToolStatus.Completed, null, null, null)
-        {
-            Input = JsonSerializer.Serialize(new { query, provider = "exa" }),
-        });
-
         Assert.Equal(expected, live.PresentationFacts?.Query);
-        Assert.Equal(expected, imported.Query);
         Assert.Equal(expected is null ? null : "Exa Web Search", live.PresentationFacts?.SearchProvider);
-        Assert.Equal(expected is null ? null : "Exa Web Search", imported.SearchProvider);
     }
 
     [Fact]
-    public void LiveAndImportedTypedStringFactsAreBoundedBeforePublication()
+    public void LiveTypedStringFactsAreBoundedBeforePublication()
     {
         var oversized = new string('q', OpenCodeToolPresentationFacts.MaxStringSourceCodeUnits + 5000) + "unreachable";
         var live = ParseTool(JsonSerializer.Serialize(new
@@ -207,19 +183,10 @@ public sealed class OpenCodeToolPresentationFactParsingTests
                 metadata = new { provider = "exa" },
             },
         }));
-        var imported = ParseImportedFacts(new OpenCodeToolMessagePart("search", "websearch", OpenCodeToolStatus.Completed, null, null, null)
-        {
-            Input = JsonSerializer.Serialize(new { query = oversized, description = oversized, command = oversized, provider = "exa" }),
-        });
-
         AssertBoundedFactString(live.PresentationFacts?.Query);
         AssertBoundedFactString(live.PresentationFacts?.Description);
         AssertBoundedFactString(live.PresentationFacts?.Command);
-        AssertBoundedFactString(imported.Query);
-        AssertBoundedFactString(imported.Description);
-        AssertBoundedFactString(imported.Command);
         Assert.Equal("Exa Web Search", live.PresentationFacts?.SearchProvider);
-        Assert.Equal("Exa Web Search", imported.SearchProvider);
     }
 
     [Fact]
@@ -325,11 +292,6 @@ public sealed class OpenCodeToolPresentationFactParsingTests
         var blankCanonical = ParseTool("""
             {"type":"tool","callID":"blank-provider","tool":"websearch","input":{"query":"Avalonia"},"metadata":{"provider":" "},"state":{"status":"completed","input":{"query":"Avalonia"},"metadata":{"provider":"exa"}}}
             """);
-        var importedAlias = ParseImportedFacts(new OpenCodeToolMessagePart("import-alias", "websearch", OpenCodeToolStatus.Completed, null, null, null)
-        {
-            Input = "{\"query\":\"Avalonia\",\"provider\":\"exa\",\"engine\":\"exa\"}",
-        });
-
         Assert.All(
             new[] { soleEngine, soleService, canonicalAndAlias, aliasPartCanonicalState, canonicalPartAliasState, canonicalConflict, blankCanonical },
             tool =>
@@ -339,8 +301,6 @@ public sealed class OpenCodeToolPresentationFactParsingTests
             });
         Assert.Equal("Avalonia", canonicalEquivalent.PresentationFacts?.Query);
         Assert.Equal("Exa Web Search", canonicalEquivalent.PresentationFacts?.SearchProvider);
-        Assert.Equal("Avalonia", importedAlias.Query);
-        Assert.Null(importedAlias.SearchProvider);
     }
 
     [Fact]
@@ -537,33 +497,6 @@ public sealed class OpenCodeToolPresentationFactParsingTests
     }
 
     [Fact]
-    public void ImportedFileToolFactsUseCanonicalFilePathWithoutControlParsing()
-    {
-        var canonical = ParseImportedFacts(new OpenCodeToolMessagePart("call", "read", OpenCodeToolStatus.Completed, null, null, null)
-        {
-            Input = "{\"filePath\":\"src/imported.cs\"}",
-        });
-        var agreeingLegacy = ParseImportedFacts(new OpenCodeToolMessagePart("call", "edit", OpenCodeToolStatus.Completed, null, null, null)
-        {
-            Input = "{\"filePath\":\"src/imported.cs\",\"path\":\"src/imported.cs\"}",
-        });
-        var conflict = ParseImportedFacts(new OpenCodeToolMessagePart("call", "write", OpenCodeToolStatus.Completed, null, null, null)
-        {
-            Input = "{\"filePath\":\"one.cs\",\"path\":\"two.cs\"}",
-        });
-
-        var importedPatch = MaterializeImportedTool(new OpenCodeToolMessagePart("patch", "apply_patch", OpenCodeToolStatus.Running, null, null, null)
-        {
-            Input = "{\"patchText\":\"*** Begin Patch\\n*** Update File: src/Imported.cs\\n@@\\n-old\\n+new\\n*** End Patch\"}",
-        });
-
-        Assert.Equal("src/imported.cs", canonical.FilePath);
-        Assert.Equal("src/imported.cs", agreeingLegacy.FilePath);
-        Assert.Null(conflict.FilePath);
-        Assert.Equal("1 file, +1/-1", importedPatch.DisplayDescriptor?.PatchProgress?.SummaryText);
-    }
-
-    [Fact]
     public void ApplyPatchProgressIsPrecomputedByRuntimeParser()
     {
         var tool = ParseTool("""
@@ -644,60 +577,16 @@ public sealed class OpenCodeToolPresentationFactParsingTests
     }
 
     [Fact]
-    public void PresentationFactsAndTaskOriginsAreEphemeralAcrossSerializationAndSnapshotPreparation()
+    public void PresentationFactsAreEphemeralAcrossSerialization()
     {
         var tool = new OpenCodeToolMessagePart("call", "glob", OpenCodeToolStatus.Completed, "title", "summary", null)
         {
             Input = "{\"pattern\":\"*.cs\"}",
             PresentationFacts = new OpenCodeToolPresentationFacts { Pattern = "*.cs", MatchCount = 4 },
         };
-        var child = new OpenCodeSessionReference("child", "parent", "child", null, "agent", null, "message", "call")
-        {
-            TaskOrigin = new OpenCodeTaskOrigin("parent", "message", "call", "child", "agent", false),
-            TaskOriginAmbiguous = true,
-        };
-        var message = new OpenCodeMessage(
-            "message",
-            OpenCodeMessageRole.Assistant,
-            DateTimeOffset.UnixEpoch,
-            new OpenCodeMessagePart[] { tool, new OpenCodeChildSessionMessagePart(child) },
-            new OpenCodeMessageMetadata(null, null),
-            Array.Empty<OpenCodeDiagnosticItem>(),
-            OpenCodeMessageActionAvailability.None);
-        var snapshot = new OpenCodeSessionSnapshot(
-            OpenCodeSessionSnapshot.CurrentSchemaVersion,
-            "parent",
-            DateTimeOffset.UnixEpoch,
-            Path.GetTempPath(),
-            OpenCodeSessionState.Ready,
-            OpenCodeSessionState.Ready,
-            "Ready",
-            null,
-            new[] { message },
-            Array.Empty<OpenCodeToolActivity>(),
-            new OpenCodeSessionCapabilities { ChildSessions = new[] { child } },
-            null,
-            null,
-            null,
-            null,
-            null,
-            Array.Empty<OpenCodeSnapshotCheckpointReference>(),
-            Array.Empty<OpenCodeSnapshotNotice>());
-
         var serialized = JsonSerializer.Serialize(tool);
-        var stripped = StripSnapshot(snapshot);
-        var strippedTool = Assert.IsType<OpenCodeToolMessagePart>(stripped.Messages[0].Parts[0]);
-        var strippedPartChild = Assert.IsType<OpenCodeChildSessionMessagePart>(stripped.Messages[0].Parts[1]).Reference;
-        var strippedCapabilityChild = Assert.Single(stripped.Capabilities.ChildSessions);
 
         Assert.DoesNotContain(nameof(OpenCodeToolMessagePart.PresentationFacts), serialized, StringComparison.Ordinal);
-        Assert.Null(strippedTool.PresentationFacts);
-        Assert.Equal(tool.Input, strippedTool.Input);
-        Assert.Null(strippedPartChild.TaskOrigin);
-        Assert.False(strippedPartChild.TaskOriginAmbiguous);
-        Assert.Null(strippedCapabilityChild.TaskOrigin);
-        Assert.False(strippedCapabilityChild.TaskOriginAmbiguous);
-        Assert.Equal(OpenCodeSessionSnapshot.CurrentSchemaVersion, stripped.SchemaVersion);
     }
 
     private static OpenCodeToolMessagePart ParseDuplicateWebSearch(string partQuery, string stateQuery)
@@ -782,22 +671,6 @@ public sealed class OpenCodeToolPresentationFactParsingTests
             new object?[] { messages, "parent", references })!;
     }
 
-    private static OpenCodeToolMessagePart MaterializeImportedTool(OpenCodeToolMessagePart tool)
-    {
-        var method = typeof(OpenCodeRuntimeSession).GetMethod(
-            "MaterializeImportedToolPresentation",
-            BindingFlags.Static | BindingFlags.NonPublic)!;
-        return (OpenCodeToolMessagePart)method.Invoke(null, new object[] { tool })!;
-    }
-
-    private static OpenCodeToolPresentationFacts ParseImportedFacts(OpenCodeToolMessagePart tool)
-    {
-        var method = typeof(OpenCodeRuntimeSession).GetMethod(
-            "ParseImportedToolPresentationFacts",
-            BindingFlags.Static | BindingFlags.NonPublic)!;
-        return (OpenCodeToolPresentationFacts)method.Invoke(null, new object[] { tool })!;
-    }
-
     private static OpenCodeToolMessagePart ParseTool(string json)
     {
         using var document = JsonDocument.Parse(json);
@@ -818,11 +691,4 @@ public sealed class OpenCodeToolPresentationFactParsingTests
             new object?[] { document.RootElement, "parent", null, null, null, null, false })!;
     }
 
-    private static OpenCodeSessionSnapshot StripSnapshot(OpenCodeSessionSnapshot snapshot)
-    {
-        var method = typeof(OpenCodeRuntimeSession).GetMethod(
-            "StripSnapshotEphemeralFacts",
-            BindingFlags.Static | BindingFlags.NonPublic)!;
-        return (OpenCodeSessionSnapshot)method.Invoke(null, new object[] { snapshot })!;
-    }
 }

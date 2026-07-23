@@ -1,7 +1,6 @@
 using System.ComponentModel;
 using System.Globalization;
 using System.Runtime.CompilerServices;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using OpenCodeAvalonia.Core;
@@ -110,7 +109,7 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
         string summaryPreview,
         OpenCodeCompactionRegionDescriptor? descriptor,
         bool canRecall,
-        Func<IReadOnlyList<OpenCodeMessage>, IReadOnlyList<OpenCodeTranscriptWorkBoundary>, IReadOnlyList<OpenCodeMessageViewItem>> messageFactory)
+        Func<IReadOnlyList<OpenCodeMessage>, IReadOnlyList<OpenCodeMessageViewItem>> messageFactory)
     {
         ExpansionKey = expansionKey;
         SummaryPreview = summaryPreview;
@@ -125,7 +124,7 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
 
     public OpenCodeCompactionRegionDescriptor? Descriptor { get; }
 
-    private Func<IReadOnlyList<OpenCodeMessage>, IReadOnlyList<OpenCodeTranscriptWorkBoundary>, IReadOnlyList<OpenCodeMessageViewItem>> MessageFactory { get; }
+    private Func<IReadOnlyList<OpenCodeMessage>, IReadOnlyList<OpenCodeMessageViewItem>> MessageFactory { get; }
 
     public IReadOnlyList<OpenCodeMessageViewItem> Messages => IsExpanded ? _messages : Array.Empty<OpenCodeMessageViewItem>();
 
@@ -236,10 +235,12 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
             return false;
         }
 
-        var source = new[] { range.PrecedingSummaryMessage }
-            .Where(static message => message is not null)
-            .Select(static message => message!)
-            .Concat(range.Messages)
+        var semanticRows = new[] { range.PrecedingSummaryRow }
+            .Where(static row => row is not null)
+            .Select(static row => row!)
+            .Concat(range.Rows)
+            .ToArray();
+        var source = OpenCodeControlViewModel.ProjectSemanticTranscriptRows(semanticRows)
             .Select(static message => message with
             {
                 AvailableActions = message.Parts.Any(static part =>
@@ -249,7 +250,7 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
                     : OpenCodeMessageActionAvailability.None,
             })
             .ToArray();
-        var materialized = MessageFactory(source, range.WorkBoundaries);
+        var materialized = MessageFactory(source);
 
         _messages = materialized;
         _fallbackLoaded = true;
@@ -266,8 +267,9 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
                && range.Status == OpenCodeCompactionRegionBodyStatus.Complete
                && range.Descriptor == Descriptor
                && Descriptor.PhysicalMessageCount == range.Messages.Count
-               && IsSafePrecedingSummary(range.PrecedingSummaryMessage)
-               && range.Messages.All(IsSafeArchiveDetailMessage);
+               && Descriptor.SemanticMessageCount == range.Rows.Count
+               && IsSafePrecedingSummary(range.PrecedingSummaryRow)
+               && range.Rows.All(IsSafeArchiveDetailRow);
     }
 
     public bool ApplyFallbackRecallFailure(int generation, string message)
@@ -312,27 +314,32 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
         OnPropertyChanged(nameof(ShouldRequestFallbackRecall));
     }
 
-    private static bool IsSafeArchiveDetailMessage(OpenCodeMessage message)
+    private static bool IsSafeArchiveDetailRow(OpenCodeTranscriptSemanticRow row)
     {
+        var message = row.Message;
         if (message.Metadata.IsSummaryMessage
             || OpenCodeTranscriptProjectionKeys.IsSyntheticOriginalPromptMessageId(message.Id)
             || message.Parts.OfType<OpenCodeCompactionMessagePart>().Any()
-            || message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.IsCompactionContinue || part.IsCompactionReplay))
+            || message.Parts.OfType<OpenCodeTextMessagePart>().Any(static part => part.IsCompactionContinue)
+            || row.Kind == OpenCodeTranscriptSemanticRowKind.Replay
+                && string.IsNullOrWhiteSpace(row.SourceMessageId))
         {
             return false;
         }
 
-        return message.Parts.Count > 0;
+        return true;
     }
 
-    private bool IsSafePrecedingSummary(OpenCodeMessage? message)
+    private bool IsSafePrecedingSummary(OpenCodeTranscriptSemanticRow? row)
     {
         if (string.IsNullOrWhiteSpace(Descriptor?.PrecedingSummaryMessageId))
         {
-            return message is null;
+            return row is null;
         }
 
-        return message is not null
+        return row is not null
+               && row.Kind == OpenCodeTranscriptSemanticRowKind.PrecedingSummary
+               && row.Message is { } message
                && string.Equals(Descriptor.PrecedingSummaryMessageId, message.Id, StringComparison.Ordinal)
                && message.Role == OpenCodeMessageRole.Assistant
                && message.Metadata.IsSummaryMessage
@@ -544,7 +551,6 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged, IOpen
     public OpenCodeToolDetailViewItem(
         string messageId,
         string expansionKey,
-        IReadOnlyList<string> legacyExpansionKeys,
         string callId,
         string toolName,
         string expandedStatusText,
@@ -563,7 +569,6 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged, IOpen
     {
         MessageId = messageId;
         ExpansionKey = expansionKey;
-        LegacyExpansionKeys = legacyExpansionKeys;
         CallId = callId;
         ToolName = toolName;
         ExpandedStatusText = expandedStatusText;
@@ -594,8 +599,6 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged, IOpen
     public string MessageId { get; }
 
     public string ExpansionKey { get; }
-
-    public IReadOnlyList<string> LegacyExpansionKeys { get; }
 
     public string CallId { get; }
 
@@ -745,7 +748,6 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged, IOpen
         return new OpenCodeToolDetailViewItem(
             messageId,
             CreateExpansionKey(part, messageId, toolPartOrdinal, toolName),
-            [CreateLegacyExpansionKey(part, messageId, toolPartOrdinal, toolName)],
             part.CallId,
             toolName,
             expandedStatusText,
@@ -1157,18 +1159,6 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged, IOpen
             messageId,
             toolPartOrdinal,
             OpenCodeToolPresentation.NormalizeToolId(toolName));
-    }
-
-    private static string CreateLegacyExpansionKey(OpenCodeToolMessagePart part, string messageId, int toolPartOrdinal, string toolName)
-    {
-        if (!string.IsNullOrWhiteSpace(part.CallId))
-        {
-            return OpenCodeTranscriptProjectionKeys.CreateLegacyToolCallExpansionKey(messageId, part.CallId);
-        }
-
-        var identity = string.Join("\n", toolName, part.Title, part.Input, part.Summary, part.ErrorText);
-        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity)))[..16].ToLowerInvariant();
-        return OpenCodeTranscriptProjectionKeys.CreateLegacyToolOrdinalExpansionKey(messageId, toolPartOrdinal, hash);
     }
 
     private void SetExpansionState(bool isExpanded, bool hasOperatorExpansionState)

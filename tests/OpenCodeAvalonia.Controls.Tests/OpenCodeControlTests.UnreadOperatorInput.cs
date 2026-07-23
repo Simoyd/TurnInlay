@@ -49,6 +49,7 @@ public sealed partial class OpenCodeControlTests
             var assistant = CreateTestMessage("assistant-1", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("working")]);
             var session = FakeSession.CreateReady();
             session.Messages = [user, assistant];
+            session.SetSemanticRows((assistant.Id, OpenCodeTranscriptSemanticRowKind.Ordinary, user.Id));
             var events = new List<bool>();
             var control = new OpenCodeControl { StartupMode = OpenCodeControlStartupMode.HostManaged, Session = session };
             control.UnreadOperatorInputStateChanged += (_, args) => events.Add(args.HasUnreadOperatorInput);
@@ -58,6 +59,7 @@ public sealed partial class OpenCodeControlTests
             await WaitForLayoutAsync(2);
 
             session.Messages = [user, CreateCompletedAssistantMessage("assistant-1", "done")];
+            session.SetSemanticRows((assistant.Id, OpenCodeTranscriptSemanticRowKind.Final, user.Id));
             session.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
             await WaitUntilAsync(() => control.HasUnreadOperatorInput, TimeSpan.FromSeconds(2));
 
@@ -807,14 +809,13 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
-    public async Task CompletedAuthoritativeWorkBoundarySetsUnreadWithoutTerminalFinishMetadata()
+    public async Task SemanticFinalRowSetsUnreadWithoutTerminalFinishMetadata()
     {
         await _session.Dispatch(async () =>
         {
             var user = CreateTestMessage("user-1", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("build")]);
             var assistant = CreateTestMessage("assistant-1", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("done")]);
             var session = FakeSession.CreateReady();
-            session.Capabilities = session.Capabilities with { SupportsAuthoritativeWorkBoundaries = true };
             session.Messages = [user];
             var control = new OpenCodeControl { StartupMode = OpenCodeControlStartupMode.HostManaged, Session = session };
             var window = new Window { Width = 900, Height = 700, Content = control };
@@ -823,10 +824,7 @@ public sealed partial class OpenCodeControlTests
             await WaitForLayoutAsync(2);
 
             session.Messages = [user, assistant];
-            session.WorkBoundaries =
-            [
-                new OpenCodeTranscriptWorkBoundary("work-1", user.Id, [], [], assistant.Id, OpenCodeTranscriptWorkBoundaryStatus.Complete),
-            ];
+            session.SetSemanticRows((assistant.Id, OpenCodeTranscriptSemanticRowKind.Final, user.Id));
             session.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
             await WaitUntilAsync(() => control.HasUnreadOperatorInput, TimeSpan.FromSeconds(2));
 
@@ -953,7 +951,7 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
-    public async Task SameCompletedTurnWorkBoundaryEnrichmentDoesNotResurrectUnreadAfterClear()
+    public async Task SameCompletedTurnSemanticEnrichmentDoesNotResurrectUnreadAfterClear()
     {
         await _session.Dispatch(async () =>
         {
@@ -979,11 +977,7 @@ public sealed partial class OpenCodeControlTests
             await WaitUntilAsync(() => composer.IsFocused, TimeSpan.FromSeconds(2));
             await WaitUntilAsync(() => !control.HasUnreadOperatorInput, TimeSpan.FromSeconds(2));
 
-            session.Capabilities = session.Capabilities with { SupportsAuthoritativeWorkBoundaries = true };
-            session.WorkBoundaries =
-            [
-                new OpenCodeTranscriptWorkBoundary("work-1", user.Id, [], [], assistant.Id, OpenCodeTranscriptWorkBoundaryStatus.Complete),
-            ];
+            session.SetSemanticRows((assistant.Id, OpenCodeTranscriptSemanticRowKind.Final, user.Id));
             session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Capabilities);
             await WaitForLayoutAsync(2);
 
@@ -1018,7 +1012,6 @@ public sealed partial class OpenCodeControlTests
             await WaitUntilAsync(() => control.HasUnreadOperatorInput, TimeSpan.FromSeconds(2));
 
             session.Messages = [newConversationUser];
-            session.WorkBoundaries = [];
             session.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
             await WaitUntilAsync(() => !control.HasUnreadOperatorInput, TimeSpan.FromSeconds(2));
 

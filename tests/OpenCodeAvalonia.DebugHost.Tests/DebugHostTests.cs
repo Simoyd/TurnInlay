@@ -1537,7 +1537,7 @@ public sealed class DebugHostTests : IClassFixture<DebugHostTests.HeadlessFixtur
         }
     }
 
-    private sealed class DiagnosticTestSession : IOpenCodeSession, IOpenCodeTranscriptWorkBoundarySession
+    private sealed class DiagnosticTestSession : IOpenCodeSession, IOpenCodeTranscriptHistorySession
     {
         private static readonly DateTimeOffset Now = DateTimeOffset.UtcNow;
 
@@ -1568,12 +1568,31 @@ public sealed class DebugHostTests : IClassFixture<DebugHostTests.HeadlessFixtur
 
         public OpenCodeQuestionRequest? PendingQuestion => null;
 
-        public OpenCodeSessionCapabilities Capabilities { get; } = new() { SupportsAuthoritativeWorkBoundaries = true };
+        public OpenCodeSessionCapabilities Capabilities { get; } = OpenCodeSessionCapabilities.Empty;
 
-        public IReadOnlyList<OpenCodeTranscriptWorkBoundary> WorkBoundaries { get; } =
-        [
-            new OpenCodeTranscriptWorkBoundary("work-1", "msg-user", ["msg-tool"], Array.Empty<string>(), "msg-final", OpenCodeTranscriptWorkBoundaryStatus.Complete),
-        ];
+        public OpenCodeTranscriptBaseline TranscriptBaseline => new([], Messages)
+        {
+            CurrentRows =
+            [
+                new OpenCodeTranscriptSemanticRow("msg-user", OpenCodeTranscriptSemanticRowKind.Ordinary, Messages[0]),
+                new OpenCodeTranscriptSemanticRow("msg-tool", OpenCodeTranscriptSemanticRowKind.Working, Messages[1]) { SourceMessageId = "msg-user" },
+                new OpenCodeTranscriptSemanticRow("msg-final", OpenCodeTranscriptSemanticRowKind.Final, Messages[2]) { SourceMessageId = "msg-user" },
+            ],
+        };
+
+        public OpenCodeCompactionRegionBody SelectedCompactionRegion => OpenCodeCompactionRegionBody.Empty;
+
+        public void AttachTranscriptPresentation(object owner)
+        {
+        }
+
+        public void DetachTranscriptPresentation(object owner)
+        {
+        }
+
+        public Task SelectCompactionRegionAsync(OpenCodeCompactionRegionDescriptor? descriptor, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task DrainPresentationAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 
         public event EventHandler<OpenCodeSessionChangedEventArgs>? Changed
         {
@@ -1607,9 +1626,8 @@ public sealed class DebugHostTests : IClassFixture<DebugHostTests.HeadlessFixtur
         var redaction = new DebugHostDiagnosticsRedaction(request.IncludeText, request.MaxTextChars, request.IncludeToolInputs, request.IncludePaths, request.IncludeRawPayload);
         var control = new OpenCodeControlDiagnosticSnapshot(
             DateTimeOffset.UtcNow,
-            new OpenCodeSessionDiagnosticSummary("ses-test", null, OpenCodeSessionState.Ready, "Ready", false, false, null, 0, 0, 0, false, false, false, false, null, null, null, null, null),
+            new OpenCodeSessionDiagnosticSummary("ses-test", null, OpenCodeSessionState.Ready, "Ready", false, false, null, 0, 0, false, false, false, null, null, null, null, null),
             Array.Empty<OpenCodeMessageDiagnosticView>(),
-            Array.Empty<OpenCodeWorkBoundaryDiagnosticView>(),
             OpenCodeProjectionDiagnosticSnapshot.Empty,
             OpenCodeRuntimeDiagnosticView.Empty,
             Array.Empty<OpenCodeControlSyncDiagnosticEvent>(),
@@ -1683,8 +1701,6 @@ public sealed class DebugHostTests : IClassFixture<DebugHostTests.HeadlessFixtur
                 null,
                 null,
                 null,
-                null,
-                null,
                 null),
             new OpenCodeRuntimeDiagnosticTraceEvent(
                 sequence * 10 + 1,
@@ -1700,8 +1716,6 @@ public sealed class DebugHostTests : IClassFixture<DebugHostTests.HeadlessFixtur
                 "SECRET_PROMPT_TRACE_CANARY SECRET_DELTA_TRACE_CANARY C:\\repo\\secret.txt C%3A%5Crepo%5Csecret.txt gpt-5.5 providerID modelID provider%2FID model%3Asecret agent%23secret hash%23value",
                 null,
                 "delivered-session-id-directory-mismatch",
-                null,
-                null,
                 null,
                 null,
                 null,
@@ -1768,7 +1782,7 @@ public sealed class DebugHostTests : IClassFixture<DebugHostTests.HeadlessFixtur
                 [new OpenCodeRuntimeDiagnosticProtocolProbeRoute("managed-global-event", "connected", true, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 12, 20, "active", "global-envelope")]),
             new OpenCodeRuntimeDiagnosticRouteCorrelation(true, true, true, true, false, false, true, false),
             new OpenCodeRuntimeDiagnosticEventLossTree("insufficient/unclassified", "unknown", "insufficient", true, "SECRET_PROMPT_TRACE_CANARY C:\\repo\\secret.txt"),
-            [new OpenCodeRuntimeDiagnosticRefreshSummary(sequence, started, started.AddMilliseconds(10), completed, "sse-event", "Transcript", "FinalReconcile", "session.messages,session.status,work-boundary", "permission,question,todo,children", false, 0, "complete", 20, 0, null, 0, 0, 0, 20, 20, 1, 1, 2, Array.Empty<OpenCodeRuntimeDiagnosticRouteSummary>(), 0, 25, 25, 0, 0, 0, 0, null, 1, null, "route-response-limited")],
+            [new OpenCodeRuntimeDiagnosticRefreshSummary(sequence, started, started.AddMilliseconds(10), completed, "sse-event", "Transcript", "FinalReconcile", "session.messages,session.status", "permission,question,todo,children", false, 0, "complete", 20, 0, null, 0, 0, 0, 20, 20, 1, 1, 2, Array.Empty<OpenCodeRuntimeDiagnosticRouteSummary>(), 0, 25, 25, 0, 0, 0, 0, null, 1, null, "route-response-limited")],
             events,
             redaction);
     }

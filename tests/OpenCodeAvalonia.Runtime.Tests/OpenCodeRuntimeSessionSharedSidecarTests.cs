@@ -1,9 +1,11 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading.Channels;
 using OpenCodeAvalonia.Core;
 using OpenCodeAvalonia.Runtime;
@@ -5174,65 +5176,6 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     }
 
     [Fact]
-    public async Task GlobalHubIncidentTraceRecordsActualSubscriberQueueAndSiblingSummaryWithoutRawIds()
-    {
-        using var server = new MultiSessionOpenCodeServer();
-        var root = Directory.CreateTempSubdirectory("oca-global-hub-incident-");
-        try
-        {
-            var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-incident-hub");
-            var recorder = OpenCodeCompactionIncidentRecorder.Start(root.FullName);
-            await using var hub = new OpenCodeGlobalEventHub(server.Endpoint, server.CreateClient);
-            var applied = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            await using var affected = await hub.SubscribeAsync(
-                workspace,
-                "ses-affected-private",
-                (delivery, _) =>
-                {
-                    if (delivery.EventType == "session.status")
-                    {
-                        applied.TrySetResult();
-                    }
-
-                    return Task.CompletedTask;
-                },
-                CancellationToken.None,
-                () => recorder);
-            await using var sibling = await hub.SubscribeAsync(
-                workspace,
-                "ses-sibling-private",
-                (_, _) => Task.CompletedTask,
-                CancellationToken.None);
-            await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
-
-            server.PushGlobalEnvelope(workspace, new
-            {
-                id = "evt-private-status",
-                type = "session.status",
-                properties = new { sessionID = "ses-affected-private", status = new { type = "idle" } },
-            });
-
-            await applied.Task.WaitAsync(TimeSpan.FromSeconds(3));
-            await WaitUntilAsync(
-                () => File.ReadAllText(Assert.Single(Directory.GetFiles(root.FullName, "*.host.jsonl")))
-                    .Contains("watermark-applied", StringComparison.Ordinal),
-                TimeSpan.FromSeconds(3));
-            var incident = File.ReadAllText(Assert.Single(Directory.GetFiles(root.FullName, "*.host.jsonl")));
-            Assert.Contains("hub.route", incident, StringComparison.Ordinal);
-            Assert.Contains("hub.sibling", incident, StringComparison.Ordinal);
-            Assert.Contains("callback-completed", incident, StringComparison.Ordinal);
-            Assert.Contains("watermark-applied", incident, StringComparison.Ordinal);
-            Assert.DoesNotContain("ses-affected-private", incident, StringComparison.Ordinal);
-            Assert.DoesNotContain("ses-sibling-private", incident, StringComparison.Ordinal);
-            Assert.DoesNotContain("evt-private-status", incident, StringComparison.Ordinal);
-        }
-        finally
-        {
-            root.Delete(recursive: true);
-        }
-    }
-
-    [Fact]
     public async Task GlobalHubBlockedSubscriberRetains512InOrderWithoutDelayingSibling()
     {
         using var server = new MultiSessionOpenCodeServer();
@@ -5294,6 +5237,67 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         await WaitUntilAsync(() => blockedDeliveries.Count == 512, TimeSpan.FromSeconds(5));
         Assert.Equal(Enumerable.Range(0, 512), blockedDeliveries);
         Assert.False(blocked.Completion.IsCompleted);
+    }
+
+    [Fact]
+    public async Task GlobalHubCoalescesQueuedAdjacentPartUpdatesBeforeReducerApplication()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-part-coalescing");
+        await using var hub = new OpenCodeGlobalEventHub(server.Endpoint, server.CreateClient);
+        var blockerEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseBlocker = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var appliedParts = new ConcurrentQueue<string>();
+        await using var subscription = await hub.SubscribeAsync(
+            workspace,
+            "ses-coalesce",
+            async (delivery, cancellationToken) =>
+            {
+                if (string.Equals(delivery.EventType, "message.updated", StringComparison.Ordinal))
+                {
+                    blockerEntered.TrySetResult();
+                    await releaseBlocker.Task.WaitAsync(cancellationToken);
+                    return;
+                }
+
+                if (string.Equals(delivery.EventType, "message.part.updated", StringComparison.Ordinal))
+                {
+                    using var document = JsonDocument.Parse(delivery.PayloadJson);
+                    appliedParts.Enqueue(document.RootElement
+                        .GetProperty("properties")
+                        .GetProperty("part")
+                        .GetProperty("text")
+                        .GetString()!);
+                }
+            },
+            CancellationToken.None);
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+
+        server.PushGlobalEvent(workspace, "message.updated", new
+        {
+            sessionID = "ses-coalesce",
+            info = new { id = "msg-blocker", sessionID = "ses-coalesce" },
+        });
+        await blockerEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        server.PushGlobalEvent(workspace, "message.part.updated", new
+        {
+            sessionID = "ses-coalesce",
+            part = new { id = "part-1", messageID = "msg-1", sessionID = "ses-coalesce", type = "text", text = "first" },
+        });
+        server.PushGlobalEvent(workspace, "message.part.updated", new
+        {
+            sessionID = "ses-coalesce",
+            part = new { id = "part-1", messageID = "msg-1", sessionID = "ses-coalesce", type = "text", text = "second" },
+        });
+
+        await WaitUntilAsync(
+            () => hub.GetQueueSnapshot().Subscribers.Any(item => item.SessionId == "ses-coalesce" && item.PendingItems >= 2),
+            TimeSpan.FromSeconds(3));
+        var watermark = subscription.CaptureEnqueuedWatermark();
+        releaseBlocker.TrySetResult();
+        await subscription.WaitForAppliedWatermarkAsync(watermark, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.Equal("second", Assert.Single(appliedParts));
     }
 
     [Fact]
@@ -7461,6 +7465,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                     type,
                     properties = completeProperties,
                 });
+                PushConfiguredPartsForMessage(directory, sessionId, completeProperties);
                 PushGlobalEnvelope(sessionDirectory, new
                 {
                     type = "session.updated",
@@ -7478,6 +7483,72 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                 type,
                 properties,
             });
+        }
+
+        private void PushConfiguredPartsForMessage(string? directory, string sessionId, object completeProperties)
+        {
+            static string? ReadString(JsonElement value, string name) =>
+                value.TryGetProperty(name, out var property) && property.ValueKind == JsonValueKind.String
+                    ? property.GetString()
+                    : null;
+
+            using var propertiesDocument = JsonDocument.Parse(JsonSerializer.Serialize(completeProperties));
+            if (!propertiesDocument.RootElement.TryGetProperty("info", out var info)
+                || info.ValueKind != JsonValueKind.Object
+                || ReadString(info, "id") is not { Length: > 0 } messageId)
+            {
+                return;
+            }
+
+            JsonElement message;
+            lock (_sync)
+            {
+                if (!_messagesBySession.TryGetValue(sessionId, out var messagesJson))
+                {
+                    return;
+                }
+
+                using var messagesDocument = JsonDocument.Parse(messagesJson);
+                var match = messagesDocument.RootElement.ValueKind == JsonValueKind.Array
+                    ? messagesDocument.RootElement.EnumerateArray().FirstOrDefault(candidate =>
+                        candidate.ValueKind == JsonValueKind.Object
+                        && candidate.TryGetProperty("info", out var candidateInfo)
+                        && string.Equals(ReadString(candidateInfo, "id"), messageId, StringComparison.Ordinal))
+                    : default;
+                message = match.ValueKind == JsonValueKind.Object ? match.Clone() : default;
+            }
+
+            if (message.ValueKind != JsonValueKind.Object
+                || !message.TryGetProperty("parts", out var parts)
+                || parts.ValueKind != JsonValueKind.Array)
+            {
+                return;
+            }
+
+            var ordinal = 0;
+            foreach (var part in parts.EnumerateArray())
+            {
+                if (part.ValueKind != JsonValueKind.Object
+                    || JsonNode.Parse(part.GetRawText()) is not JsonObject completePart)
+                {
+                    ordinal++;
+                    continue;
+                }
+
+                completePart["id"] ??= ordinal.ToString(CultureInfo.InvariantCulture);
+                completePart["messageID"] = messageId;
+                completePart["sessionID"] = sessionId;
+                PushGlobalEnvelope(directory, new
+                {
+                    type = "message.part.updated",
+                    properties = new Dictionary<string, object?>
+                    {
+                        ["sessionID"] = sessionId,
+                        ["part"] = completePart,
+                    },
+                });
+                ordinal++;
+            }
         }
 
         private bool TryCreateCompleteMessageUpdate(object properties, out object completeProperties, out string sessionId)

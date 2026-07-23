@@ -394,7 +394,7 @@ public sealed class DebugHostTaskTruthDiagnosticsTests : IClassFixture<DebugHost
             new DebugHostDiagnosticsHealth("OpenCodeAvalonia.DebugHost.Diagnostics", "test", DateTimeOffset.UtcNow, "ses-test", Environment.ProcessId, true),
             new DebugHostDiagnosticsConfig(true, "127.0.0.1", 0, "provided", ["/debug/health"], redaction),
             new DebugHostDiagnosticsState("ses-test", "ses-test", null, true, null, true, false, false, 0, 0, "Ready", "Navigation", Array.Empty<string>()),
-            new OpenCodeControlDiagnosticSnapshot(DateTimeOffset.UtcNow, new OpenCodeSessionDiagnosticSummary("ses-test", null, OpenCodeSessionState.Ready, "Ready", false, false, null, 0, 0, 0, false, false, false, false, null, null, null, null, null), Array.Empty<OpenCodeMessageDiagnosticView>(), Array.Empty<OpenCodeWorkBoundaryDiagnosticView>(), OpenCodeProjectionDiagnosticSnapshot.Empty, OpenCodeRuntimeDiagnosticView.Empty, Array.Empty<OpenCodeControlSyncDiagnosticEvent>(), Array.Empty<OpenCodeControlPresentationDiagnosticEvent>(), Array.Empty<OpenCodeControlTranscriptScrollDiagnosticEvent>()),
+            new OpenCodeControlDiagnosticSnapshot(DateTimeOffset.UtcNow, new OpenCodeSessionDiagnosticSummary("ses-test", null, OpenCodeSessionState.Ready, "Ready", false, false, null, 0, 0, false, false, false, null, null, null, null, null), Array.Empty<OpenCodeMessageDiagnosticView>(), OpenCodeProjectionDiagnosticSnapshot.Empty, OpenCodeRuntimeDiagnosticView.Empty, Array.Empty<OpenCodeControlSyncDiagnosticEvent>(), Array.Empty<OpenCodeControlPresentationDiagnosticEvent>(), Array.Empty<OpenCodeControlTranscriptScrollDiagnosticEvent>()),
             redaction);
     }
 

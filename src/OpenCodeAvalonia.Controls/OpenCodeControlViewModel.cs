@@ -802,11 +802,11 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             || scope.HasFlag(OpenCodeControlSyncScope.Capabilities);
         if (requiresFullMessageSync)
         {
-            SyncMessages(session, GetWorkBoundaries(session), sessionBoundTasks, toggles, diagnosticsEnabled);
+            SyncMessages(session, sessionBoundTasks, toggles, diagnosticsEnabled);
         }
         else if (scope.HasFlag(OpenCodeControlSyncScope.ToolActivity))
         {
-            SyncTaskActivityTranscriptRows(session, GetWorkBoundaries(session), sessionBoundTasks, toggles, diagnosticsEnabled);
+            SyncTaskActivityTranscriptRows(session, sessionBoundTasks, toggles, diagnosticsEnabled);
         }
 
         if (scope.HasFlag(OpenCodeControlSyncScope.ToolActivity))
@@ -1001,52 +1001,11 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             return;
         }
 
-        var tools = Messages.SelectMany(EnumerateToolDetails).ToArray();
-        var canonicalImportedKeys = new HashSet<string>(StringComparer.Ordinal);
-        var promotedAliasTargets = new HashSet<string>(StringComparer.Ordinal);
-        var ambiguousAliasTargets = new HashSet<string>(StringComparer.Ordinal);
         foreach (var detailState in state.DetailExpansionStates)
         {
             if (OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey(detailState.DetailKey))
             {
                 _detailExpansionOverrides[detailState.DetailKey] = detailState;
-                canonicalImportedKeys.Add(detailState.DetailKey);
-                continue;
-            }
-
-            if (!detailState.IsExpanded || !OpenCodeTranscriptProjectionKeys.IsLegacyToolExpansionKey(detailState.DetailKey))
-            {
-                continue;
-            }
-
-            var matches = tools
-                .Where(tool => tool.LegacyExpansionKeys.Contains(detailState.DetailKey, StringComparer.Ordinal))
-                .ToArray();
-            if (matches.Length != 1)
-            {
-                continue;
-            }
-
-            var canonicalKey = matches[0].ExpansionKey;
-            if (canonicalImportedKeys.Contains(canonicalKey))
-            {
-                continue;
-            }
-
-            if (!promotedAliasTargets.Add(canonicalKey))
-            {
-                ambiguousAliasTargets.Add(canonicalKey);
-                continue;
-            }
-
-            _detailExpansionOverrides[canonicalKey] = detailState with { DetailKey = canonicalKey };
-        }
-
-        foreach (var ambiguousKey in ambiguousAliasTargets)
-        {
-            if (!canonicalImportedKeys.Contains(ambiguousKey))
-            {
-                _detailExpansionOverrides.Remove(ambiguousKey);
             }
         }
 
@@ -1523,7 +1482,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
 
     private void SyncMessages(
         IOpenCodeSession session,
-        IReadOnlyList<OpenCodeTranscriptWorkBoundary> workBoundaries,
         IReadOnlyList<OpenCodeSessionBoundTask> sessionBoundTasks,
         OpenCodeFeatureToggles toggles,
         bool diagnosticsEnabled)
@@ -1532,8 +1490,8 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         var capabilities = session.Capabilities;
         var sessionState = session.State;
         var queuedUserMessageIds = GetQueuedUserMessageIds(source, sessionState);
-        var renderOptions = OpenCodeMessageRenderOptions.Create(capabilities, toggles, diagnosticsEnabled, GetCompleteFinalOutputMessageIds(workBoundaries));
-        var projected = ProjectTranscriptBaseline(session, source, workBoundaries, renderOptions);
+        var renderOptions = OpenCodeMessageRenderOptions.Create(capabilities, toggles, diagnosticsEnabled, GetFinalOutputMessageIds(session));
+        var projected = ProjectTranscriptBaseline(session, source);
         renderOptions = renderOptions with
         {
             QueuedUserMessageIds = queuedUserMessageIds,
@@ -1567,7 +1525,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         stopwatch.Stop();
         UpdateRenderApplyDiagnostics(projected.Count, applyCounts, beforeTailId, beforeTailFingerprint, stopwatch.Elapsed.TotalMilliseconds);
 
-        _lastProjectionDiagnostics = BuildProjectionDiagnostics(source, workBoundaries, projected, renderOptions, new OpenCodeDiagnosticCaptureOptions());
+        _lastProjectionDiagnostics = BuildProjectionDiagnostics(source, projected, renderOptions, new OpenCodeDiagnosticCaptureOptions());
         _contextTokenCount = ExtractLatestContextTokenCount(source);
         TrimExpansionOverridesToCurrentTranscript();
         RefreshContextSizeText();
@@ -1575,7 +1533,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
 
     private void SyncTaskActivityTranscriptRows(
         IOpenCodeSession session,
-        IReadOnlyList<OpenCodeTranscriptWorkBoundary> workBoundaries,
         IReadOnlyList<OpenCodeSessionBoundTask> sessionBoundTasks,
         OpenCodeFeatureToggles toggles,
         bool diagnosticsEnabled)
@@ -1585,11 +1542,11 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         var capabilities = session.Capabilities;
         var sessionState = session.State;
         var queuedUserMessageIds = GetQueuedUserMessageIds(source, sessionState);
-        var renderOptions = OpenCodeMessageRenderOptions.Create(capabilities, toggles, diagnosticsEnabled, GetCompleteFinalOutputMessageIds(workBoundaries));
-        var projected = ProjectTranscriptBaseline(session, source, workBoundaries, renderOptions);
+        var renderOptions = OpenCodeMessageRenderOptions.Create(capabilities, toggles, diagnosticsEnabled, GetFinalOutputMessageIds(session));
+        var projected = ProjectTranscriptBaseline(session, source);
         if (!HasSameMessageOrder(projected))
         {
-            SyncMessages(session, workBoundaries, sessionBoundTasks, toggles, diagnosticsEnabled);
+            SyncMessages(session, sessionBoundTasks, toggles, diagnosticsEnabled);
             return;
         }
 

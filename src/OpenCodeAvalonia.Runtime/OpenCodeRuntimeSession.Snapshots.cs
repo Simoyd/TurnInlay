@@ -91,6 +91,7 @@ public sealed partial class OpenCodeRuntimeSession
             var switchedSubscription = false;
             try
             {
+            RetireSelectedRegionDemand();
             var retiredEventSubscription = DetachEventLoopForSessionChange();
             if (retiredEventSubscription is not null)
             {
@@ -132,26 +133,23 @@ public sealed partial class OpenCodeRuntimeSession
         try
         {
             ResetRestoredState();
-            ClearWorkBoundaries();
             ApplySessionInfo(sessionInfo);
             var noticeMessages = CreateNoticeMessages(prepared.Notices);
             _liveMessages = candidate.Messages;
             _localPresentationMessages = noticeMessages;
-            _livePartIdsByMessageId = candidate.PartIdsByMessageId.ToDictionary(
+             _livePartIdsByMessageId = candidate.PartIdsByMessageId.ToDictionary(
                 pair => pair.Key,
                 pair => pair.Value.ToList(),
-                StringComparer.Ordinal);
-            TranscriptBaseline = candidate.Baseline
+                 StringComparer.Ordinal);
+             _knownExistingReplaySourceMessageIds.Clear();
+             if (candidate.ExistingReplaySourceMessageIds is { } replaySourceMessageIds)
+             {
+                 _knownExistingReplaySourceMessageIds.UnionWith(replaySourceMessageIds);
+             }
+             TranscriptBaseline = candidate.Baseline
                 ?? throw new InvalidOperationException("The snapshot source baseline was not available.");
             RetireSelectedRegionIfCatalogChanged();
-            WorkBoundaries = candidate.WorkBoundaries ?? Array.Empty<OpenCodeTranscriptWorkBoundary>();
             SetRouteState(RuntimeRoute.CompactionRecall, OpenCodeRuntimeRouteSupport.Supported, notify: false);
-            SetRouteState(
-                RuntimeRoute.AuthoritativeWorkBoundary,
-                candidate.WorkBoundaryFactsValid
-                    ? OpenCodeRuntimeRouteSupport.Supported
-                    : OpenCodeRuntimeRouteSupport.Unknown,
-                notify: false);
             _preferredModel = snapshot.PreferredModel is null
                 ? null
                 : new OpenCodeModelSelection(
@@ -291,293 +289,16 @@ public sealed partial class OpenCodeRuntimeSession
         EnsureSnapshotSerializedSize(snapshot);
         snapshot = snapshot with
         {
-            Messages = snapshot.Messages ?? Array.Empty<OpenCodeMessage>(),
-            ToolActivities = snapshot.ToolActivities ?? Array.Empty<OpenCodeToolActivity>(),
-            Capabilities = snapshot.Capabilities ?? OpenCodeSessionCapabilities.Empty,
-            WorkBoundaries = snapshot.WorkBoundaries ?? Array.Empty<OpenCodeTranscriptWorkBoundary>(),
             RestoreNotices = snapshot.RestoreNotices ?? Array.Empty<OpenCodeSnapshotNotice>(),
             CheckpointReferences = snapshot.CheckpointReferences ?? Array.Empty<OpenCodeSnapshotCheckpointReference>(),
         };
         ValidateSnapshotStructure(snapshot);
         ValidateSnapshotOwnedMetadataSafety(snapshot);
-        if (snapshot.Messages.Count > 0
-            || snapshot.ToolActivities.Count > 0
-            || HasSnapshotCapabilities(snapshot.Capabilities)
-            || snapshot.PendingApproval is not null
-            || snapshot.PendingQuestion is not null
-            || snapshot.WorkBoundaries.Count > 0)
-        {
-            throw new InvalidDataException("Body-free snapshot schema 2 cannot contain transcript or actionable state.");
-        }
 
         RequireText(snapshot.SessionId, "SessionId");
         RequireText(snapshot.WorkspacePath, "WorkspacePath");
         var notices = SanitizeSnapshotNotices(BuildImportNotices(snapshot));
-        return new SnapshotImportPlan(snapshot, Array.Empty<OpenCodeTranscriptWorkBoundary>(), notices);
-    }
-
-    private static OpenCodeSessionSnapshot MaterializeImportedPresentationFacts(OpenCodeSessionSnapshot snapshot)
-    {
-        return snapshot with
-        {
-            Messages = snapshot.Messages.Select(message => message with
-            {
-                Parts = message.Parts.Select(part => part is OpenCodeToolMessagePart tool
-                    ? MaterializeImportedToolPresentation(tool)
-                    : part).ToArray(),
-            }).ToArray(),
-        };
-    }
-
-    private static OpenCodeToolMessagePart MaterializeImportedToolPresentation(OpenCodeToolMessagePart tool)
-    {
-        var displayDescriptor = tool.DisplayDescriptor;
-        if (displayDescriptor is null
-            && OpenCodeToolIdentity.Is(tool.ToolName, "apply_patch"))
-        {
-            displayDescriptor = CreatePatchProgressDisplayDescriptor(tool.Status, ReadImportedPatchText(tool.Input));
-        }
-
-        return tool with
-        {
-            PresentationFacts = ParseImportedToolPresentationFacts(tool),
-            DisplayDescriptor = displayDescriptor,
-        };
-    }
-
-    private static string? ReadImportedPatchText(string? input)
-    {
-        if (string.IsNullOrWhiteSpace(input) || Encoding.UTF8.GetByteCount(input) > 64 * 1024)
-        {
-            return null;
-        }
-
-        var trimmed = input.Trim();
-        if (trimmed.StartsWith("*** Begin Patch", StringComparison.Ordinal))
-        {
-            return trimmed;
-        }
-
-        try
-        {
-            using var document = JsonDocument.Parse(trimmed, new JsonDocumentOptions
-            {
-                AllowTrailingCommas = false,
-                CommentHandling = JsonCommentHandling.Disallow,
-                MaxDepth = 16,
-            });
-            return document.RootElement.ValueKind == JsonValueKind.Object
-                ? ReadImportedSingleString(document.RootElement, "patchText")
-                : null;
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-    }
-
-    private static OpenCodeToolPresentationFacts ParseImportedToolPresentationFacts(OpenCodeToolMessagePart tool)
-    {
-        var canonicalId = OpenCodeToolIdentity.Canonicalize(tool.ToolName);
-        if (string.IsNullOrWhiteSpace(tool.Input) || Encoding.UTF8.GetByteCount(tool.Input) > 64 * 1024)
-        {
-            return new OpenCodeToolPresentationFacts
-            {
-                TaskInputClassification = canonicalId == "task"
-                    ? OpenCodeTaskInputClassification.Malformed
-                    : OpenCodeTaskInputClassification.Unknown,
-            };
-        }
-
-        try
-        {
-            using var document = JsonDocument.Parse(tool.Input, new JsonDocumentOptions
-            {
-                AllowTrailingCommas = false,
-                CommentHandling = JsonCommentHandling.Disallow,
-                MaxDepth = 16,
-            });
-            if (document.RootElement.ValueKind != JsonValueKind.Object)
-            {
-                return new OpenCodeToolPresentationFacts
-                {
-                    TaskInputClassification = canonicalId == "task"
-                        ? OpenCodeTaskInputClassification.Malformed
-                        : OpenCodeTaskInputClassification.Unknown,
-                };
-            }
-
-            var root = document.RootElement;
-            var filePath = canonicalId is "read" or "write" or "edit" ? ReadImportedFilePath(root) : null;
-            var query = canonicalId == "websearch"
-                ? OpenCodeToolPresentationFacts.NormalizeString(ReadImportedSingleString(root, "query"))
-                : null;
-            var inputAgent = canonicalId == "task" ? ReadImportedTaskInputAgent(root) : (null, OpenCodeTaskInputAgentProvenance.Absent);
-            return new OpenCodeToolPresentationFacts
-            {
-                Description = ReadImportedSingleString(root, "description"),
-                Command = ReadImportedSingleString(root, "command"),
-                Pattern = ReadImportedSingleString(root, "pattern"),
-                Path = canonicalId is "glob" or "grep" ? ReadImportedSingleString(root, "path") : null,
-                FilePath = filePath,
-                Url = ReadImportedSingleString(root, "url"),
-                Query = query,
-                SearchProvider = query is null || HasUnsupportedWebSearchProviderAlias(root)
-                    ? null
-                    : NormalizeWebSearchProvider(ReadImportedSingleString(root, "provider")),
-                Name = ReadImportedSingleString(root, "name"),
-                SubagentType = inputAgent.Item1,
-                InputAgentProvenance = inputAgent.Item2,
-                Offset = canonicalId == "read" && filePath is not null ? ReadImportedSingleInt64(root, "offset") : null,
-                Limit = canonicalId == "read" && filePath is not null ? ReadImportedSingleInt64(root, "limit") : null,
-                ReplaceAll = canonicalId == "edit" && filePath is not null ? ReadImportedSingleBoolean(root, "replaceAll") : null,
-                Background = ReadImportedSingleBoolean(root, "background"),
-                BackgroundMalformed = ImportedBooleanMalformed(root, "background"),
-                QuestionCount = canonicalId == "question" ? ReadImportedArrayLength(root, "questions") : null,
-                TaskInputClassification = canonicalId == "task"
-                    ? ClassifyTaskInputSource(root, out _)
-                    : OpenCodeTaskInputClassification.Unknown,
-            };
-        }
-        catch (JsonException)
-        {
-            return new OpenCodeToolPresentationFacts
-            {
-                TaskInputClassification = canonicalId == "task"
-                    ? OpenCodeTaskInputClassification.Malformed
-                    : OpenCodeTaskInputClassification.Unknown,
-            };
-        }
-    }
-
-
-    private static (string? Agent, OpenCodeTaskInputAgentProvenance Provenance) ReadImportedTaskInputAgent(JsonElement root)
-    {
-        var values = new List<string>();
-        foreach (var name in new[] { "subagent_type", "subagentType", "agent" })
-        {
-            if (!TryGetSingleProperty(root, name, out var value, out var duplicate))
-            {
-                continue;
-            }
-
-            if (duplicate || value.ValueKind != JsonValueKind.String)
-            {
-                return (null, OpenCodeTaskInputAgentProvenance.Malformed);
-            }
-
-            var normalized = NormalizeTaskAgent(value.GetString());
-            if (normalized.Length == 0)
-            {
-                return (null, OpenCodeTaskInputAgentProvenance.Malformed);
-            }
-
-            values.Add(normalized);
-        }
-
-        if (values.Count == 0)
-        {
-            return (null, OpenCodeTaskInputAgentProvenance.Absent);
-        }
-
-        if (values.Skip(1).Any(value => !string.Equals(value, values[0], StringComparison.OrdinalIgnoreCase)))
-        {
-            return (null, OpenCodeTaskInputAgentProvenance.Malformed);
-        }
-
-        return (values[0], OpenCodeTaskInputAgentProvenance.Valid);
-    }
-
-    private static string? ReadImportedSingleString(JsonElement root, string name)
-    {
-        return TryGetSingleProperty(root, name, out var value, out var duplicate)
-            && !duplicate
-            && value.ValueKind == JsonValueKind.String
-            && !string.IsNullOrWhiteSpace(value.GetString())
-                ? value.GetString()!.Trim()
-                : null;
-    }
-
-    private static string? ReadImportedFilePath(JsonElement root)
-    {
-        return ReadFilePathSource(root, out var present, out var malformed) is { } path && present && !malformed
-            ? path
-            : null;
-    }
-
-    private static long? ReadImportedSingleInt64(JsonElement root, string name)
-    {
-        return TryGetSingleProperty(root, name, out var value, out var duplicate)
-            && !duplicate
-            && value.ValueKind == JsonValueKind.Number
-            && value.TryGetInt64(out var result)
-                ? result
-                : null;
-    }
-
-    private static bool? ReadImportedSingleBoolean(JsonElement root, string name)
-    {
-        return TryGetSingleProperty(root, name, out var value, out var duplicate) && !duplicate
-            ? value.ValueKind switch
-            {
-                JsonValueKind.True => true,
-                JsonValueKind.False => false,
-                _ => null,
-            }
-            : null;
-    }
-
-    private static bool ImportedBooleanMalformed(JsonElement root, string name)
-    {
-        return TryGetSingleProperty(root, name, out var value, out var duplicate)
-            && (duplicate || value.ValueKind is not (JsonValueKind.True or JsonValueKind.False));
-    }
-
-    private static int? ReadImportedArrayLength(JsonElement root, string name)
-    {
-        if (!TryGetSingleProperty(root, name, out var value, out var duplicate)
-            || duplicate
-            || value.ValueKind != JsonValueKind.Array)
-        {
-            return null;
-        }
-
-        var count = value.GetArrayLength();
-        return count <= 256 ? count : null;
-    }
-
-    private static OpenCodeSessionSnapshot StripSnapshotEphemeralFacts(OpenCodeSessionSnapshot snapshot)
-    {
-        return snapshot with
-        {
-            Messages = snapshot.Messages?.Select(message => message is null
-                ? null!
-                : message with
-                {
-                    Parts = message.Parts?.Select(part => part is null ? null! : StripMessagePartEphemeralFacts(part)).ToArray()!,
-                }).ToArray()!,
-            Capabilities = snapshot.Capabilities is null
-                ? null!
-                : snapshot.Capabilities with
-                {
-                    ChildSessions = snapshot.Capabilities.ChildSessions?
-                        .Select(static child => child is null ? null! : child with { TaskOrigin = null, TaskOriginAmbiguous = false })
-                        .ToArray()!,
-                },
-        };
-    }
-
-    private static OpenCodeMessagePart StripMessagePartEphemeralFacts(OpenCodeMessagePart part)
-    {
-        return part switch
-        {
-            OpenCodeToolMessagePart tool => tool with { PresentationFacts = null },
-            OpenCodeChildSessionMessagePart child => child with
-            {
-                Reference = child.Reference with { TaskOrigin = null, TaskOriginAmbiguous = false },
-            },
-            _ => part,
-        };
+        return new SnapshotImportPlan(snapshot, notices);
     }
 
     private static void ValidateSnapshotStructure(OpenCodeSessionSnapshot snapshot)
@@ -585,49 +306,8 @@ public sealed partial class OpenCodeRuntimeSession
         RequireText(snapshot.SessionId, "SessionId");
         RequireText(snapshot.WorkspacePath, "WorkspacePath");
         RequireText(snapshot.StatusText, "StatusText");
-        RequireNotNull(snapshot.Messages, "Messages");
-        RequireNotNull(snapshot.ToolActivities, "ToolActivities");
-        RequireNotNull(snapshot.Capabilities, "Capabilities");
         RequireNotNull(snapshot.CheckpointReferences, "CheckpointReferences");
         RequireNotNull(snapshot.RestoreNotices, "RestoreNotices");
-        RequireNotNull(snapshot.WorkBoundaries, "WorkBoundaries");
-
-        var messageIds = new HashSet<string>(StringComparer.Ordinal);
-        for (var index = 0; index < snapshot.Messages.Count; index++)
-        {
-            var message = RequireNotNull(snapshot.Messages[index], $"Messages[{index}]");
-            RequireText(message.Id, $"Messages[{index}].Id");
-            if (!messageIds.Add(message.Id))
-            {
-                throw new InvalidDataException($"Snapshot field Messages[{index}].Id duplicates another message id.");
-            }
-
-            RequireNotNull(message.Parts, $"Messages[{index}].Parts");
-            RequireNotNull(message.Metadata, $"Messages[{index}].Metadata");
-            RequireNotNull(message.Diagnostics, $"Messages[{index}].Diagnostics");
-            for (var partIndex = 0; partIndex < message.Parts.Count; partIndex++)
-            {
-                var part = RequireNotNull(message.Parts[partIndex], $"Messages[{index}].Parts[{partIndex}]");
-                switch (part)
-                {
-                    case OpenCodeTextMessagePart text:
-                        RequireNotNull(text.Metadata, $"Messages[{index}].Parts[{partIndex}].Metadata");
-                        break;
-                    case OpenCodeChildSessionMessagePart child:
-                        RequireNotNull(child.Reference, $"Messages[{index}].Parts[{partIndex}].Reference");
-                        break;
-                }
-            }
-        }
-
-        for (var index = 0; index < snapshot.ToolActivities.Count; index++)
-        {
-            var activity = RequireNotNull(snapshot.ToolActivities[index], $"ToolActivities[{index}]");
-            RequireText(activity.CallId, $"ToolActivities[{index}].CallId");
-            RequireText(activity.ToolName, $"ToolActivities[{index}].ToolName");
-        }
-
-        ValidateSnapshotCapabilitiesStructure(snapshot.Capabilities);
         foreach (var reference in snapshot.CheckpointReferences)
         {
             RequireNotNull(reference, "CheckpointReferences[]");
@@ -711,59 +391,6 @@ public sealed partial class OpenCodeRuntimeSession
         }
     }
 
-    private static void ValidateSnapshotCapabilitiesStructure(OpenCodeSessionCapabilities capabilities)
-    {
-        foreach (var model in RequireNotNull(capabilities.AvailableModels, "Capabilities.AvailableModels"))
-        {
-            RequireNotNull(model, "Capabilities.AvailableModels[]");
-            RequireNotNull(model.Variants, "Capabilities.AvailableModels[].Variants");
-            foreach (var variant in model.Variants)
-            {
-                RequireNotNull(variant, "Capabilities.AvailableModels[].Variants[]");
-            }
-        }
-
-        foreach (var variant in RequireNotNull(capabilities.AvailableVariants, "Capabilities.AvailableVariants"))
-        {
-            RequireNotNull(variant, "Capabilities.AvailableVariants[]");
-        }
-
-        foreach (var agent in RequireNotNull(capabilities.AvailableAgents, "Capabilities.AvailableAgents"))
-        {
-            RequireNotNull(agent, "Capabilities.AvailableAgents[]");
-        }
-
-        foreach (var command in RequireNotNull(capabilities.AvailableCommands, "Capabilities.AvailableCommands"))
-        {
-            RequireNotNull(command, "Capabilities.AvailableCommands[]");
-            RequireNotNull(command.Hints, "Capabilities.AvailableCommands[].Hints");
-            foreach (var hint in command.Hints)
-            {
-                RequireNotNull(hint, "Capabilities.AvailableCommands[].Hints[]");
-            }
-        }
-
-        foreach (var child in RequireNotNull(capabilities.ChildSessions, "Capabilities.ChildSessions"))
-        {
-            RequireNotNull(child, "Capabilities.ChildSessions[]");
-        }
-
-        foreach (var action in RequireNotNull(capabilities.RuntimeActions, "Capabilities.RuntimeActions"))
-        {
-            RequireNotNull(action, "Capabilities.RuntimeActions[]");
-            RequireNotNull(action.SupportedSourceMessageIds, "Capabilities.RuntimeActions[].SupportedSourceMessageIds");
-            foreach (var sourceMessageId in action.SupportedSourceMessageIds)
-            {
-                RequireNotNull(sourceMessageId, "Capabilities.RuntimeActions[].SupportedSourceMessageIds[]");
-            }
-        }
-
-        foreach (var todo in RequireNotNull(capabilities.TodoItems, "Capabilities.TodoItems"))
-        {
-            RequireNotNull(todo, "Capabilities.TodoItems[]");
-        }
-    }
-
     private static T RequireNotNull<T>(T? value, string fieldName)
         where T : class
     {
@@ -790,115 +417,6 @@ public sealed partial class OpenCodeRuntimeSession
         {
             throw new InvalidOperationException("Snapshot import requires a fresh, quiescent built-in runtime session.");
         }
-    }
-
-    private static bool ValidateImportedWorkBoundaries(
-        IReadOnlyList<OpenCodeTranscriptWorkBoundary> workBoundaries,
-        IReadOnlyList<OpenCodeMessage> messages,
-        out bool droppedWorkBoundaryFacts)
-    {
-        droppedWorkBoundaryFacts = false;
-        if (workBoundaries.Count == 0)
-        {
-            return true;
-        }
-
-        var messagesById = new Dictionary<string, OpenCodeMessage>(StringComparer.Ordinal);
-        var indexById = new Dictionary<string, int>(StringComparer.Ordinal);
-        for (var index = 0; index < messages.Count; index++)
-        {
-            var message = messages[index];
-            if (string.IsNullOrWhiteSpace(message.Id)
-                || !messagesById.TryAdd(message.Id, message)
-                || !indexById.TryAdd(message.Id, index))
-            {
-                droppedWorkBoundaryFacts = true;
-                return false;
-            }
-        }
-
-        var valid = workBoundaries.All(boundary => ValidateImportedWorkBoundary(boundary, messagesById, indexById));
-        droppedWorkBoundaryFacts = !valid;
-        return valid;
-    }
-
-    private static bool ValidateImportedWorkBoundary(
-        OpenCodeTranscriptWorkBoundary boundary,
-        IReadOnlyDictionary<string, OpenCodeMessage> messagesById,
-        IReadOnlyDictionary<string, int> indexById)
-    {
-        if (string.IsNullOrWhiteSpace(boundary.WorkId)
-            || string.IsNullOrWhiteSpace(boundary.StartMessageId)
-            || !messagesById.TryGetValue(boundary.StartMessageId, out var startMessage)
-            || startMessage.Role != OpenCodeMessageRole.User)
-        {
-            return false;
-        }
-
-        var startIndex = indexById[boundary.StartMessageId];
-        var finalOutputMessageId = boundary.FinalOutputMessageId;
-        if (boundary.Status == OpenCodeTranscriptWorkBoundaryStatus.Complete)
-        {
-            if (string.IsNullOrWhiteSpace(finalOutputMessageId)
-                || !messagesById.TryGetValue(finalOutputMessageId, out var finalMessage)
-                || finalMessage.Role == OpenCodeMessageRole.User
-                || !IsTerminalAssistantTurnMessage(finalMessage)
-                || indexById[finalOutputMessageId] <= startIndex)
-            {
-                return false;
-            }
-        }
-
-        var finalIndex = string.IsNullOrWhiteSpace(finalOutputMessageId) || !indexById.TryGetValue(finalOutputMessageId, out var parsedFinalIndex)
-            ? -1
-            : parsedFinalIndex;
-        if (!ValidateOperationalMessageIds(boundary.IntermediateMessageIds, messagesById, indexById, startIndex, finalIndex)
-            || !ValidateCompactionBoundaryMessageIds(boundary.CompactionBoundaryMessageIds, messagesById, indexById, startIndex, finalIndex))
-        {
-            return false;
-        }
-
-        if (boundary.Status == OpenCodeTranscriptWorkBoundaryStatus.Complete
-            && IsImplicitTerminalAssistantTurnMessage(messagesById[finalOutputMessageId!])
-            && DuplicatesIntermediateAssistantText(finalOutputMessageId!, boundary.IntermediateMessageIds, messagesById))
-        {
-            return false;
-        }
-
-        if (boundary.CompactionCollapse is not null
-            && !ValidateImportedCompactionCollapse(boundary.CompactionCollapse, messagesById, indexById, startIndex, finalIndex))
-        {
-            return false;
-        }
-
-        return boundary.Status != OpenCodeTranscriptWorkBoundaryStatus.Complete
-               || HasValidFinalOutputParent(
-                   boundary.StartMessageId,
-                   finalOutputMessageId!,
-                   boundary.CompactionCollapse,
-                   messagesById,
-                   indexById,
-                   startIndex,
-                   finalIndex);
-    }
-
-    private static bool ValidateImportedCompactionCollapse(
-        OpenCodeTranscriptCompactionCollapse collapse,
-        IReadOnlyDictionary<string, OpenCodeMessage> messagesById,
-        IReadOnlyDictionary<string, int> indexById,
-        int startIndex,
-        int finalIndex)
-    {
-        return collapse.IsComplete
-               && messagesById.TryGetValue(collapse.CompactionMessageId, out var compactionMessage)
-               && compactionMessage.Parts.OfType<OpenCodeCompactionMessagePart>().Any()
-               && messagesById.TryGetValue(collapse.SummaryMessageId, out var summaryMessage)
-               && summaryMessage.Role == OpenCodeMessageRole.Assistant
-               && summaryMessage.Metadata.IsSummaryMessage
-               && ValidateOperationalMessageIds(collapse.PreCompactionMessageIds, messagesById, indexById, startIndex, finalIndex)
-               && ValidateOperationalMessageIds(collapse.PostCompactionMessageIds, messagesById, indexById, startIndex, finalIndex)
-               && ValidatePromptMessageIds(collapse.SyntheticPromptMessageIds, messagesById, indexById, startIndex, finalIndex)
-               && ValidatePromptMessageIds(collapse.ReplayPromptMessageIds, messagesById, indexById, startIndex, finalIndex);
     }
 
     private IReadOnlyList<OpenCodeSnapshotNotice> BuildImportNotices(OpenCodeSessionSnapshot snapshot)
@@ -966,99 +484,6 @@ public sealed partial class OpenCodeRuntimeSession
         return reference.Target;
     }
 
-    private OpenCodeApprovalRequest? CreateImportedApproval(OpenCodeSessionSnapshot snapshot)
-    {
-        if (snapshot.RestoredState != OpenCodeSessionState.WaitingForApproval || snapshot.PendingApproval is null)
-        {
-            return null;
-        }
-
-        return snapshot.PendingApproval with
-        {
-            SessionId = SessionId,
-        };
-    }
-
-    private OpenCodeQuestionRequest? CreateImportedQuestion(OpenCodeSessionSnapshot snapshot)
-    {
-        if (snapshot.RestoredState != OpenCodeSessionState.WaitingForApproval || snapshot.PendingQuestion is null)
-        {
-            return null;
-        }
-
-        return snapshot.PendingQuestion with
-        {
-            SessionId = SessionId,
-        };
-    }
-
-    private static bool HasSnapshotCapabilities(OpenCodeSessionCapabilities capabilities)
-    {
-        return capabilities.SupportsModelSelection
-               || capabilities.SupportsVariantSelection
-               || capabilities.SupportsMarkdown
-               || capabilities.SupportsReasoning
-               || capabilities.SupportsCompactionMarkers
-               || capabilities.SupportsApprovalHandling
-               || capabilities.SupportsDiagnostics
-               || capabilities.SupportsMessageActions
-               || capabilities.SupportsAgentSelection
-               || capabilities.SupportsAgentMentions
-               || capabilities.SupportsFileMentions
-               || capabilities.SupportsSlashCommands
-               || capabilities.SupportsShellCommands
-               || capabilities.SupportsChildSessions
-               || capabilities.SupportsCompactionRecall
-               || capabilities.SupportsAuthoritativeWorkBoundaries
-               || capabilities.SupportsRuntimeActions
-               || capabilities.SupportsTaskProgress
-               || capabilities.SupportsStagedContext
-               || capabilities.SupportsVisibleContextHistory
-               || capabilities.SupportsSessionCatalog
-               || capabilities.VisibleContextHistoryRouteState != OpenCodeRuntimeRouteSupport.Unknown
-               || capabilities.StagedContextRouteState != OpenCodeRuntimeRouteSupport.Unknown
-               || capabilities.CompactionRecallRouteState != OpenCodeRuntimeRouteSupport.Unknown
-               || capabilities.AuthoritativeWorkBoundariesRouteState != OpenCodeRuntimeRouteSupport.Unknown
-               || capabilities.TaskProgressRouteState != OpenCodeRuntimeRouteSupport.Unknown
-               || capabilities.SessionCatalogRouteState != OpenCodeRuntimeRouteSupport.Unknown
-               || capabilities.AvailableModels.Count > 0
-               || capabilities.CurrentModel is not null
-               || capabilities.AvailableVariants.Count > 0
-               || !string.IsNullOrWhiteSpace(capabilities.CurrentVariant)
-               || capabilities.AvailableAgents.Count > 0
-               || capabilities.CurrentAgent is not null
-               || capabilities.AvailableCommands.Count > 0
-               || capabilities.ChildSessions.Count > 0
-               || capabilities.RuntimeActions.Count > 0
-               || capabilities.TodoItems.Count > 0;
-    }
-
-    private OpenCodeSessionCapabilities NormalizeImportedRouteCapabilities(OpenCodeSessionCapabilities capabilities)
-    {
-        var currentCommands = IsRouteSupported(_routeSupport.CommandList)
-            ? Capabilities.AvailableCommands
-            : Array.Empty<OpenCodeCommandOption>();
-
-        return capabilities with
-        {
-            SupportsSlashCommands = currentCommands.Count > 0,
-            SupportsVisibleContextHistory = false,
-            SupportsStagedContext = false,
-            SupportsCompactionRecall = false,
-            SupportsAuthoritativeWorkBoundaries = false,
-            SupportsTaskProgress = false,
-            SupportsSessionCatalog = false,
-            VisibleContextHistoryRouteState = OpenCodeRuntimeRouteSupport.Unknown,
-            StagedContextRouteState = OpenCodeRuntimeRouteSupport.Unknown,
-            CompactionRecallRouteState = OpenCodeRuntimeRouteSupport.Unknown,
-            AuthoritativeWorkBoundariesRouteState = OpenCodeRuntimeRouteSupport.Unknown,
-            TaskProgressRouteState = OpenCodeRuntimeRouteSupport.Unknown,
-            SessionCatalogRouteState = OpenCodeRuntimeRouteSupport.Unknown,
-            AvailableCommands = currentCommands,
-            TodoItems = Array.Empty<OpenCodeTodoItem>(),
-        };
-    }
-
     private async Task CaptureRecoverableBoundaryAsync(CancellationToken cancellationToken)
     {
         OpenCodeSessionSnapshot? snapshot;
@@ -1112,8 +537,6 @@ public sealed partial class OpenCodeRuntimeSession
             capturedState,
             OpenCodeSessionState.Ready,
             "Ready",
-            null,
-            null,
             Array.Empty<OpenCodeSnapshotNotice>());
         return true;
     }
@@ -1122,8 +545,6 @@ public sealed partial class OpenCodeRuntimeSession
         OpenCodeSessionState capturedState,
         OpenCodeSessionState restoredState,
         string statusText,
-        OpenCodeApprovalRequest? pendingApproval,
-        OpenCodeQuestionRequest? pendingQuestion,
         IReadOnlyList<OpenCodeSnapshotNotice> restoreNotices)
     {
         var model = _hasExplicitPreferredModel ? _preferredModel : null;
@@ -1138,38 +559,12 @@ public sealed partial class OpenCodeRuntimeSession
             restoredState,
             SanitizeSnapshotOwnedText(statusText) ?? string.Empty,
             SanitizeSnapshotOwnedText(LastError),
-            Array.Empty<OpenCodeMessage>(),
-            Array.Empty<OpenCodeToolActivity>(),
-            OpenCodeSessionCapabilities.Empty,
             SanitizeSnapshotModel(model),
             SanitizeSnapshotOwnedText(variant),
             SanitizeSnapshotOwnedText(_preferredAgent),
-            null,
-            null,
             BuildCheckpointReferences(Messages),
             SanitizeSnapshotNotices(restoreNotices),
-            SanitizeSnapshotOwnedText(Title))
-        {
-            WorkBoundaries = Array.Empty<OpenCodeTranscriptWorkBoundary>(),
-        };
-    }
-
-    private static bool IsApprovalRestorable(OpenCodeApprovalRequest request)
-    {
-        return !string.IsNullOrWhiteSpace(request.RequestId)
-               && !string.IsNullOrWhiteSpace(request.Permission);
-    }
-
-    private static bool IsQuestionRestorable(OpenCodeQuestionRequest request)
-    {
-        if (string.IsNullOrWhiteSpace(request.RequestId) || request.Questions.Count == 0)
-        {
-            return false;
-        }
-
-        return request.Questions.All(prompt =>
-            !string.IsNullOrWhiteSpace(prompt.Question)
-            && (prompt.AllowsCustomAnswer || prompt.Options.Any(option => !string.IsNullOrWhiteSpace(option.Label))));
+            SanitizeSnapshotOwnedText(Title));
     }
 
     private IReadOnlyList<OpenCodeSnapshotCheckpointReference> BuildCheckpointReferences(IReadOnlyList<OpenCodeMessage> messages)
@@ -1262,147 +657,6 @@ public sealed partial class OpenCodeRuntimeSession
             .ToReadOnly();
     }
 
-    private IReadOnlyList<OpenCodeMessage> SanitizeSnapshotMessages(IReadOnlyList<OpenCodeMessage> messages)
-    {
-        return messages
-            .Select(message => message with
-            {
-                Parts = SanitizeSnapshotMessageParts(message.Parts),
-                Metadata = SanitizeSnapshotMessageMetadata(message.Metadata),
-            })
-            .ToReadOnly();
-    }
-
-    private IReadOnlyList<OpenCodeMessagePart> SanitizeSnapshotMessageParts(IReadOnlyList<OpenCodeMessagePart> parts)
-    {
-        return parts
-            .Select(part => part switch
-            {
-                OpenCodeTextMessagePart text => text with
-                {
-                    Metadata = SanitizeSnapshotOwnedDictionary(text.Metadata),
-                },
-                OpenCodeChildSessionMessagePart child => child with
-                {
-                    Reference = SanitizeSnapshotSessionReference(child.Reference),
-                },
-                OpenCodeToolMessagePart tool => tool with
-                {
-                    PresentationFacts = null,
-                },
-                _ => part,
-            })
-            .ToReadOnly();
-    }
-
-    private OpenCodeMessageMetadata SanitizeSnapshotMessageMetadata(OpenCodeMessageMetadata metadata)
-    {
-        return metadata with
-        {
-            Model = SanitizeSnapshotModel(metadata.Model),
-            Agent = SanitizeSnapshotOwnedText(metadata.Agent),
-            ParentMessageId = SanitizeSnapshotOwnedText(metadata.ParentMessageId),
-            FinishReason = SanitizeSnapshotOwnedText(metadata.FinishReason),
-        };
-    }
-
-    private OpenCodeSessionCapabilities SanitizeSnapshotCapabilities(OpenCodeSessionCapabilities capabilities)
-    {
-        return capabilities with
-        {
-            AvailableModels = capabilities.AvailableModels
-                .Select(model => new OpenCodeModelOption(
-                    SanitizeSnapshotOwnedText(model.ProviderId) ?? string.Empty,
-                    SanitizeSnapshotOwnedText(model.ModelId) ?? string.Empty,
-                    SanitizeSnapshotOwnedText(model.DisplayName) ?? string.Empty,
-                    model.Variants.Select(variant => SanitizeSnapshotOwnedText(variant) ?? string.Empty).ToReadOnly(),
-                    model.SupportsReasoning)
-                {
-                    ProviderName = SanitizeSnapshotOwnedText(model.ProviderName) ?? string.Empty,
-                    ContextWindowTokens = model.ContextWindowTokens,
-                })
-                .ToReadOnly(),
-            CurrentModel = SanitizeSnapshotModel(capabilities.CurrentModel),
-            AvailableVariants = capabilities.AvailableVariants
-                .Select(variant => SanitizeSnapshotOwnedText(variant) ?? string.Empty)
-                .ToReadOnly(),
-            CurrentVariant = SanitizeSnapshotOwnedText(capabilities.CurrentVariant),
-            AvailableAgents = capabilities.AvailableAgents
-                .Select(agent => new OpenCodeAgentOption(
-                    SanitizeSnapshotOwnedText(agent.Name) ?? string.Empty,
-                    SanitizeSnapshotOwnedText(agent.Description),
-                    agent.Mode,
-                    agent.IsNative,
-                    agent.IsHidden)
-                {
-                    Color = SanitizeSnapshotOwnedText(agent.Color),
-                    DefaultModel = SanitizeSnapshotModel(agent.DefaultModel),
-                    DefaultVariant = SanitizeSnapshotOwnedText(agent.DefaultVariant),
-                })
-                .ToReadOnly(),
-            CurrentAgent = SanitizeSnapshotOwnedText(capabilities.CurrentAgent),
-            AvailableCommands = capabilities.AvailableCommands
-                .Select(command => new OpenCodeCommandOption(
-                    SanitizeSnapshotOwnedText(command.Name) ?? string.Empty,
-                    SanitizeSnapshotOwnedText(command.Description),
-                    command.Source)
-                {
-                    Agent = SanitizeSnapshotOwnedText(command.Agent),
-                    Model = SanitizeSnapshotOwnedText(command.Model),
-                    RunsAsSubtask = command.RunsAsSubtask,
-                    Hints = command.Hints.Select(hint => SanitizeSnapshotOwnedText(hint) ?? string.Empty).ToReadOnly(),
-                    DisabledReason = SanitizeSnapshotOwnedText(command.DisabledReason),
-                })
-                .ToReadOnly(),
-            ChildSessions = capabilities.ChildSessions
-                .Select(SanitizeSnapshotSessionReference)
-                .ToReadOnly(),
-            RuntimeActions = capabilities.RuntimeActions
-                .Select(action => new OpenCodeRuntimeActionOption(
-                    action.Kind,
-                    SanitizeSnapshotOwnedText(action.DisplayName) ?? string.Empty,
-                    action.RequiresHostPolicy)
-                {
-                    Description = SanitizeSnapshotOwnedText(action.Description),
-                    DisabledReason = SanitizeSnapshotOwnedText(action.DisabledReason),
-                    ShareUri = IsSafeSnapshotOwnedText(action.ShareUri?.ToString()) ? action.ShareUri : null,
-                    SupportedSourceMessageIds = action.SupportedSourceMessageIds
-                        .Select(id => SanitizeSnapshotOwnedText(id))
-                        .Where(static id => !string.IsNullOrWhiteSpace(id))
-                        .Select(static id => id!)
-                        .ToReadOnly(),
-                })
-                .ToReadOnly(),
-            TodoItems = capabilities.TodoItems
-                .Select(todo => new OpenCodeTodoItem(
-                    SanitizeSnapshotOwnedText(todo.Content) ?? string.Empty,
-                    todo.Status,
-                    todo.Priority)
-                {
-                    RawStatus = SanitizeSnapshotOwnedText(todo.RawStatus),
-                    RawPriority = SanitizeSnapshotOwnedText(todo.RawPriority),
-                })
-                .ToReadOnly(),
-        };
-    }
-
-    private OpenCodeSessionReference SanitizeSnapshotSessionReference(OpenCodeSessionReference reference)
-    {
-        return reference with
-        {
-            SessionId = SanitizeSnapshotOwnedText(reference.SessionId) ?? string.Empty,
-            ParentSessionId = SanitizeSnapshotOwnedText(reference.ParentSessionId),
-            Title = SanitizeSnapshotOwnedText(reference.Title),
-            Description = SanitizeSnapshotOwnedText(reference.Description),
-            Agent = SanitizeSnapshotOwnedText(reference.Agent),
-            Model = SanitizeSnapshotModel(reference.Model),
-            SourceMessageId = SanitizeSnapshotOwnedText(reference.SourceMessageId),
-            SourceToolCallId = SanitizeSnapshotOwnedText(reference.SourceToolCallId),
-            TaskOrigin = null,
-            TaskOriginAmbiguous = false,
-        };
-    }
-
     private OpenCodeModelSelection? SanitizeSnapshotModel(OpenCodeModelSelection? model)
     {
         return model is null
@@ -1411,14 +665,6 @@ public sealed partial class OpenCodeRuntimeSession
                 SanitizeSnapshotOwnedText(model.ProviderId) ?? string.Empty,
                 SanitizeSnapshotOwnedText(model.ModelId) ?? string.Empty,
                 SanitizeSnapshotOwnedText(model.Variant));
-    }
-
-    private IReadOnlyDictionary<string, string> SanitizeSnapshotOwnedDictionary(IReadOnlyDictionary<string, string> values)
-    {
-        return values.ToDictionary(
-            pair => pair.Key,
-            pair => SanitizeSnapshotOwnedText(pair.Value) ?? string.Empty,
-            StringComparer.Ordinal);
     }
 
     private string? SanitizeSnapshotOwnedText(string? value)
@@ -1512,96 +758,6 @@ public sealed partial class OpenCodeRuntimeSession
             EnsureSafeSnapshotOwnedText(notice.Code, "RestoreNotices.Code");
             EnsureSafeSnapshotOwnedText(notice.Message, "RestoreNotices.Message");
         }
-
-        foreach (var message in snapshot.Messages)
-        {
-            EnsureSafeSnapshotModel(message.Metadata.Model, "Messages.Metadata.Model");
-            EnsureSafeSnapshotOwnedText(message.Metadata.Agent, "Messages.Metadata.Agent");
-            EnsureSafeSnapshotOwnedText(message.Metadata.ParentMessageId, "Messages.Metadata.ParentMessageId");
-            EnsureSafeSnapshotOwnedText(message.Metadata.FinishReason, "Messages.Metadata.FinishReason");
-            foreach (var part in message.Parts)
-            {
-                switch (part)
-                {
-                    case OpenCodeTextMessagePart text:
-                        foreach (var value in text.Metadata.Values)
-                        {
-                            EnsureSafeSnapshotOwnedText(value, "Messages.Parts.Text.Metadata");
-                        }
-
-                        break;
-                    case OpenCodeChildSessionMessagePart child:
-                        EnsureSafeSnapshotSessionReference(child.Reference, "Messages.Parts.ChildSession.Reference");
-                        break;
-                }
-            }
-        }
-
-        EnsureSafeSnapshotModel(snapshot.Capabilities.CurrentModel, "Capabilities.CurrentModel");
-        EnsureSafeSnapshotOwnedText(snapshot.Capabilities.CurrentVariant, "Capabilities.CurrentVariant");
-        EnsureSafeSnapshotOwnedText(snapshot.Capabilities.CurrentAgent, "Capabilities.CurrentAgent");
-
-        foreach (var model in snapshot.Capabilities.AvailableModels)
-        {
-            EnsureSafeSnapshotModel(new OpenCodeModelSelection(model.ProviderId, model.ModelId), "Capabilities.AvailableModels");
-            EnsureSafeSnapshotOwnedText(model.ProviderName, "Capabilities.AvailableModels.ProviderName");
-            EnsureSafeSnapshotOwnedText(model.DisplayName, "Capabilities.AvailableModels.DisplayName");
-            foreach (var variant in model.Variants)
-            {
-                EnsureSafeSnapshotOwnedText(variant, "Capabilities.AvailableModels.Variants");
-            }
-        }
-
-        foreach (var variant in snapshot.Capabilities.AvailableVariants)
-        {
-            EnsureSafeSnapshotOwnedText(variant, "Capabilities.AvailableVariants");
-        }
-
-        foreach (var agent in snapshot.Capabilities.AvailableAgents)
-        {
-            EnsureSafeSnapshotOwnedText(agent.Name, "Capabilities.AvailableAgents.Name");
-            EnsureSafeSnapshotOwnedText(agent.Description, "Capabilities.AvailableAgents.Description");
-            EnsureSafeSnapshotOwnedText(agent.Color, "Capabilities.AvailableAgents.Color");
-            EnsureSafeSnapshotModel(agent.DefaultModel, "Capabilities.AvailableAgents.DefaultModel");
-            EnsureSafeSnapshotOwnedText(agent.DefaultVariant, "Capabilities.AvailableAgents.DefaultVariant");
-        }
-
-        foreach (var command in snapshot.Capabilities.AvailableCommands)
-        {
-            EnsureSafeSnapshotOwnedText(command.Name, "Capabilities.AvailableCommands.Name");
-            EnsureSafeSnapshotOwnedText(command.Description, "Capabilities.AvailableCommands.Description");
-            EnsureSafeSnapshotOwnedText(command.Agent, "Capabilities.AvailableCommands.Agent");
-            EnsureSafeSnapshotOwnedText(command.Model, "Capabilities.AvailableCommands.Model");
-            EnsureSafeSnapshotOwnedText(command.DisabledReason, "Capabilities.AvailableCommands.DisabledReason");
-            foreach (var hint in command.Hints)
-            {
-                EnsureSafeSnapshotOwnedText(hint, "Capabilities.AvailableCommands.Hints");
-            }
-        }
-
-        foreach (var action in snapshot.Capabilities.RuntimeActions)
-        {
-            EnsureSafeSnapshotOwnedText(action.DisplayName, "Capabilities.RuntimeActions.DisplayName");
-            EnsureSafeSnapshotOwnedText(action.Description, "Capabilities.RuntimeActions.Description");
-            EnsureSafeSnapshotOwnedText(action.DisabledReason, "Capabilities.RuntimeActions.DisabledReason");
-            EnsureSafeSnapshotOwnedText(action.ShareUri?.ToString(), "Capabilities.RuntimeActions.ShareUri");
-            foreach (var sourceMessageId in action.SupportedSourceMessageIds)
-            {
-                EnsureSafeSnapshotOwnedText(sourceMessageId, "Capabilities.RuntimeActions.SupportedSourceMessageIds");
-            }
-        }
-
-        foreach (var child in snapshot.Capabilities.ChildSessions)
-        {
-            EnsureSafeSnapshotSessionReference(child, "Capabilities.ChildSessions");
-        }
-
-        foreach (var todo in snapshot.Capabilities.TodoItems)
-        {
-            EnsureSafeSnapshotOwnedText(todo.Content, "Capabilities.TodoItems.Content");
-            EnsureSafeSnapshotOwnedText(todo.RawStatus, "Capabilities.TodoItems.RawStatus");
-            EnsureSafeSnapshotOwnedText(todo.RawPriority, "Capabilities.TodoItems.RawPriority");
-        }
     }
 
     private static void EnsureSafeSnapshotModel(OpenCodeModelSelection? model, string fieldName)
@@ -1614,18 +770,6 @@ public sealed partial class OpenCodeRuntimeSession
         EnsureSafeSnapshotOwnedText(model.ProviderId, $"{fieldName}.ProviderId");
         EnsureSafeSnapshotOwnedText(model.ModelId, $"{fieldName}.ModelId");
         EnsureSafeSnapshotOwnedText(model.Variant, $"{fieldName}.Variant");
-    }
-
-    private static void EnsureSafeSnapshotSessionReference(OpenCodeSessionReference reference, string fieldName)
-    {
-        EnsureSafeSnapshotOwnedText(reference.SessionId, $"{fieldName}.SessionId");
-        EnsureSafeSnapshotOwnedText(reference.ParentSessionId, $"{fieldName}.ParentSessionId");
-        EnsureSafeSnapshotOwnedText(reference.Title, $"{fieldName}.Title");
-        EnsureSafeSnapshotOwnedText(reference.Description, $"{fieldName}.Description");
-        EnsureSafeSnapshotOwnedText(reference.Agent, $"{fieldName}.Agent");
-        EnsureSafeSnapshotModel(reference.Model, $"{fieldName}.Model");
-        EnsureSafeSnapshotOwnedText(reference.SourceMessageId, $"{fieldName}.SourceMessageId");
-        EnsureSafeSnapshotOwnedText(reference.SourceToolCallId, $"{fieldName}.SourceToolCallId");
     }
 
     private static void EnsureSafeSnapshotOwnedText(string? value, string fieldName)
@@ -2429,7 +1573,6 @@ public sealed partial class OpenCodeRuntimeSession
 
     private sealed record SnapshotImportPlan(
         OpenCodeSessionSnapshot Snapshot,
-        IReadOnlyList<OpenCodeTranscriptWorkBoundary> WorkBoundaries,
         IReadOnlyList<OpenCodeSnapshotNotice> Notices);
 
     private sealed record RuntimeTerminalPromptRowsDocument(
