@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.Json;
 using OpenCodeAvalonia.Runtime;
 
@@ -17,6 +18,19 @@ public sealed class TranscriptSynchronizationPolicyTests
 
         Assert.True(OpenCodeSelectedEventCoalescer.TryMerge("d", first, "d", second, out var merged));
         Assert.Equal(second, merged);
+    }
+
+    [Fact]
+    public void SelectedEventCoalescerDoesNotEraseMalformedPartOwnership()
+    {
+        const string malformed = """
+            {"type":"message.part.updated","properties":{"sessionID":"s","part":{"id":"p","messageID":"m","type":"text","text":"malformed"}}}
+            """;
+        const string valid = """
+            {"type":"message.part.updated","properties":{"sessionID":"s","part":{"id":"p","messageID":"m","sessionID":"s","type":"text","text":"valid"}}}
+            """;
+
+        Assert.False(OpenCodeSelectedEventCoalescer.TryMerge("d", malformed, "d", valid, out _));
     }
 
     [Fact]
@@ -46,6 +60,25 @@ public sealed class TranscriptSynchronizationPolicyTests
         Assert.False(TranscriptGetRetryPolicy.ShouldRetry(HttpMethod.Post, new HttpRequestException(message), 1));
         Assert.True(TranscriptGetRetryPolicy.ShouldRetry(HttpMethod.Get, new HttpRequestException(message), 1));
         Assert.False(TranscriptGetRetryPolicy.ShouldRetry(HttpMethod.Get, new HttpRequestException(message), 3));
+    }
+
+    [Theory]
+    [InlineData("load failed")]
+    [InlineData("Network connection was lost")]
+    [InlineData("network request failed")]
+    [InlineData("failed to fetch")]
+    [InlineData("ECONNRESET")]
+    [InlineData("ECONNREFUSED")]
+    [InlineData("ETIMEDOUT")]
+    [InlineData("socket hang up")]
+    public void RetryClassifierRejectsTypedStatusBeforeInspectingOuterText(string message)
+    {
+        var exception = new InvalidOperationException(
+            message,
+            new HttpRequestException("status failure", null, HttpStatusCode.ServiceUnavailable));
+
+        Assert.False(TranscriptGetRetryPolicy.IsTransient(exception));
+        Assert.False(TranscriptGetRetryPolicy.ShouldRetry(HttpMethod.Get, exception, 1));
     }
 
     [Fact]

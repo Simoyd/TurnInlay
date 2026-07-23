@@ -64,8 +64,11 @@ internal static class OpenCodeSelectedEventCoalescer
             var type = typeElement.GetString();
             if (string.Equals(type, "message.part.updated", StringComparison.Ordinal))
             {
-                if (!properties.TryGetProperty("part", out var part)
+                if (!TryGetRequiredString(properties, "sessionID", out var partSessionId)
+                    || !properties.TryGetProperty("part", out var part)
                     || part.ValueKind != JsonValueKind.Object
+                    || !TryGetRequiredString(part, "sessionID", out var nestedSessionId)
+                    || !string.Equals(partSessionId, nestedSessionId, StringComparison.Ordinal)
                     || !TryGetRequiredString(part, "messageID", out var messageId)
                     || !TryGetRequiredString(part, "id", out var partId))
                 {
@@ -74,7 +77,7 @@ internal static class OpenCodeSelectedEventCoalescer
 
                 key = new CoalescibleEventKey(
                     CoalescibleEventKind.PartUpdated,
-                    GetOptionalString(part, "sessionID"),
+                    partSessionId,
                     messageId,
                     partId,
                     null,
@@ -120,11 +123,6 @@ internal static class OpenCodeSelectedEventCoalescer
         value = property.GetString()!;
         return true;
     }
-
-    private static string? GetOptionalString(JsonElement element, string propertyName) =>
-        element.TryGetProperty(propertyName, out var property) && property.ValueKind == JsonValueKind.String
-            ? property.GetString()
-            : null;
 
     private enum CoalescibleEventKind
     {

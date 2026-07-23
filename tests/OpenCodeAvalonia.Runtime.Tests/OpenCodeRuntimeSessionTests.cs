@@ -727,6 +727,65 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.NotEqual(OpenCodeSessionState.Faulted, session.State);
     }
 
+    [Fact]
+    public async Task AdvancedAdapterRejectsMalformedAdjacentCompletePartBeforeCoalescing()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-user", "stream"),
+            server.CreateAssistantMessage("msg-stream", "original", "msg-user"),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(
+            () => session.Messages.Any(message => message.Id == "msg-stream"),
+            TimeSpan.FromSeconds(3));
+
+        var malformedEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseMalformed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        session.SelectedEventBeforeApplyForTestingAsync = async (payload, cancellationToken) =>
+        {
+            if (!payload.Contains("\"text\":\"malformed\"", StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            malformedEntered.TrySetResult();
+            await releaseMalformed.Task.WaitAsync(cancellationToken);
+        };
+        server.PushEventWithoutTranscriptProjection("message.part.updated", new
+        {
+            sessionID = session.SessionId,
+            part = new
+            {
+                id = "0",
+                messageID = "msg-stream",
+                sessionID = "ses_other",
+                type = "text",
+                text = "malformed",
+            },
+        });
+        await malformedEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        server.PushEventWithoutTranscriptProjection("message.part.updated", new
+        {
+            sessionID = session.SessionId,
+            part = new
+            {
+                id = "0",
+                messageID = "msg-stream",
+                sessionID = session.SessionId,
+                type = "text",
+                text = "must not replace malformed event",
+            },
+        });
+        releaseMalformed.TrySetResult();
+
+        await WaitUntilAsync(() => session.State == OpenCodeSessionState.Faulted, TimeSpan.FromSeconds(3));
+        Assert.DoesNotContain(
+            session.Messages.SelectMany(static message => message.Parts).OfType<OpenCodeTextMessagePart>(),
+            part => part.Text == "must not replace malformed event");
+    }
+
     [Theory]
     [InlineData("server.instance.disposed")]
     [InlineData("global.disposed")]
@@ -752,7 +811,7 @@ public sealed class OpenCodeRuntimeSessionTests
         await using var session = await server.CreateSessionAsync();
         await WaitUntilAsync(() => server.EventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
 
-        server.PushEvent("message.part.updated", new
+        server.PushEventWithoutTranscriptProjection("message.part.updated", new
         {
             sessionID = session.SessionId,
             part = new
@@ -769,6 +828,29 @@ public sealed class OpenCodeRuntimeSessionTests
         await Task.Delay(500);
         Assert.Single(server.EventRequestPaths);
         Assert.Contains("contradictory session ownership", session.LastError, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AdvancedTranscriptEventRejectsMissingNestedSessionOwnership()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(() => server.EventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+
+        server.PushEventWithoutTranscriptProjection("message.part.updated", new
+        {
+            sessionID = session.SessionId,
+            part = new
+            {
+                id = "part-missing-owner",
+                messageID = "msg-missing-owner",
+                type = "text",
+                text = "must not apply",
+            },
+        });
+
+        await WaitUntilAsync(() => session.State == OpenCodeSessionState.Faulted, TimeSpan.FromSeconds(3));
+        Assert.Contains("missing complete outer and nested session ownership", session.LastError, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -10088,7 +10170,7 @@ public sealed class OpenCodeRuntimeSessionTests
 
     [Fact]
     [Trait("Speed", "Slow")]
-    [Trait("Risk", "RuntimePolling")]
+    [Trait("Risk", "RuntimeReconnect")]
     public async Task UnexpectedEventStreamFailureDegradesWithoutFaulting()
     {
         using var server = new FakeOpenCodeServer();
@@ -16031,7 +16113,7 @@ public sealed class OpenCodeRuntimeSessionTests
                 {
                     return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
                     {
-                        Content = new StringContent("message refresh unavailable"),
+                        Content = new StringContent("load failed"),
                     };
                 }
 

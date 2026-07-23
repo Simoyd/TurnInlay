@@ -143,7 +143,7 @@ Current built-in runtime behavior:
 - the manager unwraps `{ directory, payload }`, accepts missing directory only for `server.connected`/`server.heartbeat`, dispatches directory-bearing events by normalized directory first, falls back to authoritative uppercase `payload.properties.sessionID` only for same-session managed events when no same-session directory match exists, treats connected as reconciliation or catalog invalidation, treats heartbeat as liveness only, and treats sync variants as diagnostic-only in the current slice;
 - local session-id isolation remains active inside `OpenCodeRuntimeSession` before applying events, and ignored/session-mismatched diagnostics omit raw payloads even when raw diagnostics are requested;
 - missing or incompatible `/global/event` fails closed for the managed path instead of falling back to `/event`;
-- advanced `ServerEndpoint`, direct injected `HttpClient`, and non-managed internal test paths retain `/event?sessionID=<active session id>` and the previous plain `/event` fallback for compatibility.
+- advanced `ServerEndpoint`, direct injected `HttpClient`, and non-managed internal test paths use the fixed acknowledged `/event?sessionID=<active session id>` selected projection; missing, malformed, or incompatible selected projection fails terminally without a plain `/event` fallback.
 
 Shared sidecar direction:
 

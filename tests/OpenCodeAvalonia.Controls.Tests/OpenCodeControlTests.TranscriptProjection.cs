@@ -2006,7 +2006,7 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
-    public void HistoricalRecallRenderStateSuppressesEveryGranularActionSurface()
+    public void HistoricalRecallRenderStatePreservesWholeMessageCopyAndSuppressesEveryGranularActionSurface()
     {
         var message = new OpenCodeMessage(
             "msg-historical-actions",
@@ -2047,7 +2047,7 @@ public sealed partial class OpenCodeControlTests
             _ => { },
             _ => { });
 
-        Assert.Equal(OpenCodeMessageActionAvailability.None, render.Actions);
+        Assert.Equal(OpenCodeMessageActionAvailability.Copy, render.Actions);
         var text = Assert.Single(render.Blocks, static block => block.IsText);
         Assert.All(text.TextBlocks, static block => Assert.False(block.AllowsGranularActions));
         Assert.All(text.TextBlocks.SelectMany(static block => block.Links), static link => Assert.False(link.CanActivate));

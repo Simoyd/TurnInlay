@@ -5768,21 +5768,45 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         {
             await foreach (var firstDelivery in reader.ReadAllAsync().ConfigureAwait(false))
             {
-                var batch = new List<AdvancedSelectedEventDelivery> { firstDelivery };
+                var pending = new List<AdvancedSelectedEventDelivery> { firstDelivery };
                 while (reader.TryRead(out var queuedDelivery))
                 {
-                    if (OpenCodeSelectedEventCoalescer.TryMerge(
-                        null,
-                        batch[^1].Payload,
-                        null,
-                        queuedDelivery.Payload,
-                        out var mergedPayload))
+                    pending.Add(queuedDelivery);
+                }
+
+                foreach (var delivery in pending)
+                {
+                    try
+                    {
+                        ValidateAdvancedSelectedEventPosition(delivery.Payload, receivedFirstEvent);
+                        receivedFirstEvent = true;
+                    }
+                    catch (Exception exception) when (exception is not OperationCanceledException)
+                    {
+                        var terminalEvent = new RuntimeTerminalEventException(
+                            NormalizeRuntimeOwnedErrorText(exception.Message),
+                            activeSessionDeleted: false);
+                        await LatchAndNotifyTerminalEventAsync(sessionId, generation, terminalEvent).ConfigureAwait(false);
+                        throw terminalEvent;
+                    }
+                }
+
+                var batch = new List<AdvancedSelectedEventDelivery>();
+                foreach (var delivery in pending)
+                {
+                    if (batch.Count > 0
+                        && OpenCodeSelectedEventCoalescer.TryMerge(
+                            null,
+                            batch[^1].Payload,
+                            null,
+                            delivery.Payload,
+                            out var mergedPayload))
                     {
                         batch[^1] = batch[^1] with { Payload = mergedPayload };
                     }
                     else
                     {
-                        batch.Add(queuedDelivery);
+                        batch.Add(delivery);
                     }
                 }
 
@@ -5790,8 +5814,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 {
                     try
                     {
-                        ValidateAdvancedSelectedEventPosition(delivery.Payload, receivedFirstEvent);
-                        receivedFirstEvent = true;
                         if (SelectedEventBeforeApplyForTestingAsync is { } beforeApply)
                         {
                             await beforeApply(delivery.Payload, applicationCts.Token).ConfigureAwait(false);
@@ -6598,7 +6620,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 && part.ValueKind == JsonValueKind.Object => GetOptionalString(part, "sessionID"),
             _ => null,
         };
-        if (type is "message.updated" or "message.part.updated"
+        if ((type is "message.updated" or "message.part.updated")
             && (string.IsNullOrWhiteSpace(sessionId) || string.IsNullOrWhiteSpace(nestedSessionId)))
         {
             throw new InvalidDataException("OpenCode selected event is missing complete outer and nested session ownership.");

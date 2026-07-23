@@ -27,7 +27,7 @@ These are the final adopted planning decisions:
 ## Blockers
 
 - Planning blockers: none.
-- Implementation completion blocker: exact selected-sidecar/full validation and targeted post-remediation review remain open; no source blocker is currently known.
+- Implementation completion blocker: targeted review `session-id-0057` found five direct-repair items in D05, D07, D17, D20, and current-doc deletion closure; remediation and focused revalidation are active.
 - Windows-native visual/lifecycle evidence remains operator-owned and is not runnable from WSL.
 
 Human decisions: none.
@@ -299,7 +299,7 @@ Later write-mode validation after the applicable Gate A/B1/B2 prerequisites:
 - rendered Avalonia/scroll/focus evidence where affected;
 - Windows-native visual and lifecycle validation by the operator in a separate context.
 
-Validation status: **candidate proof complete except targeted review and unrelated solution-fast limitation**. Upstream focused tests pass at `a984c6406bb9fc14268f42b7f0ea293f1514ff37`; SidecarEnsure passes 345 with one Windows-only skip; a forced source-workspace-cold `linux-x64` sidecar build and clean SDK regeneration pass; production Desktop synchronization parity passes 22/22; Runtime fast passes 1,334 with 12 existing skips; Controls fast passes 544/544; helper-driven all-slow passes Runtime 18/18 and Controls 19/19; and the serialized solution rebuild passes with zero warnings/errors. The canonical solution fast route passes every project except eight unchanged Zellij SampleHost headless tests (319 pass, 8 fail); focused reruns separate that sample-host baseline from the candidate mechanisms. Upstream typecheck still reports the known unrelated Core environment-test error and 12 Opencode signal/environment/task/compaction-test/pagination errors. Windows-native visual/lifecycle validation remains operator-owned and not run from WSL.
+Validation status: **targeted-review remediation active**. The prior `a984c6406bb9fc14268f42b7f0ea293f1514ff37` candidate passed SidecarEnsure 345 with one Windows-only skip, forced source-workspace-cold `linux-x64`, clean SDK regeneration, production Desktop synchronization parity 22/22, Runtime fast 1,334 with 12 existing skips, Controls fast 544/544, all-slow Runtime 18/18 and Controls 19/19, and serialized solution rebuild with zero warnings/errors. Targeted review admitted five direct repairs; upstream `708c3dc0095742e5f107b92f1c2eb8e9df26e545` and the parent correction require refreshed exact-sidecar, focused, fast, slow, generated-output, and build proof. The canonical solution fast limitation remains eight unchanged Zellij SampleHost headless tests. Windows-native visual/lifecycle validation remains operator-owned and not run from WSL.
 
 ## Expansion Options
 

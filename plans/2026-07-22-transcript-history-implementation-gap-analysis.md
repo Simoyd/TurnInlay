@@ -195,7 +195,7 @@ The executable inventory is selected by `Parity=DesktopSynchronization`. It curr
 | Revert, presentation, and session lifecycle retirement | complete locally | cutoff, attach/detach/remount, second-owner rejection, selected-demand retirement, import/switch/shutdown/disposal, and generalized drain proofs pass; Windows-native operator checkpoint remains separate |
 | Preview clean-break deletion | complete | old snapshot fields, window/range/turn routes/fakes, boundary diagnostics, incident machinery, archive-specific drain, compatibility aliases, old generated SDK surfaces, and contradictory current claims are removed or explicitly historical |
 | Upstream compact metadata and import transaction | complete | focused OpenCode tests pass existing/new import, derived catalog, rollback silence, paging, preview, event publication, and source deletion; SDK regeneration leaves the upstream tree clean |
-| Current sidecar identity and artifact reach | complete locally | upstream `a984c6406bb9fc14268f42b7f0ea293f1514ff37`, aligned Runtime/SidecarEnsure pins, forced exact-source and app-local `linux-x64` builds, 345/346 SidecarEnsure tests with one Windows-only skip, two-topology source-cut 2/2, and all-slow Runtime 18/18 plus Controls 19/19 |
+| Current sidecar identity and artifact reach | review remediation pending refresh | upstream `708c3dc0095742e5f107b92f1c2eb8e9df26e545` and aligned Runtime/SidecarEnsure pins include the D05 cancellation repair; exact-source, app-local, source-cut, and all-slow proof must refresh after the parent records this gitlink |
 
 ## Failed-Test Reconciliation
 

@@ -404,9 +404,11 @@ internal sealed class OpenCodeMessageRenderState
         var toolSegmentArray = toolSegments.ToArray();
 
         var primaryExternalTarget = ResolvePrimaryExternalTarget(textBlocks, files);
-        var actions = options.ShowMessageActions && options.AllowGranularActions
-            ? message.AvailableActions
-            : OpenCodeMessageActionAvailability.None;
+        var actions = !options.ShowMessageActions
+            ? OpenCodeMessageActionAvailability.None
+            : options.AllowGranularActions
+                ? message.AvailableActions
+                : message.AvailableActions & OpenCodeMessageActionAvailability.Copy;
         var displayRole = ResolveDisplayRole(message.Role, textBlocks.Count, reasoningSegments.Count, toolSegments.Count, compactionSegments.Count, childSessions.Count, files.Count);
         var renderBlocks = AttachMessageActionHosts(blocks, actions);
         var timestamp = message.CreatedAt.LocalDateTime.ToString("g", CultureInfo.CurrentCulture);

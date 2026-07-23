@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Headless;
@@ -282,6 +283,7 @@ internal sealed class LiveSmokeUiHost
         if (verifyPrecedingSummaryParity)
         {
             VerifyCanonicalPrecedingSummaryStructure();
+            await VerifyCanonicalPrecedingSummaryCopyAsync(cancellationToken);
         }
     }
 
@@ -300,9 +302,9 @@ internal sealed class LiveSmokeUiHost
             throw new InvalidOperationException("The first materialized archive message was not the authoritative source summary.");
         }
 
-        if (first.GetType().GetProperty("CanCopy")?.GetValue(first) is not false)
+        if (first.GetType().GetProperty("CanCopy")?.GetValue(first) is not true)
         {
-            throw new InvalidOperationException("The preceding source summary exposed an active historical message action.");
+            throw new InvalidOperationException("The preceding source summary did not expose the existing whole-message Copy action.");
         }
 
         if (first.GetType().GetProperty("Blocks")?.GetValue(first) is not System.Collections.IEnumerable blocks)
@@ -331,12 +333,46 @@ internal sealed class LiveSmokeUiHost
             throw new InvalidOperationException("The preceding source summary did not retain Markdown heading/list structure.");
         }
 
-        if (region.GetVisualDescendants()
+        if (!region.GetVisualDescendants()
             .OfType<Button>()
             .Any(button => IsEffectivelyVisible(button)
+                           && AutomationProperties.GetName(button) == "Copy message"
                            && ReferenceEquals(button.CommandParameter, first)))
         {
-            throw new InvalidOperationException("The preceding source summary rendered an active historical granular action.");
+            throw new InvalidOperationException("The preceding source summary did not render the existing message-copy button.");
+        }
+    }
+
+    private async Task VerifyCanonicalPrecedingSummaryCopyAsync(CancellationToken cancellationToken)
+    {
+        var region = FindMaterializedArchiveRegion()
+            ?? throw new InvalidOperationException("The materialized compacted range disappeared before copy verification.");
+        var first = region.ItemsSource?.Cast<object>().FirstOrDefault()
+            ?? throw new InvalidOperationException("The materialized compacted range omitted its preceding summary message.");
+        var expected = first.GetType().GetProperty("PlainText")?.GetValue(first) as string;
+        if (string.IsNullOrWhiteSpace(expected))
+        {
+            throw new InvalidOperationException("The preceding summary message exposed no copyable source text.");
+        }
+
+        var copyButton = region.GetVisualDescendants()
+            .OfType<Button>()
+            .Single(button => IsEffectivelyVisible(button)
+                              && AutomationProperties.GetName(button) == "Copy message"
+                              && ReferenceEquals(button.CommandParameter, first));
+        var clipboard = TopLevel.GetTopLevel(_window)?.Clipboard
+            ?? throw new InvalidOperationException("The Live Smoke host has no clipboard for message-copy verification.");
+        await clipboard.SetTextAsync("__oca_archive_copy_sentinel__");
+        copyButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (string.Equals(await clipboard.TryGetTextAsync(), expected, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            await Task.Delay(25, cancellationToken);
         }
     }
 

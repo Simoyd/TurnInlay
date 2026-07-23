@@ -46,13 +46,13 @@ internal static class TranscriptGetRetryPolicy
 
     public static bool IsTransient(Exception exception)
     {
-        for (Exception? current = exception; current is not null; current = current.InnerException)
+        if (EnumerateExceptionChain(exception).Any(static current => current is HttpRequestException { StatusCode: not null }))
         {
-            if (current is HttpRequestException { StatusCode: not null })
-            {
-                return false;
-            }
+            return false;
+        }
 
+        foreach (var current in EnumerateExceptionChain(exception))
+        {
             if (current is SocketException socket
                 && socket.SocketErrorCode is SocketError.ConnectionReset
                     or SocketError.ConnectionRefused
@@ -68,5 +68,13 @@ internal static class TranscriptGetRetryPolicy
         }
 
         return false;
+    }
+
+    private static IEnumerable<Exception> EnumerateExceptionChain(Exception exception)
+    {
+        for (Exception? current = exception; current is not null; current = current.InnerException)
+        {
+            yield return current;
+        }
     }
 }
