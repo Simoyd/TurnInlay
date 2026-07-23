@@ -388,7 +388,7 @@ internal static class OpenCodeTaskTruthDiagnosticSnapshotBuilder
         }
         else
         {
-            limitations.Add("sidecar provenance is limited to runtime-session presence; detailed provenance remains available only in retained diagnostic-window summaries");
+            limitations.Add("sidecar provenance is limited to runtime-session presence");
         }
 
         return new OpenCodeTaskTruthDiagnosticSnapshot(

@@ -154,8 +154,6 @@ Submodules often start detached. That is normal. Create a named branch before co
 
 Allowed examples:
 
-- add `GET /session/{sessionID}/turns`
-- add `session.turn.started`, `session.turn.updated`, or `session.turn.completed` events
 - add source tests for the new OpenCode route/event
 - update generated API/schema files if the upstream repo requires them for the route
 

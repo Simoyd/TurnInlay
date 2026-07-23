@@ -76,8 +76,8 @@ The Pass H/M tables below preserve the audit-start findings that drove remediati
 | Surface | Current implementation state |
 | --- | --- |
 | Parent worktree / branch | `/home/operator/source/repos/worktrees/event-runtime-convergence-plan` / `ai/event-runtime-convergence-plan` |
-| Upstream branch / commit | `avalonia/event-runtime-convergence-plan` / `ecafc90495861b2577a92c843230f7101e966351` |
-| Parent gitlink / operational pins | aligned in the current parent candidate to `ecafc90495861b2577a92c843230f7101e966351` |
+| Upstream branch / commit | `avalonia/event-runtime-convergence-plan` / `1636d0bd185b90ed282e130d95c4dcf950a50866` |
+| Parent gitlink / operational pins | aligned in the current parent candidate to `1636d0bd185b90ed282e130d95c4dcf950a50866` |
 | Implementation reach | The D22–D27 candidate was partial across upstream semantics/schema/generated surfaces, Core contracts/snapshot envelope, Runtime convergence/lifecycle/topologies/admission, Controls direct projection/presentation pruning, controlled tests, and current docs; the later C1–C6 source closure is implemented in the current candidate |
 | Validation | not run by explicit user instruction; prior evidence is historical only |
 
@@ -298,7 +298,7 @@ At that follow-up point, the tests' behavior was current and required fixing. Ca
 - [x] Commit the upstream semantic/schema/protocol repair and align parent gitlink/provenance pins.
 - [x] Implement C1–C6 source closure and delete every named alternate authority without adding C7.
 - [ ] Pass focused, generated, exact-artifact, parity, fast, matching slow-risk, rendering, and final build validation.
-- [x] Create the replacement local parent handoff through predecessor `94107d74ed8d4426f52bbfecbaff5383f8b23d6d`, retain clean local-only upstream `ecafc90495861b2577a92c843230f7101e966351`, and commit this final handoff reconciliation.
+- [x] Create the replacement local parent handoff through predecessor `b0aece4e3d0aa3e0c0dec0b65f52121893642619`, retain clean local-only upstream `1636d0bd185b90ed282e130d95c4dcf950a50866`, and commit this final handoff reconciliation.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -336,11 +336,11 @@ This section supersedes every earlier completion claim in this artifact. It pres
 | --- | --- |
 | Workspace/worktree | `/home/operator/source/repos/worktrees/event-runtime-convergence-plan` |
 | Parent branch | `ai/event-runtime-convergence-plan` |
-| Parent handoff | commit containing this final reconciliation; predecessor `94107d74ed8d4426f52bbfecbaff5383f8b23d6d` |
+| Parent handoff | commit containing this final reconciliation; predecessor `b0aece4e3d0aa3e0c0dec0b65f52121893642619` |
 | Parent tracked state | clean after this reconciliation commit |
 | Upstream worktree | `/home/operator/source/repos/worktrees/event-runtime-convergence-plan/upstream/opencode` |
 | Upstream branch | `avalonia/event-runtime-convergence-plan` |
-| Upstream HEAD | `ecafc90495861b2577a92c843230f7101e966351` |
+| Upstream HEAD | `1636d0bd185b90ed282e130d95c4dcf950a50866` |
 | Upstream tracked state | clean and local-only |
 | Publication | not requested; upstream and parent remain local-only |
 | Current validation | not run for this candidate by explicit user instruction |

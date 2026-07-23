@@ -6,9 +6,7 @@ internal enum TranscriptAcquisitionScopeKind
 {
     Baseline,
     CatalogRefresh,
-    ExactMessage,
     Region,
-    NoReply,
 }
 
 internal sealed record TranscriptAcquisitionScope(
@@ -18,9 +16,7 @@ internal sealed record TranscriptAcquisitionScope(
 {
     public static TranscriptAcquisitionScope Baseline(string sessionId) => new(TranscriptAcquisitionScopeKind.Baseline, sessionId);
     public static TranscriptAcquisitionScope CatalogRefresh(string sessionId) => new(TranscriptAcquisitionScopeKind.CatalogRefresh, sessionId);
-    public static TranscriptAcquisitionScope ExactMessage(string sessionId, string messageId) => new(TranscriptAcquisitionScopeKind.ExactMessage, sessionId, messageId);
     public static TranscriptAcquisitionScope Region(string sessionId, string markerId) => new(TranscriptAcquisitionScopeKind.Region, sessionId, markerId);
-    public static TranscriptAcquisitionScope NoReply(string sessionId, string messageId) => new(TranscriptAcquisitionScopeKind.NoReply, sessionId, messageId);
 }
 
 internal static class TranscriptGetRetryPolicy

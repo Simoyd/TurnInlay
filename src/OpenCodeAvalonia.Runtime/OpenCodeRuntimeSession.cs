@@ -263,10 +263,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private enum RuntimeRefreshPlanKind
     {
         None,
-        LiveEventOnly,
         FastTranscriptRepair,
         TargetedStatus,
-        TargetedSessionInfo,
         TargetedChildren,
         TargetedApprovalQuestion,
         ChildOperatorRepair,
@@ -9184,8 +9182,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         {
             TranscriptAcquisitionScopeKind.Baseline or TranscriptAcquisitionScopeKind.CatalogRefresh =>
                 IsCurrentSeamMessageId(messageId),
-            TranscriptAcquisitionScopeKind.ExactMessage or TranscriptAcquisitionScopeKind.NoReply =>
-                string.Equals(acquisition.Scope.Identity, messageId, StringComparison.Ordinal),
             TranscriptAcquisitionScopeKind.Region =>
                 _requestedCompactionRegion is { } descriptor
                 && string.Equals(acquisition.Scope.Identity, descriptor.MarkerId, StringComparison.Ordinal)
@@ -10328,10 +10324,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     {
         return kind switch
         {
-            RuntimeRefreshPlanKind.LiveEventOnly => new RuntimeRefreshPlan(kind, RuntimeRefreshRoute.None),
             RuntimeRefreshPlanKind.FastTranscriptRepair => new RuntimeRefreshPlan(kind, RuntimeRefreshRoute.Messages | RuntimeRefreshRoute.Status),
             RuntimeRefreshPlanKind.TargetedStatus => new RuntimeRefreshPlan(kind, RuntimeRefreshRoute.Status),
-            RuntimeRefreshPlanKind.TargetedSessionInfo => new RuntimeRefreshPlan(kind, RuntimeRefreshRoute.SessionInfo),
             RuntimeRefreshPlanKind.TargetedChildren => new RuntimeRefreshPlan(kind, RuntimeRefreshRoute.Children),
             RuntimeRefreshPlanKind.TargetedApprovalQuestion => new RuntimeRefreshPlan(kind, RuntimeRefreshRoute.Status | RuntimeRefreshRoute.Approval | RuntimeRefreshRoute.Question),
             RuntimeRefreshPlanKind.ChildOperatorRepair => new RuntimeRefreshPlan(kind, RuntimeRefreshRoute.Messages | RuntimeRefreshRoute.Status | RuntimeRefreshRoute.Approval | RuntimeRefreshRoute.Question | RuntimeRefreshRoute.Children, SuppressRoutedChildApprovalReuse: true),
