@@ -505,7 +505,6 @@ Likely capability groups:
 - model and variant selection
 - markdown rendering
 - reasoning or thinking visibility
-- compaction markers and archived-history recall
 - child-session references and host-owned navigation requests
 - approval handling
 - diagnostics visibility
@@ -521,8 +520,6 @@ public interface IOpenCodeSessionCapabilities
     bool SupportsVariantSelection { get; }
     bool SupportsReasoning { get; }
     bool SupportsCompactionMarkers { get; }
-    bool SupportsArchivedHistoryRecall { get; }
-
     IReadOnlyList<OpenCodeModelOption> AvailableModels { get; }
     OpenCodeModelSelection? CurrentModel { get; }
     IReadOnlyList<string> AvailableVariants { get; }

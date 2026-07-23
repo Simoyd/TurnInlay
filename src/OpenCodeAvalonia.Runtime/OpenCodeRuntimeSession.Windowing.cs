@@ -296,7 +296,7 @@ public sealed partial class OpenCodeRuntimeSession
         }
         foreach (var message in ordered)
         {
-            ClearPendingLiveMessage(message.Id);
+            ClearLiveMessageUpdateState(message.Id);
         }
 
         var visibleRegions = ApplyCatalogVisibility(residentRegions);

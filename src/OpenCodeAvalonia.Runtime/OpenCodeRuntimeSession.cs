@@ -168,8 +168,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private IReadOnlyList<OpenCodeMessage> _liveMessages = Array.Empty<OpenCodeMessage>();
     private IReadOnlyList<OpenCodeMessage> _localPresentationMessages = Array.Empty<OpenCodeMessage>();
     private Dictionary<string, List<string>> _livePartIdsByMessageId = new(StringComparer.Ordinal);
-    private readonly HashSet<string> _pendingLiveMessageIds = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, HashSet<string>> _pendingLivePartIdsByMessageId = new(StringComparer.Ordinal);
     private readonly Dictionary<string, long> _liveMessageUpdateRevisions = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Dictionary<string, long>> _livePartUpdateRevisionsByMessageId = new(StringComparer.Ordinal);
     private readonly Dictionary<(string MessageId, string PartId), LiveTextDeltaAccumulator> _liveTextDeltaAccumulators = [];
@@ -2352,7 +2350,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             _livePartIdsByMessageId[messageId] = Enumerable.Range(0, parts.Count)
                 .Select(index => index.ToString(CultureInfo.InvariantCulture))
                 .ToList();
-            MarkPendingLiveMessage(messageId);
+            MarkLiveMessageUpdated(messageId);
             _optimisticRollbackMessageIds.Add(messageId);
             ApplyLiveTranscriptMutation();
         }
@@ -2382,7 +2380,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             }
             else
             {
-                ClearPendingLiveMessage(messageId);
+                ClearLiveMessageUpdateState(messageId);
                 _activePendingSubmittedPromptPreexistingMessageIds.Clear();
                 ClearActivePendingSubmittedPromptProvisionalAlias();
                 ClearActiveSubmittedPromptTurn(messageId);
@@ -2674,7 +2672,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         var terminalMatchesTrackedPrompt = string.Equals(_latestSubmittedPromptMessageId, latestUser.Id, StringComparison.Ordinal)
             || _activeSubmittedPromptTurn?.MatchesMessageId(latestUser.Id) == true;
         _optimisticRollbackMessageIds.Remove(latestUser.Id);
-        ClearPendingLiveMessage(latestUser.Id);
+        ClearLiveMessageUpdateState(latestUser.Id);
         _activePendingSubmittedPromptPreexistingMessageIds.Clear();
         ClearActiveSubmittedPromptTurn(latestUser.Id);
         ClearActivePendingSubmittedPromptProvisionalAlias();
@@ -4437,8 +4435,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 await _serverLease.DisposeAsync().ConfigureAwait(false);
             }
 
-            _pendingLiveMessageIds.Clear();
-            _pendingLivePartIdsByMessageId.Clear();
             _liveMessageUpdateRevisions.Clear();
             _livePartUpdateRevisionsByMessageId.Clear();
             _liveTextDeltaAccumulators.Clear();
@@ -8285,7 +8281,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     new TranscriptLifecycleTransition(TranscriptLifecycleTransitionKind.MessageUpdated, messageId, null, info)))
             {
                 ClearLiveMessageRemovalTombstone(messageId);
-                MarkPendingLiveMessage(messageId);
+                MarkLiveMessageUpdated(messageId);
                 PublishSelectedRegionResidency();
                 _liveTranscriptRevision++;
             }
@@ -8308,7 +8304,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 var activeSubmittedPromptMessageUpdate = IsActiveSubmittedPromptMessageId(message.Id);
                 if (TryBeginActivePendingSubmittedPromptProvisionalAlias(message))
                 {
-                    MarkPendingLiveMessage(message.Id);
+                    MarkLiveMessageUpdated(message.Id);
                     routedPendingChangeKind |= ApplyLiveTranscriptMutation();
                 }
                 else
@@ -8333,7 +8329,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     }
 
                     ClearLiveMessageRemovalTombstone(message.Id);
-                    MarkPendingLiveMessage(message.Id);
+                    MarkLiveMessageUpdated(message.Id);
                     PromoteActiveAcquisitionOrphans(message.Id);
                     routedPendingChangeKind |= ApplyLiveTranscriptMutation();
                 }
@@ -8377,7 +8373,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 return true;
             }
 
-            ClearPendingLiveMessage(messageId);
+            ClearLiveMessageUpdateState(messageId);
             foreach (var key in _liveTextDeltaAccumulators.Keys.Where(key => string.Equals(key.MessageId, messageId, StringComparison.Ordinal)).ToArray())
             {
                 _liveTextDeltaAccumulators.Remove(key);
@@ -8473,12 +8469,12 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
             beforeAssistantLength = GetAssistantAnswerTextLength(Messages);
             beforeReasoningLength = GetAssistantReasoningTextLength(Messages);
-            ClearPendingLivePart(messageId, partId);
+            ClearLivePartUpdateState(messageId, partId);
             _liveTextDeltaAccumulators.Remove((messageId, partId));
             if (TryApplyActiveSubmittedPromptPartUpdate(sourceMessageId, partId, partElement, out var activeSubmittedPromptMessageId))
             {
                 ClearLivePartRemovalTombstone(activeSubmittedPromptMessageId!, partId);
-                MarkPendingLivePart(sourceMessageId, partId);
+                MarkLivePartUpdated(sourceMessageId, partId);
                 routedPendingChangeKind |= ApplyLiveTranscriptMutation();
                 activeSubmittedPromptPartApplied = true;
             }
@@ -8504,7 +8500,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                             new TranscriptLifecycleTransition(TranscriptLifecycleTransitionKind.PartUpdated, messageId, partId, partElement)))
                     {
                         ClearLivePartRemovalTombstone(messageId, partId);
-                        MarkPendingLivePart(messageId, partId);
+                        MarkLivePartUpdated(messageId, partId);
                         PublishSelectedRegionResidency();
                         _liveTranscriptRevision++;
                         activeSubmittedPromptPartApplied = true;
@@ -8574,7 +8570,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 }
 
                 ClearLivePartRemovalTombstone(message.Id, partId);
-                MarkPendingLivePart(sourceMessageId, partId);
+                MarkLivePartUpdated(sourceMessageId, partId);
                 TryCoalesceEquivalentActivePendingSubmittedPrompt(message.Id);
                 TryCompleteActivePendingSubmittedPromptProvisionalAlias(sourceMessageId);
                 routedPendingChangeKind |= ApplyLiveTranscriptMutation();
@@ -8649,7 +8645,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             candidateMessages[messageIndex] = updatedMessage;
 
             ReplaceLiveMessagePartList(messageIndex, updatedMessage, GetLivePartIds(message.Id, message.Parts.Count));
-            MarkPendingLiveMessage(messageId);
+            MarkLiveMessageUpdated(messageId);
             routedPendingChangeKind |= ApplyLiveTranscriptMutation();
         }
         finally
@@ -8684,7 +8680,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 return true;
             }
 
-            ClearPendingLivePart(messageId, partId);
+            ClearLivePartUpdateState(messageId, partId);
             ClearActivePendingSubmittedPromptProvisionalAlias(messageId);
             ClearActiveSubmittedPromptPartAlias(messageId, partId);
             var messageIndex = FindLiveMessageIndex(messageId);
@@ -8813,7 +8809,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                                 selectedBaseText,
                                 selectedBaseText + validDelta);
                         }
-                        MarkPendingLivePart(validMessageId, validPartId);
+                        MarkLivePartUpdated(validMessageId, validPartId);
                         PublishSelectedRegionResidency();
                         _liveTranscriptRevision++;
                         _pendingStreamingDeltaCharacters += validDelta.Length;
@@ -8875,7 +8871,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                             _liveTextDeltaAccumulators[accumulatorKey] = _liveTextDeltaAccumulators.TryGetValue(accumulatorKey, out var accumulator)
                                 ? accumulator with { Value = accumulatedText }
                                 : new LiveTextDeltaAccumulator(baseText, accumulatedText);
-                            MarkPendingLivePart(message.Id, validPartId);
+                            MarkLivePartUpdated(message.Id, validPartId);
                             _liveTranscriptRevision++;
                             PublishLiveTranscriptBaseline();
                             RebuildCombinedState();
@@ -9182,7 +9178,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         var key = (messageId, partId);
         acquisition.OrphanParts[key] = new OrphanPartState(partElement.Clone(), _liveTranscriptRevision + 1);
         acquisition.OrphanDeltas.Remove(key);
-        MarkPendingLivePart(messageId, partId);
+        MarkLivePartUpdated(messageId, partId);
         _liveTranscriptRevision++;
         return true;
     }
@@ -9231,7 +9227,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         acquisition.OrphanDeltas[key] = acquisition.OrphanDeltas.TryGetValue(key, out var existing)
             ? existing + delta
             : delta;
-        MarkPendingLivePart(messageId, partId);
+        MarkLivePartUpdated(messageId, partId);
         _liveTranscriptRevision++;
         return true;
     }
@@ -9306,21 +9302,13 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 _ => part,
             };
 
-    private void MarkPendingLiveMessage(string messageId)
+    private void MarkLiveMessageUpdated(string messageId)
     {
-        _pendingLiveMessageIds.Add(messageId);
         _liveMessageUpdateRevisions[messageId] = _liveTranscriptRevision + 1;
     }
 
-    private void MarkPendingLivePart(string messageId, string partId)
+    private void MarkLivePartUpdated(string messageId, string partId)
     {
-        if (!_pendingLivePartIdsByMessageId.TryGetValue(messageId, out var partIds))
-        {
-            partIds = new HashSet<string>(StringComparer.Ordinal);
-            _pendingLivePartIdsByMessageId[messageId] = partIds;
-        }
-
-        partIds.Add(partId);
         if (!_livePartUpdateRevisionsByMessageId.TryGetValue(messageId, out var revisions))
         {
             revisions = new Dictionary<string, long>(StringComparer.Ordinal);
@@ -9335,27 +9323,14 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
     }
 
-    private void ClearPendingLiveMessage(string messageId)
+    private void ClearLiveMessageUpdateState(string messageId)
     {
-        _pendingLiveMessageIds.Remove(messageId);
-        _pendingLivePartIdsByMessageId.Remove(messageId);
         _liveMessageUpdateRevisions.Remove(messageId);
         _livePartUpdateRevisionsByMessageId.Remove(messageId);
     }
 
-    private void ClearPendingLivePart(string messageId, string partId)
+    private void ClearLivePartUpdateState(string messageId, string partId)
     {
-        if (!_pendingLivePartIdsByMessageId.TryGetValue(messageId, out var partIds))
-        {
-            return;
-        }
-
-        partIds.Remove(partId);
-        if (partIds.Count == 0)
-        {
-            _pendingLivePartIdsByMessageId.Remove(messageId);
-        }
-
         if (_livePartUpdateRevisionsByMessageId.TryGetValue(messageId, out var revisions))
         {
             revisions.Remove(partId);
@@ -9400,12 +9375,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             acquisition.OrphanParts.Remove((messageId, partId));
             acquisition.OrphanDeltas.Remove((messageId, partId));
         }
-    }
-
-    private void ClearLiveRemovalTombstones(string messageId)
-    {
-        ClearLiveMessageRemovalTombstone(messageId);
-        _removedLivePartRevisionsByMessageId.Remove(messageId);
     }
 
     private void ClearLiveMessageRemovalTombstone(string messageId)
@@ -9550,43 +9519,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         return preferred;
-    }
-
-    private static OpenCodeReasoningMessagePart MergeRefreshedReasoningPartPreservingLiveTiming(
-        OpenCodeReasoningMessagePart refreshed,
-        OpenCodeReasoningMessagePart live)
-    {
-        refreshed = NormalizeReasoningTiming(refreshed);
-        live = NormalizeReasoningTiming(live);
-        var timing = SelectRefreshReasoningTiming(refreshed, live);
-        return refreshed with
-        {
-            Text = live.Text.Length > refreshed.Text.Length ? live.Text : refreshed.Text,
-            StartedAt = timing.StartedAt,
-            CompletedAt = timing.CompletedAt,
-        };
-    }
-
-    private static OpenCodeReasoningMessagePart SelectRefreshReasoningTiming(
-        OpenCodeReasoningMessagePart refreshed,
-        OpenCodeReasoningMessagePart live)
-    {
-        if (live.StartedAt is null)
-        {
-            return refreshed;
-        }
-
-        if (refreshed.StartedAt is null || refreshed.StartedAt != live.StartedAt)
-        {
-            return live;
-        }
-
-        if (live.CompletedAt is not null)
-        {
-            return live;
-        }
-
-        return refreshed.CompletedAt is not null ? refreshed : live;
     }
 
     private static OpenCodeReasoningMessagePart NormalizeReasoningTiming(OpenCodeReasoningMessagePart part)
@@ -9817,7 +9749,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         turn.Accept();
         _optimisticRollbackMessageIds.Remove(turn.PublicSubmittedMessageId);
-        ClearPendingLiveMessage(turn.PublicSubmittedMessageId);
+        ClearLiveMessageUpdateState(turn.PublicSubmittedMessageId);
         ReplaceLiveMessagePartList(messageIndex, message with { Parts = new ReadOnlyCollection<OpenCodeMessagePart>(parts) }, partIds);
         activeSubmittedPromptMessageId = turn.PublicSubmittedMessageId;
         RecordDiagnosticEvent("submitted-prompt-slot", null, true, "accepted:same-id-part", sourceMessageId, partId, turn.PublicSubmittedMessageId, $"generation:{turn.Generation};slot:{slotIndex}");
@@ -9894,7 +9826,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         turn.Accept();
         _optimisticRollbackMessageIds.Remove(turn.PublicSubmittedMessageId);
-        ClearPendingLiveMessage(turn.PublicSubmittedMessageId);
+        ClearLiveMessageUpdateState(turn.PublicSubmittedMessageId);
         merged = (refreshedMessage with { Parts = new ReadOnlyCollection<OpenCodeMessagePart>(parts) }, partIds);
         return true;
     }
@@ -10552,12 +10484,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         var refreshLockWaitMs = 0d;
         var routeSummaries = new ConcurrentBag<RuntimeDiagnosticRouteSummaryBuilder>();
         var slowLaneDiagnostics = new RuntimeSlowLaneDiagnosticAccumulator();
-        var loadedSnapshotAssistantLength = 0;
-        var loadedSnapshotReasoningLength = 0;
-        var preMergeAssistantLength = 0;
-        var preMergeReasoningLength = 0;
-        var postMergeAssistantLength = 0;
-        var postMergeReasoningLength = 0;
         var preflightStateLockWaitMs = 0d;
         var preflightStateLockDurationMs = 0d;
         var mergeStateLockWaitMs = 0d;
@@ -10566,13 +10492,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         double? recoverableSnapshotDurationMs = null;
         double? notifyDurationMs = null;
         double? catalogSubscriptionDurationMs = null;
-        var refreshStartedLiveRevision = 0L;
-        var refreshCompletedLiveRevision = 0L;
-        var pendingLiveMessageCountBeforeMerge = 0;
-        var pendingLivePartCountBeforeMerge = 0;
-        var pendingLiveMessageCountAfterMerge = 0;
-        var pendingLivePartCountAfterMerge = 0;
-        var mergeOutcome = "unknown";
         var refreshStartedOperatorStateRevision = 0L;
         var shouldCaptureCompletedStableRepair = false;
         var summaryStatus = "cancelled";
@@ -10616,16 +10535,12 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             try
             {
                 messagesBefore = Messages.Count;
-                preMergeAssistantLength = GetAssistantAnswerTextLength(Messages);
-                preMergeReasoningLength = GetAssistantReasoningTextLength(Messages);
                 RecordDiagnosticRefresh("start", kind, messagesBefore, messagesBefore, null);
                 EnsureRuntimeInitialized();
                 if (!HasActiveSession)
                 {
                     SetState(OpenCodeSessionState.Ready, "Runtime ready");
                     changedKind = kind | OpenCodeSessionChangeKind.State | OpenCodeSessionChangeKind.Capabilities;
-                    postMergeAssistantLength = GetAssistantAnswerTextLength(Messages);
-                    postMergeReasoningLength = GetAssistantReasoningTextLength(Messages);
                     summaryStatus = "no-active";
                     skipRouteFanOut = true;
                     RecordDiagnosticRefresh("complete", kind, messagesBefore, Messages.Count, null);
@@ -10635,7 +10550,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     sessionId = SessionId;
                     refreshGeneration = _refreshGeneration;
                     refreshStartedRevision = _liveTranscriptRevision;
-                    refreshStartedLiveRevision = refreshStartedRevision;
                     refreshStartedOperatorStateRevision = _operatorStateRevision;
                     refreshStartedSessionInfoRevision = Interlocked.Read(ref _sessionInfoRevision);
                     refreshStartedStatusRevision = Interlocked.Read(ref _statusRevision);
@@ -10684,7 +10598,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
                 if (HasRefreshRoute(plan, RuntimeRefreshRoute.Messages))
                 {
-                    messagesTask = MeasureDiagnosticRouteAsync("session.transcript-baseline", () => LoadMessagesAsync(cancellationToken), routeSummaries, static result => result.Messages.Count);
+                    messagesTask = MeasureDiagnosticRouteAsync("session.transcript-baseline", () => LoadTranscriptBaselineSnapshotAsync(cancellationToken), routeSummaries, static result => result.Messages.Count);
                 }
 
                 if (HasRefreshRoute(plan, RuntimeRefreshRoute.Children))
@@ -10782,8 +10696,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 LiveMessageSnapshot? loadedMessages = messagesTask is null ? null : messagesTask.Result;
                 if (loadedMessages is not null)
                 {
-                    loadedSnapshotAssistantLength = GetAssistantAnswerTextLength(loadedMessages.Messages);
-                    loadedSnapshotReasoningLength = GetAssistantReasoningTextLength(loadedMessages.Messages);
                     shouldCaptureCompletedStableRepair = statusTask is not null && loadedMessages.Messages.Count > 0;
                 }
 
@@ -10822,8 +10734,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                             var baselineCompletion = CompleteTranscriptBaselineAcquisition(candidate, () =>
                             {
                                 changedKind |= OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity | OpenCodeSessionChangeKind.Capabilities;
-                                pendingLiveMessageCountBeforeMerge = _pendingLiveMessageIds.Count;
-                                pendingLivePartCountBeforeMerge = CountPendingLivePartIds();
                                 loadedMessages = ConvergeBaselineWithLiveState(candidate, refreshStartedRevision);
                                 EndTranscriptAcquisitionEventState(transcriptAcquisitionGeneration);
                                 _liveMessages = loadedMessages.Messages;
@@ -10841,8 +10751,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                                 }
                                 TranscriptBaseline = loadedMessages.Baseline ?? OpenCodeTranscriptBaseline.Empty;
                                 reevaluateTranscriptSelection = true;
-                                pendingLiveMessageCountAfterMerge = _pendingLiveMessageIds.Count;
-                                pendingLivePartCountAfterMerge = CountPendingLivePartIds();
                             });
                             if (!baselineCompletion.Installed)
                             {
@@ -10859,7 +10767,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                             }
                         }
 
-                        refreshCompletedLiveRevision = _liveTranscriptRevision;
                         RebuildCombinedState();
                         if (childrenTask is not null
                             && Interlocked.Read(ref _childrenRevision) == refreshStartedChildrenRevision)
@@ -10963,20 +10870,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                             changedKind |= RefilterRoutedChildPendingState();
                         }
 
-                        postMergeAssistantLength = GetAssistantAnswerTextLength(Messages);
-                        postMergeReasoningLength = GetAssistantReasoningTextLength(Messages);
-                        mergeOutcome = loadedMessages is null
-                            ? "no-transcript-route"
-                            : ClassifyDiagnosticRefreshMergeOutcome(
-                                refreshStartedLiveRevision,
-                                refreshCompletedLiveRevision,
-                                pendingLiveMessageCountBeforeMerge,
-                                pendingLivePartCountBeforeMerge,
-                                pendingLiveMessageCountAfterMerge,
-                                pendingLivePartCountAfterMerge,
-                                loadedSnapshotAssistantLength,
-                                preMergeAssistantLength,
-                                postMergeAssistantLength);
                         summaryStatus = "complete";
                         RecordDiagnosticRefresh("complete", kind, messagesBefore, Messages.Count, null);
                     }
@@ -11714,47 +11607,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             .Trim();
     }
 
-    private int CountPendingLivePartIds()
-    {
-        return _pendingLivePartIdsByMessageId.Values.Sum(static partIds => partIds.Count);
-    }
-
-    private static string ClassifyDiagnosticRefreshMergeOutcome(
-        long startedRevision,
-        long completedRevision,
-        int pendingMessagesBefore,
-        int pendingPartsBefore,
-        int pendingMessagesAfter,
-        int pendingPartsAfter,
-        int loadedAssistantLength,
-        int preMergeAssistantLength,
-        int postMergeAssistantLength)
-    {
-        var pendingBefore = pendingMessagesBefore + pendingPartsBefore;
-        var pendingAfter = pendingMessagesAfter + pendingPartsAfter;
-        if (pendingBefore > 0 && pendingAfter < pendingBefore)
-        {
-            return "pending-live-caught-up";
-        }
-
-        if (postMergeAssistantLength > loadedAssistantLength)
-        {
-            return "live-text-preserved";
-        }
-
-        if (startedRevision != completedRevision)
-        {
-            return "live-revision-overlap";
-        }
-
-        if (preMergeAssistantLength > loadedAssistantLength && postMergeAssistantLength <= loadedAssistantLength)
-        {
-            return "snapshot-replaced-live";
-        }
-
-        return "snapshot-current";
-    }
-
     private bool TrySuppressRefreshedProvisionalActivePendingSubmittedPrompt(
         IReadOnlyList<OpenCodeMessage> messages,
         Dictionary<string, List<string>> partIdsByMessageId,
@@ -11842,8 +11694,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private void CompleteActivePendingSubmittedPromptCoalescence(string optimisticMessageId, string authoritativeMessageId)
     {
-        ClearPendingLiveMessage(optimisticMessageId);
-        ClearPendingLiveMessage(authoritativeMessageId);
+        ClearLiveMessageUpdateState(optimisticMessageId);
+        ClearLiveMessageUpdateState(authoritativeMessageId);
         _optimisticRollbackMessageIds.Remove(optimisticMessageId);
         _activePendingSubmittedPromptPreexistingMessageIds.Clear();
         ClearActivePendingSubmittedPromptProvisionalAlias();
@@ -11865,8 +11717,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         var staleOptimisticMessageId = _latestSubmittedPromptMessageId;
         var staleProvisionalMessageId = _activePendingSubmittedPromptProvisionalMessageId;
-        ClearPendingLiveMessage(staleOptimisticMessageId);
-        ClearPendingLiveMessage(staleProvisionalMessageId);
+        ClearLiveMessageUpdateState(staleOptimisticMessageId);
+        ClearLiveMessageUpdateState(staleProvisionalMessageId);
         _optimisticRollbackMessageIds.Remove(staleOptimisticMessageId);
         if (!string.Equals(staleOptimisticMessageId, staleProvisionalMessageId, StringComparison.Ordinal))
         {
@@ -11961,246 +11813,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         };
     }
 
-    private LiveMessageSnapshot ApplyLiveRemovalTombstones(LiveMessageSnapshot refreshed, long refreshStartedRevision)
-    {
-        if (_removedLiveMessageRevisions.Count == 0 && _removedLivePartRevisionsByMessageId.Count == 0)
-        {
-            return refreshed;
-        }
-
-        var messages = new List<OpenCodeMessage>(refreshed.Messages.Count);
-        var partIdsByMessageId = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-        var refreshedMessageIds = new HashSet<string>(StringComparer.Ordinal);
-        var caughtUpRemovedMessageIds = new List<string>();
-        var caughtUpRemovedPartIds = new List<(string MessageId, string PartId)>();
-        foreach (var message in refreshed.Messages)
-        {
-            refreshedMessageIds.Add(message.Id);
-            if (_removedLiveMessageRevisions.ContainsKey(message.Id))
-            {
-                continue;
-            }
-
-            var partIds = GetLivePartIdsSnapshot(message, refreshed.PartIdsByMessageId);
-            if (_removedLivePartRevisionsByMessageId.TryGetValue(message.Id, out var removedPartRevisions))
-            {
-                var originalPartIds = partIds.ToList();
-                var parts = message.Parts.ToList();
-                var filtered = false;
-                for (var index = partIds.Count - 1; index >= 0; index--)
-                {
-                    if (removedPartRevisions.ContainsKey(partIds[index]))
-                    {
-                        partIds.RemoveAt(index);
-                        if (index < parts.Count)
-                        {
-                            parts.RemoveAt(index);
-                        }
-
-                        filtered = true;
-                    }
-                }
-
-                foreach (var pair in removedPartRevisions)
-                {
-                    if (refreshStartedRevision >= pair.Value
-                        && !originalPartIds.Contains(pair.Key, StringComparer.Ordinal))
-                    {
-                        caughtUpRemovedPartIds.Add((message.Id, pair.Key));
-                    }
-                }
-
-                if (filtered)
-                {
-                    messages.Add(message with { Parts = new ReadOnlyCollection<OpenCodeMessagePart>(parts) });
-                    partIdsByMessageId[message.Id] = partIds;
-                    continue;
-                }
-
-                messages.Add(message);
-                partIdsByMessageId[message.Id] = partIds;
-                continue;
-            }
-
-            messages.Add(message);
-            partIdsByMessageId[message.Id] = partIds;
-        }
-
-        foreach (var pair in _removedLiveMessageRevisions)
-        {
-            if (refreshStartedRevision >= pair.Value && !refreshedMessageIds.Contains(pair.Key))
-            {
-                caughtUpRemovedMessageIds.Add(pair.Key);
-            }
-        }
-
-        foreach (var pair in _removedLivePartRevisionsByMessageId)
-        {
-            if (refreshedMessageIds.Contains(pair.Key))
-            {
-                continue;
-            }
-
-            foreach (var partPair in pair.Value)
-            {
-                if (refreshStartedRevision >= partPair.Value)
-                {
-                    caughtUpRemovedPartIds.Add((pair.Key, partPair.Key));
-                }
-            }
-        }
-
-        foreach (var messageId in caughtUpRemovedMessageIds)
-        {
-            _removedLiveMessageRevisions.Remove(messageId);
-        }
-
-        foreach (var (messageId, partId) in caughtUpRemovedPartIds)
-        {
-            ClearLivePartRemovalTombstone(messageId, partId);
-        }
-
-        return refreshed with
-        {
-            Messages = messages.ToReadOnly(),
-            PartIdsByMessageId = partIdsByMessageId,
-        };
-    }
-
-    private bool HasPendingLiveSseState()
-    {
-        return _pendingLiveMessageIds.Count > 0 || _pendingLivePartIdsByMessageId.Count > 0;
-    }
-
-    private bool IsPendingLiveMessage(string messageId)
-    {
-        return _pendingLiveMessageIds.Contains(messageId) || _pendingLivePartIdsByMessageId.ContainsKey(messageId);
-    }
-
-    private bool ShouldPreserveLiveStateOnRefresh(IReadOnlyList<OpenCodeMessage> refreshedMessages)
-    {
-        return ShouldPreserveLiveStreamingTextOnRefresh()
-            || HasLiveTerminalAssistantReplyNotCaughtUpByRefresh(refreshedMessages)
-            || HasLiveReasoningNotCaughtUpByRefresh(refreshedMessages)
-            || HasRuntimeTerminalPromptStateNotCaughtUpByRefresh(refreshedMessages);
-    }
-
-    private bool HasLiveReasoningNotCaughtUpByRefresh(IReadOnlyList<OpenCodeMessage> refreshedMessages)
-    {
-        foreach (var liveMessage in _liveMessages)
-        {
-            var refreshedMessage = refreshedMessages.FirstOrDefault(message => string.Equals(message.Id, liveMessage.Id, StringComparison.Ordinal));
-            if (refreshedMessage is null)
-            {
-                continue;
-            }
-
-            var livePartIds = GetLivePartIdsSnapshot(liveMessage, _livePartIdsByMessageId);
-            var refreshedPartIds = Enumerable.Range(0, refreshedMessage.Parts.Count)
-                .Select(index => index.ToString(CultureInfo.InvariantCulture))
-                .ToArray();
-            for (var liveIndex = 0; liveIndex < liveMessage.Parts.Count; liveIndex++)
-            {
-                if (liveMessage.Parts[liveIndex] is not OpenCodeReasoningMessagePart liveReasoning)
-                {
-                    continue;
-                }
-
-                var livePartId = liveIndex < livePartIds.Count
-                    ? livePartIds[liveIndex]
-                    : liveIndex.ToString(CultureInfo.InvariantCulture);
-                var refreshedIndex = FindMatchingPartIndex(
-                    refreshedPartIds,
-                    refreshedMessage.Parts,
-                    livePartId,
-                    liveIndex,
-                    liveReasoning);
-                if (refreshedIndex < 0 || refreshedIndex >= refreshedMessage.Parts.Count)
-                {
-                    return true;
-                }
-
-                if (refreshedMessage.Parts[refreshedIndex] is OpenCodeReasoningMessagePart refreshedReasoning
-                    && !IsReasoningPartCaughtUp(refreshedReasoning, liveReasoning))
-                {
-                    return true;
-                }
-            }
-        }
-
-        return false;
-    }
-
-    private bool ShouldPreserveLiveStreamingTextOnRefresh()
-    {
-        return _upstreamBusy
-            || State is OpenCodeSessionState.Running
-                or OpenCodeSessionState.WaitingForTool
-                or OpenCodeSessionState.Cancelling;
-    }
-
-    private bool HasLiveTerminalAssistantReplyNotCaughtUpByRefresh(IReadOnlyList<OpenCodeMessage> refreshedMessages)
-    {
-        var latestLiveUserIndex = FindLatestAssistantReplyExpectedUserIndex(_liveMessages);
-        if (latestLiveUserIndex < 0)
-        {
-            return false;
-        }
-
-        var latestLiveUserId = _liveMessages[latestLiveUserIndex].Id;
-        var refreshedUserIndex = FindMessageIndex(refreshedMessages, latestLiveUserId);
-        if (refreshedUserIndex < 0)
-        {
-            return false;
-        }
-
-        foreach (var liveMessage in _liveMessages.Skip(latestLiveUserIndex + 1))
-        {
-            if (liveMessage.Role != OpenCodeMessageRole.Assistant || !IsTerminalAssistantTurnMessage(liveMessage))
-            {
-                continue;
-            }
-
-            var refreshedMessage = refreshedMessages
-                .Skip(refreshedUserIndex + 1)
-                .FirstOrDefault(message => string.Equals(message.Id, liveMessage.Id, StringComparison.Ordinal));
-            if (refreshedMessage is null
-                || GetTextBearingContentLength(liveMessage) > GetTextBearingContentLength(refreshedMessage))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private bool HasRuntimeTerminalPromptStateNotCaughtUpByRefresh(IReadOnlyList<OpenCodeMessage> refreshedMessages)
-    {
-        foreach (var terminalMessage in _liveMessages.Where(IsRuntimeTerminalPromptMessage))
-        {
-            if (FindMessageIndex(refreshedMessages, terminalMessage.Id) < 0)
-            {
-                return true;
-            }
-
-            if (TryGetRuntimeTerminalPromptMessageId(terminalMessage, out var promptMessageId)
-                && FindMessageIndex(refreshedMessages, promptMessageId) < 0)
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private bool IsPromptForRuntimeTerminalPromptMessage(string messageId)
-    {
-        return _liveMessages.Any(message =>
-            IsRuntimeTerminalPromptMessage(message)
-            && TryGetRuntimeTerminalPromptMessageId(message, out var promptMessageId)
-            && string.Equals(promptMessageId, messageId, StringComparison.Ordinal));
-    }
-
     private static bool IsRuntimeTerminalPromptMessage(OpenCodeMessage message)
     {
         return message.Role == OpenCodeMessageRole.Assistant
@@ -12234,283 +11846,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         return -1;
-    }
-
-    private static int FindMessageIndex(IReadOnlyList<OpenCodeMessage> messages, string messageId)
-    {
-        for (var index = 0; index < messages.Count; index++)
-        {
-            if (string.Equals(messages[index].Id, messageId, StringComparison.Ordinal))
-            {
-                return index;
-            }
-        }
-
-        return -1;
-    }
-
-    private static int GetTextBearingContentLength(OpenCodeMessage message)
-    {
-        var length = 0;
-        foreach (var part in message.Parts)
-        {
-            length += part switch
-            {
-                OpenCodeTextMessagePart text => text.Text.Length,
-                OpenCodeReasoningMessagePart reasoning => reasoning.Text.Length,
-                _ => 0,
-            };
-        }
-
-        return length;
-    }
-
-    private static (OpenCodeMessage Message, List<string> PartIds) PreserveLongerLiveTextParts(
-        OpenCodeMessage refreshedMessage,
-        IReadOnlyList<string> refreshedPartIds,
-        OpenCodeMessage liveMessage,
-        IReadOnlyList<string> livePartIds)
-    {
-        var parts = refreshedMessage.Parts.ToList();
-        var partIds = refreshedPartIds.ToList();
-        var changed = false;
-        for (var liveIndex = 0; liveIndex < liveMessage.Parts.Count; liveIndex++)
-        {
-            var livePartId = liveIndex < livePartIds.Count
-                ? livePartIds[liveIndex]
-                : liveIndex.ToString(CultureInfo.InvariantCulture);
-            var refreshedIndex = partIds.FindIndex(id => string.Equals(id, livePartId, StringComparison.Ordinal));
-            if (refreshedIndex < 0 && liveIndex < parts.Count && HasSameTextPartKind(parts[liveIndex], liveMessage.Parts[liveIndex]))
-            {
-                refreshedIndex = liveIndex;
-            }
-
-            if (refreshedIndex < 0 || refreshedIndex >= parts.Count)
-            {
-                if (liveMessage.Parts[liveIndex] is OpenCodeReasoningMessagePart)
-                {
-                    var insertIndex = Math.Min(liveIndex, parts.Count);
-                    parts.Insert(insertIndex, liveMessage.Parts[liveIndex]);
-                    partIds.Insert(insertIndex, livePartId);
-                    changed = true;
-                }
-
-                continue;
-            }
-
-            if (!TryPreserveLongerLiveTextPart(parts[refreshedIndex], liveMessage.Parts[liveIndex], out var mergedPart))
-            {
-                continue;
-            }
-
-            if (!Equals(parts[refreshedIndex], mergedPart)
-                || !string.Equals(partIds[refreshedIndex], livePartId, StringComparison.Ordinal))
-            {
-                parts[refreshedIndex] = mergedPart;
-                partIds[refreshedIndex] = livePartId;
-                changed = true;
-            }
-        }
-
-        return changed
-            ? (refreshedMessage with { Parts = new ReadOnlyCollection<OpenCodeMessagePart>(parts) }, partIds)
-            : (refreshedMessage, refreshedPartIds.ToList());
-    }
-
-    private (OpenCodeMessage Message, List<string> PartIds) PreservePendingLiveState(
-        OpenCodeMessage refreshedMessage,
-        IReadOnlyList<string> refreshedPartIds,
-        OpenCodeMessage liveMessage,
-        IReadOnlyList<string> livePartIds)
-    {
-        if (!IsPendingLiveMessage(liveMessage.Id))
-        {
-            return (refreshedMessage, refreshedPartIds.ToList());
-        }
-
-        var preserveMessageInfo = _pendingLiveMessageIds.Contains(liveMessage.Id);
-        _pendingLivePartIdsByMessageId.TryGetValue(liveMessage.Id, out var pendingPartIds);
-
-        var message = preserveMessageInfo
-            ? refreshedMessage with
-            {
-                Role = liveMessage.Role,
-                CreatedAt = liveMessage.CreatedAt,
-                Metadata = liveMessage.Metadata,
-                Diagnostics = MergeRefreshedDiagnostics(refreshedMessage.Diagnostics, liveMessage.Diagnostics),
-                AvailableActions = liveMessage.AvailableActions,
-            }
-            : refreshedMessage;
-        var parts = refreshedMessage.Parts.ToList();
-        var partIds = refreshedPartIds.ToList();
-        for (var liveIndex = 0; liveIndex < liveMessage.Parts.Count; liveIndex++)
-        {
-            var livePartId = liveIndex < livePartIds.Count
-                ? livePartIds[liveIndex]
-                : liveIndex.ToString(CultureInfo.InvariantCulture);
-            if (pendingPartIds is null || !pendingPartIds.Contains(livePartId))
-            {
-                continue;
-            }
-
-            var refreshedIndex = FindMatchingPartIndex(partIds, parts, livePartId, liveIndex, liveMessage.Parts[liveIndex]);
-            if (refreshedIndex >= 0 && refreshedIndex < parts.Count)
-            {
-                parts[refreshedIndex] = MergePendingLivePart(parts[refreshedIndex], liveMessage.Parts[liveIndex]);
-                partIds[refreshedIndex] = livePartId;
-                continue;
-            }
-
-            var insertIndex = Math.Min(liveIndex, parts.Count);
-            parts.Insert(insertIndex, liveMessage.Parts[liveIndex]);
-            partIds.Insert(insertIndex, livePartId);
-        }
-
-        return (message with { Parts = new ReadOnlyCollection<OpenCodeMessagePart>(parts) }, partIds);
-    }
-
-    private void ClearCaughtUpPendingLiveState(
-        OpenCodeMessage refreshedMessage,
-        IReadOnlyList<string> refreshedPartIds,
-        OpenCodeMessage liveMessage,
-        IReadOnlyList<string> livePartIds,
-        bool isAuthoritativeCompletedFinalOutput)
-    {
-        if (isAuthoritativeCompletedFinalOutput)
-        {
-            _pendingLiveMessageIds.Remove(liveMessage.Id);
-            _pendingLivePartIdsByMessageId.Remove(liveMessage.Id);
-            return;
-        }
-
-        if (_pendingLiveMessageIds.Contains(liveMessage.Id)
-            && IsMessageInfoCaughtUp(refreshedMessage, liveMessage))
-        {
-            _pendingLiveMessageIds.Remove(liveMessage.Id);
-        }
-
-        if (!_pendingLivePartIdsByMessageId.TryGetValue(liveMessage.Id, out var pendingPartIds))
-        {
-            return;
-        }
-
-        var caughtUpPartIds = new List<string>();
-        for (var liveIndex = 0; liveIndex < liveMessage.Parts.Count; liveIndex++)
-        {
-            var livePartId = liveIndex < livePartIds.Count
-                ? livePartIds[liveIndex]
-                : liveIndex.ToString(CultureInfo.InvariantCulture);
-            if (!pendingPartIds.Contains(livePartId))
-            {
-                continue;
-            }
-
-            var refreshedIndex = FindMatchingPartIndex(
-                refreshedPartIds,
-                refreshedMessage.Parts,
-                livePartId,
-                liveIndex,
-                liveMessage.Parts[liveIndex]);
-            if (refreshedIndex < 0 || refreshedIndex >= refreshedMessage.Parts.Count)
-            {
-                continue;
-            }
-
-            if (IsPartCaughtUp(refreshedMessage.Parts[refreshedIndex], liveMessage.Parts[liveIndex]))
-            {
-                caughtUpPartIds.Add(livePartId);
-            }
-        }
-
-        foreach (var partId in caughtUpPartIds)
-        {
-            pendingPartIds.Remove(partId);
-        }
-
-        if (pendingPartIds.Count == 0)
-        {
-            _pendingLivePartIdsByMessageId.Remove(liveMessage.Id);
-        }
-    }
-
-    private static int FindMatchingPartIndex(
-        IReadOnlyList<string> partIds,
-        IReadOnlyList<OpenCodeMessagePart> parts,
-        string livePartId,
-        int liveIndex,
-        OpenCodeMessagePart livePart)
-    {
-        var refreshedIndex = partIds.ToList().FindIndex(id => string.Equals(id, livePartId, StringComparison.Ordinal));
-        if (refreshedIndex < 0 && liveIndex < parts.Count && HasSameTextPartKind(parts[liveIndex], livePart))
-        {
-            refreshedIndex = liveIndex;
-        }
-
-        return refreshedIndex;
-    }
-
-    private static bool IsMessageInfoCaughtUp(OpenCodeMessage refreshedMessage, OpenCodeMessage liveMessage)
-    {
-        return refreshedMessage.Role == liveMessage.Role
-            && refreshedMessage.CreatedAt == liveMessage.CreatedAt
-            && Equals(refreshedMessage.Metadata, liveMessage.Metadata)
-            && HasCaughtUpDiagnostics(refreshedMessage.Diagnostics, liveMessage.Diagnostics)
-            && refreshedMessage.AvailableActions == liveMessage.AvailableActions;
-    }
-
-    private static bool HasCaughtUpDiagnostics(
-        IReadOnlyList<OpenCodeDiagnosticItem> refreshedDiagnostics,
-        IReadOnlyList<OpenCodeDiagnosticItem> liveDiagnostics)
-    {
-        if (liveDiagnostics.Count == 0)
-        {
-            return true;
-        }
-
-        return liveDiagnostics.All(liveDiagnostic => refreshedDiagnostics.Contains(liveDiagnostic));
-    }
-
-    private static IReadOnlyList<OpenCodeDiagnosticItem> MergeRefreshedDiagnostics(
-        IReadOnlyList<OpenCodeDiagnosticItem> refreshedDiagnostics,
-        IReadOnlyList<OpenCodeDiagnosticItem> liveDiagnostics)
-    {
-        if (liveDiagnostics.Count == 0)
-        {
-            return refreshedDiagnostics;
-        }
-
-        if (refreshedDiagnostics.Count == 0)
-        {
-            return liveDiagnostics;
-        }
-
-        return refreshedDiagnostics
-            .Concat(liveDiagnostics.Where(liveDiagnostic => !refreshedDiagnostics.Contains(liveDiagnostic)))
-            .ToArray();
-    }
-
-    private static bool IsPartCaughtUp(OpenCodeMessagePart refreshedPart, OpenCodeMessagePart livePart)
-    {
-        return (refreshedPart, livePart) switch
-        {
-            (OpenCodeTextMessagePart refreshedText, OpenCodeTextMessagePart liveText) => refreshedText.Text.Length >= liveText.Text.Length
-                && refreshedText.Format == liveText.Format
-                && refreshedText.IsSynthetic == liveText.IsSynthetic
-                && MetadataEquals(refreshedText.Metadata, liveText.Metadata),
-            (OpenCodeReasoningMessagePart refreshedReasoning, OpenCodeReasoningMessagePart liveReasoning) => IsReasoningPartCaughtUp(refreshedReasoning, liveReasoning),
-            (OpenCodeToolMessagePart refreshedTool, OpenCodeToolMessagePart liveTool) => ToolPartEquals(refreshedTool, liveTool),
-            _ => Equals(refreshedPart, livePart),
-        };
-    }
-
-    private static bool IsReasoningPartCaughtUp(
-        OpenCodeReasoningMessagePart refreshedReasoning,
-        OpenCodeReasoningMessagePart liveReasoning)
-    {
-        return refreshedReasoning.Text.Length >= liveReasoning.Text.Length
-            && refreshedReasoning.Format == liveReasoning.Format
-            && (liveReasoning.StartedAt is null || refreshedReasoning.StartedAt == liveReasoning.StartedAt)
-            && (liveReasoning.CompletedAt is null || refreshedReasoning.CompletedAt == liveReasoning.CompletedAt);
     }
 
     private static bool IsTaskToolPart(OpenCodeToolMessagePart toolPart)
@@ -12572,123 +11907,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         return true;
     }
 
-    private OpenCodeMessagePart MergePendingLivePart(OpenCodeMessagePart refreshedPart, OpenCodeMessagePart livePart)
-    {
-        return (refreshedPart, livePart) switch
-        {
-            (OpenCodeTextMessagePart refreshedText, OpenCodeTextMessagePart liveText)
-                when refreshedText.Text.Length > liveText.Text.Length => liveText with { Text = refreshedText.Text },
-            (OpenCodeReasoningMessagePart refreshedReasoning, OpenCodeReasoningMessagePart liveReasoning) => MergeReasoningParts(liveReasoning, refreshedReasoning),
-            (OpenCodeToolMessagePart refreshedTool, OpenCodeToolMessagePart liveTool)
-                when TryMergeRouteRicherTaskToolMetadata(refreshedTool, liveTool, out var mergedTool) => mergedTool,
-            _ => livePart,
-        };
-    }
-
-    private bool TryMergeRouteRicherTaskToolMetadata(
-        OpenCodeToolMessagePart refreshedTool,
-        OpenCodeToolMessagePart liveTool,
-        out OpenCodeToolMessagePart mergedTool)
-    {
-        mergedTool = liveTool;
-        if (!IsTaskToolPart(refreshedTool)
-            || !IsTaskToolPart(liveTool)
-            || !string.Equals(refreshedTool.CallId, liveTool.CallId, StringComparison.Ordinal)
-            || !TryGetTaskToolMetadataIdentity(refreshedTool, SessionId, out _, out _)
-            || TryGetTaskToolMetadataIdentity(liveTool, SessionId, out _, out _)
-            || !refreshedTool.Details.TryGetValue("metadata", out var metadataText)
-            || string.IsNullOrWhiteSpace(metadataText))
-        {
-            return false;
-        }
-
-        var details = new Dictionary<string, string>(liveTool.Details, StringComparer.OrdinalIgnoreCase);
-        foreach (var detail in refreshedTool.Details)
-        {
-            if (string.Equals(detail.Key, "metadata", StringComparison.OrdinalIgnoreCase)
-                || string.IsNullOrWhiteSpace(detail.Value))
-            {
-                continue;
-            }
-
-            details.TryAdd(detail.Key, detail.Value);
-        }
-
-        details["metadata"] = metadataText;
-        var refreshedFacts = refreshedTool.PresentationFacts;
-        var liveFacts = liveTool.PresentationFacts ?? new OpenCodeToolPresentationFacts();
-        mergedTool = liveTool with
-        {
-            Details = new ReadOnlyDictionary<string, string>(details),
-            PresentationFacts = refreshedFacts is null
-                ? liveFacts
-                : liveFacts with
-                {
-                    TaskChildSessionId = refreshedFacts.TaskChildSessionId,
-                    TaskParentSessionId = refreshedFacts.TaskParentSessionId,
-                    TaskChildTurnMessageId = refreshedFacts.TaskChildTurnMessageId,
-                    TaskMetadataTitle = refreshedFacts.TaskMetadataTitle,
-                    TaskMetadataDescription = refreshedFacts.TaskMetadataDescription,
-                    TaskMetadataAgent = refreshedFacts.TaskMetadataAgent,
-                    TaskMetadataModel = refreshedFacts.TaskMetadataModel,
-                    TaskMetadataBackground = refreshedFacts.TaskMetadataBackground,
-                    TaskMetadataMalformed = refreshedFacts.TaskMetadataMalformed,
-                },
-        };
-        RecordTaskMetadataTransitionFromParsedToolPart(
-            "refresh.merge",
-            "route-metadata-adopted",
-            null,
-            null,
-            mergedTool);
-        return true;
-    }
-
-    private static bool MetadataEquals(IReadOnlyDictionary<string, string> left, IReadOnlyDictionary<string, string> right)
-    {
-        return left.Count == right.Count
-            && left.All(pair => right.TryGetValue(pair.Key, out var value) && string.Equals(value, pair.Value, StringComparison.Ordinal));
-    }
-
-    private static bool ToolPartEquals(OpenCodeToolMessagePart left, OpenCodeToolMessagePart right)
-    {
-        return string.Equals(left.CallId, right.CallId, StringComparison.Ordinal)
-            && string.Equals(left.ToolName, right.ToolName, StringComparison.Ordinal)
-            && left.Status == right.Status
-            && string.Equals(left.Title, right.Title, StringComparison.Ordinal)
-            && string.Equals(left.Summary, right.Summary, StringComparison.Ordinal)
-            && string.Equals(left.ErrorText, right.ErrorText, StringComparison.Ordinal)
-            && string.Equals(left.Input, right.Input, StringComparison.Ordinal)
-            && MetadataEquals(left.Details, right.Details)
-            && Equals(left.DisplayDescriptor, right.DisplayDescriptor);
-    }
-
-    private static bool HasSameTextPartKind(OpenCodeMessagePart refreshedPart, OpenCodeMessagePart livePart)
-    {
-        return refreshedPart is OpenCodeTextMessagePart && livePart is OpenCodeTextMessagePart
-            || refreshedPart is OpenCodeReasoningMessagePart && livePart is OpenCodeReasoningMessagePart;
-    }
-
-    private static bool TryPreserveLongerLiveTextPart(
-        OpenCodeMessagePart refreshedPart,
-        OpenCodeMessagePart livePart,
-        out OpenCodeMessagePart mergedPart)
-    {
-        switch (refreshedPart, livePart)
-        {
-            case (OpenCodeTextMessagePart refreshedText, OpenCodeTextMessagePart liveText)
-                when liveText.Text.Length > refreshedText.Text.Length:
-                mergedPart = refreshedText with { Text = liveText.Text };
-                return true;
-            case (OpenCodeReasoningMessagePart refreshedReasoning, OpenCodeReasoningMessagePart liveReasoning):
-                mergedPart = MergeRefreshedReasoningPartPreservingLiveTiming(refreshedReasoning, liveReasoning);
-                return true;
-            default:
-                mergedPart = refreshedPart;
-                return false;
-        }
-    }
-
     private static List<string> GetLivePartIdsSnapshot(
         OpenCodeMessage message,
         IReadOnlyDictionary<string, List<string>> partIdsByMessageId)
@@ -12696,11 +11914,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         return partIdsByMessageId.TryGetValue(message.Id, out var partIds)
             ? partIds.ToList()
             : Enumerable.Range(0, message.Parts.Count).Select(index => index.ToString(CultureInfo.InvariantCulture)).ToList();
-    }
-
-    private async Task<LiveMessageSnapshot> LoadMessagesAsync(CancellationToken cancellationToken)
-    {
-        return await LoadTranscriptBaselineSnapshotAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<UpstreamSessionStatus> LoadSessionStatusAsync(CancellationToken cancellationToken, string? targetSessionId = null)
@@ -13737,10 +12950,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             _liveMessages = candidateMessages;
             _livePartIdsByMessageId[parsed.Message.Id] = parsed.PartIds.ToList();
             ClearLiveMessageRemovalTombstone(parsed.Message.Id);
-            MarkPendingLiveMessage(parsed.Message.Id);
+            MarkLiveMessageUpdated(parsed.Message.Id);
             foreach (var partId in parsed.PartIds)
             {
-                MarkPendingLivePart(parsed.Message.Id, partId);
+                MarkLivePartUpdated(parsed.Message.Id, partId);
             }
             _ = ApplyLiveTranscriptMutation();
         }
@@ -14763,8 +13976,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         _liveMessages = Array.Empty<OpenCodeMessage>();
         _localPresentationMessages = Array.Empty<OpenCodeMessage>();
         _livePartIdsByMessageId = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-        _pendingLiveMessageIds.Clear();
-        _pendingLivePartIdsByMessageId.Clear();
         _liveMessageUpdateRevisions.Clear();
         _livePartUpdateRevisionsByMessageId.Clear();
         _liveTextDeltaAccumulators.Clear();

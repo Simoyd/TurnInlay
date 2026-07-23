@@ -201,7 +201,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     private readonly Dictionary<string, OpenCodeMessageViewItem> _messagesById = new(StringComparer.Ordinal);
     private readonly Dictionary<string, OpenCodeTranscriptDetailExpansionState> _detailExpansionOverrides = new(StringComparer.Ordinal);
     private HashSet<string> _residentProjectionOwnerMessageIds = new(StringComparer.Ordinal);
-    private string[] _residentCompactionMarkerIds = [];
     private OpenCodeProjectionDiagnosticSnapshot _lastProjectionDiagnostics = OpenCodeProjectionDiagnosticSnapshot.Empty;
     private OpenCodeControlRenderApplyDiagnostic? _lastRenderApplyDiagnostics;
     private string? _transcriptOwnerSessionId;
@@ -1655,7 +1654,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
 
         _transcriptOwnerSessionId = normalizedSessionId;
         _residentProjectionOwnerMessageIds = new HashSet<string>(StringComparer.Ordinal);
-        _residentCompactionMarkerIds = [];
     }
 
     private void PrunePhysicallyRetiredPresentationOwners(
@@ -1690,11 +1688,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
                 }
             }
         }
-        var currentMarkers = session is IOpenCodeTranscriptHistorySession history
-            ? history.TranscriptBaseline.Regions.Select(static descriptor => descriptor.MarkerId).ToArray()
-            : Array.Empty<string>();
         _residentProjectionOwnerMessageIds = currentOwners;
-        _residentCompactionMarkerIds = currentMarkers;
     }
 
     private static IReadOnlySet<string> GetQueuedUserMessageIds(
