@@ -215,6 +215,15 @@ Replacement-candidate validation at parent `897a0337dfb7067d83e95ad456a2876b24e3
 
 Targeted review `session-id-0057` covered D01–D21 plus correction commit `5917718c` and admitted five direct repairs. Its targeted verifier, `session-id-0056`, verified D07/D17/D20 but first found that `commitSyncEvent` still nested an uninterruptible mask around D05's restored transaction and that five current docs retained fallback/polling/no-copy claims. Upstream `cdbe5a1ab86a91f2e4539a224bc26819b5ad0d3c` restores external interruption around the complete database transaction and keeps only the post-commit synchronization/notification tail protected; EventV2 53/53 proves an externally interrupted replay suspended in a commit guard leaves no event row, sequence row, or notification. The five current-doc claims are removed while intentional negative and historical wording remains. Exact source-workspace-cold/app-local, SidecarEnsure, parity 22/22, Runtime 1,345 plus 12 existing skips, Controls 544/544, all-slow 18/18 plus 19/19, Live Smoke 24/24, and zero-warning/error rebuild proof pass at parent `42dd54f384882990166595e28073636339fd7f8a`; the verifier then closed TV-D05-01 and TV-DOC-01 with no remaining findings. The first all-slow run's advanced source-cut timeout passed exact 2/2 and complete all-slow reruns. Canonical fast remains limited by eight unchanged Zellij SampleHost failures (319 pass), while one transient Controls thread-ownership failure passed exact and complete Controls reruns.
 
+### 2026-07-23 Zellij Repository-Green Follow-Up
+
+Deep read-only review `session-id-0055` rejected the earlier assumption that untouched SampleHost files made the eight red tests unrelated. The current source establishes two direct mechanisms:
+
+1. `AddWorkspaceCreatesSelectsAndStartsGeneratedWorkspacePane` exposes a supported SampleHost defect: `StartAddedPaneAsync` publishes the operation-specific success status, while the asynchronous `pane startup finished` placeholder commit can later replace it with a generic layout summary.
+2. The other seven tests inspect chrome, placeholders, or focus before the latest asynchronous render generation has both committed placeholders and completed hydration. `WaitForRenderHydrationAsync` incorrectly treats generation advancement as success instead of following the newer generation to stable settlement; immediate hook removal and fixed sleeps create the same proof defect in reached tests.
+
+The tests' behavior remains current and should be fixed. Candidate B Runtime/event/transcript architecture is not reopened: these tests stub pane lifecycle and no Runtime producer defect was found. SampleHost integration and repository-green completion were narrowly reopened because every detaching render awaits the generalized control presentation drain. UI precedent receipt `session-id-0054` requires no new row, icon, timeout, retry, status framework, layout, focus, automation, or accessibility surface. The implemented repair carries one sample-local startup-status ownership flag through the pending render, follows render generation changes until one latest generation has both committed placeholders and completed hydration, and synchronizes the directly reached tests plus one workspace-removal sibling discovered by the full suite. The exact original eight pass 8/8 and the full Zellij project passes 327/327. One later canonical run hit an unrelated Avalonia.Headless compositor thread-ownership initialization failure in a different Zellij test; its exact rerun passed, followed by two complete green canonical serialized fast runs.
+
 ## Adopted Limits And Alternate Paths Under Audit
 
 | ID | Kind | Adopted choice | Audit state |
@@ -248,6 +257,8 @@ Targeted review `session-id-0057` covered D01–D21 plus correction commit `5917
 - [x] Complete the production-path Desktop synchronization-parity test inventory and executable coverage (22/22).
 - [x] Rebuild the exact selected sidecar and rerun focused, fast, slow-risk, generated-output, and final build validation; record the unrelated Zellij fast-suite limitation without expanding scope.
 - [x] Complete targeted post-remediation review and create new clean upstream-plus-parent handoff commits.
+- [x] Deep-review and document the eight persistent Zellij failures without baseline comparison.
+- [x] Repair the one SampleHost status defect and seven render-settlement test defects; pass exact, project, and repeated canonical validation.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -256,10 +267,11 @@ Targeted review `session-id-0057` covered D01–D21 plus correction commit `5917
 | Exact current-RID source-cut sentinels | passed 2/2 for managed Global Hub and advanced per-session SSE against the final `linux-x64` selected artifact | Gate A is closed | none; no sequence, watermark, replay, retry, fallback, or second reducer was added |
 | Windows-native visual/lifecycle validation | not run; operator-owned outside WSL | final Windows visual/lifecycle acceptance remains unproved | no WSL interoperability substitute |
 | Upstream publication | not requested | no effect on local implementation audit or local commits; eventual parent publication requires upstream reachability first | local-only gitlink remains valid in retained task worktree |
-| Full fast Runtime validation | passed 1,345 with 12 existing skips; Controls passed 544/544 after one transient thread-ownership failure passed exact and full reruns; canonical solution fast remains red only in unchanged Zellij SampleHost tests (319 pass, 8 fail) | Candidate B fast coverage passes; solution-wide green proof is limited by unrelated sample-host failures | no suppression or out-of-scope mutation |
+| Full fast Runtime validation | Runtime 1,345 with 12 existing skips, Controls 544/544, Zellij 327/327, and every other fast project pass in two consecutive final canonical serialized runs | Candidate B and repository-wide fast coverage pass | no suppression or out-of-scope mutation |
 | Post-handoff code review | targeted review `session-id-0057` admitted five findings; targeted verifier `session-id-0056` admitted the remaining D05 external-cancellation mask and five stale current-doc claims, then verified both repairs clean | no remaining targeted findings | no bypass |
 | Desktop synchronization parity inventory | passed 22/22 | production coordinator/reducer plus thin managed/advanced adapter coverage is executable through `Parity=DesktopSynchronization` | no helper-only substitution |
+| Zellij repository-green review | deep review `session-id-0055` and UI precedent `session-id-0054` complete; exact eight 8/8, Zellij 327/327, and two final canonical runs pass | sample status ownership and stable latest-render settlement are repaired; Candidate B core remained closed | no baseline comparison or new UI mechanism |
 
 ## Next Audit Action
 
-Local implementation and targeted review are complete. Do not publish without explicit authorization; the local-only upstream gitlink remains valid in this retained task worktree. Windows-native visual/lifecycle validation remains operator-owned, and the unchanged Zellij SampleHost failures remain an explicit canonical-suite limitation.
+Local implementation, SampleHost remediation, and repository-wide fast validation are complete. Do not publish without explicit authorization; the local-only upstream gitlink remains valid in this retained task worktree. Windows-native visual/lifecycle validation remains operator-owned.

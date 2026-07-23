@@ -189,7 +189,7 @@ public sealed class MainWindow : Window
 
     internal sealed record RenderHydrationGateContext(long Generation, string Reason, string PaneId, CancellationToken CancellationToken);
 
-    private sealed record PendingRenderRequest(long Generation, string Reason, FocusRestoreTarget? FocusedTarget);
+    private sealed record PendingRenderRequest(long Generation, string Reason, FocusRestoreTarget? FocusedTarget, bool PreserveStatus);
 
     private sealed record PaneOperationSnapshot(string PaneId, long OperationGeneration);
 
@@ -3283,11 +3283,11 @@ public sealed class MainWindow : Window
             && string.Equals(exact.LayoutName, arrangement.LayoutName, StringComparison.Ordinal);
     }
 
-    private void RequestRender(string reason, FocusRestoreTarget? focusedTarget = null)
+    private void RequestRender(string reason, FocusRestoreTarget? focusedTarget = null, bool preserveStatus = false)
     {
         if (!Dispatcher.UIThread.CheckAccess())
         {
-            Dispatcher.UIThread.Post(() => RequestRender(reason, focusedTarget));
+            Dispatcher.UIThread.Post(() => RequestRender(reason, focusedTarget, preserveStatus));
             return;
         }
 
@@ -3304,7 +3304,7 @@ public sealed class MainWindow : Window
         var previousHydrationCts = _renderHydrationCts;
         var previousHydrationTask = _renderHydrationTask;
         _renderHydrationCts = null;
-        _pendingRenderRequest = new PendingRenderRequest(generation, reason, resolvedFocusedTarget);
+        _pendingRenderRequest = new PendingRenderRequest(generation, reason, resolvedFocusedTarget, preserveStatus);
         previousHydrationCts?.Cancel();
         if (previousHydrationCts is not null)
         {
@@ -3334,7 +3334,7 @@ public sealed class MainWindow : Window
 #if OPENCODE_AVALONIA_ZELLIJ_SAMPLEHOST_DIAGNOSTICS
                     var placeholderStart = Stopwatch.GetTimestamp();
 #endif
-                    hydrationItems = await CommitRenderPlaceholdersAsync(request.Generation, request.Reason, hydrationCts.Token, request.FocusedTarget);
+                    hydrationItems = await CommitRenderPlaceholdersAsync(request.Generation, request.Reason, hydrationCts.Token, request.FocusedTarget, request.PreserveStatus);
 #if OPENCODE_AVALONIA_ZELLIJ_SAMPLEHOST_DIAGNOSTICS
                     _diagnostics.Increment("render.placeholder.commit.total");
                     _diagnostics.Add("render.placeholder.item.total", hydrationItems.Count);
@@ -3387,7 +3387,7 @@ public sealed class MainWindow : Window
         }
     }
 
-    private async Task<IReadOnlyList<RenderHydrationItem>> CommitRenderPlaceholdersAsync(long generation, string reason, CancellationToken cancellationToken, FocusRestoreTarget? focusedTarget)
+    private async Task<IReadOnlyList<RenderHydrationItem>> CommitRenderPlaceholdersAsync(long generation, string reason, CancellationToken cancellationToken, FocusRestoreTarget? focusedTarget, bool preserveStatus)
     {
         focusedTarget ??= CaptureFocusedRestoreTarget();
         _lastRenderFocusRestoreTarget = focusedTarget;
@@ -3462,13 +3462,16 @@ public sealed class MainWindow : Window
 
             RefreshRenderedPaneActivityChrome();
 
-            var pendingPanes = ActiveTab.Panes.Where(pane => HasPendingWorkspaceChange(ActiveTab, pane)).Select(pane => pane.Title).ToArray();
-            var pendingText = pendingPanes.Length == 0 ? string.Empty : $" Workspace changes pending for empty-session retargeting: {string.Join(", ", pendingPanes)}.";
-            var removalText = activeRemovalPending ? " Workspace removal is pending; workspace actions are temporarily disabled." : string.Empty;
-            var renderStatus = $"Tab '{ActiveTab.Title}' uses layout '{CurrentArrangement.LayoutName}'. Visible panes: {CurrentArrangement.VisiblePanes.Count}. Hidden panes: {CurrentArrangement.HiddenPanes.Count}. Constructor-seeded and added panes start automatically; failed built-in startups require app restart or a host-level runtime reset before another attempt.{pendingText}{removalText}";
-            _statusText = string.IsNullOrWhiteSpace(_shellStateSaveSuppressedWarning)
-                ? renderStatus
-                : $"{_shellStateSaveSuppressedWarning} {renderStatus}";
+            if (!preserveStatus)
+            {
+                var pendingPanes = ActiveTab.Panes.Where(pane => HasPendingWorkspaceChange(ActiveTab, pane)).Select(pane => pane.Title).ToArray();
+                var pendingText = pendingPanes.Length == 0 ? string.Empty : $" Workspace changes pending for empty-session retargeting: {string.Join(", ", pendingPanes)}.";
+                var removalText = activeRemovalPending ? " Workspace removal is pending; workspace actions are temporarily disabled." : string.Empty;
+                var renderStatus = $"Tab '{ActiveTab.Title}' uses layout '{CurrentArrangement.LayoutName}'. Visible panes: {CurrentArrangement.VisiblePanes.Count}. Hidden panes: {CurrentArrangement.HiddenPanes.Count}. Constructor-seeded and added panes start automatically; failed built-in startups require app restart or a host-level runtime reset before another attempt.{pendingText}{removalText}";
+                _statusText = string.IsNullOrWhiteSpace(_shellStateSaveSuppressedWarning)
+                    ? renderStatus
+                    : $"{_shellStateSaveSuppressedWarning} {renderStatus}";
+            }
             PlaceholderCommittedRenderGenerationForTesting = generation;
             RestoreFocus(focusedTarget);
             RenderPlaceholderCommitGateForTesting?.Invoke(new RenderPlaceholderCommitContext(generation, reason));
@@ -5976,9 +5979,7 @@ public sealed class MainWindow : Window
             }
 
             EndPaneOperation(pane, operationGeneration);
-            var statusBeforeRender = _statusText;
-            RequestRender("pane startup finished");
-            _statusText = statusBeforeRender;
+            RequestRender("pane startup finished", preserveStatus: true);
         }
     }
 

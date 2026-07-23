@@ -4411,6 +4411,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             selectWorkspaceB.Focus();
             Assert.True(selectWorkspaceB.IsFocused);
             selectWorkspaceB.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitForRenderHydrationAsync(window);
 
             Assert.Equal("Workspace B", window.ActiveTab.Title);
             Assert.DoesNotContain("zellijChromeActive", FindButton(window, "Select workspace Workspace A").Classes);
@@ -4435,10 +4436,12 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
             StubSeededPaneLifecycle(window);
             window.Show();
-            await Task.Delay(50);
+            await WaitForDefaultStartupAsync(window);
+            await WaitForRenderHydrationAsync(window);
 
             window.Tabs[1].Title = window.Tabs[0].Title;
             window.SelectTab(0);
+            await WaitForRenderHydrationAsync(window);
 
             var duplicateWorkspaceButtons = FindButtons(window, "Select workspace Workspace A");
             Assert.Equal(2, duplicateWorkspaceButtons.Length);
@@ -4447,6 +4450,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             workspaceBButton.Focus();
             Assert.True(workspaceBButton.IsFocused);
             workspaceBButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitForRenderHydrationAsync(window);
 
             Assert.Equal("tab-b", window.ActiveTab.Id);
             duplicateWorkspaceButtons = FindButtons(window, "Select workspace Workspace A");
@@ -5918,6 +5922,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             await WaitForRenderHydrationAsync(window);
             var blockedGeneration = 0L;
             var hookInvoked = false;
+            var hookEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             window.RenderPlaceholderCommitGateForTesting = context =>
             {
                 if (hookInvoked || !string.Equals(context.Reason, "layout changed", StringComparison.Ordinal))
@@ -5928,9 +5933,11 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
                 hookInvoked = true;
                 blockedGeneration = context.Generation;
                 window.SelectTab(1);
+                hookEntered.TrySetResult();
             };
 
             window.SelectLayout("stacked");
+            await hookEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
             window.RenderPlaceholderCommitGateForTesting = null;
             await WaitForRenderHydrationAsync(window);
 
@@ -6153,6 +6160,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             var pane = window.ActiveTab.Panes.Last();
             StubPaneLifecycle(pane, createVisibleSession: true);
             await WaitUntilAsync(() => pane.IsStarted);
+            await WaitForRenderHydrationAsync(window);
 
             Assert.Equal(6, window.ActiveTab.Panes.Count);
             Assert.Equal("tab-a-dynamic-6", pane.Id);
@@ -10382,7 +10390,8 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
             StubSeededPaneLifecycle(window);
             window.Show();
-            await Task.Delay(50);
+            await WaitForDefaultStartupAsync(window);
+            await WaitForRenderHydrationAsync(window);
 
             var tab = window.AddWorkspace(" Workspace 3 ", addedWorkspace.Path);
             Assert.NotNull(tab);
@@ -10390,6 +10399,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             StubPaneLifecycle(pane, createVisibleSession: true);
 
             await WaitUntilAsync(() => pane.IsStarted);
+            await WaitForRenderHydrationAsync(window);
 
             Assert.Equal(3, window.Tabs.Count);
             Assert.Equal("tab-dynamic-3", tab.Id);
@@ -10587,6 +10597,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             removeButton.BeginHoldForTesting();
 
             await WaitUntilAsync(() => window.Tabs.Count == 1);
+            await WaitForRenderHydrationAsync(window);
 
             Assert.Equal(removedTab.Panes.Select(pane => pane.Id), shutdowns);
             Assert.Equal("Workspace B", window.ActiveTab.Title);
@@ -10847,6 +10858,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
 
             var removeTask = window.RemoveWorkspaceAsync(target.Id);
             await WaitUntilAsync(() => target.Panes.All(pane => pane.IsOperationInProgress && pane.OperationKind == ZellijSamplePaneOperationKind.WorkspaceRemoval));
+            await WaitForRenderHydrationAsync(window);
 
             Assert.Contains(target, window.Tabs);
             Assert.Contains(window.ExportShellStateForTesting().Tabs, tab => tab.Id == target.Id);
@@ -11259,8 +11271,9 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             StubPaneLifecycle(duplicateReviewerPane);
             window.Tabs[0].Panes[2] = duplicateReviewerPane;
             window.Show();
-            await Task.Delay(50);
+            await WaitForRenderHydrationAsync(window);
             window.SelectLayout("stacked");
+            await WaitForRenderHydrationAsync(window);
 
             var duplicateReviewerButtons = FindButtons(window, "Select stacked pane Reviewer");
             Assert.Equal(2, duplicateReviewerButtons.Length);
@@ -11269,6 +11282,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             secondReviewerButton.Focus();
             Assert.True(secondReviewerButton.IsFocused);
             secondReviewerButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitForRenderHydrationAsync(window);
 
             Assert.Equal("a-3", window.Tabs[0].SelectedStackedPaneIds["stacked:slot.2"]);
             duplicateReviewerButtons = FindButtons(window, "Select stacked pane Reviewer");
@@ -11380,8 +11394,10 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
             var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
             StubSeededPaneLifecycle(window);
             window.Show();
-            await Task.Delay(50);
+            await WaitForDefaultStartupAsync(window);
+            await WaitForRenderHydrationAsync(window);
             window.SelectLayout("stacked");
+            await WaitForRenderHydrationAsync(window);
             FindButton(window, "Select stacked pane Verifier").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
             await window.ClosePaneAsync("a-4");
@@ -12277,6 +12293,7 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
 
             var closeTask = window.ClosePaneAsync("a-1");
             await WaitUntilAsync(() => pane.IsOperationInProgress);
+            await WaitForRenderHydrationAsync(window);
 
             Assert.Contains(pane, window.Tabs[0].Panes);
             Assert.Contains("a-1", window.PlaceholderPaneIdsForTesting);
@@ -13425,12 +13442,28 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
 
     private static async Task WaitForRenderHydrationAsync(MainWindow window)
     {
-        var generation = window.RenderGenerationForTesting;
-        await window.LatestRenderHydrationForTesting.WaitAsync(TimeSpan.FromSeconds(30));
-        await WaitUntilAsync(
-            () => window.RenderGenerationForTesting != generation || window.HydratedRenderGenerationForTesting >= generation,
-            TimeSpan.FromSeconds(30));
-        await Task.Delay(10);
+        while (true)
+        {
+            var generation = window.RenderGenerationForTesting;
+            await window.LatestRenderHydrationForTesting.WaitAsync(TimeSpan.FromSeconds(30));
+            await WaitUntilAsync(
+                () => window.RenderGenerationForTesting != generation
+                    || (window.PlaceholderCommittedRenderGenerationForTesting >= generation
+                        && window.HydratedRenderGenerationForTesting >= generation),
+                TimeSpan.FromSeconds(30));
+            if (window.RenderGenerationForTesting != generation)
+            {
+                continue;
+            }
+
+            await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
+            if (window.RenderGenerationForTesting == generation
+                && window.PlaceholderCommittedRenderGenerationForTesting >= generation
+                && window.HydratedRenderGenerationForTesting >= generation)
+            {
+                return;
+            }
+        }
     }
 
     private static async Task CloseShownWindowAndDrainAsync(Window window)

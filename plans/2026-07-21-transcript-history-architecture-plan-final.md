@@ -2,9 +2,9 @@
 
 Date: 2026-07-22
 
-Phase: **Candidate B implementation and targeted re-verification complete — local handoff reconciliation**
+Phase: **Candidate B and SampleHost repository-green remediation complete — local handoff reconciliation**
 
-Planning state: frozen F1 digest `1ecf2418bc23f844107ed9eea6a150f1e515f7bac03106c0c2099ee2f5b998a9` remains the reviewed planning baseline. The 2026-07-23 production-code review reopened implementation completion without changing Candidate B. D01–D21 now have direct repairs recorded in `plans/2026-07-22-transcript-history-implementation-gap-analysis.md`, and the tagged production-path Desktop synchronization-parity inventory passes 22/22. Targeted verifier `session-id-0056` found one remaining D05 external-cancellation mask and five stale current-doc claims, then verified both direct repairs clean at parent `42dd54f384882990166595e28073636339fd7f8a` and upstream `cdbe5a1ab86a91f2e4539a224bc26819b5ad0d3c`. Exact selected-sidecar, provenance-dependent, fast, all-slow, generated-output, and final-build gates pass. The canonical solution fast route is red only in eight unchanged Zellij SampleHost headless tests, recorded as a validation limitation rather than Candidate B remediation scope. No replay, source sequence, FIFO, polling, fallback, compatibility reader, nested scroller, or whole-timeline virtualization is authorized.
+Planning state: frozen F1 digest `1ecf2418bc23f844107ed9eea6a150f1e515f7bac03106c0c2099ee2f5b998a9` remains the reviewed planning baseline. The 2026-07-23 production-code review reopened implementation completion without changing Candidate B. D01–D21 now have direct repairs recorded in `plans/2026-07-22-transcript-history-implementation-gap-analysis.md`, and the tagged production-path Desktop synchronization-parity inventory passes 22/22. Targeted verifier `session-id-0056` found one remaining D05 external-cancellation mask and five stale current-doc claims, then verified both direct repairs clean at parent `42dd54f384882990166595e28073636339fd7f8a` and upstream `cdbe5a1ab86a91f2e4539a224bc26819b5ad0d3c`. Exact selected-sidecar, provenance-dependent, Runtime/Controls fast, all-slow, generated-output, and final-build gates pass. Deep review `session-id-0055` established that the eight Zellij failures were one supported SampleHost status-ownership defect plus seven latest-render settlement defects; UI precedent `session-id-0054` authorized no new chrome. The direct repairs pass the exact eight 8/8, full Zellij 327/327, and two consecutive canonical serialized fast runs. Candidate B core architecture remained closed throughout. No replay, source sequence, FIFO, polling, fallback, compatibility reader, nested scroller, or whole-timeline virtualization is authorized.
 
 Supersession: this file is the sole current implementation plan. V0 and Plans V1–V12 remain historical evidence and are not implementation authority.
 
@@ -27,7 +27,8 @@ These are the final adopted planning decisions:
 ## Blockers
 
 - Planning blockers: none.
-- Implementation completion blockers: none. Targeted verifier `session-id-0056` verified the final D05 external-cancellation and current-doc deletion repairs clean.
+- Candidate B core completion blockers: none. Targeted verifier `session-id-0056` verified the final D05 external-cancellation and current-doc deletion repairs clean.
+- Repository-green blockers: none. The SampleHost status-ownership and latest-render settlement repairs pass exact, project, and repeated canonical validation.
 - Windows-native visual/lifecycle evidence remains operator-owned and is not runnable from WSL.
 
 Human decisions: none.
@@ -299,7 +300,7 @@ Later write-mode validation after the applicable Gate A/B1/B2 prerequisites:
 - rendered Avalonia/scroll/focus evidence where affected;
 - Windows-native visual and lifecycle validation by the operator in a separate context.
 
-Validation status: **passed for the final local Candidate B implementation, with explicit unrelated/platform limitations**. Upstream `cdbe5a1ab86a91f2e4539a224bc26819b5ad0d3c` passes EventV2 53/53, including external replay-fiber interruption while a pre-commit guard is suspended, with no event row, sequence row, or notification; Core typecheck retains only its known unrelated environment-test error. Parent proof passes SidecarEnsure 345 with one Windows-only skip, a forced source-workspace-cold exact-selected-source `linux-x64` build, app-local provisioning, production Desktop synchronization parity 22/22, Runtime fast 1,345 with 12 existing skips, Controls fast 544/544, all-slow Runtime 18/18 and Controls 19/19, Live Smoke 24/24, and serialized solution rebuild with zero warnings/errors. The first all-slow run had one advanced source-cut timeout after 17 Runtime passes; the exact two-topology rerun passed 2/2 and the complete all-slow rerun passed. The canonical solution fast route passes every candidate project but remains red in eight unchanged Zellij SampleHost headless tests (319 pass, 8 fail); one transient Controls thread-ownership failure passed its exact rerun and the complete Controls rerun. Targeted verifier `session-id-0056` closed TV-D05-01 and TV-DOC-01 with no remaining findings. Windows-native visual/lifecycle validation remains operator-owned and not run from WSL.
+Validation status: **passed for the final local Candidate B and SampleHost remediation, with the Windows-native operator checkpoint outstanding**. Upstream `cdbe5a1ab86a91f2e4539a224bc26819b5ad0d3c` passes EventV2 53/53, including external replay-fiber interruption while a pre-commit guard is suspended, with no event row, sequence row, or notification; Core typecheck retains only its known unrelated environment-test error. Parent proof passes SidecarEnsure 345 with one Windows-only skip, a forced source-workspace-cold exact-selected-source `linux-x64` build, app-local provisioning, production Desktop synchronization parity 22/22, Runtime fast 1,345 with 12 existing skips, Controls fast 544/544, all-slow Runtime 18/18 and Controls 19/19, Live Smoke 24/24, and serialized solution rebuild with zero warnings/errors. The first all-slow run had one advanced source-cut timeout after 17 Runtime passes; the exact two-topology rerun passed 2/2 and the complete all-slow rerun passed. SampleHost remediation passes the exact original eight 8/8 and full Zellij 327/327. The first canonical run after remediation had one unrelated Avalonia.Headless compositor thread-ownership initialization failure in a different Zellij test; its exact rerun passed, and two subsequent complete canonical serialized fast runs passed Core 34/34, Runtime 1,345 with 12 existing skips, Controls 544/544, DebugHost 86/86, Zellij 327/327, LSP Broker 13/13, and Live Smoke 24/24. Targeted verifier `session-id-0056` closed TV-D05-01 and TV-DOC-01 with no remaining findings. Windows-native visual/lifecycle validation remains operator-owned and not run from WSL.
 
 ## Expansion Options
 
@@ -359,6 +360,8 @@ Rejected reviewer candidates: a follow-on legacy cleanup migration, a new event-
 - [x] Repair D01–D21 without changing Candidate B or adding an excluded alternate path.
 - [x] Complete comprehensive production-path Desktop synchronization-parity coverage (22/22 tagged production-path tests).
 - [x] Rebuild, revalidate, target-review, and create the replacement local upstream-plus-parent handoff.
+- [x] Deep-review the eight persistent Zellij failures without baseline comparison and record their root-mechanism classification.
+- [x] Repair SampleHost startup-status ownership plus stable latest-render test settlement, then pass the exact eight, full Zellij, and repeated canonical fast suites.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -383,12 +386,13 @@ Rejected reviewer candidates: a follow-on legacy cleanup migration, a new event-
 | Pre-existing Runtime/test candidate in worktree | preserved unrelated evidence | must not be staged or extended during planning; later implementation must replace/delete only if in scope | none |
 | Post-handoff production-code review | initial targeted review `session-id-0057` admitted five direct repairs; targeted verifier `session-id-0056` admitted the remaining D05 external-cancellation mask and five stale current-doc claims, then verified both repairs clean | no remaining targeted findings | no bypass |
 | Desktop synchronization parity inventory | passed 22/22 through production Runtime/coordinator/reducer with thin managed/advanced adapter cases | borrowed Desktop semantics have executable production-path coverage | no helper-only substitution |
-| Canonical solution fast route | candidate projects pass; one transient Controls thread-ownership failure passed exact and full-suite reruns; unchanged Zellij SampleHost headless suite has 319 passes and 8 failures on canonical and direct reruns | solution-wide green proof remains unavailable without unrelated sample-host remediation | no suppression or out-of-scope mutation |
+| Canonical solution fast route | two consecutive final serialized runs pass all projects: Core 34, Runtime 1,345 with 12 existing skips, Controls 544, DebugHost 86, Zellij 327, LSP Broker 13, Live Smoke 24 | repository-wide fast proof is green; an earlier unrelated Zellij compositor ownership initialization failure passed exact rerun before both green canonical runs | no suppression or out-of-scope mutation |
+| Zellij eight-failure deep review | `session-id-0055` complete; UI precedent `session-id-0054` complete; exact eight 8/8 and full project 327/327 pass | one direct SampleHost status repair, stable latest-generation helper, eight reached tests, and one same-mechanism workspace-removal sibling repaired; no new UI or Candidate B core architecture | no baseline comparison, retry, timer, status framework, or harness replacement |
 | Upstream typecheck | known baseline remains: Core 1 unrelated error; Opencode 12 unrelated errors | focused upstream tests, exact sidecar build, and clean SDK regeneration provide candidate source/artifact proof | no typecheck-error suppression |
 
 ## Next Action
 
-Retain the task worktree for the local-only upstream gitlink and do not publish without explicit authorization. The remaining operator route is Windows-native visual/lifecycle validation; the canonical fast-suite limitation remains the unchanged Zellij SampleHost headless failures.
+Retain the clean local handoff worktree for the local-only upstream gitlink and do not publish without explicit authorization. Windows-native visual/lifecycle validation remains operator-owned.
 
 ## Bounded Synchronization Revision Record
 
