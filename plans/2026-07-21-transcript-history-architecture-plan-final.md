@@ -2,9 +2,9 @@
 
 Date: 2026-07-22
 
-Phase: **Candidate B and SampleHost repository-green remediation complete — local handoff reconciliation**
+Phase: **C1–C6 source closure required — D22–D27 candidate is not implementation-complete**
 
-Planning state: frozen F1 digest `1ecf2418bc23f844107ed9eea6a150f1e515f7bac03106c0c2099ee2f5b998a9` remains the reviewed planning baseline. The 2026-07-23 production-code review reopened implementation completion without changing Candidate B. D01–D21 now have direct repairs recorded in `plans/2026-07-22-transcript-history-implementation-gap-analysis.md`, and the tagged production-path Desktop synchronization-parity inventory passes 22/22. Targeted verifier `session-id-0056` found one remaining D05 external-cancellation mask and five stale current-doc claims, then verified both direct repairs clean at parent `42dd54f384882990166595e28073636339fd7f8a` and upstream `cdbe5a1ab86a91f2e4539a224bc26819b5ad0d3c`. Exact selected-sidecar, provenance-dependent, Runtime/Controls fast, all-slow, generated-output, and final-build gates pass. Deep review `session-id-0055` established that the eight Zellij failures were one supported SampleHost status-ownership defect plus seven latest-render settlement defects; UI precedent `session-id-0054` authorized no new chrome. The direct repairs pass the exact eight 8/8, full Zellij 327/327, and two consecutive canonical serialized fast runs. Candidate B core architecture remained closed throughout. No replay, source sequence, FIFO, polling, fallback, compatibility reader, nested scroller, or whole-timeline virtualization is authorized.
+Planning state: frozen F1 digest `1ecf2418bc23f844107ed9eea6a150f1e515f7bac03106c0c2099ee2f5b998a9` remains the reviewed architecture baseline. The initial D22–D27 remediation candidate did not close that architecture in production source. A later user-authorized six-lane production-source review (`session-id-0047`, `session-id-0046`, `session-id-0045`, `session-id-0044`, `session-id-0043`, and `session-id-0042`) found that canonical sidecar integrity, one acquisition owner, one application/lifecycle reducer, presentation retirement, and mandatory deletion are still incomplete. Owner synthesis in `plans/2026-07-22-transcript-history-implementation-gap-analysis.md` freezes those findings into six closure packets C1–C6. Candidate B remains the architecture; no replacement framework or further broad discovery is admitted. The next implementation run must close that fixed ledger without stopping at a partial patch or allowing review findings to create C7. Prior validation remains historical evidence and affected gates must rerun only after source closure. No replay, source sequence, FIFO, polling, fallback, compatibility reader, nested scroller, or whole-timeline virtualization is authorized.
 
 Supersession: this file is the sole current implementation plan. V0 and Plans V1–V12 remain historical evidence and are not implementation authority.
 
@@ -23,12 +23,15 @@ These are the final adopted planning decisions:
 - Disconnect uses Desktop's fresh-stream/no-replay model while preserving OpenCodeAvalonia's existing mandatory authoritative transcript baseline for each admitted connection generation. Do not add `Last-Event-ID`, a journal, watermark authority, or reconnect-specific transcript store.
 - All superseded transcript-window, range, stale, settlement, fixed-total-budget, fallback, incident-specific retry, and incident-specific diagnostic machinery is deleted. The shared Desktop-parity transient transport retry is retained only at the typed HTTP boundary defined by L2.
 - Repo-owned preview APIs, schemas, and snapshots may change cleanly; no migration or compatibility layer is added.
+- One transcript acquisition owner remains responsible through fetch, event reconciliation, validation, atomic publication, and priority reevaluation; a completed HTTP task is not an ownership handoff boundary.
+- Current-seam and selected-region resident values use the same lifecycle transition semantics. Separate presentation residency is allowed; a second reducer, tombstone model, or orphan lifetime is not.
+- A provisional `Compacted` row is not a current requirement. Controls renders completed descriptors and current Runtime loading/error state through the existing disclosure without inventing another protocol-derived row.
 
 ## Blockers
 
 - Planning blockers: none.
-- Candidate B core completion blockers: none. Targeted verifier `session-id-0056` verified the final D05 external-cancellation and current-doc deletion repairs clean.
-- Repository-green blockers: none. The SampleHost status-ownership and latest-render settlement repairs pass exact, project, and repeated canonical validation.
+- Candidate B implementation: incomplete. The current D22–D27 working-tree candidate at upstream `6e3d428c1f2ad55153eb028b30e7822ed13dab4a` still requires C1–C6 closure across sidecar truth, Runtime coordinator/application/reducer ownership, presentation lifecycle, Controls identity, and deletion of old authorities.
+- Repository-green status: not established for this replacement candidate because the user explicitly requested implementation only and directed that no builds or tests run.
 - Windows-native visual/lifecycle evidence remains operator-owned and is not runnable from WSL.
 
 Human decisions: none.
@@ -190,9 +193,9 @@ Snapshots remain body-free and contain no transcript/region bodies, cursor, sele
 
 ### 6. Controls projection
 
-**UI Affordance Precedent Brief:** retain the existing dense `Compacted - <preview>` disclosure, current text and `+`/`-` marker, existing margins/resources, pointer plus Enter/Space activation, automation semantics, focus restoration, scroll-anchor behavior, one-open-region rule, measured `NonVirtualizingStackLayout`, and one top-level scroll surface. Runtime owns history I/O; Controls owns only selected presentation state. Reject new glyphs, icons, toolbars, cards, rows, nested scrollers, partial-region UI, viewport demand, and whole-timeline virtualization. This implementation changes no visible chrome or affordance metaphor; Windows-native visual confirmation remains operator-owned.
+**UI Affordance Precedent Brief:** retain the existing dense `Compacted - <preview>` disclosure, current text and `+`/`-` marker, existing margins/resources, pointer plus Enter/Space activation, automation semantics, focus restoration, scroll-anchor behavior, one-open-region rule, measured `NonVirtualizingStackLayout`, and one top-level scroll surface. Runtime owns history I/O; Controls owns only selected presentation state. Remove the duplicate Retry button and success-notice row; a collapse/re-expand remains the explicit later demand after an error. Reject new glyphs, icons, toolbars, cards, rows, nested scrollers, partial-region UI, viewport demand, provisional compact rows, and whole-timeline virtualization. Windows-native visual confirmation remains operator-owned.
 
-Before editing visible Controls projection or layout, record a bounded UI Affordance Precedent Brief from the current compact disclosure, keyboard/pointer behavior, focus/anchor tests, and one-scroll-surface layout; the brief must preserve rather than redesign the affordance. Then use one stable-key top-level timeline for normal messages, provisional/completed compacted rows, predecessor continuity, the one selected expanded body, replay/continuation output, and scalable `Working` children. Preserve the current measured/nonvirtualizing layout and one scroll surface. Remove process-static archive ownership and superseded archive materialization, but do not introduce whole-timeline virtualization, a new layout algorithm, or a nested scroller.
+Before editing visible Controls projection or layout, record a bounded UI Affordance Precedent Brief from the current compact disclosure, keyboard/pointer behavior, focus/anchor tests, and one-scroll-surface layout; the brief must preserve rather than redesign the affordance. Then use one stable-key top-level timeline for normal messages, completed compacted rows, predecessor continuity, the one selected expanded body, replay/continuation output, and scalable `Working` children. Preserve the current measured/nonvirtualizing layout and one scroll surface. Remove process-static archive ownership and superseded archive materialization, but do not introduce a provisional protocol-derived row, whole-timeline virtualization, a new layout algorithm, or a nested scroller.
 
 Preserve existing behavior:
 
@@ -261,7 +264,7 @@ Update all controlled callers, fakes, generated custom API surfaces, migration a
 - Exactly one Control attaches to a Runtime session; a second concurrent attachment fails closed and controlled hosts do not share Runtime presentation.
 - Revert, bounded presentation-state snapshots, reset/switch/disposal, and presentation drain reject retired results and preserve current behavior without snapshot bodies or compact-history demand state. The existing 2,048-entry, 1,024-code-unit key, and 8 MiB snapshot envelopes reject overflow without truncation and retire expansion entries with their physical semantic owners.
 - Disconnect starts a fresh stream without event replay and requires the existing OpenCodeAvalonia authoritative baseline before write admission reopens.
-- Controls render one stable chronological timeline with the current measured/nonvirtualizing layout, existing compacted-row interaction, one open region, and historical action policy.
+- Controls render one stable chronological timeline with the current measured/nonvirtualizing layout, existing completed compacted-row interaction, one open region, and historical action policy; no provisional compact row is required.
 - Fresh supported databases and generated APIs contain no superseded tables, triggers, migrations, routes, types, state, tests, diagnostics, or current-doc claims; no compatibility migration or reader exists.
 - Gate A exact selected-sidecar proof demonstrates the fixed selected projection and one representative overlap through each supported event topology before any broader replacement work; Gate B1 then proves persisted index/publisher truth, and Gate B2 proves coherent Runtime catalog/current-seam integration.
 
@@ -300,7 +303,7 @@ Later write-mode validation after the applicable Gate A/B1/B2 prerequisites:
 - rendered Avalonia/scroll/focus evidence where affected;
 - Windows-native visual and lifecycle validation by the operator in a separate context.
 
-Validation status: **passed for the final local Candidate B and SampleHost remediation, with the Windows-native operator checkpoint outstanding**. Upstream `cdbe5a1ab86a91f2e4539a224bc26819b5ad0d3c` passes EventV2 53/53, including external replay-fiber interruption while a pre-commit guard is suspended, with no event row, sequence row, or notification; Core typecheck retains only its known unrelated environment-test error. Parent proof passes SidecarEnsure 345 with one Windows-only skip, a forced source-workspace-cold exact-selected-source `linux-x64` build, app-local provisioning, production Desktop synchronization parity 22/22, Runtime fast 1,345 with 12 existing skips, Controls fast 544/544, all-slow Runtime 18/18 and Controls 19/19, Live Smoke 24/24, and serialized solution rebuild with zero warnings/errors. The first all-slow run had one advanced source-cut timeout after 17 Runtime passes; the exact two-topology rerun passed 2/2 and the complete all-slow rerun passed. SampleHost remediation passes the exact original eight 8/8 and full Zellij 327/327. The first canonical run after remediation had one unrelated Avalonia.Headless compositor thread-ownership initialization failure in a different Zellij test; its exact rerun passed, and two subsequent complete canonical serialized fast runs passed Core 34/34, Runtime 1,345 with 12 existing skips, Controls 544/544, DebugHost 86/86, Zellij 327/327, LSP Broker 13/13, and Live Smoke 24/24. Targeted verifier `session-id-0056` closed TV-D05-01 and TV-DOC-01 with no remaining findings. Windows-native visual/lifecycle validation remains operator-owned and not run from WSL.
+Validation status: **not run for the D22–D27 candidate by explicit user instruction**. Prior evidence remains historical only. A later validation pass must rerun focused upstream semantic/schema/generated checks, exact selected-sidecar artifact proof, production Desktop synchronization parity, Runtime/Controls fast and matching slow-risk proof, canonical serialized fast validation, and final build checks. Windows-native visual/lifecycle validation remains operator-owned and not run from WSL.
 
 ## Expansion Options
 
@@ -362,6 +365,12 @@ Rejected reviewer candidates: a follow-on legacy cleanup migration, a new event-
 - [x] Rebuild, revalidate, target-review, and create the replacement local upstream-plus-parent handoff.
 - [x] Deep-review the eight persistent Zellij failures without baseline comparison and record their root-mechanism classification.
 - [x] Repair SampleHost startup-status ownership plus stable latest-render test settlement, then pass the exact eight, full Zellij, and repeated canonical fast suites.
+- [x] Produce the initial D22–D27 remediation candidate without introducing replay, source sequencing, FIFO, polling, fallback, or compatibility.
+- [x] Delete the provisional-compaction-row requirement and preserve the existing completed-region disclosure without replacement chrome.
+- [x] Complete the user-authorized six-lane post-candidate production-source review and consolidate its thirty raw observations into fourteen root mechanisms and the fixed C1–C6 closure ledger.
+- [ ] Close C1–C6 in one uninterrupted implementation run: sidecar truth, one coordinator, one event lifecycle, one reducer, presentation lifecycle, and deletion.
+- [ ] Rebuild and validate the exact selected sidecar, production synchronization paths, Controls projection, snapshots, generated output, and canonical solution.
+- [ ] Create replacement clean upstream-plus-parent local handoff commits.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -388,11 +397,13 @@ Rejected reviewer candidates: a follow-on legacy cleanup migration, a new event-
 | Desktop synchronization parity inventory | passed 22/22 through production Runtime/coordinator/reducer with thin managed/advanced adapter cases | borrowed Desktop semantics have executable production-path coverage | no helper-only substitution |
 | Canonical solution fast route | two consecutive final serialized runs pass all projects: Core 34, Runtime 1,345 with 12 existing skips, Controls 544, DebugHost 86, Zellij 327, LSP Broker 13, Live Smoke 24 | repository-wide fast proof is green; an earlier unrelated Zellij compositor ownership initialization failure passed exact rerun before both green canonical runs | no suppression or out-of-scope mutation |
 | Zellij eight-failure deep review | `session-id-0055` complete; UI precedent `session-id-0054` complete; exact eight 8/8 and full project 327/327 pass | one direct SampleHost status repair, stable latest-generation helper, eight reached tests, and one same-mechanism workspace-removal sibling repaired; no new UI or Candidate B core architecture | no baseline comparison, retry, timer, status framework, or harness replacement |
+| D22–D27 initial production-source review | six read-only lanes complete; owner synthesis produced the initial remediation candidate | superseded as a completion claim by the later C1–C6 closure review; upstream remains `6e3d428c1f2ad55153eb028b30e7822ed13dab4a` | no provisional row, replacement framework, replay, sequence, FIFO, polling, fallback, or compatibility admitted |
+| C1–C6 closure review | six production-source lanes complete; receipts and consolidated source evidence are recorded in the implementation-gap ledger | source closure is pending; no current build/test/artifact claim exists | no more broad review before the fixed closure ledger is implemented |
 | Upstream typecheck | known baseline remains: Core 1 unrelated error; Opencode 12 unrelated errors | focused upstream tests, exact sidecar build, and clean SDK regeneration provide candidate source/artifact proof | no typecheck-error suppression |
 
 ## Next Action
 
-Retain the clean local handoff worktree for the local-only upstream gitlink and do not publish without explicit authorization. Windows-native visual/lifecycle validation remains operator-owned.
+Implement the fixed C1–C6 closure ledger in `plans/2026-07-22-transcript-history-implementation-gap-analysis.md`. Do not reopen architecture planning, dispatch another broad gap wave, or stop after a subset lands. The implementation run ends only when every packet is implemented/deleted or one exact external blocker is recorded. Validation follows source closure; Windows-native visual/lifecycle validation remains operator-owned.
 
 ## Bounded Synchronization Revision Record
 
