@@ -451,7 +451,8 @@ These six packets are the only implementation packets. The fourteen groups above
 - Current parent build/test/generated/rendering proof: `not run` for this candidate.
 - Windows visual/lifecycle proof: operator-owned and `not run`.
 - Upstream publication and parent integration: not requested.
-- Earlier Candidate B evidence remains historical and cannot prove the current uncommitted parent tree.
+- Targeted source-only mandatory-deletion inspection: complete; no named alternate controlled-source authority remains.
+- Earlier Candidate B evidence remains historical and cannot prove the current candidate tree.
 
 ## Next Implementation Action
 
