@@ -1569,7 +1569,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             await RollBackOptimisticSubmittedMessageAsync(promptMessageId, _disposeCts.Token).ConfigureAwait(false);
             await RecoverFromCommandFailureAsync(
                 ex,
-                OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.State,
                 cancellationToken,
                 terminalPromptFailure: true,
                 terminalPromptMessageId: promptMessageId).ConfigureAwait(false);
@@ -2230,7 +2229,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             CloseRunAdmission(operationMessageId);
             await RecoverFromCommandFailureAsync(
                 ex,
-                OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.State,
                 cancellationToken).ConfigureAwait(false);
             throw;
         }
@@ -2424,8 +2422,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             : NormalizeRuntimeOwnedErrorText(rawText);
         var changeKind = OpenCodeSessionChangeKind.None;
         var transcriptChanged = false;
-        OpenCodeMessage? terminalPromptMessageToPersist = null;
-
         await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -2442,7 +2438,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             if (TryAppendRuntimeTerminalPromptMessage(
                     safeText,
                     kind,
-                    out terminalPromptMessageToPersist,
+                    out _,
                     requiredPromptMessageId) == RuntimeTerminalPromptAppendResult.Appended)
             {
                 transcriptChanged = true;
@@ -2452,9 +2448,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
             changeKind |= ApplyStatus(
                 IdleStatus,
-                out var statusTerminalPromptMessageToPersist,
+                out _,
                 interruptedRequiredPromptMessageId: requiredPromptMessageId);
-            terminalPromptMessageToPersist ??= statusTerminalPromptMessageToPersist;
             changeKind |= OpenCodeSessionChangeKind.State;
         }
         finally
@@ -2854,7 +2849,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            await RecoverFromCommandFailureAsync(ex, OpenCodeSessionChangeKind.State, cancellationToken).ConfigureAwait(false);
+            await RecoverFromCommandFailureAsync(ex, cancellationToken).ConfigureAwait(false);
             throw;
         }
     }
@@ -3077,7 +3072,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         {
             await RecoverFromCommandFailureAsync(
                 ex,
-                OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.State | OpenCodeSessionChangeKind.Capabilities,
                 cancellationToken).ConfigureAwait(false);
             throw;
         }
@@ -3398,7 +3392,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
             await RecoverFromCommandFailureAsync(
                 ex,
-                OpenCodeSessionChangeKind.Approval | OpenCodeSessionChangeKind.State,
                 cancellationToken).ConfigureAwait(false);
             throw;
         }
@@ -3473,7 +3466,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
             await RecoverFromCommandFailureAsync(
                 ex,
-                OpenCodeSessionChangeKind.Question | OpenCodeSessionChangeKind.State,
                 cancellationToken).ConfigureAwait(false);
             throw;
         }
@@ -3534,7 +3526,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
             await RecoverFromCommandFailureAsync(
                 ex,
-                OpenCodeSessionChangeKind.Question | OpenCodeSessionChangeKind.State,
                 cancellationToken).ConfigureAwait(false);
             throw;
         }
@@ -3865,7 +3856,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
             await RecoverFromCommandFailureAsync(
                 ex,
-                OpenCodeSessionChangeKind.Approval | OpenCodeSessionChangeKind.State,
                 cancellationToken).ConfigureAwait(false);
             throw;
         }
@@ -3931,7 +3921,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
             await RecoverFromCommandFailureAsync(
                 ex,
-                OpenCodeSessionChangeKind.Question | OpenCodeSessionChangeKind.State,
                 cancellationToken).ConfigureAwait(false);
             throw;
         }
@@ -3985,7 +3974,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
             await RecoverFromCommandFailureAsync(
                 ex,
-                OpenCodeSessionChangeKind.Question | OpenCodeSessionChangeKind.State,
                 cancellationToken).ConfigureAwait(false);
             throw;
         }

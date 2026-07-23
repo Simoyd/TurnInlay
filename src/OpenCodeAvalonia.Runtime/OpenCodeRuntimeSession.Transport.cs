@@ -57,7 +57,6 @@ public sealed partial class OpenCodeRuntimeSession
 
     private async Task RecoverFromCommandFailureAsync(
         Exception exception,
-        OpenCodeSessionChangeKind refreshKind,
         CancellationToken cancellationToken,
         bool terminalPromptFailure = false,
         string? terminalPromptMessageId = null)
