@@ -978,7 +978,6 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
                 RestoreLatestAutosaveOnStart = false,
                 PreferredModel = new OpenCodeModelSelection("test", "test-model"),
             }, GetRuntimeStorageRoot(environmentRoot));
-            var runtimeSession = Assert.IsType<OpenCodeRuntimeSession>(session);
             var activeRunPromptSession = Assert.IsAssignableFrom<IOpenCodeActiveRunPromptSession>(session);
             var firstPrompt = $"OCA active-run first prompt {Guid.NewGuid():N}";
             var followUpPrompt = $"OCA active-run follow-up prompt {Guid.NewGuid():N}";
@@ -999,10 +998,6 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
                     && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text.Contains(firstPrompt, StringComparison.Ordinal))),
                 TimeSpan.FromSeconds(30),
                 () => DescribeSession(session));
-            await WaitUntilAsync(
-                () => HasCompletedSubmitReconciliation(runtimeSession, firstPrompt),
-                TimeSpan.FromSeconds(30),
-                () => DescribeSessionWithRefreshTrace(runtimeSession));
             Assert.True(session.Capabilities.SupportsActiveRunPromptFollowUp);
 
             await activeRunPromptSession.SubmitActiveRunPromptAsync(new OpenCodePromptSubmission(followUpPrompt, Array.Empty<OpenCodePromptAttachment>()));
@@ -1092,7 +1087,6 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
             }, GetRuntimeStorageRoot(environmentRoot));
             Assert.NotNull(runner.Session);
             var session = runner.Session!;
-            var runtimeSession = Assert.IsType<OpenCodeRuntimeSession>(session);
             var changeCount = 0;
             session.Changed += (_, _) => Interlocked.Increment(ref changeCount);
 
@@ -1112,11 +1106,6 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
                     && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => !string.IsNullOrWhiteSpace(part.Text))),
                 TimeSpan.FromSeconds(90));
             await WaitUntilAsync(() => session.State == OpenCodeSessionState.Ready, TimeSpan.FromSeconds(60), () => DescribeSession(session));
-            await WaitUntilAsync(
-                () => HasCompletedSubmitReconciliation(runtimeSession, prompt),
-                TimeSpan.FromSeconds(30),
-                () => DescribeSessionWithRefreshTrace(runtimeSession));
-
             var cancelPrompt = $"OCA runner cancel proof {Guid.NewGuid():N}";
             provider.DelayChatCompletionForBodyContaining(cancelPrompt, TimeSpan.FromSeconds(5));
             await session.SubmitAsync(cancelPrompt);
@@ -2573,29 +2562,11 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
             .Select(static summary => $"{summary.Sequence}:{summary.Source}:{summary.Status}:{summary.SelectedRoutes}:{summary.MergeOutcome}:text{summary.LoadedSnapshotAssistantAnswerLength}>{summary.PostMergeAssistantAnswerLength}:rev{summary.RefreshStartedLiveRevision}>{summary.RefreshCompletedLiveRevision}:pending{summary.PendingLiveMessageCountAfterMerge}/{summary.PendingLivePartCountAfterMerge}");
         var events = windows
             .SelectMany(static window => window.Events)
-            .Where(static entry => entry.Phase is "refresh" or "transcript-window")
+            .Where(static entry => entry.Phase == "refresh")
             .OrderBy(static entry => entry.Sequence)
             .TakeLast(12)
             .Select(static entry => $"{entry.Sequence}:{entry.Phase}:{entry.Action}:{entry.Status ?? "-"}");
         return $"{DescribeSession(session)}; Refreshes=[{string.Join('|', refreshes)}]; Events=[{string.Join('|', events)}]";
-    }
-
-    private static bool HasCompletedSubmitReconciliation(OpenCodeRuntimeSession session, string expectedPrompt)
-    {
-        if (!session.Messages.Any(message => MessageContainsText(message, expectedPrompt)))
-        {
-            return false;
-        }
-
-        var trace = session.ExportDiagnosticTraceWindows();
-        return trace.Completed
-            .Concat(trace.Current is null ? [] : [trace.Current])
-            .SelectMany(static window => window.RefreshSummaries)
-            .Any(static summary =>
-                string.Equals(summary.Status, "complete", StringComparison.Ordinal)
-                && summary.SelectedRoutes.Contains("session.transcript-window", StringComparison.Ordinal)
-                && summary.PendingLiveMessageCountAfterMerge == 0
-                && summary.PendingLivePartCountAfterMerge == 0);
     }
 
     private static bool Contains(string? value, string expected)

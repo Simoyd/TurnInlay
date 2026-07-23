@@ -2,7 +2,7 @@
 
 Date: 2026-07-22
 
-Phase: **Implementation in progress — Candidate B source, contracts, Runtime, Controls, schema, and generated APIs are locally implemented; final deletion and exact-sidecar closure remain**
+Phase: **Local implementation and handoff complete — Candidate B source, contracts, Runtime, Controls, schema, generated APIs, exact-sidecar proof, full validation, and local upstream-plus-parent commits are complete**
 
 Planning state: frozen F1 digest `1ecf2418bc23f844107ed9eea6a150f1e515f7bac03106c0c2099ee2f5b998a9` remains the reviewed planning baseline. Implementation now uses persisted ordinary messages plus transactional compact metadata, coherent baseline/current-seam publication, one attached Control and one selected region, generated fresh-schema/API output, mutually exclusive selected event adapters, one active Runtime acquisition, and bounded event/HTTP overlap state. No replay, source sequence, FIFO, polling, fallback, compatibility reader, nested scroller, or whole-timeline virtualization was added.
 
@@ -298,7 +298,7 @@ Later write-mode validation after the applicable Gate A/B1/B2 prerequisites:
 - rendered Avalonia/scroll/focus evidence where affected;
 - Windows-native visual and lifecycle validation by the operator in a separate context.
 
-Validation status: **in progress**. Focused upstream catalog tests pass 18/18; core rollback/fresh-migration tests pass 61/61; focused Runtime catalog/delta/prompt/reconnect tests pass. The latest Runtime fast suite still has superseded route/window test failures that must be deleted or replaced before final validation. Exact-sidecar proof must be rebuilt for the final upstream pin.
+Validation status: **passed locally except operator-owned Windows proof**. Upstream import/catalog tests passed 21 tests/79 assertions and Core migration/index tests passed 17 tests/71 assertions at `949797902481f1f2e4c6cf80a082b71bd2822104`; JavaScript SDK regeneration is clean. The final solution build passed with zero warnings/errors; the canonical fast suite passed after direct remediation of a prior-submit alias handoff race; helper-driven all-slow coverage passed Runtime 18/18 and Controls 19/19; SidecarEnsure passed 345 with one Windows-only skip; and the exact current-RID held-event source-cut sentinel passed both managed and advanced topologies. Windows-native visual/lifecycle validation remains operator-owned and not run from WSL.
 
 ## Expansion Options
 
@@ -349,11 +349,11 @@ Rejected reviewer candidates: a follow-on legacy cleanup migration, a new event-
 - [x] Implement transactional compact metadata, fixed paging/preview, post-commit invalidation, and generated fresh-schema/API output.
 - [x] Implement Runtime baseline coordination, catalog-dirty priority, selected-region retirement, attempt-local event overlap, bounded delta accumulation, and one-Control ownership.
 - [x] Preserve the existing compact disclosure, copy policy, focus/anchor, one-scroll-surface, and nonvirtualizing layout without adding chrome.
-- [ ] Delete remaining superseded route/window fixtures and tests.
-- [ ] Pass exact current-RID source-cut proof for managed and advanced event topologies.
-- [ ] Rebuild the final exact sidecar and pass full required parent validation.
-- [ ] Reconcile final docs, validation evidence, and blockers.
-- [ ] Implement, validate, document, and create local handoff commits.
+- [x] Delete remaining superseded route/window fixtures and tests.
+- [x] Pass exact current-RID source-cut proof for managed and advanced event topologies.
+- [x] Rebuild the final exact sidecar and pass full required parent validation.
+- [x] Reconcile final docs, validation evidence, and blockers.
+- [x] Implement, validate, document, and create local upstream plus final parent handoff commits.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -361,25 +361,25 @@ Rejected reviewer candidates: a follow-on legacy cleanup migration, a new event-
 | --- | --- | --- | --- |
 | Six-lane synchronization-delta review | complete against one frozen digest; receipts recorded below | findings consolidated without product mutation | no bypass |
 | Decision 1 current-code investigation | complete | exact Desktop identity-key coalescing is retained without an embedded-status or event-family exception | six-agent read-only review of current producers, transports, consumers, contracts, existing tests, and docs; the apparent task-lifecycle counterexample failed the combined eligibility-and-adjacency gate |
-| Desktop request admission and transport retry parity | adopted from current online source, remediated after F1, and consistency-reviewed | no FIFO/busy polling; L2 is per idempotent GET inside the aggregate 30-second deadline; writes never retry | Gate A later provides executable proof |
-| Current-seam residency and history demand | adopted from explicit product authority and consistency-reviewed | baseline and catalog-invalidated refresh atomically publish full metadata catalog plus every ordinary post-compaction message; ordinary scrolling has no HTTP demand; only selected compact-region expansion loads historical bodies | Gate B2 later provides executable proof |
+| Desktop request admission and transport retry parity | complete | no FIFO/busy polling; L2 is per idempotent GET inside the aggregate 30-second deadline; writes never retry | focused retry, cancellation, reconnect, fast, and slow proof passed |
+| Current-seam residency and history demand | complete | baseline and catalog-invalidated refresh atomically publish full metadata catalog plus every ordinary post-compaction message; ordinary scrolling has no HTTP demand; only selected compact-region expansion loads historical bodies | Gate B2 and slow rendering/scroll proof passed |
 | Source-cut sentinel disposition | closed: hard-stop proof only | no sequence, watermark, replay, fallback, or second reducer is authorized | an exact indistinguishable-history result blocks only the affected path and requires a later explicit planning decision; no implementation-run bypass |
-| Topology and disconnect parity | remediated after F1 and consistency-reviewed | one mutually exclusive adapter feeds shared active-session/catalog facts; managed child lanes remain managed-only; fresh-stream/no-replay is Desktop parity while authoritative reconnect baseline is retained OCA behavior | Gate A covers each adapter and reconnect generation |
+| Topology and disconnect parity | complete | one mutually exclusive adapter feeds shared active-session/catalog facts; managed child lanes remain managed-only; fresh-stream/no-replay is Desktop parity while authoritative reconnect baseline is retained OCA behavior | exact selected-sidecar sentinel passed both adapters; all slow proof passed |
 | Compact catalog simplification | adopted from user authority after F1 and consistency-reviewed | targeted neighborhood protocol and canonical event targets deleted; one post-commit invalidation drives full metadata reload plus coherent ordinary current-seam publication | Gate B1/B2 provide executable proof |
-| Presentation/layout simplification | adopted from user authority after F1 and consistency-reviewed | one Control per Runtime, one open region, bounded presentation snapshot state, current nonvirtualizing layout, no process-global Runtime registry | rendered proof remains later |
-| Technical limits L4–L6 | adopted from current source precedent and existing envelopes | 50 descriptors per catalog page with no total cap; normalized 80-code-unit persisted preview; preserved 2,048-entry/1,024-code-unit/8 MiB snapshot envelope | Gate B1/B2 and snapshot tests provide executable proof |
+| Presentation/layout simplification | complete locally | one Control per Runtime, one open region, bounded presentation snapshot state, current nonvirtualizing layout, no process-global Runtime registry | focused ownership/lifecycle plus all slow rendering/scroll proof passed; Windows operator proof remains separate |
+| Technical limits L4–L6 | complete | 50 descriptors per catalog page with no total cap; normalized 80-code-unit persisted preview; preserved 2,048-entry/1,024-code-unit/8 MiB snapshot envelope | upstream paging/preview and parent snapshot boundary tests passed |
 | F1 comprehensive review wave | complete against frozen digest `1ecf2418bc23f844107ed9eea6a150f1e515f7bac03106c0c2099ee2f5b998a9` | seven root groups remediated; no fallback architecture admitted | direct targeted consistency review complete; no broad follow-up wave |
 | Consolidated remediation verification | complete by direct no-subagent consistency review | planning is saturated and implementation handoff may begin only after a later explicit prompt | no proof obligations were executed in planning mode |
 | Product implementation authorization | complete | direct implementation is active in the assigned task worktree | no bypass |
-| Gate A deterministic source/fake proof | substantially complete | convergence kernel, selected adapters, baseline write closure, overlap, delta, and retirement tests are present; exact topology source-cut proof remains open | no fallback or source sequence admitted |
-| Gate B1 metadata/schema/API proof | substantially complete | paging, preview, retirement, post-commit invalidation, rollback publication silence, session cascade, generated fresh schema, and generated API deletion pass focused tests; import transaction source is integrated but lacks a focused executable import fixture | no compatibility migration |
-| Gate B2 Runtime integration proof | substantially complete | coherent invalidation replacement, selected-scope retirement, prompt overlap, delta convergence, and reconnect write closure pass focused tests; final full-suite and controlled-host closure remain | no polling/fallback |
+| Gate A deterministic and artifact proof | complete | selected adapters, baseline write closure, overlap, delta, retirement, and held-event source-cut behavior passed through both exact current-RID topologies | no fallback or source sequence admitted |
+| Gate B1 metadata/schema/API proof | complete | paging, preview, import transaction/rollback, post-commit invalidation, session cascade, generated fresh schema, and generated API deletion passed focused tests and clean regeneration | no compatibility migration |
+| Gate B2 Runtime integration proof | complete | coherent invalidation replacement, selected-scope retirement, prompt overlap, delta convergence, reconnect write closure, lifecycle ownership, fast suite, and all-slow proof passed | no polling/fallback |
 | Windows visual/lifecycle proof | operator-owned, not run | visible Windows acceptance remains unproved | no WSL substitute |
 | Pre-existing Runtime/test candidate in worktree | preserved unrelated evidence | must not be staged or extended during planning; later implementation must replace/delete only if in scope | none |
 
 ## Next Action
 
-Delete or replace the remaining superseded test/fake surfaces, add the exact selected-sidecar held-event/source-cut proof for both mutually exclusive topologies, rebuild the exact sidecar at the final upstream pin, run required full validation, reconcile current docs and this ledger, and create the final local parent handoff commit without publishing.
+Retain the task worktree for the local-only upstream gitlink. Do not publish without explicit authorization. Windows-native visual/lifecycle validation remains an explicit operator handoff and does not block the completed WSL/local implementation unit.
 
 ## Bounded Synchronization Revision Record
 

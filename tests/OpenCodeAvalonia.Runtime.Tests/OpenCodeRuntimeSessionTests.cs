@@ -11552,6 +11552,7 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.Contains("prompt failed", error.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("prompt failed", session.LastError, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(OpenCodeSessionState.Ready, session.State);
+        await WaitUntilAsync(() => Volatile.Read(ref errorNotifications) > 0, TimeSpan.FromSeconds(3));
         Assert.True(errorNotifications > 0);
     }
 
