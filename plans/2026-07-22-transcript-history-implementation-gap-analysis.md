@@ -8,11 +8,11 @@ Authority: `plans/2026-07-21-transcript-history-architecture-plan-final.md` is t
 
 ## Decisions for Review
 
-- Candidate B remains the selected architecture, but the current candidate is not implementation-complete; no replacement, sequence, replay, polling, fallback, topology failover, or second reducer is admitted.
+- Candidate B remains the selected architecture, and the current source candidate implements C1–C5 and deletes C6; no replacement, sequence, replay, polling, fallback, topology failover, or second reducer is admitted.
 - Ordinary selected events converge directly. Initial hydration, reconnect, explicit lifecycle replacement, and catalog invalidation retain authoritative acquisition.
 - Body-free snapshot schema 2, current structural presentation keys, one presentation owner, one selected compact region, and clean preview breaking deletion are the current contracts.
 - Exact sidecar source proof, deterministic source/fake proof, artifact proof, helper-driven rendering/scroll proof, and operator-owned Windows proof remain separately reported.
-- The initial twenty raw findings were consolidated into D22–D27. A later six-lane production-source closure review found that the resulting candidate still violates fourteen root mechanisms. Those later findings are the current source-completion authority and are consolidated into the fixed C1–C6 ledger below.
+- The initial twenty raw findings were consolidated into D22–D27. A later six-lane production-source closure review historically found fourteen remaining root mechanisms in that candidate. Those findings became the fixed C1–C6 source-completion ledger below, and the current source candidate closes them.
 - The provisional-compaction-row phrase is deleted from current requirements. Completed descriptors plus Runtime-owned loading/error state satisfy the current UI contract without another protocol-derived presentation row.
 
 ## Blockers
@@ -42,7 +42,7 @@ Six read-only production-source lanes inspected upstream persistence, upstream p
 - Runtime owns selection, loading, completion, error, cancellation, and later explicit demand. Controls owns only expansion selection and presentation.
 - Remove the duplicate Retry button and success-notice row. A collapse/re-expand is the existing explicit later demand after an error; this is not a hidden retry or fallback.
 - Rejected alternatives: provisional compact row, new status row, icon, timer, polling, automatic retry, nested scroller, or a new archive manager.
-- Manual visual validation: Windows-native operator-owned and not run from WSL. Headless focus/anchor/automation and canonical render proof must rerun after implementation.
+- Manual visual validation: Windows-native operator-owned and not run from WSL. Headless focus/anchor/automation and canonical render proof also remain `not run` for the current candidate.
 
 ## Exact Candidate Anchor
 
@@ -78,7 +78,7 @@ The Pass H/M tables below preserve the audit-start findings that drove remediati
 | Parent worktree / branch | `/home/operator/source/repos/worktrees/event-runtime-convergence-plan` / `ai/event-runtime-convergence-plan` |
 | Upstream branch / commit | `avalonia/event-runtime-convergence-plan` / `ecafc90495861b2577a92c843230f7101e966351` |
 | Parent gitlink / operational pins | aligned in the current parent candidate to `ecafc90495861b2577a92c843230f7101e966351` |
-| Implementation reach | Partial D22–D27 candidate across upstream semantics/schema/generated surfaces, Core contracts/snapshot envelope, Runtime convergence/lifecycle/topologies/admission, Controls direct projection/presentation pruning, controlled tests, and current docs; later source review found C1–C6 incomplete |
+| Implementation reach | The D22–D27 candidate was partial across upstream semantics/schema/generated surfaces, Core contracts/snapshot envelope, Runtime convergence/lifecycle/topologies/admission, Controls direct projection/presentation pruning, controlled tests, and current docs; the later C1–C6 source closure is implemented in the current candidate |
 | Validation | not run by explicit user instruction; prior evidence is historical only |
 
 ## Audit Method
@@ -245,7 +245,7 @@ Broad fast evidence at the audit anchor:
 
 Final reconciliation deleted obsolete route/window assertions, repaired current-contract cases, and removed two slow tests' stale requirement for a `session.transcript-window` refresh summary. Broad runs reproduced two current test-order races. For prompt handoff, the next submit now retains and retires the superseded prior optimistic source ID so delayed events cannot reinsert it or misclassify it as the next alias; the exact regression passed 20 consecutive runs before Runtime and solution-level reruns passed. The failed-submit test now awaits the runtime's existing asynchronous observer lane before asserting its error notification; both focused races then passed together in 10 consecutive runs. One unrelated Avalonia.Headless ownership failure in the Zellij suite passed on exact rerun and the complete Zellij suite then passed 327/327; no product mutation was justified by that environment-only result. A broader 66-test `Risk=RuntimeSidecar` run later timed out in two provider-script tests after 64 passes; both exact tests immediately passed against the same final artifact, while the canonical helper-driven all-slow suite had already passed. The timeout result and exact rerun remain distinct evidence rather than a product bypass.
 
-Replacement-candidate validation at parent `897a0337dfb7067d83e95ad456a2876b24e3ffd3` plus the pending correction found and repaired one same-mechanism revert race: a child-activity snapshot that committed immediately before accepted undo could leave a retained summary after acquisition cancellation. Revert changes now clear committed child-activity state under the state lock before the authoritative baseline rebuild. Two parity tests were also made schedule-deterministic by observing the replacement stream and blocking the production reducer before queueing adjacent updates. Final candidate proof passes SidecarEnsure 345 plus one Windows-only skip, forced exact-source `linux-x64` build, clean SDK regeneration, parity 22/22, Runtime fast 1,334 plus 12 existing skips, Controls fast 544/544, all-slow Runtime 18/18 and Controls 19/19, and serialized solution rebuild with zero warnings/errors. The canonical solution fast route passes Core 34, Runtime 1,334 with 12 skips, Controls 544, DebugHost 86, LSP Broker 13, and Live Smoke 24; the unchanged Zellij SampleHost suite remains 319 passed/8 failed. Five of those sample-host failures passed exact rerun and three reproduced exactly; no Candidate B producer/consumer path or changed sample file reaches those failures, so unrelated sample-host remediation was not admitted. Upstream typecheck retains one known Core environment-test error and 12 known Opencode signal/environment/task/compaction-test/pagination errors; no error was suppressed.
+Replacement-candidate validation at parent `897a0337dfb7067d83e95ad456a2876b24e3ffd3` plus the then-pending correction found and repaired one same-mechanism revert race: a child-activity snapshot that committed immediately before accepted undo could leave a retained summary after acquisition cancellation. Revert changes now clear committed child-activity state under the state lock before the authoritative baseline rebuild. Two parity tests were also made schedule-deterministic by observing the replacement stream and blocking the production reducer before queueing adjacent updates. Final candidate proof passes SidecarEnsure 345 plus one Windows-only skip, forced exact-source `linux-x64` build, clean SDK regeneration, parity 22/22, Runtime fast 1,334 plus 12 existing skips, Controls fast 544/544, all-slow Runtime 18/18 and Controls 19/19, and serialized solution rebuild with zero warnings/errors. The canonical solution fast route passes Core 34, Runtime 1,334 with 12 skips, Controls 544, DebugHost 86, LSP Broker 13, and Live Smoke 24; the unchanged Zellij SampleHost suite remains 319 passed/8 failed. Five of those sample-host failures passed exact rerun and three reproduced exactly; no Candidate B producer/consumer path or changed sample file reaches those failures, so unrelated sample-host remediation was not admitted. Upstream typecheck retains one known Core environment-test error and 12 known Opencode signal/environment/task/compaction-test/pagination errors; no error was suppressed.
 
 Targeted review `session-id-0057` covered D01–D21 plus correction commit `5917718c` and admitted five direct repairs. Its targeted verifier, `session-id-0056`, verified D07/D17/D20 but first found that `commitSyncEvent` still nested an uninterruptible mask around D05's restored transaction and that five current docs retained fallback/polling/no-copy claims. Upstream `cdbe5a1ab86a91f2e4539a224bc26819b5ad0d3c` restores external interruption around the complete database transaction and keeps only the post-commit synchronization/notification tail protected; EventV2 53/53 proves an externally interrupted replay suspended in a commit guard leaves no event row, sequence row, or notification. The five current-doc claims are removed while intentional negative and historical wording remains. Exact source-workspace-cold/app-local, SidecarEnsure, parity 22/22, Runtime 1,345 plus 12 existing skips, Controls 544/544, all-slow 18/18 plus 19/19, Live Smoke 24/24, and zero-warning/error rebuild proof pass at parent `42dd54f384882990166595e28073636339fd7f8a`; the verifier then closed TV-D05-01 and TV-DOC-01 with no remaining findings. The first all-slow run's advanced source-cut timeout passed exact 2/2 and complete all-slow reruns. Canonical fast remains limited by eight unchanged Zellij SampleHost failures (319 pass), while one transient Controls thread-ownership failure passed exact and complete Controls reruns.
 
@@ -256,7 +256,7 @@ Deep read-only review `session-id-0055` rejected the earlier assumption that unt
 1. `AddWorkspaceCreatesSelectsAndStartsGeneratedWorkspacePane` exposes a supported SampleHost defect: `StartAddedPaneAsync` publishes the operation-specific success status, while the asynchronous `pane startup finished` placeholder commit can later replace it with a generic layout summary.
 2. The other seven tests inspect chrome, placeholders, or focus before the latest asynchronous render generation has both committed placeholders and completed hydration. `WaitForRenderHydrationAsync` incorrectly treats generation advancement as success instead of following the newer generation to stable settlement; immediate hook removal and fixed sleeps create the same proof defect in reached tests.
 
-The tests' behavior remains current and should be fixed. Candidate B Runtime/event/transcript architecture is not reopened: these tests stub pane lifecycle and no Runtime producer defect was found. SampleHost integration and repository-green completion were narrowly reopened because every detaching render awaits the generalized control presentation drain. UI precedent receipt `session-id-0054` requires no new row, icon, timeout, retry, status framework, layout, focus, automation, or accessibility surface. The implemented repair carries one sample-local startup-status ownership flag through the pending render, follows render generation changes until one latest generation has both committed placeholders and completed hydration, and synchronizes the directly reached tests plus one workspace-removal sibling discovered by the full suite. The exact original eight pass 8/8 and the full Zellij project passes 327/327. One later canonical run hit an unrelated Avalonia.Headless compositor thread-ownership initialization failure in a different Zellij test; its exact rerun passed, followed by two complete green canonical serialized fast runs.
+At that follow-up point, the tests' behavior was current and required fixing. Candidate B Runtime/event/transcript architecture was not reopened: these tests stub pane lifecycle and no Runtime producer defect was found. SampleHost integration and repository-green completion were narrowly reopened because every detaching render awaits the generalized control presentation drain. UI precedent receipt `session-id-0054` required no new row, icon, timeout, retry, status framework, layout, focus, automation, or accessibility surface. The implemented repair carries one sample-local startup-status ownership flag through the pending render, follows render generation changes until one latest generation has both committed placeholders and completed hydration, and synchronizes the directly reached tests plus one workspace-removal sibling discovered by the full suite. The exact original eight pass 8/8 and the full Zellij project passes 327/327. One later canonical run hit an unrelated Avalonia.Headless compositor thread-ownership initialization failure in a different Zellij test; its exact rerun passed, followed by two complete green canonical serialized fast runs.
 
 ## Adopted Limits And Alternate Paths Under Audit
 
@@ -298,7 +298,7 @@ The tests' behavior remains current and should be fixed. Candidate B Runtime/eve
 - [x] Commit the upstream semantic/schema/protocol repair and align parent gitlink/provenance pins.
 - [x] Implement C1–C6 source closure and delete every named alternate authority without adding C7.
 - [ ] Pass focused, generated, exact-artifact, parity, fast, matching slow-risk, rendering, and final build validation.
-- [ ] Create the replacement parent handoff commit and reconcile all current completion claims.
+- [x] Create the replacement local parent handoff through predecessor `94107d74ed8d4426f52bbfecbaff5383f8b23d6d`, retain clean local-only upstream `ecafc90495861b2577a92c843230f7101e966351`, and commit this final handoff reconciliation.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -313,11 +313,11 @@ The tests' behavior remains current and should be fixed. Candidate B Runtime/eve
 | Zellij repository-green review | deep review `session-id-0055` and UI precedent `session-id-0054` complete; exact eight 8/8, Zellij 327/327, and two final canonical runs pass | sample status ownership and stable latest-render settlement are repaired; Candidate B core remained closed | no baseline comparison or new UI mechanism |
 | D22–D27 source review | six production-only lanes complete; twenty raw findings consolidated into six mechanisms | produced the partial upstream `6e3d428c1f2ad55153eb028b30e7822ed13dab4a` candidate; later C1–C6 review supersedes its completion claim | no finding authorizes replacement architecture or an excluded fallback |
 | D22–D27 executable validation | not run by explicit user instruction | no current build, test, exact-artifact, rendering, or live proof is claimed | no source-only or prior-candidate evidence is treated as replacement proof |
-| Post-D22–D27 closure review | six production-source lanes complete; thirty raw observations consolidated into fourteen root mechanisms and C1–C6 below | current candidate is source-incomplete; no additional broad discovery is authorized before implementation | review may verify only C1–C6 and cannot create C7 |
+| Post-D22–D27 closure review | six production-source lanes complete; thirty raw observations consolidated into fourteen root mechanisms and C1–C6 below | the reviewed candidate was source-incomplete; the current candidate implements/deletes C1–C6, and no additional broad discovery is authorized | review may verify only C1–C6 and cannot create C7 |
 
 ## 2026-07-23 Post-D22–D27 Production-Source Closure Review
 
-This section supersedes every earlier completion claim in this artifact. It is the durable environment handoff for the exact current working tree. The architecture remains Candidate B; the finding set is closed and authorizes direct repair/deletion only.
+This section supersedes every earlier completion claim in this artifact. It preserves the historical closure review and records the current clean local handoff. The architecture remains Candidate B; the finding set is closed and its authorized direct repair/deletion is complete.
 
 ### Review mode and receipts
 
@@ -336,16 +336,16 @@ This section supersedes every earlier completion claim in this artifact. It is t
 | --- | --- |
 | Workspace/worktree | `/home/operator/source/repos/worktrees/event-runtime-convergence-plan` |
 | Parent branch | `ai/event-runtime-convergence-plan` |
-| Parent HEAD before this plan-record commit | `b455351eadfc02177ff049ed1eb6b28bced05339` |
-| Parent tracked state | dirty with the uncommitted D22–D27 parent candidate, current docs/plans, tests/tools, two new parent source files, and the changed upstream gitlink |
+| Parent handoff | commit containing this final reconciliation; predecessor `94107d74ed8d4426f52bbfecbaff5383f8b23d6d` |
+| Parent tracked state | clean after this reconciliation commit |
 | Upstream worktree | `/home/operator/source/repos/worktrees/event-runtime-convergence-plan/upstream/opencode` |
 | Upstream branch | `avalonia/event-runtime-convergence-plan` |
 | Upstream HEAD | `ecafc90495861b2577a92c843230f7101e966351` |
-| Upstream tracked state | clean |
+| Upstream tracked state | clean and local-only |
 | Publication | not requested; upstream and parent remain local-only |
 | Current validation | not run for this candidate by explicit user instruction |
 
-### Relevant current files for the next environment
+### Relevant current handoff files
 
 - Sole behavioral/architecture authority: `plans/2026-07-21-transcript-history-architecture-plan-final.md`.
 - Active implementation closure ledger and detailed handoff: `plans/2026-07-22-transcript-history-implementation-gap-analysis.md`.
@@ -354,7 +354,7 @@ This section supersedes every earlier completion claim in this artifact. It is t
 
 ### Consolidated root mechanisms
 
-The six lanes returned thirty raw observations. Owner synthesis consolidated overlap and rejected speculative/API-style findings. The following fourteen mechanisms are the complete current source-closure set.
+The six lanes returned thirty raw observations. Owner synthesis consolidated overlap and rejected speculative/API-style findings. The following fourteen rows preserve the mismatches as found; the fixed C1–C6 table below records their implemented/deleted current disposition.
 
 | ID | Confirmed plan mismatch | Production evidence snapshot | Minimum direct outcome |
 | --- | --- | --- | --- |
@@ -387,7 +387,7 @@ The following are the non-negotiable core requirements that must be true before 
 
 ### Systems and complexity not authorized by the plan
 
-| Mechanism present in candidate | Origin/disposition |
+| Mechanism present in reviewed pre-closure candidate | Origin/disposition |
 | --- | --- |
 | Old internal baseline reload loop plus newly added completion/requeue protocol | The current D22 diff added the completion protocol without deleting the prior loop. Delete the loop and retain one admission-boundary reevaluation mechanism. |
 | Selected-only resident maps and five mutation helpers | Pre-existing selected mirror expanded by D22. Separate residency is allowed; separate lifecycle semantics are not. Consolidate transitions. |
@@ -398,7 +398,7 @@ The following are the non-negotiable core requirements that must be true before 
 | Incident trace-window settlement plus three simultaneous probe streams | Pre-existing failed-incident machinery missed by deletion. Delete while retaining independently justified generic transport/SSE diagnostics. |
 | Dormant top-level Todo/activity supplement projection | Pre-existing production code with no production caller. Delete the dead graph after preserving genuinely used nested detail types. |
 
-The current D22 diff also added `_residentProjectionOwnerMessageIds` and `_residentCompactionMarkerIds`. That ledger is plan-motivated rather than extra architecture, but its current visibility-based algorithm is incomplete under G12 and must be corrected rather than multiplied.
+The reviewed D22 diff also added `_residentProjectionOwnerMessageIds` and `_residentCompactionMarkerIds`. That ledger was plan-motivated rather than extra architecture, and its visibility-based algorithm was corrected under G12 rather than multiplied.
 
 ### Fixed closure packets
 
@@ -413,16 +413,16 @@ These six packets are the only implementation packets. The fourteen groups above
 | C5 — Presentation lifecycle | G11–G13: attachment/demand/drain/disposal, physical-owner pruning, descriptor/focus/recall policy | `implemented` | one presentation lifetime and complete stable disclosure identity without new chrome |
 | C6 — Deletion | G14 and every alternate path named above | `deleted` | named stores, loops, probes, incident diagnostics, window/provisional remnants, and the dead supplement producer graph are absent from production source |
 
-### Execution and stopping contract
+### Closure execution contract
 
-- Freeze C1–C6 now. No additional broad implementation-gap review is authorized before source closure.
-- One write owner implements all six packets. Do not split findings into independent symptom patches or stop after one packet.
-- Maintain the six-row ledger durably through context compaction. Compaction is not an implementation iteration and does not reopen planning.
-- Complete every immediate producer/consumer sibling for the active root mechanism before moving on.
-- A packet is not complete while an old alternate path remains, even if the new path exists or a focused test passes.
+- C1–C6 was frozen as the complete source-closure set; no additional broad implementation-gap review was authorized.
+- One write owner implemented all six packets without splitting findings into independent symptom patches.
+- The six-row ledger remained durable through context compaction; compaction did not reopen planning.
+- Every immediate producer/consumer sibling for each active root mechanism was completed before closure.
+- No packet was marked complete while an old alternate path remained.
 - New unrelated concerns are expansion options. A reviewer finding may be admitted only when it demonstrates that one named C1–C6 invariant still fails on a supported path.
-- The implementation response may stop only when all six rows are `implemented`/`deleted`, or when one exact external blocker makes a named row impossible. `partial`, `mostly complete`, and `one more implementation pass` are not terminal states.
-- After source closure, use one targeted verification against C1–C6. Do not run another comprehensive discovery wave. Repair only the named failed packet, and stop at the first clean result.
+- Source closure stopped only after all six rows were `implemented`/`deleted`; no external blocker remained.
+- Targeted executable verification remains `not run` by instruction. No additional comprehensive discovery wave is authorized.
 
 ### Mandatory deletion checklist
 
@@ -454,6 +454,6 @@ These six packets are the only implementation packets. The fourteen groups above
 - Targeted source-only mandatory-deletion inspection: complete; no named alternate controlled-source authority remains.
 - Earlier Candidate B evidence remains historical and cannot prove the current candidate tree.
 
-## Next Implementation Action
+## Current Handoff State
 
 C1–C6 source closure is implemented in `/home/operator/source/repos/worktrees/event-runtime-convergence-plan` on `ai/event-runtime-convergence-plan`. Executable validation, exact-artifact proof, and Windows operator proof remain `not run` by explicit instruction; no prior-candidate evidence is promoted to the current tree.
