@@ -48,6 +48,11 @@ internal static class TranscriptGetRetryPolicy
     {
         for (Exception? current = exception; current is not null; current = current.InnerException)
         {
+            if (current is HttpRequestException { StatusCode: not null })
+            {
+                return false;
+            }
+
             if (current is SocketException socket
                 && socket.SocketErrorCode is SocketError.ConnectionReset
                     or SocketError.ConnectionRefused

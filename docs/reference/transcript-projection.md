@@ -76,9 +76,9 @@ Tool replacement preserves expansion, viewport anchoring, and focus using the ca
 ## Compaction Projection
 
 - Persisted V1 messages and parts are the only transcript-body authority. The sidecar stores only transactional compact-region metadata and serves at most 50 descriptors per opaque-cursor catalog page, with no total descriptor cap. Persisted summary previews use normalized 80-UTF-16-code-unit metadata.
-- Controls projects each descriptor as the existing `Compacted - <summary preview>` disclosure. Expanding one row calls `IOpenCodeTranscriptHistorySession.SelectCompactionRegionAsync`; Runtime loads that complete region through ordinary message pagination and publishes only a complete validated body.
+- Controls projects each descriptor as the existing `Compacted - <summary preview>` disclosure. Expanding one row calls `IOpenCodeTranscriptHistorySession.SelectCompactionRegionAsync`; Runtime loads and owns that complete region through ordinary message pagination, and Controls projects `SelectedCompactionRegion` through the canonical nested transcript template without a second body loader/template.
 - One Control may attach to one Runtime, and one compact region may be selected at a time. Selection, catalog replacement, detach, reset, switch, shutdown, and disposal retire stale work. A second presentation owner fails closed.
-- Historical text/reasoning exposes whole-message Copy only. Fork, revert, invoke, and other active/runtime actions remain unavailable for historical rows. No nested scroller or whole-timeline virtualization was introduced.
+- Historical rows expose disclosure and selectable content only. Message/code/tool/reasoning copy, rich/standalone external links, file/child opens, retry, fork, revert, invoke, and other active/runtime actions remain unavailable. No nested scroller or whole-timeline virtualization was introduced.
 - The immediately preceding persisted summary may be supplied separately for continuity. It is rendered through the canonical nested transcript path and is not added to the selected region's body ownership or counts.
 - Raw compaction markers, summary envelopes, replay/continue rows, and represented prompt-source machinery remain hidden by stable identity rather than visible-text matching.
 
@@ -86,7 +86,7 @@ Tool replacement preserves expansion, viewport anchoring, and focus using the ca
 
 - `compaction.catalog.changed(sessionID)` is the only compact-catalog invalidation. It is emitted only after transactional metadata changes commit and carries no bodies or replacement span.
 - Invalidation marks baseline state dirty, retires body work based on the old catalog, and receives priority when the current acquisition settles. Repeated invalidations coalesce; Runtime privately reloads the full catalog and current seam and publishes no descriptor-only intermediate state.
-- Complete message/part updates, removals, and text deltas continue reducing while HTTP is active. Attempt-local identity revisions, tombstones, retained-parent rules, and bounded delta accumulators prevent stale responses from overwriting newer event facts without adding replay, sequence, polling, or fallback authority.
+- Complete message/part updates, removals, and text deltas continue reducing while HTTP is active. Complete updates replace partial values authoritatively; attempt-local identity revisions, tombstones, retained-parent rules, and bounded delta accumulators prevent stale responses from overwriting newer event facts without adding replay, sequence, polling, or fallback authority. HTTP statuses never enter transient GET retry.
 
 ## Current Gaps
 

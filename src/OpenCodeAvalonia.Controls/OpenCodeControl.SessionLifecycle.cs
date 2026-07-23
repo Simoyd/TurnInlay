@@ -180,6 +180,14 @@ public partial class OpenCodeControl
 
     private void OnSessionChanged(object? sender, OpenCodeSessionChangedEventArgs e)
     {
+        if (_isAttachedToVisualTree
+            && ReferenceEquals(sender, _activeSession)
+            && sender is IOpenCodeTranscriptHistorySession history)
+        {
+            history.AttachTranscriptPresentation(this);
+            _transcriptPresentationAttached = true;
+        }
+
         var scope = MapSyncScope(e.Kind);
         if (scope == OpenCodeControlSyncScope.ToolActivity
             && sender is IOpenCodeSession changedSession

@@ -11,6 +11,7 @@ internal readonly record struct OpenCodeMessageRenderOptions(
     bool ShowCompactionRecall,
     bool ShowDiagnostics,
     bool ShowMessageActions,
+    bool AllowGranularActions,
     IReadOnlySet<string> CompleteFinalOutputMessageIds,
     IReadOnlySet<string> QueuedUserMessageIds,
     OpenCodeTranscriptToolReplacementContext ReplacementContext)
@@ -28,6 +29,7 @@ internal readonly record struct OpenCodeMessageRenderOptions(
             toggles.ShowCompactionRecall && capabilities.SupportsCompactionRecall,
             toggles.ShowDiagnostics && diagnosticsEnabled && capabilities.SupportsDiagnostics,
             toggles.ShowMessageActions && capabilities.SupportsMessageActions,
+            true,
             completeFinalOutputMessageIds,
             new HashSet<string>(StringComparer.Ordinal),
             OpenCodeTranscriptToolReplacementContext.Empty);
@@ -200,7 +202,7 @@ internal sealed class OpenCodeMessageRenderState
                 options.ShowCompactionRecall,
                 nestedMessages => CreateNestedMessageViewItems(
                     nestedMessages,
-                    options,
+                    options with { AllowGranularActions = false },
                     getMarkdownParseResult,
                     restoreToolExpansionOverride,
                     restoreTranscriptDetailExpansionOverride,
@@ -297,6 +299,10 @@ internal sealed class OpenCodeMessageRenderState
             var rendered = formattedAsMarkdown
                 ? getMarkdownParseResult(new OpenCodeMarkdownRenderRequest(message.Id, textBlockOrdinal, text)).Bind(message.Id)
                 : [OpenCodeTextBlockViewItem.CreateParagraph(message.Id, text)];
+            if (!options.AllowGranularActions)
+            {
+                rendered = rendered.Select(static block => block.WithoutGranularActions()).ToArray();
+            }
             textBlocks.AddRange(rendered);
             blocks.Add(OpenCodeTranscriptBlockViewItem.CreateText(message.Id, textBlockOrdinal++, rendered, text));
         }
@@ -339,14 +345,14 @@ internal sealed class OpenCodeMessageRenderState
                     {
                         FlushPendingTextParts();
                         reasoningSegments.Add(reasoningPart.Text);
-                        var reasoning = new OpenCodeReasoningViewItem(message.Id, sourceReasoningOrdinal, presentation);
+                        var reasoning = new OpenCodeReasoningViewItem(message.Id, sourceReasoningOrdinal, presentation, options.AllowGranularActions);
                         restoreTranscriptDetailExpansionOverride(reasoning);
                         blocks.Add(OpenCodeTranscriptBlockViewItem.CreateReasoning(message.Id, sourceReasoningOrdinal, reasoning));
                     }
                     break;
                 case OpenCodeToolMessagePart toolPart:
                     FlushPendingTextParts();
-                    var tool = OpenCodeToolDetailViewItem.Create(toolPart, message.Id, toolOrdinal++, options.ReplacementContext);
+                    var tool = OpenCodeToolDetailViewItem.Create(toolPart, message.Id, toolOrdinal++, options.ReplacementContext, options.AllowGranularActions);
                     restoreToolExpansionOverride(tool);
                     toolSegments.Add(tool);
                     blocks.Add(OpenCodeTranscriptBlockViewItem.CreateTool(message.Id, tool));
@@ -360,7 +366,7 @@ internal sealed class OpenCodeMessageRenderState
                 case OpenCodeChildSessionMessagePart childPart:
                     FlushPendingTextParts();
                     childSessions.Add(childPart.Reference);
-                    blocks.Add(OpenCodeTranscriptBlockViewItem.CreateChildSession(message.Id, childPart.Reference));
+                    blocks.Add(OpenCodeTranscriptBlockViewItem.CreateChildSession(message.Id, childPart.Reference, options.AllowGranularActions));
                     break;
                 case OpenCodeFileMessagePart filePart:
                     FlushPendingTextParts();
@@ -371,8 +377,9 @@ internal sealed class OpenCodeMessageRenderState
                         OpenCodeExternalOpenKind.File,
                         "FilePart",
                         string.IsNullOrWhiteSpace(filePart.FileName) ? filePart.Target : filePart.FileName);
+                    file = file with { CanActivate = options.AllowGranularActions };
                     files.Add(file);
-                    blocks.Add(OpenCodeTranscriptBlockViewItem.CreateFile(message.Id, fileOrdinal++, file));
+                    blocks.Add(OpenCodeTranscriptBlockViewItem.CreateFile(message.Id, fileOrdinal++, file, options.AllowGranularActions));
                     break;
                 case OpenCodeTodoBlockMessagePart todoPart:
                     FlushPendingTextParts();
@@ -397,7 +404,9 @@ internal sealed class OpenCodeMessageRenderState
         var toolSegmentArray = toolSegments.ToArray();
 
         var primaryExternalTarget = ResolvePrimaryExternalTarget(textBlocks, files);
-        var actions = options.ShowMessageActions ? message.AvailableActions : OpenCodeMessageActionAvailability.None;
+        var actions = options.ShowMessageActions && options.AllowGranularActions
+            ? message.AvailableActions
+            : OpenCodeMessageActionAvailability.None;
         var displayRole = ResolveDisplayRole(message.Role, textBlocks.Count, reasoningSegments.Count, toolSegments.Count, compactionSegments.Count, childSessions.Count, files.Count);
         var renderBlocks = AttachMessageActionHosts(blocks, actions);
         var timestamp = message.CreatedAt.LocalDateTime.ToString("g", CultureInfo.CurrentCulture);
@@ -678,6 +687,7 @@ internal sealed class OpenCodeMessageRenderState
         hash.Add(options.ShowCompactionRecall);
         hash.Add(options.ShowDiagnostics);
         hash.Add(options.ShowMessageActions);
+        hash.Add(options.AllowGranularActions);
         hash.Add(options.ReplacementContext.GetMessageFingerprint(message), StringComparer.Ordinal);
 
         foreach (var part in message.Parts)

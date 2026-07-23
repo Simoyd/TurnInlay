@@ -235,6 +235,23 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
             return false;
         }
 
+        ApplySelectedRegion(range);
+        return true;
+    }
+
+    public bool RefreshSelectedRegion(OpenCodeCompactionRegionBody range)
+    {
+        if (!IsExpanded || !IsMatchingRecall(range))
+        {
+            return false;
+        }
+
+        ApplySelectedRegion(range);
+        return true;
+    }
+
+    private void ApplySelectedRegion(OpenCodeCompactionRegionBody range)
+    {
         var semanticRows = new[] { range.PrecedingSummaryRow }
             .Where(static row => row is not null)
             .Select(static row => row!)
@@ -258,7 +275,6 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
         RecallErrorText = null;
         RecallNoticeText = "Loaded compacted range.";
         RaiseRecallStateChanged();
-        return true;
     }
 
     private bool IsMatchingRecall(OpenCodeCompactionRegionBody range)
@@ -352,7 +368,7 @@ internal sealed class OpenCodeReasoningViewItem : ViewModelBase, IOpenCodeExpand
     private bool _isExpanded;
     private bool _hasOperatorExpansionState;
 
-    public OpenCodeReasoningViewItem(string messageId, int ordinal, OpenCodeReasoningPresentation presentation)
+    public OpenCodeReasoningViewItem(string messageId, int ordinal, OpenCodeReasoningPresentation presentation, bool allowsGranularActions = true)
     {
         MessageId = messageId;
         SourceText = presentation.SourceText;
@@ -363,6 +379,7 @@ internal sealed class OpenCodeReasoningViewItem : ViewModelBase, IOpenCodeExpand
         HeaderText = presentation.HeaderText;
         ExpansionKey = OpenCodeTranscriptProjectionKeys.CreateReasoningExpansionKey(messageId, ordinal);
         CopyTarget = new OpenCodeToolCopyTargetViewItem(messageId, OpenCodeTranscriptProjectionKeys.CopyReasoningAction, presentation.SourceText);
+        AllowsGranularActions = allowsGranularActions;
     }
 
     public string MessageId { get; }
@@ -397,6 +414,10 @@ internal sealed class OpenCodeReasoningViewItem : ViewModelBase, IOpenCodeExpand
 
     public OpenCodeToolCopyTargetViewItem CopyTarget { get; }
 
+    public bool AllowsGranularActions { get; }
+
+    public bool CanCopy => AllowsGranularActions && IsExpanded && CopyTarget.CanCopy;
+
     public bool IsExpanded
     {
         get => _isExpanded;
@@ -409,6 +430,7 @@ internal sealed class OpenCodeReasoningViewItem : ViewModelBase, IOpenCodeExpand
                 OnPropertyChanged(nameof(AutomationHelpText));
                 OnPropertyChanged(nameof(HeaderOpacity));
                 OnPropertyChanged(nameof(ShowBody));
+                OnPropertyChanged(nameof(CanCopy));
             }
         }
     }
@@ -535,7 +557,8 @@ internal sealed record OpenCodeExternalTargetViewItem(
     string SourceSurface,
     string? DisplayContext = null,
     string? ToolCallId = null,
-    string? MessagePartId = null);
+    string? MessagePartId = null,
+    bool CanActivate = true);
 
 internal sealed record OpenCodeToolCopyTargetViewItem(string MessageId, string Action, string Text)
 {
@@ -565,7 +588,8 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged, IOpen
         OpenCodeTranscriptTodoBlockViewItem? todoDetails,
         IReadOnlyList<OpenCodeDiagnosticViewItem> details,
         IReadOnlyList<OpenCodeExternalTargetViewItem> externalTargets,
-        bool isExpandedByDefault)
+        bool isExpandedByDefault,
+        bool allowsGranularActions)
     {
         MessageId = messageId;
         ExpansionKey = expansionKey;
@@ -591,6 +615,7 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged, IOpen
         OutputCopyTarget = CreateCopyTarget(messageId, OpenCodeTranscriptProjectionKeys.CopyToolOutputAction, output);
         ErrorCopyTarget = CreateCopyTarget(messageId, OpenCodeTranscriptProjectionKeys.CopyToolErrorAction, errorText);
         IsExpandedByDefault = isExpandedByDefault;
+        AllowsGranularActions = allowsGranularActions;
         _isExpanded = isExpandedByDefault;
     }
 
@@ -644,6 +669,8 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged, IOpen
 
     public bool IsExpandedByDefault { get; }
 
+    public bool AllowsGranularActions { get; }
+
     public bool HasOperatorExpansionState => _hasOperatorExpansionState;
 
     public bool PersistsExpansionState => true;
@@ -673,11 +700,11 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged, IOpen
 
     public bool HasError => !string.IsNullOrWhiteSpace(ErrorText);
 
-    public bool CanCopyInput => InputCopyTarget?.CanCopy == true;
+    public bool CanCopyInput => AllowsGranularActions && InputCopyTarget?.CanCopy == true;
 
-    public bool CanCopyOutput => OutputCopyTarget?.CanCopy == true;
+    public bool CanCopyOutput => AllowsGranularActions && OutputCopyTarget?.CanCopy == true;
 
-    public bool CanCopyError => ErrorCopyTarget?.CanCopy == true;
+    public bool CanCopyError => AllowsGranularActions && ErrorCopyTarget?.CanCopy == true;
 
     public bool HasPatchProgress => PatchProgress is not null;
 
@@ -689,7 +716,7 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged, IOpen
 
     public bool HasDetails => Details.Count > 0;
 
-    public bool HasExternalTargets => ExternalTargets.Count > 0;
+    public bool HasExternalTargets => ExternalTargets.Any(static target => target.CanActivate);
 
     public string AutomationName => $"{Header}; {(IsExpanded ? "expanded" : "collapsed")}";
 
@@ -699,7 +726,7 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged, IOpen
 
     public OpenCodeSessionReference? ChildSessionNavigationTarget => _childSessionNavigationTarget;
 
-    public bool CanOpenChildSession => ChildSessionNavigationTarget is not null;
+    public bool CanOpenChildSession => AllowsGranularActions && ChildSessionNavigationTarget is not null;
 
     public string ChildSessionNavigationAutomationName => CanOpenChildSession
         ? "Open child session"
@@ -727,7 +754,8 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged, IOpen
         OpenCodeToolMessagePart part,
         string messageId,
         int toolPartOrdinal,
-        OpenCodeTranscriptToolReplacementContext replacementContext)
+        OpenCodeTranscriptToolReplacementContext replacementContext,
+        bool allowsGranularActions = true)
     {
         var toolName = string.IsNullOrWhiteSpace(part.ToolName) ? "tool" : part.ToolName;
         var descriptor = part.DisplayDescriptor;
@@ -761,8 +789,11 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged, IOpen
             replacement.ActivitySummary,
             replacement.TodoDetails,
             details.Select(detail => CreateDetailViewItem(detail, detailsAreDisplayDescriptors)).ToArray(),
-            CreateToolExternalTargets(part, messageId, details, title),
-            isExpandedByDefault: false);
+            CreateToolExternalTargets(part, messageId, details, title)
+                .Select(target => target with { CanActivate = allowsGranularActions })
+                .ToArray(),
+            isExpandedByDefault: false,
+            allowsGranularActions);
     }
 
     private static OpenCodeToolReplacement CreateReplacement(

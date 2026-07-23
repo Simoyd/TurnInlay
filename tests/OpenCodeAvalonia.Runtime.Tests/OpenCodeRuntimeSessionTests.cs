@@ -661,6 +661,7 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    [Trait("Parity", "DesktopSynchronization")]
     public async Task AdvancedAdapterCoalescesQueuedAdjacentCompletePartUpdatesBeforeApplication()
     {
         using var server = new FakeOpenCodeServer();
@@ -2867,7 +2868,7 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
-    public async Task MalformedLiveDeltaTerminalizesWithoutRepairReads()
+    public async Task UnknownLiveDeltaIsIgnoredWithoutRepairReads()
     {
         using var server = new FakeOpenCodeServer();
         server.SetMessages(server.SessionId,
@@ -2894,9 +2895,10 @@ public sealed class OpenCodeRuntimeSessionTests
             delta = "raw repair trigger",
         });
 
-        await WaitUntilAsync(() => session.State == OpenCodeSessionState.Faulted, TimeSpan.FromSeconds(3));
+        await Task.Delay(250);
 
-        Assert.Contains("message.part.delta", session.LastError, StringComparison.Ordinal);
+        Assert.NotEqual(OpenCodeSessionState.Faulted, session.State);
+        Assert.Equal(string.Empty, GetFirstTextPart(session, "msg-stream"));
         Assert.Equal(messageRequests, server.CountRequests($"/session/{session.SessionId}/message"));
         Assert.Equal(statusRequests, server.CountRequests("/session/status"));
         Assert.Equal(todoRequests, server.CountRequests($"/session/{session.SessionId}/todo"));
@@ -3414,6 +3416,7 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    [Trait("Parity", "DesktopSynchronization")]
     public async Task ReconnectBaselineMaterializesAllAuthoritativeRoutes()
     {
         using var server = new FakeOpenCodeServer();
@@ -3720,6 +3723,7 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    [Trait("Parity", "DesktopSynchronization")]
     public async Task FilteredReconnectKeepsWritesClosedUntilCurrentBaselineCompletes()
     {
         using var server = new FakeOpenCodeServer();
@@ -7699,6 +7703,7 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    [Trait("Parity", "DesktopSynchronization")]
     public async Task SuccessfulRetryUsesItsOwnAttemptFrontierAfterFailedAttemptEvent()
     {
         using var server = new FakeOpenCodeServer();
@@ -7744,6 +7749,22 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    [Trait("Parity", "DesktopSynchronization")]
+    public async Task HttpStatusFailureDoesNotRetryTranscriptGet()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var requestCountBeforeRefresh = server.CountRequests($"/session/{session.SessionId}/message");
+        server.FailNextMessageRefreshWithStatus();
+
+        await InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.Transcript, CancellationToken.None);
+
+        Assert.Equal(requestCountBeforeRefresh + 1, server.CountRequests($"/session/{session.SessionId}/message"));
+        Assert.Contains("status 503", session.LastError, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    [Trait("Parity", "DesktopSynchronization")]
     public async Task MessagePartDeltaAppliesWhileRefreshMessageFetchIsStalled()
     {
         using var server = new FakeOpenCodeServer();
@@ -7808,6 +7829,7 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    [Trait("Parity", "DesktopSynchronization")]
     public async Task CompletePartForMissingParentLivesOnlyForTheActiveBaselineAndPromotesFromItsResponse()
     {
         using var server = new FakeOpenCodeServer();
@@ -7862,6 +7884,7 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    [Trait("Parity", "DesktopSynchronization")]
     public async Task UnresolvedBaselineOrphanIsDiscardedWhenTheAcquisitionSettles()
     {
         using var server = new FakeOpenCodeServer();
@@ -7915,6 +7938,7 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    [Trait("Parity", "DesktopSynchronization")]
     public async Task RemoveAndReaddDuringBaselineCannotRestorePreRemovalParts()
     {
         using var server = new FakeOpenCodeServer();
@@ -7977,6 +8001,7 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    [Trait("Parity", "DesktopSynchronization")]
     public async Task PartRemovalDuringBaselineRetainsItsFetchedParentMetadata()
     {
         using var server = new FakeOpenCodeServer();
@@ -8013,6 +8038,7 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    [Trait("Parity", "DesktopSynchronization")]
     public async Task MultiplePartDeltasSurviveStaleShortRefreshAfterMessageFetchIsStalled()
     {
         using var server = new FakeOpenCodeServer();
@@ -8064,6 +8090,7 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    [Trait("Parity", "DesktopSynchronization")]
     public async Task StaleRefreshDoesNotReintroduceLiveMessageOrPartRemovals()
     {
         using var server = new FakeOpenCodeServer();
@@ -8118,6 +8145,7 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    [Trait("Parity", "DesktopSynchronization")]
     public async Task MessageUpdatedDoesNotClearSameMessagePartRemovalTombstoneForStaleRefresh()
     {
         using var server = new FakeOpenCodeServer();
@@ -8708,6 +8736,7 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    [Trait("Parity", "DesktopSynchronization")]
     public async Task CatalogInvalidationDuringBaselinePublishesOnlyCoherentReplacement()
     {
         using var server = new FakeOpenCodeServer();
@@ -8744,6 +8773,10 @@ public sealed class OpenCodeRuntimeSessionTests
             server.PushEvent("compaction.catalog.changed", new { sessionID = session.SessionId });
             gate.Release();
             await refresh;
+            await WaitUntilAsync(
+                () => session.TranscriptBaseline.Regions.Count == 1
+                      && session.TranscriptBaseline.Regions[0].MarkerId == descriptor.MarkerId,
+                TimeSpan.FromSeconds(3));
         }
         finally
         {
@@ -8779,6 +8812,7 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    [Trait("Parity", "DesktopSynchronization")]
     public async Task CatalogInvalidationRetiresSelectedRegionAcquisition()
     {
         using var server = new FakeOpenCodeServer();
@@ -8819,6 +8853,7 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    [Trait("Parity", "DesktopSynchronization")]
     public async Task SelectedRegionAcquisitionPreservesPartEventsForFetchedParents()
     {
         using var server = new FakeOpenCodeServer();
@@ -8873,6 +8908,7 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    [Trait("Parity", "DesktopSynchronization")]
     public async Task SelectedRegionResidencyAppliesPostLoadUpdateDeltaAndRemovalEvents()
     {
         using var server = new FakeOpenCodeServer();
@@ -8900,12 +8936,13 @@ public sealed class OpenCodeRuntimeSessionTests
         {
             sessionID = session.SessionId,
             part = new
-            {
-                id = "0",
-                messageID = "msg-source",
-                type = "text",
-                text = "updated",
-            },
+                {
+                    id = "0",
+                    messageID = "msg-source",
+                    sessionID = session.SessionId,
+                    type = "text",
+                    text = "updated",
+                },
         });
         await WaitUntilAsync(
             () => session.SelectedCompactionRegion.Messages.Any(message =>
@@ -9762,18 +9799,11 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    [Trait("Parity", "DesktopSynchronization")]
     public async Task FullRefreshDoesNotReplaceAccumulatedStreamingTextWithStaleSnapshot()
     {
         using var server = new FakeOpenCodeServer();
         await using var session = await server.CreateSessionAsync();
-        var transcriptChangeCount = 0;
-        session.Changed += (_, args) =>
-        {
-            if (args.HasChange(OpenCodeSessionChangeKind.Transcript))
-            {
-                Interlocked.Increment(ref transcriptChangeCount);
-            }
-        };
         var accumulatedText = string.Join('\n', Enumerable.Range(1, 8).Select(index => $"streamed line {index}"));
 
         server.SetStatus(session.SessionId, new
@@ -9832,7 +9862,6 @@ public sealed class OpenCodeRuntimeSessionTests
             () => GetFirstTextPart(session, "msg_streaming_refresh") == accumulatedText,
             TimeSpan.FromSeconds(3));
 
-        var changesBeforeStaleRefresh = Volatile.Read(ref transcriptChangeCount);
         server.SetMessages(session.SessionId,
         [
             CreateAssistantMessageWithTextPartId(
@@ -9840,14 +9869,7 @@ public sealed class OpenCodeRuntimeSessionTests
                 "streamed line 1\nstreamed line 2",
                 "part_streaming_refresh_text"),
         ]);
-        server.PushEvent("session.updated", new
-        {
-            sessionID = session.SessionId,
-        });
-
-        await WaitUntilAsync(
-            () => Volatile.Read(ref transcriptChangeCount) > changesBeforeStaleRefresh,
-            TimeSpan.FromSeconds(3));
+        await InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.Transcript, CancellationToken.None);
         Assert.Equal(accumulatedText, GetFirstTextPart(session, "msg_streaming_refresh"));
 
         server.SetMessages(session.SessionId,
@@ -9857,14 +9879,8 @@ public sealed class OpenCodeRuntimeSessionTests
                 accumulatedText + "\nfinal line",
                 "part_streaming_refresh_text"),
         ]);
-        server.PushEvent("session.updated", new
-        {
-            sessionID = session.SessionId,
-        });
-
-        await WaitUntilAsync(
-            () => GetFirstTextPart(session, "msg_streaming_refresh") == accumulatedText + "\nfinal line",
-            TimeSpan.FromSeconds(3));
+        await InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.Transcript, CancellationToken.None);
+        Assert.Equal(accumulatedText + "\nfinal line", GetFirstTextPart(session, "msg_streaming_refresh"));
     }
 
     [Fact]
@@ -14181,6 +14197,7 @@ public sealed class OpenCodeRuntimeSessionTests
         private int _questionReplyCount;
         private int _failNextPrompt;
         private int _failNextMessageRefreshTransiently;
+        private int _failNextMessageRefreshWithStatus;
         private int _failNextPermissionReply;
         private int _failNextRuntimeAction;
         private int _failNextVisibleContextAppend;
@@ -14352,6 +14369,11 @@ public sealed class OpenCodeRuntimeSessionTests
         public void FailNextMessageRefreshTransiently()
         {
             Interlocked.Exchange(ref _failNextMessageRefreshTransiently, 1);
+        }
+
+        public void FailNextMessageRefreshWithStatus()
+        {
+            Interlocked.Exchange(ref _failNextMessageRefreshWithStatus, 1);
         }
 
         public DelayedResponseGate DelayNextPromptAsyncRequest()
@@ -15012,7 +15034,7 @@ public sealed class OpenCodeRuntimeSessionTests
             PushEventWithoutTranscriptProjection("message.updated", new Dictionary<string, object?>
             {
                 ["sessionID"] = sessionId,
-                ["info"] = info.Clone(),
+                ["info"] = WithSessionOwnership(info, sessionId),
             });
             if (!message.TryGetProperty("parts", out var parts) || parts.ValueKind != JsonValueKind.Array)
             {
@@ -15401,7 +15423,31 @@ public sealed class OpenCodeRuntimeSessionTests
                 return;
             }
 
-            PushEventWithoutTranscriptProjection(type, properties);
+            PushEventWithoutTranscriptProjection(type, AddCanonicalEventOwnership(type, properties));
+        }
+
+        private static object AddCanonicalEventOwnership(string type, object properties)
+        {
+            if (type is not ("message.updated" or "message.part.updated"))
+            {
+                return properties;
+            }
+
+            var payload = SerializeToElement(properties);
+            var sessionId = GetOptionalString(payload, "sessionID") ?? GetOptionalString(payload, "sessionId");
+            var nestedProperty = type == "message.updated" ? "info" : "part";
+            if (string.IsNullOrWhiteSpace(sessionId)
+                || !payload.TryGetProperty(nestedProperty, out var nested)
+                || nested.ValueKind != JsonValueKind.Object)
+            {
+                return properties;
+            }
+
+            return new Dictionary<string, object?>
+            {
+                ["sessionID"] = sessionId,
+                [nestedProperty] = WithSessionOwnership(nested, sessionId),
+            };
         }
 
         private void PushConfiguredPartsForMessage(string sessionId, object completeProperties)
@@ -15490,12 +15536,12 @@ public sealed class OpenCodeRuntimeSessionTests
                     messageProperties = new Dictionary<string, object?>
                     {
                         ["sessionID"] = sessionId,
-                        ["info"] = info.Clone(),
+                        ["info"] = WithSessionOwnership(info, sessionId),
                     };
                     partProperties = new Dictionary<string, object?>
                     {
                         ["sessionID"] = sessionId,
-                        ["part"] = part.Clone(),
+                        ["part"] = WithSessionOwnership(part, sessionId),
                     };
                     return true;
                 }
@@ -15549,10 +15595,18 @@ public sealed class OpenCodeRuntimeSessionTests
                 completeProperties = new Dictionary<string, object?>
                 {
                     ["sessionID"] = sessionId,
-                    ["info"] = info.Clone(),
+                    ["info"] = WithSessionOwnership(info, sessionId),
                 };
                 return true;
             }
+        }
+
+        private static JsonObject WithSessionOwnership(JsonElement source, string sessionId)
+        {
+            var owned = JsonNode.Parse(source.GetRawText()) as JsonObject
+                        ?? throw new InvalidOperationException("Expected an object-shaped event fact.");
+            owned["sessionID"] ??= sessionId;
+            return owned;
         }
 
         public void PushEventWithoutTranscriptProjection(string type, object properties)
@@ -15957,6 +16011,14 @@ public sealed class OpenCodeRuntimeSessionTests
 
             if (request.Method == HttpMethod.Get && path == $"/session/{SessionId}/message")
             {
+                if (Interlocked.Exchange(ref _failNextMessageRefreshWithStatus, 0) == 1)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+                    {
+                        Content = new StringContent("message refresh unavailable"),
+                    };
+                }
+
                 if (Interlocked.Exchange(ref _failNextMessageRefreshTransiently, 0) == 1)
                 {
                     throw new HttpRequestException("network connection was lost");

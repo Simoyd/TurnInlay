@@ -1522,13 +1522,31 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             applyCounts = RebuildProjectedMessages(projected, renderOptions, suppressEmptyAssistantNoticeMessageId, streamingMarkdownMessageId);
         }
 
+        RefreshSelectedCompactionRegion(session);
+
         stopwatch.Stop();
         UpdateRenderApplyDiagnostics(projected.Count, applyCounts, beforeTailId, beforeTailFingerprint, stopwatch.Elapsed.TotalMilliseconds);
 
         _lastProjectionDiagnostics = BuildProjectionDiagnostics(source, projected, renderOptions, new OpenCodeDiagnosticCaptureOptions());
         _contextTokenCount = ExtractLatestContextTokenCount(source);
-        TrimExpansionOverridesToCurrentTranscript();
         RefreshContextSizeText();
+    }
+
+    private void RefreshSelectedCompactionRegion(IOpenCodeSession session)
+    {
+        if (session is not IOpenCodeTranscriptHistorySession history
+            || history.SelectedCompactionRegion.Status != OpenCodeCompactionRegionBodyStatus.Complete)
+        {
+            return;
+        }
+
+        foreach (var summary in Messages
+                     .SelectMany(static message => message.Blocks)
+                     .Select(static block => block.CompactionSummary)
+                     .Where(static summary => summary?.IsExpanded == true))
+        {
+            summary!.RefreshSelectedRegion(history.SelectedCompactionRegion);
+        }
     }
 
     private void SyncTaskActivityTranscriptRows(
@@ -2340,32 +2358,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
                         ApplyExpansionOverridesToMessages(compactionSummary.Messages);
                         break;
                 }
-            }
-        }
-    }
-
-    private void TrimExpansionOverridesToCurrentTranscript()
-    {
-        if (_detailExpansionOverrides.Count == 0)
-        {
-            return;
-        }
-
-        var currentKeys = Messages
-            .SelectMany(EnumerateToolDetails)
-            .Select(detail => detail.ExpansionKey)
-            .Concat(Messages
-                .SelectMany(EnumerateExpandableTranscriptDetails)
-                .Where(detail => detail.PersistsExpansionState)
-                .Select(detail => detail.ExpansionKey))
-            .Where(OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey)
-            .ToHashSet(StringComparer.Ordinal);
-
-        foreach (var key in _detailExpansionOverrides.Keys.ToArray())
-        {
-            if (!OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey(key) || !currentKeys.Contains(key))
-            {
-                _detailExpansionOverrides.Remove(key);
             }
         }
     }

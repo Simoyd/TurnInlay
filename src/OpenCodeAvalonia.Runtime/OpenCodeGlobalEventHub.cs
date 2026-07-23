@@ -994,6 +994,12 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
 
             var sessionId = TryGetSessionId(properties);
             var nestedSessionId = GetNestedSessionId(type, properties);
+            if (type is "message.updated" or "message.part.updated"
+                && (string.IsNullOrWhiteSpace(sessionId.AuthoritativeValue)
+                    || string.IsNullOrWhiteSpace(nestedSessionId)))
+            {
+                throw CreateInvalidEnvelope(firstEvent, "OpenCode global event envelope is missing complete outer and nested session ownership.");
+            }
             if (!string.IsNullOrWhiteSpace(sessionId.AuthoritativeValue)
                 && !string.IsNullOrWhiteSpace(nestedSessionId)
                 && !string.Equals(sessionId.AuthoritativeValue, nestedSessionId, StringComparison.Ordinal))
@@ -2110,7 +2116,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                 SingleWriter = true,
                 AllowSynchronousContinuations = false,
             });
-            _cts = new CancellationTokenSource();
+            _cts = CancellationTokenSource.CreateLinkedTokenSource(hubCancellationToken);
             _worker = Task.Run(RunAsync);
             _ = _worker.ContinueWith(
                 static task => _ = task.Exception,
@@ -2174,6 +2180,13 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
             }
 
             _deliveries.Writer.TryComplete();
+            lock (_lifetimeSync)
+            {
+                if (!_ctsDisposed)
+                {
+                    _cts.Cancel();
+                }
+            }
         }
 
         public void Fail(Exception exception, string reason = "handler-failed")
@@ -2236,7 +2249,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
             var discardRemaining = false;
             try
             {
-                await foreach (var firstDelivery in _deliveries.Reader.ReadAllAsync().ConfigureAwait(false))
+                await foreach (var firstDelivery in _deliveries.Reader.ReadAllAsync(_cts.Token).ConfigureAwait(false))
                 {
                     var batch = new List<OpenCodeGlobalEventDelivery>();
                     AddToApplicationBatch(batch, firstDelivery);
@@ -2257,6 +2270,11 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                         try
                         {
                             await _handler(delivery, _cts.Token).ConfigureAwait(false);
+                        }
+                        catch (OperationCanceledException) when (_cts.IsCancellationRequested)
+                        {
+                            _terminalReason ??= "expected-stop";
+                            discardRemaining = true;
                         }
                         catch (Exception exception)
                         {
@@ -2292,6 +2310,10 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                 {
                     throw _terminalException;
                 }
+            }
+            catch (OperationCanceledException) when (_cts.IsCancellationRequested)
+            {
+                _terminalReason ??= "expected-stop";
             }
             catch (Exception exception)
             {

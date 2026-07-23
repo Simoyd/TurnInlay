@@ -582,12 +582,14 @@ public sealed partial class OpenCodeRuntimeSession
         {
             body = body[..TransportPublicErrorLimitCharacters];
         }
-        throw new InvalidOperationException(
-            string.Format(
+        var message = string.Format(
                 CultureInfo.InvariantCulture,
                 "OpenCode request failed with status {0}: {1}",
                 (int)response.StatusCode,
-                body));
+                body);
+        throw new InvalidOperationException(
+            message,
+            new HttpRequestException(message, null, response.StatusCode));
     }
 
     private static async Task<string> ReadBoundedTextAsync(

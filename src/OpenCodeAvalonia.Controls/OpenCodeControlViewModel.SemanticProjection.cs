@@ -35,9 +35,15 @@ internal sealed partial class OpenCodeControlViewModel
         return historySession.TranscriptBaseline.Regions
             .Select((descriptor, ordinal) => CreateCompactionRegionMessage(descriptor, ordinal))
             .Concat(ProjectSemanticTranscriptRows(historySession.TranscriptBaseline.CurrentRows))
-            .Concat(source.Where(message => !representedMessageIds.Contains(message.Id)))
+            .Concat(source.Where(message => !representedMessageIds.Contains(message.Id) && IsRuntimePresentationSupplement(message)))
             .ToArray();
     }
+
+    private static bool IsRuntimePresentationSupplement(OpenCodeMessage message) =>
+        message.Diagnostics.Any(static item => string.Equals(item.Key, "snapshotNotice", StringComparison.Ordinal))
+        || message.Parts.OfType<OpenCodeTextMessagePart>().Any(static part =>
+            part.Metadata.TryGetValue("source", out var source)
+            && source is "opencodeavalonia_runtime_prompt_error" or "opencodeavalonia_runtime_prompt_interrupted");
 
     internal static IReadOnlyList<OpenCodeMessage> ProjectSemanticTranscriptRows(
         IReadOnlyList<OpenCodeTranscriptSemanticRow> rows)

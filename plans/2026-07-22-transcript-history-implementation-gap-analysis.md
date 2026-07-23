@@ -143,6 +143,51 @@ These classifications are intentionally provisional until Passes M and D close t
 
 ## Pass D — Final Root-Mechanism Disposition
 
+The table below records the first remediation candidate and its then-current proof. It is superseded as a completion claim by the 2026-07-23 post-handoff defect ledger until D01–D21 and the Desktop synchronization-parity test obligation are closed.
+
+### 2026-07-23 Post-Handoff Defect Ledger
+
+All entries trace to the frozen Candidate B behavior and directly reached current callers/tests. They authorize direct repair only; none authorizes replay, sequence/watermark authority, FIFO demand, polling, fallback, a second reducer/body owner, nested scrolling, or whole-timeline virtualization.
+
+| ID | Reached defect | Direct remediation | Current proof state |
+| --- | --- | --- | --- |
+| D01 | Upstream terminal-summary discovery could select a summary owned by another compaction marker. | Scope discovery to the owning marker. | Upstream focused session/compaction tests passed; exact artifact rerun pending. |
+| D02 | Failed/incomplete compaction markers could become region boundaries. | Admit only completed markers and retain independent repeated regions. | Upstream core/session focused tests passed. |
+| D03 | Fork copied compaction owner/replay/source protocol ids without remapping them to forked identities. | Remap all three protocol identity fields with the fork message map. | Exact fork regression passed. |
+| D04 | Replay-derived event publication dropped location, preventing the correct catalog consumer from observing the mutation. | Preserve location through `EventV2` and `EventV2Bridge`. | Event and server-session focused tests passed. |
+| D05 | Caller cancellation after durable import commit could suppress required notification/invalidation publication. | Make the post-commit publication tail uninterruptible while leaving pre-commit cancellation intact. | External-interruption and rollback-silence regressions passed. |
+| D06 | Managed subscriber stop did not cancel the generation-owned worker/application token. | Link subscriber cancellation to hub generation and cancel pending application on stop. | Managed cancellation/queue regressions and Runtime fast suite passed. |
+| D07 | Selected event adapters admitted incomplete content type, first-event, duplicate-property, required-property, and nested ownership envelopes. | Enforce selected `text/event-stream`, first/unique `server.connected`, duplicate-free JSON, required properties, and complete agreeing outer/nested ownership. | Managed malformed/duplicate tests, advanced ownership test, and Runtime fast suite passed. |
+| D08 | Connection baseline HTTP blocked the same application lane that must reduce later complete events/deltas. | Start one supervised baseline owner asynchronously; keep writes closed while later selected facts reduce. | Managed/advanced reconnect overlap tests and tagged parity suite passed. |
+| D09 | Snapshot import bypassed the production baseline coordinator. | Route import reacquisition through the shared baseline owner. | Snapshot lifecycle tests and Runtime fast suite passed. |
+| D10 | Baseline/live publication could retain rows behind the newest marker or admit out-of-scope event rows. | Filter the ordinary current seam at the newest marker and confine historical facts to active exact acquisition scope. | Current-seam/catalog and overlap tests passed. |
+| D11 | Catalog invalidation could install a stale fetch, start parallel work, or lose selected demand across descriptor replacement. | Add demand-revision installation guards, dirty-state coalescing, and marker-based selected-demand rebinding. | Coherent invalidation, equal-descriptor reload, selected retirement, and parity tests passed. |
+| D12 | Session switch/import/disposal did not consistently retire acquisitions and presentation ownership. | Cancel baseline/selected work, retire the owner, and let an attached Control reclaim ownership on the next session notification. | Lifecycle/owner tests plus Controls and Runtime fast suites passed. |
+| D13 | Disconnect queued a pre-stream transcript refresh in addition to the required admitted-generation baseline. | Remove the duplicate disconnect refresh; fresh stream plus one authoritative baseline remains the only route. | Reconnect/write-closure tests passed. |
+| D14 | Replay-source validation issued event-adjacent exact message-body GETs. | Resolve canonical replay source ids from selected facts and tombstones only. | Selected-region tests and request-path fast coverage passed. |
+| D15 | Complete part updates merged with older partial values instead of replacing them authoritatively. | Install complete part values directly in live, selected, and acquisition state. | Complete-update/coalescing and stale-baseline overlap tests passed. |
+| D16 | Missing-parent parts/deltas could outlive acquisition scope or resurrect tombstoned state. | Retain complete orphans only inside the active acquisition; ignore inapplicable deltas and tombstoned late children. | Missing-parent, orphan retirement, remove/re-add, and selected residency tests passed. |
+| D17 | HTTP status failures could match textual transient retry phrases. | Carry status as typed inner transport evidence and categorically exclude it from L2 retry. | Production status-no-retry plus bounded transient retry tests passed. |
+| D18 | Controls appended every Runtime message omitted from semantic rows, resurrecting hidden protocol/history rows. | Append only explicit Runtime presentation supplements such as snapshot notices. | Controls projection and complete fast suite passed. |
+| D19 | Controls owned a second archive loader/template beside Runtime selected-body ownership. | Select through Runtime, project `SelectedCompactionRegion`, and use the canonical transcript template once. | Focused compaction projection plus Controls 543/543 passed. |
+| D20 | Recalled rows displayed granular copy/open actions that were not valid historical operations. | Propagate read-only historical render state through message, markdown, reasoning, tool, child, file, and rich-link surfaces; update Live Smoke expectations. | Comprehensive render-surface regression and Controls fast suite passed. |
+| D21 | Full transcript sync pruned valid persistent expansion keys merely because a selected body was not currently materialized. | Preserve validated persistent overrides until explicit reset/operator retirement. | Unloaded-tool-key snapshot regression and Controls fast suite passed. |
+
+### Production Desktop Synchronization-Parity Inventory
+
+The executable inventory is selected by `Parity=DesktopSynchronization`. It currently passes 22/22 and exercises production Runtime/coordinator/reducer code; the managed and advanced adapter cases are thin where placement differs.
+
+| Borrowed Desktop behavior | Production-path coverage |
+| --- | --- |
+| adjacent complete-update coalescing and reducer completion | `AdvancedAdapterCoalescesQueuedAdjacentCompletePartUpdatesBeforeApplication`; `GlobalHubCoalescesQueuedAdjacentPartUpdatesBeforeReducerApplication` |
+| single active acquisition, retained demand, and coherent dirty replacement | `CatalogInvalidationDuringBaselinePublishesOnlyCoherentReplacement`; `CatalogInvalidationRetiresSelectedRegionAcquisition` |
+| HTTP/event overlap and delta catch-up | `MessagePartDeltaAppliesWhileRefreshMessageFetchIsStalled`; `MultiplePartDeltasSurviveStaleShortRefreshAfterMessageFetchIsStalled`; `FullRefreshDoesNotReplaceAccumulatedStreamingTextWithStaleSnapshot` |
+| retained/removed/tombstone precedence | `RemoveAndReaddDuringBaselineCannotRestorePreRemovalParts`; `PartRemovalDuringBaselineRetainsItsFetchedParentMetadata`; `StaleRefreshDoesNotReintroduceLiveMessageOrPartRemovals`; `MessageUpdatedDoesNotClearSameMessagePartRemovalTombstoneForStaleRefresh`; `GlobalHubLifecycleTombstonesRejectStaleSnapshotRouteResurrection` |
+| bounded active-load orphan lifetime | `CompletePartForMissingParentLivesOnlyForTheActiveBaselineAndPromotesFromItsResponse`; `UnresolvedBaselineOrphanIsDiscardedWhenTheAcquisitionSettles` |
+| selected exact-body overlap | `SelectedRegionAcquisitionPreservesPartEventsForFetchedParents`; `SelectedRegionResidencyAppliesPostLoadUpdateDeltaAndRemovalEvents` |
+| per-attempt retry frontier, typed status exclusion, and bounded retry | `SuccessfulRetryUsesItsOwnAttemptFrontierAfterFailedAttemptEvent`; `HttpStatusFailureDoesNotRetryTranscriptGet` |
+| fresh-stream reconnect, no replay, baseline write closure, and continued reduction | `ReconnectBaselineMaterializesAllAuthoritativeRoutes`; `FilteredReconnectKeepsWritesClosedUntilCurrentBaselineCompletes`; `ManagedReconnectBaselineFailureKeepsWritesClosedWhileReducingAcceptedEvents`; `GlobalReconnectUsesReconciliationWithoutReplayHeaders` |
+
 | Root group | Final disposition | Final proof |
 | --- | --- | --- |
 | Semantic producer/parser/classifier agreement | complete | marker ownership survives protocol parsing; canonical replay validates source existence; `tool-calls` remains `Working`; Runtime-owned terminal rows reach Controls semantic projection |
@@ -193,6 +238,12 @@ Final reconciliation deleted obsolete route/window assertions, repaired current-
 - [x] Finalize prioritized gap groups, exact completion state, validation limits, and next actions.
 - [x] Commit this durable audit artifact on the task branch as part of the final parent reconciliation handoff.
 - [x] Record the independent plan-gap and architecture/rabbit-hole reviews and consolidate their accepted direct-repair disposition.
+- [x] Read the complete final plan and run the user-authorized six-lane production-code-only post-handoff review.
+- [x] Consolidate 27 raw findings into D01–D21 without adding new architecture or product scope.
+- [x] Repair D01–D21 across upstream, Core, Runtime, Controls, and controlled callers.
+- [x] Complete the production-path Desktop synchronization-parity test inventory and executable coverage (22/22).
+- [ ] Rebuild the exact selected sidecar and rerun focused, fast, slow-risk, generated-output, and final build validation.
+- [ ] Complete targeted post-remediation review and create new clean upstream-plus-parent handoff commits.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -202,7 +253,9 @@ Final reconciliation deleted obsolete route/window assertions, repaired current-
 | Windows-native visual/lifecycle validation | not run; operator-owned outside WSL | final Windows visual/lifecycle acceptance remains unproved | no WSL interoperability substitute |
 | Upstream publication | not requested | no effect on local implementation audit or local commits; eventual parent publication requires upstream reachability first | local-only gitlink remains valid in retained task worktree |
 | Full fast Runtime validation | passed 1,333 with 12 existing skips; canonical solution fast validation passed after direct alias-handoff repair | fast-suite acceptance is closed | no suppression; obsolete tests were deleted only after authority trace |
+| Post-handoff code review | complete; D01–D21 recorded from six production-code-only lanes and directly repaired | targeted post-remediation review remains | no bypass |
+| Desktop synchronization parity inventory | passed 22/22 | production coordinator/reducer plus thin managed/advanced adapter coverage is executable through `Parity=DesktopSynchronization` | no helper-only substitution |
 
 ## Next Audit Action
 
-Local handoff is complete. Do not publish without explicit authorization; the local-only upstream gitlink remains valid in this retained task worktree until an authorized closeout.
+Create the required local parent candidate commit recording upstream `a984c6406bb9fc14268f42b7f0ea293f1514ff37`, rebuild the exact selected sidecar, rerun provenance-dependent/focused/full validation, complete targeted review, and create any final correction commit required by that evidence. Do not publish without explicit authorization; the local-only upstream gitlink remains valid in this retained task worktree.

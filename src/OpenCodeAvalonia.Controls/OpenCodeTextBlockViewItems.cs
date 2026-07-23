@@ -33,7 +33,8 @@ internal sealed class OpenCodeTextBlockViewItem
         OpenCodeRenderedSurfaceFacts? surfaceFacts = null,
         bool sourceBlankLineBefore = false,
         double visualSpacingBefore = 0,
-        double sourceBlankLineVisualHeight = 0)
+        double sourceBlankLineVisualHeight = 0,
+        bool allowsGranularActions = true)
     {
         MessageId = messageId;
         Kind = kind;
@@ -51,6 +52,7 @@ internal sealed class OpenCodeTextBlockViewItem
         SourceBlankLineBefore = sourceBlankLineBefore;
         VisualSpacingBefore = Math.Max(0, visualSpacingBefore);
         SourceBlankLineVisualHeight = Math.Max(0, sourceBlankLineVisualHeight);
+        AllowsGranularActions = allowsGranularActions;
     }
 
     public string MessageId { get; }
@@ -86,6 +88,8 @@ internal sealed class OpenCodeTextBlockViewItem
     public Thickness VisualMargin => new(0, VisualSpacingBefore, 0, 0);
 
     public double SourceBlankLineVisualHeight { get; }
+
+    public bool AllowsGranularActions { get; }
 
     public bool RendersAsOrdinaryTextLine => SurfaceFacts.RendersAsOrdinaryTextLine;
 
@@ -125,7 +129,7 @@ internal sealed class OpenCodeTextBlockViewItem
         ? OpenCodeMarkdownVisualSpacing.HeadingLineHeight
         : OpenCodeMarkdownVisualSpacing.ReferenceLineHeight;
 
-    public bool HasStandaloneLinks => HasLinks && HasInteractiveSurface;
+    public bool HasStandaloneLinks => AllowsGranularActions && HasLinks && HasInteractiveSurface;
 
     public string DisplayText => string.IsNullOrEmpty(Prefix)
         ? Text
@@ -157,7 +161,7 @@ internal sealed class OpenCodeTextBlockViewItem
 
     public bool HasLinks => Links.Count > 0;
 
-    public bool CanCopyCode => IsCodeBlock && !string.IsNullOrWhiteSpace(Code);
+    public bool CanCopyCode => AllowsGranularActions && IsCodeBlock && !string.IsNullOrWhiteSpace(Code);
 
     public double HeadingFontSize => HeadingLevel switch
     {
@@ -179,6 +183,33 @@ internal sealed class OpenCodeTextBlockViewItem
                 null,
                 Array.Empty<OpenCodeCodeLineViewItem>(),
                 Array.Empty<OpenCodeExternalTargetViewItem>());
+    }
+
+    public OpenCodeTextBlockViewItem WithoutGranularActions()
+    {
+        if (!AllowsGranularActions)
+        {
+            return this;
+        }
+
+        return new OpenCodeTextBlockViewItem(
+            MessageId,
+            Kind,
+            Text,
+            HeadingLevel,
+            Prefix,
+            Code,
+            Language,
+            CodeLines,
+            Links.Select(static link => link with { CanActivate = false }).ToArray(),
+            RichLine,
+            RichProseBlocks.Select(static block => block.WithoutGranularActions()).ToArray(),
+            IsSimpleFlatListItem,
+            SurfaceFacts,
+            SourceBlankLineBefore,
+            VisualSpacingBefore,
+            SourceBlankLineVisualHeight,
+            allowsGranularActions: false);
     }
 
     public static IReadOnlyList<OpenCodeTextBlockViewItem> CreateSelectableRenderBlocks(IReadOnlyList<OpenCodeTextBlockViewItem> blocks)
@@ -219,7 +250,8 @@ internal sealed class OpenCodeTextBlockViewItem
                 Array.Empty<OpenCodeExternalTargetViewItem>(),
                 null,
                 proseBlocks,
-                surfaceFacts: OpenCodeRenderedSurfaceFacts.OrdinaryText()));
+                surfaceFacts: OpenCodeRenderedSurfaceFacts.OrdinaryText(),
+                allowsGranularActions: proseBlocks.All(static block => block.AllowsGranularActions)));
             pendingProse.Clear();
         }
 
@@ -335,7 +367,8 @@ internal sealed class OpenCodeTextBlockViewItem
             SurfaceFacts,
             SourceBlankLineBefore,
             visualSpacingBefore,
-            SourceBlankLineVisualHeight);
+            SourceBlankLineVisualHeight,
+            AllowsGranularActions);
     }
 
     private static OpenCodeTextBlockViewItem CreateSourceBlankLineSeparator(

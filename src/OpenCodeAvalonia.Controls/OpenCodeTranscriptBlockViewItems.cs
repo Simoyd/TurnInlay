@@ -37,7 +37,8 @@ internal sealed class OpenCodeTranscriptBlockViewItem
         OpenCodeExternalTargetViewItem? file,
         OpenCodeTranscriptTodoBlockViewItem? todoBlock,
         OpenCodeTranscriptActivityRowViewItem? activityRow,
-        bool hostsMessageActionCluster)
+        bool hostsMessageActionCluster,
+        bool allowsGranularActions = true)
     {
         Key = key;
         MessageId = messageId;
@@ -57,6 +58,7 @@ internal sealed class OpenCodeTranscriptBlockViewItem
         TodoBlock = todoBlock;
         ActivityRow = activityRow;
         HostsMessageActionCluster = hostsMessageActionCluster;
+        AllowsGranularActions = allowsGranularActions;
     }
     public string Key { get; }
     public string MessageId { get; }
@@ -76,6 +78,7 @@ internal sealed class OpenCodeTranscriptBlockViewItem
     public OpenCodeTranscriptTodoBlockViewItem? TodoBlock { get; }
     public OpenCodeTranscriptActivityRowViewItem? ActivityRow { get; }
     public bool HostsMessageActionCluster { get; }
+    public bool AllowsGranularActions { get; }
     public bool IsWorking => Kind == OpenCodeTranscriptBlockKind.Working;
     public bool IsCompactionSummary => Kind == OpenCodeTranscriptBlockKind.CompactionSummary;
     public bool IsGeneratedContext => Kind == OpenCodeTranscriptBlockKind.GeneratedContext;
@@ -100,7 +103,7 @@ internal sealed class OpenCodeTranscriptBlockViewItem
         {
             return this;
         }
-        return new OpenCodeTranscriptBlockViewItem(Key, MessageId, Kind, TextBlocks, TextForCopy, Working, CompactionSummary, GeneratedContext, Reasoning, OriginalPrompt, Tool, Compaction, ChildSession, File, TodoBlock, ActivityRow, true);
+        return new OpenCodeTranscriptBlockViewItem(Key, MessageId, Kind, TextBlocks, TextForCopy, Working, CompactionSummary, GeneratedContext, Reasoning, OriginalPrompt, Tool, Compaction, ChildSession, File, TodoBlock, ActivityRow, true, AllowsGranularActions);
     }
     public static OpenCodeTranscriptBlockViewItem CreateWorking(string workId, OpenCodeWorkingSpanViewItem working)
     {
@@ -134,13 +137,13 @@ internal sealed class OpenCodeTranscriptBlockViewItem
     {
         return new OpenCodeTranscriptBlockViewItem(OpenCodeTranscriptProjectionKeys.CreateCompactionBlockKey(messageId, ordinal), messageId, OpenCodeTranscriptBlockKind.Compaction, Array.Empty<OpenCodeTextBlockViewItem>(), null, null, null, null, null, null, null, compaction, null, null, null, null, false);
     }
-    public static OpenCodeTranscriptBlockViewItem CreateChildSession(string messageId, OpenCodeSessionReference childSession)
+    public static OpenCodeTranscriptBlockViewItem CreateChildSession(string messageId, OpenCodeSessionReference childSession, bool allowsGranularActions = true)
     {
-        return new OpenCodeTranscriptBlockViewItem(OpenCodeTranscriptProjectionKeys.CreateChildSessionBlockKey(messageId, childSession.SessionId), messageId, OpenCodeTranscriptBlockKind.ChildSession, Array.Empty<OpenCodeTextBlockViewItem>(), null, null, null, null, null, null, null, null, childSession, null, null, null, false);
+        return new OpenCodeTranscriptBlockViewItem(OpenCodeTranscriptProjectionKeys.CreateChildSessionBlockKey(messageId, childSession.SessionId), messageId, OpenCodeTranscriptBlockKind.ChildSession, Array.Empty<OpenCodeTextBlockViewItem>(), null, null, null, null, null, null, null, null, childSession, null, null, null, false, allowsGranularActions);
     }
-    public static OpenCodeTranscriptBlockViewItem CreateFile(string messageId, int ordinal, OpenCodeExternalTargetViewItem file)
+    public static OpenCodeTranscriptBlockViewItem CreateFile(string messageId, int ordinal, OpenCodeExternalTargetViewItem file, bool allowsGranularActions = true)
     {
-        return new OpenCodeTranscriptBlockViewItem(OpenCodeTranscriptProjectionKeys.CreateFileBlockKey(messageId, ordinal), messageId, OpenCodeTranscriptBlockKind.File, Array.Empty<OpenCodeTextBlockViewItem>(), null, null, null, null, null, null, null, null, null, file, null, null, false);
+        return new OpenCodeTranscriptBlockViewItem(OpenCodeTranscriptProjectionKeys.CreateFileBlockKey(messageId, ordinal), messageId, OpenCodeTranscriptBlockKind.File, Array.Empty<OpenCodeTextBlockViewItem>(), null, null, null, null, null, null, null, null, null, file, null, null, false, allowsGranularActions);
     }
     public static OpenCodeTranscriptBlockViewItem CreateProtocolNotice(string messageId, string text)
     {

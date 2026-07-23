@@ -36,10 +36,19 @@ internal sealed class SelectableRichProseText : SelectableTextBlock
             nameof(Blocks),
             Array.Empty<OpenCodeTextBlockViewItem>());
 
+    public static readonly StyledProperty<bool> AreLinksEnabledProperty =
+        AvaloniaProperty.Register<SelectableRichProseText, bool>(nameof(AreLinksEnabled), true);
+
     public IReadOnlyList<OpenCodeTextBlockViewItem> Blocks
     {
         get => GetValue(BlocksProperty);
         set => SetValue(BlocksProperty, value ?? Array.Empty<OpenCodeTextBlockViewItem>());
+    }
+
+    public bool AreLinksEnabled
+    {
+        get => GetValue(AreLinksEnabledProperty);
+        set => SetValue(AreLinksEnabledProperty, value);
     }
 
     public event EventHandler<OpenCodeRichProseLinkRequestedEventArgs>? LinkOpenRequested;
@@ -113,6 +122,11 @@ internal sealed class SelectableRichProseText : SelectableTextBlock
         if (change.Property == BlocksProperty)
         {
             RebuildInlines();
+        }
+
+        else if (change.Property == AreLinksEnabledProperty)
+        {
+            UpdateLinkDisclosure();
         }
 
         if ((change.Property == SelectionStartProperty || change.Property == SelectionEndProperty) && !_updatingSelectionFromLogicalPointer)
@@ -853,7 +867,7 @@ internal sealed class SelectableRichProseText : SelectableTextBlock
 
     private void UpdateLinkDisclosure()
     {
-        if (_ownerLinkSpans.Count == 0)
+        if (!AreLinksEnabled || _ownerLinkSpans.Count == 0)
         {
             ClearLinkHoverDisclosure();
             AutomationProperties.SetHelpText(this, null);
@@ -926,7 +940,7 @@ internal sealed class SelectableRichProseText : SelectableTextBlock
     private bool TryGetLinkAt(Point point, out OwnerLinkSpan link)
     {
         link = default;
-        if (_ownerLinkSpans.Count == 0 || TextLayout is null)
+        if (!AreLinksEnabled || _ownerLinkSpans.Count == 0 || TextLayout is null)
         {
             return false;
         }

@@ -392,7 +392,7 @@
                               <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <StackPanel Margin="{Binding VisualMargin}" Spacing="{DynamicResource OpenCodeControlMarkdownBlockSpacing}">
-                                        <controls:SelectableRichProseText Classes="ocaChrome markdownText transcriptSelectableHitArea" IsVisible="{Binding IsSelectableProseIsland}" Blocks="{Binding RichProseBlocks}" LinkOpenRequested="OnRichProseLinkOpenRequested" LinkCopyRequested="OnRichProseLinkCopyRequested" LinkContextMenuOpened="OnRichProseLinkContextMenuOpened" FontSize="15" LineHeight="{Binding RichProseLineHeight}" Foreground="{DynamicResource OpenCodeControlTextBrush}" TextWrapping="Wrap" />
+                                        <controls:SelectableRichProseText Classes="ocaChrome markdownText transcriptSelectableHitArea" IsVisible="{Binding IsSelectableProseIsland}" Blocks="{Binding RichProseBlocks}" AreLinksEnabled="{Binding AllowsGranularActions}" LinkOpenRequested="OnRichProseLinkOpenRequested" LinkCopyRequested="OnRichProseLinkCopyRequested" LinkContextMenuOpened="OnRichProseLinkContextMenuOpened" FontSize="15" LineHeight="{Binding RichProseLineHeight}" Foreground="{DynamicResource OpenCodeControlTextBrush}" TextWrapping="Wrap" />
                                         <SelectableTextBlock Classes="ocaChrome markdownText transcriptSelectableHitArea" IsVisible="{Binding IsParagraph}" FontSize="15" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding DisplayText}" TextWrapping="Wrap" />
                                         <SelectableTextBlock Classes="ocaChrome markdownHeading transcriptSelectableHitArea" IsVisible="{Binding IsHeading}" FontSize="{Binding HeadingFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding DisplayText}" TextWrapping="Wrap" />
                                         <Border x:Name="MarkdownSourceBlankLineSeparator" IsVisible="{Binding IsSourceBlankLineSeparator}" MinHeight="{Binding SourceBlankLineVisualHeight}" Background="Transparent" IsHitTestVisible="False" automation:AutomationProperties.Name="Markdown source blank line" />
@@ -431,7 +431,7 @@
                                       </ItemsControl.ItemsPanel>
                                       <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                           <Button Classes="ocaChrome ghost" Margin="{DynamicResource OpenCodeControlInlineActionMargin}" Click="OnOpenExternalClick" CommandParameter="{Binding}" Content="{Binding DisplayName}" ToolTip.Tip="{Binding Target}" automation:AutomationProperties.Name="Open external target" automation:AutomationProperties.HelpText="{Binding Target}" />
+                                           <Button Classes="ocaChrome ghost" Margin="{DynamicResource OpenCodeControlInlineActionMargin}" Click="OnOpenExternalClick" CommandParameter="{Binding}" Content="{Binding DisplayName}" IsVisible="{Binding CanActivate}" ToolTip.Tip="{Binding Target}" automation:AutomationProperties.Name="Open external target" automation:AutomationProperties.HelpText="{Binding Target}" />
                                         </DataTemplate>
                                       </ItemsControl.ItemTemplate>
                                     </ItemsControl>
@@ -482,7 +482,7 @@
                             <Button x:Name="ReasoningCopyButton"
                                     Grid.Column="1"
                                     Classes="ocaChrome ghost"
-                                    IsVisible="{Binding IsExpanded}"
+                                     IsVisible="{Binding CanCopy}"
                                     Click="OnCopyToolFieldClick"
                                     CommandParameter="{Binding CopyTarget}"
                                     Content="Copy reasoning"
@@ -639,7 +639,7 @@
                               </ItemsControl.ItemsPanel>
                               <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                  <Button Classes="ocaChrome ghost" Margin="{DynamicResource OpenCodeControlInlineActionMargin}" Click="OnOpenExternalClick" CommandParameter="{Binding}" Content="{Binding DisplayName}" automation:AutomationProperties.Name="Open tool detail target" />
+                                  <Button Classes="ocaChrome ghost" Margin="{DynamicResource OpenCodeControlInlineActionMargin}" Click="OnOpenExternalClick" CommandParameter="{Binding}" Content="{Binding DisplayName}" IsVisible="{Binding CanActivate}" automation:AutomationProperties.Name="Open tool detail target" />
                                 </DataTemplate>
                               </ItemsControl.ItemTemplate>
                             </ItemsControl>
@@ -654,19 +654,19 @@
                       </Border>
 
                         <Border x:Name="ChildSessionBlock" IsVisible="{Binding IsChildSession}" Padding="{DynamicResource OpenCodeControlTranscriptTextPadding}" Background="{StaticResource OpenCodeControlQuestionBackgroundBrush}" BorderBrush="{StaticResource OpenCodeControlQuestionStrokeBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptBubbleCornerRadius}">
-                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlTranscriptDetailRowGap}" DataContext="{Binding ChildSession}">
-                          <StackPanel Spacing="{DynamicResource OpenCodeControlTranscriptDisclosureSpacing}">
-                            <SelectableTextBlock Classes="ocaChrome transcriptSelectableHitArea" FontWeight="SemiBold" Text="{Binding DisplayTitle}" />
-                            <SelectableTextBlock Classes="transcriptSelectableHitArea" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Description}" TextWrapping="Wrap" />
-                          </StackPanel>
-                          <Button Grid.Column="1" Classes="ocaChrome ghost" Click="OnChildSessionClick" CommandParameter="{Binding}" Content="Open" automation:AutomationProperties.Name="Open child session" />
+                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlTranscriptDetailRowGap}">
+                           <StackPanel Spacing="{DynamicResource OpenCodeControlTranscriptDisclosureSpacing}">
+                             <SelectableTextBlock Classes="ocaChrome transcriptSelectableHitArea" FontWeight="SemiBold" Text="{Binding ChildSession.DisplayTitle}" />
+                             <SelectableTextBlock Classes="transcriptSelectableHitArea" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding ChildSession.Description}" TextWrapping="Wrap" />
+                           </StackPanel>
+                           <Button Grid.Column="1" Classes="ocaChrome ghost" Click="OnChildSessionClick" CommandParameter="{Binding ChildSession}" Content="Open" IsVisible="{Binding AllowsGranularActions}" automation:AutomationProperties.Name="Open child session" />
                         </Grid>
                       </Border>
 
                         <Border x:Name="FilePartBlock" IsVisible="{Binding IsFile}" Padding="{DynamicResource OpenCodeControlTranscriptTextPadding}" Background="#1D2633" BorderBrush="#334256" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptBubbleCornerRadius}">
-                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlToolbarInlineGap}" DataContext="{Binding File}">
-                          <SelectableTextBlock Classes="transcriptSelectableHitArea" VerticalAlignment="Center" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" />
-                          <Button Grid.Column="1" Classes="ocaChrome ghost" Click="OnOpenExternalClick" CommandParameter="{Binding}" Content="Open" automation:AutomationProperties.Name="Open file part" />
+                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlToolbarInlineGap}">
+                           <SelectableTextBlock Classes="transcriptSelectableHitArea" VerticalAlignment="Center" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding File.DisplayName}" TextTrimming="CharacterEllipsis" />
+                           <Button Grid.Column="1" Classes="ocaChrome ghost" Click="OnOpenExternalClick" CommandParameter="{Binding File}" Content="Open" IsVisible="{Binding AllowsGranularActions}" automation:AutomationProperties.Name="Open file part" />
                         </Grid>
                       </Border>
                             </StackPanel>
@@ -694,7 +694,8 @@
                                    <SelectableTextBlock Classes="transcriptSelectableHitArea" FontSize="12" Foreground="{StaticResource OpenCodeControlErrorTextBrush}" Text="{Binding CompactionSummary.RecallErrorText}" TextWrapping="Wrap" />
                                   <Button Classes="ocaChrome ghost" Click="OnRetryCompactionRecallClick" CommandParameter="{Binding CompactionSummary}" Content="Retry" IsVisible="{Binding CompactionSummary.CanRetryRecall}" automation:AutomationProperties.Name="Retry compacted transcript recall" />
                                 </StackPanel>
-                                 <ItemsControl Classes="archiveMaterializedRegion"
+                                  <ItemsControl x:Name="CompactionSummaryMessages"
+                                                Classes="archiveMaterializedRegion"
                                                 ItemsSource="{Binding CompactionSummary.Messages}"
                                                ItemTemplate="{StaticResource TranscriptMessageTemplate}"
                                               HorizontalAlignment="Stretch"
@@ -728,39 +729,6 @@
                            automation:AutomationProperties.Name="Completed turn agent and model" />
              </StackPanel>
           </DataTemplate>
-          <DataTemplate x:Key="ArchiveDescriptorTemplate" x:DataType="controls:OpenCodeMessageViewItem">
-            <StackPanel Margin="{DynamicResource OpenCodeControlTranscriptContentLaneMargin}"
-                        Spacing="{DynamicResource OpenCodeControlTranscriptDisclosureSpacing}"
-                        DataContext="{Binding ArchiveDescriptorSummary}">
-              <Button x:Name="ArchiveDescriptorToggleButton"
-                      Classes="ocaChrome toolDetailToggle"
-                      CommandParameter="{Binding}"
-                      Click="OnTranscriptDetailToggleClick"
-                      PointerPressed="OnTranscriptDetailTogglePointerPressed"
-                      KeyDown="OnTranscriptDetailToggleKeyDown"
-                      automation:AutomationProperties.Name="{Binding AutomationName}"
-                      automation:AutomationProperties.HelpText="{Binding AutomationHelpText}">
-                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{DynamicResource OpenCodeControlTranscriptToggleContentGap}">
-                  <TextBlock Width="{DynamicResource OpenCodeControlReasoningMarkerWidth}" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding ToggleGlyph}" VerticalAlignment="Center" />
-                  <TextBlock Grid.Column="1" FontStyle="Italic" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding DisplayText}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                </Grid>
-              </Button>
-              <StackPanel IsVisible="{Binding IsExpanded}" Spacing="{DynamicResource OpenCodeControlTranscriptChildBlockSpacing}" automation:AutomationProperties.Name="Compaction summary detail region">
-                <TextBlock IsVisible="{Binding IsRecallLoading}" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="Loading compacted range..." />
-                <SelectableTextBlock Classes="transcriptSelectableHitArea" IsVisible="{Binding HasRecallNotice}" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding RecallNoticeText}" TextWrapping="Wrap" />
-                <SelectableTextBlock Classes="transcriptSelectableHitArea" IsVisible="{Binding ShowEmptyRecallState}" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding EmptyRecallText}" TextWrapping="Wrap" />
-                <StackPanel IsVisible="{Binding HasRecallError}" Orientation="Horizontal" Spacing="{DynamicResource OpenCodeControlTranscriptToggleContentGap}">
-                  <SelectableTextBlock Classes="transcriptSelectableHitArea" FontSize="12" Foreground="{StaticResource OpenCodeControlErrorTextBrush}" Text="{Binding RecallErrorText}" TextWrapping="Wrap" />
-                  <Button Classes="ocaChrome ghost" Click="OnRetryCompactionRecallClick" CommandParameter="{Binding}" Content="Retry" IsVisible="{Binding CanRetryRecall}" automation:AutomationProperties.Name="Retry compacted transcript recall" />
-                </StackPanel>
-                <ItemsControl x:Name="ArchiveDescriptorDetailRegion"
-                              Classes="archiveMaterializedRegion"
-                              ItemsSource="{Binding Messages}"
-                              ItemTemplate="{StaticResource TranscriptMessageTemplate}"
-                              HorizontalAlignment="Stretch" />
-              </StackPanel>
-            </StackPanel>
-          </DataTemplate>
         </ScrollViewer.Resources>
         <Border x:Name="TranscriptScrollContentPaddingHost"
                 Padding="{DynamicResource OpenCodeControlTranscriptStartPadding}"
@@ -771,10 +739,7 @@
                          HorizontalAlignment="Stretch">
             <ItemsRepeater.ItemTemplate>
               <DataTemplate x:DataType="controls:OpenCodeMessageViewItem">
-                <Grid>
-                  <ContentControl Content="{Binding}" ContentTemplate="{StaticResource TranscriptMessageTemplate}" IsVisible="{Binding IsNotArchiveDescriptor}" />
-                  <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ArchiveDescriptorTemplate}" IsVisible="{Binding IsArchiveDescriptor}" />
-                </Grid>
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource TranscriptMessageTemplate}" />
               </DataTemplate>
             </ItemsRepeater.ItemTemplate>
             <ItemsRepeater.Layout>

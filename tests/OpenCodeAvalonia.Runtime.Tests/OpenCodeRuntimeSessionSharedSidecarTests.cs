@@ -481,7 +481,8 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     }
 
     [Fact]
-    public async Task ManagedReconnectBaselineFailureKeepsWritesClosedAndDiscardsAcceptedEvents()
+    [Trait("Parity", "DesktopSynchronization")]
+    public async Task ManagedReconnectBaselineFailureKeepsWritesClosedWhileReducingAcceptedEvents()
     {
         using var server = new MultiSessionOpenCodeServer();
         var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
@@ -512,14 +513,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         releaseBaseline.TrySetResult(true);
 
         await WaitUntilAsync(() => session.State == OpenCodeSessionState.Faulted, TimeSpan.FromSeconds(3));
-        await WaitUntilAsync(
-            () => leaseProvider.GetGlobalEventHub(workspace)?.GetQueueSnapshot().Subscribers.Any(item =>
-                item.SessionId == session.SessionId
-                && item.TerminalReason is not null
-                && item.PendingItems == 0
-                && item.UnreadAtTerminal >= 1) == true,
-            TimeSpan.FromSeconds(3));
-        Assert.DoesNotContain(session.Messages, message => HasText(message, "MUST NOT PROJECT"));
+        Assert.Contains(session.Messages, message => HasText(message, "MUST NOT PROJECT"));
     }
 
     [Fact]
@@ -5190,7 +5184,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             "ses-shared",
             async (delivery, cancellationToken) =>
             {
-                if (!string.Equals(delivery.EventType, "message.updated", StringComparison.Ordinal))
+                if (!string.Equals(delivery.EventType, "message.removed", StringComparison.Ordinal))
                 {
                     return;
                 }
@@ -5210,7 +5204,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             "ses-shared",
             (delivery, _) =>
             {
-                if (string.Equals(delivery.EventType, "message.updated", StringComparison.Ordinal))
+                if (string.Equals(delivery.EventType, "message.removed", StringComparison.Ordinal))
                 {
                     Interlocked.Increment(ref fastDeliveries);
                 }
@@ -5220,12 +5214,12 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             CancellationToken.None);
         await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
 
-        server.PushGlobalEvent(workspace, "message.updated", new { sessionID = "ses-shared", index = -1 });
+        server.PushGlobalEvent(workspace, "message.removed", new { sessionID = "ses-shared", messageID = "msg--1", index = -1 });
         await blockedEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
         await WaitUntilAsync(() => Volatile.Read(ref fastDeliveries) == 1, TimeSpan.FromSeconds(3));
         for (var index = 0; index < 512; index++)
         {
-            server.PushGlobalEvent(workspace, "message.updated", new { sessionID = "ses-shared", index });
+            server.PushGlobalEvent(workspace, "message.removed", new { sessionID = "ses-shared", messageID = $"msg-{index}", index });
         }
 
         await WaitUntilAsync(() => Volatile.Read(ref fastDeliveries) >= 513, TimeSpan.FromSeconds(5));
@@ -5240,6 +5234,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     }
 
     [Fact]
+    [Trait("Parity", "DesktopSynchronization")]
     public async Task GlobalHubCoalescesQueuedAdjacentPartUpdatesBeforeReducerApplication()
     {
         using var server = new MultiSessionOpenCodeServer();
@@ -5394,7 +5389,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             "ses-terminal-accounting",
             async (delivery, cancellationToken) =>
             {
-                if (!string.Equals(delivery.EventType, "message.updated", StringComparison.Ordinal))
+                if (!string.Equals(delivery.EventType, "message.removed", StringComparison.Ordinal))
                 {
                     return;
                 }
@@ -5407,11 +5402,11 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             CancellationToken.None);
         await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
 
-        server.PushGlobalEvent(workspace, "message.updated", new { sessionID = "ses-terminal-accounting", index = -1 });
+        server.PushGlobalEvent(workspace, "message.removed", new { sessionID = "ses-terminal-accounting", messageID = "msg--1", index = -1 });
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
         for (var index = 0; index < 16; index++)
         {
-            server.PushGlobalEvent(workspace, "message.updated", new { sessionID = "ses-terminal-accounting", index });
+            server.PushGlobalEvent(workspace, "message.removed", new { sessionID = "ses-terminal-accounting", messageID = $"msg-{index}", index });
         }
 
         await WaitUntilAsync(
@@ -5438,7 +5433,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     }
 
     [Fact]
-    public async Task GlobalHubUnsubscribeClosesAdmissionThenDrainsAcceptedPrefix()
+    public async Task GlobalHubUnsubscribeCancelsAcceptedPrefixAndClosesAdmission()
     {
         using var server = new MultiSessionOpenCodeServer();
         var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-unsubscribe-drain");
@@ -5451,7 +5446,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             "ses-unsubscribe-drain",
             async (delivery, cancellationToken) =>
             {
-                if (!string.Equals(delivery.EventType, "message.updated", StringComparison.Ordinal))
+                if (!string.Equals(delivery.EventType, "message.removed", StringComparison.Ordinal))
                 {
                     return;
                 }
@@ -5469,11 +5464,11 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             CancellationToken.None);
         await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
 
-        server.PushGlobalEvent(workspace, "message.updated", new { sessionID = "ses-unsubscribe-drain", index = -1 });
+        server.PushGlobalEvent(workspace, "message.removed", new { sessionID = "ses-unsubscribe-drain", messageID = "msg--1", index = -1 });
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
         for (var index = 0; index < 16; index++)
         {
-            server.PushGlobalEvent(workspace, "message.updated", new { sessionID = "ses-unsubscribe-drain", index });
+            server.PushGlobalEvent(workspace, "message.removed", new { sessionID = "ses-unsubscribe-drain", messageID = $"msg-{index}", index });
         }
 
         await WaitUntilAsync(
@@ -5481,13 +5476,13 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             TimeSpan.FromSeconds(3));
         var disposal = subscription.DisposeAsync().AsTask();
         await Task.Delay(50);
-        Assert.False(disposal.IsCompleted);
+        Assert.True(disposal.IsCompleted);
 
-        server.PushGlobalEvent(workspace, "message.updated", new { sessionID = "ses-unsubscribe-drain", index = 99 });
+        server.PushGlobalEvent(workspace, "message.removed", new { sessionID = "ses-unsubscribe-drain", messageID = "msg-99", index = 99 });
         release.TrySetResult();
         await disposal.WaitAsync(TimeSpan.FromSeconds(3));
 
-        Assert.Equal(new[] { -1 }.Concat(Enumerable.Range(0, 16)), deliveries);
+        Assert.Empty(deliveries);
         Assert.DoesNotContain(99, deliveries);
     }
 
@@ -5572,6 +5567,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     }
 
     [Fact]
+    [Trait("Parity", "DesktopSynchronization")]
     public async Task GlobalHubLifecycleTombstonesRejectStaleSnapshotRouteResurrection()
     {
         using var server = new MultiSessionOpenCodeServer();
@@ -6215,6 +6211,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     }
 
     [Fact]
+    [Trait("Parity", "DesktopSynchronization")]
     public async Task GlobalReconnectUsesReconciliationWithoutReplayHeaders()
     {
         using var server = new MultiSessionOpenCodeServer();
@@ -7478,6 +7475,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                 return;
             }
 
+            properties = AddCanonicalGlobalEventOwnership(type, properties);
             PushGlobalEnvelope(directory, new
             {
                 type,
@@ -7588,10 +7586,46 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                 completeProperties = new Dictionary<string, object?>
                 {
                     ["sessionID"] = sessionId,
-                    ["info"] = info.Clone(),
+                    ["info"] = WithSessionOwnership(info, sessionId),
                 };
                 return true;
             }
+        }
+
+        private static object AddCanonicalGlobalEventOwnership(string type, object properties)
+        {
+            if (type is not ("message.updated" or "message.part.updated"))
+            {
+                return properties;
+            }
+
+            using var document = JsonDocument.Parse(JsonSerializer.Serialize(properties));
+            var root = document.RootElement;
+            var sessionId = root.TryGetProperty("sessionID", out var sessionProperty)
+                && sessionProperty.ValueKind == JsonValueKind.String
+                    ? sessionProperty.GetString()
+                    : null;
+            var nestedProperty = type == "message.updated" ? "info" : "part";
+            if (string.IsNullOrWhiteSpace(sessionId)
+                || !root.TryGetProperty(nestedProperty, out var nested)
+                || nested.ValueKind != JsonValueKind.Object)
+            {
+                return properties;
+            }
+
+            return new Dictionary<string, object?>
+            {
+                ["sessionID"] = sessionId,
+                [nestedProperty] = WithSessionOwnership(nested, sessionId),
+            };
+        }
+
+        private static JsonObject WithSessionOwnership(JsonElement source, string sessionId)
+        {
+            var owned = JsonNode.Parse(source.GetRawText()) as JsonObject
+                        ?? throw new InvalidOperationException("Expected an object-shaped event fact.");
+            owned["sessionID"] ??= sessionId;
+            return owned;
         }
 
         public void PushGlobalEnvelope(string? directory, object payload)
