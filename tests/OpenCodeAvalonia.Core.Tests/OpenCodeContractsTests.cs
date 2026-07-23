@@ -226,10 +226,8 @@ public sealed class OpenCodeContractsTests
         var region = new OpenCodeCompactionRegionDescriptor(
             "msg-start",
             "marker-1",
-            "cursor-1",
             3,
             2,
-            4,
             "msg-summary",
             "summary");
         var action = new OpenCodeRuntimeActionOption(OpenCodeRuntimeActionKind.Share, "Share", RequiresHostPolicy: true)
@@ -250,7 +248,7 @@ public sealed class OpenCodeContractsTests
 
         Assert.Equal("ses-child", request.Target.SessionId);
         Assert.Equal("Child session", reference.DisplayTitle);
-        Assert.Equal("cursor-1", region.EndExclusiveCursor);
+        Assert.Equal(3, region.PhysicalMessageCount);
         Assert.True(action.RequiresHostPolicy);
         Assert.True(action.IsDisabled);
         Assert.True(action.SupportsSourceMessage);

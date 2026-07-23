@@ -954,7 +954,7 @@ public partial class MainWindow : Window
 
         try
         {
-            _diagnosticsServer = new DebugHostDiagnosticsServer(_diagnosticsSettings, CaptureDiagnosticsAsync, AppendDebugEntry, CaptureDiagnosticWindowsAsync, CaptureTaskTruthDiagnosticsAsync);
+            _diagnosticsServer = new DebugHostDiagnosticsServer(_diagnosticsSettings, CaptureDiagnosticsAsync, AppendDebugEntry, CaptureTaskTruthDiagnosticsAsync);
             await _diagnosticsServer.StartAsync();
         }
         catch (Exception ex)
@@ -999,36 +999,12 @@ public partial class MainWindow : Window
                     "/debug/projection",
                     "/debug/events",
                     "/debug/diagnostic-snapshot",
-                    "/debug/diagnostic-windows",
-                    "/debug/diagnostic-windows/export",
-                    "/debug/diagnostic-windows/latest",
-                    "/debug/diagnostic-windows/current",
                     "/debug/task-truth/latest",
                     "/debug/task-truth/export",
                 ],
                 redaction),
             hostState,
             control,
-            redaction);
-    }
-
-    internal async Task<DebugHostDiagnosticWindowsSnapshot> CaptureDiagnosticWindowsAsync(CancellationToken cancellationToken)
-    {
-        var windows = await ControlSurface.ExportDiagnosticTraceWindowsAsync(cancellationToken);
-        var redaction = new DebugHostDiagnosticsRedaction(
-            IncludeText: false,
-            MaxTextChars: 0,
-            IncludeToolInputs: false,
-            IncludePaths: false,
-            IncludeRawPayload: false);
-        return new DebugHostDiagnosticWindowsSnapshot(
-            "debug-host-diagnostic-windows.v1",
-            windows.CapturedAtUtc,
-            windows.RetentionLimit,
-            windows.EventLimitPerWindow,
-            windows.DroppedWindowCount,
-            windows.Current is null ? null : DebugHostDiagnosticWindow.From(windows.Current, redaction),
-            windows.Completed.Select(window => DebugHostDiagnosticWindow.From(window, redaction)).ToArray(),
             redaction);
     }
 

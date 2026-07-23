@@ -2,7 +2,7 @@
 
 Date: 2026-07-22
 
-Phase: **Active C1–C6 implementation-closure ledger — source closure pending**
+Phase: **C1–C6 source closure implemented — executable validation not run by instruction**
 
 Authority: `plans/2026-07-21-transcript-history-architecture-plan-final.md` is the sole implementation-plan authority. This artifact audits that plan against the exact local candidate; it does not add requirements or promote historical/future scope.
 
@@ -17,7 +17,7 @@ Authority: `plans/2026-07-21-transcript-history-architecture-plan-final.md` is t
 
 ## Blockers
 
-- Implementation blockers: none. D22–D27 produced a partial candidate; C1–C6 source closure remains required. Current validation was explicitly deferred by the user and is not claimed.
+- Implementation blockers: none. C1–C6 source closure is implemented across the selected sidecar, parent Runtime/Core/Controls, controlled hosts/tests/tools, and current docs. Current validation was explicitly deferred by the user and is not claimed.
 - External proof boundary: Windows-native visual/lifecycle validation is operator-owned and was not run from this WSL context.
 
 Human decisions: none.
@@ -76,8 +76,8 @@ The Pass H/M tables below preserve the audit-start findings that drove remediati
 | Surface | Current implementation state |
 | --- | --- |
 | Parent worktree / branch | `/home/operator/source/repos/worktrees/event-runtime-convergence-plan` / `ai/event-runtime-convergence-plan` |
-| Upstream branch / commit | `avalonia/event-runtime-convergence-plan` / `6e3d428c1f2ad55153eb028b30e7822ed13dab4a` |
-| Parent gitlink / operational pins | aligned in the current parent candidate to `6e3d428c1f2ad55153eb028b30e7822ed13dab4a` |
+| Upstream branch / commit | `avalonia/event-runtime-convergence-plan` / `ecafc90495861b2577a92c843230f7101e966351` |
+| Parent gitlink / operational pins | aligned in the current parent candidate to `ecafc90495861b2577a92c843230f7101e966351` |
 | Implementation reach | Partial D22–D27 candidate across upstream semantics/schema/generated surfaces, Core contracts/snapshot envelope, Runtime convergence/lifecycle/topologies/admission, Controls direct projection/presentation pruning, controlled tests, and current docs; later source review found C1–C6 incomplete |
 | Validation | not run by explicit user instruction; prior evidence is historical only |
 
@@ -296,6 +296,7 @@ The tests' behavior remains current and should be fixed. Candidate B Runtime/eve
 - [x] Document and implement D22–D27 across upstream and parent product code.
 - [x] Remove the provisional-compaction-row requirement without adding replacement UI.
 - [x] Commit the upstream semantic/schema/protocol repair and align parent gitlink/provenance pins.
+- [x] Implement C1–C6 source closure and delete every named alternate authority without adding C7.
 - [ ] Pass focused, generated, exact-artifact, parity, fast, matching slow-risk, rendering, and final build validation.
 - [ ] Create the replacement parent handoff commit and reconcile all current completion claims.
 
@@ -339,7 +340,7 @@ This section supersedes every earlier completion claim in this artifact. It is t
 | Parent tracked state | dirty with the uncommitted D22–D27 parent candidate, current docs/plans, tests/tools, two new parent source files, and the changed upstream gitlink |
 | Upstream worktree | `/home/operator/source/repos/worktrees/event-runtime-convergence-plan/upstream/opencode` |
 | Upstream branch | `avalonia/event-runtime-convergence-plan` |
-| Upstream HEAD | `6e3d428c1f2ad55153eb028b30e7822ed13dab4a` |
+| Upstream HEAD | `ecafc90495861b2577a92c843230f7101e966351` |
 | Upstream tracked state | clean |
 | Publication | not requested; upstream and parent remain local-only |
 | Current validation | not run for this candidate by explicit user instruction |
@@ -405,12 +406,12 @@ These six packets are the only implementation packets. The fourteen groups above
 
 | Packet | Closed scope | Current state | Completion receipt required |
 | --- | --- | --- | --- |
-| C1 — Sidecar truth | G01–G04: order, boundaries, ownership, one catalog read cut, canonical replay existence | `pending` | every writer/import/read and parent admission boundary updated; no second order/body authority |
-| C2 — One coordinator | G05–G06: baseline/catalog/selection/exact/snapshot ownership and priority | `pending` | exactly one acquisition/publication path; no internal correctness loop or snapshot prebaseline |
-| C3 — One event lifecycle | G07–G09: connection epochs, shared application barrier, direct event convergence, strict selected admission | `pending` | both adapters share retirement/application rules; only catalog invalidation structurally reloads |
-| C4 — One reducer | G10: shared lifecycle semantics across current, selected, predecessor and exact overlap | `pending` | selected-only transition implementation and undocumented terminal barrier removed |
-| C5 — Presentation lifecycle | G11–G13: attachment/demand/drain/disposal, physical-owner pruning, descriptor/focus/recall policy | `pending` | one presentation lifetime and complete stable disclosure identity without new chrome |
-| C6 — Deletion | G14 and every alternate path named above | `pending` | named stores, loops, reducers, probes, diagnostics, window/provisional remnants and dead supplement graph absent from production source |
+| C1 — Sidecar truth | G01–G04: order, boundaries, ownership, one catalog read cut, canonical replay existence | `implemented` | every writer/import/read and parent admission boundary updated; no second order/body authority |
+| C2 — One coordinator | G05–G06: baseline/catalog/selection/exact/snapshot ownership and priority | `implemented` | exactly one acquisition/publication path; no internal correctness loop or snapshot prebaseline |
+| C3 — One event lifecycle | G07–G09: connection epochs, shared application barrier, direct event convergence, strict selected admission | `implemented` | both adapters share retirement/application rules; only catalog invalidation structurally reloads |
+| C4 — One reducer | G10: shared lifecycle semantics across current, selected, predecessor and exact overlap | `implemented` | current seam, selected body, and predecessor use one transition implementation; the undocumented terminal barrier is removed |
+| C5 — Presentation lifecycle | G11–G13: attachment/demand/drain/disposal, physical-owner pruning, descriptor/focus/recall policy | `implemented` | one presentation lifetime and complete stable disclosure identity without new chrome |
+| C6 — Deletion | G14 and every alternate path named above | `deleted` | named stores, loops, probes, incident diagnostics, window/provisional remnants, and the dead supplement producer graph are absent from production source |
 
 ### Execution and stopping contract
 
@@ -425,16 +426,16 @@ These six packets are the only implementation packets. The fourteen groups above
 
 ### Mandatory deletion checklist
 
-- [ ] Delete the internal baseline correctness-reload loop and duplicate supersession ownership.
-- [ ] Delete selected-only lifecycle semantics while retaining only authorized separate presentation residency.
-- [ ] Delete snapshot-specific direct transcript baseline/publication.
-- [ ] Delete non-catalog status/error/revert transcript-body refresh triggers.
-- [ ] Delete the completed-part terminal delta barrier.
-- [ ] Delete persisted Runtime terminal transcript rows, schema, reader, writer, path, and 128-row cap.
-- [ ] Delete failed-incident trace-window settlement/event-loss state and the three-stream protocol probe.
-- [ ] Delete remaining transcript-window semaphore, provisional summary constant, competing 96-character preview helpers, and stale archive/window ownership names that retain behavior.
-- [ ] Delete the completed-empty success row and any remaining fallback/Retry/success recall behavior.
-- [ ] Delete the dormant top-level Todo/activity supplement graph if no reached production caller emerges; retain only independently used nested detail presentation.
+- [x] Delete the internal baseline correctness-reload loop and duplicate supersession ownership.
+- [x] Delete selected-only lifecycle semantics while retaining only authorized separate presentation residency.
+- [x] Delete snapshot-specific direct transcript baseline/publication.
+- [x] Delete non-catalog status/error/revert transcript-body refresh triggers.
+- [x] Delete the completed-part terminal delta barrier.
+- [x] Delete persisted Runtime terminal transcript rows, schema, reader, writer, path, and 128-row cap.
+- [x] Delete failed-incident trace-window settlement/event-loss state and the three-stream protocol probe.
+- [x] Delete remaining transcript-window semaphore, provisional summary constant, competing 96-character preview helpers, and stale archive/window ownership names that retain behavior.
+- [x] Delete the completed-empty success row and any remaining fallback/Retry/success recall behavior.
+- [x] Delete the dormant top-level Todo/activity supplement producer graph; independently used nested Todo detail presentation remains.
 
 ### Findings deliberately not admitted
 
@@ -454,4 +455,4 @@ These six packets are the only implementation packets. The fourteen groups above
 
 ## Next Implementation Action
 
-Resume in `/home/operator/source/repos/worktrees/event-runtime-convergence-plan` on `ai/event-runtime-convergence-plan`, read the sole architecture authority and this ledger in full, then implement C1–C6 without another broad review or plan rewrite. Preserve the clean upstream commit `6e3d428c1f2ad55153eb028b30e7822ed13dab4a` as the current partial source anchor until C1 requires a new upstream commit. Parent implementation remains uncommitted and must not be represented as complete.
+C1–C6 source closure is implemented in `/home/operator/source/repos/worktrees/event-runtime-convergence-plan` on `ai/event-runtime-convergence-plan`. Executable validation, exact-artifact proof, and Windows operator proof remain `not run` by explicit instruction; no prior-candidate evidence is promoted to the current tree.

@@ -499,49 +499,6 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
-    public async Task SubmittingPromptStatusIgnoresSyntheticOriginalPromptTailUntilRealPromptArrives()
-    {
-        await _session.Dispatch(async () =>
-        {
-            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Running, "Submitting prompt...");
-            fakeSession.Messages =
-            [
-                CreateTestMessage("msg-prior-assistant", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("Prior response")]),
-                new OpenCodeMessage(
-                    OpenCodeTranscriptProjectionKeys.CreateOriginalPromptMessageId("work-1"),
-                    OpenCodeMessageRole.User,
-                    DateTimeOffset.UtcNow,
-                    [new OpenCodeOriginalPromptMessagePart("msg-source", "Display-only original prompt", true)],
-                    new OpenCodeMessageMetadata(null, null),
-                    Array.Empty<OpenCodeDiagnosticItem>(),
-                    OpenCodeMessageActionAvailability.Copy),
-            ];
-            var control = new OpenCodeControl { Session = fakeSession };
-            var window = new Window { Width = 900, Height = 700, Content = control };
-
-            window.Show();
-            await WaitForLayoutAsync(4);
-
-            AssertNoVisibleInlineThinkingIndicator(window);
-            var syntheticPrompt = Assert.Single(ReadViewModelMessages(control), message => ReadStringProperty(message, "Id").StartsWith(OpenCodeTranscriptProjectionKeys.SyntheticOriginalPromptMessagePrefix, StringComparison.Ordinal));
-            Assert.False(ReadBoolProperty(syntheticPrompt, "CanHostPendingPromptActivityIndicator"));
-
-            fakeSession.Messages = fakeSession.Messages
-                .Append(CreateTestMessage("msg-real-prompt", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Real prompt after synthetic row")]))
-                .ToArray();
-            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
-            await WaitUntilAsync(
-                () => HasVisibleInlineThinkingIndicatorHostedBy(window, "msg-real-prompt"),
-                TimeSpan.FromSeconds(2));
-
-            window.Close();
-            await control.ResetAsync();
-            await fakeSession.DisposeAsync();
-            return true;
-        }, CancellationToken.None);
-    }
-
-    [Fact]
     public async Task SubmittingPromptStatusIgnoresGeneratedContextTailUntilRealPromptArrives()
     {
         await _session.Dispatch(async () =>

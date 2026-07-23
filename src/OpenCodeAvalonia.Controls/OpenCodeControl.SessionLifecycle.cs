@@ -10,7 +10,7 @@ namespace OpenCodeAvalonia.Controls;
 
 public partial class OpenCodeControl
 {
-    private readonly List<Visual> _archiveVisibilityAncestors = [];
+    private readonly List<Visual> _presentationVisibilityAncestors = [];
     private bool _transcriptPresentationAttached;
 
     private void EnsureCanAssignSession(IOpenCodeSession? session)
@@ -217,7 +217,7 @@ public partial class OpenCodeControl
     {
         _isAttachedToVisualTree = true;
         AttachTranscriptPresentationIfNeeded();
-        TrackArchiveVisibilityAncestors();
+        TrackPresentationVisibilityAncestors();
         EnsureTranscriptScrollViewer();
         _transcriptFollowQueued = false;
         QueueTranscriptAutoFollow();
@@ -252,8 +252,8 @@ public partial class OpenCodeControl
     {
         _isAttachedToVisualTree = false;
         DetachTranscriptPresentationIfNeeded(_activeSession);
-        UntrackArchiveVisibilityAncestors();
-        CancelActiveArchiveMaterialization();
+        UntrackPresentationVisibilityAncestors();
+        ResetSelectedCompactionPresentation();
         RunUiAction(DrainPresentationAsync);
         _thinkingAnimationTimer.Stop();
         _startupOverlayHideTimer.Stop();
@@ -289,35 +289,35 @@ public partial class OpenCodeControl
         _transcriptPresentationAttached = false;
     }
 
-    private void TrackArchiveVisibilityAncestors()
+    private void TrackPresentationVisibilityAncestors()
     {
-        UntrackArchiveVisibilityAncestors();
-        _archiveVisibilityAncestors.Add(this);
-        _archiveVisibilityAncestors.AddRange(this.GetVisualAncestors());
-        foreach (var visual in _archiveVisibilityAncestors)
+        UntrackPresentationVisibilityAncestors();
+        _presentationVisibilityAncestors.Add(this);
+        _presentationVisibilityAncestors.AddRange(this.GetVisualAncestors());
+        foreach (var visual in _presentationVisibilityAncestors)
         {
-            visual.PropertyChanged += OnArchiveVisibilityPropertyChanged;
+            visual.PropertyChanged += OnPresentationVisibilityPropertyChanged;
         }
     }
 
-    private void UntrackArchiveVisibilityAncestors()
+    private void UntrackPresentationVisibilityAncestors()
     {
-        foreach (var visual in _archiveVisibilityAncestors)
+        foreach (var visual in _presentationVisibilityAncestors)
         {
-            visual.PropertyChanged -= OnArchiveVisibilityPropertyChanged;
+            visual.PropertyChanged -= OnPresentationVisibilityPropertyChanged;
         }
 
-        _archiveVisibilityAncestors.Clear();
+        _presentationVisibilityAncestors.Clear();
     }
 
-    private void OnArchiveVisibilityPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    private void OnPresentationVisibilityPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
         if (e.Property != Visual.IsVisibleProperty || IsEffectivelyVisible)
         {
             return;
         }
 
-        CancelActiveArchiveMaterialization();
+        ResetSelectedCompactionPresentation();
         RunUiAction(DrainPresentationAsync);
     }
 
@@ -494,6 +494,9 @@ public partial class OpenCodeControl
             reasoningFocusGeneration = ++_reasoningFocusRestoreGeneration;
             reasoningFocusRequest = GetFocusedReasoningRestoreRequest();
         }
+        var compactionFocusRequest = scope.HasFlag(OpenCodeControlSyncScope.Transcript)
+            ? GetFocusedCompactionRestoreRequest()
+            : null;
 
         var toolFocusGeneration = ++_toolFocusRestoreGeneration;
         var toolFocusRequest = scope.HasFlag(OpenCodeControlSyncScope.Transcript)
@@ -519,12 +522,12 @@ public partial class OpenCodeControl
             || scope.HasFlag(OpenCodeControlSyncScope.State)
             || scope.HasFlag(OpenCodeControlSyncScope.Capabilities))
         {
-            var archiveDrain = BeginArchiveDrainIfInvalid(out var startedArchiveDrain);
-            if (archiveDrain is not null)
+            var presentationDrain = BeginPresentationDrainIfInvalid(out var startedPresentationDrain);
+            if (presentationDrain is not null)
             {
-                if (startedArchiveDrain)
+                if (startedPresentationDrain)
                 {
-                    _ = ResumeSyncAfterArchiveDrainAsync(archiveDrain, scope);
+                    _ = ResumeSyncAfterPresentationDrainAsync(presentationDrain, scope);
                 }
 
                 return;
@@ -544,6 +547,7 @@ public partial class OpenCodeControl
         _viewModel.SyncFromSession(activeSession, scope, normalizedSessionBoundTasks ?? _lastPublishedSessionBoundTasks, EffectiveFeatureToggles(), DiagnosticsEnabled, AllowsOperatorInput, IsInteractive, AllowsMonitorChildSessionApprovalActions, HeaderTitle);
         RestoreReasoningFocus(reasoningFocusRequest, reasoningFocusGeneration);
         RestoreToolFocus(toolFocusRequest, toolFocusGeneration);
+        RestoreCompactionFocus(compactionFocusRequest);
         _lastToolActivityPresentationFingerprint = CreateToolActivityPresentationFingerprint(activeSession);
         UpdateRecordedUserMessageState(activeSession.Messages);
         if (scope.HasFlag(OpenCodeControlSyncScope.Transcript)
@@ -657,19 +661,19 @@ public partial class OpenCodeControl
         }
     }
 
-    private async Task ResumeSyncAfterArchiveDrainAsync(Task archiveDrain, OpenCodeControlSyncScope scope)
+    private async Task ResumeSyncAfterPresentationDrainAsync(Task presentationDrain, OpenCodeControlSyncScope scope)
     {
         try
         {
-            await archiveDrain.ConfigureAwait(false);
+            await presentationDrain.ConfigureAwait(false);
         }
         finally
         {
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
-                if (ReferenceEquals(_archivePreSyncDrainTask, archiveDrain))
+                if (ReferenceEquals(_presentationPreSyncDrainTask, presentationDrain))
                 {
-                    _archivePreSyncDrainTask = null;
+                    _presentationPreSyncDrainTask = null;
                 }
 
                 QueueSyncFromSession(scope);
@@ -729,6 +733,42 @@ public partial class OpenCodeControl
     }
 
     private sealed record ToolFocusRestoreRequest(
+        string ExpansionKey,
+        IInputElement OriginalFocusedElement);
+
+    private CompactionFocusRestoreRequest? GetFocusedCompactionRestoreRequest()
+    {
+        var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
+        return focused is Button
+        {
+            CommandParameter: OpenCodeCompactionSummaryViewItem summary,
+            Name: "CompactionSummaryToggleButton",
+        }
+            ? new CompactionFocusRestoreRequest(summary.ExpansionKey, focused)
+            : null;
+    }
+
+    private void RestoreCompactionFocus(CompactionFocusRestoreRequest? request)
+    {
+        if (request is null) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            var target = this.GetVisualDescendants()
+                .OfType<Button>()
+                .FirstOrDefault(candidate => candidate.Name == "CompactionSummaryToggleButton"
+                    && candidate.CommandParameter is OpenCodeCompactionSummaryViewItem summary
+                    && string.Equals(summary.ExpansionKey, request.ExpansionKey, StringComparison.Ordinal));
+            var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
+            if (target is not null
+                && !ReferenceEquals(focused, target)
+                && (focused is null || ReferenceEquals(focused, request.OriginalFocusedElement)))
+            {
+                target.Focus();
+            }
+        }, DispatcherPriority.Loaded);
+    }
+
+    private sealed record CompactionFocusRestoreRequest(
         string ExpansionKey,
         IInputElement OriginalFocusedElement);
 

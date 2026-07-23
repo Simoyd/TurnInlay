@@ -371,7 +371,7 @@ public partial class OpenCodeControl
                     EffectiveFeatureToggles().ShowChildSessions);
             }
 
-            RequestArchiveMaterializationTransition(summary);
+            RequestSelectedCompactionRegionTransition(summary);
         }
 
         QueueTranscriptDetailAnchorRestore(control, _transcriptDetailAnchorGeneration, 0);
@@ -1145,7 +1145,7 @@ public partial class OpenCodeControl
 
     private void OnCopyCodeBlockClick(object? sender, RoutedEventArgs e)
     {
-        if (IsArchiveMaterializedActionSource(sender))
+        if (IsHistoricalCompactionActionSource(sender))
         {
             return;
         }
@@ -1168,7 +1168,7 @@ public partial class OpenCodeControl
 
     private void OnCopyTextBlockClick(object? sender, RoutedEventArgs e)
     {
-        if (IsArchiveMaterializedActionSource(sender))
+        if (IsHistoricalCompactionActionSource(sender))
         {
             return;
         }
@@ -1208,7 +1208,7 @@ public partial class OpenCodeControl
 
     private void OnCopyToolFieldClick(object? sender, RoutedEventArgs e)
     {
-        if (IsArchiveMaterializedActionSource(sender))
+        if (IsHistoricalCompactionActionSource(sender))
         {
             return;
         }
@@ -1233,7 +1233,7 @@ public partial class OpenCodeControl
 
     private void OnOpenExternalClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        if (IsArchiveMaterializedActionSource(sender))
+        if (IsHistoricalCompactionActionSource(sender))
         {
             return;
         }
@@ -1251,7 +1251,7 @@ public partial class OpenCodeControl
 
     private void OnRichProseLinkOpenRequested(object? sender, OpenCodeRichProseLinkRequestedEventArgs e)
     {
-        if (IsArchiveMaterializedActionSource(sender))
+        if (IsHistoricalCompactionActionSource(sender))
         {
             return;
         }
@@ -1269,7 +1269,7 @@ public partial class OpenCodeControl
 
     private void OnRichProseLinkContextMenuOpened(object? sender, EventArgs e)
     {
-        if (IsArchiveMaterializedActionSource(sender))
+        if (IsHistoricalCompactionActionSource(sender))
         {
             return;
         }
@@ -1282,7 +1282,7 @@ public partial class OpenCodeControl
 
     private void OnRichProseLinkCopyRequested(object? sender, OpenCodeRichProseLinkCopyRequestedEventArgs e)
     {
-        if (IsArchiveMaterializedActionSource(sender))
+        if (IsHistoricalCompactionActionSource(sender))
         {
             return;
         }
@@ -1376,7 +1376,7 @@ public partial class OpenCodeControl
 
     private void OnChildSessionClick(object? sender, RoutedEventArgs e)
     {
-        if (IsArchiveMaterializedActionSource(sender)
+        if (IsHistoricalCompactionActionSource(sender)
             || sender is not Button { CommandParameter: OpenCodeSessionReference reference })
         {
             return;
@@ -1388,18 +1388,10 @@ public partial class OpenCodeControl
             new OpenCodeSessionNavigationRequestedEventArgs(new OpenCodeSessionNavigationRequest(reference, OpenCodeSessionNavigationDirection.Specific, "child-session")));
     }
 
-    private static bool IsArchiveMaterializedActionSource(object? sender)
+    private static bool IsHistoricalCompactionActionSource(object? sender)
     {
         return sender is Visual visual
-               && visual.GetVisualAncestors().OfType<Control>().Any(static ancestor => ancestor.Classes.Contains("archiveMaterializedRegion"));
-    }
-
-    private void OnRetryCompactionRecallClick(object? sender, RoutedEventArgs e)
-    {
-        if (sender is Button { CommandParameter: OpenCodeCompactionSummaryViewItem summary })
-        {
-            RequestArchiveMaterializationTransition(summary);
-        }
+               && visual.GetVisualAncestors().OfType<Control>().Any(static ancestor => ancestor.Classes.Contains("historicalCompactionRegion"));
     }
 
     private static bool TryCreateExternalRequest(object? parameter, out OpenCodeExternalOpenRequest request, out string? messageId)

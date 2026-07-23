@@ -2,7 +2,7 @@
 
 Date: 2026-07-22
 
-Phase: **C1–C6 source closure required — D22–D27 candidate is not implementation-complete**
+Phase: **C1–C6 source closure implemented — executable validation not run by instruction**
 
 Planning state: frozen F1 digest `1ecf2418bc23f844107ed9eea6a150f1e515f7bac03106c0c2099ee2f5b998a9` remains the reviewed architecture baseline. The initial D22–D27 remediation candidate did not close that architecture in production source. A later user-authorized six-lane production-source review (`session-id-0047`, `session-id-0046`, `session-id-0045`, `session-id-0044`, `session-id-0043`, and `session-id-0042`) found that canonical sidecar integrity, one acquisition owner, one application/lifecycle reducer, presentation retirement, and mandatory deletion are still incomplete. Owner synthesis in `plans/2026-07-22-transcript-history-implementation-gap-analysis.md` freezes those findings into six closure packets C1–C6. Candidate B remains the architecture; no replacement framework or further broad discovery is admitted. The next implementation run must close that fixed ledger without stopping at a partial patch or allowing review findings to create C7. Prior validation remains historical evidence and affected gates must rerun only after source closure. No replay, source sequence, FIFO, polling, fallback, compatibility reader, nested scroller, or whole-timeline virtualization is authorized.
 
@@ -30,7 +30,7 @@ These are the final adopted planning decisions:
 ## Blockers
 
 - Planning blockers: none.
-- Candidate B implementation: incomplete. The current D22–D27 working-tree candidate at upstream `6e3d428c1f2ad55153eb028b30e7822ed13dab4a` still requires C1–C6 closure across sidecar truth, Runtime coordinator/application/reducer ownership, presentation lifecycle, Controls identity, and deletion of old authorities.
+- Candidate B source implementation: C1–C6 is closed across sidecar truth, Runtime coordinator/application/reducer ownership, presentation lifecycle, Controls identity, and deletion of old authorities. Executable validation remains not run by explicit instruction.
 - Repository-green status: not established for this replacement candidate because the user explicitly requested implementation only and directed that no builds or tests run.
 - Windows-native visual/lifecycle evidence remains operator-owned and is not runnable from WSL.
 
@@ -368,7 +368,7 @@ Rejected reviewer candidates: a follow-on legacy cleanup migration, a new event-
 - [x] Produce the initial D22–D27 remediation candidate without introducing replay, source sequencing, FIFO, polling, fallback, or compatibility.
 - [x] Delete the provisional-compaction-row requirement and preserve the existing completed-region disclosure without replacement chrome.
 - [x] Complete the user-authorized six-lane post-candidate production-source review and consolidate its thirty raw observations into fourteen root mechanisms and the fixed C1–C6 closure ledger.
-- [ ] Close C1–C6 in one uninterrupted implementation run: sidecar truth, one coordinator, one event lifecycle, one reducer, presentation lifecycle, and deletion.
+- [x] Close C1–C6 in one uninterrupted implementation run: sidecar truth, one coordinator, one event lifecycle, one reducer, presentation lifecycle, and deletion.
 - [ ] Rebuild and validate the exact selected sidecar, production synchronization paths, Controls projection, snapshots, generated output, and canonical solution.
 - [ ] Create replacement clean upstream-plus-parent local handoff commits.
 
@@ -397,8 +397,8 @@ Rejected reviewer candidates: a follow-on legacy cleanup migration, a new event-
 | Desktop synchronization parity inventory | passed 22/22 through production Runtime/coordinator/reducer with thin managed/advanced adapter cases | borrowed Desktop semantics have executable production-path coverage | no helper-only substitution |
 | Canonical solution fast route | two consecutive final serialized runs pass all projects: Core 34, Runtime 1,345 with 12 existing skips, Controls 544, DebugHost 86, Zellij 327, LSP Broker 13, Live Smoke 24 | repository-wide fast proof is green; an earlier unrelated Zellij compositor ownership initialization failure passed exact rerun before both green canonical runs | no suppression or out-of-scope mutation |
 | Zellij eight-failure deep review | `session-id-0055` complete; UI precedent `session-id-0054` complete; exact eight 8/8 and full project 327/327 pass | one direct SampleHost status repair, stable latest-generation helper, eight reached tests, and one same-mechanism workspace-removal sibling repaired; no new UI or Candidate B core architecture | no baseline comparison, retry, timer, status framework, or harness replacement |
-| D22–D27 initial production-source review | six read-only lanes complete; owner synthesis produced the initial remediation candidate | superseded as a completion claim by the later C1–C6 closure review; upstream remains `6e3d428c1f2ad55153eb028b30e7822ed13dab4a` | no provisional row, replacement framework, replay, sequence, FIFO, polling, fallback, or compatibility admitted |
-| C1–C6 closure review | six production-source lanes complete; receipts and consolidated source evidence are recorded in the implementation-gap ledger | source closure is pending; no current build/test/artifact claim exists | no more broad review before the fixed closure ledger is implemented |
+| D22–D27 initial production-source review | six read-only lanes complete; owner synthesis produced the initial remediation candidate | superseded as a completion claim by the later C1–C6 closure review; final C1 upstream source is `ecafc90495861b2577a92c843230f7101e966351` | no provisional row, replacement framework, replay, sequence, FIFO, polling, fallback, or compatibility admitted |
+| C1–C6 closure review | six production-source lanes complete; receipts and consolidated source evidence are recorded in the implementation-gap ledger | source closure is implemented; no current build/test/artifact claim exists | no additional broad review or C7 |
 | Upstream typecheck | known baseline remains: Core 1 unrelated error; Opencode 12 unrelated errors | focused upstream tests, exact sidecar build, and clean SDK regeneration provide candidate source/artifact proof | no typecheck-error suppression |
 
 ## Next Action

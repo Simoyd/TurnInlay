@@ -854,6 +854,43 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task AdvancedSelectedStreamRejectsMalformedUtf8Terminally()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(() => server.EventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+
+        server.PushRawEventBytes([0xFF, 0xFE, (byte)'\n', (byte)'\n']);
+
+        await WaitUntilAsync(() => session.State == OpenCodeSessionState.Faulted, TimeSpan.FromSeconds(3));
+        await Task.Delay(100);
+        Assert.Single(server.EventRequestPaths);
+    }
+
+    [Fact]
+    public async Task AdvancedSelectedStreamDoesNotEnterManagedChildLifecycleLane()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        await WaitUntilAsync(() => server.EventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+        var childRequests = server.CountRequests($"/session/{session.SessionId}/children");
+
+        server.PushEventWithoutTranscriptProjection("session.created", new
+        {
+            sessionID = "ses-child",
+            info = new { id = "ses-child", parentID = session.SessionId },
+        });
+
+        await WaitUntilAsync(
+            () => session.ExportDiagnosticSnapshot().Events.Any(entry =>
+                entry.EventType == "session.created"
+                && entry.Action == "ignored-session-mismatch"),
+            TimeSpan.FromSeconds(3));
+        Assert.Equal(childRequests, server.CountRequests($"/session/{session.SessionId}/children"));
+        Assert.NotEqual(OpenCodeSessionState.Faulted, session.State);
+    }
+
+    [Fact]
     public async Task RunningTaskToolStateMetadataPublishesLiveChildSessionReferenceBeforeChildrenRefresh()
     {
         using var server = new FakeOpenCodeServer();
@@ -3739,43 +3776,6 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
-    public async Task DiagnosticRefreshSummariesIncludeSafeRoutePlanMetadata()
-    {
-        using var server = new FakeOpenCodeServer();
-        await using var session = await server.CreateSessionAsync();
-
-        await session.SubmitAsync("diagnostic route metadata");
-        await InvokeRefreshAllAsync(
-            session,
-            OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.State,
-            CancellationToken.None,
-            "submit",
-            direct: true);
-
-        await WaitUntilAsync(
-            () =>
-            {
-                var trace = session.ExportDiagnosticTraceWindows();
-                return trace.Current?.RefreshSummaries.Any(summary => summary.Source == "submit") == true
-                    || trace.Completed.Any(window => window.RefreshSummaries.Any(summary => summary.Source == "submit"));
-            },
-            TimeSpan.FromSeconds(3));
-
-        var trace = session.ExportDiagnosticTraceWindows();
-        var summary = trace.Current?.RefreshSummaries.LastOrDefault(item => item.Source == "submit")
-            ?? trace.Completed.Reverse().SelectMany(window => window.RefreshSummaries.Reverse()).First(item => item.Source == "submit");
-        Assert.Equal("FastTranscriptRepair", summary.RoutePlan);
-        Assert.Contains("session.transcript-baseline", summary.SelectedRoutes, StringComparison.Ordinal);
-        Assert.Contains("session.status", summary.SelectedRoutes, StringComparison.Ordinal);
-        Assert.DoesNotContain("work-boundary", summary.SelectedRoutes, StringComparison.Ordinal);
-        Assert.DoesNotContain("work-boundary", summary.SkippedRoutes, StringComparison.Ordinal);
-        Assert.Contains("permission", summary.SkippedRoutes, StringComparison.Ordinal);
-        Assert.DoesNotContain(session.SessionId, summary.RoutePlan, StringComparison.Ordinal);
-        Assert.DoesNotContain(session.SessionId, summary.SelectedRoutes, StringComparison.Ordinal);
-        Assert.DoesNotContain(session.SessionId, summary.SkippedRoutes, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public async Task EventStreamConnectsWithActiveSessionFilterAndKeepsLocalSessionFiltering()
     {
         using var server = new FakeOpenCodeServer();
@@ -3850,40 +3850,6 @@ public sealed class OpenCodeRuntimeSessionTests
 
         await session.SubmitAsync("baseline complete");
         Assert.Equal(promptRequests + 1, server.CountRequests($"/session/{session.SessionId}/prompt_async"));
-    }
-
-    [Fact]
-    public async Task StreamDiagnosticsSendsPromptCorrelationAndRetainsUpstreamSnapshotWithoutRawPrompt()
-    {
-        var previous = Environment.GetEnvironmentVariable(OpenCodeRuntimeStreamDiagnostics.EnvironmentVariableName);
-        try
-        {
-            Environment.SetEnvironmentVariable(OpenCodeRuntimeStreamDiagnostics.EnvironmentVariableName, "1");
-            using var server = new FakeOpenCodeServer();
-            await using var session = await server.CreateSessionAsync();
-
-            await session.SubmitAsync("SECRET_STREAM_DIAGNOSTIC_PROMPT");
-
-            Assert.Matches("^ocav-[a-f0-9]{24}$", server.LastPromptDiagnosticHeader ?? string.Empty);
-            await WaitUntilAsync(
-                () => session.ExportDiagnosticTraceWindows().Current?.UpstreamChain.EventCount > 0,
-                TimeSpan.FromSeconds(3));
-            var window = session.ExportDiagnosticTraceWindows().Current!;
-            var json = JsonSerializer.Serialize(window);
-
-            Assert.True(window.UpstreamChain.Enabled);
-            Assert.Equal("opencode.avalonia.stream.diagnostics.v1", window.UpstreamChain.SchemaMarker);
-            Assert.True(window.UpstreamChain.CorrelationMatched);
-            Assert.True(window.RouteCorrelation.PromptCorrelationLabelSent);
-            Assert.True(window.RouteCorrelation.UpstreamRouteCorrelationMatched);
-            Assert.True(window.ProtocolProbe.Enabled);
-            Assert.Contains(window.Events, entry => entry.Phase == "route-correlation" && entry.Action == "header-sent");
-            Assert.DoesNotContain("SECRET_STREAM_DIAGNOSTIC_PROMPT", json, StringComparison.Ordinal);
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable(OpenCodeRuntimeStreamDiagnostics.EnvironmentVariableName, previous);
-        }
     }
 
     [Fact]
@@ -4052,222 +4018,6 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
-    public async Task DiagnosticEventLossTreeSelectsFirstMissingAdjacentUpstreamHop()
-    {
-        await using var session = CreateUninitializedSessionWithCredentials(
-            OpenCodeSidecarConnectionCredentials.CreateForTesting("opencodeavalonia", "test-password"));
-        const string correlation = "ocav-111111111111111111111111";
-
-        InvokeStartDiagnosticTraceWindow(session, "submit", correlation);
-        InvokeRecordUpstreamStreamDiagnostics(session, correlation,
-            new { seq = 1, relativeMs = 1, stage = "provider.stream", action = "chunk", eventType = "text-delta", length = 5, correlation },
-            new { seq = 2, relativeMs = 2, stage = "session.updatePartDelta", action = "returned", eventType = "message.part.delta", correlation },
-            new { seq = 3, relativeMs = 3, stage = "bus.publish", action = "published", eventType = "message.part.delta", correlation });
-
-        var window = session.ExportDiagnosticTraceWindows().Current;
-
-        Assert.NotNull(window);
-        Assert.Equal("processor-delta-missing", window!.EventLossTree.Classification);
-        Assert.Equal("processor.delta", window.EventLossTree.FirstMissingStage);
-    }
-
-    [Fact]
-    public async Task DiagnosticEventLossTreeRequiresProviderDeltaNotStartEndOnly()
-    {
-        await using var session = CreateUninitializedSessionWithCredentials(
-            OpenCodeSidecarConnectionCredentials.CreateForTesting("opencodeavalonia", "test-password"));
-        const string correlation = "ocav-333333333333333333333333";
-
-        InvokeStartDiagnosticTraceWindow(session, "submit", correlation);
-        InvokeRecordUpstreamStreamDiagnostics(session, correlation,
-            new { seq = 1, relativeMs = 1, stage = "provider.stream", action = "start", correlation },
-            new { seq = 2, relativeMs = 2, stage = "provider.stream", action = "end", correlation });
-
-        var window = session.ExportDiagnosticTraceWindows().Current;
-
-        Assert.NotNull(window);
-        Assert.Equal("provider-boundary-missing", window!.EventLossTree.Classification);
-        Assert.Equal("provider.stream", window.EventLossTree.FirstMissingStage);
-    }
-
-    [Fact]
-    public async Task DiagnosticEventLossTreeRequiresBusPublishSuccessBeforeGlobalHop()
-    {
-        await using var session = CreateUninitializedSessionWithCredentials(
-            OpenCodeSidecarConnectionCredentials.CreateForTesting("opencodeavalonia", "test-password"));
-        const string correlation = "ocav-444444444444444444444444";
-
-        InvokeStartDiagnosticTraceWindow(session, "submit", correlation);
-        InvokeRecordUpstreamStreamDiagnostics(session, correlation,
-            new { seq = 1, relativeMs = 1, stage = "provider.stream", action = "chunk", eventType = "text-delta", length = 5, correlation },
-            new { seq = 2, relativeMs = 2, stage = "processor.delta", action = "updated", eventType = "text-delta", length = 5, correlation },
-            new { seq = 3, relativeMs = 3, stage = "session.updatePartDelta", action = "returned", eventType = "message.part.delta", correlation },
-            new { seq = 4, relativeMs = 4, stage = "bus.publish", action = "attempt", eventType = "message.part.delta", correlation });
-
-        var window = session.ExportDiagnosticTraceWindows().Current;
-
-        Assert.NotNull(window);
-        Assert.Equal("bus-publish-missing", window!.EventLossTree.Classification);
-        Assert.Equal("bus.publish", window.EventLossTree.FirstMissingStage);
-    }
-
-    [Fact]
-    public async Task DiagnosticEventLossTreeClassifiesMissingGlobalBusAfterPublishedBusHop()
-    {
-        await using var session = CreateUninitializedSessionWithCredentials(
-            OpenCodeSidecarConnectionCredentials.CreateForTesting("opencodeavalonia", "test-password"));
-        const string correlation = "ocav-555555555555555555555555";
-
-        InvokeStartDiagnosticTraceWindow(session, "submit", correlation);
-        InvokeRecordUpstreamStreamDiagnostics(session, correlation,
-            new { seq = 1, relativeMs = 1, stage = "provider.stream", action = "chunk", eventType = "text-delta", length = 5, correlation },
-            new { seq = 2, relativeMs = 2, stage = "processor.delta", action = "updated", eventType = "text-delta", length = 5, correlation },
-            new { seq = 3, relativeMs = 3, stage = "session.updatePartDelta", action = "returned", eventType = "message.part.delta", correlation },
-            new { seq = 4, relativeMs = 4, stage = "bus.publish", action = "published", eventType = "message.part.delta", correlation });
-
-        var window = session.ExportDiagnosticTraceWindows().Current;
-
-        Assert.NotNull(window);
-        Assert.Equal("global-bus-emit-missing", window!.EventLossTree.Classification);
-        Assert.Equal("global.bus", window.EventLossTree.FirstMissingStage);
-    }
-
-    [Fact]
-    public async Task DiagnosticEventLossTreeAcceptsGlobalBusSuccessBeforeRouteHop()
-    {
-        await using var session = CreateUninitializedSessionWithCredentials(
-            OpenCodeSidecarConnectionCredentials.CreateForTesting("opencodeavalonia", "test-password"));
-        const string correlation = "ocav-666666666666666666666666";
-
-        InvokeStartDiagnosticTraceWindow(session, "submit", correlation);
-        InvokeRecordUpstreamStreamDiagnostics(session, correlation,
-            new { seq = 1, relativeMs = 1, stage = "provider.stream", action = "chunk", eventType = "text-delta", length = 5, correlation },
-            new { seq = 2, relativeMs = 2, stage = "processor.delta", action = "updated", eventType = "text-delta", length = 5, correlation },
-            new { seq = 3, relativeMs = 3, stage = "session.updatePartDelta", action = "returned", eventType = "message.part.delta", correlation },
-            new { seq = 4, relativeMs = 4, stage = "bus.publish", action = "published", eventType = "message.part.delta", correlation },
-            new { seq = 5, relativeMs = 5, stage = "bus.global", action = "emit-returned", eventType = "message.part.delta", correlation });
-
-        var window = session.ExportDiagnosticTraceWindows().Current;
-
-        Assert.NotNull(window);
-        Assert.Equal("route-write-missing", window!.EventLossTree.Classification);
-        Assert.Equal("route.event.write", window.EventLossTree.FirstMissingStage);
-    }
-
-    [Fact]
-    public async Task DiagnosticEventLossTreeRejectsRouteConnectDisconnectOnly()
-    {
-        await using var session = CreateUninitializedSessionWithCredentials(
-            OpenCodeSidecarConnectionCredentials.CreateForTesting("opencodeavalonia", "test-password"));
-        const string correlation = "ocav-777777777777777777777777";
-
-        InvokeStartDiagnosticTraceWindow(session, "submit", correlation);
-        InvokeRecordUpstreamStreamDiagnostics(session, correlation,
-            new { seq = 1, relativeMs = 1, stage = "provider.stream", action = "chunk", eventType = "text-delta", length = 5, correlation },
-            new { seq = 2, relativeMs = 2, stage = "processor.delta", action = "updated", eventType = "text-delta", length = 5, correlation },
-            new { seq = 3, relativeMs = 3, stage = "session.updatePartDelta", action = "returned", eventType = "message.part.delta", correlation },
-            new { seq = 4, relativeMs = 4, stage = "bus.publish", action = "published", eventType = "message.part.delta", correlation },
-            new { seq = 5, relativeMs = 5, stage = "global.bus", action = "emit", eventType = "message.part.delta", correlation },
-            new { seq = 6, relativeMs = 6, stage = "route.event", action = "connect", correlation },
-            new { seq = 7, relativeMs = 7, stage = "route.event", action = "disconnect", correlation });
-
-        var window = session.ExportDiagnosticTraceWindows().Current;
-
-        Assert.NotNull(window);
-        Assert.Equal("route-write-missing", window!.EventLossTree.Classification);
-        Assert.Equal("route.event.write", window.EventLossTree.FirstMissingStage);
-    }
-
-    [Fact]
-    public async Task DiagnosticEventLossTreeAcceptsUsefulRouteProbeEvidence()
-    {
-        await using var session = CreateUninitializedSessionWithCredentials(
-            OpenCodeSidecarConnectionCredentials.CreateForTesting("opencodeavalonia", "test-password"));
-        const string correlation = "ocav-888888888888888888888888";
-
-        InvokeStartDiagnosticTraceWindow(session, "submit", correlation);
-        InvokeRecordUpstreamStreamDiagnostics(session, correlation,
-            new { seq = 1, relativeMs = 1, stage = "provider.stream", action = "chunk", eventType = "text-delta", length = 5, correlation },
-            new { seq = 2, relativeMs = 2, stage = "processor.delta", action = "updated", eventType = "text-delta", length = 5, correlation },
-            new { seq = 3, relativeMs = 3, stage = "session.updatePartDelta", action = "returned", eventType = "message.part.delta", correlation },
-            new { seq = 4, relativeMs = 4, stage = "bus.publish", action = "published", eventType = "message.part.delta", correlation },
-            new { seq = 5, relativeMs = 5, stage = "global.bus", action = "emit", eventType = "message.part.delta", correlation });
-        InvokeUpdateDiagnosticProtocolProbeSnapshot(session, new OpenCodeStreamingProtocolProbeSnapshot(
-            AllRoutesReadyBeforePromptPost: true,
-            SubscriptionRaceSuspected: false,
-            DroppedEventCount: 0,
-            Routes:
-            [
-                new OpenCodeStreamingProtocolProbeRouteSnapshot(
-                    RouteMode: "instance-event-filtered",
-                    ConnectState: "connected",
-                    ReadyBeforePromptPost: true,
-                    PromptPostStartedAtUtc: DateTimeOffset.UtcNow,
-                    RawEventsRead: 1,
-                    ParsedEvents: 1,
-                    MessagePartDeltaCount: 1,
-                    MessagePartUpdatedCount: 0,
-                    MessageUpdatedCount: 0,
-                    SessionStatusCount: 0,
-                    SessionErrorCount: 0,
-                    HeartbeatCount: 0,
-                    MalformedCount: 0,
-                    DroppedEventCount: 0,
-                    FirstEventAfterConnectMs: 1,
-                    FirstUsefulEventAfterPromptStartMs: 1,
-                    EndState: "active",
-                    EventShapeCategory: "bus-payload",
-                    UsefulEventCount: 3,
-                    LastUsefulEventAfterPromptStartMs: 650,
-                    MaxUsefulInterEventGapMs: 520,
-                    AverageUsefulInterEventGapMs: 324,
-                    UsefulGapOver250MsCount: 1,
-                    UsefulGapOver500MsCount: 1,
-                    UsefulGapOver1000MsCount: 0,
-                    UsefulGapOver1500MsCount: 0,
-                    BurstCount: 2,
-                    MaxUsefulEventsPerBurst: 2,
-                    DeltaLengthMin: 4,
-                    DeltaLengthMax: 8,
-                    DeltaLengthTotal: 12),
-            ]));
-
-        var window = session.ExportDiagnosticTraceWindows().Current;
-
-        Assert.NotNull(window);
-        Assert.Equal("runtime-receive-missing", window!.EventLossTree.Classification);
-        Assert.Equal("runtime.receive", window.EventLossTree.FirstMissingStage);
-        var route = Assert.Single(window.ProtocolProbe.Routes);
-        Assert.Equal(3, route.UsefulEventCount);
-        Assert.Equal(2, route.BurstCount);
-        Assert.Equal(12, route.DeltaLengthTotal);
-    }
-
-    [Fact]
-    public async Task DiagnosticEventLossTreeDoesNotTreatStatusOnlyRouteEventsAsUsefulTranscriptEvidence()
-    {
-        await using var session = CreateUninitializedSessionWithCredentials(
-            OpenCodeSidecarConnectionCredentials.CreateForTesting("opencodeavalonia", "test-password"));
-        const string correlation = "ocav-222222222222222222222222";
-
-        InvokeStartDiagnosticTraceWindow(session, "submit", correlation);
-        InvokeRecordUpstreamStreamDiagnostics(session, correlation,
-            new { seq = 1, relativeMs = 1, stage = "provider.stream", action = "chunk", eventType = "text-delta", length = 5, correlation },
-            new { seq = 2, relativeMs = 2, stage = "processor.delta", action = "observed", eventType = "text-delta", length = 5, correlation },
-            new { seq = 3, relativeMs = 3, stage = "session.updatePartDelta", action = "returned", eventType = "message.part.delta", correlation },
-            new { seq = 4, relativeMs = 4, stage = "bus.publish", action = "published", eventType = "message.part.delta", correlation },
-            new { seq = 5, relativeMs = 5, stage = "global.bus", action = "emit", eventType = "message.part.delta", correlation },
-            new { seq = 6, relativeMs = 6, stage = "route.event", action = "write", eventType = "session.status", correlation });
-        InvokeRecordDiagnosticTraceEvent(session, "sse", "received", eventType: "session.status");
-
-        var window = session.ExportDiagnosticTraceWindows().Current;
-
-        Assert.NotNull(window);
-        Assert.Equal("route-write-missing", window!.EventLossTree.Classification);
-        Assert.Equal("route.event.write", window.EventLossTree.FirstMissingStage);
-    }
-
-    [Fact]
     public async Task DiagnosticsOmitRawPayloadForIgnoredSessionMismatchEvenWhenRequested()
     {
         await using var session = CreateUninitializedSessionWithCredentials(
@@ -4361,14 +4111,6 @@ public sealed class OpenCodeRuntimeSessionTests
             Assert.Null(entry.RawPayload);
         });
         Assert.True(entries[0].TranscriptNotifyEmitted);
-        var window = session.ExportDiagnosticTraceWindows().Current;
-        Assert.NotNull(window);
-        Assert.True(window!.StreamingDeltas.AppliedCount >= 1);
-        Assert.True(window.StreamingDeltas.NotifyEmittedCount >= 1);
-        Assert.True(window.StreamingDeltas.DeltaLengthTotal >= deltaSentinel.Length + 1);
-        Assert.True(window.StreamingDeltas.MaxDeltaLength >= deltaSentinel.Length);
-        Assert.NotNull(window.StreamingDeltas.AverageReceiveToApplyMs);
-        Assert.NotNull(window.StreamingDeltas.AverageStateLockDurationMs);
         Assert.Equal(deltaSentinel + "b", GetFirstTextPart(session, "msg-stream"));
     }
 
@@ -4433,18 +4175,12 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
-    public async Task ExactSessionActiveRunPromptFollowUpPromptPostFailureDoesNotClosePreviousPromptOrPersistTerminalRow()
+    public async Task ExactSessionActiveRunPromptFollowUpPromptPostFailureDoesNotClosePreviousPrompt()
     {
-        var storageRoot = CreateTemporaryDirectory();
-
-        try
-        {
             using var server = new FakeOpenCodeServer();
             server.SetMessages(server.SessionId, [server.CreateUserMessage("msg-active-root", "start work")]);
             server.SetStatus(server.SessionId, new { type = "busy" });
             await using var session = await server.CreateSessionAsync(
-                storageRoot: storageRoot,
-                persistenceOptions: CreateTerminalRowPersistenceOptions(),
                 existingSessionId: server.SessionId,
                 restoreLatestAutosaveOnStart: false);
             await WaitUntilAsync(() => session.State == OpenCodeSessionState.Running, TimeSpan.FromSeconds(3));
@@ -4460,7 +4196,6 @@ public sealed class OpenCodeRuntimeSessionTests
             Assert.DoesNotContain(session.Messages, message => message.Role == OpenCodeMessageRole.Assistant
                 && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.IsSynthetic));
             Assert.DoesNotContain(session.Messages, IsRuntimeTerminalPromptMessage);
-            Assert.Empty(GetRuntimeTerminalPromptRowFiles(storageRoot));
 
             server.SetStatus(session.SessionId, new { type = "idle" });
             await InvokeRefreshAllAsync(
@@ -4470,27 +4205,17 @@ public sealed class OpenCodeRuntimeSessionTests
 
             await WaitUntilAsync(
                 () => session.State == OpenCodeSessionState.Ready
-                    && session.Messages.Any(message => IsRuntimeTerminalPromptMessage(message, "opencodeavalonia_runtime_prompt_interrupted", "msg-active-root"))
-                    && GetRuntimeTerminalPromptRowFiles(storageRoot).Length == 1,
+                    && session.Messages.Any(message => IsRuntimeTerminalPromptMessage(message, "opencodeavalonia_runtime_prompt_interrupted", "msg-active-root")),
                 TimeSpan.FromSeconds(3));
 
             var interrupted = Assert.Single(session.Messages.Where(message => IsRuntimeTerminalPromptMessage(message, "opencodeavalonia_runtime_prompt_interrupted", "msg-active-root")));
             Assert.Equal("interrupted", interrupted.Metadata.FinishReason);
             Assert.Contains("Previous run did not finish", interrupted.Parts.OfType<OpenCodeTextMessagePart>().Single().Text, StringComparison.Ordinal);
-        }
-        finally
-        {
-            Directory.Delete(storageRoot, recursive: true);
-        }
     }
 
     [Fact]
-    public async Task ExactSessionOrdinaryPromptPostFailureAfterPriorTurnDoesNotPersistTerminalRowForPriorPrompt()
+    public async Task ExactSessionOrdinaryPromptPostFailureAfterPriorTurnDoesNotClosePriorPrompt()
     {
-        var storageRoot = CreateTemporaryDirectory();
-
-        try
-        {
             using var server = new FakeOpenCodeServer();
             server.SetMessages(server.SessionId,
             [
@@ -4499,8 +4224,6 @@ public sealed class OpenCodeRuntimeSessionTests
             ]);
             server.SetStatus(server.SessionId, new { type = "idle" });
             await using var session = await server.CreateSessionAsync(
-                storageRoot: storageRoot,
-                persistenceOptions: CreateTerminalRowPersistenceOptions(),
                 existingSessionId: server.SessionId,
                 restoreLatestAutosaveOnStart: false);
             await WaitUntilAsync(() => session.State == OpenCodeSessionState.Ready, TimeSpan.FromSeconds(3));
@@ -4514,27 +4237,15 @@ public sealed class OpenCodeRuntimeSessionTests
             Assert.Contains(session.Messages, message => string.Equals(message.Id, "msg-prior", StringComparison.Ordinal));
             Assert.DoesNotContain(session.Messages, message => message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "rejected ordinary prompt"));
             Assert.DoesNotContain(session.Messages, IsRuntimeTerminalPromptMessage);
-            Assert.Empty(GetRuntimeTerminalPromptRowFiles(storageRoot));
-        }
-        finally
-        {
-            Directory.Delete(storageRoot, recursive: true);
-        }
     }
 
     [Fact]
-    public async Task AcceptedActiveRunPromptFollowUpTerminalFailurePersistsForFollowUpPrompt()
+    public async Task AcceptedActiveRunPromptFollowUpTerminalFailureTargetsFollowUpPrompt()
     {
-        var storageRoot = CreateTemporaryDirectory();
-
-        try
-        {
             using var server = new FakeOpenCodeServer();
             server.SetMessages(server.SessionId, [server.CreateUserMessage("msg-active-root", "start work")]);
             server.SetStatus(server.SessionId, new { type = "busy" });
             await using var session = await server.CreateSessionAsync(
-                storageRoot: storageRoot,
-                persistenceOptions: CreateTerminalRowPersistenceOptions(),
                 restoreLatestAutosaveOnStart: false);
             await WaitUntilAsync(() => session.State == OpenCodeSessionState.Running, TimeSpan.FromSeconds(3));
 
@@ -4554,19 +4265,13 @@ public sealed class OpenCodeRuntimeSessionTests
 
             await WaitUntilAsync(
                 () => session.State == OpenCodeSessionState.Ready
-                    && session.Messages.Any(message => IsRuntimeTerminalPromptMessage(message, "opencodeavalonia_runtime_prompt_error", followUpPromptMessageId!))
-                    && GetRuntimeTerminalPromptRowFiles(storageRoot).Length == 1,
+                    && session.Messages.Any(message => IsRuntimeTerminalPromptMessage(message, "opencodeavalonia_runtime_prompt_error", followUpPromptMessageId!)),
                 TimeSpan.FromSeconds(3));
 
             Assert.DoesNotContain(session.Messages, message => IsRuntimeTerminalPromptMessage(message, "opencodeavalonia_runtime_prompt_error", "msg-active-root"));
             var terminal = Assert.Single(session.Messages.Where(message => IsRuntimeTerminalPromptMessage(message, "opencodeavalonia_runtime_prompt_error", followUpPromptMessageId!)));
             Assert.StartsWith("oca-runtime-terminal-error-", terminal.Id, StringComparison.Ordinal);
             Assert.Contains("Bad Request", terminal.Parts.OfType<OpenCodeTextMessagePart>().Single().Text, StringComparison.Ordinal);
-        }
-        finally
-        {
-            Directory.Delete(storageRoot, recursive: true);
-        }
     }
 
     private static string ReadPromptMessageId(string bodyJson)
@@ -4584,182 +4289,7 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
-    public async Task DiagnosticTraceWindowsRetainCompletedSubmitStreamAndRefreshWithoutRawText()
-    {
-        const string promptSentinel = "SECRET_PROMPT_TRACE_CANARY";
-        const string deltaSentinel = "SECRET_DELTA_TRACE_CANARY";
-        const string toolInputSentinel = "SECRET_TOOL_INPUT_TRACE_CANARY";
-        const string windowsPathSentinel = "C:\\repo\\secret-trace-canary.txt";
-        const string unixPathSentinel = "/tmp/secret-trace-canary.txt";
-        const string fileNameSentinel = "secret-trace-canary.txt";
-        const string authorizationSentinel = "Authorization: Bearer SECRET_TRACE_TOKEN";
-        const string requestBodySentinel = "SECRET_REQUEST_BODY_TRACE_CANARY";
-        const string sidecarInternalSentinel = "SECRET_SIDECAR_INTERNAL_TRACE_CANARY";
-        const string agentSentinel = "SECRET_AGENT_TRACE_CANARY";
-        const string runTargetSentinel = "SECRET_RUN_TARGET_TRACE_CANARY";
-        const string providerSentinel = "SECRET_PROVIDER_TRACE_CANARY";
-        const string modelSentinel = "SECRET_MODEL_TRACE_CANARY";
-        const string stableHashSentinel = "sha256:secret-trace-canary-hash";
-        using var server = new FakeOpenCodeServer();
-        await using var session = await server.CreateSessionAsync();
-
-        var promptText = string.Join(' ',
-            promptSentinel,
-            toolInputSentinel,
-            windowsPathSentinel,
-            unixPathSentinel,
-            fileNameSentinel,
-            authorizationSentinel,
-            requestBodySentinel,
-            sidecarInternalSentinel,
-            agentSentinel,
-            runTargetSentinel,
-            providerSentinel,
-            modelSentinel,
-            stableHashSentinel);
-        await ((IOpenCodePromptSubmissionSession)session).SubmitAsync(new OpenCodePromptSubmission(promptText,
-            [new OpenCodePromptAttachment($"file:///{fileNameSentinel}", "text/plain", fileNameSentinel)])
-        {
-            Agent = agentSentinel,
-            Model = new OpenCodeModelSelection(providerSentinel, modelSentinel),
-            Variant = "SECRET_VARIANT_TRACE_CANARY",
-        });
-        using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
-        Assert.Contains(requestBodySentinel, server.LastPromptBodyJson!, StringComparison.Ordinal);
-        Assert.Contains(providerSentinel, server.LastPromptBodyJson!, StringComparison.Ordinal);
-        Assert.Contains(modelSentinel, server.LastPromptBodyJson!, StringComparison.Ordinal);
-        Assert.Contains(agentSentinel, server.LastPromptBodyJson!, StringComparison.Ordinal);
-        Assert.Contains(fileNameSentinel, server.LastPromptBodyJson!, StringComparison.Ordinal);
-        var promptMessageId = prompt.RootElement.GetProperty("messageID").GetString();
-        Assert.False(string.IsNullOrWhiteSpace(promptMessageId));
-
-        server.SetMessages(session.SessionId,
-        [
-            server.CreateUserMessage(promptMessageId!, promptSentinel),
-            server.CreateAssistantMessage("msg-trace-final", string.Empty, promptMessageId),
-        ]);
-        server.PushEvent("session.updated", new
-        {
-            sessionID = session.SessionId,
-        });
-
-        await WaitUntilAsync(
-            () => session.Messages.Any(message => message.Id == "msg-trace-final"),
-            TimeSpan.FromSeconds(3));
-
-        server.PushEvent("message.part.delta", new
-        {
-            sessionID = session.SessionId,
-            messageID = "msg-trace-final",
-            partID = "0",
-            field = "text",
-            delta = deltaSentinel,
-            toolInput = toolInputSentinel,
-            path = windowsPathSentinel,
-            file = fileNameSentinel,
-            requestBody = requestBodySentinel,
-            sidecar = sidecarInternalSentinel,
-            agent = agentSentinel,
-            runTarget = runTargetSentinel,
-            providerID = providerSentinel,
-            modelID = modelSentinel,
-            textHash = stableHashSentinel,
-        });
-
-        await WaitUntilAsync(
-            () => session.ExportDiagnosticTraceWindows().Current?.Counters.StreamingDeltasApplied >= 1,
-            TimeSpan.FromSeconds(3));
-
-        server.SetMessages(session.SessionId,
-        [
-            server.CreateUserMessage(promptMessageId!, promptSentinel),
-            server.CreateAssistantMessage("msg-trace-final", deltaSentinel, promptMessageId, "stop"),
-        ]);
-        server.SetStatus(session.SessionId, new { type = "idle" });
-        server.PushEvent("message.updated", new
-        {
-            sessionID = session.SessionId,
-            info = new
-            {
-                id = "msg-trace-final",
-                sessionID = session.SessionId,
-            },
-        });
-        server.PushEvent("compaction.catalog.changed", new { sessionID = session.SessionId });
-        server.PushEvent("session.idle", new
-        {
-            sessionID = session.SessionId,
-        });
-
-        await WaitUntilAsync(
-            () => session.ExportDiagnosticTraceWindows().Completed.Count > 0
-                  && session.State == OpenCodeSessionState.Ready,
-            TimeSpan.FromSeconds(3));
-
-        var trace = session.ExportDiagnosticTraceWindows();
-        var window = trace.Completed.Last();
-        var json = JsonSerializer.Serialize(window);
-
-        Assert.Equal("completed", window.Status);
-        Assert.Equal("submit", window.Trigger);
-        Assert.NotNull(window.CompletedAtUtc);
-        Assert.NotNull(window.SettledAtUtc);
-        Assert.True(window.SettledAtUtc >= window.CompletedAtUtc);
-        Assert.True(window.Counters.PromptPostStarts >= 1);
-        Assert.True(window.Counters.PromptPostCompletes >= 1);
-        Assert.True(window.Counters.SseEventsReceived >= 1);
-        Assert.True(window.Counters.StreamingDeltasApplied >= 1);
-        Assert.True(window.Counters.RefreshesQueued >= 1);
-        Assert.True(window.Counters.RefreshesCompleted >= 1);
-        Assert.Equal("delta-streaming", window.Classifications.OutputSource);
-        Assert.Equal("applied-visible-growth", window.Classifications.DeltaReceiveState);
-        Assert.NotEqual("insufficient", window.Classifications.Limiter);
-        Assert.True(window.TextGrowth.AssistantAnswerTextGrew);
-        Assert.Contains(deltaSentinel.Length, window.TextGrowth.AssistantAnswerChunkSizes);
-        Assert.Contains(window.RefreshSummaries, summary =>
-            summary.Sequence > 0
-            && summary.RoutePlan == "FinalReconcile"
-            && summary.SelectedRoutes.Contains("session.transcript-baseline", StringComparison.Ordinal)
-            && summary.PostMergeAssistantAnswerLength >= summary.LoadedSnapshotAssistantAnswerLength);
-        Assert.True(window.RefreshInterference.RefreshCount >= 1);
-        Assert.Contains(window.RefreshSummaries, summary => summary.MergeOutcome is "snapshot-current" or "live-text-preserved" or "pending-live-caught-up" or "live-revision-overlap" or "snapshot-replaced-live");
-        Assert.Contains(session.ExportDiagnosticSnapshot().Events, entry =>
-            entry.Kind == "prompt-post"
-            && entry.EventType == "session.prompt_async"
-            && entry.Action == "shape"
-            && entry.PromptPartCount == 2
-            && entry.PromptAttachmentCount == 1
-            && entry.PromptModelPresent == true
-            && entry.PromptVariantPresent == true
-            && entry.PromptAgentPresent == true);
-        Assert.Contains(window.Events, entry => entry.Phase == "prompt-post" && entry.Action == "complete");
-        Assert.Contains(window.Events, entry => entry.Phase == "stream-delta" && entry.DeltaLength == deltaSentinel.Length);
-        Assert.Contains(window.Events, entry => entry.Phase == "refresh" && entry.Action == "complete");
-        var finalRefresh = window.Events.Last(entry => entry.Phase == "refresh" && entry.Action == "complete");
-        Assert.Contains(window.Events, entry =>
-            entry.Sequence > finalRefresh.Sequence
-            && entry.Phase == "notify"
-            && entry.Action.Contains("Transcript", StringComparison.Ordinal));
-        Assert.DoesNotContain(promptSentinel, json, StringComparison.Ordinal);
-        Assert.DoesNotContain(deltaSentinel, json, StringComparison.Ordinal);
-        Assert.DoesNotContain(toolInputSentinel, json, StringComparison.Ordinal);
-        Assert.DoesNotContain(windowsPathSentinel, json, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain(unixPathSentinel, json, StringComparison.Ordinal);
-        Assert.DoesNotContain(fileNameSentinel, json, StringComparison.Ordinal);
-        Assert.DoesNotContain(authorizationSentinel, json, StringComparison.Ordinal);
-        Assert.DoesNotContain(requestBodySentinel, json, StringComparison.Ordinal);
-        Assert.DoesNotContain(sidecarInternalSentinel, json, StringComparison.Ordinal);
-        Assert.DoesNotContain(agentSentinel, json, StringComparison.Ordinal);
-        Assert.DoesNotContain(runTargetSentinel, json, StringComparison.Ordinal);
-        Assert.DoesNotContain(providerSentinel, json, StringComparison.Ordinal);
-        Assert.DoesNotContain(modelSentinel, json, StringComparison.Ordinal);
-        Assert.DoesNotContain(stableHashSentinel, json, StringComparison.Ordinal);
-        Assert.DoesNotContain("providerID", json, StringComparison.Ordinal);
-        Assert.DoesNotContain("modelID", json, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task DiagnosticTraceWindowsCapAndNormalizeSidecarMetadata()
+    public async Task GenericDiagnosticsCapAndNormalizeSidecarMetadata()
     {
         using var server = new FakeOpenCodeServer();
         await using var session = await server.CreateSessionAsync();
@@ -4777,268 +4307,20 @@ public sealed class OpenCodeRuntimeSessionTests
         });
 
         await WaitUntilAsync(
-            () => session.ExportDiagnosticTraceWindows().Current?.Events.Any(entry =>
-                entry.EventType is not null && entry.EventType.StartsWith("message.", StringComparison.Ordinal)) == true,
+            () => session.ExportDiagnosticSnapshot().Events.Any(entry =>
+                entry.EventType is not null && entry.EventType.StartsWith("message.", StringComparison.Ordinal)),
             TimeSpan.FromSeconds(3));
 
-        var traceEvent = session.ExportDiagnosticTraceWindows().Current!.Events.Last(entry =>
-            entry.EventType is not null && entry.EventType.StartsWith("message.", StringComparison.Ordinal));
         var diagnosticEvent = session.ExportDiagnosticSnapshot(includeRawPayload: true).Events.Last(entry =>
             entry.EventType is not null && entry.EventType.StartsWith("message.", StringComparison.Ordinal));
 
-        AssertMetadataCappedAndNormalized(traceEvent.EventType);
-        AssertMetadataCappedAndNormalized(traceEvent.MessageId);
-        AssertMetadataCappedAndNormalized(traceEvent.PartId);
         AssertMetadataCappedAndNormalized(diagnosticEvent.EventType);
         AssertMetadataCappedAndNormalized(diagnosticEvent.MessageId);
         AssertMetadataCappedAndNormalized(diagnosticEvent.PartId);
-        Assert.DoesNotContain("SECRET_EVENT_TYPE_TAIL", JsonSerializer.Serialize(traceEvent), StringComparison.Ordinal);
-        Assert.DoesNotContain("SECRET_MESSAGE_ID_TAIL", JsonSerializer.Serialize(traceEvent), StringComparison.Ordinal);
-        Assert.DoesNotContain("SECRET_PART_ID_TAIL", JsonSerializer.Serialize(traceEvent), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task DiagnosticTraceWindowsBoundAssistantAnswerChunkSizesWithOverflowCount()
-    {
-        using var server = new FakeOpenCodeServer();
-        await using var session = await server.CreateSessionAsync();
-
-        await session.SubmitAsync("chunk cap probe");
-        for (var index = 0; index < 100; index++)
-        {
-            InvokeRecordDiagnosticSnapshotSseTextGrowth(session, assistantDelta: 1, reasoningDelta: 0);
-        }
-
-        var window = session.ExportDiagnosticTraceWindows().Current;
-
-        Assert.NotNull(window);
-        Assert.Equal(80, window!.TextGrowth.AssistantAnswerChunkSizes.Count);
-        Assert.Equal(20, window.TextGrowth.DroppedAssistantAnswerChunkSizeCount);
-        Assert.All(window.TextGrowth.AssistantAnswerChunkSizes, size => Assert.Equal(1, size));
-    }
-
-    [Fact]
-    public async Task DiagnosticTraceDeltaReceiveStateUsesAggregatesWhenRawEventsDrop()
-    {
-        using var server = new FakeOpenCodeServer();
-        await using var session = await server.CreateSessionAsync();
-        InvokeStartDiagnosticTraceWindow(session, "submit");
-
-        InvokeRecordDiagnosticTraceEvent(session, "stream-delta", "applied", eventType: "message.part.delta", deltaLength: 12, applied: true);
-
-        for (var index = 0; index < 300; index++)
-        {
-            InvokeRecordDiagnosticTraceEvent(session, "sse", "received", eventType: "session.status");
-        }
-
-        var window = session.ExportDiagnosticTraceWindows().Current;
-
-        Assert.NotNull(window);
-        Assert.True(window!.DroppedEventCount > 0);
-        Assert.Equal("applied-visible-growth", window.Classifications.DeltaReceiveState);
-        Assert.Equal("delta-streaming", window.Classifications.OutputSource);
-        Assert.Equal(1, window.StreamingDeltas.AppliedCount);
-        Assert.Equal(300, window.SseReceive.RawEventsRead);
-        Assert.Contains(window.SseReceive.EventTypeSummaries, summary => summary.EventType == "session.status" && summary.Action == "received" && summary.Count == 300);
-    }
-
-    [Fact]
-    public async Task DiagnosticEventLossTreeUsesUpstreamAggregateSummariesWhenRawEventsOverflow()
-    {
-        await using var session = CreateUninitializedSessionWithCredentials(
-            OpenCodeSidecarConnectionCredentials.CreateForTesting("opencodeavalonia", "test-password"));
-        const string correlation = "ocav-999999999999999999999999";
-
-        InvokeStartDiagnosticTraceWindow(session, "submit", correlation);
-        InvokeRecordUpstreamStreamDiagnosticsSnapshot(
-            session,
-            correlation,
-            dropped: 500,
-            overflow: true,
-            stageSummaries:
-            [
-                new { stage = "provider.stream", action = "chunk", eventType = "text-delta", shape = "text-delta", correlation, match = true, count = 4, minLength = 4, maxLength = 8, lengthTotal = 20, firstRelativeMs = 1, lastRelativeMs = 8, minRelativeMs = 1, maxRelativeMs = 8 },
-                new { stage = "processor.delta", action = "updated", eventType = "text-delta", shape = "text-delta", correlation, match = true, count = 4, minLength = 4, maxLength = 8, lengthTotal = 20, firstRelativeMs = 2, lastRelativeMs = 9, minRelativeMs = 2, maxRelativeMs = 9 },
-                new { stage = "session.updatePartDelta", action = "returned", eventType = "message.part.delta", shape = "bus-payload", correlation, match = true, count = 4, firstRelativeMs = 3, lastRelativeMs = 10, minRelativeMs = 3, maxRelativeMs = 10 },
-                new { stage = "bus.publish", action = "published", eventType = "message.part.delta", shape = "bus-payload", correlation, match = true, count = 4, firstRelativeMs = 4, lastRelativeMs = 11, minRelativeMs = 4, maxRelativeMs = 11 },
-                new { stage = "global.bus", action = "emit", eventType = "message.part.delta", shape = "global-envelope", correlation, match = true, count = 4, firstRelativeMs = 5, lastRelativeMs = 12, minRelativeMs = 5, maxRelativeMs = 12 },
-                new { stage = "route.event", action = "write", eventType = "message.part.delta", shape = "bus-payload", routeMode = "instance-event-filtered", correlation, match = true, count = 4, firstRelativeMs = 6, lastRelativeMs = 13, minRelativeMs = 6, maxRelativeMs = 13 },
-            ],
-            events:
-            [
-                new { seq = 999, relativeMs = 999, stage = "route.event", action = "disconnect", correlation },
-            ]);
-
-        var window = session.ExportDiagnosticTraceWindows().Current;
-
-        Assert.NotNull(window);
-        Assert.True(window!.UpstreamChain.Overflow);
-        Assert.Equal(500, window.UpstreamChain.DroppedEventCount);
-        Assert.False(window.UpstreamChain.StageSummaryOverflow);
-        Assert.True(window.UpstreamChain.CorrelationMatched);
-        Assert.Contains(window.UpstreamChain.StageSummaries, summary => summary.Stage == "provider.stream" && summary.Count == 4 && summary.MaxLength == 8);
-        Assert.Equal("runtime-receive-missing", window.EventLossTree.Classification);
-        Assert.Equal("runtime.receive", window.EventLossTree.FirstMissingStage);
-    }
-
-    [Fact]
-    public async Task DiagnosticRefreshSummaryRecordsCancellationWhileWaitingForRefreshLock()
-    {
-        using var server = new FakeOpenCodeServer();
-        await using var session = await server.CreateSessionAsync();
-        InvokeStartDiagnosticTraceWindow(session, "submit");
-        var refreshLock = GetRefreshLock(session);
-        await refreshLock.WaitAsync();
-        try
-        {
-            using var cancellation = new CancellationTokenSource();
-            await cancellation.CancelAsync();
-            await Assert.ThrowsAsync<OperationCanceledException>(() =>
-                InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.Transcript, cancellation.Token));
-        }
-        finally
-        {
-            refreshLock.Release();
-        }
-
-        var window = session.ExportDiagnosticTraceWindows().Current;
-
-        Assert.NotNull(window);
-        Assert.Contains(window!.RefreshSummaries, summary => summary.Status == "cancelled");
-        Assert.Contains(window.Events, entry => entry.Phase == "refresh" && entry.Action == "cancelled");
-    }
-
-    [Fact]
-    public async Task DiagnosticTraceWindowsHardTimeoutSettlesNoisyCompletedWindow()
-    {
-        using var server = new FakeOpenCodeServer();
-        await using var session = await server.CreateSessionAsync();
-
-        await session.SubmitAsync("hard timeout probe");
-        using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
-        var promptMessageId = prompt.RootElement.GetProperty("messageID").GetString();
-        Assert.False(string.IsNullOrWhiteSpace(promptMessageId));
-        server.SetMessages(session.SessionId,
-        [
-            server.CreateUserMessage(promptMessageId!, "hard timeout probe"),
-            server.CreateAssistantMessage("msg-hard-timeout", "done", promptMessageId, "stop"),
-        ]);
-        server.SetStatus(session.SessionId, new { type = "idle" });
-        server.PushEvent("session.updated", new { sessionID = session.SessionId });
-        server.PushEvent("session.idle", new { sessionID = session.SessionId });
-
-        await WaitUntilAsync(
-            () => session.ExportDiagnosticTraceWindows().Current?.CompletedAtUtc is not null,
-            TimeSpan.FromSeconds(3));
-
-        while (session.ExportDiagnosticTraceWindows().Completed.Count == 0)
-        {
-            InvokeRecordDiagnosticTraceEvent(session, "notify", "late-terminal-noise");
-            await Task.Delay(50);
-        }
-
-        var window = session.ExportDiagnosticTraceWindows().Completed.Last();
-        Assert.Equal("completed", window.Status);
-        Assert.NotNull(window.SettledAtUtc);
-        Assert.Contains(window.Events, entry => entry.Phase == "notify" && entry.Action == "late-terminal-noise");
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task DiagnosticTraceWindowsRetainCompletedWindowWhenNextSubmitStartsAfterSettleInterval(bool keepNoisyUntilHardTimeout)
-    {
-        using var server = new FakeOpenCodeServer();
-        await using var session = await server.CreateSessionAsync();
-
-        await session.SubmitAsync("first trace submit");
-        using var firstPrompt = JsonDocument.Parse(server.LastPromptBodyJson!);
-        var firstPromptMessageId = firstPrompt.RootElement.GetProperty("messageID").GetString();
-        Assert.False(string.IsNullOrWhiteSpace(firstPromptMessageId));
-        server.SetMessages(session.SessionId,
-        [
-            server.CreateUserMessage(firstPromptMessageId!, "first trace submit"),
-            server.CreateAssistantMessage("msg-first-trace-submit", "done", firstPromptMessageId, "stop"),
-        ]);
-        server.SetStatus(session.SessionId, new { type = "idle" });
-        server.PushEvent("session.updated", new { sessionID = session.SessionId });
-        server.PushEvent("session.idle", new { sessionID = session.SessionId });
-
-        await WaitUntilAsync(
-            () => session.State == OpenCodeSessionState.Ready
-                  && session.Messages.Any(message => message.Id == "msg-first-trace-submit"),
-            TimeSpan.FromSeconds(3));
-
-        if (keepNoisyUntilHardTimeout)
-        {
-            var deadline = DateTimeOffset.UtcNow + TimeSpan.FromMilliseconds(850);
-            do
-            {
-                InvokeRecordDiagnosticTraceEvent(session, "notify", "late-terminal-noise");
-                await Task.Delay(50);
-            }
-            while (DateTimeOffset.UtcNow < deadline);
-        }
-        else
-        {
-            await Task.Delay(150);
-        }
-
-        await session.SubmitAsync("second trace submit");
-
-        var trace = session.ExportDiagnosticTraceWindows();
-        var firstWindow = Assert.Single(trace.Completed);
-        Assert.Equal("completed", firstWindow.Status);
-        Assert.Equal("submit", firstWindow.Trigger);
-        Assert.NotNull(firstWindow.CompletedAtUtc);
-        Assert.NotNull(firstWindow.SettledAtUtc);
-        Assert.DoesNotContain(firstWindow.Events, entry => entry.Phase == "window" && entry.Status == "superseded");
-
-        Assert.NotNull(trace.Current);
-        Assert.Equal("current", trace.Current.Status);
-        Assert.Equal("submit", trace.Current.Trigger);
-        Assert.True(trace.Current.Sequence > firstWindow.Sequence);
-    }
-
-    [Fact]
-    public async Task DiagnosticTraceWindowsEvictOldCompletedWindowsWithDropCounter()
-    {
-        using var server = new FakeOpenCodeServer();
-        await using var session = await server.CreateSessionAsync();
-
-        for (var index = 0; index < 7; index++)
-        {
-            await session.SubmitAsync($"retention prompt {index.ToString(CultureInfo.InvariantCulture)}");
-            using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
-            var promptMessageId = prompt.RootElement.GetProperty("messageID").GetString();
-            Assert.False(string.IsNullOrWhiteSpace(promptMessageId));
-            server.SetMessages(session.SessionId,
-            [
-                server.CreateUserMessage(promptMessageId!, $"retention prompt {index.ToString(CultureInfo.InvariantCulture)}"),
-                server.CreateAssistantMessage($"msg-retention-{index.ToString(CultureInfo.InvariantCulture)}", "done", promptMessageId, "stop"),
-            ]);
-            server.SetStatus(session.SessionId, new { type = "idle" });
-            await InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.Transcript, CancellationToken.None);
-            server.PushEvent("session.idle", new
-            {
-                sessionID = session.SessionId,
-            });
-
-            var expectedRetainedCount = Math.Min(index + 1, 5);
-            var expectedDroppedCount = Math.Max(0, index - 4);
-            await WaitUntilAsync(
-                () => session.ExportDiagnosticTraceWindows() is { } trace
-                      && trace.Completed.Count == expectedRetainedCount
-                      && trace.DroppedWindowCount == expectedDroppedCount
-                      && session.State == OpenCodeSessionState.Ready,
-                TimeSpan.FromSeconds(3));
-        }
-
-        var trace = session.ExportDiagnosticTraceWindows();
-        Assert.Equal(5, trace.RetentionLimit);
-        Assert.Equal(5, trace.Completed.Count);
-        Assert.Equal(2, trace.DroppedWindowCount);
-        Assert.All(trace.Completed, window => Assert.True(window.Sequence >= 3));
+        var serialized = JsonSerializer.Serialize(diagnosticEvent);
+        Assert.DoesNotContain("SECRET_EVENT_TYPE_TAIL", serialized, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECRET_MESSAGE_ID_TAIL", serialized, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECRET_PART_ID_TAIL", serialized, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -8666,6 +7948,34 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    [Trait("Parity", "DesktopSynchronization")]
+    public async Task NoReplyReturnedMessageSurvivesOverlappingStaleBaseline()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var visibleContextSession = Assert.IsAssignableFrom<IOpenCodeVisibleContextSession>(session);
+        var gate = server.DelayNextMessageRefreshRequest();
+        var refresh = InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.Transcript, CancellationToken.None);
+        try
+        {
+            await gate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            await visibleContextSession.AppendVisibleContextAsync(new OpenCodeVisibleContext("overlapping visible context"));
+            var returnedMessageId = Assert.Single(session.Messages).Id;
+
+            gate.Release();
+            await refresh;
+
+            Assert.Contains(session.Messages, message =>
+                message.Id == returnedMessageId
+                && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "overlapping visible context"));
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    [Fact]
     public async Task AppendVisibleContextFailsClosedWhenRuntimeRouteIsMissing()
     {
         using var server = new FakeOpenCodeServer();
@@ -8882,11 +8192,44 @@ public sealed class OpenCodeRuntimeSessionTests
         }
 
         Assert.DoesNotContain(observedBaselines, baseline => baseline.Regions.Count == 0
-                                                            && baseline.CurrentMessages.Any(message => message.Id == "msg-tail"));
+                                                            && baseline.CurrentRows.Any(row => row.Message.Id == "msg-tail"));
         Assert.DoesNotContain(session.Messages, message => message.Id is "msg-source" or "msg-marker");
         Assert.Contains(session.Messages, message => message.Id == descriptor.SummaryMessageId);
         Assert.Contains(session.Messages, message => message.Id == "msg-tail");
         Assert.Equal(descriptor.MarkerId, Assert.Single(session.TranscriptBaseline.Regions).MarkerId);
+    }
+
+    [Fact]
+    public async Task CatalogBaselineRejectsDuplicateDescriptorBoundary()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetCompactionCatalogPayload(
+            new
+            {
+                startMessageID = "msg-start-1",
+                markerID = "marker-1",
+                endExclusiveCursor = "cursor-1",
+                physicalMessageCount = 1,
+                semanticMessageCount = 1,
+                summaryMessageID = "summary-1",
+                summaryPreview = "first",
+            },
+            new
+            {
+                startMessageID = "msg-start-2",
+                markerID = "marker-1",
+                endExclusiveCursor = "cursor-2",
+                physicalMessageCount = 1,
+                semanticMessageCount = 1,
+                summaryMessageID = "summary-2",
+                summaryPreview = "second",
+                precedingSummaryMessageID = "summary-1",
+            });
+
+        await using var session = await server.CreateSessionAsync();
+
+        Assert.Equal(OpenCodeSessionState.Faulted, session.State);
+        Assert.Contains("descriptor boundaries", session.LastError, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -8907,6 +8250,43 @@ public sealed class OpenCodeRuntimeSessionTests
         history.DetachTranscriptPresentation(firstOwner);
         history.AttachTranscriptPresentation(secondOwner);
         history.DetachTranscriptPresentation(secondOwner);
+    }
+
+    [Fact]
+    public async Task RevertHidesCatalogProjectionAndRetiresSelectedBodyWithoutDeletingCanonicalCatalog()
+    {
+        using var server = new FakeOpenCodeServer();
+        var descriptor = server.CreateArchiveDescriptor(
+            "archive-revert",
+            "archive-revision-revert",
+            "marker-1",
+            "msg-tail",
+            "msg-source",
+            [server.CreateUserMessage("msg-source", "source")]);
+        server.SetCompactionCatalogDescriptors(descriptor);
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-source", "source"),
+            server.CreateCompactionMessage("marker-1"),
+            server.CreateSummaryMessage(descriptor.SummaryMessageId, "summary", "marker-1"),
+            server.CreateAssistantMessage("msg-tail", "tail", "msg-source", "stop"),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+        await session.SelectCompactionRegionAsync(descriptor);
+        Assert.Equal(OpenCodeCompactionRegionBodyStatus.Complete, session.SelectedCompactionRegion.Status);
+
+        server.SetRevertMessageId(descriptor.MarkerId);
+        server.PushCurrentSessionInfoEvent();
+
+        await WaitUntilAsync(
+            () => session.TranscriptBaseline.Regions.Count == 0
+                  && session.SelectedCompactionRegion.Status == OpenCodeCompactionRegionBodyStatus.None,
+            TimeSpan.FromSeconds(3));
+        var resident = Assert.IsAssignableFrom<IReadOnlyList<OpenCodeCompactionRegionDescriptor>>(
+            typeof(OpenCodeRuntimeSession)
+                .GetField("_residentCompactionRegions", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(session));
+        Assert.Equal(descriptor.MarkerId, Assert.Single(resident).MarkerId);
     }
 
     [Fact]
@@ -13984,103 +13364,6 @@ public sealed class OpenCodeRuntimeSessionTests
         });
     }
 
-    private static void InvokeRecordDiagnosticTraceEvent(
-        OpenCodeRuntimeSession session,
-        string phase,
-        string action,
-        string? eventType = null,
-        int? deltaLength = null,
-        bool? applied = null)
-    {
-        var method = typeof(OpenCodeRuntimeSession).GetMethod(
-            "RecordDiagnosticTraceEvent",
-            BindingFlags.Instance | BindingFlags.NonPublic);
-        Assert.NotNull(method);
-        var arguments = new object?[method!.GetParameters().Length];
-        arguments[0] = phase;
-        arguments[1] = action;
-        arguments[2] = eventType;
-        arguments[5] = deltaLength;
-        arguments[6] = applied;
-        method.Invoke(session, arguments);
-    }
-
-    private static void InvokeRecordDiagnosticSnapshotSseTextGrowth(OpenCodeRuntimeSession session, int assistantDelta, int reasoningDelta)
-    {
-        var method = typeof(OpenCodeRuntimeSession).GetMethod(
-            "RecordDiagnosticSnapshotSseTextGrowth",
-            BindingFlags.Instance | BindingFlags.NonPublic);
-        Assert.NotNull(method);
-        method!.Invoke(session, new object?[] { "message.updated", assistantDelta, reasoningDelta });
-    }
-
-    private static void InvokeStartDiagnosticTraceWindow(OpenCodeRuntimeSession session, string trigger, string? correlationLabel = null)
-    {
-        if (correlationLabel is not null)
-        {
-            var field = typeof(OpenCodeRuntimeSession).GetField(
-                "_diagnosticActiveCorrelationLabel",
-                BindingFlags.Instance | BindingFlags.NonPublic);
-            Assert.NotNull(field);
-            field!.SetValue(session, correlationLabel);
-        }
-
-        var method = typeof(OpenCodeRuntimeSession).GetMethod(
-            "StartDiagnosticTraceWindow",
-            BindingFlags.Instance | BindingFlags.NonPublic);
-        Assert.NotNull(method);
-        method!.Invoke(session, new object?[] { trigger, null });
-    }
-
-    private static void InvokeRecordUpstreamStreamDiagnostics(OpenCodeRuntimeSession session, string correlationLabel, params object[] events)
-    {
-        InvokeRecordUpstreamStreamDiagnosticsSnapshot(session, correlationLabel, dropped: 0, overflow: false, stageSummaries: [], events);
-    }
-
-    private static void InvokeRecordUpstreamStreamDiagnosticsSnapshot(
-        OpenCodeRuntimeSession session,
-        string correlationLabel,
-        int dropped,
-        bool overflow,
-        object[] stageSummaries,
-        object[] events)
-    {
-        var method = typeof(OpenCodeRuntimeSession).GetMethod(
-            "RecordUpstreamStreamDiagnostics",
-            BindingFlags.Instance | BindingFlags.NonPublic);
-        Assert.NotNull(method);
-        using var document = JsonDocument.Parse(JsonSerializer.Serialize(new
-        {
-            schema = "opencode.avalonia.stream.diagnostics.v1",
-            enabled = true,
-            dropped,
-            overflow,
-            droppedSummaries = 0,
-            summaryOverflow = false,
-            stageSummaries,
-            events,
-        }));
-        method!.Invoke(session, new object?[] { document.RootElement, correlationLabel });
-    }
-
-    private static void InvokeUpdateDiagnosticProtocolProbeSnapshot(OpenCodeRuntimeSession session, OpenCodeStreamingProtocolProbeSnapshot snapshot)
-    {
-        var method = typeof(OpenCodeRuntimeSession).GetMethod(
-            "UpdateDiagnosticProtocolProbeSnapshot",
-            BindingFlags.Instance | BindingFlags.NonPublic);
-        Assert.NotNull(method);
-        method!.Invoke(session, new object?[] { snapshot });
-    }
-
-    private static SemaphoreSlim GetRefreshLock(OpenCodeRuntimeSession session)
-    {
-        var field = typeof(OpenCodeRuntimeSession).GetField(
-            "_refreshLock",
-            BindingFlags.Instance | BindingFlags.NonPublic);
-        Assert.NotNull(field);
-        return Assert.IsType<SemaphoreSlim>(field!.GetValue(session));
-    }
-
     private static Task InvokeRefreshAllAsync(OpenCodeRuntimeSession session, OpenCodeSessionChangeKind kind, CancellationToken cancellationToken)
     {
         return InvokeRefreshAllAsync(session, kind, cancellationToken, "manual-refresh", direct: true);
@@ -14270,6 +13553,7 @@ public sealed class OpenCodeRuntimeSessionTests
         private readonly Dictionary<string, JsonElement> _stagedContexts = new(StringComparer.Ordinal);
         private readonly Dictionary<string, JsonElement> _todosBySession = new(StringComparer.Ordinal);
         private readonly Dictionary<string, JsonElement> _compactionRegionsBySession = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, JsonElement> _compactionMessagePagesByCursor = new(StringComparer.Ordinal);
         private readonly Dictionary<string, int> _requestCountsByPath = new(StringComparer.Ordinal);
         private readonly List<string> _requestPaths = [];
         private readonly List<string> _promptBodyJsons = [];
@@ -15170,19 +14454,18 @@ public sealed class OpenCodeRuntimeSessionTests
             IReadOnlyList<object> messages)
         {
             var encoded = SerializeToElement(messages);
-            var partCount = encoded.EnumerateArray().Sum(message =>
-                message.TryGetProperty("parts", out var parts) && parts.ValueKind == JsonValueKind.Array
-                    ? parts.GetArrayLength()
-                    : 0);
             _ = archiveId;
             _ = archiveRevision;
+            _ = tailStartMessageId;
+            lock (_sync)
+            {
+                _compactionMessagePagesByCursor[markerId] = encoded;
+            }
             return new OpenCodeCompactionRegionDescriptor(
                 sourceMessageId,
                 markerId,
-                tailStartMessageId ?? markerId,
                 encoded.GetArrayLength(),
                 encoded.GetArrayLength(),
-                partCount,
                 $"summary-{archiveId}",
                 "summary");
         }
@@ -15195,14 +14478,21 @@ public sealed class OpenCodeRuntimeSessionTests
                 {
                     startMessageID = descriptor.StartMessageId,
                     markerID = descriptor.MarkerId,
-                    endExclusiveCursor = descriptor.EndExclusiveCursor,
+                    endExclusiveCursor = descriptor.MarkerId,
                     physicalMessageCount = descriptor.PhysicalMessageCount,
                     semanticMessageCount = descriptor.SemanticMessageCount,
-                    partCount = descriptor.PartCount,
                     summaryMessageID = descriptor.SummaryMessageId,
                     summaryPreview = descriptor.SummaryPreview,
                     precedingSummaryMessageID = descriptor.PrecedingSummaryMessageId,
                 }).ToArray());
+            }
+        }
+
+        public void SetCompactionCatalogPayload(params object[] descriptors)
+        {
+            lock (_sync)
+            {
+                _compactionRegionsBySession[SessionId] = SerializeToElement(descriptors);
             }
         }
 
@@ -15228,6 +14518,15 @@ public sealed class OpenCodeRuntimeSessionTests
             {
                 sessionID = sessionId,
                 status,
+            });
+        }
+
+        public void PushCurrentSessionInfoEvent()
+        {
+            PushEventWithoutTranscriptProjection("session.updated", new
+            {
+                sessionID = SessionId,
+                info = GetSessionInfo(),
             });
         }
 
@@ -15868,6 +15167,20 @@ public sealed class OpenCodeRuntimeSessionTests
             foreach (var stream in streams)
             {
                 stream.Complete();
+            }
+        }
+
+        public void PushRawEventBytes(byte[] bytes)
+        {
+            SseStream[] streams;
+            lock (_sync)
+            {
+                streams = _eventStreams.ToArray();
+            }
+
+            foreach (var stream in streams)
+            {
+                stream.WriteBytes(bytes);
             }
         }
 
@@ -16572,6 +15885,14 @@ public sealed class OpenCodeRuntimeSessionTests
 
             if (request.Method == HttpMethod.Get && path == $"/session/{SessionId}/message")
             {
+                var before = GetQueryValue(request.RequestUri, "before");
+                lock (_sync)
+                {
+                    if (before is not null && _compactionMessagePagesByCursor.TryGetValue(before, out var page))
+                    {
+                        return JsonResponse(page.Clone());
+                    }
+                }
                 return JsonResponse(GetMessages(SessionId));
             }
 
@@ -16580,6 +15901,14 @@ public sealed class OpenCodeRuntimeSessionTests
                 && path.EndsWith("/message", StringComparison.Ordinal))
             {
                 var encodedSessionId = path["/session/".Length..^"/message".Length].Trim('/');
+                var before = GetQueryValue(request.RequestUri, "before");
+                lock (_sync)
+                {
+                    if (before is not null && _compactionMessagePagesByCursor.TryGetValue(before, out var page))
+                    {
+                        return JsonResponse(page.Clone());
+                    }
+                }
                 return JsonResponse(GetMessages(Uri.UnescapeDataString(encodedSessionId)));
             }
 
@@ -17082,6 +16411,11 @@ public sealed class OpenCodeRuntimeSessionTests
         public void WriteEvent(string json)
         {
             _chunks.Writer.TryWrite(Encoding.UTF8.GetBytes($"data: {json}\n\n"));
+        }
+
+        public void WriteBytes(byte[] bytes)
+        {
+            _chunks.Writer.TryWrite(bytes);
         }
 
         public void Complete()

@@ -122,7 +122,8 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
         string normalizedDirectory,
         string sessionId,
         Func<OpenCodeGlobalEventDelivery, CancellationToken, Task> handler,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Action<long>? connectionClosed = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(normalizedDirectory);
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
@@ -145,7 +146,8 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                 _disposeCts.Token,
                 OnProductEnqueued,
                 OnProductDequeued,
-                OnSubscriberTerminated);
+                OnSubscriberTerminated,
+                connectionClosed);
             subscription = new OpenCodeGlobalEventSubscription(
                 () => UnsubscribeAsync(subscriber),
                 subscriber.CaptureEnqueuedWatermark,
@@ -464,6 +466,12 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
         var startupDeadline = _timeProvider.GetUtcNow() + StartupTimeout;
         while (!cancellationToken.IsCancellationRequested)
         {
+            long connectionEpochAtAttemptStart;
+            lock (_sync)
+            {
+                connectionEpochAtAttemptStart = _connectionEpoch;
+            }
+
             try
             {
                 EnsureEndpointRunning();
@@ -485,6 +493,18 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
             }
             catch (Exception ex)
             {
+                long disconnectedConnectionEpoch;
+                lock (_sync)
+                {
+                    disconnectedConnectionEpoch = _connectionEpoch > connectionEpochAtAttemptStart
+                        ? _connectionEpoch
+                        : 0;
+                }
+                if (disconnectedConnectionEpoch > 0)
+                {
+                    NotifyConnectionClosed(disconnectedConnectionEpoch);
+                }
+
                 if (!startupCompleted)
                 {
                     if (IsTerminalTransportFailure(ex) || _timeProvider.GetUtcNow() >= startupDeadline)
@@ -524,6 +544,22 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
 
                 await DelayBeforeReconnectAsync(cancellationToken).ConfigureAwait(false);
             }
+        }
+    }
+
+    private void NotifyConnectionClosed(long connectionEpoch)
+    {
+        Subscriber[] subscribers;
+        lock (_sync)
+        {
+            subscribers = _subscribersBySessionId.Values
+                .SelectMany(static group => group)
+                .ToArray();
+        }
+
+        foreach (var subscriber in subscribers)
+        {
+            subscriber.NotifyConnectionClosed(connectionEpoch);
         }
     }
 
@@ -2079,6 +2115,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
         private readonly Action<long> _onEnqueued;
         private readonly Action<long> _onDequeued;
         private readonly Action<Subscriber, Exception?> _onTerminated;
+        private readonly Action<long>? _connectionClosed;
         private readonly Task _worker;
         private bool _ctsDisposed;
         private int _stopped;
@@ -2102,7 +2139,8 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
             CancellationToken hubCancellationToken,
             Action<long> onEnqueued,
             Action<long> onDequeued,
-            Action<Subscriber, Exception?> onTerminated)
+            Action<Subscriber, Exception?> onTerminated,
+            Action<long>? connectionClosed)
         {
             NormalizedDirectory = normalizedDirectory;
             SessionId = sessionId;
@@ -2110,6 +2148,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
             _onEnqueued = onEnqueued;
             _onDequeued = onDequeued;
             _onTerminated = onTerminated;
+            _connectionClosed = connectionClosed;
             _deliveries = Channel.CreateUnbounded<OpenCodeGlobalEventDelivery>(new UnboundedChannelOptions
             {
                 SingleReader = true,
@@ -2134,6 +2173,14 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
         public Task Completion => _worker;
 
         public bool IsDisposed { get; set; }
+
+        public void NotifyConnectionClosed(long connectionEpoch)
+        {
+            if (Volatile.Read(ref _stopped) == 0)
+            {
+                _connectionClosed?.Invoke(connectionEpoch);
+            }
+        }
 
         public bool TryEnqueue(OpenCodeGlobalEventDelivery delivery)
         {

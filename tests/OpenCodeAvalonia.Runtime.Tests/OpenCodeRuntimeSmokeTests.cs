@@ -2551,21 +2551,16 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
 
     private static string DescribeSessionWithRefreshTrace(OpenCodeRuntimeSession session)
     {
-        var trace = session.ExportDiagnosticTraceWindows();
-        var windows = trace.Completed
-            .Concat(trace.Current is null ? [] : [trace.Current])
-            .ToArray();
-        var refreshes = windows
-            .SelectMany(static window => window.RefreshSummaries)
+        var diagnostics = session.ExportDiagnosticSnapshot();
+        var refreshes = diagnostics.Refreshes
             .OrderBy(static summary => summary.Sequence)
             .TakeLast(8)
-            .Select(static summary => $"{summary.Sequence}:{summary.Source}:{summary.Status}:{summary.SelectedRoutes}:{summary.MergeOutcome}:text{summary.LoadedSnapshotAssistantAnswerLength}>{summary.PostMergeAssistantAnswerLength}:rev{summary.RefreshStartedLiveRevision}>{summary.RefreshCompletedLiveRevision}:pending{summary.PendingLiveMessageCountAfterMerge}/{summary.PendingLivePartCountAfterMerge}");
-        var events = windows
-            .SelectMany(static window => window.Events)
-            .Where(static entry => entry.Phase == "refresh")
+            .Select(static summary => $"{summary.Sequence}:{summary.Phase}:{summary.RequestedKind}:{summary.MessagesBefore}>{summary.MessagesAfter}:{summary.Error ?? "-"}");
+        var events = diagnostics.Events
+            .Where(static entry => entry.Kind == "refresh")
             .OrderBy(static entry => entry.Sequence)
             .TakeLast(12)
-            .Select(static entry => $"{entry.Sequence}:{entry.Phase}:{entry.Action}:{entry.Status ?? "-"}");
+            .Select(static entry => $"{entry.Sequence}:{entry.Kind}:{entry.Action}:{entry.QueuedRefreshKind ?? "-"}");
         return $"{DescribeSession(session)}; Refreshes=[{string.Join('|', refreshes)}]; Events=[{string.Join('|', events)}]";
     }
 

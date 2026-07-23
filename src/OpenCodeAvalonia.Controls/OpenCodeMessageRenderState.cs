@@ -232,35 +232,6 @@ internal sealed class OpenCodeMessageRenderState
                 null);
         }
 
-        if (IsSyntheticOriginalPromptMessage(message))
-        {
-            var promptPart = message.Parts.OfType<OpenCodeOriginalPromptMessagePart>().First();
-            var originalPrompt = new OpenCodeOriginalPromptViewItem(message.Id, promptPart.SourceMessageId, promptPart.Text);
-            var originalPromptTimestamp = message.CreatedAt.LocalDateTime.ToString("g", CultureInfo.CurrentCulture);
-            return new OpenCodeMessageRenderState(
-                fingerprint,
-                nameof(OpenCodeMessageRole.User),
-                originalPromptTimestamp,
-                false,
-                [promptPart.Text],
-                Array.Empty<OpenCodeTextBlockViewItem>(),
-                [OpenCodeTranscriptBlockViewItem.CreateOriginalPrompt(message.Id, originalPrompt).WithMessageActionClusterHost()],
-                Array.Empty<string>(),
-                Array.Empty<OpenCodeToolDetailViewItem>(),
-                Array.Empty<OpenCodeCompactionMarkerViewItem>(),
-                Array.Empty<OpenCodeSessionReference>(),
-                Array.Empty<OpenCodeExternalTargetViewItem>(),
-                CreateDiagnosticItems(message, options.ShowDiagnostics, originalPromptTimestamp),
-                OpenCodeMessageActionAvailability.Copy,
-                promptPart.Text,
-                null,
-                false,
-                false,
-                false,
-                false,
-                null);
-        }
-
         var textSegments = message.Parts
             .OfType<OpenCodeTextMessagePart>()
             .Select(part => part.Text)
@@ -380,16 +351,6 @@ internal sealed class OpenCodeMessageRenderState
                     file = file with { CanActivate = options.AllowGranularActions };
                     files.Add(file);
                     blocks.Add(OpenCodeTranscriptBlockViewItem.CreateFile(message.Id, fileOrdinal++, file, options.AllowGranularActions));
-                    break;
-                case OpenCodeTodoBlockMessagePart todoPart:
-                    FlushPendingTextParts();
-                    blocks.Add(OpenCodeTranscriptBlockViewItem.CreateTodoBlock(message.Id, OpenCodeTranscriptTodoBlockViewItem.Create(todoPart.Items)));
-                    break;
-                case OpenCodeActivityRowMessagePart activityPart:
-                    FlushPendingTextParts();
-                    blocks.Add(OpenCodeTranscriptBlockViewItem.CreateActivityRow(
-                        message.Id,
-                        new OpenCodeTranscriptActivityRowViewItem(activityPart.Kind, activityPart.Title, activityPart.StatusText, activityPart.DetailText)));
                     break;
             }
         }
@@ -550,7 +511,7 @@ internal sealed class OpenCodeMessageRenderState
             return blocks.ToArray();
         }
 
-        var hostIndex = FindLastMessageActionHost(blocks, static block => block.IsText || block.IsOriginalPrompt);
+        var hostIndex = FindLastMessageActionHost(blocks, static block => block.IsText);
         if (hostIndex < 0)
         {
             hostIndex = FindLastMessageActionHost(blocks, CanHostMessageActionCluster);
@@ -574,7 +535,6 @@ internal sealed class OpenCodeMessageRenderState
     private static bool CanHostMessageActionCluster(OpenCodeTranscriptBlockViewItem block)
     {
         return block.IsText
-            || block.IsOriginalPrompt
             || block.IsGeneratedContext
             || block.IsReasoning
             || block.IsTool
@@ -668,9 +628,6 @@ internal sealed class OpenCodeMessageRenderState
         hash.Add(useStreamingMarkdown);
         hash.Add(IsSyntheticWorkingMessage(message));
         hash.Add(IsSyntheticCompactionSummaryMessage(message));
-        hash.Add(IsSyntheticOriginalPromptMessage(message));
-        hash.Add(OpenCodeTranscriptProjectionKeys.IsSyntheticTodoBlockMessageId(message.Id));
-        hash.Add(OpenCodeTranscriptProjectionKeys.IsSyntheticActivityMessageId(message.Id));
         hash.Add((int)message.Role);
         hash.Add(message.CreatedAt.UtcTicks);
         hash.Add(message.Metadata.IsSummaryMessage);
@@ -849,37 +806,12 @@ internal sealed class OpenCodeMessageRenderState
                     {
                         hash.Add(archiveDescriptor.StartMessageId, StringComparer.Ordinal);
                         hash.Add(archiveDescriptor.MarkerId, StringComparer.Ordinal);
-                        hash.Add(archiveDescriptor.EndExclusiveCursor, StringComparer.Ordinal);
                         hash.Add(archiveDescriptor.PhysicalMessageCount);
                         hash.Add(archiveDescriptor.SemanticMessageCount);
-                        hash.Add(archiveDescriptor.PartCount);
                         hash.Add(archiveDescriptor.SummaryMessageId, StringComparer.Ordinal);
+                        hash.Add(archiveDescriptor.PrecedingSummaryMessageId, StringComparer.Ordinal);
                     }
 
-                    break;
-                case OpenCodeOriginalPromptMessagePart originalPrompt:
-                    hash.Add(10);
-                    hash.Add(originalPrompt.SourceMessageId, StringComparer.Ordinal);
-                    hash.Add(originalPrompt.Text, StringComparer.Ordinal);
-                    hash.Add(originalPrompt.IsDisplayOnlyFallback);
-                    break;
-                case OpenCodeTodoBlockMessagePart todoBlock:
-                    hash.Add(11);
-                    foreach (var item in todoBlock.Items)
-                    {
-                        hash.Add(item.Content, StringComparer.Ordinal);
-                        hash.Add((int)item.Status);
-                        hash.Add((int)item.Priority);
-                        hash.Add(item.RawStatus, StringComparer.Ordinal);
-                        hash.Add(item.RawPriority, StringComparer.Ordinal);
-                    }
-                    break;
-                case OpenCodeActivityRowMessagePart activity:
-                    hash.Add(12);
-                    hash.Add(activity.Kind, StringComparer.Ordinal);
-                    hash.Add(activity.Title, StringComparer.Ordinal);
-                    hash.Add(activity.StatusText, StringComparer.Ordinal);
-                    hash.Add(activity.DetailText, StringComparer.Ordinal);
                     break;
             }
         }
@@ -905,11 +837,6 @@ internal sealed class OpenCodeMessageRenderState
     private static bool IsSyntheticCompactionSummaryMessage(OpenCodeMessage message)
     {
         return OpenCodeTranscriptProjectionKeys.IsSyntheticCompactionSummaryMessageId(message.Id);
-    }
-
-    private static bool IsSyntheticOriginalPromptMessage(OpenCodeMessage message)
-    {
-        return OpenCodeTranscriptProjectionKeys.IsSyntheticOriginalPromptMessageId(message.Id);
     }
 
     private static bool TryGetRuntimeTerminalPromptKind(OpenCodeTextMessagePart part, out RuntimePromptTerminalKind kind)

@@ -5,18 +5,14 @@ namespace OpenCodeAvalonia.Controls;
 
 public partial class OpenCodeControl
 {
-    private Task? _archivePreSyncDrainTask;
-    private long _archiveTransitionGeneration;
+    private Task? _presentationPreSyncDrainTask;
 
-    private void RequestArchiveMaterializationTransition(OpenCodeCompactionSummaryViewItem summary)
+    private void RequestSelectedCompactionRegionTransition(OpenCodeCompactionSummaryViewItem summary)
     {
-        var generation = Interlocked.Increment(ref _archiveTransitionGeneration);
-        RunUiAction(() => TransitionArchiveMaterializationAsync(summary, generation));
+        RunUiAction(() => TransitionSelectedCompactionRegionAsync(summary));
     }
 
-    private async Task TransitionArchiveMaterializationAsync(
-        OpenCodeCompactionSummaryViewItem summary,
-        long generation)
+    private async Task TransitionSelectedCompactionRegionAsync(OpenCodeCompactionSummaryViewItem summary)
     {
         if (_activeSession is not IOpenCodeTranscriptHistorySession history)
         {
@@ -30,41 +26,26 @@ public partial class OpenCodeControl
             return;
         }
 
-        var recallGeneration = await Dispatcher.UIThread.InvokeAsync(summary.BeginFallbackRecall);
-        if (generation != Interlocked.Read(ref _archiveTransitionGeneration)
-            || summary.Descriptor is not { } descriptor
+        if (summary.Descriptor is not { } descriptor
             || !history.TranscriptBaseline.Regions.Contains(descriptor))
         {
-            await Dispatcher.UIThread.InvokeAsync(() =>
-                summary.ApplyFallbackRecallFailure(recallGeneration, "This compacted range is stale or unavailable."));
             return;
         }
 
         try
         {
-            await history.SelectCompactionRegionAsync(descriptor).ConfigureAwait(false);
-            await Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                if (generation != Interlocked.Read(ref _archiveTransitionGeneration)
-                    || !summary.ApplyFallbackRecall(recallGeneration, history.SelectedCompactionRegion))
-                {
-                    summary.ApplyFallbackRecallFailure(recallGeneration, "This compacted range is stale or unavailable.");
-                }
-            });
+            var selection = history.SelectCompactionRegionAsync(descriptor);
+            await Dispatcher.UIThread.InvokeAsync(() => summary.ApplySelectedRegion(history.SelectedCompactionRegion));
+            await selection.ConfigureAwait(false);
+            await Dispatcher.UIThread.InvokeAsync(() => summary.ApplySelectedRegion(history.SelectedCompactionRegion));
         }
         catch (OperationCanceledException)
         {
         }
-        catch
-        {
-            await Dispatcher.UIThread.InvokeAsync(() =>
-                summary.ApplyFallbackRecallFailure(recallGeneration, "This compacted range is stale or unavailable."));
-        }
     }
 
-    private void CancelActiveArchiveMaterialization()
+    private void ResetSelectedCompactionPresentation()
     {
-        Interlocked.Increment(ref _archiveTransitionGeneration);
         foreach (var summary in EnumerateCompactionSummaries())
         {
             summary.ResetVolatileState();
@@ -72,16 +53,16 @@ public partial class OpenCodeControl
 
     }
 
-    private void RevalidateActiveArchiveMaterialization()
+    private void RevalidateSelectedCompactionPresentation()
     {
-        var drain = BeginArchiveDrainIfInvalid(out _);
+        var drain = BeginPresentationDrainIfInvalid(out _);
         if (drain is not null)
         {
-            RunUiAction(() => CompleteStandaloneArchiveDrainAsync(drain));
+            RunUiAction(() => CompleteStandalonePresentationDrainAsync(drain));
         }
     }
 
-    private async Task CompleteStandaloneArchiveDrainAsync(Task drain)
+    private async Task CompleteStandalonePresentationDrainAsync(Task drain)
     {
         try
         {
@@ -91,15 +72,15 @@ public partial class OpenCodeControl
         {
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
-                if (ReferenceEquals(_archivePreSyncDrainTask, drain))
+                if (ReferenceEquals(_presentationPreSyncDrainTask, drain))
                 {
-                    _archivePreSyncDrainTask = null;
+                    _presentationPreSyncDrainTask = null;
                 }
             });
         }
     }
 
-    private Task? BeginArchiveDrainIfInvalid(out bool started)
+    private Task? BeginPresentationDrainIfInvalid(out bool started)
     {
         started = false;
         var hasExpandedSummary = EnumerateCompactionSummaries().Any(static summary => summary.IsExpanded);
@@ -112,19 +93,17 @@ public partial class OpenCodeControl
             return null;
         }
 
-        Interlocked.Increment(ref _archiveTransitionGeneration);
-        if (_archivePreSyncDrainTask is not null)
+        if (_presentationPreSyncDrainTask is not null)
         {
-            return _archivePreSyncDrainTask;
+            return _presentationPreSyncDrainTask;
         }
 
         started = true;
-        return _archivePreSyncDrainTask = DrainPresentationAsync();
+        return _presentationPreSyncDrainTask = DrainPresentationAsync();
     }
 
     public async Task DrainPresentationAsync()
     {
-        Interlocked.Increment(ref _archiveTransitionGeneration);
         if (_activeSession is IOpenCodeTranscriptHistorySession history)
         {
             await history.SelectCompactionRegionAsync(null).ConfigureAwait(false);

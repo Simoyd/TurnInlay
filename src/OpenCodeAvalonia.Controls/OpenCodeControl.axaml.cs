@@ -710,7 +710,7 @@ public partial class OpenCodeControl : UserControl
         {
             SetAndRaise(FeatureTogglesProperty, ref _featureToggles, value ?? OpenCodeFeatureToggles.Default);
             QueueSyncFromSession(OpenCodeControlSyncScope.Transcript | OpenCodeControlSyncScope.Capabilities);
-            RevalidateActiveArchiveMaterialization();
+            RevalidateSelectedCompactionPresentation();
         }
     }
 
@@ -1376,10 +1376,7 @@ public partial class OpenCodeControl : UserControl
         {
             TranscriptPresentationState = OpenCodeControlViewModel.PrepareTranscriptPresentationStateImport(presentationState),
         };
-        if (JsonSerializer.SerializeToUtf8Bytes(decorated).Length > 8 * 1024 * 1024)
-        {
-            throw new InvalidDataException("Snapshot exceeds the safe 8 MiB serialized limit after adding presentation state.");
-        }
+        OpenCodeSessionSnapshotEnvelope.EnsureWithinSizeLimit(decorated);
 
         return decorated;
     }

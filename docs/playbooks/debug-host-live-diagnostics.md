@@ -55,7 +55,7 @@ The WSL-native discovery flow is:
 1. Read that Linux locator if it exists.
 2. Verify `processId` belongs to a native running DebugHost process when practical.
 3. Call `healthUrl` with `Authorization: Bearer <token>` through an already-installed WSL-native HTTP client and require HTTP `200` before using the endpoint.
-4. Use `snapshotUrl` or `diagnosticWindowsLatestUrl` from the locator instead of assuming port `51234`. Use `taskTruthLatestUrl` or `taskTruthExportUrl` for child-task join failures rather than the general snapshot URL.
+4. Use `snapshotUrl` from the locator instead of assuming port `51234`. Use `taskTruthLatestUrl` or `taskTruthExportUrl` for child-task join failures rather than the general snapshot URL.
 5. If the locator is missing, stale, invalid, the native HTTP client is unavailable, or the health check fails, report the route as `blocked` or ask the operator for a sanitized DebugHost export. Do not install tooling or fall back to Windows.
 
 ### Windows-Native Operator Launch
@@ -68,7 +68,7 @@ For a DebugHost launched through `debug-windows.cmd`, the Windows-native operato
 
 The operator verifies the Windows process and `healthUrl`, uses the locator URLs for capture, and supplies a sanitized export or copied JSON when agent analysis is needed. A WSL agent never maps Windows temp storage, probes the Windows process, invokes a Windows HTTP client, or treats the Windows locator as WSL-readable state.
 
-The locator is debug-only per-user temp state. It includes `processId`, `startedAtUtc`, `endpoint`, `healthUrl`, `snapshotUrl`, `diagnosticWindowsLatestUrl`, `taskTruthLatestUrl`, `taskTruthExportUrl`, `tokenMode`, `token`, `configuredPort`, `selectedPort`, and `fallbackUsed`. The bearer token is intentionally present only in this locator for same-native-context authentication; do not paste or store the locator as normal exported diagnostics, and do not pass a Windows locator/token to a WSL agent.
+The locator is debug-only per-user temp state. It includes `processId`, `startedAtUtc`, `endpoint`, `healthUrl`, `snapshotUrl`, `taskTruthLatestUrl`, `taskTruthExportUrl`, `tokenMode`, `token`, `configuredPort`, `selectedPort`, and `fallbackUsed`. The bearer token is intentionally present only in this locator for same-native-context authentication; do not paste or store the locator as normal exported diagnostics, and do not pass a Windows locator/token to a WSL agent.
 
 DebugHost deletes the locator on clean diagnostics server stop only when the file still matches the current process and endpoint. Stale locators can remain after crashes; the actor performing discovery must treat `processId` and `/debug/health` as the freshness checks within that same native context.
 
@@ -83,11 +83,6 @@ DebugHost deletes the locator on clean diagnostics server stop only when the fil
 - `GET /debug/projection`
 - `GET /debug/events`
 - `GET /debug/diagnostic-snapshot`
-- `GET /debug/diagnostic-windows`
-- `GET /debug/diagnostic-windows/export`
-- `GET /debug/diagnostic-windows/latest`
-- `GET /debug/diagnostic-windows/current`
-- `GET /debug/diagnostic-windows/{windowId}`
 - `GET /debug/task-truth/latest`
 - `GET /debug/task-truth/export`
 
@@ -125,29 +120,6 @@ This runbook is operator-owned end to end when DebugHost was launched from Windo
 10. Stop after one primary prompt plus at most one explicit retry. If DebugHost cannot produce foreground `task` behavior, record that blocker and plan an attach-existing-session or host-neutral structural export; do not promote Zellij SampleHost diagnostics by default.
 
 Task-truth captures use one DebugHost process-scoped token map so repeated captures in the same operator pass can compare opaque session/message/tool/child tokens. The token map is memory-only and is not serialized. Current task-truth capture is passive/current-state only: it does not refresh `/children`, does not force runtime repair, and does not change product navigation behavior. It records current-state candidates, accepted/drop reasons, active chip origin (`transcript-tool` versus `tool-activities-fallback`), task detail action state, join rows, watermarks, explicit limitations, and a bounded redacted `transitionLog` for OCA task metadata timing. `transitionLog` rows record source (`sse.message.part.updated`, `route.session.messages`, or `refresh.merge`), action, status, opaque message/part/tool/child/session tokens, metadata-presence booleans, whether an authoritative child session id was present, and a terminal reason. It does not include prompts, paths, raw payloads, raw identifiers, provider/model/account values, titles, metadata values, or tool input/output text. `historyLimit` bounds the source, lifecycle, control projection, view projection, join, and transition collections while prioritizing terminal/drop and metadata-missing rows during truncation; watermarks still report full current-state counts.
-
-## Post-Hoc Windows
-
-Runtime trace windows are captured automatically around prompt submit, sidecar/client event receipt, streaming delta application, transcript notifications, refreshes, and settle/completion. Fetch `/debug/diagnostic-windows/latest` after a short response completes when a live snapshot could not be captured during the stream.
-
-Each retained window includes compact metadata-only summaries for refresh attempts, answer-text growth, applied streaming-delta cadence/timing, refresh/live-merge interference, SSE/global-hub receive state, and three independent classifications: output source, delta receive state, and limiter. SSE/global-hub receive summaries and delta receive classifications are built from aggregate counters captured before raw trace retention drops. These labels prefer `unknown` or `insufficient` when required aggregate evidence is dropped, bounded, or ambiguous; they are local runtime diagnostics and do not claim provider generation timing.
-
-When stream diagnostics are enabled, retained windows also include:
-
-- `sidecarProvenance`: safe artifact kind, current RID, expected fork commit, stamp/source and executable-hash match booleans, diagnostic schema marker, diagnostic-enabled state, version label, and an opaque launch label. It does not expose launch-ticket descriptors, pinned paths, endpoints, or authentication.
-- `upstreamChain`: a bounded metadata-only snapshot from the sidecar private `/debug/stream-diagnostics` route, correlated through the opaque prompt/window label sent as `x-opencode-avalonia-stream-diagnostic`. It includes retention-proof aggregate stage summaries by stage/action/event type/shape/route/correlation with first/last/min/max relative timing and count/length ranges, plus bounded raw events for detail when retained. This remains a generic stream diagnostic route; Task Truth no longer consumes a task-specific upstream trace section.
-- `protocolProbe`: independent bounded probes for managed `/global/event`, filtered `/event?sessionID=<active>`, and unfiltered `/event`; these probes include useful-event cadence, burst, gap, and delta-length counters and do not feed transcript state.
-- `routeCorrelation` and `eventLossTree`: safe booleans/classifications that use upstream aggregate summaries for provider/chunk, bus/global, and route-write evidence when raw upstream events overflow. Raw-event overflow is reported as a detail limitation; aggregate-summary overflow, subscription races, missing correlation, or unproven instrumented artifacts still downgrade to `insufficient`.
-
-Retained window endpoints return already stored sanitized windows; they do not capture a fresh live diagnostic snapshot on read. Retention is memory-only and bounded to the current window plus the last completed windows, with drop counters in the response.
-
-Retained windows intentionally omit raw prompt/model text, tool inputs, paths/file names, raw payloads, run target/provider/model/agent identifiers, stable text hashes, auth/header/request bodies, and sidecar internals. Prompt diagnostics record request shape only, such as part/attachment counts, presence-only model/variant/agent flags, status, and duration.
-
-SSE/global-hub diagnostics use safe labels and aggregate counters only: route mode, connection/first-event state, directory header presence/match booleans, session-id field labels, bounded event type/action summaries, raw/parsed/delivered/drop counters, reconnect/fail-closed counters, and delta rejection/apply metadata. Global-hub rows are filtered or marked as hub/session/directory mismatch before they are attributed to a runtime window, so a retained window should not treat another session's delivery as its own. They do not include raw routes, headers, bodies, tokens, payloads, provider/model/agent values, or filesystem paths.
-
-Stream-diagnostics additions are metadata-only. They must not include raw prompts, model output, request/response bodies, raw SSE payloads, endpoints, query strings, executable paths, process ids, command lines, environment values, provider/model/account values, tool inputs/outputs, workspace paths, file paths, or deterministic hashes of those values.
-
-DebugHost retained-window JSON hashes local runtime/session/message/part identifiers before serving `/debug/diagnostic-windows/latest`, `/current`, `/{windowId}`, or `/export`. The hashes are local diagnostic correlation labels only and are not stable product identifiers or host contracts.
 
 Live diagnostic snapshots include bounded control-level `presentationEvents` and `transcriptScrollEvents` in addition to `syncEvents`. These capture metadata-only checkpoints such as `sync-applied`, `render-priority`, `layout-updated`, `follow-pass`, and `scroll-to-bottom`; `presentationEvents` also include render apply counters, row changed/no-op counts, tail row role/kind/text length, render fingerprint/cache-hit metadata, apply duration, and tail realized bounds when Avalonia has materialized the tail visual. `render-priority` proves only that Avalonia render-priority work ran, not that the operating-system compositor painted a frame.
 

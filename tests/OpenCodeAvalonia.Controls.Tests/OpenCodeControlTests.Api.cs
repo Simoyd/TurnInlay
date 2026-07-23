@@ -297,13 +297,11 @@ public sealed partial class OpenCodeControlTests
             var descriptor = new OpenCodeCompactionRegionDescriptor(
                 "msg-start",
                 "marker-1",
-                "cursor-1",
-                1,
                 1,
                 1,
                 "msg-summary",
                 "summary");
-            session.TranscriptBaseline = new OpenCodeTranscriptBaseline([descriptor], Array.Empty<OpenCodeMessage>());
+            session.TranscriptBaseline = new OpenCodeTranscriptBaseline([descriptor]);
 
             var firstWindow = new Window { Content = control };
             firstWindow.Show();
@@ -341,13 +339,9 @@ public sealed partial class OpenCodeControlTests
     {
         Assert.StartsWith("oca-working:v2:", OpenCodeTranscriptProjectionKeys.CreateWorkingMessageId("work", OpenCodeTranscriptProjectionKeys.SpanPre), StringComparison.Ordinal);
         Assert.StartsWith("oca-compacted:v2:", OpenCodeTranscriptProjectionKeys.CreateCompactionSummaryMessageId("work"), StringComparison.Ordinal);
-        Assert.StartsWith("oca-original-prompt:v2:", OpenCodeTranscriptProjectionKeys.CreateOriginalPromptMessageId("work"), StringComparison.Ordinal);
         Assert.NotEqual(
             OpenCodeTranscriptProjectionKeys.CreateWorkingMessageId("work:pre", "tail"),
             OpenCodeTranscriptProjectionKeys.CreateWorkingMessageId("work", "pre:tail"));
-        Assert.NotEqual(
-            OpenCodeTranscriptProjectionKeys.CreateBoundaryProjectionId("work:start", "message", "final"),
-            OpenCodeTranscriptProjectionKeys.CreateBoundaryProjectionId("work", "start:message", "final"));
         Assert.NotEqual(
             OpenCodeTranscriptProjectionKeys.CreateTodoToolContextKey("message:call", "todo"),
             OpenCodeTranscriptProjectionKeys.CreateTodoToolContextKey("message", "call:todo"));
@@ -365,7 +359,6 @@ public sealed partial class OpenCodeControlTests
         Assert.Equal("msg:generated-context:2", OpenCodeTranscriptProjectionKeys.CreateGeneratedContextBlockKey("msg", 2));
         Assert.Equal("msg:text:2", OpenCodeTranscriptProjectionKeys.CreateTextBlockKey("msg", 2));
         Assert.Equal("msg:reasoning:2", OpenCodeTranscriptProjectionKeys.CreateReasoningBlockKey("msg", 2));
-        Assert.Equal("msg:original-prompt", OpenCodeTranscriptProjectionKeys.CreateOriginalPromptBlockKey("msg"));
         Assert.Equal("msg:compaction:2", OpenCodeTranscriptProjectionKeys.CreateCompactionBlockKey("msg", 2));
         Assert.Equal("v2:child|m:bXNn|s:c2Vz", OpenCodeTranscriptProjectionKeys.CreateChildSessionBlockKey("msg", "ses"));
         Assert.NotEqual(
@@ -373,8 +366,6 @@ public sealed partial class OpenCodeControlTests
             OpenCodeTranscriptProjectionKeys.CreateChildSessionBlockKey("message", "child:session"));
         Assert.Equal("msg:file:2", OpenCodeTranscriptProjectionKeys.CreateFileBlockKey("msg", 2));
         Assert.Equal("msg:protocol-notice", OpenCodeTranscriptProjectionKeys.CreateProtocolNoticeBlockKey("msg"));
-        Assert.Equal("Projection", OpenCodeTranscriptProjectionKeys.DisplayOnlyFallbackDiagnosticKey);
-        Assert.Equal("Display-only fallback prompt projected from archived/source content; not a real runtime message.", OpenCodeTranscriptProjectionKeys.DisplayOnlyFallbackDiagnosticValue);
         Assert.Equal("copy-reasoning", OpenCodeTranscriptProjectionKeys.CopyReasoningAction);
         Assert.Equal("copy-tool-input", OpenCodeTranscriptProjectionKeys.CopyToolInputAction);
         Assert.Equal("copy-tool-output", OpenCodeTranscriptProjectionKeys.CopyToolOutputAction);

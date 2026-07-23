@@ -8,31 +8,13 @@ internal static class OpenCodeTranscriptProjectionKeys
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
     public const string SyntheticWorkingMessagePrefix = "oca-working:";
     public const string SyntheticCompactionSummaryMessagePrefix = "oca-compacted:";
-    public const string SyntheticOriginalPromptMessagePrefix = "oca-original-prompt:";
-    public const string SyntheticTodoBlockMessagePrefix = "oca-todos:";
-    public const string SyntheticActivityMessagePrefix = "oca-activity:";
 
     public const string SpanPre = "pre";
-    public const string SpanPost = "post";
-    public const string PendingFinalOutputId = "pending";
-
-    public const string DisplayOnlyFallbackDiagnosticKey = "Projection";
-    public const string DisplayOnlyFallbackDiagnosticValue = "Display-only fallback prompt projected from archived/source content; not a real runtime message.";
 
     public const string CopyReasoningAction = "copy-reasoning";
     public const string CopyToolInputAction = "copy-tool-input";
     public const string CopyToolOutputAction = "copy-tool-output";
     public const string CopyToolErrorAction = "copy-tool-error";
-
-    public static string CreateBoundaryProjectionId(string workId, string startMessageId, string finalOutputMessageId)
-    {
-        return $"v2:boundary|w:{EncodeComponent(workId)}|s:{EncodeComponent(startMessageId)}|f:{EncodeComponent(finalOutputMessageId)}";
-    }
-
-    public static string CreateCompactionProjectionId(string workId, string compactionMessageId, string summaryMessageId)
-    {
-        return $"v2:compaction|w:{EncodeComponent(workId)}|c:{EncodeComponent(compactionMessageId)}|s:{EncodeComponent(summaryMessageId)}";
-    }
 
     public static string CreateWorkingMessageId(string workId, string spanId)
     {
@@ -44,36 +26,6 @@ internal static class OpenCodeTranscriptProjectionKeys
         return $"{SyntheticCompactionSummaryMessagePrefix}v2:{EncodeComponent(workId)}";
     }
 
-    public static string CreateOriginalPromptMessageId(string workId)
-    {
-        return $"{SyntheticOriginalPromptMessagePrefix}v2:{EncodeComponent(workId)}";
-    }
-
-    public static string CreateTodoToolContextKey(string messageId, string callId)
-    {
-        return $"v2:todo-tool|m:{EncodeComponent(NormalizeMessageId(messageId))}|c:{EncodeComponent(callId)}";
-    }
-
-    public static string CreateTodoTurnContextKey(string turnId)
-    {
-        return $"v2:todo-turn|t:{EncodeComponent(turnId)}";
-    }
-
-    public static string CreateTodoBlockMessageId(string contextKey)
-    {
-        return $"{SyntheticTodoBlockMessagePrefix}{contextKey}";
-    }
-
-    public static string CreateActivityMessageId(string activityKey)
-    {
-        return $"{SyntheticActivityMessagePrefix}{activityKey}";
-    }
-
-    public static string CreateActivityMessageId(string messageId, string callId)
-    {
-        return $"{SyntheticActivityMessagePrefix}v2:m:{EncodeComponent(NormalizeMessageId(messageId))}|c:{EncodeComponent(callId)}";
-    }
-
     public static bool IsSyntheticWorkingMessageId(string messageId)
     {
         return messageId.StartsWith(SyntheticWorkingMessagePrefix, StringComparison.Ordinal);
@@ -82,21 +34,6 @@ internal static class OpenCodeTranscriptProjectionKeys
     public static bool IsSyntheticCompactionSummaryMessageId(string messageId)
     {
         return messageId.StartsWith(SyntheticCompactionSummaryMessagePrefix, StringComparison.Ordinal);
-    }
-
-    public static bool IsSyntheticOriginalPromptMessageId(string messageId)
-    {
-        return messageId.StartsWith(SyntheticOriginalPromptMessagePrefix, StringComparison.Ordinal);
-    }
-
-    public static bool IsSyntheticTodoBlockMessageId(string messageId)
-    {
-        return messageId.StartsWith(SyntheticTodoBlockMessagePrefix, StringComparison.Ordinal);
-    }
-
-    public static bool IsSyntheticActivityMessageId(string messageId)
-    {
-        return messageId.StartsWith(SyntheticActivityMessagePrefix, StringComparison.Ordinal);
     }
 
     public static string CreateWorkingExpansionKey(string messageId)
@@ -137,6 +74,45 @@ internal static class OpenCodeTranscriptProjectionKeys
                     || expansionKey.StartsWith("v1:generated-context|", StringComparison.Ordinal));
     }
 
+    public static bool TryGetPersistentOwnerMessageId(string? expansionKey, out string messageId)
+    {
+        messageId = string.Empty;
+        if (!IsPersistentExpansionKey(expansionKey))
+        {
+            return false;
+        }
+
+        if (expansionKey!.StartsWith("v1:working|message:", StringComparison.Ordinal)
+            || expansionKey.StartsWith("v1:generated-context|message:", StringComparison.Ordinal))
+        {
+            var start = expansionKey.IndexOf("|message:", StringComparison.Ordinal) + "|message:".Length;
+            var end = expansionKey.IndexOf('|', start);
+            messageId = end < 0 ? expansionKey[start..] : expansionKey[start..end];
+            return messageId.Length > 0;
+        }
+
+        var messageComponent = expansionKey.Split('|', StringSplitOptions.None)
+            .FirstOrDefault(static component => component.StartsWith("m:", StringComparison.Ordinal));
+        if (messageComponent is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            var encoded = messageComponent[2..];
+            var base64 = encoded.Replace('-', '+').Replace('_', '/');
+            base64 = base64.PadRight(base64.Length + ((4 - base64.Length % 4) % 4), '=');
+            messageId = StrictUtf8.GetString(Convert.FromBase64String(base64));
+            return messageId.Length > 0 && string.Equals(EncodeComponent(messageId), encoded, StringComparison.Ordinal);
+        }
+        catch (Exception exception) when (exception is FormatException or DecoderFallbackException)
+        {
+            messageId = string.Empty;
+            return false;
+        }
+    }
+
     public static string CreateWorkingBlockKey(string workId)
     {
         return $"{workId}:working";
@@ -160,11 +136,6 @@ internal static class OpenCodeTranscriptProjectionKeys
     public static string CreateReasoningBlockKey(string messageId, int ordinal)
     {
         return $"{messageId}:reasoning:{FormatOrdinal(ordinal)}";
-    }
-
-    public static string CreateOriginalPromptBlockKey(string messageId)
-    {
-        return $"{messageId}:original-prompt";
     }
 
     public static string CreateCompactionBlockKey(string messageId, int ordinal)

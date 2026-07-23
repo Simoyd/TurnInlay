@@ -4398,26 +4398,8 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             && entry.EventType == "session.error"
             && entry.Action == "received"
             && entry.DirectoryMatched == false);
-        var trace = session.ExportDiagnosticTraceWindows();
-        Assert.True(TraceContainsToleratedMismatch(trace), "Expected trace window to include the tolerated session-id directory mismatch.");
-
         await session.SubmitAsync("next prompt after mapped-path error");
         Assert.Contains(session.Messages, message => message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "next prompt after mapped-path error"));
-
-        static bool TraceContainsToleratedMismatch(OpenCodeRuntimeDiagnosticTraceSnapshot trace)
-        {
-            return (trace.Current?.Events.Any(IsToleratedMismatch) ?? false)
-                   || trace.Completed.Any(window => window.Events.Any(IsToleratedMismatch));
-        }
-
-        static bool IsToleratedMismatch(OpenCodeRuntimeDiagnosticTraceEvent entry)
-        {
-            return entry.Phase == "global-hub"
-                   && entry.EventType == "session.error"
-                   && entry.Status == "delivered-session-id-directory-mismatch"
-                   && entry.ReceiveState == "session-id-directory-mismatch-tolerated"
-                   && entry.DirectoryMatched == false;
-        }
     }
 
     [Fact]
@@ -4947,13 +4929,6 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         await first.InitializeAsync();
         await second.InitializeAsync();
         await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
-        await first.SubmitAsync("first concurrent diagnostic trace");
-        await second.SubmitAsync("second concurrent diagnostic trace");
-        await WaitUntilAsync(
-            () => first.ExportDiagnosticTraceWindows().Current is not null
-                && second.ExportDiagnosticTraceWindows().Current is not null,
-            TimeSpan.FromSeconds(3));
-
         server.PushGlobalEnvelope(workspace, new
         {
             type = "todo.updated",
@@ -4987,20 +4962,6 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             && entry.EventType == "todo.updated"
             && entry.ReceiveState == "session-mismatch"
             && entry.ActiveSubscriptionMatched == false);
-        var firstWindow = first.ExportDiagnosticTraceWindows().Current!;
-        var secondWindow = second.ExportDiagnosticTraceWindows().Current!;
-        Assert.NotEqual("session-mismatch", secondWindow.Classifications.DeltaReceiveState);
-        Assert.Equal(0, secondWindow.SseReceive.RawEventsRead);
-        Assert.Equal(0, secondWindow.SseReceive.ParsedEvents);
-        Assert.Equal(0, secondWindow.SseReceive.DeliveredEvents);
-        Assert.Equal(0, secondWindow.SseReceive.SessionIdMatches);
-        Assert.NotEqual("hub-filtered", firstWindow.Classifications.DeltaReceiveState);
-        Assert.True(firstWindow.SseReceive.RawEventsRead >= 1);
-        Assert.True(firstWindow.SseReceive.ParsedEvents >= 1);
-        Assert.True(firstWindow.SseReceive.DeliveredEvents >= 1);
-        Assert.Equal(0, firstWindow.SseReceive.IgnoredMissingSessionId);
-        Assert.True(firstWindow.SseReceive.SessionIdFromUpperField >= 1);
-        Assert.True(firstWindow.SseReceive.SessionIdMatches >= 1);
     }
 
     [Fact]
@@ -5100,6 +5061,28 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         await Task.Delay(100);
 
         Assert.Equal(deliveryCountBeforeEvent, Volatile.Read(ref deliveries));
+    }
+
+    [Fact]
+    public async Task GlobalHubSignalsAcceptedConnectionClosureBeforeReconnectAdmission()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-global-disconnect-edge");
+        await using var hub = new OpenCodeGlobalEventHub(server.Endpoint, server.CreateClient);
+        var closed = new TaskCompletionSource<(long Epoch, int RequestCount)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var subscription = await hub.SubscribeAsync(
+            workspace,
+            "ses-target",
+            (_, _) => Task.CompletedTask,
+            CancellationToken.None,
+            epoch => closed.TrySetResult((epoch, server.GlobalEventRequestPaths.Count)));
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+
+        server.CloseGlobalEventStreams();
+
+        var signal = await closed.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.True(signal.Epoch > 0);
+        Assert.Equal(1, signal.RequestCount);
     }
 
     [Theory]
@@ -5881,34 +5864,6 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         Assert.Empty(session.Capabilities.ChildSessions);
         Assert.All(session.Messages, message => Assert.Equal(OpenCodeMessageActionAvailability.None, message.AvailableActions));
         Assert.Equal(ActiveSessionDeletedErrorForTest, session.LastError);
-    }
-
-    [Fact]
-    public async Task DiagnosticTraceClassifiesConnectedOnlyWhenPromptMetadataExists()
-    {
-        using var server = new MultiSessionOpenCodeServer();
-        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
-        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-connected-only");
-        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
-        {
-            WorkspacePath = workspace,
-            CreateSessionOnStart = true,
-        });
-
-        await session.InitializeAsync();
-        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
-        await session.SubmitAsync("connected only diagnostic prompt");
-        server.CloseGlobalEventStreams();
-        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count >= 2, TimeSpan.FromSeconds(3));
-
-        await WaitUntilAsync(
-            () => session.ExportDiagnosticTraceWindows().Current?.SseReceive.RawEventsRead > 0,
-            TimeSpan.FromSeconds(3));
-        var window = session.ExportDiagnosticTraceWindows().Current!;
-
-        Assert.Equal("connected-only", window.Classifications.DeltaReceiveState);
-        Assert.NotEqual("raw-events-no-delta", window.Classifications.DeltaReceiveState);
-        Assert.Contains(window.Events, entry => entry.Phase == "prompt-post" && entry.EventType == "session.prompt_async");
     }
 
     [Fact]

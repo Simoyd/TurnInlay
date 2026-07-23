@@ -568,7 +568,7 @@ internal sealed class LiveSmokeUiHost
 
     private static bool IsMaterializedArchiveRegion(ItemsControl region)
     {
-        return region.Classes.Contains("archiveMaterializedRegion")
+        return region.Classes.Contains("historicalCompactionRegion")
             && IsEffectivelyVisible(region)
             && region.ItemCount > 0;
     }

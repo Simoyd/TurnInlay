@@ -656,10 +656,8 @@ public sealed class OpenCodeSessionCatalogInvalidatedEventArgs : EventArgs
 public sealed record OpenCodeCompactionRegionDescriptor(
     string StartMessageId,
     string MarkerId,
-    string EndExclusiveCursor,
     int PhysicalMessageCount,
     int SemanticMessageCount,
-    int PartCount,
     string SummaryMessageId,
     string SummaryPreview)
 {
@@ -667,14 +665,11 @@ public sealed record OpenCodeCompactionRegionDescriptor(
 }
 
 public sealed record OpenCodeTranscriptBaseline(
-    IReadOnlyList<OpenCodeCompactionRegionDescriptor> Regions,
-    IReadOnlyList<OpenCodeMessage> CurrentMessages)
+    IReadOnlyList<OpenCodeCompactionRegionDescriptor> Regions)
 {
     public IReadOnlyList<OpenCodeTranscriptSemanticRow> CurrentRows { get; init; } = Array.Empty<OpenCodeTranscriptSemanticRow>();
 
-    public static OpenCodeTranscriptBaseline Empty { get; } = new(
-        Array.Empty<OpenCodeCompactionRegionDescriptor>(),
-        Array.Empty<OpenCodeMessage>());
+    public static OpenCodeTranscriptBaseline Empty { get; } = new(Array.Empty<OpenCodeCompactionRegionDescriptor>());
 }
 
 public enum OpenCodeCompactionRegionBodyStatus
@@ -1582,6 +1577,8 @@ public interface IOpenCodeTranscriptHistorySession
     OpenCodeTranscriptBaseline TranscriptBaseline { get; }
 
     OpenCodeCompactionRegionBody SelectedCompactionRegion { get; }
+
+    IReadOnlySet<string> PhysicallyRetiredTranscriptOwnerIds { get; }
 
     void AttachTranscriptPresentation(object owner);
 

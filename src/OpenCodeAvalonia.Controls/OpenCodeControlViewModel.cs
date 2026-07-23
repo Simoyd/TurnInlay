@@ -3,7 +3,6 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.CompilerServices;
-using System.Text;
 using OpenCodeAvalonia.Core;
 using OpenCodeAvalonia.Runtime;
 
@@ -201,13 +200,11 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     private const string DefaultTitleText = "OpenCode";
     private readonly Dictionary<string, OpenCodeMessageViewItem> _messagesById = new(StringComparer.Ordinal);
     private readonly Dictionary<string, OpenCodeTranscriptDetailExpansionState> _detailExpansionOverrides = new(StringComparer.Ordinal);
-    private readonly List<FrozenTodoTranscriptBlock> _frozenTodoBlocks = new();
+    private HashSet<string> _residentProjectionOwnerMessageIds = new(StringComparer.Ordinal);
+    private string[] _residentCompactionMarkerIds = [];
     private OpenCodeProjectionDiagnosticSnapshot _lastProjectionDiagnostics = OpenCodeProjectionDiagnosticSnapshot.Empty;
     private OpenCodeControlRenderApplyDiagnostic? _lastRenderApplyDiagnostics;
-    private string? _todoProjectionSessionId;
-    private string? _activeTodoTurnId;
-    private FrozenTodoTranscriptBlock? _activeTodoBlock;
-    private int _nextFrozenTodoSequence;
+    private string? _transcriptOwnerSessionId;
     private string _titleText = DefaultTitleText;
     private string _statusText = "Not started";
     private string? _errorText;
@@ -1094,6 +1091,11 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
 
     private void SetCompactionSummaryExpansion(OpenCodeCompactionSummaryViewItem target, bool isExpanded)
     {
+        if (isExpanded && !target.CanRecall)
+        {
+            return;
+        }
+
         foreach (var summary in Messages
                      .SelectMany(message => message.Blocks)
                      .Select(block => block.CompactionSummary)
@@ -1492,6 +1494,8 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         var queuedUserMessageIds = GetQueuedUserMessageIds(source, sessionState);
         var renderOptions = OpenCodeMessageRenderOptions.Create(capabilities, toggles, diagnosticsEnabled, GetFinalOutputMessageIds(session));
         var projected = ProjectTranscriptBaseline(session, source);
+        ResetTranscriptOwnerStateIfSessionChanged(session.SessionId);
+        PrunePhysicallyRetiredPresentationOwners(session, projected);
         renderOptions = renderOptions with
         {
             QueuedUserMessageIds = queuedUserMessageIds,
@@ -1501,8 +1505,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         var streamingMarkdownMessageId = session is IOpenCodeTranscriptHistorySession
             ? null
             : ResolveStreamingMarkdownMessageId(projected, sessionState, renderOptions);
-        ResetTranscriptSupplementStateIfSessionChanged(session.SessionId);
-        ClearTodoProjectionBlocks();
         var beforeTail = Messages.LastOrDefault();
         var beforeTailId = beforeTail?.Id;
         var beforeTailFingerprint = beforeTail?.HasRenderState == true ? (int?)beforeTail.RenderFingerprint : null;
@@ -1534,8 +1536,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
 
     private void RefreshSelectedCompactionRegion(IOpenCodeSession session)
     {
-        if (session is not IOpenCodeTranscriptHistorySession history
-            || history.SelectedCompactionRegion.Status != OpenCodeCompactionRegionBodyStatus.Complete)
+        if (session is not IOpenCodeTranscriptHistorySession history)
         {
             return;
         }
@@ -1545,7 +1546,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
                      .Select(static block => block.CompactionSummary)
                      .Where(static summary => summary?.IsExpanded == true))
         {
-            summary!.RefreshSelectedRegion(history.SelectedCompactionRegion);
+            summary!.ApplySelectedRegion(history.SelectedCompactionRegion);
         }
     }
 
@@ -1639,363 +1640,62 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             elapsedMilliseconds);
     }
 
-    private IReadOnlyList<OpenCodeMessage> ProjectTranscriptSupplements(
-        IOpenCodeSession session,
-        IReadOnlyList<OpenCodeMessage> projected,
-        OpenCodeFeatureToggles toggles,
-        IReadOnlySet<string> queuedUserMessageIds)
-    {
-        ResetTranscriptSupplementStateIfSessionChanged(session.SessionId);
-        var result = projected.ToList();
-        var source = session.Messages;
-        var todoItems = GetTaskProgressItems(session);
-        var canShowTaskProgress = CanShowTaskProgress(toggles, session.Capabilities);
-        if (canShowTaskProgress)
-        {
-            var todoContext = ResolveTodoContext(session, source, projected, queuedUserMessageIds);
-            var activeTodo = CreateActiveTodoBlock(todoContext, todoItems);
-            activeTodo = UpdateTodoFreezeState(activeTodo, todoContext?.TurnId);
-
-            foreach (var frozen in _frozenTodoBlocks.OrderBy(block => block.Sequence))
-            {
-                InsertAfterAnchor(result, frozen.AnchorMessageId, frozen.Message);
-            }
-
-            if (activeTodo is not null)
-            {
-                InsertAfterAnchor(result, activeTodo.AnchorMessageId, activeTodo.Message);
-            }
-        }
-        else
-        {
-            ClearTodoProjectionBlocks();
-        }
-
-        foreach (var activity in CreateActiveActivityMessages(session, toggles))
-        {
-            result.Add(activity);
-        }
-
-        return result;
-    }
-
     private static bool CanShowTaskProgress(OpenCodeFeatureToggles toggles, OpenCodeSessionCapabilities capabilities)
     {
         return toggles.ShowTaskProgress && capabilities.SupportsTaskProgress;
     }
 
-    private void ResetTranscriptSupplementStateIfSessionChanged(string? sessionId)
+    private void ResetTranscriptOwnerStateIfSessionChanged(string? sessionId)
     {
         var normalizedSessionId = string.IsNullOrWhiteSpace(sessionId) ? string.Empty : sessionId.Trim();
-        if (string.Equals(_todoProjectionSessionId, normalizedSessionId, StringComparison.Ordinal))
+        if (string.Equals(_transcriptOwnerSessionId, normalizedSessionId, StringComparison.Ordinal))
         {
             return;
         }
 
-        _todoProjectionSessionId = normalizedSessionId;
-        _activeTodoTurnId = null;
-        _activeTodoBlock = null;
-        _frozenTodoBlocks.Clear();
-        _nextFrozenTodoSequence = 0;
+        _transcriptOwnerSessionId = normalizedSessionId;
+        _residentProjectionOwnerMessageIds = new HashSet<string>(StringComparer.Ordinal);
+        _residentCompactionMarkerIds = [];
     }
 
-    private void ClearTodoProjectionBlocks()
-    {
-        _activeTodoTurnId = null;
-        _activeTodoBlock = null;
-        _frozenTodoBlocks.Clear();
-        _nextFrozenTodoSequence = 0;
-    }
-
-    private FrozenTodoTranscriptBlock? CreateActiveTodoBlock(
-        TodoProjectionContext? context,
-        IReadOnlyList<OpenCodeTodoItem> todoItems)
-    {
-        if (context is null
-            || todoItems.Count == 0)
-        {
-            return null;
-        }
-
-        var messageId = OpenCodeTranscriptProjectionKeys.CreateTodoBlockMessageId(context.Value.ProjectionKey);
-        var message = new OpenCodeMessage(
-            messageId,
-            OpenCodeMessageRole.Assistant,
-            DateTimeOffset.UnixEpoch,
-            [new OpenCodeTodoBlockMessagePart(todoItems)],
-            new OpenCodeMessageMetadata(null, null),
-            Array.Empty<OpenCodeDiagnosticItem>(),
-            OpenCodeMessageActionAvailability.None);
-        return new FrozenTodoTranscriptBlock(
-            context.Value.ProjectionKey,
-            context.Value.TurnId,
-            context.Value.AnchorMessageId,
-            context.Value.HasFreshCurrentTurnSignal,
-            CreateTodoItemsFingerprint(todoItems),
-            message,
-            _nextFrozenTodoSequence);
-    }
-
-    private FrozenTodoTranscriptBlock? UpdateTodoFreezeState(FrozenTodoTranscriptBlock? activeTodo, string? currentTurnId)
-    {
-        var previousActiveTodo = _activeTodoBlock;
-        var turnChanged = previousActiveTodo is not null
-            && !string.IsNullOrWhiteSpace(currentTurnId)
-            && !string.Equals(_activeTodoTurnId, currentTurnId, StringComparison.Ordinal);
-        if (turnChanged
-            && previousActiveTodo is not null
-            && _frozenTodoBlocks.All(block => !string.Equals(block.Message.Id, previousActiveTodo.Message.Id, StringComparison.Ordinal)))
-        {
-            _frozenTodoBlocks.Add(previousActiveTodo with { Sequence = _nextFrozenTodoSequence++ });
-        }
-
-        if (activeTodo is null)
-        {
-            return null;
-        }
-
-        if (turnChanged
-            && previousActiveTodo is not null
-            && string.Equals(activeTodo.Fingerprint, previousActiveTodo.Fingerprint, StringComparison.Ordinal)
-            && !activeTodo.HasFreshCurrentTurnSignal)
-        {
-            return null;
-        }
-
-        _activeTodoTurnId = activeTodo.TurnId;
-        _activeTodoBlock = activeTodo;
-        return activeTodo;
-    }
-
-    private static TodoProjectionContext? ResolveTodoContext(
+    private void PrunePhysicallyRetiredPresentationOwners(
         IOpenCodeSession session,
-        IReadOnlyList<OpenCodeMessage> source,
-        IReadOnlyList<OpenCodeMessage> projected,
-        IReadOnlySet<string> queuedUserMessageIds)
+        IReadOnlyList<OpenCodeMessage> projected)
     {
-        var latestNonQueuedMessageIndex = -1;
-        for (var index = source.Count - 1; index >= 0; index--)
+        var currentOwners = new HashSet<string>(_residentProjectionOwnerMessageIds, StringComparer.Ordinal);
+        currentOwners.UnionWith(projected
+            .Where(static message => !OpenCodeTranscriptProjectionKeys.IsSyntheticCompactionSummaryMessageId(message.Id))
+            .Select(static message => message.Id));
+        if (session is IOpenCodeTranscriptHistorySession currentHistory)
         {
-            if (!queuedUserMessageIds.Contains(source[index].Id))
+            currentOwners.UnionWith(currentHistory.TranscriptBaseline.CurrentRows.Select(static row => row.Message.Id));
+            currentOwners.UnionWith(currentHistory.SelectedCompactionRegion.Messages.Select(static message => message.Id));
+            currentOwners.UnionWith(currentHistory.SelectedCompactionRegion.Rows.Select(static row => row.Message.Id));
+            if (currentHistory.SelectedCompactionRegion.PrecedingSummaryRow is { } predecessor)
             {
-                latestNonQueuedMessageIndex = index;
-                break;
+                currentOwners.Add(predecessor.Message.Id);
             }
-        }
 
-        var latestUserIndex = -1;
-        for (var index = latestNonQueuedMessageIndex; index >= 0; index--)
-        {
-            if (source[index].Role == OpenCodeMessageRole.User
-                && !queuedUserMessageIds.Contains(source[index].Id)
-                && IsRealPromptMessage(source[index]))
+            var retiredOwners = currentHistory.PhysicallyRetiredTranscriptOwnerIds;
+            if (retiredOwners.Count > 0)
             {
-                latestUserIndex = index;
-                break;
-            }
-        }
-
-        var turnId = latestUserIndex >= 0
-            ? source[latestUserIndex].Id
-            : string.IsNullOrWhiteSpace(session.SessionId) ? null : session.SessionId.Trim();
-        if (string.IsNullOrWhiteSpace(turnId) && source.Count == 0)
-        {
-            return null;
-        }
-
-        for (var messageIndex = latestNonQueuedMessageIndex; messageIndex >= Math.Max(0, latestUserIndex); messageIndex--)
-        {
-            var message = source[messageIndex];
-            foreach (var toolPart in message.Parts.OfType<OpenCodeToolMessagePart>().Reverse())
-            {
-                if (IsTodoWriteToolName(toolPart.ToolName))
+                currentOwners.ExceptWith(retiredOwners);
+                foreach (var key in _detailExpansionOverrides.Keys.ToArray())
                 {
-                    var callKey = string.IsNullOrWhiteSpace(toolPart.CallId) ? "unknown" : toolPart.CallId.Trim();
-                    var projectedAnchor = ResolveProjectedAnchorMessageId(message.Id, projected);
-                    return new TodoProjectionContext(
-                        OpenCodeTranscriptProjectionKeys.CreateTodoToolContextKey(message.Id, callKey),
-                        turnId ?? message.Id,
-                        projectedAnchor ?? message.Id,
-                        projectedAnchor is not null);
+                    if (OpenCodeTranscriptProjectionKeys.TryGetPersistentOwnerMessageId(key, out var owner)
+                        && retiredOwners.Contains(owner))
+                    {
+                        _detailExpansionOverrides.Remove(key);
+                    }
                 }
             }
         }
-
-        var anchor = latestNonQueuedMessageIndex >= 0 ? source[latestNonQueuedMessageIndex].Id : turnId;
-        var projectedFallbackAnchor = anchor is null
-            ? projected.LastOrDefault()?.Id
-            : ResolveProjectedAnchorMessageId(anchor, projected) ?? projected.LastOrDefault()?.Id ?? anchor;
-        return string.IsNullOrWhiteSpace(anchor)
-            ? null
-            : new TodoProjectionContext(OpenCodeTranscriptProjectionKeys.CreateTodoTurnContextKey(turnId ?? anchor), turnId ?? anchor, projectedFallbackAnchor ?? anchor, false);
+        var currentMarkers = session is IOpenCodeTranscriptHistorySession history
+            ? history.TranscriptBaseline.Regions.Select(static descriptor => descriptor.MarkerId).ToArray()
+            : Array.Empty<string>();
+        _residentProjectionOwnerMessageIds = currentOwners;
+        _residentCompactionMarkerIds = currentMarkers;
     }
-
-    private static string? ResolveProjectedAnchorMessageId(string? rawAnchorMessageId, IReadOnlyList<OpenCodeMessage> projected)
-    {
-        if (string.IsNullOrWhiteSpace(rawAnchorMessageId))
-        {
-            return null;
-        }
-
-        foreach (var message in projected)
-        {
-            if (string.Equals(message.Id, rawAnchorMessageId, StringComparison.Ordinal))
-            {
-                return message.Id;
-            }
-        }
-
-        foreach (var message in projected)
-        {
-            if (message.Parts.OfType<OpenCodeWorkingSpanMessagePart>().Any(part => part.Messages.Any(hidden => string.Equals(hidden.Id, rawAnchorMessageId, StringComparison.Ordinal))))
-            {
-                return message.Id;
-            }
-        }
-
-        return null;
-    }
-
-    private static string CreateTodoItemsFingerprint(IReadOnlyList<OpenCodeTodoItem> items)
-    {
-        var builder = new StringBuilder();
-        builder.Append(items.Count.ToString(CultureInfo.InvariantCulture));
-        foreach (var item in items)
-        {
-            AppendFingerprintValue(builder, item.Content);
-            AppendFingerprintValue(builder, ((int)item.Status).ToString(CultureInfo.InvariantCulture));
-            AppendFingerprintValue(builder, ((int)item.Priority).ToString(CultureInfo.InvariantCulture));
-            AppendFingerprintValue(builder, item.RawStatus);
-            AppendFingerprintValue(builder, item.RawPriority);
-        }
-
-        return builder.ToString();
-    }
-
-    private static void AppendFingerprintValue(StringBuilder builder, string? value)
-    {
-        value ??= string.Empty;
-        builder.Append('|');
-        builder.Append(value.Length.ToString(CultureInfo.InvariantCulture));
-        builder.Append(':');
-        builder.Append(value);
-    }
-
-    private static bool IsTodoWriteToolName(string? toolName)
-    {
-        if (string.IsNullOrWhiteSpace(toolName))
-        {
-            return false;
-        }
-
-        return OpenCodeToolIdentity.Is(toolName, "todowrite");
-    }
-
-    private static IReadOnlyList<OpenCodeTodoItem> GetTaskProgressItems(IOpenCodeSession session)
-    {
-        return session is IOpenCodeTaskProgressSession taskProgressSession
-            ? taskProgressSession.TodoItems
-            : session.Capabilities.TodoItems;
-    }
-
-    private static IReadOnlyList<OpenCodeMessage> CreateActiveActivityMessages(IOpenCodeSession session, OpenCodeFeatureToggles toggles)
-    {
-        if (!toggles.ShowTaskProgress || !session.Capabilities.SupportsTaskProgress)
-        {
-            return Array.Empty<OpenCodeMessage>();
-        }
-
-        if (session.State is not (OpenCodeSessionState.Running or OpenCodeSessionState.WaitingForTool))
-        {
-            return Array.Empty<OpenCodeMessage>();
-        }
-
-        var messages = new List<OpenCodeMessage>();
-        // Task activity is rendered only through the canonical SessionBoundTasks projection.
-        foreach (var activity in session.ToolActivities
-                     .Where(static activity => activity.Status is OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running)
-                     .GroupBy(static activity => new OpenCodeToolKey(activity.SourceMessageId ?? string.Empty, activity.CallId))
-                     .Select(static group => group.OrderBy(item => item.Timestamp).Last())
-                     .OrderBy(static activity => activity.Timestamp))
-        {
-            if (IsTaskToolName(activity.ToolName))
-            {
-                continue;
-            }
-
-            var title = string.IsNullOrWhiteSpace(activity.Title) ? FormatToolName(activity.ToolName) : activity.Title.Trim();
-            var activityMessageId = string.IsNullOrWhiteSpace(activity.SourceMessageId)
-                ? OpenCodeTranscriptProjectionKeys.CreateActivityMessageId($"fallback-{activity.Timestamp.UtcTicks.ToString(CultureInfo.InvariantCulture)}", activity.CallId)
-                : OpenCodeTranscriptProjectionKeys.CreateActivityMessageId(activity.SourceMessageId, activity.CallId);
-            messages.Add(CreateActivityMessage(
-                activityMessageId,
-                "Tool",
-                title,
-                FormatToolStatus(activity.Status),
-                activity.Summary));
-        }
-
-        return messages;
-    }
-
-    private static OpenCodeMessage CreateActivityMessage(string activityKey, string kind, string title, string statusText, string? detailText)
-    {
-        return new OpenCodeMessage(
-            activityKey.StartsWith(OpenCodeTranscriptProjectionKeys.SyntheticActivityMessagePrefix, StringComparison.Ordinal)
-                ? activityKey
-                : OpenCodeTranscriptProjectionKeys.CreateActivityMessageId(activityKey),
-            OpenCodeMessageRole.Assistant,
-            DateTimeOffset.UnixEpoch,
-            [new OpenCodeActivityRowMessagePart(kind, title, statusText, string.IsNullOrWhiteSpace(detailText) ? null : detailText.Trim())],
-            new OpenCodeMessageMetadata(null, null),
-            Array.Empty<OpenCodeDiagnosticItem>(),
-            OpenCodeMessageActionAvailability.None);
-    }
-
-    private static bool IsTaskToolName(string? toolName)
-    {
-        return OpenCodeToolIdentity.Is(toolName, "task");
-    }
-
-    private static string FormatToolName(string? toolName)
-    {
-        return string.IsNullOrWhiteSpace(toolName) ? "tool" : toolName.Trim();
-    }
-
-    private static string FormatToolStatus(OpenCodeToolStatus status)
-    {
-        return status switch
-        {
-            OpenCodeToolStatus.Pending => "Pending",
-            OpenCodeToolStatus.Running => "Running",
-            OpenCodeToolStatus.Completed => "Completed",
-            OpenCodeToolStatus.Error => "Error",
-            _ => status.ToString(),
-        };
-    }
-
-    private static void InsertAfterAnchor(List<OpenCodeMessage> messages, string? anchorMessageId, OpenCodeMessage message)
-    {
-        if (messages.Any(existing => string.Equals(existing.Id, message.Id, StringComparison.Ordinal)))
-        {
-            return;
-        }
-
-        var anchorIndex = string.IsNullOrWhiteSpace(anchorMessageId)
-            ? -1
-            : messages.FindLastIndex(existing => string.Equals(existing.Id, anchorMessageId, StringComparison.Ordinal));
-        if (anchorIndex < 0)
-        {
-            messages.Add(message);
-            return;
-        }
-
-        messages.Insert(anchorIndex + 1, message);
-    }
-
-    private readonly record struct TodoProjectionContext(string ProjectionKey, string TurnId, string AnchorMessageId, bool HasFreshCurrentTurnSignal);
-
-    private sealed record FrozenTodoTranscriptBlock(string ProjectionKey, string TurnId, string AnchorMessageId, bool HasFreshCurrentTurnSignal, string Fingerprint, OpenCodeMessage Message, int Sequence);
 
     private static IReadOnlySet<string> GetQueuedUserMessageIds(
         IReadOnlyList<OpenCodeMessage> messages,
@@ -2244,11 +1944,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         for (var index = projected.Count - 1; index >= 0; index--)
         {
             var candidate = projected[index];
-            if (IsSyntheticTranscriptSupplement(candidate))
-            {
-                continue;
-            }
-
             return candidate.Role == OpenCodeMessageRole.Assistant ? candidate.Id : null;
         }
 
@@ -2268,11 +1963,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         for (var index = projected.Count - 1; index >= 0; index--)
         {
             var candidate = projected[index];
-            if (IsSyntheticTranscriptSupplement(candidate))
-            {
-                continue;
-            }
-
             if (candidate.Role != OpenCodeMessageRole.Assistant)
             {
                 continue;
@@ -2295,12 +1985,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     {
         return streamingMarkdownMessageId is not null
                && string.Equals(message.Id, streamingMarkdownMessageId, StringComparison.Ordinal);
-    }
-
-    private static bool IsSyntheticTranscriptSupplement(OpenCodeMessage message)
-    {
-        return OpenCodeTranscriptProjectionKeys.IsSyntheticTodoBlockMessageId(message.Id)
-            || OpenCodeTranscriptProjectionKeys.IsSyntheticActivityMessageId(message.Id);
     }
 
     private static bool IsLiveAssistantTailState(OpenCodeSessionState state)

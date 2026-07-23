@@ -10,7 +10,6 @@ namespace OpenCodeAvalonia.Runtime;
 
 public sealed partial class OpenCodeRuntimeSession
 {
-    private const int SnapshotSerializedLimitBytes = 8 * 1024 * 1024;
     private const int SnapshotPresentationStateLimit = 2_048;
     private const int SnapshotPresentationKeyLimit = 1_024;
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> ApprovalHistoryPathLocks = new(StringComparer.Ordinal);
@@ -111,12 +110,15 @@ public sealed partial class OpenCodeRuntimeSession
             null,
             cancellationToken).ConfigureAwait(false);
         var sessionInfo = ParseSessionInfo(sessionDocument.RootElement);
-        if (!IsSessionInfoInWorkspace(sessionInfo))
+        if (!string.Equals(sessionInfo.Id, snapshot.SessionId, StringComparison.Ordinal)
+            || !IsSessionInfoInWorkspace(sessionInfo))
         {
-            throw new InvalidOperationException("The snapshot source session belongs to a different workspace.");
+            throw new InvalidOperationException("The snapshot source response does not match the requested session and workspace.");
         }
 
-        var candidate = await GetOrStartTranscriptBaselineAcquisitionAsync(snapshot.SessionId, cancellationToken).ConfigureAwait(false);
+        _eventApplicationLock.Release();
+        eventApplicationLockAcquired = false;
+        await RefreshInitialSessionBaselineAsync(cancellationToken).ConfigureAwait(false);
 
         var statusTask = LoadSessionStatusAsync(cancellationToken, snapshot.SessionId);
         var approvalTask = LoadPendingApprovalAsync(
@@ -130,26 +132,17 @@ public sealed partial class OpenCodeRuntimeSession
         var stagedApprovals = approvalTask.Result;
         var stagedQuestions = questionTask.Result;
 
+        await _eventApplicationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        eventApplicationLockAcquired = true;
+
         await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             ResetRestoredState();
             ApplySessionInfo(sessionInfo);
             var noticeMessages = CreateNoticeMessages(prepared.Notices);
-            _liveMessages = candidate.Messages;
             _localPresentationMessages = noticeMessages;
-             _livePartIdsByMessageId = candidate.PartIdsByMessageId.ToDictionary(
-                pair => pair.Key,
-                pair => pair.Value.ToList(),
-                 StringComparer.Ordinal);
-             _knownExistingReplaySourceMessageIds.Clear();
-             if (candidate.ExistingReplaySourceMessageIds is { } replaySourceMessageIds)
-             {
-                 _knownExistingReplaySourceMessageIds.UnionWith(replaySourceMessageIds);
-             }
-             TranscriptBaseline = candidate.Baseline
-                ?? throw new InvalidOperationException("The snapshot source baseline was not available.");
-            RetireSelectedRegionIfCatalogChanged();
+            RebuildCombinedState();
             SetRouteState(RuntimeRoute.CompactionRecall, OpenCodeRuntimeRouteSupport.Supported, notify: false);
             _preferredModel = snapshot.PreferredModel is null
                 ? null
@@ -178,6 +171,9 @@ public sealed partial class OpenCodeRuntimeSession
             _stateLock.Release();
         }
 
+        _eventApplicationLock.Release();
+        eventApplicationLockAcquired = false;
+
         await _stagedContextOperationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -188,9 +184,6 @@ public sealed partial class OpenCodeRuntimeSession
             _stagedContextOperationLock.Release();
         }
 
-        _eventApplicationLock.Release();
-        eventApplicationLockAcquired = false;
-        await RefreshInitialSessionBaselineAsync(cancellationToken).ConfigureAwait(false);
         mutation.ThrowIfTerminalBoundaryCrossed();
         OpenCodeGlobalEventSubscription? targetSubscription;
         lock (_eventLoopSync)
@@ -221,6 +214,7 @@ public sealed partial class OpenCodeRuntimeSession
             }
             catch
             {
+            AbandonCompletedTranscriptBaselineAcquisition();
             if (switchedSubscription)
             {
                 var failedSubscription = DetachEventLoopForSessionChange();
@@ -342,55 +336,8 @@ public sealed partial class OpenCodeRuntimeSession
         }
     }
 
-    private static void EnsureSnapshotSerializedSize(OpenCodeSessionSnapshot snapshot)
-    {
-        using var stream = new SizeLimitedWriteStream(SnapshotSerializedLimitBytes);
-        try
-        {
-            JsonSerializer.Serialize(stream, snapshot, SnapshotJsonOptions);
-        }
-        catch (SnapshotSizeLimitExceededException)
-        {
-            throw new InvalidDataException("Snapshot exceeds the safe 8 MiB serialized limit.");
-        }
-    }
-
-    private sealed class SnapshotSizeLimitExceededException : Exception;
-
-    private sealed class SizeLimitedWriteStream(int maxBytes) : Stream
-    {
-        private long _length;
-
-        public override bool CanRead => false;
-        public override bool CanSeek => false;
-        public override bool CanWrite => true;
-        public override long Length => _length;
-        public override long Position { get => _length; set => throw new NotSupportedException(); }
-        public override void Flush() { }
-        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-        public override void SetLength(long value) => throw new NotSupportedException();
-
-        public override void Write(byte[] buffer, int offset, int count)
-        {
-            Add(count);
-        }
-
-        public override void Write(ReadOnlySpan<byte> buffer)
-        {
-            Add(buffer.Length);
-        }
-
-        private void Add(int count)
-        {
-            if (_length + count > maxBytes)
-            {
-                throw new SnapshotSizeLimitExceededException();
-            }
-
-            _length += count;
-        }
-    }
+    private static void EnsureSnapshotSerializedSize(OpenCodeSessionSnapshot snapshot) =>
+        OpenCodeSessionSnapshotEnvelope.EnsureWithinSizeLimit(snapshot);
 
     private static T RequireNotNull<T>(T? value, string fieldName)
         where T : class
@@ -853,7 +800,7 @@ public sealed partial class OpenCodeRuntimeSession
     {
         try
         {
-            if (new FileInfo(filePath).Length > SnapshotSerializedLimitBytes)
+            if (new FileInfo(filePath).Length > OpenCodeSessionSnapshotEnvelope.MaxSerializedBytes)
             {
                 return null;
             }
@@ -933,54 +880,6 @@ public sealed partial class OpenCodeRuntimeSession
         {
             LastError = $"Autosave failed: {ex.Message}";
             NotifyChanged(OpenCodeSessionChangeKind.Error);
-        }
-    }
-
-    private async Task PersistRuntimeTerminalPromptMessageAsync(OpenCodeMessage message, CancellationToken cancellationToken)
-    {
-        if (!CanPersistRuntimeTerminalPromptRows()
-            || !TryCreateRuntimeTerminalPromptRowRecord(message, out var row))
-        {
-            return;
-        }
-
-        try
-        {
-            var filePath = GetSessionRuntimeTerminalPromptRowsFilePath();
-            if (filePath is null)
-            {
-                return;
-            }
-
-            var directory = Path.GetDirectoryName(filePath);
-            if (string.IsNullOrWhiteSpace(directory))
-            {
-                return;
-            }
-
-            Directory.CreateDirectory(directory);
-            var existingRows = await LoadRuntimeTerminalPromptRowsAsync(cancellationToken).ConfigureAwait(false);
-            var rows = existingRows
-                .Where(existing => !string.Equals(existing.MessageId, row.MessageId, StringComparison.Ordinal))
-                .Append(row)
-                .OrderBy(existing => existing.CreatedAtUtc)
-                .ThenBy(existing => existing.MessageId, StringComparer.Ordinal)
-                .TakeLast(MaxRuntimeTerminalPromptRowsPerSession)
-                .ToReadOnly();
-            var document = new RuntimeTerminalPromptRowsDocument(
-                RuntimeTerminalPromptRowsSchemaVersion,
-                GetWorkspaceStorageIdentity(),
-                SessionId,
-                rows);
-            var json = JsonSerializer.Serialize(document, SnapshotJsonOptions);
-            await WriteSnapshotAtomicallyAsync(filePath, json, cancellationToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException or InvalidDataException)
-        {
         }
     }
 
@@ -1272,108 +1171,6 @@ public sealed partial class OpenCodeRuntimeSession
             : value;
     }
 
-    private async Task<IReadOnlyList<RuntimeTerminalPromptRowRecord>> LoadRuntimeTerminalPromptRowsAsync(CancellationToken cancellationToken)
-    {
-        if (!CanPersistRuntimeTerminalPromptRows())
-        {
-            return Array.Empty<RuntimeTerminalPromptRowRecord>();
-        }
-
-        var filePath = GetSessionRuntimeTerminalPromptRowsFilePath();
-        if (filePath is null || !File.Exists(filePath))
-        {
-            return Array.Empty<RuntimeTerminalPromptRowRecord>();
-        }
-
-        try
-        {
-            await using var stream = File.OpenRead(filePath);
-            var document = await JsonSerializer.DeserializeAsync<RuntimeTerminalPromptRowsDocument>(stream, SnapshotJsonOptions, cancellationToken).ConfigureAwait(false);
-            if (document is null
-                || document.SchemaVersion != RuntimeTerminalPromptRowsSchemaVersion
-                || !string.Equals(document.SessionId, SessionId, StringComparison.Ordinal)
-                || !string.Equals(document.WorkspacePath, GetWorkspaceStorageIdentity(), StringComparison.Ordinal)
-                || document.Rows is null)
-            {
-                return Array.Empty<RuntimeTerminalPromptRowRecord>();
-            }
-
-            return document.Rows
-                .Where(IsSafeRuntimeTerminalPromptRowRecord)
-                .TakeLast(MaxRuntimeTerminalPromptRowsPerSession)
-                .ToReadOnly();
-        }
-        catch (Exception ex) when (ex is IOException or JsonException or InvalidDataException or UnauthorizedAccessException)
-        {
-            return Array.Empty<RuntimeTerminalPromptRowRecord>();
-        }
-    }
-
-    private bool TryCreateRuntimeTerminalPromptRowRecord(OpenCodeMessage message, out RuntimeTerminalPromptRowRecord row)
-    {
-        row = default!;
-        if (!IsRuntimeTerminalPromptMessage(message)
-            || !TryGetRuntimeTerminalPromptMessageId(message, out var promptMessageId))
-        {
-            return false;
-        }
-
-        var textPart = message.Parts.OfType<OpenCodeTextMessagePart>().FirstOrDefault(IsRuntimeTerminalPromptTextPart);
-        if (textPart is null)
-        {
-            return false;
-        }
-
-        var kind = message.Metadata.FinishReason switch
-        {
-            "error" => "error",
-            "interrupted" => "interrupted",
-            _ when textPart.Metadata.TryGetValue(RuntimeTerminalPromptMetadataSourceKey, out var source)
-                && string.Equals(source, RuntimeTerminalPromptErrorSource, StringComparison.Ordinal) => "error",
-            _ when textPart.Metadata.TryGetValue(RuntimeTerminalPromptMetadataSourceKey, out var source)
-                && string.Equals(source, RuntimeTerminalPromptInterruptedSource, StringComparison.Ordinal) => "interrupted",
-            _ => null,
-        };
-        if (kind is null
-            || !TryParseRuntimeTerminalPromptKind(kind, out var parsedKind)
-            || !string.Equals(message.Id, CreateRuntimeTerminalPromptMessageId(parsedKind, promptMessageId), StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        var safeText = NormalizeRuntimeOwnedErrorText(textPart.Text);
-        if (!string.Equals(textPart.Text, safeText, StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        row = new RuntimeTerminalPromptRowRecord(
-            RuntimeTerminalPromptRowsSchemaVersion,
-            SessionId,
-            promptMessageId,
-            message.Id,
-            kind,
-            safeText,
-            message.CreatedAt);
-        return true;
-    }
-
-    private static bool IsSafeRuntimeTerminalPromptRowRecord(RuntimeTerminalPromptRowRecord row)
-    {
-        return row.SchemaVersion == RuntimeTerminalPromptRowsSchemaVersion
-            && !string.IsNullOrWhiteSpace(row.SessionId)
-            && !string.IsNullOrWhiteSpace(row.PromptMessageId)
-            && !string.IsNullOrWhiteSpace(row.MessageId)
-            && (string.Equals(row.Kind, "error", StringComparison.Ordinal)
-                || string.Equals(row.Kind, "interrupted", StringComparison.Ordinal))
-            && !string.IsNullOrWhiteSpace(row.Text)
-            && IsSafeSnapshotOwnedText(row.SessionId)
-            && IsSafeSnapshotOwnedText(row.PromptMessageId)
-            && IsSafeSnapshotOwnedText(row.MessageId)
-            && IsSafeSnapshotOwnedText(row.Kind)
-            && IsSafeSnapshotOwnedText(row.Text);
-    }
-
     private static async Task WriteSnapshotAtomicallyAsync(string filePath, string json, CancellationToken cancellationToken)
     {
         var directory = Path.GetDirectoryName(filePath) ?? throw new InvalidOperationException("Snapshot path must include a directory.");
@@ -1428,13 +1225,6 @@ public sealed partial class OpenCodeRuntimeSession
                && !string.IsNullOrWhiteSpace(_storageRoot);
     }
 
-    private bool CanPersistRuntimeTerminalPromptRows()
-    {
-        return _persistenceOptions.Enabled
-               && !string.IsNullOrWhiteSpace(_storageRoot)
-               && !string.IsNullOrWhiteSpace(SessionId);
-    }
-
     private bool CanPersistApprovalHistory()
     {
         return _persistenceOptions.Enabled
@@ -1462,23 +1252,6 @@ public sealed partial class OpenCodeRuntimeSession
         }
 
         return Path.Combine(workspaceAutosaveRoot, SessionId);
-    }
-
-    private string? GetSessionRuntimeTerminalPromptRowsFilePath()
-    {
-        if (string.IsNullOrWhiteSpace(_storageRoot) || string.IsNullOrWhiteSpace(SessionId))
-        {
-            return null;
-        }
-
-        var workspaceHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(GetWorkspaceStorageIdentity()))).ToLowerInvariant();
-        return Path.Combine(
-            _storageRoot,
-            OpenCodeRuntimeFilesystemNames.AppDataDirectoryName,
-            "runtime-terminal-rows",
-            workspaceHash,
-            SessionId,
-            "terminal-rows.json");
     }
 
     private string? GetSessionApprovalHistoryFilePath()
@@ -1576,24 +1349,10 @@ public sealed partial class OpenCodeRuntimeSession
         OpenCodeSessionSnapshot Snapshot,
         IReadOnlyList<OpenCodeSnapshotNotice> Notices);
 
-    private sealed record RuntimeTerminalPromptRowsDocument(
-        int SchemaVersion,
-        string WorkspacePath,
-        string SessionId,
-        IReadOnlyList<RuntimeTerminalPromptRowRecord> Rows);
-
     private sealed record ApprovalHistoryDocument(
         int SchemaVersion,
         string WorkspacePath,
         string SessionId,
         IReadOnlyList<OpenCodeApprovalHistoryRecord> Records);
 
-    private sealed record RuntimeTerminalPromptRowRecord(
-        int SchemaVersion,
-        string SessionId,
-        string PromptMessageId,
-        string MessageId,
-        string Kind,
-        string Text,
-        DateTimeOffset CreatedAtUtc);
 }

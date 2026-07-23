@@ -46,7 +46,7 @@ public sealed partial class OpenCodeControlTests : IClassFixture<OpenCodeControl
         return new OpenCodeCompactionSummaryViewItem(
             "v1:test-compaction-summary",
             "Summary preview",
-            new OpenCodeCompactionRegionDescriptor("msg-start", "marker-1", "cursor-1", messageCount, messageCount, messageCount, "msg-summary", "Summary preview"),
+            new OpenCodeCompactionRegionDescriptor("msg-start", "marker-1", messageCount, messageCount, "msg-summary", "Summary preview"),
             canRecall,
             messages => messages.Select(message => new OpenCodeMessageViewItem(message.Id)).ToArray());
     }
@@ -178,9 +178,9 @@ console.log("markdown");
                 _messages = value;
                 if (_transcriptBaseline is not null)
                 {
-                    _transcriptBaseline = (_transcriptBaseline with { CurrentMessages = value }) with
+                    _transcriptBaseline = _transcriptBaseline with
                     {
-                        CurrentRows = Array.Empty<OpenCodeTranscriptSemanticRow>(),
+                        CurrentRows = CreateSemanticRows(value),
                     };
                 }
             }
@@ -196,20 +196,22 @@ console.log("markdown");
 
         public OpenCodeTranscriptBaseline TranscriptBaseline
         {
-            get => WithSemanticRows(_transcriptBaseline ?? new OpenCodeTranscriptBaseline(Array.Empty<OpenCodeCompactionRegionDescriptor>(), Messages));
+            get => WithSemanticRows(_transcriptBaseline ?? new OpenCodeTranscriptBaseline(Array.Empty<OpenCodeCompactionRegionDescriptor>()), Messages);
             set => _transcriptBaseline = value;
         }
 
-        private static OpenCodeTranscriptBaseline WithSemanticRows(OpenCodeTranscriptBaseline baseline)
+        private static OpenCodeTranscriptBaseline WithSemanticRows(
+            OpenCodeTranscriptBaseline baseline,
+            IReadOnlyList<OpenCodeMessage> messages)
         {
-            if (baseline.CurrentRows.Count > 0 || baseline.CurrentMessages.Count == 0)
+            if (baseline.CurrentRows.Count > 0 || messages.Count == 0)
             {
                 return baseline;
             }
 
             return baseline with
             {
-                CurrentRows = CreateSemanticRows(baseline.CurrentMessages),
+                CurrentRows = CreateSemanticRows(messages),
             };
         }
 
@@ -225,7 +227,7 @@ console.log("markdown");
         public void SetSemanticRows(params (string MessageId, OpenCodeTranscriptSemanticRowKind Kind, string? SourceMessageId)[] overrides)
         {
             var byMessageId = overrides.ToDictionary(static item => item.MessageId, StringComparer.Ordinal);
-            _transcriptBaseline = new OpenCodeTranscriptBaseline(Array.Empty<OpenCodeCompactionRegionDescriptor>(), Messages)
+            _transcriptBaseline = new OpenCodeTranscriptBaseline(Array.Empty<OpenCodeCompactionRegionDescriptor>())
             {
                 CurrentRows = Messages.Select(message =>
                 {
@@ -1639,6 +1641,11 @@ var value = {index};
 
             LastSelectedRegionDescriptor = descriptor;
             CompactionRegionLoadCallCount++;
+            SelectedCompactionRegion = new OpenCodeCompactionRegionBody(
+                descriptor,
+                OpenCodeCompactionRegionBodyStatus.Loading,
+                Array.Empty<OpenCodeMessage>());
+            RaiseChanged(OpenCodeSessionChangeKind.Transcript);
             var result = CompactionRegionHandler is not null
                 ? await CompactionRegionHandler(descriptor, cancellationToken)
                 : CompactionRegionResult ?? new OpenCodeCompactionRegionBody(
@@ -1651,6 +1658,7 @@ var value = {index};
                     ? result.Rows
                     : CreateSemanticRows(result.Messages),
             };
+            RaiseChanged(OpenCodeSessionChangeKind.Transcript);
         }
 
         public Task DrainPresentationAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;

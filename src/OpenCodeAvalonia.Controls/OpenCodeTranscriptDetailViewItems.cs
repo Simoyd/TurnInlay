@@ -97,11 +97,8 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
     private bool _isExpanded;
     private bool _hasOperatorExpansionState;
     private IReadOnlyList<OpenCodeMessageViewItem> _messages = Array.Empty<OpenCodeMessageViewItem>();
-    private int _recallGeneration;
-    private bool _isRecallLoading;
+    private OpenCodeCompactionRegionBodyStatus _recallStatus;
     private string? _recallErrorText;
-    private string? _recallNoticeText;
-    private bool _fallbackLoaded;
     private readonly bool _canRecall;
 
     public OpenCodeCompactionSummaryViewItem(
@@ -132,11 +129,7 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
 
     public bool CanRecall => _canRecall;
 
-    public bool IsRecallLoading
-    {
-        get => _isRecallLoading;
-        private set => SetField(ref _isRecallLoading, value);
-    }
+    public bool IsRecallLoading => _recallStatus == OpenCodeCompactionRegionBodyStatus.Loading;
 
     public string? RecallErrorText
     {
@@ -150,33 +143,9 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
         }
     }
 
-    public string? RecallNoticeText
-    {
-        get => _recallNoticeText;
-        private set
-        {
-            if (SetField(ref _recallNoticeText, value))
-            {
-                OnPropertyChanged(nameof(HasRecallNotice));
-            }
-        }
-    }
-
     public bool HasRecallError => !string.IsNullOrWhiteSpace(RecallErrorText);
 
-    public bool HasRecallNotice => !string.IsNullOrWhiteSpace(RecallNoticeText);
-
-    public bool ShowEmptyRecallState => IsExpanded && !IsRecallLoading && !HasRecallError && !HasMessages && _fallbackLoaded;
-
-    public string EmptyRecallText => "No earlier messages were archived for this compaction.";
-
-    public bool CanRetryRecall => CanRecall && !IsRecallLoading;
-
-    public bool ShouldRequestFallbackRecall => IsExpanded && CanRecall && !IsRecallLoading && !_fallbackLoaded && !HasRecallError;
-
-    public string DisplayText => string.Equals(SummaryPreview, "Compacted", StringComparison.Ordinal)
-        ? "Compacted"
-        : $"Compacted - {SummaryPreview}";
+    public string DisplayText => $"Compacted - {SummaryPreview}";
 
     public bool IsExpanded
     {
@@ -187,8 +156,6 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
             {
                 OnPropertyChanged(nameof(ToggleGlyph));
                 OnPropertyChanged(nameof(Messages));
-                OnPropertyChanged(nameof(ShowEmptyRecallState));
-                OnPropertyChanged(nameof(ShouldRequestFallbackRecall));
                 OnPropertyChanged(nameof(AutomationName));
             }
         }
@@ -206,100 +173,38 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
 
     public string AutomationHelpText => "Press Enter or Space to toggle compacted transcript details.";
 
-    public int BeginFallbackRecall()
+    public bool ApplySelectedRegion(OpenCodeCompactionRegionBody range)
     {
-        _recallGeneration++;
-        _fallbackLoaded = false;
-        RecallErrorText = null;
-        RecallNoticeText = null;
-        IsRecallLoading = true;
-        RaiseRecallStateChanged();
-        return _recallGeneration;
-    }
-
-    public bool ApplyFallbackRecall(int generation, OpenCodeCompactionRegionBody range)
-    {
-        if (generation != _recallGeneration || !IsExpanded)
-        {
-            return false;
-        }
-
-        if (!IsMatchingRecall(range))
-        {
-            _messages = Array.Empty<OpenCodeMessageViewItem>();
-            _fallbackLoaded = false;
-            IsRecallLoading = false;
-            RecallErrorText = "This compacted range is stale or unavailable.";
-            RecallNoticeText = null;
-            RaiseRecallStateChanged();
-            return false;
-        }
-
-        ApplySelectedRegion(range);
-        return true;
-    }
-
-    public bool RefreshSelectedRegion(OpenCodeCompactionRegionBody range)
-    {
-        if (!IsExpanded || !IsMatchingRecall(range))
-        {
-            return false;
-        }
-
-        ApplySelectedRegion(range);
-        return true;
-    }
-
-    private void ApplySelectedRegion(OpenCodeCompactionRegionBody range)
-    {
-        var semanticRows = new[] { range.PrecedingSummaryRow }
-            .Where(static row => row is not null)
-            .Select(static row => row!)
-            .Concat(range.Rows)
-            .ToArray();
-        var source = OpenCodeControlViewModel.ProjectSemanticTranscriptRows(semanticRows)
-            .Select(static message => message with
-            {
-                AvailableActions = message.Parts.Any(static part =>
-                    part is OpenCodeTextMessagePart { Text.Length: > 0 }
-                        or OpenCodeReasoningMessagePart { Text.Length: > 0 })
-                    ? OpenCodeMessageActionAvailability.Copy
-                    : OpenCodeMessageActionAvailability.None,
-            })
-            .ToArray();
-        var materialized = MessageFactory(source);
-
-        _messages = materialized;
-        _fallbackLoaded = true;
-        IsRecallLoading = false;
-        RecallErrorText = null;
-        RecallNoticeText = "Loaded compacted range.";
-        RaiseRecallStateChanged();
-    }
-
-    private bool IsMatchingRecall(OpenCodeCompactionRegionBody range)
-    {
-        return Descriptor is not null
-               && range.Status == OpenCodeCompactionRegionBodyStatus.Complete
-               && range.Descriptor == Descriptor
-               && Descriptor.PhysicalMessageCount == range.Messages.Count
-               && Descriptor.SemanticMessageCount == range.Rows.Count
-               && IsSafePrecedingSummary(range.PrecedingSummaryRow)
-               && range.Rows.All(IsSafeArchiveDetailRow);
-    }
-
-    public bool ApplyFallbackRecallFailure(int generation, string message)
-    {
-        if (generation != _recallGeneration || !IsExpanded)
+        if (!IsExpanded || Descriptor is null || range.Descriptor != Descriptor)
         {
             return false;
         }
 
         _messages = Array.Empty<OpenCodeMessageViewItem>();
-        _fallbackLoaded = false;
-        IsRecallLoading = false;
-        RecallErrorText = string.IsNullOrWhiteSpace(message) ? "Compacted range recall is unavailable." : message.Trim();
-        RecallNoticeText = null;
+        _recallStatus = range.Status;
+        RecallErrorText = range.Status == OpenCodeCompactionRegionBodyStatus.Error
+            ? string.IsNullOrWhiteSpace(range.Error) ? "Compacted range recall is unavailable." : range.Error.Trim()
+            : null;
+        if (range.Status == OpenCodeCompactionRegionBodyStatus.Complete)
+        {
+            var semanticRows = new[] { range.PrecedingSummaryRow }
+                .Where(static row => row is not null)
+                .Select(static row => row!)
+                .Concat(range.Rows)
+                .ToArray();
+            var source = OpenCodeControlViewModel.ProjectSemanticTranscriptRows(semanticRows)
+                .Select(static message => message with
+                {
+                    AvailableActions = message.Parts.Any(static part =>
+                        part is OpenCodeTextMessagePart { Text.Length: > 0 }
+                            or OpenCodeReasoningMessagePart { Text.Length: > 0 })
+                        ? OpenCodeMessageActionAvailability.Copy
+                        : OpenCodeMessageActionAvailability.None,
+                })
+                .ToArray();
+            _messages = MessageFactory(source);
+        }
+
         RaiseRecallStateChanged();
         return true;
     }
@@ -312,12 +217,9 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
 
     public void ResetVolatileState()
     {
-        _recallGeneration++;
         _messages = Array.Empty<OpenCodeMessageViewItem>();
-        _fallbackLoaded = false;
-        IsRecallLoading = false;
+        _recallStatus = OpenCodeCompactionRegionBodyStatus.None;
         RecallErrorText = null;
-        RecallNoticeText = null;
         RaiseRecallStateChanged();
     }
 
@@ -325,41 +227,7 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
     {
         OnPropertyChanged(nameof(Messages));
         OnPropertyChanged(nameof(HasMessages));
-        OnPropertyChanged(nameof(ShowEmptyRecallState));
-        OnPropertyChanged(nameof(CanRetryRecall));
-        OnPropertyChanged(nameof(ShouldRequestFallbackRecall));
-    }
-
-    private static bool IsSafeArchiveDetailRow(OpenCodeTranscriptSemanticRow row)
-    {
-        var message = row.Message;
-        if (message.Metadata.IsSummaryMessage
-            || OpenCodeTranscriptProjectionKeys.IsSyntheticOriginalPromptMessageId(message.Id)
-            || message.Parts.OfType<OpenCodeCompactionMessagePart>().Any()
-            || message.Parts.OfType<OpenCodeTextMessagePart>().Any(static part => part.IsCompactionContinue)
-            || row.Kind == OpenCodeTranscriptSemanticRowKind.Replay
-                && string.IsNullOrWhiteSpace(row.SourceMessageId))
-        {
-            return false;
-        }
-
-        return true;
-    }
-
-    private bool IsSafePrecedingSummary(OpenCodeTranscriptSemanticRow? row)
-    {
-        if (string.IsNullOrWhiteSpace(Descriptor?.PrecedingSummaryMessageId))
-        {
-            return row is null;
-        }
-
-        return row is not null
-               && row.Kind == OpenCodeTranscriptSemanticRowKind.PrecedingSummary
-               && row.Message is { } message
-               && string.Equals(Descriptor.PrecedingSummaryMessageId, message.Id, StringComparison.Ordinal)
-               && message.Role == OpenCodeMessageRole.Assistant
-               && message.Metadata.IsSummaryMessage
-               && message.Parts.Any(static part => part is OpenCodeTextMessagePart { Text.Length: > 0 });
+        OnPropertyChanged(nameof(IsRecallLoading));
     }
 }
 
@@ -450,22 +318,6 @@ internal sealed class OpenCodeReasoningViewItem : ViewModelBase, IOpenCodeExpand
     public void ResetVolatileState()
     {
     }
-}
-
-internal sealed class OpenCodeOriginalPromptViewItem
-{
-    public OpenCodeOriginalPromptViewItem(string messageId, string sourceMessageId, string text)
-    {
-        MessageId = messageId;
-        SourceMessageId = sourceMessageId;
-        Text = text;
-    }
-
-    public string MessageId { get; }
-
-    public string SourceMessageId { get; }
-
-    public string Text { get; }
 }
 
 internal sealed class OpenCodeGeneratedContextViewItem : ViewModelBase, IOpenCodeExpandableTranscriptDetail

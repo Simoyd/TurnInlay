@@ -865,16 +865,34 @@ public sealed partial class OpenCodeRuntimeSession
 
     private ParsedMessage ParseMessageWithPartIds(JsonElement element)
     {
+        return ParseMessageWithPartIds(element, expectedSessionId: null);
+    }
+
+    private ParsedMessage ParseMessageWithPartIds(JsonElement element, string? expectedSessionId)
+    {
         var info = element.GetProperty("info");
         var role = ParseRole(info.GetProperty("role").GetString());
         var defaultTextFormat = GetDefaultTextFormat(role);
         var messageId = GetOptionalString(info, "id");
+        var messageSessionId = GetOptionalString(info, "sessionID");
+        if (expectedSessionId is not null
+            && (!string.Equals(messageSessionId, expectedSessionId, StringComparison.Ordinal)
+                || string.IsNullOrWhiteSpace(messageId)))
+        {
+            throw new InvalidDataException("OpenCode message body contradicts its requested session owner.");
+        }
         var parts = new List<OpenCodeMessagePart>();
         var partIds = new List<string>();
         var partIndex = 0;
 
         foreach (var part in element.GetProperty("parts").EnumerateArray())
         {
+            if (expectedSessionId is not null
+                && (!string.Equals(GetOptionalString(part, "sessionID"), expectedSessionId, StringComparison.Ordinal)
+                    || !string.Equals(GetOptionalString(part, "messageID"), messageId, StringComparison.Ordinal)))
+            {
+                throw new InvalidDataException("OpenCode message part contradicts its containing message owner.");
+            }
             var type = GetOptionalString(part, "type");
             if (string.Equals(type, "step-finish", StringComparison.Ordinal))
             {

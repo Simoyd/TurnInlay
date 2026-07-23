@@ -32,10 +32,50 @@ internal static class OpenCodeTranscriptSemanticClassifier
             .Select(static part => part.CompactionReplaySourceMessageId!)
             .Where(existingMessageIds.Contains)
             .ToHashSet(StringComparer.Ordinal);
+        var semanticOwnerByProtocolMessageId = new Dictionary<string, string>(StringComparer.Ordinal);
+        var replayParentsWithoutCanonicalSource = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var item in visible)
+        {
+            var textParts = item.Message.Parts.OfType<OpenCodeTextMessagePart>().ToArray();
+            var replaySourceCandidates = textParts
+                .Where(static part => part.IsCompactionReplay)
+                .Select(static part => part.CompactionReplaySourceMessageId)
+                .Where(static source => !string.IsNullOrWhiteSpace(source))
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+            if (replaySourceCandidates.Length == 1)
+            {
+                if (existingMessageIds.Contains(replaySourceCandidates[0]!))
+                {
+                    semanticOwnerByProtocolMessageId[item.Message.Id] = replaySourceCandidates[0]!;
+                }
+                else
+                {
+                    replayParentsWithoutCanonicalSource.Add(item.Message.Id);
+                }
+                continue;
+            }
+
+            var continuationOwners = textParts
+                .Where(static part => part.IsCompactionContinue)
+                .Select(static part => part.CompactionOwnerMarkerId)
+                .Where(static owner => !string.IsNullOrWhiteSpace(owner))
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+            if (continuationOwners.Length == 1)
+            {
+                semanticOwnerByProtocolMessageId[item.Message.Id] = continuationOwners[0]!;
+            }
+        }
         var lastAssistantByOwner = visible
             .Where(static item => item.Message.Role == OpenCodeMessageRole.Assistant)
             .Select(static item => item.Message)
-            .GroupBy(static message => message.Metadata.ParentMessageId ?? string.Empty, StringComparer.Ordinal)
+            .Where(message => !replayParentsWithoutCanonicalSource.Contains(message.Metadata.ParentMessageId ?? string.Empty))
+            .GroupBy(
+                message => semanticOwnerByProtocolMessageId.GetValueOrDefault(
+                    message.Metadata.ParentMessageId ?? string.Empty,
+                    message.Metadata.ParentMessageId ?? string.Empty),
+                StringComparer.Ordinal)
             .ToDictionary(static group => group.Key, static group => group.Last().Id, StringComparer.Ordinal);
         var rows = new List<OpenCodeTranscriptSemanticRow>();
         var replaySources = new HashSet<string>(StringComparer.Ordinal);
@@ -115,12 +155,21 @@ internal static class OpenCodeTranscriptSemanticClassifier
                 continue;
             }
 
+            var physicalParentId = message.Metadata.ParentMessageId ?? string.Empty;
+            if (message.Role == OpenCodeMessageRole.Assistant
+                && replayParentsWithoutCanonicalSource.Contains(physicalParentId))
+            {
+                continue;
+            }
+
+            var semanticParentId = semanticOwnerByProtocolMessageId.GetValueOrDefault(physicalParentId, physicalParentId);
+
             var kind = message.Role != OpenCodeMessageRole.Assistant
                 ? OpenCodeTranscriptSemanticRowKind.Ordinary
                 : IsTerminal(message)
                     ? OpenCodeTranscriptSemanticRowKind.Final
                     : !string.Equals(
-                        lastAssistantByOwner[message.Metadata.ParentMessageId ?? string.Empty],
+                        lastAssistantByOwner[semanticParentId],
                         message.Id,
                         StringComparison.Ordinal)
                         ? OpenCodeTranscriptSemanticRowKind.Working
@@ -130,7 +179,7 @@ internal static class OpenCodeTranscriptSemanticClassifier
                 kind,
                 message)
             {
-                SourceMessageId = message.Metadata.ParentMessageId,
+                SourceMessageId = string.IsNullOrWhiteSpace(semanticParentId) ? null : semanticParentId,
             });
         }
 

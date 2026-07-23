@@ -315,6 +315,7 @@
                                      Click="OnTranscriptDetailToggleClick"
                                      PointerPressed="OnTranscriptDetailTogglePointerPressed"
                                      KeyDown="OnTranscriptDetailToggleKeyDown"
+                                     IsEnabled="{Binding CompactionSummary.CanRecall}"
                                      automation:AutomationProperties.Name="Generated context details">
                               <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{DynamicResource OpenCodeControlTranscriptToggleContentGap}" DataContext="{Binding GeneratedContext}">
                                 <TextBlock Width="{DynamicResource OpenCodeControlReasoningMarkerWidth}" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding ToggleGlyph}" VerticalAlignment="Center" />
@@ -502,12 +503,6 @@
                           </Border>
                         </StackPanel>
 
-                        <Border x:Name="OriginalPromptBlock" IsVisible="{Binding IsOriginalPrompt}" Padding="{DynamicResource OpenCodeControlTranscriptTextPadding}" Background="{StaticResource OpenCodeControlTranscriptTextBackgroundBrush}" BorderBrush="{StaticResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptBubbleCornerRadius}" HorizontalAlignment="Right">
-                          <StackPanel Spacing="{DynamicResource OpenCodeControlTranscriptDisclosureSpacing}" DataContext="{Binding OriginalPrompt}">
-                             <SelectableTextBlock Classes="transcriptSelectableHitArea" FontSize="15" Foreground="{DynamicResource OpenCodeControlTextBrush}" Text="{Binding Text}" TextWrapping="Wrap" />
-                          </StackPanel>
-                        </Border>
-
                         <StackPanel IsVisible="{Binding IsTool}" Spacing="{DynamicResource OpenCodeControlTranscriptDisclosureSpacing}">
                           <Button x:Name="ToolDetailToggleButton"
                                   Classes="ocaChrome toolDetailToggle"
@@ -687,15 +682,10 @@
                            </Grid>
                             <Grid Grid.Column="0" Grid.ColumnSpan="6" Grid.Row="1" IsVisible="{Binding IsCompactionSummary}" ClipToBounds="False">
                              <StackPanel x:Name="CompactionSummaryDetailRegion" IsVisible="{Binding CompactionSummary.IsExpanded}" Spacing="{DynamicResource OpenCodeControlTranscriptChildBlockSpacing}" ClipToBounds="False" automation:AutomationProperties.Name="Compaction summary detail region">
-                                <TextBlock IsVisible="{Binding CompactionSummary.IsRecallLoading}" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="Loading compacted range..." />
-                                 <SelectableTextBlock Classes="transcriptSelectableHitArea" IsVisible="{Binding CompactionSummary.HasRecallNotice}" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding CompactionSummary.RecallNoticeText}" TextWrapping="Wrap" />
-                                 <SelectableTextBlock Classes="transcriptSelectableHitArea" IsVisible="{Binding CompactionSummary.ShowEmptyRecallState}" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding CompactionSummary.EmptyRecallText}" TextWrapping="Wrap" />
-                                <StackPanel IsVisible="{Binding CompactionSummary.HasRecallError}" Orientation="Horizontal" Spacing="{DynamicResource OpenCodeControlTranscriptToggleContentGap}">
-                                   <SelectableTextBlock Classes="transcriptSelectableHitArea" FontSize="12" Foreground="{StaticResource OpenCodeControlErrorTextBrush}" Text="{Binding CompactionSummary.RecallErrorText}" TextWrapping="Wrap" />
-                                  <Button Classes="ocaChrome ghost" Click="OnRetryCompactionRecallClick" CommandParameter="{Binding CompactionSummary}" Content="Retry" IsVisible="{Binding CompactionSummary.CanRetryRecall}" automation:AutomationProperties.Name="Retry compacted transcript recall" />
-                                </StackPanel>
+                                 <TextBlock IsVisible="{Binding CompactionSummary.IsRecallLoading}" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="Loading compacted range..." />
+                                 <SelectableTextBlock Classes="transcriptSelectableHitArea" IsVisible="{Binding CompactionSummary.HasRecallError}" FontSize="12" Foreground="{StaticResource OpenCodeControlErrorTextBrush}" Text="{Binding CompactionSummary.RecallErrorText}" TextWrapping="Wrap" />
                                   <ItemsControl x:Name="CompactionSummaryMessages"
-                                                Classes="archiveMaterializedRegion"
+                                                Classes="historicalCompactionRegion"
                                                 ItemsSource="{Binding CompactionSummary.Messages}"
                                                ItemTemplate="{StaticResource TranscriptMessageTemplate}"
                                               HorizontalAlignment="Stretch"

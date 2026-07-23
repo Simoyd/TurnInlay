@@ -18,7 +18,7 @@ Use this playbook when repo docs become noisy, stale, or contradictory.
 | Current live repo truth | `docs/architecture/current-state.md` |
 | Product and sample boundary | `docs/architecture/product-boundary.md` |
 | Exact public API/contract | `docs/reference/control-contract.md` |
-| Transcript rendering, work-boundary collapse, and compaction projection detail | `docs/reference/transcript-projection.md` |
+| Transcript rendering and semantic compaction projection detail | `docs/reference/transcript-projection.md` |
 | Release, compatibility, accessibility posture | `docs/reference/` |
 | Durable decisions | `docs/decisions/`, routed by `docs/decisions/README.md` |
 | Repeatable commands/workflows | `docs/playbooks/` |

@@ -37,7 +37,7 @@ This note is the short wayfinding guide for the current repository layout. It is
 
 | Path | Current role |
 | --- | --- |
-| `src/OpenCodeAvalonia.Core` | Normalized contracts, message models, optional tool display descriptors, capabilities, approvals/questions, snapshots, composer/action/navigation/visible-context/compaction/work-boundary contracts, and session interfaces |
+| `src/OpenCodeAvalonia.Core` | Normalized contracts, message models, optional tool display descriptors, capabilities, approvals/questions, snapshots, composer/action/navigation/visible-context/compaction contracts, and session interfaces |
 | `src/OpenCodeAvalonia.Controls` | Reusable Avalonia `OpenCodeControl`, scoped `OpenCodeControl.Resources.axaml` and `OpenCodeControl.Styles.axaml` dictionaries, concern-based code-behind partials (`SessionLifecycle`, `Transcript`, `Composer`, `CommandPalette`, `StartupOverlay`, `XamlHelpers`, and `SessionTypes`), view-model state plus rendering/diagnostics partials, focused internal transcript/message/detail/text/render view-item files, markdown/syntax/model-display helpers, transcript projection/key helpers, diagnostics snapshot builder/redactor helpers, black-box lifecycle, composer UX, runtime-action affordances, visible-context UX, and host-facing control events |
 | `src/OpenCodeAvalonia.Runtime` | OpenCode-backed runtime adapter, exact stamped-dev resolution plus immutable one-shot Windows/Linux/managed-WSL launch authority, bounded HTTP/SSE transport, manager-owned lossless global-event fanout, lazy session lifecycle, existing-session attach, route-backed session catalog/children, local restore/autosave, no-reply visible context, coherent transcript baseline and selected compact-region acquisition, optional staged-context seams, runtime action mapping, and `OpenCodeRuntimeSessionRunner` for reusable one-session lifetime/detached observation; `OpenCodeRuntimeSession` is split into root state/lifecycle plus focused partial files |
 | `samples/OpenCodeAvalonia.DebugHost` | Current runnable one-control debug/proof host with host-owned configuration/navigation, delegated external opens, optional host approval/question bridge routing, visible-context helper, opt-in local HTTP diagnostics, side-by-side control/debug layout, shared sample-common managed WSL picker embedding, and Debug current-RID dev-sidecar ensure step |
@@ -94,7 +94,7 @@ Rejected/not-present paths: `samples/OpenCodeAvalonia.SampleHost`, `samples/Open
 | `docs/architecture/*feature*.md` | Future-looking feature considerations, not shipped-feature promises |
 | `docs/reference/control-contract.md` | Current host-facing control/runtime contract, plus clearly labeled forward-looking notes where retained |
 | `docs/reference/desktop-parity-seams.md` | Desktop parity seam map, including what stays HTTP/SSE runtime parity, what remains host/native shell, and why PTY terminal UI is outside the reusable control |
-| `docs/reference/transcript-projection.md` | Current transcript rendering, work-boundary collapse, and compaction projection rules |
+| `docs/reference/transcript-projection.md` | Current transcript rendering and semantic compaction projection rules |
 | `docs/reference/release-readiness.md` | Current package, CI, sidecar, and release-claim posture |
 | `docs/reference/compatibility-versioning.md` | Pre-release API, optional-interface, snapshot, sidecar, and package compatibility posture |
 | `docs/reference/accessibility-acceptance.md` | Accessibility criteria, current evidence status, and manual-validation expectations |

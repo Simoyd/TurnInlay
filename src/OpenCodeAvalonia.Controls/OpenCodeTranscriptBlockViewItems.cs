@@ -7,7 +7,6 @@ internal enum OpenCodeTranscriptBlockKind
     GeneratedContext,
     Text,
     Reasoning,
-    OriginalPrompt,
     Tool,
     Compaction,
     ChildSession,
@@ -30,7 +29,6 @@ internal sealed class OpenCodeTranscriptBlockViewItem
         OpenCodeCompactionSummaryViewItem? compactionSummary,
         OpenCodeGeneratedContextViewItem? generatedContext,
         OpenCodeReasoningViewItem? reasoning,
-        OpenCodeOriginalPromptViewItem? originalPrompt,
         OpenCodeToolDetailViewItem? tool,
         OpenCodeCompactionMarkerViewItem? compaction,
         OpenCodeSessionReference? childSession,
@@ -50,7 +48,6 @@ internal sealed class OpenCodeTranscriptBlockViewItem
         CompactionSummary = compactionSummary;
         GeneratedContext = generatedContext;
         Reasoning = reasoning;
-        OriginalPrompt = originalPrompt;
         Tool = tool;
         Compaction = compaction;
         ChildSession = childSession;
@@ -70,7 +67,6 @@ internal sealed class OpenCodeTranscriptBlockViewItem
     public OpenCodeCompactionSummaryViewItem? CompactionSummary { get; }
     public OpenCodeGeneratedContextViewItem? GeneratedContext { get; }
     public OpenCodeReasoningViewItem? Reasoning { get; }
-    public OpenCodeOriginalPromptViewItem? OriginalPrompt { get; }
     public OpenCodeToolDetailViewItem? Tool { get; }
     public OpenCodeCompactionMarkerViewItem? Compaction { get; }
     public OpenCodeSessionReference? ChildSession { get; }
@@ -84,7 +80,6 @@ internal sealed class OpenCodeTranscriptBlockViewItem
     public bool IsGeneratedContext => Kind == OpenCodeTranscriptBlockKind.GeneratedContext;
     public bool IsText => Kind == OpenCodeTranscriptBlockKind.Text;
     public bool IsReasoning => Kind == OpenCodeTranscriptBlockKind.Reasoning;
-    public bool IsOriginalPrompt => Kind == OpenCodeTranscriptBlockKind.OriginalPrompt;
     public bool IsTool => Kind == OpenCodeTranscriptBlockKind.Tool;
     public bool IsCompaction => Kind == OpenCodeTranscriptBlockKind.Compaction;
     public bool IsChildSession => Kind == OpenCodeTranscriptBlockKind.ChildSession;
@@ -103,76 +98,69 @@ internal sealed class OpenCodeTranscriptBlockViewItem
         {
             return this;
         }
-        return new OpenCodeTranscriptBlockViewItem(Key, MessageId, Kind, TextBlocks, TextForCopy, Working, CompactionSummary, GeneratedContext, Reasoning, OriginalPrompt, Tool, Compaction, ChildSession, File, TodoBlock, ActivityRow, true, AllowsGranularActions);
+        return new OpenCodeTranscriptBlockViewItem(Key, MessageId, Kind, TextBlocks, TextForCopy, Working, CompactionSummary, GeneratedContext, Reasoning, Tool, Compaction, ChildSession, File, TodoBlock, ActivityRow, true, AllowsGranularActions);
     }
     public static OpenCodeTranscriptBlockViewItem CreateWorking(string workId, OpenCodeWorkingSpanViewItem working)
     {
-        return new OpenCodeTranscriptBlockViewItem(OpenCodeTranscriptProjectionKeys.CreateWorkingBlockKey(workId), workId, OpenCodeTranscriptBlockKind.Working, Array.Empty<OpenCodeTextBlockViewItem>(), null, working, null, null, null, null, null, null, null, null, null, null, false);
+        return new OpenCodeTranscriptBlockViewItem(OpenCodeTranscriptProjectionKeys.CreateWorkingBlockKey(workId), workId, OpenCodeTranscriptBlockKind.Working, Array.Empty<OpenCodeTextBlockViewItem>(), null, working, null, null, null, null, null, null, null, null, null, false);
     }
     public static OpenCodeTranscriptBlockViewItem CreateCompactionSummary(string messageId, OpenCodeCompactionSummaryViewItem summary)
     {
-        return new OpenCodeTranscriptBlockViewItem(OpenCodeTranscriptProjectionKeys.CreateCompactionSummaryBlockKey(messageId), messageId, OpenCodeTranscriptBlockKind.CompactionSummary, Array.Empty<OpenCodeTextBlockViewItem>(), null, null, summary, null, null, null, null, null, null, null, null, null, false);
+        return new OpenCodeTranscriptBlockViewItem(OpenCodeTranscriptProjectionKeys.CreateCompactionSummaryBlockKey(messageId), messageId, OpenCodeTranscriptBlockKind.CompactionSummary, Array.Empty<OpenCodeTextBlockViewItem>(), null, null, summary, null, null, null, null, null, null, null, null, false);
     }
     public static OpenCodeTranscriptBlockViewItem CreateGeneratedContext(string messageId, int ordinal, OpenCodeGeneratedContextViewItem generatedContext)
     {
-        return new OpenCodeTranscriptBlockViewItem(OpenCodeTranscriptProjectionKeys.CreateGeneratedContextBlockKey(messageId, ordinal), messageId, OpenCodeTranscriptBlockKind.GeneratedContext, Array.Empty<OpenCodeTextBlockViewItem>(), generatedContext.FullText, null, null, generatedContext, null, null, null, null, null, null, null, null, false);
+        return new OpenCodeTranscriptBlockViewItem(OpenCodeTranscriptProjectionKeys.CreateGeneratedContextBlockKey(messageId, ordinal), messageId, OpenCodeTranscriptBlockKind.GeneratedContext, Array.Empty<OpenCodeTextBlockViewItem>(), generatedContext.FullText, null, null, generatedContext, null, null, null, null, null, null, null, false);
     }
     public static OpenCodeTranscriptBlockViewItem CreateText(string messageId, int ordinal, IReadOnlyList<OpenCodeTextBlockViewItem> textBlocks, string text)
     {
-        return new OpenCodeTranscriptBlockViewItem(OpenCodeTranscriptProjectionKeys.CreateTextBlockKey(messageId, ordinal), messageId, OpenCodeTranscriptBlockKind.Text, textBlocks, text, null, null, null, null, null, null, null, null, null, null, null, false);
+        return new OpenCodeTranscriptBlockViewItem(OpenCodeTranscriptProjectionKeys.CreateTextBlockKey(messageId, ordinal), messageId, OpenCodeTranscriptBlockKind.Text, textBlocks, text, null, null, null, null, null, null, null, null, null, null, false);
     }
     public static OpenCodeTranscriptBlockViewItem CreateReasoning(string messageId, int ordinal, OpenCodeReasoningViewItem reasoning)
     {
-        return new OpenCodeTranscriptBlockViewItem(OpenCodeTranscriptProjectionKeys.CreateReasoningBlockKey(messageId, ordinal), messageId, OpenCodeTranscriptBlockKind.Reasoning, Array.Empty<OpenCodeTextBlockViewItem>(), null, null, null, null, reasoning, null, null, null, null, null, null, null, false);
-    }
-    public static OpenCodeTranscriptBlockViewItem CreateOriginalPrompt(string messageId, OpenCodeOriginalPromptViewItem originalPrompt)
-    {
-        return new OpenCodeTranscriptBlockViewItem(OpenCodeTranscriptProjectionKeys.CreateOriginalPromptBlockKey(messageId), messageId, OpenCodeTranscriptBlockKind.OriginalPrompt, Array.Empty<OpenCodeTextBlockViewItem>(), null, null, null, null, null, originalPrompt, null, null, null, null, null, null, false);
+        return new OpenCodeTranscriptBlockViewItem(OpenCodeTranscriptProjectionKeys.CreateReasoningBlockKey(messageId, ordinal), messageId, OpenCodeTranscriptBlockKind.Reasoning, Array.Empty<OpenCodeTextBlockViewItem>(), null, null, null, null, reasoning, null, null, null, null, null, null, false);
     }
     public static OpenCodeTranscriptBlockViewItem CreateTool(string messageId, OpenCodeToolDetailViewItem tool)
     {
-        return new OpenCodeTranscriptBlockViewItem(tool.ExpansionKey, messageId, OpenCodeTranscriptBlockKind.Tool, Array.Empty<OpenCodeTextBlockViewItem>(), null, null, null, null, null, null, tool, null, null, null, null, null, false);
+        return new OpenCodeTranscriptBlockViewItem(tool.ExpansionKey, messageId, OpenCodeTranscriptBlockKind.Tool, Array.Empty<OpenCodeTextBlockViewItem>(), null, null, null, null, null, tool, null, null, null, null, null, false);
     }
     public static OpenCodeTranscriptBlockViewItem CreateCompaction(string messageId, int ordinal, OpenCodeCompactionMarkerViewItem compaction)
     {
-        return new OpenCodeTranscriptBlockViewItem(OpenCodeTranscriptProjectionKeys.CreateCompactionBlockKey(messageId, ordinal), messageId, OpenCodeTranscriptBlockKind.Compaction, Array.Empty<OpenCodeTextBlockViewItem>(), null, null, null, null, null, null, null, compaction, null, null, null, null, false);
+        return new OpenCodeTranscriptBlockViewItem(OpenCodeTranscriptProjectionKeys.CreateCompactionBlockKey(messageId, ordinal), messageId, OpenCodeTranscriptBlockKind.Compaction, Array.Empty<OpenCodeTextBlockViewItem>(), null, null, null, null, null, null, compaction, null, null, null, null, false);
     }
     public static OpenCodeTranscriptBlockViewItem CreateChildSession(string messageId, OpenCodeSessionReference childSession, bool allowsGranularActions = true)
     {
-        return new OpenCodeTranscriptBlockViewItem(OpenCodeTranscriptProjectionKeys.CreateChildSessionBlockKey(messageId, childSession.SessionId), messageId, OpenCodeTranscriptBlockKind.ChildSession, Array.Empty<OpenCodeTextBlockViewItem>(), null, null, null, null, null, null, null, null, childSession, null, null, null, false, allowsGranularActions);
+        return new OpenCodeTranscriptBlockViewItem(OpenCodeTranscriptProjectionKeys.CreateChildSessionBlockKey(messageId, childSession.SessionId), messageId, OpenCodeTranscriptBlockKind.ChildSession, Array.Empty<OpenCodeTextBlockViewItem>(), null, null, null, null, null, null, null, childSession, null, null, null, false, allowsGranularActions);
     }
     public static OpenCodeTranscriptBlockViewItem CreateFile(string messageId, int ordinal, OpenCodeExternalTargetViewItem file, bool allowsGranularActions = true)
     {
-        return new OpenCodeTranscriptBlockViewItem(OpenCodeTranscriptProjectionKeys.CreateFileBlockKey(messageId, ordinal), messageId, OpenCodeTranscriptBlockKind.File, Array.Empty<OpenCodeTextBlockViewItem>(), null, null, null, null, null, null, null, null, null, file, null, null, false, allowsGranularActions);
+        return new OpenCodeTranscriptBlockViewItem(OpenCodeTranscriptProjectionKeys.CreateFileBlockKey(messageId, ordinal), messageId, OpenCodeTranscriptBlockKind.File, Array.Empty<OpenCodeTextBlockViewItem>(), null, null, null, null, null, null, null, null, file, null, null, false, allowsGranularActions);
     }
     public static OpenCodeTranscriptBlockViewItem CreateProtocolNotice(string messageId, string text)
     {
-        return new OpenCodeTranscriptBlockViewItem(OpenCodeTranscriptProjectionKeys.CreateProtocolNoticeBlockKey(messageId), messageId, OpenCodeTranscriptBlockKind.ProtocolNotice, [OpenCodeTextBlockViewItem.CreateParagraph(messageId, text)], null, null, null, null, null, null, null, null, null, null, null, null, false);
+        return new OpenCodeTranscriptBlockViewItem(OpenCodeTranscriptProjectionKeys.CreateProtocolNoticeBlockKey(messageId), messageId, OpenCodeTranscriptBlockKind.ProtocolNotice, [OpenCodeTextBlockViewItem.CreateParagraph(messageId, text)], null, null, null, null, null, null, null, null, null, null, null, false);
     }
     public static OpenCodeTranscriptBlockViewItem CreatePromptError(string messageId, int ordinal, string text)
     {
-        return new OpenCodeTranscriptBlockViewItem($"{OpenCodeTranscriptProjectionKeys.CreateTextBlockKey(messageId, ordinal)}:prompt-error", messageId, OpenCodeTranscriptBlockKind.PromptError, [OpenCodeTextBlockViewItem.CreateParagraph(messageId, text)], text, null, null, null, null, null, null, null, null, null, null, null, false);
+        return new OpenCodeTranscriptBlockViewItem($"{OpenCodeTranscriptProjectionKeys.CreateTextBlockKey(messageId, ordinal)}:prompt-error", messageId, OpenCodeTranscriptBlockKind.PromptError, [OpenCodeTextBlockViewItem.CreateParagraph(messageId, text)], text, null, null, null, null, null, null, null, null, null, null, false);
     }
     public static OpenCodeTranscriptBlockViewItem CreatePromptInterrupted(string messageId, int ordinal, string text)
     {
-        return new OpenCodeTranscriptBlockViewItem($"{OpenCodeTranscriptProjectionKeys.CreateTextBlockKey(messageId, ordinal)}:prompt-interrupted", messageId, OpenCodeTranscriptBlockKind.PromptInterrupted, [OpenCodeTextBlockViewItem.CreateParagraph(messageId, text)], text, null, null, null, null, null, null, null, null, null, null, null, false);
+        return new OpenCodeTranscriptBlockViewItem($"{OpenCodeTranscriptProjectionKeys.CreateTextBlockKey(messageId, ordinal)}:prompt-interrupted", messageId, OpenCodeTranscriptBlockKind.PromptInterrupted, [OpenCodeTextBlockViewItem.CreateParagraph(messageId, text)], text, null, null, null, null, null, null, null, null, null, null, false);
     }
     public static OpenCodeTranscriptBlockViewItem CreateTodoBlock(string messageId, OpenCodeTranscriptTodoBlockViewItem todoBlock)
     {
-        return new OpenCodeTranscriptBlockViewItem(OpenCodeTranscriptProjectionKeys.CreateTodoBlockKey(messageId), messageId, OpenCodeTranscriptBlockKind.TodoBlock, Array.Empty<OpenCodeTextBlockViewItem>(), todoBlock.CopyText, null, null, null, null, null, null, null, null, null, todoBlock, null, false);
+        return new OpenCodeTranscriptBlockViewItem(OpenCodeTranscriptProjectionKeys.CreateTodoBlockKey(messageId), messageId, OpenCodeTranscriptBlockKind.TodoBlock, Array.Empty<OpenCodeTextBlockViewItem>(), todoBlock.CopyText, null, null, null, null, null, null, null, null, todoBlock, null, false);
     }
     public static OpenCodeTranscriptBlockViewItem CreateActivityRow(string messageId, OpenCodeTranscriptActivityRowViewItem activityRow)
     {
-        return new OpenCodeTranscriptBlockViewItem(OpenCodeTranscriptProjectionKeys.CreateActivityBlockKey(messageId), messageId, OpenCodeTranscriptBlockKind.ActivityRow, Array.Empty<OpenCodeTextBlockViewItem>(), activityRow.DisplayText, null, null, null, null, null, null, null, null, null, null, activityRow, false);
+        return new OpenCodeTranscriptBlockViewItem(OpenCodeTranscriptProjectionKeys.CreateActivityBlockKey(messageId), messageId, OpenCodeTranscriptBlockKind.ActivityRow, Array.Empty<OpenCodeTextBlockViewItem>(), activityRow.DisplayText, null, null, null, null, null, null, null, null, null, activityRow, false);
     }
 }
 internal sealed record OpenCodeWorkingSpanMessagePart(IReadOnlyList<OpenCodeMessage> Messages) : OpenCodeMessagePart;
-internal sealed record OpenCodeOriginalPromptMessagePart(string SourceMessageId, string Text, bool IsDisplayOnlyFallback) : OpenCodeMessagePart;
 internal sealed record OpenCodeCompactionSummaryMessagePart(
     string SummaryPreview,
     OpenCodeCompactionRegionDescriptor? Descriptor) : OpenCodeMessagePart;
-internal sealed record OpenCodeTodoBlockMessagePart(IReadOnlyList<OpenCodeTodoItem> Items) : OpenCodeMessagePart;
-internal sealed record OpenCodeActivityRowMessagePart(string Kind, string Title, string StatusText, string? DetailText) : OpenCodeMessagePart;
 internal sealed record OpenCodeTranscriptTodoBlockViewItem(IReadOnlyList<OpenCodeTranscriptTodoLineViewItem> Items)
 {
     public string HeaderText => "# Todos";
