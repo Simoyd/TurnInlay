@@ -2,9 +2,11 @@
 
 Date: 2026-07-22
 
-Phase: **C1–C6 source closure implemented — executable validation not run by instruction**
+Phase: **historical C1–C6 closure ledger — current status superseded by the 2026-07-23 code-only reassessment**
 
 Authority: `plans/2026-07-21-transcript-history-architecture-plan-final.md` is the sole implementation-plan authority. This artifact audits that plan against the exact local candidate; it does not add requirements or promote historical/future scope.
+
+Supersession note: `plans/2026-07-23-transcript-history-code-only-gap-reassessment.md` is the current implementation-gap inventory. Its user-authorized six-scout production-source review found nine remaining C1–C6 root mechanisms at parent `b02240eb3ffcf85688694f3c9de63e8cd3e3d15d`; completion claims below remain historical execution evidence.
 
 ## Decisions for Review
 
