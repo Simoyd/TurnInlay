@@ -1906,8 +1906,10 @@ public sealed partial class OpenCodeControlTests
             Assert.Contains("ListItem", ReadBlockKinds(projected[0]));
             Assert.Contains(carriedGroup.GetVisualDescendants().OfType<TextBlock>(), block =>
                 IsEffectivelyVisible(block) && block.Text is not null && block.Text.Contains("Thought: Updating the compaction summary", StringComparison.Ordinal));
+            Assert.Contains(carriedGroup.GetVisualDescendants().OfType<Button>(), button =>
+                IsEffectivelyVisible(button) && AutomationProperties.GetName(button) == "Copy message");
             Assert.DoesNotContain(carriedGroup.GetVisualDescendants().OfType<Button>(), button =>
-                IsEffectivelyVisible(button) && AutomationProperties.GetName(button) is "Copy message" or "Copy reasoning");
+                IsEffectivelyVisible(button) && AutomationProperties.GetName(button) == "Copy reasoning");
 
             await control.DrainPresentationAsync();
             window.Close();

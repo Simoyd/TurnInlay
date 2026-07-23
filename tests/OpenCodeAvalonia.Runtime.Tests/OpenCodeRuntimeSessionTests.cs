@@ -789,7 +789,7 @@ public sealed class OpenCodeRuntimeSessionTests
     [Theory]
     [InlineData("server.instance.disposed")]
     [InlineData("global.disposed")]
-    public async Task AdvancedTerminalServerEventStopsReconnectAndPolling(string eventType)
+    public async Task AdvancedTerminalServerEventStopsReconnect(string eventType)
     {
         using var server = new FakeOpenCodeServer();
         await using var session = await server.CreateSessionAsync();
