@@ -501,6 +501,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         server.GateCompactionCatalogRoute(session.SessionId, baselineEntered, releaseBaseline);
         server.CloseGlobalEventStreams();
         await baselineEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count >= 2, TimeSpan.FromSeconds(3));
 
         var promptRequests = server.PromptSessionIds.Count;
         var submitError = await Assert.ThrowsAsync<InvalidOperationException>(() => session.SubmitAsync("must remain closed"));
@@ -508,12 +509,40 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         Assert.Equal(promptRequests, server.PromptSessionIds.Count);
 
         server.SetMessages(session.SessionId, [server.CreateAssistantMessage("msg-discarded-baseline", "MUST NOT PROJECT")]);
-        server.PushGlobalEvent(workspace, "message.updated", new { sessionID = session.SessionId });
+        server.PushGlobalEvent(workspace, "message.updated", new
+        {
+            sessionID = session.SessionId,
+            info = new
+            {
+                id = "msg-accepted-event",
+                sessionID = session.SessionId,
+                role = "assistant",
+                time = new { created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() },
+            },
+        });
+        server.PushGlobalEvent(workspace, "message.part.updated", new
+        {
+            sessionID = session.SessionId,
+            part = new
+            {
+                id = "part-accepted-event",
+                messageID = "msg-accepted-event",
+                sessionID = session.SessionId,
+                type = "text",
+                text = "EVENT PROJECTED",
+            },
+        });
+        await WaitUntilAsync(
+            () => session.Messages.Any(message => HasText(message, "EVENT PROJECTED")),
+            TimeSpan.FromSeconds(3));
+        Assert.DoesNotContain(session.Messages, message => HasText(message, "MUST NOT PROJECT"));
+
         server.CompactionCatalogStatusCode = HttpStatusCode.InternalServerError;
         releaseBaseline.TrySetResult(true);
 
         await WaitUntilAsync(() => session.State == OpenCodeSessionState.Faulted, TimeSpan.FromSeconds(3));
-        Assert.Contains(session.Messages, message => HasText(message, "MUST NOT PROJECT"));
+        Assert.Contains(session.Messages, message => HasText(message, "EVENT PROJECTED"));
+        Assert.DoesNotContain(session.Messages, message => HasText(message, "MUST NOT PROJECT"));
     }
 
     [Fact]

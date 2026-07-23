@@ -142,7 +142,7 @@ Implication:
 - Slash command lists should combine runtime commands with future control-local and host-provided commands; upstream `/command` does not represent every app/TUI command palette action.
 - Shell command execution and command template execution remain runtime-owned. The control should surface results and approvals, not become a host-side shell executor or tool-override framework.
 
-### 8. Child sessions, actions, and compaction recall need normalized adapter seams
+### 8. Child sessions, actions, and compact history need normalized adapter seams
 Relevant upstream route families already identified from local inspection:
 - `/session/{sessionID}/children`
 - `/session/{sessionID}/fork`
@@ -151,12 +151,12 @@ Relevant upstream route families already identified from local inspection:
 - summary or compaction-related routes/events such as `session.compacted`
 
 Current implementation note:
-- OpenCodeAvalonia now has normalized contracts and runtime adapter calls for child-session references, existing-session attach, compaction recall, and compact/undo/redo/fork/share/unshare actions.
-- Historical note: no upstream OpenCode source edit was made in the original investigation pass. Later fork work added generic custom-sidecar seams, including visible/staged-context support, compaction recall/replay metadata, event filtering, and the landed `GET /session/{sessionID}/turns` route.
-- The compaction recall adapter uses a small generic route-shaped seam, `/session/{sessionID}/compacted_range`, and only shows control recall UI when a runtime advertises `SupportsCompactionRecall`.
+- OpenCodeAvalonia now has normalized contracts and runtime adapter calls for child-session references, existing-session attach, compact history, and compact/undo/redo/fork/share/unshare actions.
+- Historical note: no upstream OpenCode source edit was made in the original investigation pass. Intermediate fork work later added `/turns` and `/compacted_range`; Candidate B deleted both cleanly.
+- The current custom sidecar exposes the body-free cursor-paged `GET /session/{sessionID}/compaction` catalog. Runtime loads ordinary message pages only for the current seam and the one selected compact region, then publishes semantic transcript rows to Controls.
 
 Implication:
-- If the supported custom fork sidecar for the current RID does not expose archived compacted ranges, the next upstream work should add a generic server route for read-only archived-range retrieval rather than faking recall from visible transcript messages or adding Avalonia-specific upstream logic.
+- Compact-history behavior should continue to use metadata-only upstream authority plus ordinary persisted message bodies rather than reintroducing a second range/body route or Avalonia-specific upstream logic.
 
 ### 9. CLI parity should be route-first and anti-duplication gated
 Relevant upstream areas re-checked during the 2026-04-25 parity review:
@@ -175,13 +175,13 @@ Concrete evidence:
 - Current command preview duplication is intentionally avoided: OpenCodeAvalonia lists upstream command metadata and executes selected runtime commands through `/session/{id}/command`, but does not clone upstream template expansion, placeholder resolution, MCP prompt rendering, skill loading, or subtask execution semantics.
 - Current tool display logic primarily consumes upstream tool part `state.title`, `output`, `error`, `metadata`, and input fields. The only notable local tool-specific presentation is derived `apply_patch` progress, which remains a temporary visibility helper until upstream exposes generic tool display descriptors.
 - Current read-only task progress uses stable upstream todo metadata only: initial state comes from `GET /session/{sessionID}/todo`, live updates come from `todo.updated`, and the normalized contract is limited to content, status, and priority.
-- Current OpenCodeAvalonia runtime events alone do not expose a durable turn/final-output boundary that identifies the user start message, intermediate work messages, compaction boundary messages, and final answer as one complete runtime fact. The fork now adds the upstream-generic `GET /session/{sessionID}/turns` route for that fact set, and OpenCodeAvalonia consumes it behind `SupportsAuthoritativeWorkBoundaries` instead of depending on upstream app/TUI presentation heuristics or static transcript guessing.
+- Current OpenCodeAvalonia derives semantic `Ordinary`, `Replay`, `Working`, `Final`, and `PrecedingSummary` rows from normalized current-seam and compact-region facts. It does not consume a separate turn/work-boundary route.
 
 Implication:
 - Future parity slices should include a parity-intake gate that names the upstream source of truth, the normalized OpenCodeAvalonia contract, the capability/feature toggle, the app/TUI code that must not be copied, and the tests that prove delegation rather than duplication.
 - If a behavior only exists in upstream UI code and materially reduces duplication, prefer a small generic route or SDK seam such as composer draft-to-parts, command resolution preview, session control snapshots, tool display descriptors, or archived compaction range retrieval. Session-scoped event cursor replay is not retained as an OpenCodeAvalonia-owned seam obligation.
 - Todo/task progress is route/event-backed and should remain read-only in OpenCodeAvalonia unless upstream exposes a broader generic task-management contract and this repo makes a separate product-boundary decision.
-- For prompt-to-output collapse, the selected first seam is the generic `GET /session/{sessionID}/turns` route. Future event-backed variants can build on that source of truth, but app/TUI transcript grouping code still must not be ported into the Avalonia control.
+- Prompt-to-output projection remains Runtime-owned and fact-derived; app/TUI transcript grouping code still must not be ported into the Avalonia control.
 - Lazy session startup reduces the need for a pre-session readiness upstream seam in the near term, but a runtime-scope capability snapshot would still reduce client-side capability bootstrapping order if upstream adds one later.
 
 ## Branch Findings
@@ -209,8 +209,8 @@ Implication:
 5. Keep any upstream seam generic and UI-platform-neutral.
 
 ## Minimal Upstream Seams Most Likely To Help Later
-- landed for the current-RID dev slice: `GET /session/{sessionID}/turns` for authoritative turn/work-boundary facts
-- managed built-in event transport is one listener-first `/global/event` stream per shared lease with bounded protocol parsing, lossless isolated product FIFOs, exact direct/parent routing, and route reconciliation without polling/replay/resubscription recovery after terminal failure; advanced external-endpoint topology retains filtered/unfiltered per-session SSE reconnect and polling fallback. Do not treat session-scoped cursor replay as a retained OpenCodeAvalonia upstream-seam obligation unless upstream independently ships stable replay later.
+- landed for the current-RID dev slice: the metadata-only `GET /session/{sessionID}/compaction` catalog with ordinary persisted-message pagination for selected bodies
+- managed built-in event transport uses one listener-first `/global/event` stream per shared lease; advanced external-endpoint transport uses the selected per-session event projection. Each fresh connection runs the same authoritative Runtime baseline while accepted events continue reducing. Neither topology uses polling, replay, topology fallback, or a second reducer.
 - composer draft-to-prompt-parts resolution so clients do not clone upstream file/image/context/mention semantics
 - command-resolution preview so clients do not clone template, placeholder, subtask, agent, or model override semantics
 - coherent single-session control snapshots for startup/resume without duplicating route ordering logic

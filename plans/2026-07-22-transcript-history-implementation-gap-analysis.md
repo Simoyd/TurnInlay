@@ -151,7 +151,7 @@ All entries trace to the frozen Candidate B behavior and directly reached curren
 
 | ID | Reached defect | Direct remediation | Current proof state |
 | --- | --- | --- | --- |
-| D01 | Upstream terminal-summary discovery could select a summary owned by another compaction marker. | Scope discovery to the owning marker. | Upstream focused session/compaction tests passed; exact artifact rerun pending. |
+| D01 | Upstream terminal-summary discovery could select a summary owned by another compaction marker. | Scope discovery to the owning marker. | Upstream focused session/compaction tests and exact artifact build passed. |
 | D02 | Failed/incomplete compaction markers could become region boundaries. | Admit only completed markers and retain independent repeated regions. | Upstream core/session focused tests passed. |
 | D03 | Fork copied compaction owner/replay/source protocol ids without remapping them to forked identities. | Remap all three protocol identity fields with the fork message map. | Exact fork regression passed. |
 | D04 | Replay-derived event publication dropped location, preventing the correct catalog consumer from observing the mutation. | Preserve location through `EventV2` and `EventV2Bridge`. | Event and server-session focused tests passed. |
@@ -169,7 +169,7 @@ All entries trace to the frozen Candidate B behavior and directly reached curren
 | D16 | Missing-parent parts/deltas could outlive acquisition scope or resurrect tombstoned state. | Retain complete orphans only inside the active acquisition; ignore inapplicable deltas and tombstoned late children. | Missing-parent, orphan retirement, remove/re-add, and selected residency tests passed. |
 | D17 | HTTP status failures could match textual transient retry phrases. | Carry status as typed inner transport evidence and categorically exclude it from L2 retry. | Production status-no-retry plus bounded transient retry tests passed. |
 | D18 | Controls appended every Runtime message omitted from semantic rows, resurrecting hidden protocol/history rows. | Append only explicit Runtime presentation supplements such as snapshot notices. | Controls projection and complete fast suite passed. |
-| D19 | Controls owned a second archive loader/template beside Runtime selected-body ownership. | Select through Runtime, project `SelectedCompactionRegion`, and use the canonical transcript template once. | Focused compaction projection plus Controls 543/543 passed. |
+| D19 | Controls owned a second archive loader/template beside Runtime selected-body ownership. | Select through Runtime, project `SelectedCompactionRegion`, and use the canonical transcript template once. | Focused compaction projection plus Controls 544/544 passed. |
 | D20 | Recalled rows displayed granular copy/open actions that were not valid historical operations. | Propagate read-only historical render state through message, markdown, reasoning, tool, child, file, and rich-link surfaces; update Live Smoke expectations. | Comprehensive render-surface regression and Controls fast suite passed. |
 | D21 | Full transcript sync pruned valid persistent expansion keys merely because a selected body was not currently materialized. | Preserve validated persistent overrides until explicit reset/operator retirement. | Unloaded-tool-key snapshot regression and Controls fast suite passed. |
 
@@ -195,7 +195,7 @@ The executable inventory is selected by `Parity=DesktopSynchronization`. It curr
 | Revert, presentation, and session lifecycle retirement | complete locally | cutoff, attach/detach/remount, second-owner rejection, selected-demand retirement, import/switch/shutdown/disposal, and generalized drain proofs pass; Windows-native operator checkpoint remains separate |
 | Preview clean-break deletion | complete | old snapshot fields, window/range/turn routes/fakes, boundary diagnostics, incident machinery, archive-specific drain, compatibility aliases, old generated SDK surfaces, and contradictory current claims are removed or explicitly historical |
 | Upstream compact metadata and import transaction | complete | focused OpenCode tests pass existing/new import, derived catalog, rollback silence, paging, preview, event publication, and source deletion; SDK regeneration leaves the upstream tree clean |
-| Current sidecar identity and artifact reach | complete locally | upstream `949797902481f1f2e4c6cf80a082b71bd2822104`, aligned Runtime/SidecarEnsure pins, successful `linux-x64` build, 345/346 SidecarEnsure tests with one Windows-only skip, two-topology source-cut 2/2, and all-slow Runtime 18/18 |
+| Current sidecar identity and artifact reach | complete locally | upstream `a984c6406bb9fc14268f42b7f0ea293f1514ff37`, aligned Runtime/SidecarEnsure pins, forced exact-source and app-local `linux-x64` builds, 345/346 SidecarEnsure tests with one Windows-only skip, two-topology source-cut 2/2, and all-slow Runtime 18/18 plus Controls 19/19 |
 
 ## Failed-Test Reconciliation
 
@@ -210,6 +210,8 @@ Broad fast evidence at the audit anchor:
 - Live Smoke: 25 passed.
 
 Final reconciliation deleted obsolete route/window assertions, repaired current-contract cases, and removed two slow tests' stale requirement for a `session.transcript-window` refresh summary. Broad runs reproduced two current test-order races. For prompt handoff, the next submit now retains and retires the superseded prior optimistic source ID so delayed events cannot reinsert it or misclassify it as the next alias; the exact regression passed 20 consecutive runs before Runtime and solution-level reruns passed. The failed-submit test now awaits the runtime's existing asynchronous observer lane before asserting its error notification; both focused races then passed together in 10 consecutive runs. One unrelated Avalonia.Headless ownership failure in the Zellij suite passed on exact rerun and the complete Zellij suite then passed 327/327; no product mutation was justified by that environment-only result. A broader 66-test `Risk=RuntimeSidecar` run later timed out in two provider-script tests after 64 passes; both exact tests immediately passed against the same final artifact, while the canonical helper-driven all-slow suite had already passed. The timeout result and exact rerun remain distinct evidence rather than a product bypass.
+
+Replacement-candidate validation at parent `897a0337dfb7067d83e95ad456a2876b24e3ffd3` plus the pending correction found and repaired one same-mechanism revert race: a child-activity snapshot that committed immediately before accepted undo could leave a retained summary after acquisition cancellation. Revert changes now clear committed child-activity state under the state lock before the authoritative baseline rebuild. Two parity tests were also made schedule-deterministic by observing the replacement stream and blocking the production reducer before queueing adjacent updates. Final candidate proof passes SidecarEnsure 345 plus one Windows-only skip, forced exact-source `linux-x64` build, clean SDK regeneration, parity 22/22, Runtime fast 1,334 plus 12 existing skips, Controls fast 544/544, all-slow Runtime 18/18 and Controls 19/19, and serialized solution rebuild with zero warnings/errors. The canonical solution fast route passes Core 34, Runtime 1,334 with 12 skips, Controls 544, DebugHost 86, LSP Broker 13, and Live Smoke 24; the unchanged Zellij SampleHost suite remains 319 passed/8 failed. Five of those sample-host failures passed exact rerun and three reproduced exactly; no Candidate B producer/consumer path or changed sample file reaches those failures, so unrelated sample-host remediation was not admitted. Upstream typecheck retains one known Core environment-test error and 12 known Opencode signal/environment/task/compaction-test/pagination errors; no error was suppressed.
 
 ## Adopted Limits And Alternate Paths Under Audit
 
@@ -242,7 +244,7 @@ Final reconciliation deleted obsolete route/window assertions, repaired current-
 - [x] Consolidate 27 raw findings into D01–D21 without adding new architecture or product scope.
 - [x] Repair D01–D21 across upstream, Core, Runtime, Controls, and controlled callers.
 - [x] Complete the production-path Desktop synchronization-parity test inventory and executable coverage (22/22).
-- [ ] Rebuild the exact selected sidecar and rerun focused, fast, slow-risk, generated-output, and final build validation.
+- [x] Rebuild the exact selected sidecar and rerun focused, fast, slow-risk, generated-output, and final build validation; record the unrelated Zellij fast-suite limitation without expanding scope.
 - [ ] Complete targeted post-remediation review and create new clean upstream-plus-parent handoff commits.
 
 ## Manual Blocker And Bypass Ledger
@@ -252,10 +254,10 @@ Final reconciliation deleted obsolete route/window assertions, repaired current-
 | Exact current-RID source-cut sentinels | passed 2/2 for managed Global Hub and advanced per-session SSE against the final `linux-x64` selected artifact | Gate A is closed | none; no sequence, watermark, replay, retry, fallback, or second reducer was added |
 | Windows-native visual/lifecycle validation | not run; operator-owned outside WSL | final Windows visual/lifecycle acceptance remains unproved | no WSL interoperability substitute |
 | Upstream publication | not requested | no effect on local implementation audit or local commits; eventual parent publication requires upstream reachability first | local-only gitlink remains valid in retained task worktree |
-| Full fast Runtime validation | passed 1,333 with 12 existing skips; canonical solution fast validation passed after direct alias-handoff repair | fast-suite acceptance is closed | no suppression; obsolete tests were deleted only after authority trace |
+| Full fast Runtime validation | passed 1,334 with 12 existing skips; Controls passed 544/544; canonical solution fast remains red only in unchanged Zellij SampleHost tests (319 pass, 8 fail) | Candidate B fast coverage passes; solution-wide green proof is limited by unrelated sample-host failures | no suppression or out-of-scope mutation |
 | Post-handoff code review | complete; D01–D21 recorded from six production-code-only lanes and directly repaired | targeted post-remediation review remains | no bypass |
 | Desktop synchronization parity inventory | passed 22/22 | production coordinator/reducer plus thin managed/advanced adapter coverage is executable through `Parity=DesktopSynchronization` | no helper-only substitution |
 
 ## Next Audit Action
 
-Create the required local parent candidate commit recording upstream `a984c6406bb9fc14268f42b7f0ea293f1514ff37`, rebuild the exact selected sidecar, rerun provenance-dependent/focused/full validation, complete targeted review, and create any final correction commit required by that evidence. Do not publish without explicit authorization; the local-only upstream gitlink remains valid in this retained task worktree.
+Freeze the validated correction candidate, complete targeted post-remediation review, record its disposition, and create the final local parent handoff commit. Do not publish without explicit authorization; the local-only upstream gitlink remains valid in this retained task worktree.

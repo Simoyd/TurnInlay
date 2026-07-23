@@ -675,34 +675,50 @@ public sealed class OpenCodeRuntimeSessionTests
             () => session.Messages.Any(message => message.Id == "msg-stream"),
             TimeSpan.FromSeconds(3));
 
-        var baselineGate = server.DelayNextMessageRefreshRequest();
-        server.CloseEventStreams();
-        await baselineGate.Started.WaitAsync(TimeSpan.FromSeconds(3));
-        server.PushEvent("message.part.updated", new
+        var stateLock = GetStateLock(session);
+        await stateLock.WaitAsync();
+        try
         {
-            sessionID = session.SessionId,
-            part = new
+            server.PushEvent("message.updated", new
             {
-                id = "0",
-                messageID = "msg-stream",
                 sessionID = session.SessionId,
-                type = "unsupported-intermediate-shape",
-            },
-        });
-        server.PushEvent("message.part.updated", new
+                info = new { id = "msg-stream", sessionID = session.SessionId },
+            });
+            await WaitUntilAsync(
+                () => session.ExportDiagnosticSnapshot().Events.Any(entry =>
+                    entry.EventType == "message.updated"
+                    && entry.MessageId == "msg-stream"
+                    && entry.Action == "received"),
+                TimeSpan.FromSeconds(3));
+            server.PushEvent("message.part.updated", new
+            {
+                sessionID = session.SessionId,
+                part = new
+                {
+                    id = "0",
+                    messageID = "msg-stream",
+                    sessionID = session.SessionId,
+                    type = "unsupported-intermediate-shape",
+                },
+            });
+            server.PushEvent("message.part.updated", new
+            {
+                sessionID = session.SessionId,
+                part = new
+                {
+                    id = "0",
+                    messageID = "msg-stream",
+                    sessionID = session.SessionId,
+                    type = "text",
+                    text = "second",
+                },
+            });
+        }
+        finally
         {
-            sessionID = session.SessionId,
-            part = new
-            {
-                id = "0",
-                messageID = "msg-stream",
-                sessionID = session.SessionId,
-                type = "text",
-                text = "second",
-            },
-        });
+            stateLock.Release();
+        }
 
-        baselineGate.Release();
         await WaitUntilAsync(
             () => session.Messages.Any(message => message.Id == "msg-stream"
                 && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "second")),

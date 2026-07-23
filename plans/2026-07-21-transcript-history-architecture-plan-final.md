@@ -2,9 +2,9 @@
 
 Date: 2026-07-22
 
-Phase: **Post-handoff remediation implemented — Candidate B remains selected; exact-sidecar/full validation and targeted review are active**
+Phase: **Post-handoff remediation validated — Candidate B remains selected; targeted review is active**
 
-Planning state: frozen F1 digest `1ecf2418bc23f844107ed9eea6a150f1e515f7bac03106c0c2099ee2f5b998a9` remains the reviewed planning baseline. The 2026-07-23 production-code review reopened implementation completion without changing Candidate B. D01–D21 now have direct repairs recorded in `plans/2026-07-22-transcript-history-implementation-gap-analysis.md`, and the tagged production-path Desktop synchronization-parity inventory passes 22/22. Exact selected-sidecar, provenance-dependent, slow-risk, final-build, and targeted-review gates remain. No replay, source sequence, FIFO, polling, fallback, compatibility reader, nested scroller, or whole-timeline virtualization is authorized.
+Planning state: frozen F1 digest `1ecf2418bc23f844107ed9eea6a150f1e515f7bac03106c0c2099ee2f5b998a9` remains the reviewed planning baseline. The 2026-07-23 production-code review reopened implementation completion without changing Candidate B. D01–D21 now have direct repairs recorded in `plans/2026-07-22-transcript-history-implementation-gap-analysis.md`, and the tagged production-path Desktop synchronization-parity inventory passes 22/22. Exact selected-sidecar, provenance-dependent, all-slow, generated-output, and final-build gates pass; targeted review remains. The canonical solution fast route is red only in eight unchanged Zellij SampleHost headless tests, recorded as a validation limitation rather than Candidate B remediation scope. No replay, source sequence, FIFO, polling, fallback, compatibility reader, nested scroller, or whole-timeline virtualization is authorized.
 
 Supersession: this file is the sole current implementation plan. V0 and Plans V1–V12 remain historical evidence and are not implementation authority.
 
@@ -299,7 +299,7 @@ Later write-mode validation after the applicable Gate A/B1/B2 prerequisites:
 - rendered Avalonia/scroll/focus evidence where affected;
 - Windows-native visual and lifecycle validation by the operator in a separate context.
 
-Validation status: **remediated source/focused proof passed; exact-sidecar/full closure remains active**. Upstream focused tests pass at `a984c6406bb9fc14268f42b7f0ea293f1514ff37`; production Desktop synchronization parity passes 22/22; Controls fast passes 543/543; non-provenance Runtime fast passes 1,186 with 12 existing skips; Controls/Runtime builds pass with zero warnings/errors. Provenance-dependent Runtime checks require the parent candidate commit, after which SidecarEnsure, exact current-RID, canonical fast, slow-risk, generated-output, and final solution proof must rerun. Windows-native visual/lifecycle validation remains operator-owned and not run from WSL.
+Validation status: **candidate proof complete except targeted review and unrelated solution-fast limitation**. Upstream focused tests pass at `a984c6406bb9fc14268f42b7f0ea293f1514ff37`; SidecarEnsure passes 345 with one Windows-only skip; a forced source-workspace-cold `linux-x64` sidecar build and clean SDK regeneration pass; production Desktop synchronization parity passes 22/22; Runtime fast passes 1,334 with 12 existing skips; Controls fast passes 544/544; helper-driven all-slow passes Runtime 18/18 and Controls 19/19; and the serialized solution rebuild passes with zero warnings/errors. The canonical solution fast route passes every project except eight unchanged Zellij SampleHost headless tests (319 pass, 8 fail); focused reruns separate that sample-host baseline from the candidate mechanisms. Upstream typecheck still reports the known unrelated Core environment-test error and 12 Opencode signal/environment/task/compaction-test/pagination errors. Windows-native visual/lifecycle validation remains operator-owned and not run from WSL.
 
 ## Expansion Options
 
@@ -383,10 +383,12 @@ Rejected reviewer candidates: a follow-on legacy cleanup migration, a new event-
 | Pre-existing Runtime/test candidate in worktree | preserved unrelated evidence | must not be staged or extended during planning; later implementation must replace/delete only if in scope | none |
 | Post-handoff production-code review | complete; D01–D21 directly repaired and recorded in the implementation gap ledger | targeted post-remediation review remains before closure | no bypass |
 | Desktop synchronization parity inventory | passed 22/22 through production Runtime/coordinator/reducer with thin managed/advanced adapter cases | borrowed Desktop semantics have executable production-path coverage | no helper-only substitution |
+| Canonical solution fast route | candidate projects pass; unchanged Zellij SampleHost headless suite has 319 passes and 8 failures | solution-wide green proof remains unavailable without unrelated sample-host remediation | no suppression or out-of-scope mutation |
+| Upstream typecheck | known baseline remains: Core 1 unrelated error; Opencode 12 unrelated errors | focused upstream tests, exact sidecar build, and clean SDK regeneration provide candidate source/artifact proof | no typecheck-error suppression |
 
 ## Next Action
 
-Create the required local parent candidate commit that records upstream `a984c6406bb9fc14268f42b7f0ea293f1514ff37`, rebuild the exact selected sidecar, rerun provenance-dependent/focused/full validation, complete targeted review, and create any final correction commit required by that evidence. Retain the task worktree for the local-only upstream gitlink and do not publish without explicit authorization. Windows-native visual/lifecycle validation remains an explicit operator handoff.
+Freeze the validated parent correction candidate, complete targeted post-remediation review, record the review disposition, and create the final local handoff commit. Retain the task worktree for the local-only upstream gitlink and do not publish without explicit authorization. Windows-native visual/lifecycle validation remains an explicit operator handoff.
 
 ## Bounded Synchronization Revision Record
 

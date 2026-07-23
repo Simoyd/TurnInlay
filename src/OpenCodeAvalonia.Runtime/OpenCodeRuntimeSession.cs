@@ -5572,6 +5572,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             if (revertChanged)
             {
                 pendingChildTaskActivityTimer = InvalidatePendingChildTaskActivity();
+                ClearChildTaskActivitySummaries();
             }
             _shareUri = parsed.ShareUri;
             _revertMessageId = parsed.RevertMessageId;
