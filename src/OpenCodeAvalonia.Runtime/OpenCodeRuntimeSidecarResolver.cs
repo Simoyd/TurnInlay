@@ -9,7 +9,7 @@ namespace OpenCodeAvalonia.Runtime;
 internal static class OpenCodeRuntimeSidecarResolver
 {
     private const string CustomDevVersion = "1.16.2-avalonia.dev";
-    private const string ExpectedForkCommit = "1636d0bd185b90ed282e130d95c4dcf950a50866";
+    private const string ExpectedForkCommit = "72f5835c6cb73367c4156dc29570f2c48a523af6";
     internal const string DevSidecarStampFileName = "opencode-dev-sidecar.stamp.json";
     internal const string DevSidecarAuthorityFilePrefix = "opencode-dev-sidecar.";
     internal const string DevSidecarAuthorityFileSuffix = ".authority.json";
