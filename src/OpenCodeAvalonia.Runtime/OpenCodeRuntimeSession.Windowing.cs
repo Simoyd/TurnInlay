@@ -347,15 +347,6 @@ public sealed partial class OpenCodeRuntimeSession
             .Select(message => result[message.Id])
             .Concat(retainedMessages)
             .ToArray();
-        if (exactScopeMessageIds is null && residentRegions.LastOrDefault() is { } newestRegion)
-        {
-            ordered = ordered
-                .Where(message => IsAfterPhysicalPosition(message, newestRegion.MarkerCreatedAt, newestRegion.MarkerId))
-                .ToArray();
-            partIds = partIds
-                .Where(pair => ordered.Any(message => string.Equals(message.Id, pair.Key, StringComparison.Ordinal)))
-                .ToDictionary(static pair => pair.Key, static pair => pair.Value, StringComparer.Ordinal);
-        }
         var visibilityRevertMessageId = _revertMessageId;
         var visibilityRevertPartId = _revertPartId;
         var visibilityRevertPosition = _revertMessagePosition;
@@ -384,23 +375,34 @@ public sealed partial class OpenCodeRuntimeSession
                 }
             }
         }
-        var existingReplaySourceIds = ApplyReplaySourceCurrentStatePrecedence(
-            fetched.ExistingReplaySourceMessageIds,
-            fetched.ReplaySourceAttemptStartRevisionsByMessageId);
         var visibleRegions = ApplyCatalogVisibility(
             residentRegions,
             visibilityRevertMessageId,
             visibilityRevertPosition);
+        if (exactScopeMessageIds is null && visibleRegions.LastOrDefault() is { } newestRegion)
+        {
+            ordered = ordered
+                .Where(message => IsAfterPhysicalPosition(message, newestRegion.MarkerCreatedAt, newestRegion.MarkerId))
+                .ToArray();
+            partIds = partIds
+                .Where(pair => ordered.Any(message => string.Equals(message.Id, pair.Key, StringComparison.Ordinal)))
+                .ToDictionary(static pair => pair.Key, static pair => pair.Value, StringComparer.Ordinal);
+        }
+        var existingReplaySourceIds = ApplyReplaySourceCurrentStatePrecedence(
+            fetched.ExistingReplaySourceMessageIds,
+            fetched.ReplaySourceAttemptStartRevisionsByMessageId);
         var baseline = baselineTemplate with
         {
             Regions = visibleRegions,
             CurrentRows = OpenCodeTranscriptSemanticClassifier.Classify(
                 ordered,
                 partIds,
-                ResolveCurrentSemanticOwnerMarkerId(ordered, residentRegions),
+                ResolveCurrentSemanticOwnerMarkerId(ordered, visibleRegions),
+                visibleRegions.LastOrDefault()?.SummaryMessageId,
                 visibilityRevertMessageId,
                 visibilityRevertPartId,
-                existingReplaySourceIds),
+                existingReplaySourceIds,
+                requireTopLevelSummary: visibleRegions.Count > 0),
         };
         foreach (var message in ordered)
         {
@@ -665,13 +667,15 @@ public sealed partial class OpenCodeRuntimeSession
     private void PublishLiveTranscriptBaseline()
     {
         var currentMessages = GetCurrentSeamMessages(_liveMessages);
+        var visibleRegions = ApplyCatalogVisibility(_residentCompactionRegions);
         TranscriptBaseline = TranscriptBaseline with
         {
-            Regions = ApplyCatalogVisibility(_residentCompactionRegions),
+            Regions = visibleRegions,
             CurrentRows = OpenCodeTranscriptSemanticClassifier.Classify(
                 currentMessages,
                 _livePartIdsByMessageId,
-                ResolveCurrentSemanticOwnerMarkerId(_liveMessages, _residentCompactionRegions),
+                ResolveCurrentSemanticOwnerMarkerId(currentMessages, visibleRegions),
+                visibleRegions.LastOrDefault()?.SummaryMessageId,
                 _revertMessageId,
                 _revertPartId,
                 _knownExistingReplaySourceMessageIds
@@ -682,7 +686,7 @@ public sealed partial class OpenCodeRuntimeSession
 
     private IReadOnlyList<OpenCodeMessage> GetCurrentSeamMessages(IReadOnlyList<OpenCodeMessage> messages)
     {
-        var newestRegion = _residentCompactionRegions.LastOrDefault();
+        var newestRegion = ApplyCatalogVisibility(_residentCompactionRegions).LastOrDefault();
         return newestRegion is null
             ? messages
             : messages
@@ -691,7 +695,7 @@ public sealed partial class OpenCodeRuntimeSession
     }
 
     private bool IsCurrentSeamMessage(OpenCodeMessage message) =>
-        _residentCompactionRegions.LastOrDefault() is not { } newestRegion
+        ApplyCatalogVisibility(_residentCompactionRegions).LastOrDefault() is not { } newestRegion
         || IsAfterPhysicalPosition(message, newestRegion.MarkerCreatedAt, newestRegion.MarkerId);
 
     private static bool IsAfterPhysicalPosition(
@@ -830,18 +834,8 @@ public sealed partial class OpenCodeRuntimeSession
         var revertMessageId = _revertMessageId;
         var revertPartId = _revertPartId;
         var catalog = await LoadCompactionCatalogAsync(expectedSessionId, cancellationToken).ConfigureAwait(false);
-        var newestMarker = catalog.Regions.LastOrDefault()?.MarkerId;
-        var seam = await LoadCurrentSeamAsync(expectedSessionId, newestMarker, cancellationToken).ConfigureAwait(false);
-        var currentMessages = seam.Select(static value => value.Message).ToArray();
-        var partIds = seam.ToDictionary(
-            static item => item.Message.Id,
-            static item => item.PartIds.ToList(),
-            StringComparer.Ordinal);
-        var replaySourceExistence = await VerifyReplaySourceExistenceAsync(
-            expectedSessionId,
-            currentMessages,
-            cancellationToken).ConfigureAwait(false);
-        var revertPosition = ResolveKnownPhysicalPosition(revertMessageId, currentMessages, catalog.Regions);
+        var revertPosition = _revertMessagePosition
+            ?? ResolveKnownPhysicalPosition(revertMessageId, Array.Empty<OpenCodeMessage>(), catalog.Regions);
         long? revertPositionAttemptStartRevision = null;
         if (revertMessageId is { Length: > 0 } && revertPosition is null)
         {
@@ -864,15 +858,41 @@ public sealed partial class OpenCodeRuntimeSession
             }
         }
 
-        var baseline = new OpenCodeTranscriptBaseline(ApplyCatalogVisibility(catalog.Regions, revertMessageId, revertPosition))
+        var visibleRegions = ApplyCatalogVisibility(catalog.Regions, revertMessageId, revertPosition);
+        var newestMarker = visibleRegions.LastOrDefault()?.MarkerId;
+        var seam = await LoadCurrentSeamAsync(expectedSessionId, newestMarker, cancellationToken).ConfigureAwait(false);
+        var currentMessages = seam.Select(static value => value.Message).ToArray();
+        var duplicateMessageId = currentMessages
+            .GroupBy(static message => message.Id, StringComparer.Ordinal)
+            .FirstOrDefault(static group => group.Count() > 1)?.Key;
+        if (duplicateMessageId is not null)
+        {
+            if (string.Equals(duplicateMessageId, visibleRegions.LastOrDefault()?.SummaryMessageId, StringComparison.Ordinal))
+            {
+                throw new InvalidDataException($"Transcript summary row {duplicateMessageId} did not occur exactly once in its completed compaction current seam.");
+            }
+
+            throw new InvalidDataException($"Transcript current seam returned duplicate message identity {duplicateMessageId}.");
+        }
+        var partIds = seam.ToDictionary(
+            static item => item.Message.Id,
+            static item => item.PartIds.ToList(),
+            StringComparer.Ordinal);
+        var replaySourceExistence = await VerifyReplaySourceExistenceAsync(
+            expectedSessionId,
+            currentMessages,
+            cancellationToken).ConfigureAwait(false);
+        var baseline = new OpenCodeTranscriptBaseline(visibleRegions)
         {
             CurrentRows = OpenCodeTranscriptSemanticClassifier.Classify(
                 currentMessages,
                 partIds,
-                ResolveCurrentSemanticOwnerMarkerId(currentMessages, catalog.Regions),
+                ResolveCurrentSemanticOwnerMarkerId(currentMessages, visibleRegions),
+                visibleRegions.LastOrDefault()?.SummaryMessageId,
                 revertMessageId,
                 revertPartId,
-                replaySourceExistence.ExistingIds),
+                replaySourceExistence.ExistingIds,
+                requireTopLevelSummary: visibleRegions.Count > 0),
         };
         return new LiveMessageSnapshot(
             currentMessages,
@@ -1873,6 +1893,7 @@ public sealed partial class OpenCodeRuntimeSession
             _selectedRegionResidentMessages,
             _selectedRegionPartIdsByMessageId,
             ownerMarkerId,
+            null,
             _revertMessageId,
             _revertPartId,
             _selectedRegionExistingReplaySourceIds,
@@ -2153,6 +2174,7 @@ public sealed partial class OpenCodeRuntimeSession
                         selected.Messages,
                         selected.PartIdsByMessageId,
                         ownerMarkerId,
+                        null,
                         _revertMessageId,
                         _revertPartId,
                         existingReplaySourceIds,
@@ -2504,17 +2526,11 @@ public sealed partial class OpenCodeRuntimeSession
             return;
         }
 
-        var finish = message is null ? null : NormalizeToken(message.Metadata.FinishReason);
         if (precedingDescriptor is null
             || !string.Equals(precedingDescriptor.SummaryMessageId, precedingSummaryId, StringComparison.Ordinal)
             || message is null
             || !string.Equals(message.Id, precedingSummaryId, StringComparison.Ordinal)
-            || message.Role != OpenCodeMessageRole.Assistant
-            || !message.Metadata.IsSummaryMessage
-            || !string.Equals(message.Metadata.ParentMessageId, precedingDescriptor.MarkerId, StringComparison.Ordinal)
-            || string.IsNullOrWhiteSpace(finish)
-            || finish is "error" or "failed" or "interrupted" or "cancelled" or "canceled"
-            || !message.Parts.OfType<OpenCodeTextMessagePart>().Any(static part => !string.IsNullOrWhiteSpace(part.Text)))
+            || !OpenCodeTranscriptSemanticClassifier.IsValidTerminalSummary(message, precedingDescriptor.MarkerId))
         {
             throw new InvalidDataException("Compaction region predecessor summary does not match the preceding descriptor.");
         }

@@ -999,6 +999,11 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
                 TimeSpan.FromSeconds(30),
                 () => DescribeSession(session));
             Assert.True(session.Capabilities.SupportsActiveRunPromptFollowUp);
+            await WaitForSessionConditionAsync(
+                session,
+                () => activeRunPromptSession.CanSubmitActiveRunPrompt,
+                TimeSpan.FromSeconds(30),
+                () => DescribeSession(session));
 
             await activeRunPromptSession.SubmitActiveRunPromptAsync(new OpenCodePromptSubmission(followUpPrompt, Array.Empty<OpenCodePromptAttachment>()));
 
@@ -2419,6 +2424,50 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
 
         var details = describeFailure is null ? string.Empty : " " + describeFailure();
         Assert.True(predicate(), "Condition was not met before the timeout elapsed." + details);
+    }
+
+    private static async Task WaitForSessionConditionAsync(
+        IOpenCodeSession session,
+        Func<bool> predicate,
+        TimeSpan timeout,
+        Func<string>? describeFailure = null)
+    {
+        if (predicate())
+        {
+            return;
+        }
+
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        EventHandler<OpenCodeSessionChangedEventArgs>? handler = null;
+        handler = (_, _) =>
+        {
+            if (predicate())
+            {
+                completion.TrySetResult();
+            }
+        };
+        session.Changed += handler;
+        try
+        {
+            if (predicate())
+            {
+                return;
+            }
+
+            try
+            {
+                await completion.Task.WaitAsync(timeout);
+            }
+            catch (TimeoutException)
+            {
+                var details = describeFailure is null ? string.Empty : " " + describeFailure();
+                throw new Xunit.Sdk.XunitException("Session condition was not met before the timeout elapsed." + details);
+            }
+        }
+        finally
+        {
+            session.Changed -= handler;
+        }
     }
 
     private static HttpClient CreateSidecarHttpClient(

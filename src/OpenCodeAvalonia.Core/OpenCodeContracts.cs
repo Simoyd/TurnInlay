@@ -1486,6 +1486,8 @@ public interface IOpenCodePromptSubmissionSession
 [EditorBrowsable(EditorBrowsableState.Advanced)]
 public interface IOpenCodeActiveRunPromptSession
 {
+    bool CanSubmitActiveRunPrompt { get; }
+
     Task SubmitActiveRunPromptAsync(OpenCodePromptSubmission submission, CancellationToken cancellationToken = default);
 }
 

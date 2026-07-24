@@ -1933,7 +1933,7 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
-    public async Task LaterDescriptorArchiveRendersSourceSummaryMarkdownReasoningWithoutGranularActions()
+    public async Task RepeatedCompactionRendersPredecessorNestedAndNewestSummaryTopLevelExactlyOnce()
     {
         await _session.Dispatch(async () =>
         {
@@ -1949,8 +1949,17 @@ public sealed partial class OpenCodeControlTests
                 "msg-summary-2",
                 "Second compaction summary",
                 precedingSummaryMessageId: first.SummaryMessageId);
-            var tail = CreateTestMessage("msg-tail", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("current tail")]);
-            fakeSession.Messages = [tail];
+            var newestSummary = CreateTestMessage(
+                second.SummaryMessageId,
+                OpenCodeMessageRole.Assistant,
+                [new OpenCodeTextMessagePart("Second authoritative summary")],
+                new OpenCodeMessageMetadata(null, null)
+                {
+                    ParentMessageId = second.MarkerId,
+                    IsSummaryMessage = true,
+                    FinishReason = "stop",
+                });
+            fakeSession.Messages = [newestSummary];
             fakeSession.TranscriptBaseline = new OpenCodeTranscriptBaseline([first, second]);
             fakeSession.Capabilities = fakeSession.Capabilities with
             {
@@ -2010,7 +2019,13 @@ public sealed partial class OpenCodeControlTests
 
             window.Show();
             await Task.Delay(100);
-            var archiveRows = ReadViewModelMessages(control).Take(2).ToArray();
+            var topLevelRows = ReadViewModelMessages(control).ToArray();
+            Assert.Equal(3, topLevelRows.Length);
+            Assert.StartsWith("oca-compacted:", ReadProperty<string>(topLevelRows[0], "Id"), StringComparison.Ordinal);
+            Assert.StartsWith("oca-compacted:", ReadProperty<string>(topLevelRows[1], "Id"), StringComparison.Ordinal);
+            Assert.Equal(second.SummaryMessageId, ReadProperty<string>(topLevelRows[2], "Id"));
+            Assert.DoesNotContain(topLevelRows, row => ReadProperty<string>(row, "Id") == first.SummaryMessageId);
+            var archiveRows = topLevelRows.Take(2).ToArray();
             var secondSummary = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(archiveRows[1])), "CompactionSummary");
             InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = secondSummary }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await WaitUntilAsync(() => ReadProperty<IEnumerable<object>>(secondSummary, "Messages").Count() == 2, TimeSpan.FromSeconds(2));
@@ -2041,6 +2056,17 @@ public sealed partial class OpenCodeControlTests
                 IsEffectivelyVisible(button) && AutomationProperties.GetName(button) == "Copy message");
             Assert.DoesNotContain(carriedGroup.GetVisualDescendants().OfType<Button>(), button =>
                 IsEffectivelyVisible(button) && AutomationProperties.GetName(button) == "Copy reasoning");
+
+            InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = secondSummary }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => !ReadProperty<bool>(secondSummary, "IsExpanded"), TimeSpan.FromSeconds(2));
+            Assert.Empty(ReadProperty<IEnumerable<object>>(secondSummary, "Messages"));
+
+            InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = secondSummary }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => ReadProperty<IEnumerable<object>>(secondSummary, "Messages").Count() == 2, TimeSpan.FromSeconds(2));
+            var rematerialized = ReadProperty<IEnumerable<object>>(secondSummary, "Messages").ToArray();
+            Assert.Equal(first.SummaryMessageId, ReadProperty<string>(rematerialized[0], "Id"));
+            Assert.DoesNotContain(rematerialized, row => ReadProperty<string>(row, "Id") == second.SummaryMessageId);
+            Assert.Equal(second.SummaryMessageId, ReadProperty<string>(ReadViewModelMessages(control).Last(), "Id"));
 
             await control.DrainPresentationAsync();
             window.Close();

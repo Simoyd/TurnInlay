@@ -588,6 +588,7 @@ internal static class Program
             Variant = options.Variant,
         };
         return session is IOpenCodeActiveRunPromptSession activeRunPromptSession
+               && activeRunPromptSession.CanSubmitActiveRunPrompt
                && session.State is OpenCodeSessionState.Running or OpenCodeSessionState.WaitingForTool
             ? activeRunPromptSession.SubmitActiveRunPromptAsync(submission, cancellationToken)
             : ((IOpenCodePromptSubmissionSession)session).SubmitAsync(submission, cancellationToken);

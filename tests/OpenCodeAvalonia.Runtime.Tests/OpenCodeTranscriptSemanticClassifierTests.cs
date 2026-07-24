@@ -26,6 +26,7 @@ public sealed class OpenCodeTranscriptSemanticClassifierTests
             PartIds(messages),
             "marker-1",
             null,
+            null,
             null);
 
         Assert.Equal(
@@ -55,6 +56,7 @@ public sealed class OpenCodeTranscriptSemanticClassifierTests
             PartIds([replay]),
             "marker-1",
             null,
+            null,
             null);
 
         Assert.Empty(rows);
@@ -73,6 +75,7 @@ public sealed class OpenCodeTranscriptSemanticClassifierTests
             [replay],
             PartIds([replay]),
             "marker-1",
+            null,
             null,
             null,
             new HashSet<string>(StringComparer.Ordinal) { "msg-earlier-source" }));
@@ -98,6 +101,7 @@ public sealed class OpenCodeTranscriptSemanticClassifierTests
             PartIds([message]),
             null,
             null,
+            null,
             null));
 
         Assert.NotEqual(OpenCodeTranscriptSemanticRowKind.Final, row.Kind);
@@ -117,7 +121,106 @@ public sealed class OpenCodeTranscriptSemanticClassifierTests
             PartIds([message]),
             "expected-marker",
             null,
+            null,
             null));
+    }
+
+    [Fact]
+    public void ClassifierProjectsOnlyTheExactNewestCompletedSummaryRequestedByCurrentSeam()
+    {
+        var preceding = Message(
+            "summary-1",
+            OpenCodeMessageRole.Assistant,
+            finish: "stop",
+            summary: true,
+            parent: "marker-1",
+            parts: [Text("preceding summary")]);
+        var newest = Message(
+            "summary-2",
+            OpenCodeMessageRole.Assistant,
+            finish: "stop",
+            summary: true,
+            parent: "marker-2",
+            parts: [Text("newest summary")]);
+
+        var currentRows = OpenCodeTranscriptSemanticClassifier.Classify(
+            [preceding, newest],
+            PartIds([preceding, newest]),
+            "marker-2",
+            newest.Id,
+            null,
+            null,
+            requireTopLevelSummary: true);
+        var selectedRows = OpenCodeTranscriptSemanticClassifier.Classify(
+            [preceding],
+            PartIds([preceding]),
+            "marker-1",
+            null,
+            null,
+            null);
+
+        var current = Assert.Single(currentRows);
+        Assert.Equal(newest.Id, current.StableId);
+        Assert.Equal(newest.Id, current.Message.Id);
+        Assert.Equal(OpenCodeTranscriptSemanticRowKind.Final, current.Kind);
+        Assert.Empty(selectedRows);
+    }
+
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("nonterminal")]
+    [InlineData("active-tool")]
+    [InlineData("protocol")]
+    public void AuthoritativeCurrentSeamRejectsMissingOrMalformedRequestedSummaryWithoutFatalTransientProjection(string scenario)
+    {
+        var summary = scenario switch
+        {
+            "missing" => null,
+            "nonterminal" => Message(
+                "summary-1",
+                OpenCodeMessageRole.Assistant,
+                finish: "tool-calls",
+                summary: true,
+                parent: "marker-1",
+                parts: [Text("unfinished summary")]),
+            "active-tool" => Message(
+                "summary-1",
+                OpenCodeMessageRole.Assistant,
+                finish: "stop",
+                summary: true,
+                parent: "marker-1",
+                parts:
+                [
+                    Text("summary with active tool"),
+                    new OpenCodeToolMessagePart("call-1", "read", OpenCodeToolStatus.Running, null, null, null),
+                ]),
+            "protocol" => Message(
+                "summary-1",
+                OpenCodeMessageRole.Assistant,
+                finish: "stop",
+                summary: true,
+                parent: "marker-1",
+                replay: ("marker-1", "source-1"),
+                parts: [Text("protocol carrier")]),
+            _ => throw new InvalidOperationException($"Unknown scenario {scenario}."),
+        };
+        var messages = summary is null ? Array.Empty<OpenCodeMessage>() : new[] { summary };
+
+        Assert.Empty(OpenCodeTranscriptSemanticClassifier.Classify(
+            messages,
+            PartIds(messages),
+            "marker-1",
+            "summary-1",
+            null,
+            null));
+        Assert.Throws<InvalidDataException>(() => OpenCodeTranscriptSemanticClassifier.Classify(
+            messages,
+            PartIds(messages),
+            "marker-1",
+            "summary-1",
+            null,
+            null,
+            requireTopLevelSummary: true));
     }
 
     [Fact]

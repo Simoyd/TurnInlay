@@ -3893,11 +3893,14 @@ public sealed class OpenCodeRuntimeSessionTests
         await WaitUntilAsync(() => session.State == OpenCodeSessionState.Running, TimeSpan.FromSeconds(3));
 
         Assert.True(session.Capabilities.SupportsActiveRunPromptFollowUp);
+        var activeRunSession = (IOpenCodeActiveRunPromptSession)session;
+        Assert.True(activeRunSession.CanSubmitActiveRunPrompt);
 
-        await ((IOpenCodeActiveRunPromptSession)session).SubmitActiveRunPromptAsync(new OpenCodePromptSubmission("same steer", Array.Empty<OpenCodePromptAttachment>()));
+        await activeRunSession.SubmitActiveRunPromptAsync(new OpenCodePromptSubmission("same steer", Array.Empty<OpenCodePromptAttachment>()));
         var firstBody = server.PromptBodyJsons.Last();
         var firstMessageId = ReadPromptMessageId(firstBody);
         Assert.False(string.IsNullOrWhiteSpace(firstMessageId));
+        Assert.False(activeRunSession.CanSubmitActiveRunPrompt);
         server.SetMessages(session.SessionId,
         [
             server.CreateUserMessage("msg-active-root", "start work"),
@@ -3911,8 +3914,9 @@ public sealed class OpenCodeRuntimeSessionTests
                       && entry.Action == "accepted:same-id-part"
                       && entry.MessageId == firstMessageId),
             TimeSpan.FromSeconds(3));
+        Assert.True(activeRunSession.CanSubmitActiveRunPrompt);
 
-        await ((IOpenCodeActiveRunPromptSession)session).SubmitActiveRunPromptAsync(new OpenCodePromptSubmission("same steer", Array.Empty<OpenCodePromptAttachment>()));
+        await activeRunSession.SubmitActiveRunPromptAsync(new OpenCodePromptSubmission("same steer", Array.Empty<OpenCodePromptAttachment>()));
         var secondBody = server.PromptBodyJsons.Last();
         var secondMessageId = ReadPromptMessageId(secondBody);
 
@@ -7698,6 +7702,207 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task CompletedCompactionsProjectNewestSummaryTopLevelAndPredecessorOnceInSelectedRegion()
+    {
+        using var server = new FakeOpenCodeServer();
+        var firstBody = server.CreateUserMessage("msg-region-1", "first compacted body");
+        var firstMarker = server.CreateCompactionMessage("marker-1");
+        var first = server.CreateArchiveDescriptor(
+            "region-1",
+            "revision-1",
+            "marker-1",
+            null,
+            "msg-region-1",
+            [firstBody]);
+        var firstSummary = server.CreateSummaryMessage(first.SummaryMessageId, "first authoritative summary", first.MarkerId);
+        server.SetCompactionCatalogDescriptors(first);
+        server.SetMessages(server.SessionId, [firstBody, firstMarker, firstSummary]);
+
+        await using var session = await server.CreateSessionAsync();
+        var history = (IOpenCodeTranscriptHistorySession)session;
+
+        var oneRegion = Assert.Single(history.TranscriptBaseline.Regions);
+        Assert.Equal(first.MarkerId, oneRegion.MarkerId);
+        var firstTopLevelSummary = Assert.Single(history.TranscriptBaseline.CurrentRows);
+        Assert.Equal(first.SummaryMessageId, firstTopLevelSummary.StableId);
+        Assert.Equal(first.SummaryMessageId, firstTopLevelSummary.Message.Id);
+        Assert.True(firstTopLevelSummary.Message.Metadata.IsSummaryMessage);
+
+        var secondBody = server.CreateUserMessage("msg-region-2", "second compacted body");
+        var secondMarker = server.CreateCompactionMessage("marker-2");
+        var second = server.CreateArchiveDescriptor(
+            "region-2",
+            "revision-2",
+            "marker-2",
+            null,
+            first.SummaryMessageId,
+            [firstSummary, secondBody]) with
+        {
+            SemanticMessageCount = 1,
+            PrecedingSummaryMessageId = first.SummaryMessageId,
+        };
+        var secondSummary = server.CreateSummaryMessage(second.SummaryMessageId, "second authoritative summary", second.MarkerId);
+        server.SetCompactionCatalogDescriptors(first, second);
+        server.SetMessages(server.SessionId,
+        [
+            firstBody,
+            firstMarker,
+            firstSummary,
+            secondBody,
+            secondMarker,
+            secondSummary,
+        ]);
+        server.PushEvent("compaction.catalog.changed", new { sessionID = session.SessionId });
+
+        await WaitUntilAsync(
+            () => history.TranscriptBaseline.Regions.Count == 2
+                  && history.TranscriptBaseline.CurrentRows.Any(row => row.Message.Id == second.SummaryMessageId),
+            TimeSpan.FromSeconds(3));
+
+        Assert.Equal([first.MarkerId, second.MarkerId], history.TranscriptBaseline.Regions.Select(static descriptor => descriptor.MarkerId));
+        var secondTopLevelSummary = Assert.Single(history.TranscriptBaseline.CurrentRows);
+        Assert.Equal(second.SummaryMessageId, secondTopLevelSummary.StableId);
+        Assert.Equal(second.SummaryMessageId, secondTopLevelSummary.Message.Id);
+        Assert.True(secondTopLevelSummary.Message.Metadata.IsSummaryMessage);
+        Assert.DoesNotContain(history.TranscriptBaseline.CurrentRows, row => row.Message.Id == first.SummaryMessageId);
+
+        history.AttachTranscriptPresentation(new object());
+        await history.SelectCompactionRegionAsync(history.TranscriptBaseline.Regions[1]);
+        Assert.True(
+            history.SelectedCompactionRegion.Status == OpenCodeCompactionRegionBodyStatus.Complete,
+            $"Selected region status was {history.SelectedCompactionRegion.Status}: {history.SelectedCompactionRegion.Error}");
+        var predecessor = Assert.IsType<OpenCodeTranscriptSemanticRow>(history.SelectedCompactionRegion.PrecedingSummaryRow);
+        Assert.Equal(first.SummaryMessageId, predecessor.StableId);
+        Assert.Equal(first.SummaryMessageId, predecessor.Message.Id);
+        Assert.True(predecessor.Message.Metadata.IsSummaryMessage);
+        Assert.DoesNotContain(history.SelectedCompactionRegion.Rows, row => row.Message.Id == first.SummaryMessageId);
+        Assert.DoesNotContain(history.SelectedCompactionRegion.Rows, row => row.Message.Id == second.SummaryMessageId);
+
+        await history.SelectCompactionRegionAsync(null);
+        await WaitUntilAsync(
+            () => history.SelectedCompactionRegion.Status == OpenCodeCompactionRegionBodyStatus.None,
+            TimeSpan.FromSeconds(3));
+        await history.SelectCompactionRegionAsync(history.TranscriptBaseline.Regions[1]);
+
+        var rematerializedPredecessor = Assert.IsType<OpenCodeTranscriptSemanticRow>(history.SelectedCompactionRegion.PrecedingSummaryRow);
+        Assert.Equal(first.SummaryMessageId, rematerializedPredecessor.Message.Id);
+        Assert.DoesNotContain(history.SelectedCompactionRegion.Rows, row => row.Message.Id == first.SummaryMessageId);
+        Assert.Equal(second.SummaryMessageId, Assert.Single(history.TranscriptBaseline.CurrentRows).Message.Id);
+
+        server.SetRevertMessageId(second.MarkerId);
+        server.PushCurrentSessionInfoEvent();
+        await WaitUntilAsync(
+            () => history.TranscriptBaseline.Regions.Count == 1
+                  && history.TranscriptBaseline.CurrentRows.Count(row => row.Message.Id == first.SummaryMessageId) == 1,
+            TimeSpan.FromSeconds(3));
+        Assert.Equal(first.MarkerId, Assert.Single(history.TranscriptBaseline.Regions).MarkerId);
+        Assert.Single(history.TranscriptBaseline.CurrentRows, row => row.Message.Id == first.SummaryMessageId);
+        Assert.DoesNotContain(history.TranscriptBaseline.CurrentRows, row => row.Message.Id == second.SummaryMessageId);
+        Assert.Equal(OpenCodeCompactionRegionBodyStatus.None, history.SelectedCompactionRegion.Status);
+
+        server.SetRevertMessageId(null);
+        server.PushCurrentSessionInfoEvent();
+        await WaitUntilAsync(
+            () => history.TranscriptBaseline.Regions.Count == 2
+                  && history.TranscriptBaseline.CurrentRows.Count(row => row.Message.Id == second.SummaryMessageId) == 1,
+            TimeSpan.FromSeconds(3));
+        Assert.Single(history.TranscriptBaseline.CurrentRows, row => row.Message.Id == second.SummaryMessageId);
+        Assert.DoesNotContain(history.TranscriptBaseline.CurrentRows, row => row.Message.Id == first.SummaryMessageId);
+        await history.SelectCompactionRegionAsync(history.TranscriptBaseline.Regions[1]);
+        Assert.Equal(
+            first.SummaryMessageId,
+            Assert.IsType<OpenCodeTranscriptSemanticRow>(history.SelectedCompactionRegion.PrecedingSummaryRow).Message.Id);
+
+        var snapshot = await ((IOpenCodeSnapshotSession)session).ExportSnapshotAsync();
+        await using var restoredSession = await server.CreateSessionAsync(createSessionOnStart: false);
+        await ((IOpenCodeSnapshotSession)restoredSession).ImportSnapshotAsync(snapshot);
+        var restoredHistory = (IOpenCodeTranscriptHistorySession)restoredSession;
+        Assert.Equal([first.MarkerId, second.MarkerId], restoredHistory.TranscriptBaseline.Regions.Select(static region => region.MarkerId));
+        Assert.Equal(second.SummaryMessageId, Assert.Single(restoredHistory.TranscriptBaseline.CurrentRows).Message.Id);
+    }
+
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("duplicate")]
+    [InlineData("nonterminal")]
+    [InlineData("active-tool")]
+    [InlineData("protocol")]
+    public async Task CoherentBaselineRejectsMissingOrMalformedDescriptorSummary(string scenario)
+    {
+        using var server = new FakeOpenCodeServer();
+        var body = server.CreateUserMessage("msg-region", "compacted body");
+        var marker = server.CreateCompactionMessage("marker-1");
+        var descriptor = server.CreateArchiveDescriptor(
+            "region-1",
+            "revision-1",
+            "marker-1",
+            null,
+            "msg-region",
+            [body]);
+        server.SetCompactionCatalogDescriptors(descriptor);
+        var summary = server.CreateSummaryMessage(
+            descriptor.SummaryMessageId,
+            "authoritative summary",
+            descriptor.MarkerId,
+            finishReason: scenario == "nonterminal" ? "tool-calls" : "stop",
+            includeActiveTool: scenario == "active-tool",
+            protocolCarrier: scenario == "protocol");
+        var messages = scenario switch
+        {
+            "missing" => new[] { body, marker },
+            "duplicate" => new[] { body, marker, summary, summary },
+            _ => new[] { body, marker, summary },
+        };
+        server.SetMessages(server.SessionId, messages);
+
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() => server.CreateSessionAsync());
+        Assert.Contains("summary row", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task LiveSummaryRemovalAndPartialReaddStayTransientUntilCoherentCatalogValidation()
+    {
+        using var server = new FakeOpenCodeServer();
+        var body = server.CreateUserMessage("msg-region", "compacted body");
+        var marker = server.CreateCompactionMessage("marker-1");
+        var descriptor = server.CreateArchiveDescriptor(
+            "region-1",
+            "revision-1",
+            "marker-1",
+            null,
+            "msg-region",
+            [body]);
+        var summary = server.CreateSummaryMessage(descriptor.SummaryMessageId, "authoritative summary", descriptor.MarkerId);
+        server.SetCompactionCatalogDescriptors(descriptor);
+        server.SetMessages(server.SessionId, [body, marker, summary]);
+        await using var session = await server.CreateSessionAsync();
+        var history = (IOpenCodeTranscriptHistorySession)session;
+
+        server.PushEvent("message.removed", new
+        {
+            sessionID = session.SessionId,
+            messageID = descriptor.SummaryMessageId,
+        });
+        await WaitUntilAsync(
+            () => history.TranscriptBaseline.CurrentRows.All(row => row.Message.Id != descriptor.SummaryMessageId),
+            TimeSpan.FromSeconds(3));
+        Assert.NotEqual(OpenCodeSessionState.Faulted, session.State);
+
+        server.SetMessages(server.SessionId, [body, marker, summary]);
+        server.PushConfiguredTranscriptEvents(session.SessionId);
+        await WaitUntilAsync(
+            () => history.TranscriptBaseline.CurrentRows.Count(row => row.Message.Id == descriptor.SummaryMessageId) == 1,
+            TimeSpan.FromSeconds(3));
+        Assert.NotEqual(OpenCodeSessionState.Faulted, session.State);
+
+        server.PushEvent("compaction.catalog.changed", new { sessionID = session.SessionId });
+        await WaitUntilAsync(
+            () => history.TranscriptBaseline.CurrentRows.Count(row => row.Message.Id == descriptor.SummaryMessageId) == 1,
+            TimeSpan.FromSeconds(3));
+        Assert.NotEqual(OpenCodeSessionState.Faulted, session.State);
+    }
+
+    [Fact]
     public async Task CatalogBaselineRejectsDuplicateDescriptorBoundary()
     {
         using var server = new FakeOpenCodeServer();
@@ -10648,7 +10853,12 @@ public sealed class OpenCodeRuntimeSessionTests
         var history = (IOpenCodeTranscriptHistorySession)session;
 
         Assert.Equal(descriptor.MarkerId, Assert.Single(history.TranscriptBaseline.Regions).MarkerId);
-        Assert.Equal(["msg-z-visible-current"], history.TranscriptBaseline.CurrentRows.Select(static row => row.Message.Id));
+        Assert.Equal(
+            [descriptor.SummaryMessageId, "msg-z-visible-current"],
+            history.TranscriptBaseline.CurrentRows.Select(static row => row.Message.Id));
+        Assert.Equal(
+            [OpenCodeTranscriptSemanticRowKind.Final, OpenCodeTranscriptSemanticRowKind.Ordinary],
+            history.TranscriptBaseline.CurrentRows.Select(static row => row.Kind));
         Assert.Equal(
             [descriptor.SummaryMessageId, "msg-z-visible-current"],
             session.Messages.Select(static message => message.Id));
@@ -13902,8 +14112,50 @@ public sealed class OpenCodeRuntimeSessionTests
             };
         }
 
-        public object CreateSummaryMessage(string id, string text, string parentId, string? finishReason = "stop")
+        public object CreateSummaryMessage(
+            string id,
+            string text,
+            string parentId,
+            string? finishReason = "stop",
+            bool includeActiveTool = false,
+            bool protocolCarrier = false)
         {
+            var parts = new List<object>
+            {
+                new
+                {
+                    id = "0",
+                    messageID = id,
+                    sessionID = SessionId,
+                    type = "text",
+                    text,
+                    metadata = protocolCarrier
+                        ? new Dictionary<string, object?>
+                        {
+                            ["compaction_replay"] = true,
+                            ["compaction_owner_marker_id"] = parentId,
+                            ["compaction_replay_source_message_id"] = "msg-protocol-source",
+                        }
+                        : null,
+                },
+            };
+            if (includeActiveTool)
+            {
+                parts.Add(new
+                {
+                    id = "1",
+                    messageID = id,
+                    sessionID = SessionId,
+                    type = "tool",
+                    callID = "call-summary",
+                    tool = "read",
+                    state = new
+                    {
+                        status = "running",
+                    },
+                });
+            }
+
             return new
             {
                 info = new
@@ -13920,17 +14172,7 @@ public sealed class OpenCodeRuntimeSessionTests
                         created = ResolveMessageCreatedAtMilliseconds(id),
                     },
                 },
-                parts = new object[]
-                {
-                    new
-                    {
-                        id = "0",
-                        messageID = id,
-                        sessionID = SessionId,
-                        type = "text",
-                        text,
-                    },
-                },
+                parts = parts.ToArray(),
             };
         }
 
@@ -15826,6 +16068,26 @@ public sealed class OpenCodeRuntimeSessionTests
                         : SerializeToElement(Array.Empty<object>());
                     return JsonResponse(new { items });
                 }
+            }
+
+            var exactMessagePrefix = $"/session/{SessionId}/message/";
+            if (request.Method == HttpMethod.Get
+                && path.StartsWith(exactMessagePrefix, StringComparison.Ordinal))
+            {
+                var messageId = Uri.UnescapeDataString(path[exactMessagePrefix.Length..]);
+                var message = GetMessages(SessionId).EnumerateArray().FirstOrDefault(candidate =>
+                    candidate.ValueKind == JsonValueKind.Object
+                    && candidate.TryGetProperty("info", out var info)
+                    && string.Equals(GetOptionalString(info, "id"), messageId, StringComparison.Ordinal));
+                if (message.ValueKind == JsonValueKind.Object)
+                {
+                    return JsonResponse(message.Clone());
+                }
+
+                return new HttpResponseMessage(HttpStatusCode.NotFound)
+                {
+                    Content = new StringContent(path),
+                };
             }
 
             if (request.Method == HttpMethod.Get && path == "/session/status")

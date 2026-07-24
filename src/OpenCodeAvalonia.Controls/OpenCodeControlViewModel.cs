@@ -68,12 +68,13 @@ internal static class OpenCodeControlSubmissionRules
 
     public static bool CanSubmitActiveRunPromptFollowUp(IOpenCodeSession session)
     {
-        return session is IOpenCodeActiveRunPromptSession
+        return session is IOpenCodeActiveRunPromptSession activeRunSession
                && session.Capabilities.SupportsActiveRunPromptFollowUp
                && ResolvePendingApproval(session) is null
                && ResolvePendingQuestion(session) is null
                && session.CanCancel
-               && session.State is OpenCodeSessionState.Running or OpenCodeSessionState.WaitingForTool;
+               && session.State is OpenCodeSessionState.Running or OpenCodeSessionState.WaitingForTool
+               && activeRunSession.CanSubmitActiveRunPrompt;
     }
 
     public static OpenCodeApprovalRequest? ResolvePendingApproval(IOpenCodeSession session)

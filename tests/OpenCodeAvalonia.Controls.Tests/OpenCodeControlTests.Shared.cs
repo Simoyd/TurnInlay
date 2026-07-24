@@ -194,6 +194,10 @@ console.log("markdown");
 
         public bool CanCancel { get; private set; }
 
+        public bool CanSubmitActiveRunPrompt => Capabilities.SupportsActiveRunPromptFollowUp
+                                                && CanCancel
+                                                && State is OpenCodeSessionState.Running or OpenCodeSessionState.WaitingForTool;
+
         public string? LastError { get; private set; }
 
         public IReadOnlyList<OpenCodeMessage> Messages

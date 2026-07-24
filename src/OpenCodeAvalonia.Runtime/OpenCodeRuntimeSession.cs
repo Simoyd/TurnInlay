@@ -1654,6 +1654,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         await SubmitPromptCoreAsync(submission, activeRunFollowUp: true, cancellationToken).ConfigureAwait(false);
     }
 
+    public bool CanSubmitActiveRunPrompt => CanSubmitActiveRunPromptFollowUpNow();
+
     private async Task SubmitPromptCoreAsync(OpenCodePromptSubmission submission, bool activeRunFollowUp, CancellationToken cancellationToken)
     {
         ThrowIfDisposed();
@@ -6728,6 +6730,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         partId = string.IsNullOrWhiteSpace(partId) ? null : partId;
         var visibilityChanged = !string.Equals(_revertMessageId, messageId, StringComparison.Ordinal)
             || !string.Equals(_revertPartId, partId, StringComparison.Ordinal);
+        var previousVisibleMarkerId = ApplyCatalogVisibility(_residentCompactionRegions).LastOrDefault()?.MarkerId;
         if (!string.Equals(_revertMessageId, messageId, StringComparison.Ordinal))
         {
             _revertMessagePosition = ResolveKnownPhysicalPosition(
@@ -6745,7 +6748,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         {
             _revertMessagePosition = null;
         }
-        if (visibilityChanged && messageId is not null && _revertMessagePosition is null)
+        var currentVisibleMarkerId = ApplyCatalogVisibility(_residentCompactionRegions).LastOrDefault()?.MarkerId;
+        if (visibilityChanged
+            && (messageId is not null && _revertMessagePosition is null
+                || !string.Equals(previousVisibleMarkerId, currentVisibleMarkerId, StringComparison.Ordinal)))
         {
             _ = MarkTranscriptBaselineRequired(
                 retireSelectedRegion: false,

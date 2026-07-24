@@ -9,10 +9,12 @@ internal static class OpenCodeTranscriptSemanticClassifier
         IReadOnlyList<OpenCodeMessage> messages,
         IReadOnlyDictionary<string, List<string>> partIdsByMessageId,
         string? ownerMarkerId,
+        string? topLevelSummaryMessageId,
         string? revertMessageId,
         string? revertPartId,
         IReadOnlySet<string>? knownExistingMessageIds = null,
-        bool missingRevertBoundaryHidesAll = true)
+        bool missingRevertBoundaryHidesAll = true,
+        bool requireTopLevelSummary = false)
     {
         var visible = ApplyRevertRows(
             messages,
@@ -23,6 +25,17 @@ internal static class OpenCodeTranscriptSemanticClassifier
         var visibleMessageIds = visible
             .Select(static item => item.Message.Id)
             .ToHashSet(StringComparer.Ordinal);
+        if (topLevelSummaryMessageId is { Length: > 0 } requestedSummaryId && requireTopLevelSummary)
+        {
+            var requested = visible
+                .Where(item => string.Equals(item.Message.Id, requestedSummaryId, StringComparison.Ordinal))
+                .Select(static item => item.Message)
+                .ToArray();
+            if (requested.Length != 1 || !IsValidTerminalSummary(requested[0], ownerMarkerId))
+            {
+                throw new InvalidDataException($"Transcript summary row {requestedSummaryId} does not match its completed compaction descriptor.");
+            }
+        }
         var existingMessageIds = knownExistingMessageIds is null
             ? visibleMessageIds
             : visibleMessageIds.Concat(knownExistingMessageIds).ToHashSet(StringComparer.Ordinal);
@@ -82,8 +95,13 @@ internal static class OpenCodeTranscriptSemanticClassifier
         foreach (var source in visible)
         {
             var message = source.Message;
-            if (message.Metadata.IsSummaryMessage
-                || message.Parts.OfType<OpenCodeCompactionMessagePart>().Any())
+            var isTopLevelSummary = string.Equals(message.Id, topLevelSummaryMessageId, StringComparison.Ordinal)
+                && IsValidTerminalSummary(message, ownerMarkerId);
+            if (!isTopLevelSummary && message.Metadata.IsSummaryMessage)
+            {
+                continue;
+            }
+            else if (message.Parts.OfType<OpenCodeCompactionMessagePart>().Any())
             {
                 continue;
             }
@@ -191,6 +209,34 @@ internal static class OpenCodeTranscriptSemanticClassifier
             message.Id,
             OpenCodeTranscriptSemanticRowKind.PrecedingSummary,
             message);
+
+    internal static bool IsValidTerminalSummary(OpenCodeMessage message, string? ownerMarkerId)
+    {
+        if (message.Role != OpenCodeMessageRole.Assistant
+            || !message.Metadata.IsSummaryMessage
+            || string.IsNullOrWhiteSpace(ownerMarkerId)
+            || !string.Equals(message.Metadata.ParentMessageId, ownerMarkerId, StringComparison.Ordinal)
+            || !IsTerminal(message)
+            || message.Parts.OfType<OpenCodeCompactionMessagePart>().Any()
+            || message.Parts.OfType<OpenCodeToolMessagePart>()
+                .Any(static part => part.Status is OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running))
+        {
+            return false;
+        }
+
+        var finish = message.Metadata.FinishReason?.Trim().Replace('_', '-').ToLowerInvariant();
+        if (finish is "error" or "failed" or "interrupted" or "cancelled" or "canceled")
+        {
+            return false;
+        }
+
+        var textParts = message.Parts.OfType<OpenCodeTextMessagePart>().ToArray();
+        return textParts.Any(static part => !string.IsNullOrWhiteSpace(part.Text)
+                                           && !part.IsSynthetic
+                                           && !part.IsCompactionReplay
+                                           && !part.IsCompactionContinue)
+            && textParts.All(static part => !part.IsCompactionReplay && !part.IsCompactionContinue);
+    }
 
     public static IReadOnlyList<OpenCodeMessage> ApplyVisibility(
         IReadOnlyList<OpenCodeMessage> messages,
