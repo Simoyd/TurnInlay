@@ -8233,6 +8233,222 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task DuplicateIdleAfterRevertHidesRunningToolAndRederivesReadyState()
+    {
+        using var server = new FakeOpenCodeServer();
+        var epoch = DateTimeOffset.UnixEpoch;
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-revert-boundary", "run a tool", epoch.AddSeconds(1)),
+            server.CreateToolMessage("msg-running-tool", "call-running-tool", "bash", "running", "msg-revert-boundary", epoch.AddSeconds(2)),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+        Assert.Equal(OpenCodeSessionState.WaitingForTool, session.State);
+
+        var revertApplied = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        session.Changed += (_, args) =>
+        {
+            if (args.HasChange(OpenCodeSessionChangeKind.Transcript)
+                && session.ToolActivities.Count == 0)
+            {
+                revertApplied.TrySetResult();
+            }
+        };
+        server.SetRevertMessageId("msg-revert-boundary");
+        server.PushCurrentSessionInfoEvent();
+        await revertApplied.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(OpenCodeSessionState.WaitingForTool, session.State);
+
+        var readyObserved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        session.Changed += (_, args) =>
+        {
+            if (args.HasChange(OpenCodeSessionChangeKind.State)
+                && session.State == OpenCodeSessionState.Ready)
+            {
+                readyObserved.TrySetResult();
+            }
+        };
+        server.PushEventWithoutTranscriptProjection("session.status", new
+        {
+            sessionID = session.SessionId,
+            status = new { type = "idle" },
+        });
+
+        await readyObserved.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(OpenCodeSessionState.Ready, session.State);
+    }
+
+    [Fact]
+    public async Task DuplicateIdleAfterRevertHidesPendingApprovalAndRederivesReadyState()
+    {
+        using var server = new FakeOpenCodeServer();
+        var epoch = DateTimeOffset.UnixEpoch;
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-approval-boundary", "request approval", epoch.AddSeconds(1)),
+            server.CreateAssistantMessage("msg-approval-owner", "approval pending", "msg-approval-boundary", createdAt: epoch.AddSeconds(2)),
+        ]);
+        server.SetPermissions(server.SessionId,
+        [
+            server.CreateApproval("perm-reverted", "edit", "call-reverted", "msg-approval-owner"),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+        Assert.Equal(OpenCodeSessionState.WaitingForApproval, session.State);
+        Assert.NotNull(session.PendingApproval);
+
+        var revertApplied = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        session.Changed += (_, args) =>
+        {
+            if (args.HasChange(OpenCodeSessionChangeKind.Transcript)
+                && session.PendingApproval is null)
+            {
+                revertApplied.TrySetResult();
+            }
+        };
+        server.SetRevertMessageId("msg-approval-boundary");
+        server.PushCurrentSessionInfoEvent();
+        await revertApplied.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(OpenCodeSessionState.WaitingForApproval, session.State);
+
+        var readyObserved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        session.Changed += (_, args) =>
+        {
+            if (args.HasChange(OpenCodeSessionChangeKind.State)
+                && session.State == OpenCodeSessionState.Ready)
+            {
+                readyObserved.TrySetResult();
+            }
+        };
+        server.PushEventWithoutTranscriptProjection("session.status", new
+        {
+            sessionID = session.SessionId,
+            status = new { type = "idle" },
+        });
+
+        await readyObserved.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(OpenCodeSessionState.Ready, session.State);
+    }
+
+    [Fact]
+    public async Task EquivalentIdleWhileReadyAdvancesStatusRevisionWithoutDuplicateStateProjection()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        Assert.Equal(OpenCodeSessionState.Ready, session.State);
+        var initialIdleApplied = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        session.Changed += (_, args) =>
+        {
+            if (args.HasChange(OpenCodeSessionChangeKind.State)
+                && session.State == OpenCodeSessionState.Ready)
+            {
+                initialIdleApplied.TrySetResult();
+            }
+        };
+        server.PushEventWithoutTranscriptProjection("session.status", new
+        {
+            sessionID = session.SessionId,
+            status = new { type = "idle" },
+        });
+        await initialIdleApplied.Task.WaitAsync(TimeSpan.FromSeconds(3));
+
+        var initialStatusRevision = GetPrivateField<long>(session, "_statusRevision");
+        var stateNotifications = 0;
+        var sentinelApplied = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        session.Changed += (_, args) =>
+        {
+            if (args.HasChange(OpenCodeSessionChangeKind.State))
+            {
+                Interlocked.Increment(ref stateNotifications);
+            }
+            if (args.HasChange(OpenCodeSessionChangeKind.Capabilities))
+            {
+                sentinelApplied.TrySetResult();
+            }
+        };
+
+        server.PushEventWithoutTranscriptProjection("session.status", new
+        {
+            sessionID = session.SessionId,
+            status = new { type = "idle" },
+        });
+        server.PushCurrentSessionInfoEvent();
+
+        await sentinelApplied.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(initialStatusRevision + 1, GetPrivateField<long>(session, "_statusRevision"));
+        Assert.Equal(0, Volatile.Read(ref stateNotifications));
+        Assert.Equal(OpenCodeSessionState.Ready, session.State);
+    }
+
+    [Fact]
+    public async Task MalformedStatusDoesNotAdvanceRevisionAndQueuedIdleCannotRecoverTerminalFault()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var initialStatusRevision = GetPrivateField<long>(session, "_statusRevision");
+        var eventApplicationLock = GetPrivateField<SemaphoreSlim>(session, "_eventApplicationLock");
+        Assert.NotNull(eventApplicationLock);
+        var faultedObserved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        session.Changed += (_, args) =>
+        {
+            if (args.HasChange(OpenCodeSessionChangeKind.State)
+                && session.State == OpenCodeSessionState.Faulted)
+            {
+                faultedObserved.TrySetResult();
+            }
+        };
+
+        await eventApplicationLock!.WaitAsync();
+        try
+        {
+            server.PushEventWithoutTranscriptProjection("session.status", new
+            {
+                sessionID = session.SessionId,
+                status = new { type = 17 },
+            });
+            server.PushEventWithoutTranscriptProjection("session.status", new
+            {
+                sessionID = session.SessionId,
+                status = new { type = "idle" },
+            });
+        }
+        finally
+        {
+            eventApplicationLock.Release();
+        }
+
+        await faultedObserved.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(initialStatusRevision, GetPrivateField<long>(session, "_statusRevision"));
+        Assert.Equal(OpenCodeSessionState.Faulted, session.State);
+    }
+
+    [Fact]
+    public async Task DuplicateIdleCompletesCancellingState()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        await session.CancelAsync();
+        Assert.Equal(OpenCodeSessionState.Cancelling, session.State);
+        var readyObserved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        session.Changed += (_, args) =>
+        {
+            if (args.HasChange(OpenCodeSessionChangeKind.State)
+                && session.State == OpenCodeSessionState.Ready)
+            {
+                readyObserved.TrySetResult();
+            }
+        };
+
+        server.PushEventWithoutTranscriptProjection("session.status", new
+        {
+            sessionID = session.SessionId,
+            status = new { type = "idle" },
+        });
+
+        await readyObserved.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(OpenCodeSessionState.Ready, session.State);
+    }
+
+    [Fact]
     public async Task RuntimeUsesObservableAssistantTextForBusyStatus()
     {
         using var server = new FakeOpenCodeServer();
@@ -9005,17 +9221,18 @@ public sealed class OpenCodeRuntimeSessionTests
     public async Task IdleStatusDoesNotDropStreamedFinalAnswerWhenSnapshotStillShowsOnlyToolWork()
     {
         using var server = new FakeOpenCodeServer();
+        var epoch = DateTimeOffset.UnixEpoch;
         server.SetMessages(server.SessionId,
         [
-            server.CreateUserMessage("msg-user", "Use the tool and summarize the result"),
-            server.CreateAssistantMessage("msg-tool-plan", "I'll run a safe workspace command.", "msg-user", "tool-calls"),
-            server.CreateToolMessage("msg-tool-result", "call-tool", "bash", "completed"),
+            server.CreateUserMessage("msg-user", "Use the tool and summarize the result", epoch.AddSeconds(1)),
+            server.CreateAssistantMessage("msg-tool-plan", "I'll run a safe workspace command.", "msg-user", "tool-calls", epoch.AddSeconds(2)),
+            server.CreateToolMessage("msg-tool-result", "call-tool", "bash", "completed", "msg-user", epoch.AddSeconds(3)),
         ]);
         await using var session = await server.CreateSessionAsync();
 
         await WaitUntilAsync(() => session.State == OpenCodeSessionState.Running, TimeSpan.FromSeconds(3));
 
-        server.PushEvent("message.updated", new
+        server.PushEventWithoutTranscriptProjection("message.updated", new
         {
             sessionID = session.SessionId,
             info = new
@@ -9028,13 +9245,13 @@ public sealed class OpenCodeRuntimeSessionTests
                 agent = "assistant",
                 time = new
                 {
-                    created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                    created = epoch.AddSeconds(4).ToUnixTimeMilliseconds(),
                 },
                 providerID = "opencode",
                 modelID = "gpt-5-nano",
             },
         });
-        server.PushEvent("message.part.updated", new
+        server.PushEventWithoutTranscriptProjection("message.part.updated", new
         {
             sessionID = session.SessionId,
             part = new
@@ -9046,7 +9263,7 @@ public sealed class OpenCodeRuntimeSessionTests
                 text = string.Empty,
             },
         });
-        server.PushEvent("message.part.delta", new
+        server.PushEventWithoutTranscriptProjection("message.part.delta", new
         {
             sessionID = session.SessionId,
             messageID = "msg-final-streamed",
@@ -9069,13 +9286,13 @@ public sealed class OpenCodeRuntimeSessionTests
             }
         };
         server.SetStatus(session.SessionId, new { type = "idle" });
-        server.PushEvent("session.status", new
+        server.PushEventWithoutTranscriptProjection("session.status", new
         {
             sessionID = session.SessionId,
             status = new { type = "idle" },
         });
 
-        await idleObserved.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await idleObserved.Task.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.Equal(OpenCodeSessionState.Ready, session.State);
         Assert.Equal("Final answer after the tool result.", GetFirstTextPart(session, "msg-final-streamed"));
         Assert.Single(session.Messages.Where(message => message.Id == "msg-tool-result"));
@@ -9085,11 +9302,12 @@ public sealed class OpenCodeRuntimeSessionTests
     public async Task FinalStreamedTranscriptNotificationPrecedesIdleStateNotification()
     {
         using var server = new FakeOpenCodeServer();
+        var epoch = DateTimeOffset.UnixEpoch;
         server.SetStatus(server.SessionId, new { type = "busy" });
         server.SetMessages(server.SessionId,
         [
-            server.CreateUserMessage("msg-user", "stream"),
-            server.CreateAssistantMessage("msg-final", string.Empty, "msg-user", "stop"),
+            server.CreateUserMessage("msg-user", "stream", epoch.AddSeconds(1)),
+            server.CreateAssistantMessage("msg-final", string.Empty, "msg-user", "stop", epoch.AddSeconds(2)),
         ]);
         await using var session = await server.CreateSessionAsync();
         await WaitUntilAsync(() => session.State == OpenCodeSessionState.Running, TimeSpan.FromSeconds(3));

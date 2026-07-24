@@ -4,6 +4,8 @@
 
 It is not a semantic pass/fail test, CI test, model-response evaluator, scorecard, replay fixture, golden-answer harness, or substitute for the canonical fast/slow suites. It records actual provider/runtime/control behavior without requiring response wording, tool use, child Tasks, secondary lines, or a prescribed event sequence.
 
+Candidate B implementation/QA closure does not require a provider invocation. Its current completion evidence is deterministic focused/fast proof plus the helper-driven selected-current-RID all-slow suite, including managed and advanced source-cut topologies. The final Candidate B handoff ran no Live Smoke/provider command; use the modes below only for a separately authorized manual observation, not to reopen completed status-liveness or transcript-convergence proof.
+
 ## Safety And Preconditions
 
 - Obtain explicit authorization for the exact live prompt before running it. Each invocation submits exactly once; run it again only under an authorized provider-submission budget.

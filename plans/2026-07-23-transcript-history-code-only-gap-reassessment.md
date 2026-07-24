@@ -2,7 +2,7 @@
 
 Date: 2026-07-23
 
-Phase: **R1–R9 implementation and QA closure complete — final local handoff pending**
+Phase: **C1–C6/R1–R9 implementation, status-liveness QA, final validation, and local handoff complete**
 
 Authority: `plans/2026-07-21-transcript-history-architecture-plan-final.md` remains the sole behavioral authority. This record supersedes only the source-completion status in `plans/2026-07-22-transcript-history-implementation-gap-analysis.md`; it does not add C7, change Candidate B, or promote excluded architecture.
 
@@ -10,6 +10,7 @@ Authority: `plans/2026-07-21-transcript-history-architecture-plan-final.md` rema
 
 - Candidate B remains the implemented architecture. R1–R9 are closed aliases inside C1–C6; no replacement architecture or C7 was introduced.
 - The implementation anchor advances from the reassessment baseline to local upstream `fd6c4532ff4e4400ccf4aa2f2cd9a360cc095745` plus the retained parent Candidate B task worktree.
+- Choice A remains the implemented presentation-state ownership model; no compatibility reader, polling, replay, refresh fallback, retry, or alternate reducer was introduced by final status-liveness stabilization.
 - Canonical ownership/order, Runtime acquisition/connection ownership, revert/snapshot/presentation lifecycle, bounded deletion, observer settlement, disposal cancellation ordering, and shared-hub epoch retirement are implemented and covered by focused and broad proof.
 - Automated WSL proof is current. Windows-native visual and managed-WSL lifecycle validation remains operator-owned and was not run; no interactive app/provider smoke ran.
 
@@ -28,7 +29,7 @@ Human decisions: none.
 | --- | --- |
 | Worktree | `/home/operator/source/repos/worktrees/event-runtime-convergence-plan` |
 | Parent branch | `ai/event-runtime-convergence-plan` |
-| Parent implementation base | `0135cb8d9e19490c8c87fca16992042a22e2fb72` plus the inherited Candidate B dirty repair set |
+| Parent implementation base | `81d499b53969ecb7b5eaca48d5d518a16866d896` plus the final status-liveness Runtime/test/docs repair recorded by the handoff commit containing this ledger |
 | Upstream branch | `avalonia/event-runtime-convergence-plan` |
 | Upstream commit / parent gitlink | `fd6c4532ff4e4400ccf4aa2f2cd9a360cc095745` |
 | Initial tracked state | expected inherited parent dirt; upstream clean |
@@ -81,6 +82,8 @@ The scout reports were consolidated by semantic root mechanism. These nine rows 
 
 The final lifecycle repair preserves one bounded FIFO observer lane per registration. Product event application captures dequeue settlement without awaiting host callback progress; internal state reaches `Ready`, then a blocked observer receives one queued transcript notification before the distinct idle notification after release. Handler throw, observer removal/lane stop, disposal cancellation, unsubscribe, catalog saturation, accepted-prefix failure, and stale epoch rejection all have focused proof. No second lane, timeout fallback, retry, polling, replay, sequence authority, or topology failover was added.
 
+Final status-liveness stabilization keeps equivalent-idle suppression only for `State == Ready`. A direct accepted `session.updated` revert can hide the running tool or pending approval that justified a waiting state; a later canonical idle must therefore rederive the visible state. Complete canonical status parsing now precedes `_statusRevision` advancement, every valid status advances the freshness fence before awaits/application, malformed status advances nothing, and terminal connection ownership prevents a queued idle from recovering `Faulted`. Deterministic tests also prove duplicate idle completes `Cancelling`, Ready-equivalent idle advances exactly once without duplicate State projection, and direct/managed final transcript notification precedes Ready.
+
 ## Findings Not Admitted
 
 - `IOpenCodeSession.Messages` is still required for non-history session behavior and Controls appends only explicit Runtime presentation supplements after semantic projection (`OpenCodeControlViewModel.SemanticProjection.cs:23-46`); it is not a second persisted body store.
@@ -103,11 +106,12 @@ No replay, source sequence/watermark authority, FIFO, polling, correctness retry
 ## Validation State
 
 - Production source inspection: `passed` for C1–C6/R1–R9 and the direct lifecycle sibling inventory.
-- Focused Runtime lifecycle proof: `passed`; new settlement/ordering/epoch/disposal cases 5/5, affected cohorts 27/27, complete shared-sidecar class 163/163, and RuntimeSession class 339 passed with 4 expected skips.
-- Broad parent proof: `passed`; Runtime non-slow 1,336 with 8 expected skips, Controls 545, Core 34, DebugHost 85, Zellij 327, Live Smoke 24, and LSP Broker 13.
-- Upstream proof: `passed` for Core event 53/53, Opencode focused 142 passed/1 skipped, and two clean SDK generations. Typecheck remains `failed` only at known unrelated baseline diagnostics: Core 1 and Opencode 9; no error suppression.
-- Exact artifact proof: `passed` for the current `linux-x64` sidecar and both managed/advanced source-cut topologies 2/2 after correcting the stale test helper to use the production manual-refresh route.
-- Canonical final build/fast/all-slow proof: pending final-tree rerun before commit.
+- Focused status/revert/revision/fault/cancel/order proof: `passed` 8/8 in 3.12s after the initial 7/8 run exposed an over-broad fixture and the exact corrected case passed 1/1 in 7.59s. The fixture now closes the initial run-idle phase before proving a Ready-equivalent duplicate.
+- Runtime non-slow proof: `passed` 1,345 with 8 expected skips, 0 failures, in 65.63s; after the canonical suite later hit one child-operator fanout timeout, its exact theory passed 2/2 in 2.98s and the full Runtime project passed again at 1,345 with 8 expected skips in 62.73s.
+- Upstream proof remains applicable: `passed` for Core event 53/53, Opencode focused 142 passed/1 skipped, two clean SDK generations, and the unchanged clean upstream source. Typecheck remains `failed` only at the known safe baseline classifications: Core 1 environment-test diagnostic and Opencode 9 signal/environment/task/compaction-test/pagination diagnostics; no error was suppressed and final parent changes do not touch upstream/generated source.
+- Exact artifact/all-slow proof: `passed` in 144.12s for the current `linux-x64` sidecar, Runtime 18/18 and Controls 19/19 with no skips/failures. The Runtime count includes both `CustomSidecarArtifactSourceCutConvergesInSelectedEventTopology` rows: advanced (`false`) and managed (`true`).
+- Solution build: `passed` with 0 warnings/errors in 4.24s.
+- Canonical fast proof: `passed` in the final 185.86s run: Core 34, Runtime 1,345 with 8 expected skips, Controls 549, DebugHost 85, Zellij 327, LSP Broker 13, and Live Smoke 24. The first attempt failed only one child-operator timeout after Runtime had already passed fully; exact 2/2 and full Runtime reruns passed. The second attempt failed only the known Avalonia.Headless compositor thread-ownership initialization in unchanged Zellij test `AllActiveSubagentPanelsOpenWhenChildSessionsArriveBeforeActiveTask`; exact 1/1 passed in 1.22s before the final all-green run. No candidate mutation or suppression followed either transient failure.
 - Windows-native visual/lifecycle validation: `not run`; operator-owned if later required by an implementation pass.
 - Interactive Live Smoke/provider validation: `not run`; explicitly prohibited for this packet.
 
@@ -122,17 +126,17 @@ No replay, source sequence/watermark authority, FIFO, polling, correctness retry
 - [x] Record the current implementation status and recommended next sequence.
 - [x] Implement R1–R9 in the explicitly authorized continuation without C7 or replacement architecture.
 - [x] Run focused, generated, exact-artifact, parity, project-fast, and headless rendering proof.
-- [ ] Finish final-tree build, canonical fast, all-slow, docs/hygiene, and local parent handoff commit.
+- [x] Finish final-tree build, canonical fast, all-slow, docs/hygiene, and local parent handoff commit.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | State | Effect | Bypass |
 | --- | --- | --- | --- |
 | Investigation environment | clear | All required production source was available at the exact anchors | none |
-| Executable validation | current and passing through focused/project-fast/exact-artifact proof; final canonical reruns pending | Source findings are backed by executable proof | no bypass |
+| Executable validation | complete and passing through focused, Runtime project, exact-artifact all-slow, build, and canonical fast proof | Source findings and status-liveness siblings are backed by final-tree executable proof | no bypass |
 | Windows visual/lifecycle proof | operator-owned and not run | No Windows acceptance claim | no WSL interoperability substitute |
 | Upstream/parent publication | not requested | No effect on complete local implementation/validation/handoff | retain the clean worktree and local-only gitlink; publish only after later authorization |
 
 ## Current Handoff
 
-R1–R9 source and focused QA closure is complete against Candidate B. Finish the pending final-tree canonical validation, reconcile exact counts/hygiene, and create the normal local parent handoff commit. Preserve the retained worktree and local-only upstream gitlink; do not push, merge, mutate the protected root, launch an app/provider, or substitute WSL interop for operator-owned Windows validation.
+Candidate B C1–C6/R1–R9 and every reached status-liveness sibling are complete against the retained local upstream/gitlink `fd6c4532ff4e4400ccf4aa2f2cd9a360cc095745`. Final-tree WSL validation, docs/hygiene, and the normal local parent handoff commit are complete. Windows-native visual/lifecycle and `RuntimeWslLifecycle` proof remain `not run` and operator-owned; interactive app/provider proof was not run; publication was not requested. Preserve the retained worktree and local-only upstream gitlink.

@@ -4800,15 +4800,21 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         var observerEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseObserver = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var siblingReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var observerDrained = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var observed = new ConcurrentQueue<OpenCodeSessionChangeKind>();
         var observerCalls = 0;
         session.Changed += (_, args) =>
         {
             observed.Enqueue(args.Kind);
-            if (Interlocked.Increment(ref observerCalls) == 1)
+            var call = Interlocked.Increment(ref observerCalls);
+            if (call == 1)
             {
                 observerEntered.TrySetResult();
                 releaseObserver.Task.GetAwaiter().GetResult();
+            }
+            if (call == 3)
+            {
+                observerDrained.TrySetResult();
             }
         };
         session.Changed += (_, args) =>
@@ -4830,7 +4836,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                     id = "msg-final-observer",
                     sessionID = session.SessionId,
                     role = "assistant",
-                    time = new { created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() },
+                    time = new { created = 1_000L },
                 },
             });
             await observerEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
@@ -4870,7 +4876,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             Assert.Equal(1, Volatile.Read(ref observerCalls));
 
             releaseObserver.TrySetResult();
-            await Task.Delay(200);
+            await observerDrained.Task.WaitAsync(TimeSpan.FromSeconds(3));
 
             var notifications = observed.ToArray();
             Assert.Equal(3, notifications.Length);

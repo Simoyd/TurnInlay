@@ -7586,11 +7586,11 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         switch (type)
         {
             case "session.status":
-                Interlocked.Increment(ref _statusRevision);
                 if (!TryParseUpstreamStatusFromProperties(properties, out var status))
                 {
                     throw new InvalidDataException("OpenCode session.status event did not contain a complete canonical status fact.");
                 }
+                Interlocked.Increment(ref _statusRevision);
                 var wasUpstreamBusy = _upstreamBusy;
                 IReadOnlyList<ChangedObserverDequeueSettlement>? pendingDeltaSettlements = null;
 
@@ -7624,7 +7624,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
                     if (!observedRunIdle
                         && !wasUpstreamBusy
-                        && State != OpenCodeSessionState.Cancelling)
+                        && State == OpenCodeSessionState.Ready)
                     {
                         return;
                     }

@@ -88,6 +88,7 @@ Tool replacement preserves expansion, viewport anchoring, and focus using the ca
 - `compaction.catalog.changed(sessionID)` is the only compact-catalog invalidation. It is emitted only after transactional metadata changes commit and carries no bodies or replacement span.
 - Invalidation marks baseline state dirty, retires body work based on the old catalog, and receives priority when the current acquisition settles. Repeated invalidations coalesce; Runtime privately reloads the full catalog and current seam and publishes no descriptor-only intermediate state.
 - Complete message/part updates, removals, and text deltas continue reducing while HTTP is active. Complete updates replace partial values authoritatively; attempt-local identity revisions, tombstones, retained-parent rules, and bounded delta accumulators prevent stale responses from overwriting newer event facts without adding replay, sequence, polling, or fallback authority. HTTP statuses never enter transient GET retry.
+- Terminal idle drains and publishes any pending final transcript delta before the distinct state notification on both direct and managed event topologies. A direct accepted revert may hide the tool or approval that previously justified a waiting state; the next canonical idle therefore rederives status from the rebuilt visible projection unless the session is already `Ready`. Equivalent idle while already `Ready` advances only the private freshness revision and emits no duplicate state projection.
 
 ## Current Gaps
 

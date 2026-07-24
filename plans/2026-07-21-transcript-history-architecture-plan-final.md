@@ -2,11 +2,11 @@
 
 Date: 2026-07-22
 
-Phase: **behavior frozen — source-completion status superseded by the 2026-07-23 code-only reassessment**
+Phase: **behavior frozen — implementation and QA closure recorded by the 2026-07-23 reassessment**
 
-Status supersession: `plans/2026-07-23-transcript-history-code-only-gap-reassessment.md` records the current source state at parent `b02240eb3ffcf85688694f3c9de63e8cd3e3d15d`. Candidate B and this file's behavioral decisions remain authoritative; later C1–C6 completion claims in this artifact are historical status evidence only.
+Status supersession: `plans/2026-07-23-transcript-history-code-only-gap-reassessment.md` records completed C1–C6/R1–R9 implementation, status-liveness stabilization, final validation, and local handoff from parent base `81d499b53969ecb7b5eaca48d5d518a16866d896` with upstream/gitlink `fd6c4532ff4e4400ccf4aa2f2cd9a360cc095745`. Candidate B and this file's behavioral decisions remain authoritative; the reassessment owns current completion evidence.
 
-Planning state: frozen F1 digest `1ecf2418bc23f844107ed9eea6a150f1e515f7bac03106c0c2099ee2f5b998a9` remains the reviewed architecture baseline. The initial D22–D27 remediation candidate did not close that architecture in production source. A later user-authorized six-lane production-source review (`session-id-0047`, `session-id-0046`, `session-id-0045`, `session-id-0044`, `session-id-0043`, and `session-id-0042`) historically found gaps in canonical sidecar integrity, acquisition ownership, application/lifecycle reduction, presentation retirement, and mandatory deletion. Owner synthesis in `plans/2026-07-22-transcript-history-implementation-gap-analysis.md` froze those findings into six closure packets C1–C6, and the then-current candidate was recorded as implementing or deleting every packet. The 2026-07-23 reassessment supersedes that source-completion record without changing Candidate B. Candidate B remains the architecture; no replacement framework is admitted. Executable, exact-artifact, and Windows proof remain `not run` for the replacement candidate by instruction. Prior validation remains historical evidence only. No replay, source sequence, FIFO, polling, fallback, compatibility reader, nested scroller, or whole-timeline virtualization is authorized.
+Planning state: frozen F1 digest `1ecf2418bc23f844107ed9eea6a150f1e515f7bac03106c0c2099ee2f5b998a9` remains the reviewed architecture baseline. The initial D22–D27 remediation candidate did not close that architecture in production source. A later user-authorized six-lane production-source review (`session-id-0047`, `session-id-0046`, `session-id-0045`, `session-id-0044`, `session-id-0043`, and `session-id-0042`) historically found gaps in canonical sidecar integrity, acquisition ownership, application/lifecycle reduction, presentation retirement, and mandatory deletion. Owner synthesis in `plans/2026-07-22-transcript-history-implementation-gap-analysis.md` froze those findings into six closure packets C1–C6. The 2026-07-23 reassessment records their R1–R9 implementation aliases, Choice A, final status-liveness repair, and complete WSL proof without changing Candidate B. No replay, source sequence, FIFO, polling, fallback, compatibility reader, nested scroller, or whole-timeline virtualization is authorized. Windows-native visual/lifecycle proof remains separately operator-owned and not run.
 
 Supersession: this file is the sole current implementation plan. V0 and Plans V1–V12 remain historical evidence and are not implementation authority.
 
@@ -32,8 +32,7 @@ These are the final adopted planning decisions:
 ## Blockers
 
 - Planning blockers: none.
-- Candidate B source implementation: C1–C6 is closed across sidecar truth, Runtime coordinator/application/reducer ownership, presentation lifecycle, Controls identity, and deletion of old authorities. Executable validation remains not run by explicit instruction.
-- Repository-green status: not established for this replacement candidate because the user explicitly requested implementation only and directed that no builds or tests run.
+- Candidate B implementation and repository-green WSL status are closed by the reassessment: C1–C6/R1–R9, Choice A, status-liveness siblings, exact current-RID artifact/all-slow proof, build, and canonical fast validation pass.
 - Windows-native visual/lifecycle evidence remains operator-owned and is not runnable from WSL.
 
 Human decisions: none.
@@ -305,7 +304,7 @@ Later write-mode validation after the applicable Gate A/B1/B2 prerequisites:
 - rendered Avalonia/scroll/focus evidence where affected;
 - Windows-native visual and lifecycle validation by the operator in a separate context.
 
-Validation status: **not run for the D22–D27 candidate by explicit user instruction**. Prior evidence remains historical only. A later validation pass must rerun focused upstream semantic/schema/generated checks, exact selected-sidecar artifact proof, production Desktop synchronization parity, Runtime/Controls fast and matching slow-risk proof, canonical serialized fast validation, and final build checks. Windows-native visual/lifecycle validation remains operator-owned and not run from WSL.
+Validation status: **complete for the final Candidate B WSL tree**. The reassessment records focused status-liveness 8/8, Runtime non-slow 1,345 with 8 expected skips, all-slow Runtime 18/18 and Controls 19/19 including both current-RID source-cut topologies, a zero-warning solution build, and final canonical fast Core 34, Runtime 1,345 with 8 expected skips, Controls 549, DebugHost 85, Zellij 327, LSP Broker 13, and Live Smoke 24. Windows-native visual/lifecycle and `RuntimeWslLifecycle` validation remain operator-owned and not run from WSL.
 
 ## Expansion Options
 
@@ -371,8 +370,8 @@ Rejected reviewer candidates: a follow-on legacy cleanup migration, a new event-
 - [x] Delete the provisional-compaction-row requirement and preserve the existing completed-region disclosure without replacement chrome.
 - [x] Complete the user-authorized six-lane post-candidate production-source review and consolidate its thirty raw observations into fourteen root mechanisms and the fixed C1–C6 closure ledger.
 - [x] Close C1–C6 in one uninterrupted implementation run: sidecar truth, one coordinator, one event lifecycle, one reducer, presentation lifecycle, and deletion.
-- [ ] Rebuild and validate the exact selected sidecar, production synchronization paths, Controls projection, snapshots, generated output, and canonical solution.
-- [x] Create the replacement clean local handoff: upstream `1636d0bd185b90ed282e130d95c4dcf950a50866`, parent commits through predecessor `b0aece4e3d0aa3e0c0dec0b65f52121893642619`, and the commit containing this final reconciliation; both retained worktrees are clean and local-only.
+- [x] Rebuild and validate the exact selected sidecar, production synchronization paths, Controls projection, snapshots, generated output, and canonical solution.
+- [x] Create the final clean local handoff: upstream/gitlink/pins `fd6c4532ff4e4400ccf4aa2f2cd9a360cc095745`, parent base `81d499b53969ecb7b5eaca48d5d518a16866d896`, and the commit containing this final reconciliation; the assigned worktree is retained and publication was not requested.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -397,15 +396,15 @@ Rejected reviewer candidates: a follow-on legacy cleanup migration, a new event-
 | Pre-existing Runtime/test candidate in worktree | preserved unrelated evidence during planning | was not staged or extended during planning; the later authorized implementation replaced or deleted only reached in-scope mechanisms | none |
 | Post-handoff production-code review | initial targeted review `session-id-0057` admitted five direct repairs; targeted verifier `session-id-0056` admitted the remaining D05 external-cancellation mask and five stale current-doc claims, then verified both repairs clean | no remaining targeted findings | no bypass |
 | Desktop synchronization parity inventory | passed 22/22 through production Runtime/coordinator/reducer with thin managed/advanced adapter cases | borrowed Desktop semantics have executable production-path coverage | no helper-only substitution |
-| Canonical solution fast route | two consecutive final serialized runs pass all projects: Core 34, Runtime 1,345 with 12 existing skips, Controls 544, DebugHost 86, Zellij 327, LSP Broker 13, Live Smoke 24 | repository-wide fast proof is green; an earlier unrelated Zellij compositor ownership initialization failure passed exact rerun before both green canonical runs | no suppression or out-of-scope mutation |
+| Canonical solution fast route | final serialized run passes all projects: Core 34, Runtime 1,345 with 8 expected skips, Controls 549, DebugHost 85, Zellij 327, LSP Broker 13, Live Smoke 24 | repository-wide fast proof is green; one child-operator timeout and one unrelated Zellij compositor initialization failure passed exact reruns before affected/full reruns | no suppression or out-of-scope mutation |
 | Zellij eight-failure deep review | `session-id-0055` complete; UI precedent `session-id-0054` complete; exact eight 8/8 and full project 327/327 pass | one direct SampleHost status repair, stable latest-generation helper, eight reached tests, and one same-mechanism workspace-removal sibling repaired; no new UI or Candidate B core architecture | no baseline comparison, retry, timer, status framework, or harness replacement |
 | D22–D27 initial production-source review | six read-only lanes complete; owner synthesis produced the initial remediation candidate | superseded as a completion claim by the later C1–C6 closure review; final C1 upstream source is `1636d0bd185b90ed282e130d95c4dcf950a50866` | no provisional row, replacement framework, replay, sequence, FIFO, polling, fallback, or compatibility admitted |
-| C1–C6 closure review | six production-source lanes complete; receipts and consolidated source evidence are recorded in the implementation-gap ledger | source closure is implemented; no current build/test/artifact claim exists | no additional broad review or C7 |
-| Upstream typecheck | known baseline remains: Core 1 unrelated error; Opencode 12 unrelated errors | focused upstream tests, exact sidecar build, and clean SDK regeneration provide candidate source/artifact proof | no typecheck-error suppression |
+| C1–C6 closure review | six production-source lanes complete; receipts and consolidated source evidence are recorded in the implementation-gap ledger | C1–C6/R1–R9, status-liveness siblings, and final build/test/artifact proof are complete | no additional broad review or C7 |
+| Upstream typecheck | known baseline remains: Core 1 environment-test diagnostic; Opencode 9 signal/environment/task/compaction-test/pagination diagnostics | focused upstream tests, exact sidecar build, and clean SDK regeneration remain applicable because final changes do not touch upstream/generated source | no typecheck-error suppression |
 
 ## Current Handoff
 
-C1–C6 source closure and the clean local upstream-plus-parent handoff are complete. Executable, exact-artifact, and Windows-native visual/lifecycle proof remain `not run` by instruction, and publication was not requested. Do not reopen architecture planning or create C7 from this closed ledger.
+C1–C6/R1–R9 implementation, Choice A, status-liveness repair, exact-artifact proof, canonical WSL validation, docs/hygiene, and the clean local upstream-plus-parent handoff are complete. Windows-native visual/lifecycle and `RuntimeWslLifecycle` proof remain `not run` and operator-owned; publication was not requested. Do not reopen architecture planning or create C7 from this closed ledger.
 
 ## Bounded Synchronization Revision Record
 
