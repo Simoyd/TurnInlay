@@ -802,14 +802,16 @@ internal sealed class OpenCodeMessageRenderState
                 case OpenCodeCompactionSummaryMessagePart summary:
                     hash.Add(8);
                     hash.Add(summary.SummaryPreview, StringComparer.Ordinal);
-                    if (summary.Descriptor is { } descriptor)
+                    if (summary.Descriptor is { } regionDescriptor)
                     {
-                        hash.Add(descriptor.StartMessageId, StringComparer.Ordinal);
-                        hash.Add(descriptor.MarkerId, StringComparer.Ordinal);
-                        hash.Add(descriptor.PhysicalMessageCount);
-                        hash.Add(descriptor.SemanticMessageCount);
-                        hash.Add(descriptor.SummaryMessageId, StringComparer.Ordinal);
-                        hash.Add(descriptor.PrecedingSummaryMessageId, StringComparer.Ordinal);
+                        hash.Add(regionDescriptor.StartMessageId, StringComparer.Ordinal);
+                        hash.Add(regionDescriptor.StartCreatedAt);
+                        hash.Add(regionDescriptor.MarkerId, StringComparer.Ordinal);
+                        hash.Add(regionDescriptor.MarkerCreatedAt);
+                        hash.Add(regionDescriptor.PhysicalMessageCount);
+                        hash.Add(regionDescriptor.SemanticMessageCount);
+                        hash.Add(regionDescriptor.SummaryMessageId, StringComparer.Ordinal);
+                        hash.Add(regionDescriptor.PrecedingSummaryMessageId, StringComparer.Ordinal);
                     }
 
                     break;

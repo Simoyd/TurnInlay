@@ -655,7 +655,9 @@ public sealed class OpenCodeSessionCatalogInvalidatedEventArgs : EventArgs
 
 public sealed record OpenCodeCompactionRegionDescriptor(
     string StartMessageId,
+    DateTimeOffset StartCreatedAt,
     string MarkerId,
+    DateTimeOffset MarkerCreatedAt,
     int PhysicalMessageCount,
     int SemanticMessageCount,
     string SummaryMessageId,

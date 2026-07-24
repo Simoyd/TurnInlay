@@ -22,7 +22,7 @@ OpenCode Desktop and OpenCodeAvalonia both talk to OpenCode runtime state throug
 | SSE event stream for runtime/session state | Tauri/Electron updater, window controls, notifications, native storage, WSL/display settings | Normalized .NET contracts and `OpenCodeControl` events |
 | Runtime-owned tool execution | Native file/folder picker bridge | `HostBridge` for approval/question/external-open routing |
 | One sidecar/server can host many sessions | PTY terminal WebSocket UI | Local stable snapshots/autosave/import/export |
-| App/client filters events into current view state | Desktop app routing/session list/pane composition | Avalonia transcript projection, compaction archives, and control-local command palette |
+| App/client filters events into current view state | Desktop app routing/session list/pane composition | Avalonia transcript projection, compact-region recall, and control-local command palette |
 
 ## Desktop Parity Decisions
 

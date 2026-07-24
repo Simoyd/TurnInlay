@@ -74,6 +74,67 @@ internal sealed partial class OpenCodeControlViewModel
         return projected;
     }
 
+    internal static IReadOnlySet<string> GetProjectionPresentationOwnerIds(IOpenCodeSession session)
+    {
+        var owners = new HashSet<string>(StringComparer.Ordinal);
+        if (session is not IOpenCodeTranscriptHistorySession history)
+        {
+            foreach (var message in session.Messages)
+            {
+                AddProjectionOwner(owners, message.Id);
+            }
+
+            return owners;
+        }
+
+        AddProjectionPresentationOwnerIds(owners, history.TranscriptBaseline.CurrentRows);
+        AddProjectionPresentationOwnerIds(owners, history.SelectedCompactionRegion.Rows);
+        if (history.SelectedCompactionRegion.PrecedingSummaryRow is { } predecessor)
+        {
+            AddProjectionPresentationOwnerIds(owners, predecessor);
+        }
+
+        owners.ExceptWith(history.PhysicallyRetiredTranscriptOwnerIds);
+        return owners;
+    }
+
+    private static void AddProjectionPresentationOwnerIds(
+        ISet<string> owners,
+        IEnumerable<OpenCodeTranscriptSemanticRow> rows)
+    {
+        foreach (var row in rows)
+        {
+            AddProjectionPresentationOwnerIds(owners, row);
+        }
+    }
+
+    private static void AddProjectionPresentationOwnerIds(
+        ISet<string> owners,
+        OpenCodeTranscriptSemanticRow row)
+    {
+        switch (row.Kind)
+        {
+            case OpenCodeTranscriptSemanticRowKind.Working:
+                AddProjectionOwner(owners, row.SourceMessageId ?? row.StableId);
+                AddProjectionOwner(owners, row.Message.Id);
+                break;
+            case OpenCodeTranscriptSemanticRowKind.Replay:
+            case OpenCodeTranscriptSemanticRowKind.Ordinary:
+            case OpenCodeTranscriptSemanticRowKind.Final:
+            case OpenCodeTranscriptSemanticRowKind.PrecedingSummary:
+                AddProjectionOwner(owners, row.StableId);
+                break;
+        }
+    }
+
+    private static void AddProjectionOwner(ISet<string> owners, string? owner)
+    {
+        if (!string.IsNullOrWhiteSpace(owner))
+        {
+            owners.Add(owner);
+        }
+    }
+
     private static OpenCodeMessage CreateWorkingMessage(
         string ownerId,
         IReadOnlyList<OpenCodeMessage> children,

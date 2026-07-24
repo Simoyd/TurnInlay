@@ -65,10 +65,10 @@ This repo does not ship one final canonical ADE product or one required ADE shel
 | Model and variant controls | host may replace | yes when capability exists | provides model and variant data |
 | Agent, command, mention, and shell-command composer affordances | may replace or provide host commands/palette integration | yes when capability exists | provides agent/command/file discovery and executes runtime-owned prompt, command, and shell requests |
 | Child-session navigation | owns routing, back stack, and session switching | raises normalized navigation requests only | provides child/fork session references when available |
-| Compaction recall | chooses whether to expose or replace recall UX | renders read-only recalled ranges when capability exists | retrieves archived ranges through a generic runtime/server seam |
+| Compaction recall | chooses whether to expose or replace recall UX | renders the one selected read-only compact region when capability exists | retrieves that region from ordinary persisted messages through the Runtime-owned demand seam |
 | Runtime-backed actions | owns policy-sensitive display and host policy around share/unshare | shows capability-gated action affordances only, asks before first share publish, copies share URLs locally, and never auto-opens them | executes compact, undo/redo, fork, share, and unshare when supported |
 | Read-only task progress | owns any real task-management workflow, persistence, assignment, or policy | renders compact read-only progress only when capability/toggle enabled | supplies upstream todo content/status/priority from stable route/event metadata |
-| Transcript virtualization and bounded render caches | no | yes | provides compacted or normalized transcript data |
+| Transcript layout and bounded render caches | no | owns the measured nonvirtualizing one-scroll-surface layout and bounded render caches | provides compact metadata plus normalized ordinary-message data |
 | Draft input and focus state | no | yes | no |
 | Runtime startup and asset resolution | may provide overrides only | initiates built-in startup in black-box mode | owns process bootstrap, transport, and interim bundled assets |
 | Single-control default workspace selection | owns broader shell/workspace policy, tabs, recents, persistence, and cross-control identity | may choose a local workspace path for one automatic bare control before recorded user content | validates and uses the selected path for runtime scoping |

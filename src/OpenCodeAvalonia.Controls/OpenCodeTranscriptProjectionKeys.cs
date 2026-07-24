@@ -68,49 +68,87 @@ internal static class OpenCodeTranscriptProjectionKeys
 
     public static bool IsPersistentExpansionKey(string? expansionKey)
     {
-        return !string.IsNullOrWhiteSpace(expansionKey)
-               && (IsCanonicalToolExpansionKey(expansionKey)
-                    || expansionKey.StartsWith("v1:working|", StringComparison.Ordinal)
-                    || expansionKey.StartsWith("v1:generated-context|", StringComparison.Ordinal));
+        return TryParsePersistentExpansionKey(expansionKey, out _);
     }
 
     public static bool TryGetPersistentOwnerMessageId(string? expansionKey, out string messageId)
     {
-        messageId = string.Empty;
-        if (!IsPersistentExpansionKey(expansionKey))
-        {
-            return false;
-        }
-
-        if (expansionKey!.StartsWith("v1:working|message:", StringComparison.Ordinal)
-            || expansionKey.StartsWith("v1:generated-context|message:", StringComparison.Ordinal))
-        {
-            var start = expansionKey.IndexOf("|message:", StringComparison.Ordinal) + "|message:".Length;
-            var end = expansionKey.IndexOf('|', start);
-            messageId = end < 0 ? expansionKey[start..] : expansionKey[start..end];
-            return messageId.Length > 0;
-        }
-
-        var messageComponent = expansionKey.Split('|', StringSplitOptions.None)
-            .FirstOrDefault(static component => component.StartsWith("m:", StringComparison.Ordinal));
-        if (messageComponent is null)
-        {
-            return false;
-        }
-
-        try
-        {
-            var encoded = messageComponent[2..];
-            var base64 = encoded.Replace('-', '+').Replace('_', '/');
-            base64 = base64.PadRight(base64.Length + ((4 - base64.Length % 4) % 4), '=');
-            messageId = StrictUtf8.GetString(Convert.FromBase64String(base64));
-            return messageId.Length > 0 && string.Equals(EncodeComponent(messageId), encoded, StringComparison.Ordinal);
-        }
-        catch (Exception exception) when (exception is FormatException or DecoderFallbackException)
+        if (!TryParsePersistentExpansionKey(expansionKey, out var parsed))
         {
             messageId = string.Empty;
             return false;
         }
+
+        messageId = parsed.OwnerMessageId;
+        return true;
+    }
+
+    internal static bool TryParsePersistentExpansionKey(
+        string? expansionKey,
+        out PersistentExpansionKey parsed)
+    {
+        parsed = default;
+        if (string.IsNullOrWhiteSpace(expansionKey))
+        {
+            return false;
+        }
+
+        var components = expansionKey.Split('|', StringSplitOptions.None);
+        if (components.Length == 2
+            && string.Equals(components[0], "v1:working", StringComparison.Ordinal)
+            && components[1].StartsWith("message:", StringComparison.Ordinal)
+            && TryGetWorkingOwnerMessageId(components[1]["message:".Length..], out var workingOwner))
+        {
+            parsed = new PersistentExpansionKey(PersistentExpansionKeyKind.Working, workingOwner);
+            return true;
+        }
+
+        if (components.Length == 3
+            && string.Equals(components[0], "v1:generated-context", StringComparison.Ordinal)
+            && components[1].StartsWith("message:", StringComparison.Ordinal)
+            && components[2].StartsWith("part:", StringComparison.Ordinal))
+        {
+            var owner = components[1]["message:".Length..];
+            var ordinalText = components[2]["part:".Length..];
+            if (owner.Length > 0
+                && !IsSyntheticWorkingMessageId(owner)
+                && !IsSyntheticCompactionSummaryMessageId(owner)
+                && TryParseCanonicalOrdinal(ordinalText, out var ordinal))
+            {
+                parsed = new PersistentExpansionKey(
+                    PersistentExpansionKeyKind.GeneratedContext,
+                    owner,
+                    ordinal);
+                return true;
+            }
+
+            return false;
+        }
+
+        return TryParseCanonicalToolExpansionKey(components, out parsed);
+    }
+
+    private static bool TryGetWorkingOwnerMessageId(string messageId, out string ownerMessageId)
+    {
+        ownerMessageId = string.Empty;
+        if (!messageId.StartsWith($"{SyntheticWorkingMessagePrefix}v2:", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var encodedProjection = messageId[(SyntheticWorkingMessagePrefix.Length + "v2:".Length)..];
+        var separator = encodedProjection.IndexOf('.');
+        if (separator <= 0
+            || separator == encodedProjection.Length - 1
+            || encodedProjection.IndexOf('.', separator + 1) >= 0
+            || !TryDecodeComponent(encodedProjection[..separator], out ownerMessageId)
+            || !TryDecodeComponent(encodedProjection[(separator + 1)..], out _))
+        {
+            ownerMessageId = string.Empty;
+            return false;
+        }
+
+        return true;
     }
 
     public static string CreateWorkingBlockKey(string workId)
@@ -158,42 +196,55 @@ internal static class OpenCodeTranscriptProjectionKeys
         return $"{messageId}:protocol-notice";
     }
 
-    public static string CreateTodoBlockKey(string messageId)
+    private static bool TryParseCanonicalToolExpansionKey(
+        string[] components,
+        out PersistentExpansionKey parsed)
     {
-        return $"{messageId}:todos";
-    }
-
-    public static string CreateActivityBlockKey(string messageId)
-    {
-        return $"{messageId}:activity";
-    }
-
-    private static bool IsCanonicalToolExpansionKey(string expansionKey)
-    {
-        var components = expansionKey.Split('|', StringSplitOptions.None);
+        parsed = default;
         if (components.Length == 3
             && string.Equals(components[0], "v2:tool", StringComparison.Ordinal)
             && components[1].StartsWith("m:", StringComparison.Ordinal)
-            && components[2].StartsWith("c:", StringComparison.Ordinal))
+            && components[2].StartsWith("c:", StringComparison.Ordinal)
+            && TryDecodeComponent(components[1][2..], out var callOwner)
+            && TryDecodeComponent(components[2][2..], out var callId))
         {
-            return IsCanonicalEncodedComponent(components[1][2..])
-                && IsCanonicalEncodedComponent(components[2][2..]);
+            parsed = new PersistentExpansionKey(
+                PersistentExpansionKeyKind.ToolCall,
+                callOwner,
+                CallId: callId);
+            return true;
         }
 
-        return components.Length == 4
+        if (components.Length == 4
             && string.Equals(components[0], "v2:tool", StringComparison.Ordinal)
             && components[1].StartsWith("m:", StringComparison.Ordinal)
             && components[2].StartsWith("o:", StringComparison.Ordinal)
             && components[3].StartsWith("n:", StringComparison.Ordinal)
-            && IsCanonicalEncodedComponent(components[1][2..])
-            && int.TryParse(components[2][2..], NumberStyles.None, CultureInfo.InvariantCulture, out var ordinal)
-            && ordinal >= 0
-            && string.Equals(ordinal.ToString(CultureInfo.InvariantCulture), components[2][2..], StringComparison.Ordinal)
-            && IsCanonicalEncodedComponent(components[3][2..]);
+            && TryDecodeComponent(components[1][2..], out var ordinalOwner)
+            && TryParseCanonicalOrdinal(components[2][2..], out var ordinal)
+            && TryDecodeComponent(components[3][2..], out var normalizedToolName))
+        {
+            parsed = new PersistentExpansionKey(
+                PersistentExpansionKeyKind.ToolOrdinal,
+                ordinalOwner,
+                ordinal,
+                NormalizedToolName: normalizedToolName);
+            return true;
+        }
+
+        return false;
     }
 
-    private static bool IsCanonicalEncodedComponent(string encoded)
+    private static bool TryParseCanonicalOrdinal(string value, out int ordinal)
     {
+        return int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out ordinal)
+            && ordinal >= 0
+            && string.Equals(ordinal.ToString(CultureInfo.InvariantCulture), value, StringComparison.Ordinal);
+    }
+
+    private static bool TryDecodeComponent(string encoded, out string value)
+    {
+        value = string.Empty;
         if (encoded.Length == 0
             || encoded.Length % 4 == 1
             || encoded.Any(static character => !((character >= 'A' && character <= 'Z')
@@ -208,11 +259,12 @@ internal static class OpenCodeTranscriptProjectionKeys
         {
             var base64 = encoded.Replace('-', '+').Replace('_', '/');
             base64 = base64.PadRight(base64.Length + ((4 - base64.Length % 4) % 4), '=');
-            var value = StrictUtf8.GetString(Convert.FromBase64String(base64));
+            value = StrictUtf8.GetString(Convert.FromBase64String(base64));
             return value.Length > 0 && string.Equals(EncodeComponent(value), encoded, StringComparison.Ordinal);
         }
         catch (Exception exception) when (exception is FormatException or DecoderFallbackException)
         {
+            value = string.Empty;
             return false;
         }
     }
@@ -234,4 +286,19 @@ internal static class OpenCodeTranscriptProjectionKeys
     {
         return ordinal.ToString(CultureInfo.InvariantCulture);
     }
+
+    internal enum PersistentExpansionKeyKind
+    {
+        Working,
+        GeneratedContext,
+        ToolCall,
+        ToolOrdinal,
+    }
+
+    internal readonly record struct PersistentExpansionKey(
+        PersistentExpansionKeyKind Kind,
+        string OwnerMessageId,
+        int? Ordinal = null,
+        string? CallId = null,
+        string? NormalizedToolName = null);
 }

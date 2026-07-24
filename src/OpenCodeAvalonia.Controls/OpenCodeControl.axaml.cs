@@ -1276,6 +1276,8 @@ public partial class OpenCodeControl : UserControl
     private async Task StartNewConversationAsync(CancellationToken cancellationToken)
     {
         IOpenCodeConversationLifecycleSession lifecycleSession = null!;
+        IOpenCodeSession session = null!;
+        TranscriptPresentationHandoff? presentationHandoff = null;
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             if (!CanExecuteNewConversationCommand())
@@ -1284,15 +1286,47 @@ public partial class OpenCodeControl : UserControl
             }
 
             lifecycleSession = (IOpenCodeConversationLifecycleSession)_activeSession!;
+            session = _activeSession!;
+            presentationHandoff = BeginTranscriptPresentationHandoff(session);
         });
 
-        await lifecycleSession.StartNewConversationAsync(cancellationToken).ConfigureAwait(false);
-        await Dispatcher.UIThread.InvokeAsync(() =>
+        var runtimeMutationCompleted = false;
+        try
         {
-            InvalidateApprovalHistoryLoads();
-            _viewModel.ClearApprovalHistoryRecords();
-            _viewModel.CloseApprovalsManager();
-        });
+            await lifecycleSession.StartNewConversationAsync(cancellationToken).ConfigureAwait(false);
+            runtimeMutationCompleted = true;
+            if (presentationHandoff is { } drainingHandoff)
+            {
+                await DrainTranscriptPresentationHandoffAsync(drainingHandoff).ConfigureAwait(false);
+            }
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (presentationHandoff is { } handoff)
+                {
+                    if (!IsCurrentTranscriptPresentationHandoff(handoff))
+                    {
+                        throw new InvalidOperationException("The control lifecycle changed during the transcript presentation handoff.");
+                    }
+                    EndTranscriptPresentationHandoff(handoff, restoreAttachment: true);
+                }
+                ResetSelectedCompactionPresentation();
+                _viewModel.ImportTranscriptPresentationState(null);
+                InvalidateApprovalHistoryLoads();
+                _viewModel.ClearApprovalHistoryRecords();
+                _viewModel.CloseApprovalsManager();
+                QueueSyncFromSession(OpenCodeControlSyncScope.All);
+            });
+        }
+        catch
+        {
+            if (presentationHandoff is { } handoff)
+            {
+                await RestoreTranscriptPresentationHandoffAfterFailureAsync(
+                    handoff,
+                    allowPrecommitRecovery: !runtimeMutationCompleted).ConfigureAwait(false);
+            }
+            throw;
+        }
     }
 
     private async Task CopyShareUriAsync(Uri shareUri, string successMessage, CancellationToken cancellationToken)
@@ -1365,18 +1399,31 @@ public partial class OpenCodeControl : UserControl
     public async Task<OpenCodeSessionSnapshot> ExportSessionSnapshotAsync(CancellationToken cancellationToken = default)
     {
         EnsureSession();
-        if (_activeSession is not IOpenCodeSnapshotSession snapshotSession)
+        var session = _activeSession!;
+        var lifecycleVersion = Interlocked.Read(ref _lifecycleVersion);
+        if (session is not IOpenCodeSnapshotSession snapshotSession)
         {
             throw new NotSupportedException("The active session does not support snapshot export.");
         }
 
         var snapshot = await snapshotSession.ExportSnapshotAsync(cancellationToken).ConfigureAwait(false);
-        var presentationState = await Dispatcher.UIThread.InvokeAsync(_viewModel.ExportTranscriptPresentationState);
+        EnsureSnapshotLifecycleCurrent(session, lifecycleVersion, "exporting");
+        var retiredOwnerIds = (session as IOpenCodeTranscriptHistorySession)?.PhysicallyRetiredTranscriptOwnerIds;
+        var presentationState = await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            EnsureSnapshotLifecycleCurrent(session, lifecycleVersion, "exporting");
+            _viewModel.PrunePhysicallyRetiredPresentationOwners(retiredOwnerIds);
+            return _viewModel.ExportTranscriptPresentationState(
+                retiredOwnerIds,
+                GetCanonicalVisibleTranscriptOwnerIds(session));
+        });
+        EnsureSnapshotLifecycleCurrent(session, lifecycleVersion, "exporting");
         var decorated = snapshot with
         {
             TranscriptPresentationState = OpenCodeControlViewModel.PrepareTranscriptPresentationStateImport(presentationState),
         };
         OpenCodeSessionSnapshotEnvelope.EnsureWithinSizeLimit(decorated);
+        EnsureSnapshotLifecycleCurrent(session, lifecycleVersion, "exporting");
 
         return decorated;
     }
@@ -1384,15 +1431,73 @@ public partial class OpenCodeControl : UserControl
     public async Task ImportSessionSnapshotAsync(OpenCodeSessionSnapshot snapshot, CancellationToken cancellationToken = default)
     {
         EnsureSession();
-        if (_activeSession is not IOpenCodeSnapshotSession snapshotSession)
+        var session = _activeSession!;
+        var lifecycleVersion = Interlocked.Read(ref _lifecycleVersion);
+        if (session is not IOpenCodeSnapshotSession snapshotSession)
         {
             throw new NotSupportedException("The active session does not support snapshot import.");
         }
 
         var presentationState = OpenCodeControlViewModel.PrepareTranscriptPresentationStateImport(snapshot.TranscriptPresentationState);
         var preparedSnapshot = snapshot with { TranscriptPresentationState = presentationState };
-        await snapshotSession.ImportSnapshotAsync(preparedSnapshot, cancellationToken).ConfigureAwait(false);
-        await Dispatcher.UIThread.InvokeAsync(() => _viewModel.ImportTranscriptPresentationState(presentationState));
+        var presentationHandoff = await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            EnsureSnapshotLifecycleCurrent(session, lifecycleVersion, "importing");
+            return BeginTranscriptPresentationHandoff(session);
+        });
+        var runtimeMutationCompleted = false;
+        try
+        {
+            await snapshotSession.ImportSnapshotAsync(preparedSnapshot, cancellationToken).ConfigureAwait(false);
+            runtimeMutationCompleted = true;
+            if (presentationHandoff is { } drainingHandoff)
+            {
+                await DrainTranscriptPresentationHandoffAsync(drainingHandoff).ConfigureAwait(false);
+            }
+            EnsureSnapshotLifecycleCurrent(session, lifecycleVersion, "importing");
+            var retiredOwnerIds = (session as IOpenCodeTranscriptHistorySession)?.PhysicallyRetiredTranscriptOwnerIds;
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                EnsureSnapshotLifecycleCurrent(session, lifecycleVersion, "importing");
+                if (presentationHandoff is { } handoff)
+                {
+                    if (!IsCurrentTranscriptPresentationHandoff(handoff))
+                    {
+                        throw new InvalidOperationException("The control lifecycle changed during the transcript presentation handoff.");
+                    }
+                    EndTranscriptPresentationHandoff(handoff, restoreAttachment: true);
+                }
+                _viewModel.ImportTranscriptPresentationState(
+                    presentationState,
+                    retiredOwnerIds,
+                    GetCanonicalVisibleTranscriptOwnerIds(session));
+            });
+            EnsureSnapshotLifecycleCurrent(session, lifecycleVersion, "importing");
+        }
+        catch
+        {
+            if (presentationHandoff is { } handoff)
+            {
+                await RestoreTranscriptPresentationHandoffAfterFailureAsync(
+                    handoff,
+                    allowPrecommitRecovery: !runtimeMutationCompleted).ConfigureAwait(false);
+            }
+            throw;
+        }
+    }
+
+    private static IReadOnlySet<string> GetCanonicalVisibleTranscriptOwnerIds(IOpenCodeSession session)
+        => OpenCodeControlViewModel.GetProjectionPresentationOwnerIds(session);
+
+    private void EnsureSnapshotLifecycleCurrent(IOpenCodeSession session, long lifecycleVersion, string operation)
+    {
+        if (_shutdownCts.IsCancellationRequested
+            || lifecycleVersion != Interlocked.Read(ref _lifecycleVersion)
+            || !ReferenceEquals(_activeSession, session))
+        {
+            throw new InvalidOperationException(
+                $"The control lifecycle changed while {operation} a session snapshot. Reset or rebind invalidated the operation.");
+        }
     }
 
     private void InitializeComponent()

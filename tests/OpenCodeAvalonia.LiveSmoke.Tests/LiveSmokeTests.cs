@@ -33,7 +33,7 @@ public sealed class LiveSmokeTests
         Assert.Null(options.SetupPrompt);
         Assert.False(options.CompactAfterSetup);
         Assert.False(options.VerifyTranscriptRegions);
-        Assert.False(options.VerifyRepeatedCompactionArchives);
+        Assert.False(options.VerifyRepeatedCompactionRegions);
         Assert.False(options.StopOnGenericTask);
         Assert.False(options.DetachControlDuringTask);
         Assert.Equal(0, options.TaskRemountCycles);
@@ -143,22 +143,22 @@ public sealed class LiveSmokeTests
     }
 
     [Fact]
-    public void RepeatedCompactionArchiveVerificationRequiresSetupAndOwnsItsSequence()
+    public void RepeatedCompactionRegionVerificationRequiresSetupAndOwnsItsSequence()
     {
         Assert.True(LiveSmokeOptions.TryParse(
-            ["--prompt", "Read README", "--setup-prompt", "output pong", "--verify-repeated-compaction-archives"],
+            ["--prompt", "Read README", "--setup-prompt", "output pong", "--verify-repeated-compaction-regions"],
             out var options,
             out var error), error);
-        Assert.True(options.VerifyRepeatedCompactionArchives);
+        Assert.True(options.VerifyRepeatedCompactionRegions);
 
         Assert.False(LiveSmokeOptions.TryParse(
-            ["--prompt", "Read README", "--verify-repeated-compaction-archives"],
+            ["--prompt", "Read README", "--verify-repeated-compaction-regions"],
             out _,
             out var setupError));
         Assert.Contains("requires --setup-prompt", setupError, StringComparison.Ordinal);
 
         Assert.False(LiveSmokeOptions.TryParse(
-            ["--prompt", "Read README", "--setup-prompt", "output pong", "--compact-after-setup", "--verify-repeated-compaction-archives"],
+            ["--prompt", "Read README", "--setup-prompt", "output pong", "--compact-after-setup", "--verify-repeated-compaction-regions"],
             out _,
             out var ownershipError));
         Assert.Contains("cannot be combined", ownershipError, StringComparison.Ordinal);

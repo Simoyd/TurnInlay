@@ -1147,7 +1147,7 @@ public sealed class OpenCodeChildTaskAcquisitionTests
     }
 
     [Fact]
-    public async Task VerifiedReceiptStoresNoChildReferenceAndRevisionMismatchEvictsIt()
+    public async Task VerifiedReceiptStoresNoChildReferenceAndRevisionMismatchIsNotCurrent()
     {
         var primaryHandler = new DelegateHandler((_, _) => Task.FromResult(JsonResponse(Array.Empty<object>())));
         await using var session = CreateSession(primaryHandler);
@@ -1175,6 +1175,7 @@ public sealed class OpenCodeChildTaskAcquisitionTests
                 null,
                 DateTimeOffset.UnixEpoch,
                 0L,
+                GetCurrentEventConnectionOwnership(session),
                 fingerprint,
                 "source-fingerprint",
                 OpenCodeTaskInputClassification.Fresh,
@@ -1188,7 +1189,7 @@ public sealed class OpenCodeChildTaskAcquisitionTests
             "HasCurrentVerifiedCompletedTaskReceipt",
             BindingFlags.Instance | BindingFlags.NonPublic)!;
 
-        Assert.True((bool)store.Invoke(session, new[] { receipt })!);
+        Assert.True(GetProperty<bool>(store.Invoke(session, new[] { receipt })!, "ReceiptStateChanged"));
         Assert.True((bool)hasCurrent.Invoke(session, new[] { request })!);
         var lifecycleReceipt = Assert.Single(session.ChildTaskLifecycles);
         Assert.Equal(OpenCodeTaskBindingAuthority.VerifiedCompletedReceipt, lifecycleReceipt.Authority);
@@ -1200,18 +1201,16 @@ public sealed class OpenCodeChildTaskAcquisitionTests
 
         var changedChild = CreateSchedulerRequest(1, keyIndex: 0);
         Assert.False((bool)hasCurrent.Invoke(session, new[] { changedChild })!);
-        Assert.Equal(0, GetCollectionCount(GetPrivateField(session, "_verifiedCompletedTaskReceipts")));
 
-        Assert.True((bool)store.Invoke(session, new[] { receipt })!);
         var changedOrigin = CreateSchedulerRequest(0, keyIndex: 0, agent: "other-agent");
         Assert.False((bool)hasCurrent.Invoke(session, new[] { changedOrigin })!);
 
-        Assert.True((bool)store.Invoke(session, new[] { receipt })!);
         var changedSource = CreateSchedulerRequest(
             0,
             keyIndex: 0,
             sourceCreatedAt: DateTimeOffset.UnixEpoch.AddSeconds(1));
         Assert.False((bool)hasCurrent.Invoke(session, new[] { changedSource })!);
+        Assert.Equal(1, GetCollectionCount(GetPrivateField(session, "_verifiedCompletedTaskReceipts")));
     }
 
     [Fact]
@@ -1540,7 +1539,7 @@ public sealed class OpenCodeChildTaskAcquisitionTests
             BaseAddress = Endpoint,
             Timeout = Timeout.InfiniteTimeSpan,
         };
-        return new OpenCodeRuntimeSession(
+        var session = new OpenCodeRuntimeSession(
             new OpenCodeRuntimeConfiguration
             {
                 WorkspacePath = Path.GetTempPath(),
@@ -1555,6 +1554,29 @@ public sealed class OpenCodeChildTaskAcquisitionTests
                 Timeout = Timeout.InfiniteTimeSpan,
             }),
             timeProvider: timeProvider);
+        SetProperty(session, nameof(OpenCodeRuntimeSession.SessionId), "parent");
+        SetPrivateField(session, "_eventLoopSessionId", "parent");
+        SetPrivateField(session, "_eventLoopGeneration", 1L);
+        SetPrivateField(session, "_eventConnectionGeneration", 1L);
+        SetPrivateField(session, "_eventConnectionEpoch", 1L);
+        SetPrivateField(session, "_eventConnectionRetired", false);
+        return session;
+    }
+
+    private static object GetCurrentEventConnectionOwnership(OpenCodeRuntimeSession session)
+    {
+        var method = typeof(OpenCodeRuntimeSession).GetMethod(
+            "CaptureCurrentEventConnectionOwnership",
+            BindingFlags.Instance | BindingFlags.NonPublic)!;
+        return method.Invoke(session, null)!;
+    }
+
+    private static object CreateEventConnectionOwnership(long eventLoopGeneration, long connectionEpoch)
+    {
+        var ownershipType = typeof(OpenCodeRuntimeSession).GetNestedType(
+            "RuntimeEventConnectionOwnership",
+            BindingFlags.NonPublic)!;
+        return Activator.CreateInstance(ownershipType, [eventLoopGeneration, connectionEpoch])!;
     }
 
     private static async Task<object> FetchAggregateAsync(
@@ -1564,7 +1586,13 @@ public sealed class OpenCodeChildTaskAcquisitionTests
         var method = typeof(OpenCodeRuntimeSession).GetMethod(
             "FetchCompleteChildAggregateAsync",
             BindingFlags.Instance | BindingFlags.NonPublic)!;
-        var task = (Task)method.Invoke(session, new object?[] { ChildSessionId, exactTurnMessageId, CancellationToken.None })!;
+        var task = (Task)method.Invoke(session, new object?[]
+        {
+            ChildSessionId,
+            exactTurnMessageId,
+            GetCurrentEventConnectionOwnership(session),
+            CancellationToken.None,
+        })!;
         await task;
         return task.GetType().GetProperty("Result")!.GetValue(task)!;
     }
@@ -1624,6 +1652,8 @@ public sealed class OpenCodeChildTaskAcquisitionTests
                 "description",
                 Path.GetTempPath(),
                 0L,
+                "parent",
+                CreateEventConnectionOwnership(1L, 1L),
                 revision,
                 enqueuedTimestamp ?? Stopwatch.GetTimestamp(),
                 OpenCodeTaskInputClassification.Fresh,

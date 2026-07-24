@@ -294,7 +294,7 @@ public sealed partial class OpenCodeControlTests
             var control = new OpenCodeControl { Session = session };
             Assert.Null(session.TranscriptPresentationOwner);
 
-            var descriptor = new OpenCodeCompactionRegionDescriptor(
+            var descriptor = CreateCompactionRegionDescriptor(
                 "msg-start",
                 "marker-1",
                 1,
@@ -342,12 +342,6 @@ public sealed partial class OpenCodeControlTests
         Assert.NotEqual(
             OpenCodeTranscriptProjectionKeys.CreateWorkingMessageId("work:pre", "tail"),
             OpenCodeTranscriptProjectionKeys.CreateWorkingMessageId("work", "pre:tail"));
-        Assert.NotEqual(
-            OpenCodeTranscriptProjectionKeys.CreateTodoToolContextKey("message:call", "todo"),
-            OpenCodeTranscriptProjectionKeys.CreateTodoToolContextKey("message", "call:todo"));
-        Assert.NotEqual(
-            OpenCodeTranscriptProjectionKeys.CreateActivityMessageId("message:call", "tool"),
-            OpenCodeTranscriptProjectionKeys.CreateActivityMessageId("message", "call:tool"));
         Assert.Equal("v1:working|message:msg", OpenCodeTranscriptProjectionKeys.CreateWorkingExpansionKey("msg"));
         Assert.Equal("v1:compaction-summary|message:msg", OpenCodeTranscriptProjectionKeys.CreateCompactionSummaryExpansionKey("msg"));
         Assert.Equal("v1:generated-context|message:msg|part:2", OpenCodeTranscriptProjectionKeys.CreateGeneratedContextExpansionKey("msg", 2));
@@ -377,7 +371,10 @@ public sealed partial class OpenCodeControlTests
         Assert.False(OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey("v2:tool|m:bXNn|o:01|n:YmFzaA"));
         Assert.False(OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey("v2:tool|m:bXNn|o:1|n:"));
         Assert.False(OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey("v1:tool|message:msg|call:call-1"));
-        Assert.True(OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey("v1:working|message:msg"));
+        Assert.True(OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey(
+            OpenCodeTranscriptProjectionKeys.CreateWorkingExpansionKey(
+                OpenCodeTranscriptProjectionKeys.CreateWorkingMessageId("msg", "span"))));
+        Assert.False(OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey("v1:working|message:msg"));
         Assert.True(OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey("v1:generated-context|message:msg|part:2"));
         Assert.False(OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey("v1:compaction-summary|message:msg"));
         Assert.False(OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey("v1:reasoning|message:msg|part:3"));

@@ -1520,7 +1520,7 @@ public sealed partial class OpenCodeControlTests
             var fakeSession = FakeSession.CreateRich();
             fakeSession.Messages = [fakeSession.Messages[0] with { Parts = [new OpenCodeTextMessagePart("Summary"), new OpenCodeCompactionMessagePart(true, true) { MarkerId = "marker-1", TailStartMessageId = "tail-1" }] }];
             fakeSession.Capabilities = fakeSession.Capabilities with { SupportsCompactionRecall = true };
-            var descriptor = new OpenCodeCompactionRegionDescriptor(
+            var descriptor = CreateCompactionRegionDescriptor(
                 fakeSession.Messages[0].Id,
                 "marker-1",
                 1,
@@ -1620,7 +1620,7 @@ public sealed partial class OpenCodeControlTests
         {
             var fakeSession = FakeSession.CreateReady();
             var tail = CreateTestMessage("msg-tail", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("current tail")]);
-            var descriptor = new OpenCodeCompactionRegionDescriptor("msg-compact", "marker-1", 1, 1, "msg-summary", "Earlier work");
+            var descriptor = CreateCompactionRegionDescriptor("msg-compact", "marker-1", 1, 1, "msg-summary", "Earlier work");
             fakeSession.Messages = [tail];
             fakeSession.TranscriptBaseline = new OpenCodeTranscriptBaseline([descriptor]);
             fakeSession.Capabilities = fakeSession.Capabilities with { SupportsCompactionRecall = true };
@@ -1646,6 +1646,141 @@ public sealed partial class OpenCodeControlTests
             await fakeSession.DisposeAsync();
             return true;
         }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task RealizedCompactionDisclosurePreservesKeyboardAutomationFocusErrorAndOneOpenContract()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateReady();
+            var first = CreateCompactionRegionDescriptor("msg-first", "marker-1", 1, 1, "msg-summary-1", "First");
+            var second = CreateCompactionRegionDescriptor("msg-second", "marker-2", 1, 1, "msg-summary-2", "Second");
+            fakeSession.Messages = [CreateTestMessage("msg-tail", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("tail")])];
+            fakeSession.TranscriptBaseline = new OpenCodeTranscriptBaseline([first, second]);
+            fakeSession.Capabilities = fakeSession.Capabilities with { SupportsCompactionRecall = true };
+            fakeSession.CompactionRegionHandler = (descriptor, _) =>
+            {
+                if (descriptor == first && fakeSession.CompactionRegionLoadCallCount == 1)
+                {
+                    return Task.FromResult(new OpenCodeCompactionRegionBody(
+                        descriptor,
+                        OpenCodeCompactionRegionBodyStatus.Error,
+                        Array.Empty<OpenCodeMessage>(),
+                        "Runtime-owned failure"));
+                }
+
+                var message = CreateTestMessage(
+                    $"msg-{descriptor.MarkerId}",
+                    OpenCodeMessageRole.Assistant,
+                    [new OpenCodeTextMessagePart($"Body {descriptor.MarkerId}")]);
+                return Task.FromResult(new OpenCodeCompactionRegionBody(
+                    descriptor,
+                    OpenCodeCompactionRegionBodyStatus.Complete,
+                    [message])
+                {
+                    Rows = [new OpenCodeTranscriptSemanticRow(message.Id, OpenCodeTranscriptSemanticRowKind.Final, message)],
+                });
+            };
+            var externalFocus = new Button { Content = "External focus" };
+            var control = new OpenCodeControl { Session = fakeSession };
+            var host = new DockPanel();
+            DockPanel.SetDock(externalFocus, Dock.Bottom);
+            host.Children.Add(externalFocus);
+            host.Children.Add(control);
+            var window = new Window { Width = 900, Height = 700, Content = host };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+            var toggles = control.GetVisualDescendants().OfType<Button>()
+                .Where(static button => button.Name == "CompactionSummaryToggleButton" && IsEffectivelyVisible(button))
+                .ToArray();
+            Assert.Equal(2, toggles.Length);
+            var firstSummary = ReadProperty<object>(toggles[0].CommandParameter!, "Descriptor") is OpenCodeCompactionRegionDescriptor firstDescriptor
+                && firstDescriptor == first
+                    ? toggles[0].CommandParameter!
+                    : toggles[1].CommandParameter!;
+            var firstToggle = toggles.Single(button => ReferenceEquals(button.CommandParameter, firstSummary));
+            var secondToggle = toggles.Single(button => !ReferenceEquals(button, firstToggle));
+            var secondSummary = secondToggle.CommandParameter!;
+
+            Assert.True(firstToggle.Focusable);
+            Assert.Equal("Compaction summary details, collapsed", AutomationProperties.GetName(firstToggle));
+            Assert.Equal("Press Enter or Space to toggle compacted transcript details.", AutomationProperties.GetHelpText(firstToggle));
+            firstToggle.Focus();
+            await WaitUntilAsync(() => firstToggle.IsFocused, TimeSpan.FromSeconds(2));
+            firstToggle.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            await WaitUntilAsync(() => ReadProperty<bool>(firstSummary, "HasRecallError"), TimeSpan.FromSeconds(2));
+
+            Assert.True(ReadProperty<bool>(firstSummary, "IsExpanded"));
+            Assert.Equal("Compaction summary details, expanded", AutomationProperties.GetName(firstToggle));
+            Assert.True(firstToggle.IsFocused);
+            Assert.Equal("Runtime-owned failure", ReadProperty<string>(firstSummary, "RecallErrorText"));
+            Assert.DoesNotContain(control.GetVisualDescendants().OfType<Button>(), button =>
+                IsEffectivelyVisible(button)
+                && (AutomationProperties.GetName(button)?.Contains("Retry", StringComparison.OrdinalIgnoreCase) == true
+                    || string.Equals(button.Content?.ToString(), "Retry", StringComparison.OrdinalIgnoreCase)));
+
+            firstToggle.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Space, PhysicalKey = PhysicalKey.Space });
+            firstToggle.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.Space, PhysicalKey = PhysicalKey.Space });
+            await WaitUntilAsync(() => !ReadProperty<bool>(firstSummary, "IsExpanded"), TimeSpan.FromSeconds(2));
+            Assert.False(ReadProperty<bool>(firstSummary, "HasRecallError"));
+
+            firstToggle.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            await WaitUntilAsync(() => ReadProperty<IEnumerable<object>>(firstSummary, "Messages").Count() == 1, TimeSpan.FromSeconds(2));
+            Assert.Equal(2, fakeSession.CompactionRegionLoadCallCount);
+            Assert.DoesNotContain(VisibleText(window), static text => string.Equals(text, "Compacted range loaded", StringComparison.OrdinalIgnoreCase));
+
+            secondToggle.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            await WaitUntilAsync(() => ReadProperty<IEnumerable<object>>(secondSummary, "Messages").Count() == 1, TimeSpan.FromSeconds(2));
+            Assert.False(ReadProperty<bool>(firstSummary, "IsExpanded"));
+            Assert.True(ReadProperty<bool>(secondSummary, "IsExpanded"));
+
+            externalFocus.Focus();
+            await WaitUntilAsync(() => externalFocus.IsFocused, TimeSpan.FromSeconds(2));
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+            await WaitForLayoutAsync(3);
+            Assert.True(externalFocus.IsFocused);
+
+            await control.DrainPresentationAsync();
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public void EachCompactionDescriptorTimestampInvalidatesCompactRowRenderFingerprintIndependently()
+    {
+        var baseline = CreateCompactionRegionDescriptor("msg-start", "marker-1", 1, 1, "msg-summary", "Summary");
+        var startChanged = baseline with { StartCreatedAt = baseline.StartCreatedAt.AddTicks(1) };
+        var markerChanged = baseline with { MarkerCreatedAt = baseline.MarkerCreatedAt.AddTicks(1) };
+        var options = OpenCodeMessageRenderOptions.Create(
+            new OpenCodeSessionCapabilities { SupportsCompactionRecall = true },
+            OpenCodeFeatureToggles.Default,
+            diagnosticsEnabled: false,
+            new HashSet<string>(StringComparer.Ordinal));
+        var baselineFingerprint = Fingerprint(baseline);
+
+        Assert.NotEqual(baselineFingerprint, Fingerprint(startChanged));
+        Assert.NotEqual(baselineFingerprint, Fingerprint(markerChanged));
+
+        int Fingerprint(OpenCodeCompactionRegionDescriptor descriptor) =>
+            OpenCodeMessageRenderState.ComputeFingerprint(
+                CompactRow(descriptor),
+                options,
+                suppressEmptyAssistantNotice: false);
+
+        static OpenCodeMessage CompactRow(OpenCodeCompactionRegionDescriptor descriptor) =>
+            new(
+                OpenCodeTranscriptProjectionKeys.CreateCompactionSummaryMessageId(descriptor.MarkerId),
+                OpenCodeMessageRole.Assistant,
+                DateTimeOffset.UnixEpoch,
+                [new OpenCodeCompactionSummaryMessagePart(descriptor.SummaryPreview, descriptor)],
+                new OpenCodeMessageMetadata(null, null),
+                Array.Empty<OpenCodeDiagnosticItem>(),
+                OpenCodeMessageActionAvailability.None);
     }
 
     [Fact]
@@ -1726,7 +1861,7 @@ public sealed partial class OpenCodeControlTests
             {
                 SourceMessageId = message.Metadata.ParentMessageId,
             }).ToArray();
-            var descriptor = new OpenCodeCompactionRegionDescriptor(
+            var descriptor = CreateCompactionRegionDescriptor(
                 "msg-compact",
                 "marker-1",
                 archived.Length,
@@ -1805,11 +1940,15 @@ public sealed partial class OpenCodeControlTests
             var fakeSession = FakeSession.CreateReady();
             const string firstSummaryText = "# Goal\n\n- Preserve **Markdown**";
             const string firstReasoningText = "**Updating the compaction summary**";
-            var first = new OpenCodeCompactionRegionDescriptor("msg-first", "marker-1", 1, 1, "msg-summary-1", "Goal Preserve Markdown");
-            var second = new OpenCodeCompactionRegionDescriptor("msg-second", "marker-2", 1, 1, "msg-summary-2", "Second compaction summary")
-            {
-                PrecedingSummaryMessageId = first.SummaryMessageId,
-            };
+            var first = CreateCompactionRegionDescriptor("msg-first", "marker-1", 1, 1, "msg-summary-1", "Goal Preserve Markdown");
+            var second = CreateCompactionRegionDescriptor(
+                "msg-second",
+                "marker-2",
+                1,
+                1,
+                "msg-summary-2",
+                "Second compaction summary",
+                precedingSummaryMessageId: first.SummaryMessageId);
             var tail = CreateTestMessage("msg-tail", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("current tail")]);
             fakeSession.Messages = [tail];
             fakeSession.TranscriptBaseline = new OpenCodeTranscriptBaseline([first, second]);
@@ -1917,11 +2056,15 @@ public sealed partial class OpenCodeControlTests
         {
             var fakeSession = FakeSession.CreateReady();
             var tail = CreateTestMessage("msg-tail", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("current tail")]);
-            var first = new OpenCodeCompactionRegionDescriptor("msg-compact-1", "marker-1", 1, 1, "msg-summary-1", "First");
-            var second = new OpenCodeCompactionRegionDescriptor("msg-compact-2", "marker-2", 1, 1, "msg-summary-2", "Second")
-            {
-                PrecedingSummaryMessageId = first.SummaryMessageId,
-            };
+            var first = CreateCompactionRegionDescriptor("msg-compact-1", "marker-1", 1, 1, "msg-summary-1", "First");
+            var second = CreateCompactionRegionDescriptor(
+                "msg-compact-2",
+                "marker-2",
+                1,
+                1,
+                "msg-summary-2",
+                "Second",
+                precedingSummaryMessageId: first.SummaryMessageId);
             fakeSession.Messages = [tail];
             fakeSession.TranscriptBaseline = new OpenCodeTranscriptBaseline([first, second]);
             fakeSession.Capabilities = fakeSession.Capabilities with { SupportsCompactionRecall = true };
@@ -2100,7 +2243,7 @@ public sealed partial class OpenCodeControlTests
 
         summary.RestoreExpansionState(isExpanded: true, hasOperatorExpansionState: true);
         var applied = summary.ApplySelectedRegion(new OpenCodeCompactionRegionBody(
-            new OpenCodeCompactionRegionDescriptor("msg-start", "marker-other", 1, 1, "msg-summary", "Summary preview"),
+            CreateCompactionRegionDescriptor("msg-start", "marker-other", 1, 1, "msg-summary", "Summary preview"),
             OpenCodeCompactionRegionBodyStatus.Complete,
             [CreateTestMessage("msg-runtime-archive", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("runtime archive")])],
             null));
@@ -2426,14 +2569,13 @@ public sealed partial class OpenCodeControlTests
 
     [Fact]
     [Trait("Risk", "TranscriptRendering")]
-    public void ResolveStreamingMarkdownMessageIdKeepsUnfinishedAssistantBehindQueuedUserAndSupplementRows()
+    public void ResolveStreamingMarkdownMessageIdKeepsUnfinishedAssistantBehindQueuedUser()
     {
         var projected = new[]
         {
             CreateTestMessage("msg-initial", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Initial prompt")]),
             CreateTestMessage("msg-assistant-streaming", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("# Still answering", OpenCodeTextFormat.Markdown)]),
             CreateTestMessage("msg-follow-up", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Steer this run")]),
-            CreateTestMessage(OpenCodeTranscriptProjectionKeys.CreateActivityMessageId("tool:call-bash"), OpenCodeMessageRole.Assistant, []),
         };
         var options = OpenCodeMessageRenderOptions.Create(
             new OpenCodeSessionCapabilities { SupportsMarkdown = true },
@@ -3232,7 +3374,7 @@ public sealed partial class OpenCodeControlTests
                 new OpenCodeMessage("msg-compact", OpenCodeMessageRole.User, now.AddMinutes(-1), [new OpenCodeCompactionMessagePart(true, false) { MarkerId = "marker-1", TailStartMessageId = "tail-1" }], new OpenCodeMessageMetadata(null, null), Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
                 new OpenCodeMessage("msg-summary", OpenCodeMessageRole.Assistant, now, [new OpenCodeTextMessagePart("Summary body")], new OpenCodeMessageMetadata(null, null) { ParentMessageId = "msg-compact", IsSummaryMessage = true }, Array.Empty<OpenCodeDiagnosticItem>(), OpenCodeMessageActionAvailability.None),
             };
-            var descriptor = new OpenCodeCompactionRegionDescriptor("msg-earlier-archive-start", "marker-1", 2, 2, "msg-summary", "Summary preview");
+            var descriptor = CreateCompactionRegionDescriptor("msg-earlier-region-start", "marker-1", 2, 2, "msg-summary", "Summary preview");
             var current = new[] { tail[^1] };
             fakeSession.Messages = current;
             fakeSession.Capabilities = fakeSession.Capabilities with
@@ -3375,7 +3517,7 @@ public sealed partial class OpenCodeControlTests
             };
             var importSession = FakeSession.CreateWithState(OpenCodeSessionState.Ready, "Ready");
             importSession.TranscriptBaseline = new OpenCodeTranscriptBaseline(
-                [new OpenCodeCompactionRegionDescriptor("msg-start", "marker-1", 2, 2, "msg-summary", "Summary preview")]);
+                [CreateCompactionRegionDescriptor("msg-start", "marker-1", 2, 2, "msg-summary", "Summary preview")]);
             var control = new OpenCodeControl { Session = importSession };
             var window = new Window { Width = 900, Height = 700, Content = control };
 
@@ -3393,7 +3535,7 @@ public sealed partial class OpenCodeControlTests
             Assert.DoesNotContain(exportedKeys, key => key.StartsWith("v1:compaction-summary|", StringComparison.Ordinal));
             Assert.DoesNotContain(exportedKeys, key => key.StartsWith("v1:reasoning|", StringComparison.Ordinal));
             Assert.DoesNotContain(exportedKeys, key => key.StartsWith("v1:unknown|", StringComparison.Ordinal));
-            Assert.Contains(unloadedToolKey, exportedKeys);
+            Assert.DoesNotContain(unloadedToolKey, exportedKeys);
 
             window.Close();
             await importSession.DisposeAsync();
@@ -3475,6 +3617,322 @@ public sealed partial class OpenCodeControlTests
             await WaitUntilAsync(() => !ReadViewModelMessages(importControl).Any(), TimeSpan.FromSeconds(2));
             var retiredSnapshot = await importControl.ExportSessionSnapshotAsync();
             Assert.Empty(retiredSnapshot.TranscriptPresentationState?.DetailExpansionStates ?? []);
+
+            importWindow.Close();
+            await exportSession.DisposeAsync();
+            await importSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public void PersistentExpansionKeysAcceptExactOwnerFamiliesAndRejectMalformedShapes()
+    {
+        var working = OpenCodeTranscriptProjectionKeys.CreateWorkingExpansionKey(
+            OpenCodeTranscriptProjectionKeys.CreateWorkingMessageId("msg-working-owner", "span-1"));
+        var generated = OpenCodeTranscriptProjectionKeys.CreateGeneratedContextExpansionKey("msg-generated-owner", 2);
+        var toolCall = OpenCodeTranscriptProjectionKeys.CreateToolCallExpansionKey("msg-tool-owner", "call-1");
+        var toolOrdinal = OpenCodeTranscriptProjectionKeys.CreateToolOrdinalExpansionKey("msg-ordinal-owner", 3, "bash");
+
+        AssertPersistentOwner(working, "msg-working-owner");
+        AssertPersistentOwner(generated, "msg-generated-owner");
+        AssertPersistentOwner(toolCall, "msg-tool-owner");
+        AssertPersistentOwner(toolOrdinal, "msg-ordinal-owner");
+
+        foreach (var malformed in new[]
+                 {
+                     "v1:working|message:msg-not-synthetic",
+                     "v1:generated-context|message:msg-owner|part:01",
+                     "v1:generated-context|message:msg-owner|part:-1",
+                     "v2:tool|m:not*base64|c:Y2FsbA",
+                     "v2:tool|m:bXNn|o:0|n:YmFzaA|extra:value",
+                 })
+        {
+            Assert.False(OpenCodeTranscriptProjectionKeys.TryGetPersistentOwnerMessageId(malformed, out _));
+        }
+
+        static void AssertPersistentOwner(string key, string expectedOwner)
+        {
+            Assert.True(OpenCodeTranscriptProjectionKeys.TryGetPersistentOwnerMessageId(key, out var owner));
+            Assert.Equal(expectedOwner, owner);
+        }
+    }
+
+    [Fact]
+    public async Task PresentationOwnerInventoryTracksOnlyRenderedSemanticOwnersAcrossLiveAndSnapshotState()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var ordinaryCarrier = ToolMessage("msg-ordinary-carrier", "call-ordinary", now.AddMinutes(-8));
+        var replayCarrier = ToolMessage("msg-replay-carrier", "call-replay", now.AddMinutes(-7));
+        var workingTool = ToolMessage("msg-working-tool", "call-working", now.AddMinutes(-6));
+        var workingContext = ToolMessage("msg-working-context", "call-context", now.AddMinutes(-5));
+        var finalCarrier = ToolMessage("msg-final-carrier", "call-final", now.AddMinutes(-4));
+        var currentRows = new[]
+        {
+            new OpenCodeTranscriptSemanticRow("msg-ordinary-rendered", OpenCodeTranscriptSemanticRowKind.Ordinary, ordinaryCarrier)
+            {
+                SourceMessageId = "msg-ordinary-associated",
+            },
+            new OpenCodeTranscriptSemanticRow("msg-replay-rendered", OpenCodeTranscriptSemanticRowKind.Replay, replayCarrier)
+            {
+                SourceMessageId = "msg-replay-associated",
+            },
+            new OpenCodeTranscriptSemanticRow(workingTool.Id, OpenCodeTranscriptSemanticRowKind.Working, workingTool)
+            {
+                SourceMessageId = "msg-working-outer",
+            },
+            new OpenCodeTranscriptSemanticRow(workingContext.Id, OpenCodeTranscriptSemanticRowKind.Working, workingContext)
+            {
+                SourceMessageId = "msg-working-outer",
+            },
+            new OpenCodeTranscriptSemanticRow("msg-final-rendered", OpenCodeTranscriptSemanticRowKind.Final, finalCarrier)
+            {
+                SourceMessageId = "msg-final-associated",
+            },
+        };
+
+        var selectedOrdinary = ToolMessage("msg-selected-ordinary-carrier", "call-selected", now.AddMinutes(-3));
+        var selectedWorking = ToolMessage("msg-selected-working", "call-selected-working", now.AddMinutes(-2));
+        var suppressedContinuation = ToolMessage("msg-selected-continuation-carrier", "call-suppressed", now.AddMinutes(-1));
+        var selectedRows = new[]
+        {
+            new OpenCodeTranscriptSemanticRow("msg-selected-ordinary-rendered", OpenCodeTranscriptSemanticRowKind.Ordinary, selectedOrdinary)
+            {
+                SourceMessageId = "msg-selected-associated",
+            },
+            new OpenCodeTranscriptSemanticRow(selectedWorking.Id, OpenCodeTranscriptSemanticRowKind.Working, selectedWorking)
+            {
+                SourceMessageId = "msg-selected-working-outer",
+            },
+        };
+        var predecessorMessage = ToolMessage("msg-predecessor-carrier", "call-predecessor", now);
+        var predecessorRow = new OpenCodeTranscriptSemanticRow(
+            "msg-predecessor-rendered",
+            OpenCodeTranscriptSemanticRowKind.PrecedingSummary,
+            predecessorMessage)
+        {
+            SourceMessageId = "msg-predecessor-associated",
+        };
+        var descriptor = CreateCompactionRegionDescriptor(
+            "msg-selected-ordinary-rendered",
+            "marker-1",
+            3,
+            2,
+            "msg-summary",
+            "Summary");
+        var session = FakeSession.CreateReady("ses-owner-a");
+        session.Messages = currentRows.Select(static row => row.Message).ToArray();
+        session.TranscriptBaseline = new OpenCodeTranscriptBaseline([descriptor]) { CurrentRows = currentRows };
+        session.CompactionRegionResult = new OpenCodeCompactionRegionBody(
+            descriptor,
+            OpenCodeCompactionRegionBodyStatus.Complete,
+            [selectedOrdinary, selectedWorking, suppressedContinuation])
+        {
+            Rows = selectedRows,
+            PrecedingSummaryRow = predecessorRow,
+        };
+        await session.SelectCompactionRegionAsync(descriptor);
+
+        var retained = new[]
+        {
+            OpenCodeTranscriptProjectionKeys.CreateToolCallExpansionKey("msg-ordinary-rendered", "call-ordinary"),
+            OpenCodeTranscriptProjectionKeys.CreateToolCallExpansionKey("msg-replay-rendered", "call-replay"),
+            OpenCodeTranscriptProjectionKeys.CreateWorkingExpansionKey(
+                OpenCodeTranscriptProjectionKeys.CreateWorkingMessageId("msg-working-outer", "span-current")),
+            OpenCodeTranscriptProjectionKeys.CreateToolCallExpansionKey("msg-working-tool", "call-working"),
+            OpenCodeTranscriptProjectionKeys.CreateToolCallExpansionKey("msg-working-context", "call-context"),
+            OpenCodeTranscriptProjectionKeys.CreateToolCallExpansionKey("msg-final-rendered", "call-final"),
+            OpenCodeTranscriptProjectionKeys.CreateToolCallExpansionKey("msg-selected-ordinary-rendered", "call-selected"),
+            OpenCodeTranscriptProjectionKeys.CreateWorkingExpansionKey(
+                OpenCodeTranscriptProjectionKeys.CreateWorkingMessageId("msg-selected-working-outer", "span-selected")),
+            OpenCodeTranscriptProjectionKeys.CreateToolCallExpansionKey("msg-selected-working", "call-selected-working"),
+            OpenCodeTranscriptProjectionKeys.CreateToolCallExpansionKey("msg-predecessor-rendered", "call-predecessor"),
+        };
+        var rejectedAliases = new[]
+        {
+            OpenCodeTranscriptProjectionKeys.CreateToolCallExpansionKey("msg-ordinary-carrier", "call-ordinary"),
+            OpenCodeTranscriptProjectionKeys.CreateToolCallExpansionKey("msg-ordinary-associated", "call-associated"),
+            OpenCodeTranscriptProjectionKeys.CreateToolCallExpansionKey("msg-replay-carrier", "call-replay"),
+            OpenCodeTranscriptProjectionKeys.CreateToolCallExpansionKey("msg-replay-associated", "call-replay"),
+            OpenCodeTranscriptProjectionKeys.CreateToolCallExpansionKey("msg-final-carrier", "call-final"),
+            OpenCodeTranscriptProjectionKeys.CreateToolCallExpansionKey("msg-final-associated", "call-associated"),
+            OpenCodeTranscriptProjectionKeys.CreateToolCallExpansionKey("msg-selected-ordinary-carrier", "call-selected"),
+            OpenCodeTranscriptProjectionKeys.CreateToolCallExpansionKey("msg-selected-associated", "call-associated"),
+            OpenCodeTranscriptProjectionKeys.CreateToolCallExpansionKey("msg-selected-continuation-carrier", "call-suppressed"),
+            OpenCodeTranscriptProjectionKeys.CreateToolCallExpansionKey("msg-predecessor-carrier", "call-predecessor"),
+            OpenCodeTranscriptProjectionKeys.CreateToolCallExpansionKey("msg-predecessor-associated", "call-associated"),
+            OpenCodeTranscriptProjectionKeys.CreateToolCallExpansionKey("msg-never-materialized", "call-unloaded"),
+        };
+        var viewModel = new OpenCodeControlViewModel();
+        viewModel.ImportTranscriptPresentationState(new OpenCodeTranscriptPresentationState(
+            retained.Concat(rejectedAliases)
+                .Select(key => new OpenCodeTranscriptDetailExpansionState(key, true, now))
+                .ToArray()));
+
+        SyncTranscript(viewModel, session);
+        Assert.Equal(retained.OrderBy(static key => key, StringComparer.Ordinal), ExportedKeys(viewModel));
+
+        await session.SelectCompactionRegionAsync(null);
+        SyncTranscript(viewModel, session);
+        var currentRetained = retained.Take(6).ToArray();
+        Assert.Equal(currentRetained.OrderBy(static key => key, StringComparer.Ordinal), ExportedKeys(viewModel));
+
+        session.PhysicallyRetiredTranscriptOwnerIds = new HashSet<string>(["msg-ordinary-rendered"], StringComparer.Ordinal);
+        SyncTranscript(viewModel, session);
+        Assert.Equal(currentRetained.Skip(1).OrderBy(static key => key, StringComparer.Ordinal), ExportedKeys(viewModel));
+
+        session.PhysicallyRetiredTranscriptOwnerIds = new HashSet<string>(StringComparer.Ordinal);
+        viewModel.ImportTranscriptPresentationState(new OpenCodeTranscriptPresentationState(
+            [new OpenCodeTranscriptDetailExpansionState(retained[0], true, now)]));
+        SyncTranscript(viewModel, session);
+        Assert.Equal([retained[0]], ExportedKeys(viewModel));
+
+        var replacement = FakeSession.CreateReady("ses-owner-b");
+        replacement.Messages = [ToolMessage("msg-replacement", "call-replacement", now.AddMinutes(1))];
+        SyncTranscript(viewModel, replacement);
+        Assert.Empty(ExportedKeys(viewModel));
+
+        await session.DisposeAsync();
+        await replacement.DisposeAsync();
+
+        static string[] ExportedKeys(OpenCodeControlViewModel viewModel) =>
+            viewModel.ExportTranscriptPresentationState()?.DetailExpansionStates
+                .Select(state => state.DetailKey)
+                .OrderBy(static key => key, StringComparer.Ordinal)
+                .ToArray() ?? [];
+
+        static void SyncTranscript(OpenCodeControlViewModel viewModel, IOpenCodeSession session) =>
+            viewModel.SyncFromSession(
+                session,
+                OpenCodeControlSyncScope.Transcript,
+                Array.Empty<OpenCodeSessionBoundTask>(),
+                OpenCodeFeatureToggles.Default,
+                diagnosticsEnabled: false,
+                allowUserInput: true,
+                allowMutationAffordances: true,
+                allowMonitorChildSessionApprovalActions: false,
+                fixedHeaderTitle: null);
+
+        static OpenCodeMessage ToolMessage(string id, string callId, DateTimeOffset createdAt) =>
+            new(
+                id,
+                OpenCodeMessageRole.Assistant,
+                createdAt,
+                [new OpenCodeToolMessagePart(callId, "bash", OpenCodeToolStatus.Completed, "Tool", "output", null)],
+                new OpenCodeMessageMetadata(null, null),
+                Array.Empty<OpenCodeDiagnosticItem>(),
+                OpenCodeMessageActionAvailability.Copy);
+    }
+
+    [Fact]
+    public async Task ReplayStableOwnerAloneSurvivesLiveReconciliationAndPresentationSnapshotRoundTrip()
+    {
+        await _session.Dispatch(async () =>
+        {
+            const string stableId = "msg-replay-stable";
+            const string sourceMessageId = "msg-replay-source";
+            const string carrierId = "msg-replay-carrier";
+            var now = DateTimeOffset.UtcNow;
+            var generatedContext = new OpenCodeTextMessagePart(new string('g', 16 * 1024))
+            {
+                Metadata = new Dictionary<string, string>
+                {
+                    ["source"] = "host_visible_context",
+                    ["label"] = "Generated replay context",
+                },
+            };
+            var carrier = new OpenCodeMessage(
+                carrierId,
+                OpenCodeMessageRole.Assistant,
+                now,
+                [
+                    generatedContext,
+                    new OpenCodeToolMessagePart(string.Empty, "bash", OpenCodeToolStatus.Completed, "Replay tool", "output", null),
+                ],
+                new OpenCodeMessageMetadata(null, null),
+                Array.Empty<OpenCodeDiagnosticItem>(),
+                OpenCodeMessageActionAvailability.Copy);
+
+            static OpenCodeTranscriptSemanticRow ReplayRow(OpenCodeMessage message) =>
+                new(stableId, OpenCodeTranscriptSemanticRowKind.Replay, message)
+                {
+                    SourceMessageId = sourceMessageId,
+                };
+
+            static FakeSession CreateSession(OpenCodeMessage message)
+            {
+                var session = FakeSession.CreateReady();
+                session.Messages = [message];
+                session.TranscriptBaseline = new OpenCodeTranscriptBaseline(Array.Empty<OpenCodeCompactionRegionDescriptor>())
+                {
+                    CurrentRows = [ReplayRow(message)],
+                };
+                return session;
+            }
+
+            static (object GeneratedContext, object Tool) ReadDetails(OpenCodeControl control)
+            {
+                var replay = Assert.Single(ReadViewModelMessages(control));
+                Assert.Equal(stableId, ReadProperty<string>(replay, "Id"));
+                var blocks = ReadTranscriptBlocks(replay).ToArray();
+                var generated = ReadProperty<object>(Assert.Single(blocks, block => ReadEnumName(block, "Kind") == "GeneratedContext"), "GeneratedContext");
+                var tool = ReadProperty<object>(Assert.Single(blocks, block => ReadEnumName(block, "Kind") == "Tool"), "Tool");
+                return (generated, tool);
+            }
+
+            var stableGeneratedKey = OpenCodeTranscriptProjectionKeys.CreateGeneratedContextExpansionKey(stableId, 0);
+            var stableOrdinalToolKey = OpenCodeTranscriptProjectionKeys.CreateToolOrdinalExpansionKey(stableId, 0, "bash");
+            var exportSession = CreateSession(carrier);
+            var exportControl = new OpenCodeControl { Session = exportSession };
+            var exportWindow = new Window { Width = 900, Height = 700, Content = exportControl };
+            exportWindow.Show();
+            await Task.Delay(100);
+
+            var exportDetails = ReadDetails(exportControl);
+            InvokeNonPublicHandler(exportControl, "OnTranscriptDetailToggleClick", new Button { CommandParameter = exportDetails.GeneratedContext }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            InvokeNonPublicHandler(exportControl, "OnToolDetailToggleClick", new Button { CommandParameter = exportDetails.Tool }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(50);
+            Assert.True(ReadProperty<bool>(exportDetails.GeneratedContext, "IsExpanded"));
+            Assert.True(ReadProperty<bool>(exportDetails.Tool, "IsExpanded"));
+
+            exportSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+            await Task.Delay(100);
+            exportDetails = ReadDetails(exportControl);
+            Assert.True(ReadProperty<bool>(exportDetails.GeneratedContext, "IsExpanded"));
+            Assert.True(ReadProperty<bool>(exportDetails.Tool, "IsExpanded"));
+
+            var snapshot = await exportControl.ExportSessionSnapshotAsync();
+            var stableStates = snapshot.TranscriptPresentationState!.DetailExpansionStates;
+            Assert.Equal([stableGeneratedKey, stableOrdinalToolKey], stableStates.Select(static state => state.DetailKey).OrderBy(static key => key, StringComparer.Ordinal));
+            Assert.All(stableStates, static state => Assert.True(state.IsExpanded));
+            exportWindow.Close();
+
+            var aliases = new[]
+            {
+                OpenCodeTranscriptProjectionKeys.CreateGeneratedContextExpansionKey(sourceMessageId, 0),
+                OpenCodeTranscriptProjectionKeys.CreateToolOrdinalExpansionKey(sourceMessageId, 0, "bash"),
+                OpenCodeTranscriptProjectionKeys.CreateGeneratedContextExpansionKey(carrierId, 0),
+                OpenCodeTranscriptProjectionKeys.CreateToolOrdinalExpansionKey(carrierId, 0, "bash"),
+            };
+            var importedState = new OpenCodeTranscriptPresentationState(
+                stableStates.Concat(aliases.Select(key => new OpenCodeTranscriptDetailExpansionState(key, true, now))).ToArray());
+            var importSession = CreateSession(carrier);
+            var importControl = new OpenCodeControl { Session = importSession };
+            var importWindow = new Window { Width = 900, Height = 700, Content = importControl };
+            importWindow.Show();
+            await importControl.ImportSessionSnapshotAsync(snapshot with { TranscriptPresentationState = importedState });
+            await Task.Delay(150);
+
+            var importDetails = ReadDetails(importControl);
+            Assert.True(ReadProperty<bool>(importDetails.GeneratedContext, "IsExpanded"));
+            Assert.True(ReadProperty<bool>(importDetails.Tool, "IsExpanded"));
+            var reexported = await importControl.ExportSessionSnapshotAsync();
+            var reexportedKeys = reexported.TranscriptPresentationState!.DetailExpansionStates
+                .Select(static state => state.DetailKey)
+                .OrderBy(static key => key, StringComparer.Ordinal)
+                .ToArray();
+            Assert.Equal([stableGeneratedKey, stableOrdinalToolKey], reexportedKeys);
+            Assert.DoesNotContain(reexportedKeys, aliases.Contains);
 
             importWindow.Close();
             await exportSession.DisposeAsync();

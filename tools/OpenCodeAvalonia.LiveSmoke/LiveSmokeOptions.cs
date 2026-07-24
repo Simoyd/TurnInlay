@@ -10,7 +10,7 @@ internal sealed record LiveSmokeOptions(
     string? SetupPrompt,
     bool CompactAfterSetup,
     bool VerifyTranscriptRegions,
-    bool VerifyRepeatedCompactionArchives,
+    bool VerifyRepeatedCompactionRegions,
     string Agent,
     string ProviderId,
     string ModelId,
@@ -38,7 +38,7 @@ internal sealed record LiveSmokeOptions(
         var enableBackgroundSubagents = false;
         var compactAfterSetup = false;
         var verifyTranscriptRegions = false;
-        var verifyRepeatedCompactionArchives = false;
+        var verifyRepeatedCompactionRegions = false;
         for (var index = 0; index < args.Count; index++)
         {
             var argument = args[index];
@@ -108,15 +108,15 @@ internal sealed record LiveSmokeOptions(
                 continue;
             }
 
-            if (argument == "--verify-repeated-compaction-archives")
+            if (argument == "--verify-repeated-compaction-regions")
             {
-                if (verifyRepeatedCompactionArchives)
+                if (verifyRepeatedCompactionRegions)
                 {
-                    error = "--verify-repeated-compaction-archives may be supplied only once.";
+                    error = "--verify-repeated-compaction-regions may be supplied only once.";
                     return false;
                 }
 
-                verifyRepeatedCompactionArchives = true;
+                verifyRepeatedCompactionRegions = true;
                 continue;
             }
 
@@ -209,20 +209,20 @@ internal sealed record LiveSmokeOptions(
             return false;
         }
 
-        if (verifyRepeatedCompactionArchives && string.IsNullOrWhiteSpace(setupPrompt))
+        if (verifyRepeatedCompactionRegions && string.IsNullOrWhiteSpace(setupPrompt))
         {
-            error = "--verify-repeated-compaction-archives requires --setup-prompt.";
+            error = "--verify-repeated-compaction-regions requires --setup-prompt.";
             return false;
         }
 
-        if (verifyRepeatedCompactionArchives
+        if (verifyRepeatedCompactionRegions
             && (compactAfterSetup
                 || verifyTranscriptRegions
                 || stopOnGenericTask
                 || detachControlDuringTask
                 || !string.IsNullOrWhiteSpace(inactiveWorkspacePrompt)))
         {
-            error = "--verify-repeated-compaction-archives cannot be combined with compact-setup, generic-task-stop, detach, or inactive-workspace modes.";
+            error = "--verify-repeated-compaction-regions cannot be combined with compact-setup, generic-task-stop, detach, or inactive-workspace modes.";
             return false;
         }
 
@@ -234,7 +234,7 @@ internal sealed record LiveSmokeOptions(
             string.IsNullOrWhiteSpace(setupPrompt) ? null : setupPrompt.Trim(),
             compactAfterSetup,
             verifyTranscriptRegions,
-            verifyRepeatedCompactionArchives,
+            verifyRepeatedCompactionRegions,
             agent.Trim(),
             model[..separator].Trim(),
             model[(separator + 1)..].Trim(),

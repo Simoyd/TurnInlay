@@ -17,6 +17,7 @@ internal static class OpenCodeSelectedEventCoalescer
             || !TryReadKey(currentPayload, out var current)
             || !TryReadKey(nextPayload, out var next)
             || current.Kind != next.Kind
+            || !string.Equals(current.SessionId, next.SessionId, StringComparison.Ordinal)
             || !string.Equals(current.MessageId, next.MessageId, StringComparison.Ordinal)
             || !string.Equals(current.PartId, next.PartId, StringComparison.Ordinal))
         {
@@ -28,8 +29,7 @@ internal static class OpenCodeSelectedEventCoalescer
             return true;
         }
 
-        if (!string.Equals(current.SessionId, next.SessionId, StringComparison.Ordinal)
-            || !string.Equals(current.Field, next.Field, StringComparison.Ordinal))
+        if (!string.Equals(current.Field, next.Field, StringComparison.Ordinal))
         {
             return false;
         }

@@ -87,11 +87,11 @@ internal static class Program
             options.SetupPrompt,
             options.CompactAfterSetup,
             options.VerifyTranscriptRegions,
-            options.VerifyRepeatedCompactionArchives,
+            options.VerifyRepeatedCompactionRegions,
             options.Agent,
             $"{options.ProviderId}/{options.ModelId}",
             options.Variant,
-            options.VerifyRepeatedCompactionArchives && submission?.Completed == true
+            options.VerifyRepeatedCompactionRegions && submission?.Completed == true
                 ? 4
                 : (submission?.SetupPromptSubmitted == true ? 1 : 0)
                   + (submission?.ParentSubmitted == true ? 1 : 0)
@@ -185,12 +185,12 @@ internal static class Program
             uiHost.Attach(session);
             diagnosticCollector = new LiveSmokeDiagnosticCollector(tokens, DateTimeOffset.UtcNow);
 
-            if (options.VerifyRepeatedCompactionArchives)
+            if (options.VerifyRepeatedCompactionRegions)
             {
                 const string firstPostCompactionPrompt = "output pong";
                 const string secondPostCompactionPrompt = "output pong again";
 
-                async Task<OpenCodeMessage?> SubmitArchiveScenarioPromptAsync(string prompt, string frameLabel)
+                async Task<OpenCodeMessage?> SubmitCompactionScenarioPromptAsync(string prompt, string frameLabel)
                 {
                     await CaptureFrameAsync(frames.Count, $"before-{frameLabel}", runRoot, session, control, uiHost, tokens, frames, diagnosticCollector, false, cancellationToken);
                     var assistantIds = session.Messages
@@ -217,13 +217,13 @@ internal static class Program
                     return observation.LatestAssistant;
                 }
 
-                Console.Error.WriteLine("Submitting the first two turns for the first compacted archive.");
+                Console.Error.WriteLine("Submitting the first two turns for the first compacted region.");
                 setupSubmitted = true;
-                await SubmitArchiveScenarioPromptAsync(options.SetupPrompt!, "first-archive-prompt-1");
+                await SubmitCompactionScenarioPromptAsync(options.SetupPrompt!, "first-region-prompt-1");
                 submitted = true;
-                await SubmitArchiveScenarioPromptAsync(options.Prompt, "first-archive-prompt-2");
+                await SubmitCompactionScenarioPromptAsync(options.Prompt, "first-region-prompt-2");
 
-                Console.Error.WriteLine("Creating and verifying the first complete multi-turn compacted archive.");
+                Console.Error.WriteLine("Creating and verifying the first complete multi-turn compacted region.");
                 await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Compact, cancellationToken);
                 await WaitForSessionReadyAsync(session, cancellationToken);
                 await uiHost.WaitForCompactionRegionCountAsync(1, cancellationToken);
@@ -233,11 +233,11 @@ internal static class Program
                 await CaptureFrameAsync(frames.Count, "first-compaction-expanded", runRoot, session, control, uiHost, tokens, frames, diagnosticCollector, false, cancellationToken);
                 await uiHost.CollapseCompactionRegionAsync(0, cancellationToken);
 
-                Console.Error.WriteLine("Submitting the two turns for the second compacted archive.");
-                await SubmitArchiveScenarioPromptAsync(firstPostCompactionPrompt, "second-archive-prompt-1");
-                var latestAssistant = await SubmitArchiveScenarioPromptAsync(secondPostCompactionPrompt, "second-archive-prompt-2");
+                Console.Error.WriteLine("Submitting the two turns for the second compacted region.");
+                await SubmitCompactionScenarioPromptAsync(firstPostCompactionPrompt, "second-region-prompt-1");
+                var latestAssistant = await SubmitCompactionScenarioPromptAsync(secondPostCompactionPrompt, "second-region-prompt-2");
 
-                Console.Error.WriteLine("Creating and independently verifying both compacted archives.");
+                Console.Error.WriteLine("Creating and independently verifying both compacted regions.");
                 await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Compact, cancellationToken);
                 await WaitForSessionReadyAsync(session, cancellationToken);
                 await uiHost.WaitForCompactionRegionCountAsync(2, cancellationToken);
@@ -388,8 +388,8 @@ internal static class Program
                 await CaptureFrameAsync(frames.Count, "regions-collapsed", runRoot, session, control, uiHost, tokens, frames, diagnosticCollector, false, cancellationToken);
                 Console.Error.WriteLine("Expanding the descriptor-backed Compacted region for recall proof.");
                 await uiHost.ExpandFirstCompactionRegionAsync(cancellationToken);
-                Console.Error.WriteLine("Expanding nested Working and tool details inside the Compacted archive.");
-                await uiHost.ExpandFirstArchiveWorkingAndToolDetailsAsync(cancellationToken);
+                Console.Error.WriteLine("Expanding nested Working and tool details inside the Compacted region.");
+                await uiHost.ExpandFirstCompactionWorkingAndToolDetailsAsync(cancellationToken);
                 await CaptureFrameAsync(frames.Count, "compaction-expanded", runRoot, session, control, uiHost, tokens, frames, diagnosticCollector, false, cancellationToken);
             }
             await diagnosticCollector.CaptureAsync(control, session, cancellationToken);
@@ -896,7 +896,7 @@ internal static class Program
         writer.WriteLine("  --setup-prompt <text>      Optional one-time target-session setup prompt before observation");
         writer.WriteLine("  --compact-after-setup      Compact the target session after the setup prompt completes");
         writer.WriteLine("  --verify-transcript-regions Expand and capture Working/Compacted regions; requires compact setup mode");
-        writer.WriteLine("  --verify-repeated-compaction-archives Submit four turns, compact twice, and verify both complete archives; requires --setup-prompt");
+        writer.WriteLine("  --verify-repeated-compaction-regions Submit four turns, compact twice, and verify both complete regions; requires --setup-prompt");
         writer.WriteLine("  --enable-background-subagents Use a dedicated authenticated sidecar with the experimental flag");
         writer.WriteLine("  --source-profile <path>    Default: ~/.local/state/opencodeavalonia/source-dev");
         writer.WriteLine("  --out <path>               Default: ./artifacts/live-smoke");
@@ -929,7 +929,7 @@ internal sealed record LiveSmokeEvidence(
     string? SetupPrompt,
     bool CompactAfterSetupRequested,
     bool VerifyTranscriptRegionsRequested,
-    bool VerifyRepeatedCompactionArchivesRequested,
+    bool VerifyRepeatedCompactionRegionsRequested,
     string Agent,
     string Model,
     string Variant,

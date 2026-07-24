@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Text;
 using System.Text.Json;
 using OpenCodeAvalonia.Core;
 
@@ -12,13 +13,16 @@ public sealed partial class OpenCodeRuntimeSession
     private readonly object _transcriptAcquisitionSync = new();
     private object? _transcriptPresentationOwner;
     private Task _presentationDrainTask = Task.CompletedTask;
-    private Task<LiveMessageSnapshot>? _baselineAcquisitionTask;
+    private Task<TranscriptBaselineAcquisitionResult>? _baselineAcquisitionTask;
     private string? _baselineAcquisitionSessionId;
     private CancellationTokenSource? _baselineAcquisitionCancellation;
+    private RuntimeEventConnectionOwnership _baselineConnectionOwnership;
     private Task? _selectedRegionAcquisitionTask;
-    private OpenCodeCompactionRegionDescriptor? _requestedCompactionRegion;
+    private LatestSelectedRegionDemand? _latestSelectedRegionDemand;
     private CancellationTokenSource? _selectedRegionCancellation;
+    private RuntimeEventConnectionOwnership _selectedConnectionOwnership;
     private long _selectedRegionGeneration;
+    private long _selectedRegionDemandGeneration;
     private long _transcriptBaselineDemandRevision;
     private long _baselineAcquisitionGeneration;
     private bool _transcriptCatalogDirty;
@@ -38,8 +42,12 @@ public sealed partial class OpenCodeRuntimeSession
         LiveMessageSnapshot fetched,
         long attemptStartRevision,
         IReadOnlySet<string>? exactScopeMessageIds = null,
-        Func<string, bool>? additionalExactScope = null)
+        Func<OpenCodeMessage, bool>? additionalExactScope = null)
     {
+        var originalPromptState = CapturePromptConvergenceState();
+        InstallPromptConvergenceState(originalPromptState.Copy());
+        try
+        {
         var acquisition = _activeTranscriptAcquisition is { } active
             && active.StartRevision == attemptStartRevision
             ? active
@@ -63,6 +71,14 @@ public sealed partial class OpenCodeRuntimeSession
             }
         }
         var fetchedById = fetched.Messages.ToDictionary(static message => message.Id, StringComparer.Ordinal);
+        var resurrectedMessageIds = new HashSet<string>(StringComparer.Ordinal);
+        var stagedRemovedMessageIds = new HashSet<string>(StringComparer.Ordinal);
+        var stagedRemovedPartKeys = new HashSet<(string MessageId, string PartId)>();
+        var stagedClearedMessageUpdateIds = new HashSet<string>(StringComparer.Ordinal);
+        var stagedClearedDeltaAccumulatorKeys = new HashSet<(string MessageId, string PartId)>();
+        var resurrectedPartKeys = new HashSet<(string MessageId, string PartId)>();
+        var baselineTemplate = fetched.Baseline ?? OpenCodeTranscriptBaseline.Empty;
+        var residentRegions = fetched.ResidentCompactionRegions ?? baselineTemplate.Regions;
         var result = new Dictionary<string, OpenCodeMessage>(StringComparer.Ordinal);
         var partIds = fetched.PartIdsByMessageId.ToDictionary(
             static pair => pair.Key,
@@ -73,6 +89,7 @@ public sealed partial class OpenCodeRuntimeSession
             : null;
         var optimisticPromptCoalesced = optimisticPrompt is not null
             && TryCoalesceEquivalentActivePendingSubmittedPrompt(fetched.Messages, partIds, optimisticPrompt);
+        var promptStateChanged = optimisticPromptCoalesced;
         var provisionalPromptSuppressed = false;
         if (optimisticPrompt is not null && !optimisticPromptCoalesced)
         {
@@ -80,6 +97,7 @@ public sealed partial class OpenCodeRuntimeSession
                 fetched.Messages,
                 partIds,
                 optimisticPrompt);
+            promptStateChanged |= provisionalPromptSuppressed;
         }
 
         foreach (var fetchedMessage in fetched.Messages)
@@ -98,11 +116,15 @@ public sealed partial class OpenCodeRuntimeSession
                 continue;
             }
 
-            if (_removedLiveMessageRevisions.TryGetValue(fetchedMessage.Id, out var removedRevision)
-                && removedRevision >= fetchedAttemptStartRevision)
+            if (_removedLiveMessageRevisions.TryGetValue(fetchedMessage.Id, out var removedRevision))
             {
-                partIds.Remove(fetchedMessage.Id);
-                continue;
+                if (removedRevision > fetchedAttemptStartRevision)
+                {
+                    partIds.Remove(fetchedMessage.Id);
+                    continue;
+                }
+
+                resurrectedMessageIds.Add(fetchedMessage.Id);
             }
 
             var live = residentMessages.FirstOrDefault(message => string.Equals(message.Id, fetchedMessage.Id, StringComparison.Ordinal));
@@ -134,6 +156,7 @@ public sealed partial class OpenCodeRuntimeSession
                     liveIds,
                     out var adoptedPrompt))
             {
+                promptStateChanged = true;
                 result[fetchedMessage.Id] = adoptedPrompt.Message;
                 partIds[fetchedMessage.Id] = adoptedPrompt.PartIds;
                 continue;
@@ -149,12 +172,19 @@ public sealed partial class OpenCodeRuntimeSession
             for (var index = mergedIds.Count - 1; index >= 0; index--)
             {
                 var fetchedPartId = mergedIds[index];
-                if (_removedLivePartRevisionsByMessageId.TryGetValue(fetchedMessage.Id, out var removedFetchedParts)
-                    && removedFetchedParts.TryGetValue(fetchedPartId, out var fetchedPartRemovedRevision)
+                var hasRemovedFetchedParts = _removedLivePartRevisionsByMessageId.TryGetValue(
+                    fetchedMessage.Id,
+                    out var removedFetchedParts);
+                if (hasRemovedFetchedParts
+                    && removedFetchedParts!.TryGetValue(fetchedPartId, out var fetchedPartRemovedRevision)
                     && fetchedPartRemovedRevision >= fetchedAttemptStartRevision)
                 {
                     mergedIds.RemoveAt(index);
                     mergedParts.RemoveAt(index);
+                }
+                else if (hasRemovedFetchedParts && removedFetchedParts!.ContainsKey(fetchedPartId))
+                {
+                    resurrectedPartKeys.Add((fetchedMessage.Id, fetchedPartId));
                 }
             }
 
@@ -182,19 +212,29 @@ public sealed partial class OpenCodeRuntimeSession
                               && touchedParts.TryGetValue(partId, out var touchedRevision)
                               && touchedRevision > fetchedAttemptStartRevision;
                 var accumulatorKey = (fetchedMessage.Id, partId);
+                var clearAccumulator = false;
                 if (fetchedIndex >= 0
                     && TryConvergeAccumulatedText(
                         mergedParts[fetchedIndex],
                         live.Parts[index],
                         accumulatorKey,
-                        out var accumulatedPart))
+                        out var accumulatedPart,
+                        out clearAccumulator))
                 {
                     mergedParts[fetchedIndex] = accumulatedPart;
                     continue;
                 }
+                if (clearAccumulator)
+                {
+                    stagedClearedDeltaAccumulatorKeys.Add(accumulatorKey);
+                }
 
                 if (!touched)
                 {
+                    if (fetchedIndex < 0)
+                    {
+                        stagedRemovedPartKeys.Add(accumulatorKey);
+                    }
                     continue;
                 }
 
@@ -229,7 +269,7 @@ public sealed partial class OpenCodeRuntimeSession
                 if (!hasCurrentAttemptEvent
                     && !mergedIds.Contains(accumulatorKey.PartId, StringComparer.Ordinal))
                 {
-                    _liveTextDeltaAccumulators.Remove(accumulatorKey);
+                    stagedClearedDeltaAccumulatorKeys.Add(accumulatorKey);
                 }
             }
 
@@ -249,9 +289,27 @@ public sealed partial class OpenCodeRuntimeSession
 
         foreach (var live in residentMessages)
         {
+            var inAuthoritativeScope = exactScopeMessageIds is null
+                ? residentRegions.LastOrDefault() is not { } scopeNewestRegion
+                  || IsAfterPhysicalPosition(live, scopeNewestRegion.MarkerCreatedAt, scopeNewestRegion.MarkerId)
+                : exactScopeMessageIds.Contains(live.Id) || additionalExactScope?.Invoke(live) == true;
+            var retainedByNewerEvent = acquisition?.RetainedParents.Contains(live.Id) == true
+                || _liveMessageUpdateRevisions.TryGetValue(live.Id, out var retainedMessageRevision)
+                   && retainedMessageRevision > attemptStartRevision
+                || _livePartUpdateRevisionsByMessageId.TryGetValue(live.Id, out var retainedPartRevisions)
+                   && retainedPartRevisions.Values.Any(revision => revision > attemptStartRevision)
+                || optimisticPrompt is not null && string.Equals(live.Id, optimisticPrompt.Id, StringComparison.Ordinal);
+            if (inAuthoritativeScope
+                && !result.ContainsKey(live.Id)
+                && !fetchedById.ContainsKey(live.Id)
+                && !retainedByNewerEvent)
+            {
+                stagedRemovedMessageIds.Add(live.Id);
+            }
+
             if (exactScopeMessageIds is not null
                 && !exactScopeMessageIds.Contains(live.Id)
-                && additionalExactScope?.Invoke(live.Id) != true
+                && additionalExactScope?.Invoke(live) != true
                 || result.ContainsKey(live.Id)
                 || fetchedById.ContainsKey(live.Id)
                 || optimisticPromptCoalesced && optimisticPrompt is not null && string.Equals(live.Id, optimisticPrompt.Id, StringComparison.Ordinal)
@@ -266,8 +324,9 @@ public sealed partial class OpenCodeRuntimeSession
                 continue;
             }
 
-            if (!_removedLiveMessageRevisions.TryGetValue(live.Id, out var removedRevision)
-                || removedRevision < attemptStartRevision)
+            if (!stagedRemovedMessageIds.Contains(live.Id)
+                && (!_removedLiveMessageRevisions.TryGetValue(live.Id, out var removedRevision)
+                    || removedRevision < attemptStartRevision))
             {
                 result[live.Id] = live;
                 partIds[live.Id] = GetLivePartIdsSnapshot(live, residentPartIds).ToList();
@@ -275,31 +334,63 @@ public sealed partial class OpenCodeRuntimeSession
         }
 
         var fetchedOrder = fetched.Messages.Select(static message => message.Id).ToHashSet(StringComparer.Ordinal);
+        var retainedMessages = result.Values
+            .Where(message => !fetchedOrder.Contains(message.Id))
+            .ToList();
+        retainedMessages.Sort(static (left, right) => ComparePhysicalPosition(
+            left.CreatedAt,
+            left.Id,
+            right.CreatedAt,
+            right.Id));
         var ordered = fetched.Messages
             .Where(message => result.ContainsKey(message.Id))
             .Select(message => result[message.Id])
-            .Concat(result.Values
-                .Where(message => !fetchedOrder.Contains(message.Id))
-                .OrderBy(static message => message.CreatedAt)
-                .ThenBy(static message => message.Id, StringComparer.Ordinal))
+            .Concat(retainedMessages)
             .ToArray();
-        var baselineTemplate = fetched.Baseline ?? OpenCodeTranscriptBaseline.Empty;
-        var residentRegions = fetched.ResidentCompactionRegions ?? baselineTemplate.Regions;
-        if (exactScopeMessageIds is null && residentRegions.LastOrDefault()?.MarkerId is { } newestMarkerId)
+        if (exactScopeMessageIds is null && residentRegions.LastOrDefault() is { } newestRegion)
         {
             ordered = ordered
-                .Where(message => string.CompareOrdinal(message.Id, newestMarkerId) > 0)
+                .Where(message => IsAfterPhysicalPosition(message, newestRegion.MarkerCreatedAt, newestRegion.MarkerId))
                 .ToArray();
             partIds = partIds
                 .Where(pair => ordered.Any(message => string.Equals(message.Id, pair.Key, StringComparison.Ordinal)))
                 .ToDictionary(static pair => pair.Key, static pair => pair.Value, StringComparer.Ordinal);
         }
-        foreach (var message in ordered)
+        var visibilityRevertMessageId = _revertMessageId;
+        var visibilityRevertPartId = _revertPartId;
+        var visibilityRevertPosition = _revertMessagePosition;
+        if (fetched.RevertCaptured
+            && string.Equals(visibilityRevertMessageId, fetched.RevertMessageId, StringComparison.Ordinal)
+            && string.Equals(visibilityRevertPartId, fetched.RevertPartId, StringComparison.Ordinal)
+            && visibilityRevertPosition is null)
         {
-            ClearLiveMessageUpdateState(message.Id);
+            visibilityRevertPosition = fetched.RevertPosition;
+            if (fetched.RevertPositionAttemptStartRevision is { } revertFrontier
+                && visibilityRevertMessageId is { Length: > 0 })
+            {
+                var precedence = ResolveOptionalExactCurrentStatePrecedence(
+                    visibilityRevertMessageId,
+                    revertFrontier);
+                if (precedence == OptionalExactCurrentState.Removed)
+                {
+                    visibilityRevertPosition = null;
+                }
+                else if (precedence == OptionalExactCurrentState.Present)
+                {
+                    visibilityRevertPosition = ResolveKnownPhysicalPosition(
+                        visibilityRevertMessageId,
+                        residentMessages.Concat(ordered).ToArray(),
+                        residentRegions);
+                }
+            }
         }
-
-        var visibleRegions = ApplyCatalogVisibility(residentRegions);
+        var existingReplaySourceIds = ApplyReplaySourceCurrentStatePrecedence(
+            fetched.ExistingReplaySourceMessageIds,
+            fetched.ReplaySourceAttemptStartRevisionsByMessageId);
+        var visibleRegions = ApplyCatalogVisibility(
+            residentRegions,
+            visibilityRevertMessageId,
+            visibilityRevertPosition);
         var baseline = baselineTemplate with
         {
             Regions = visibleRegions,
@@ -307,17 +398,85 @@ public sealed partial class OpenCodeRuntimeSession
                 ordered,
                 partIds,
                 ResolveCurrentSemanticOwnerMarkerId(ordered, residentRegions),
-                _revertMessageId,
-                _revertPartId,
-                fetched.ExistingReplaySourceMessageIds),
+                visibilityRevertMessageId,
+                visibilityRevertPartId,
+                existingReplaySourceIds),
         };
+        foreach (var message in ordered)
+        {
+            stagedClearedMessageUpdateIds.Add(message.Id);
+        }
         return fetched with
         {
             Messages = ordered,
             PartIdsByMessageId = partIds,
             Baseline = baseline,
             ResidentCompactionRegions = residentRegions,
+            ExistingReplaySourceMessageIds = existingReplaySourceIds,
+            RevertMessageId = visibilityRevertMessageId,
+            RevertPartId = visibilityRevertPartId,
+            RevertPosition = visibilityRevertPosition,
+            ResurrectedMessageIds = resurrectedMessageIds,
+            ConvergenceMutations = new TranscriptConvergenceMutations(
+                stagedRemovedMessageIds,
+                stagedRemovedPartKeys,
+                stagedClearedMessageUpdateIds,
+                stagedClearedDeltaAccumulatorKeys,
+                resurrectedMessageIds,
+                resurrectedPartKeys,
+                promptStateChanged ? CapturePromptConvergenceState() : null),
         };
+        }
+        finally
+        {
+            InstallPromptConvergenceState(originalPromptState);
+        }
+    }
+
+    private IReadOnlySet<string> ApplyReplaySourceCurrentStatePrecedence(
+        IReadOnlySet<string>? sourceIds,
+        IReadOnlyDictionary<string, long>? attemptStartRevisions)
+    {
+        var result = sourceIds is null
+            ? new HashSet<string>(StringComparer.Ordinal)
+            : new HashSet<string>(sourceIds, StringComparer.Ordinal);
+        if (attemptStartRevisions is null)
+        {
+            return result;
+        }
+
+        foreach (var pair in attemptStartRevisions)
+        {
+            switch (ResolveOptionalExactCurrentStatePrecedence(pair.Key, pair.Value))
+            {
+                case OptionalExactCurrentState.Present:
+                    result.Add(pair.Key);
+                    break;
+                case OptionalExactCurrentState.Removed:
+                    result.Remove(pair.Key);
+                    break;
+            }
+        }
+
+        return result;
+    }
+
+    private OptionalExactCurrentState ResolveOptionalExactCurrentStatePrecedence(
+        string messageId,
+        long attemptStartRevision)
+    {
+        var hasRemoval = _removedLiveMessageRevisions.TryGetValue(messageId, out var removalRevision)
+            && removalRevision > attemptStartRevision;
+        var hasCompleteUpdate = _liveMessageUpdateRevisions.TryGetValue(messageId, out var updateRevision)
+            && updateRevision > attemptStartRevision;
+        if (hasRemoval && (!hasCompleteUpdate || removalRevision >= updateRevision))
+        {
+            return OptionalExactCurrentState.Removed;
+        }
+
+        return hasCompleteUpdate
+            ? OptionalExactCurrentState.Present
+            : OptionalExactCurrentState.Unchanged;
     }
 
     private void MergeActiveAcquisitionOrphans(
@@ -367,9 +526,11 @@ public sealed partial class OpenCodeRuntimeSession
         OpenCodeMessagePart fetched,
         OpenCodeMessagePart live,
         (string MessageId, string PartId) key,
-        out OpenCodeMessagePart merged)
+        out OpenCodeMessagePart merged,
+        out bool clearAccumulator)
     {
         merged = fetched;
+        clearAccumulator = false;
         if (!_liveTextDeltaAccumulators.TryGetValue(key, out var accumulator))
         {
             return false;
@@ -389,25 +550,116 @@ public sealed partial class OpenCodeRuntimeSession
         };
         if (fetchedText is null || liveText is null || !string.Equals(liveText, accumulator.Value, StringComparison.Ordinal))
         {
-            _liveTextDeltaAccumulators.Remove(key);
+            clearAccumulator = true;
             return false;
         }
 
         if (string.Equals(fetchedText, accumulator.Value, StringComparison.Ordinal))
         {
-            _liveTextDeltaAccumulators.Remove(key);
+            clearAccumulator = true;
             return false;
         }
 
         if (fetchedText.StartsWith(accumulator.Base, StringComparison.Ordinal)
             && accumulator.Value.StartsWith(fetchedText, StringComparison.Ordinal))
         {
-            merged = live;
+            merged = (fetched, live) switch
+            {
+                (OpenCodeTextMessagePart fetchedTextPart, OpenCodeTextMessagePart liveTextPart) =>
+                    fetchedTextPart with { Text = liveTextPart.Text },
+                (OpenCodeReasoningMessagePart fetchedReasoningPart, OpenCodeReasoningMessagePart liveReasoningPart) =>
+                    fetchedReasoningPart with { Text = liveReasoningPart.Text },
+                _ => live,
+            };
             return true;
         }
 
-        _liveTextDeltaAccumulators.Remove(key);
+        clearAccumulator = true;
         return false;
+    }
+
+    private void ApplyStagedTranscriptConvergenceMutations(TranscriptConvergenceMutations? mutations)
+    {
+        if (mutations is null)
+        {
+            return;
+        }
+
+        if (mutations.PromptState is { } promptState)
+        {
+            InstallPromptConvergenceState(promptState);
+        }
+
+        foreach (var messageId in mutations.RemovedMessageIds)
+        {
+            var transition = new TranscriptLifecycleTransition(
+                TranscriptLifecycleTransitionKind.MessageRemoved,
+                messageId,
+                null,
+                default);
+            _ = ApplyTranscriptLifecycleTransition(ref _liveMessages, _livePartIdsByMessageId, transition);
+            _ = ApplySelectedRegionLifecycleTransition(transition);
+            MarkLiveMessageRemoved(messageId, publishRetirementSnapshot: false);
+        }
+
+        foreach (var key in mutations.RemovedPartKeys)
+        {
+            var transition = new TranscriptLifecycleTransition(
+                TranscriptLifecycleTransitionKind.PartRemoved,
+                key.MessageId,
+                key.PartId,
+                default);
+            _ = ApplyTranscriptLifecycleTransition(ref _liveMessages, _livePartIdsByMessageId, transition);
+            _ = ApplySelectedRegionLifecycleTransition(transition);
+            ClearLivePartUpdateState(key.MessageId, key.PartId);
+            MarkLivePartRemoved(key.MessageId, key.PartId);
+        }
+
+        foreach (var messageId in mutations.ClearedMessageUpdateIds)
+        {
+            ClearLiveMessageUpdateState(messageId);
+        }
+
+        foreach (var key in mutations.ClearedDeltaAccumulatorKeys)
+        {
+            _liveTextDeltaAccumulators.Remove(key);
+        }
+
+        ClearLiveMessageRemovalTombstones(
+            mutations.ResurrectedMessageIds,
+            publishRetirementSnapshot: false);
+        foreach (var key in mutations.ResurrectedPartKeys)
+        {
+            ClearLivePartRemovalTombstone(key.MessageId, key.PartId);
+        }
+    }
+
+    private PromptConvergenceState CapturePromptConvergenceState() => new(
+        _activeSubmittedPromptTurn,
+        _liveMessageUpdateRevisions,
+        _livePartUpdateRevisionsByMessageId,
+        _liveTextDeltaAccumulators,
+        _optimisticRollbackMessageIds,
+        _activePendingSubmittedPromptPreexistingMessageIds,
+        _retiredSubmittedPromptSourceMessageIds,
+        _activePendingSubmittedPromptProvisionalMessageId,
+        _activePendingSubmittedPromptProvisionalPartIdsByIndex,
+        _latestSubmittedPromptMessageId,
+        _cancelledPromptMessageId);
+
+    private void InstallPromptConvergenceState(PromptConvergenceState state)
+    {
+        _activeSubmittedPromptTurn = state.ActiveSubmittedPromptTurn;
+        _liveMessageUpdateRevisions = state.LiveMessageUpdateRevisions;
+        _livePartUpdateRevisionsByMessageId = state.LivePartUpdateRevisionsByMessageId;
+        _liveTextDeltaAccumulators = state.LiveTextDeltaAccumulators;
+        _optimisticRollbackMessageIds = state.OptimisticRollbackMessageIds;
+        _activePendingSubmittedPromptPreexistingMessageIds = state.ActivePendingSubmittedPromptPreexistingMessageIds;
+        _retiredSubmittedPromptSourceMessageIds = state.RetiredSubmittedPromptSourceMessageIds;
+        _activePendingSubmittedPromptProvisionalMessageId = state.ActivePendingSubmittedPromptProvisionalMessageId;
+        _activePendingSubmittedPromptProvisionalPartIdsByIndex = state.ActivePendingSubmittedPromptProvisionalPartIdsByIndex;
+        _latestSubmittedPromptMessageId = state.LatestSubmittedPromptMessageId;
+        _cancelledPromptMessageId = state.CancelledPromptMessageId;
     }
 
     private void PublishLiveTranscriptBaseline()
@@ -430,64 +682,153 @@ public sealed partial class OpenCodeRuntimeSession
 
     private IReadOnlyList<OpenCodeMessage> GetCurrentSeamMessages(IReadOnlyList<OpenCodeMessage> messages)
     {
-        var newestMarkerId = _residentCompactionRegions.LastOrDefault()?.MarkerId;
-        return newestMarkerId is null
+        var newestRegion = _residentCompactionRegions.LastOrDefault();
+        return newestRegion is null
             ? messages
             : messages
-                .Where(message => string.CompareOrdinal(message.Id, newestMarkerId) > 0)
+                .Where(message => IsAfterPhysicalPosition(message, newestRegion.MarkerCreatedAt, newestRegion.MarkerId))
                 .ToArray();
     }
 
-    private bool IsCurrentSeamMessageId(string messageId) =>
-        _residentCompactionRegions.LastOrDefault()?.MarkerId is not { } newestMarkerId
-        || string.CompareOrdinal(messageId, newestMarkerId) > 0;
+    private bool IsCurrentSeamMessage(OpenCodeMessage message) =>
+        _residentCompactionRegions.LastOrDefault() is not { } newestRegion
+        || IsAfterPhysicalPosition(message, newestRegion.MarkerCreatedAt, newestRegion.MarkerId);
+
+    private static bool IsAfterPhysicalPosition(
+        OpenCodeMessage message,
+        DateTimeOffset boundaryCreatedAt,
+        string boundaryMessageId) =>
+        ComparePhysicalPosition(message.CreatedAt, message.Id, boundaryCreatedAt, boundaryMessageId) > 0;
+
+    private static int ComparePhysicalPosition(
+        DateTimeOffset leftCreatedAt,
+        string leftMessageId,
+        DateTimeOffset rightCreatedAt,
+        string rightMessageId)
+    {
+        var time = leftCreatedAt.CompareTo(rightCreatedAt);
+        return time != 0 ? time : CompareUtf8Binary(leftMessageId, rightMessageId);
+    }
+
+    private static int CompareUtf8Binary(string left, string right)
+    {
+        var leftBytes = Encoding.UTF8.GetBytes(left);
+        var rightBytes = Encoding.UTF8.GetBytes(right);
+        var length = Math.Min(leftBytes.Length, rightBytes.Length);
+        for (var index = 0; index < length; index++)
+        {
+            var order = leftBytes[index].CompareTo(rightBytes[index]);
+            if (order != 0)
+            {
+                return order;
+            }
+        }
+
+        return leftBytes.Length.CompareTo(rightBytes.Length);
+    }
 
     private IReadOnlyList<OpenCodeCompactionRegionDescriptor> ApplyCatalogVisibility(
         IReadOnlyList<OpenCodeCompactionRegionDescriptor> regions) =>
-        string.IsNullOrWhiteSpace(_revertMessageId)
+        ApplyCatalogVisibility(regions, _revertMessageId, _revertMessagePosition);
+
+    private static IReadOnlyList<OpenCodeCompactionRegionDescriptor> ApplyCatalogVisibility(
+        IReadOnlyList<OpenCodeCompactionRegionDescriptor> regions,
+        string? revertMessageId,
+        TranscriptPhysicalPosition? revertMessagePosition) =>
+        string.IsNullOrWhiteSpace(revertMessageId)
             ? regions
+            : revertMessagePosition is null
+                ? Array.Empty<OpenCodeCompactionRegionDescriptor>()
             : regions
-                .Where(descriptor => string.CompareOrdinal(descriptor.MarkerId, _revertMessageId) < 0)
+                .Where(descriptor => ComparePhysicalPosition(
+                    descriptor.MarkerCreatedAt,
+                    descriptor.MarkerId,
+                    revertMessagePosition.Value.CreatedAt,
+                    revertMessagePosition.Value.MessageId) < 0)
                 .ToArray();
 
     private void ApplyTranscriptVisibility()
     {
         TranscriptBaseline = TranscriptBaseline with { Regions = ApplyCatalogVisibility(_residentCompactionRegions) };
         PublishLiveTranscriptBaseline();
-        if (SelectedCompactionRegion.Descriptor is { } descriptor
-            && !TranscriptBaseline.Regions.Contains(descriptor))
-        {
-            RetireSelectedRegionDemand();
-        }
-    }
-
-    private void RetireSelectedRegionIfCatalogChanged()
-    {
-        var descriptor = SelectedCompactionRegion.Descriptor;
-        if (descriptor is null || TranscriptBaseline.Regions.Contains(descriptor))
-        {
-            return;
-        }
-
-        Interlocked.Increment(ref _selectedRegionGeneration);
+        long? hiddenDemandGeneration;
         lock (_transcriptAcquisitionSync)
         {
-            _requestedCompactionRegion = TranscriptBaseline.Regions.FirstOrDefault(
-                candidate => string.Equals(candidate.MarkerId, descriptor.MarkerId, StringComparison.Ordinal));
-            _selectedRegionCancellation?.Cancel();
+            hiddenDemandGeneration = _latestSelectedRegionDemand is { } demand
+                && !TranscriptBaseline.Regions.Any(
+                    descriptor => string.Equals(descriptor.MarkerId, demand.Descriptor.MarkerId, StringComparison.Ordinal))
+                    ? demand.Generation
+                    : null;
         }
-
-        ClearSelectedRegionResidency();
-        SelectedCompactionRegion = OpenCodeCompactionRegionBody.Empty;
+        if (hiddenDemandGeneration is { } generation)
+        {
+            _ = RetireSelectedRegionDemand(generation);
+        }
     }
 
-    private Task<LiveMessageSnapshot> LoadTranscriptBaselineSnapshotAsync(CancellationToken cancellationToken) =>
+    private void RebindOrRetireSelectedRegionDemandAfterCatalogChange()
+    {
+        LatestSelectedRegionDemand? retiredDemand = null;
+        lock (_transcriptAcquisitionSync)
+        {
+            if (_latestSelectedRegionDemand is not { } demand)
+            {
+                return;
+            }
+
+            var canonical = TranscriptBaseline.Regions.FirstOrDefault(
+                candidate => string.Equals(candidate.MarkerId, demand.Descriptor.MarkerId, StringComparison.Ordinal));
+            if (canonical is null)
+            {
+                retiredDemand = demand;
+                _latestSelectedRegionDemand = null;
+                Interlocked.Increment(ref _selectedRegionGeneration);
+                _selectedRegionCancellation?.Cancel();
+                ClearSelectedRegionResidency();
+                SelectedCompactionRegion = OpenCodeCompactionRegionBody.Empty;
+            }
+            else
+            {
+                var descriptorChanged = !Equals(demand.Descriptor, canonical);
+                if (descriptorChanged && demand.Completion.Task.IsCompleted)
+                {
+                    demand = CreateLatestSelectedRegionDemand(canonical);
+                }
+                else
+                {
+                    demand = demand with { Descriptor = canonical };
+                }
+                _latestSelectedRegionDemand = demand;
+
+                if (descriptorChanged)
+                {
+                    Interlocked.Increment(ref _selectedRegionGeneration);
+                    _selectedRegionCancellation?.Cancel();
+                    ClearSelectedRegionResidency();
+                    SelectedCompactionRegion = new OpenCodeCompactionRegionBody(
+                        canonical,
+                        OpenCodeCompactionRegionBodyStatus.Loading,
+                        Array.Empty<OpenCodeMessage>());
+                }
+                else if (SelectedCompactionRegion.Descriptor is not null)
+                {
+                    SelectedCompactionRegion = SelectedCompactionRegion with { Descriptor = canonical };
+                }
+            }
+        }
+
+        retiredDemand?.Completion.TrySetCanceled();
+    }
+
+    private Task<TranscriptBaselineAcquisitionResult> LoadTranscriptBaselineSnapshotAsync(CancellationToken cancellationToken) =>
         GetOrStartTranscriptBaselineAcquisitionAsync(SessionId, cancellationToken);
 
     private async Task<LiveMessageSnapshot> LoadTranscriptBaselineSnapshotCoreAsync(
         string expectedSessionId,
         CancellationToken cancellationToken)
     {
+        var revertMessageId = _revertMessageId;
+        var revertPartId = _revertPartId;
         var catalog = await LoadCompactionCatalogAsync(expectedSessionId, cancellationToken).ConfigureAwait(false);
         var newestMarker = catalog.Regions.LastOrDefault()?.MarkerId;
         var seam = await LoadCurrentSeamAsync(expectedSessionId, newestMarker, cancellationToken).ConfigureAwait(false);
@@ -496,31 +837,82 @@ public sealed partial class OpenCodeRuntimeSession
             static item => item.Message.Id,
             static item => item.PartIds.ToList(),
             StringComparer.Ordinal);
-        var existingReplaySources = await VerifyReplaySourceExistenceAsync(
+        var replaySourceExistence = await VerifyReplaySourceExistenceAsync(
             expectedSessionId,
             currentMessages,
             cancellationToken).ConfigureAwait(false);
-        var baseline = new OpenCodeTranscriptBaseline(ApplyCatalogVisibility(catalog.Regions))
+        var revertPosition = ResolveKnownPhysicalPosition(revertMessageId, currentMessages, catalog.Regions);
+        long? revertPositionAttemptStartRevision = null;
+        if (revertMessageId is { Length: > 0 } && revertPosition is null)
+        {
+            await AddActiveTranscriptExactIdentityAsync(revertMessageId, cancellationToken).ConfigureAwait(false);
+            var exactResult = await TryLoadExactMessageAsync(
+                expectedSessionId,
+                revertMessageId,
+                cancellationToken).ConfigureAwait(false);
+            revertPositionAttemptStartRevision = exactResult.AttemptStartRevision;
+            using var exact = exactResult.Document;
+            if (exact is not null)
+            {
+                var parsed = ParseMessageWithPartIds(exact.RootElement, expectedSessionId);
+                if (!string.Equals(parsed.Message.Id, revertMessageId, StringComparison.Ordinal))
+                {
+                    throw new InvalidDataException("OpenCode revert-boundary lookup returned a contradictory message identity.");
+                }
+
+                revertPosition = new TranscriptPhysicalPosition(parsed.Message.CreatedAt, parsed.Message.Id);
+            }
+        }
+
+        var baseline = new OpenCodeTranscriptBaseline(ApplyCatalogVisibility(catalog.Regions, revertMessageId, revertPosition))
         {
             CurrentRows = OpenCodeTranscriptSemanticClassifier.Classify(
                 currentMessages,
                 partIds,
                 ResolveCurrentSemanticOwnerMarkerId(currentMessages, catalog.Regions),
-                _revertMessageId,
-                _revertPartId,
-                existingReplaySources),
+                revertMessageId,
+                revertPartId,
+                replaySourceExistence.ExistingIds),
         };
         return new LiveMessageSnapshot(
             currentMessages,
             partIds,
             Baseline: baseline,
-            ExistingReplaySourceMessageIds: existingReplaySources,
+            ExistingReplaySourceMessageIds: replaySourceExistence.ExistingIds,
+            ReplaySourceAttemptStartRevisionsByMessageId: replaySourceExistence.AttemptStartRevisionsByMessageId,
             ResidentCompactionRegions: catalog.Regions,
             CompactionRegionEndCursorsByMarkerId: catalog.EndCursorsByMarkerId,
+            RevertMessageId: revertMessageId,
+            RevertPartId: revertPartId,
+            RevertPosition: revertPosition,
+            RevertPositionAttemptStartRevision: revertPositionAttemptStartRevision,
+            RevertCaptured: true,
             AttemptStartRevisionsByMessageId: seam.ToDictionary(
                 static item => item.Message.Id,
                 static item => item.AttemptStartRevision,
                 StringComparer.Ordinal));
+    }
+
+    private static TranscriptPhysicalPosition? ResolveKnownPhysicalPosition(
+        string? messageId,
+        IReadOnlyList<OpenCodeMessage> messages,
+        IReadOnlyList<OpenCodeCompactionRegionDescriptor> regions)
+    {
+        if (messageId is not { Length: > 0 }) return null;
+        var message = messages.FirstOrDefault(candidate => string.Equals(candidate.Id, messageId, StringComparison.Ordinal));
+        if (message is not null) return new TranscriptPhysicalPosition(message.CreatedAt, message.Id);
+        foreach (var region in regions)
+        {
+            if (string.Equals(region.StartMessageId, messageId, StringComparison.Ordinal))
+            {
+                return new TranscriptPhysicalPosition(region.StartCreatedAt, region.StartMessageId);
+            }
+            if (string.Equals(region.MarkerId, messageId, StringComparison.Ordinal))
+            {
+                return new TranscriptPhysicalPosition(region.MarkerCreatedAt, region.MarkerId);
+            }
+        }
+        return null;
     }
 
     private static string? ResolveCurrentSemanticOwnerMarkerId(
@@ -532,204 +924,388 @@ public sealed partial class OpenCodeRuntimeSession
             .Select(static part => part.MarkerId)
             .LastOrDefault(static markerId => !string.IsNullOrWhiteSpace(markerId));
 
-    private Task<LiveMessageSnapshot> GetOrStartTranscriptBaselineAcquisitionAsync(
+    private async Task<TranscriptBaselineAcquisitionResult> GetOrStartTranscriptBaselineAcquisitionAsync(
         string expectedSessionId,
         CancellationToken cancellationToken)
     {
-        lock (_transcriptAcquisitionSync)
+        var requestedConnection = CaptureCurrentEventConnectionOwnership();
+        while (true)
         {
-            if (_baselineAcquisitionTask is not null)
-            {
-                if (!string.Equals(_baselineAcquisitionSessionId, expectedSessionId, StringComparison.Ordinal))
-                {
-                    throw new InvalidOperationException("A different transcript baseline scope already owns the Runtime acquisition.");
-                }
-
-                return _baselineAcquisitionTask.WaitAsync(cancellationToken);
-            }
-
-            _selectedRegionCancellation?.Cancel();
-            var priorSelected = _selectedRegionAcquisitionTask ?? Task.CompletedTask;
-            var ownerCancellation = CancellationTokenSource.CreateLinkedTokenSource(_disposeCts.Token);
-            var completion = new TaskCompletionSource<LiveMessageSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
-            var generation = ++_baselineAcquisitionGeneration;
-            _baselineAcquisitionTask = completion.Task;
-            _baselineAcquisitionSessionId = expectedSessionId;
-            _baselineAcquisitionCancellation = ownerCancellation;
-            _ = RunTranscriptBaselineAcquisitionAsync(
-                completion,
-                priorSelected,
-                expectedSessionId,
-                generation,
-                ownerCancellation);
-            return completion.Task.WaitAsync(cancellationToken);
-        }
-    }
-
-    private async Task RunTranscriptBaselineAcquisitionAsync(
-        TaskCompletionSource<LiveMessageSnapshot> completion,
-        Task priorSelected,
-        string expectedSessionId,
-        long generation,
-        CancellationTokenSource ownerCancellation)
-    {
-        var cancellationToken = ownerCancellation.Token;
-        var handedOff = false;
-        try
-        {
-            await priorSelected.ConfigureAwait(false);
-            cancellationToken.ThrowIfCancellationRequested();
-            long demandRevision;
+            Task<TranscriptBaselineAcquisitionResult>? retiringBaseline = null;
+            Task<TranscriptBaselineAcquisitionResult>? admittedBaseline = null;
             lock (_transcriptAcquisitionSync)
             {
-                demandRevision = _transcriptBaselineDemandRevision;
+                if (_baselineAcquisitionTask is not null)
+                {
+                    if (string.Equals(_baselineAcquisitionSessionId, expectedSessionId, StringComparison.Ordinal)
+                        && _baselineConnectionOwnership == requestedConnection)
+                    {
+                        admittedBaseline = _baselineAcquisitionTask;
+                    }
+                    else
+                    {
+                        _baselineAcquisitionCancellation?.Cancel();
+                        retiringBaseline = _baselineAcquisitionTask;
+                    }
+                }
+                else
+                {
+                    if (_selectedRegionAcquisitionTask is not null)
+                    {
+                        Interlocked.Increment(ref _selectedRegionGeneration);
+                        _selectedRegionCancellation?.Cancel();
+                    }
+                    var priorSelected = _selectedRegionAcquisitionTask ?? Task.CompletedTask;
+                    var ownerCancellation = CancellationTokenSource.CreateLinkedTokenSource(_disposeCts.Token);
+                    var completion = new TaskCompletionSource<TranscriptBaselineAcquisitionResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    var generation = ++_baselineAcquisitionGeneration;
+                    _baselineAcquisitionTask = completion.Task;
+                    _baselineAcquisitionSessionId = expectedSessionId;
+                    _baselineAcquisitionCancellation = ownerCancellation;
+                    _baselineConnectionOwnership = requestedConnection;
+                    _ = RunTranscriptBaselineAcquisitionAsync(
+                        completion,
+                        priorSelected,
+                        expectedSessionId,
+                        generation,
+                        requestedConnection,
+                        ownerCancellation);
+                    admittedBaseline = completion.Task;
+                }
             }
-            var snapshot = (await LoadTranscriptBaselineSnapshotCoreAsync(expectedSessionId, cancellationToken).ConfigureAwait(false)) with
-            {
-                BaselineAcquisitionGeneration = generation,
-                BaselineDemandRevision = demandRevision,
-            };
-            completion.TrySetResult(snapshot);
-            handedOff = true;
-        }
-        catch (OperationCanceledException exception)
-        {
-            completion.TrySetCanceled(exception.CancellationToken);
-        }
-        catch (Exception exception)
-        {
-            completion.TrySetException(exception);
-        }
-        finally
-        {
-            if (!handedOff)
-            {
-                AbandonTranscriptBaselineAcquisition(generation, ownerCancellation);
-            }
-        }
-    }
 
-    private TranscriptBaselineCompletion CompleteTranscriptBaselineAcquisition(
-        LiveMessageSnapshot snapshot,
-        Action install)
-    {
-        CancellationTokenSource? ownerCancellation = null;
-        var installed = false;
-        var replacementRequired = false;
-        lock (_transcriptAcquisitionSync)
-        {
-            if (snapshot.BaselineAcquisitionGeneration != _baselineAcquisitionGeneration
-                || _baselineAcquisitionTask is null)
+            if (admittedBaseline is not null)
             {
-                return default;
+                return await admittedBaseline.WaitAsync(cancellationToken).ConfigureAwait(false);
             }
 
             try
             {
-                if (snapshot.BaselineDemandRevision == _transcriptBaselineDemandRevision)
-                {
-                    install();
-                    _transcriptCatalogDirty = false;
-                    installed = true;
-                }
-                else
-                {
-                    replacementRequired = true;
-                }
+                await retiringBaseline!.WaitAsync(cancellationToken).ConfigureAwait(false);
             }
-            finally
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
-                _baselineAcquisitionTask = null;
-                _baselineAcquisitionSessionId = null;
-                ownerCancellation = _baselineAcquisitionCancellation;
-                _baselineAcquisitionCancellation = null;
             }
+            catch when (!cancellationToken.IsCancellationRequested)
+            {
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            requestedConnection = CaptureCurrentEventConnectionOwnership();
         }
-
-        ownerCancellation?.Dispose();
-        return new TranscriptBaselineCompletion(installed, replacementRequired);
     }
 
-    private void AbandonTranscriptBaselineAcquisition(long generation, CancellationTokenSource ownerCancellation)
+    private async Task RunTranscriptBaselineAcquisitionAsync(
+        TaskCompletionSource<TranscriptBaselineAcquisitionResult> completion,
+        Task priorSelected,
+        string expectedSessionId,
+        long generation,
+        RuntimeEventConnectionOwnership connection,
+        CancellationTokenSource ownerCancellation)
     {
-        var dispose = false;
-        lock (_transcriptAcquisitionSync)
+        var cancellationToken = ownerCancellation.Token;
+        var eventStateGeneration = 0L;
+        var published = false;
+        var demandPrepared = false;
+        var demandRevision = 0L;
+        var attemptStartRevision = 0L;
+        var refreshGeneration = 0L;
+        var scope = default(TranscriptAcquisitionScope);
+        TranscriptBaselineAcquisitionResult? successfulResult = null;
+        OperationCanceledException? cancellation = null;
+        Exception? failure = null;
+        var diagnosticMessagesBefore = Messages.Count;
+        RecordDiagnosticRefresh(
+            "start",
+            OpenCodeSessionChangeKind.Transcript,
+            diagnosticMessagesBefore,
+            diagnosticMessagesBefore,
+            null);
+        try
         {
-            if (generation == _baselineAcquisitionGeneration)
+            await priorSelected.ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            while (true)
             {
-                _baselineAcquisitionTask = null;
-                _baselineAcquisitionSessionId = null;
-                if (ReferenceEquals(_baselineAcquisitionCancellation, ownerCancellation))
+                if (!demandPrepared)
                 {
-                    _baselineAcquisitionCancellation = null;
+                    await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+                    try
+                    {
+                        EnsureCurrentEventConnectionOwnership(expectedSessionId, connection);
+                        lock (_transcriptAcquisitionSync)
+                        {
+                            demandRevision = _transcriptBaselineDemandRevision;
+                            scope = _transcriptCatalogDirty
+                                ? TranscriptAcquisitionScope.CatalogRefresh(expectedSessionId)
+                                : TranscriptAcquisitionScope.Baseline(expectedSessionId);
+                            refreshGeneration = _refreshGeneration;
+                            attemptStartRevision = _liveTranscriptRevision;
+                            eventStateGeneration = BeginTranscriptAcquisitionEventState(
+                                refreshGeneration,
+                                scope,
+                                attemptStartRevision);
+                        }
+                    }
+                    finally
+                    {
+                        _stateLock.Release();
+                    }
                 }
-                dispose = true;
+                demandPrepared = false;
+
+                var snapshot = await LoadTranscriptBaselineSnapshotCoreAsync(expectedSessionId, cancellationToken).ConfigureAwait(false);
+                var superseded = false;
+                var publicationChangeKind = OpenCodeSessionChangeKind.None;
+                await _eventApplicationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+                    try
+                    {
+                        EnsureCurrentEventConnectionOwnership(expectedSessionId, connection);
+                        lock (_transcriptAcquisitionSync)
+                        {
+                            if (generation != _baselineAcquisitionGeneration
+                                || !ReferenceEquals(_baselineAcquisitionTask, completion.Task))
+                            {
+                                throw new OperationCanceledException("The transcript baseline acquisition owner retired before publication.");
+                            }
+                            if (demandRevision != _transcriptBaselineDemandRevision)
+                            {
+                                demandRevision = _transcriptBaselineDemandRevision;
+                                scope = _transcriptCatalogDirty
+                                    ? TranscriptAcquisitionScope.CatalogRefresh(expectedSessionId)
+                                    : TranscriptAcquisitionScope.Baseline(expectedSessionId);
+                                refreshGeneration = _refreshGeneration;
+                                attemptStartRevision = _liveTranscriptRevision;
+                                eventStateGeneration = ReplaceTranscriptAcquisitionEventState(
+                                    eventStateGeneration,
+                                    refreshGeneration,
+                                    scope,
+                                    attemptStartRevision);
+                                demandPrepared = true;
+                                superseded = true;
+                            }
+                            else
+                            {
+                                if (_refreshGeneration != refreshGeneration
+                                    || !string.Equals(SessionId, expectedSessionId, StringComparison.Ordinal)
+                                    || _activeTranscriptAcquisition?.Generation != eventStateGeneration)
+                                {
+                                    throw new OperationCanceledException("The transcript baseline belongs to a retired Runtime lifecycle.");
+                                }
+
+                                var converged = ConvergeBaselineWithLiveState(snapshot, attemptStartRevision);
+                                EndTranscriptAcquisitionEventState(eventStateGeneration);
+                                eventStateGeneration = 0;
+                                _liveMessages = converged.Messages;
+                                _livePartIdsByMessageId = converged.PartIdsByMessageId;
+                                _residentCompactionRegions = converged.ResidentCompactionRegions
+                                    ?? converged.Baseline?.Regions
+                                    ?? Array.Empty<OpenCodeCompactionRegionDescriptor>();
+                                _compactionRegionEndCursorsByMarkerId = converged.CompactionRegionEndCursorsByMarkerId is null
+                                    ? new Dictionary<string, string>(StringComparer.Ordinal)
+                                    : new Dictionary<string, string>(converged.CompactionRegionEndCursorsByMarkerId, StringComparer.Ordinal);
+                                _knownExistingReplaySourceMessageIds.Clear();
+                                if (converged.ExistingReplaySourceMessageIds is { } replaySourceMessageIds)
+                                {
+                                    _knownExistingReplaySourceMessageIds.UnionWith(replaySourceMessageIds);
+                                }
+                                if (string.Equals(_revertMessageId, converged.RevertMessageId, StringComparison.Ordinal)
+                                    && string.Equals(_revertPartId, converged.RevertPartId, StringComparison.Ordinal))
+                                {
+                                    _revertMessagePosition = converged.RevertPosition;
+                                }
+                                TranscriptBaseline = converged.Baseline ?? OpenCodeTranscriptBaseline.Empty;
+                                _transcriptCatalogDirty = false;
+                                RebindOrRetireSelectedRegionDemandAfterCatalogChange();
+                                ApplyStagedTranscriptConvergenceMutations(converged.ConvergenceMutations);
+                                PublishPhysicalRetirementSnapshot();
+                                publicationChangeKind = OpenCodeSessionChangeKind.Transcript
+                                    | OpenCodeSessionChangeKind.ToolActivity
+                                    | OpenCodeSessionChangeKind.Capabilities
+                                    | RebuildCombinedState();
+                                SetRouteState(RuntimeRoute.CompactionRecall, OpenCodeRuntimeRouteSupport.Supported, notify: false);
+                                snapshot = converged;
+                                published = true;
+                            }
+                        }
+                    }
+                    finally
+                    {
+                        _stateLock.Release();
+                    }
+
+                }
+                finally
+                {
+                    _eventApplicationLock.Release();
+                }
+
+                if (superseded)
+                {
+                    continue;
+                }
+
+                successfulResult = new TranscriptBaselineAcquisitionResult(snapshot, publicationChangeKind);
+                break;
             }
         }
-
-        if (dispose)
+        catch (OperationCanceledException exception)
         {
+            cancellation = exception;
+        }
+        catch (Exception exception)
+        {
+            failure = exception;
+        }
+        finally
+        {
+            if (eventStateGeneration != 0)
+            {
+                await _stateLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+                try
+                {
+                    EndTranscriptAcquisitionEventState(eventStateGeneration);
+                }
+                finally
+                {
+                    _stateLock.Release();
+                }
+            }
+            lock (_transcriptAcquisitionSync)
+            {
+                if (ReferenceEquals(_baselineAcquisitionTask, completion.Task))
+                {
+                    _baselineAcquisitionTask = null;
+                    _baselineAcquisitionSessionId = null;
+                    if (ReferenceEquals(_baselineAcquisitionCancellation, ownerCancellation))
+                    {
+                        _baselineAcquisitionCancellation = null;
+                        _baselineConnectionOwnership = default;
+                    }
+                }
+            }
             ownerCancellation.Dispose();
-        }
-    }
-
-    private void AbandonCompletedTranscriptBaselineAcquisition()
-    {
-        CancellationTokenSource? ownerCancellation = null;
-        lock (_transcriptAcquisitionSync)
-        {
-            if (_baselineAcquisitionTask is not { IsCompletedSuccessfully: true })
+            if (published)
             {
-                return;
+                ReevaluateLatestSelectedRegionDemand();
             }
-
-            _baselineAcquisitionTask = null;
-            _baselineAcquisitionSessionId = null;
-            ownerCancellation = _baselineAcquisitionCancellation;
-            _baselineAcquisitionCancellation = null;
         }
 
-        ownerCancellation?.Dispose();
+        if (successfulResult is not null)
+        {
+            RecordDiagnosticRefresh(
+                "complete",
+                OpenCodeSessionChangeKind.Transcript,
+                diagnosticMessagesBefore,
+                Messages.Count,
+                null);
+            completion.TrySetResult(successfulResult);
+        }
+        else if (cancellation is not null)
+        {
+            RecordDiagnosticRefresh(
+                "cancelled",
+                OpenCodeSessionChangeKind.Transcript,
+                diagnosticMessagesBefore,
+                Messages.Count,
+                null);
+            completion.TrySetCanceled(cancellation.CancellationToken);
+        }
+        else if (failure is not null)
+        {
+            RecordDiagnosticRefresh(
+                "failed",
+                OpenCodeSessionChangeKind.Transcript,
+                diagnosticMessagesBefore,
+                Messages.Count,
+                failure.Message);
+            completion.TrySetException(failure);
+        }
     }
 
     private void RetireTranscriptAcquisitionsForSessionChange()
     {
         Interlocked.Increment(ref _refreshGeneration);
-        CancellationTokenSource? baselineCancellation;
+        LatestSelectedRegionDemand? retiredDemand;
         lock (_transcriptAcquisitionSync)
         {
             _baselineAcquisitionGeneration++;
             _transcriptBaselineDemandRevision++;
             _transcriptCatalogDirty = false;
-            baselineCancellation = _baselineAcquisitionCancellation;
-            _baselineAcquisitionCancellation = null;
-            _baselineAcquisitionTask = null;
-            _baselineAcquisitionSessionId = null;
-            _requestedCompactionRegion = null;
+            _baselineAcquisitionCancellation?.Cancel();
+            retiredDemand = _latestSelectedRegionDemand;
+            _latestSelectedRegionDemand = null;
+            Interlocked.Increment(ref _selectedRegionGeneration);
             _selectedRegionCancellation?.Cancel();
         }
 
-        if (baselineCancellation is not null)
+        retiredDemand?.Completion.TrySetCanceled();
+
+    }
+
+    private void RetireTranscriptAcquisitionsForConnection(RuntimeEventConnectionOwnership connection)
+    {
+        lock (_transcriptAcquisitionSync)
         {
-            baselineCancellation.Cancel();
-            baselineCancellation.Dispose();
+            if (_baselineConnectionOwnership == connection)
+            {
+                _baselineAcquisitionCancellation?.Cancel();
+            }
+            if (_selectedConnectionOwnership == connection)
+            {
+                Interlocked.Increment(ref _selectedRegionGeneration);
+                _selectedRegionCancellation?.Cancel();
+            }
         }
     }
 
-    private bool MarkTranscriptBaselineRequired(bool retireSelectedRegion)
+    private bool MarkTranscriptBaselineRequired(bool retireSelectedRegion, bool mandatory = false)
     {
         lock (_transcriptAcquisitionSync)
         {
             _transcriptBaselineDemandRevision++;
             _transcriptCatalogDirty |= retireSelectedRegion;
+            _mandatoryTranscriptBaselinePending |= mandatory;
             if (retireSelectedRegion)
             {
                 Interlocked.Increment(ref _selectedRegionGeneration);
                 ClearSelectedRegionResidency();
-                SelectedCompactionRegion = OpenCodeCompactionRegionBody.Empty;
+                if (_latestSelectedRegionDemand is { } demand)
+                {
+                    if (demand.Completion.Task.IsCompleted)
+                    {
+                        demand = CreateLatestSelectedRegionDemand(demand.Descriptor);
+                        _latestSelectedRegionDemand = demand;
+                    }
+                    SelectedCompactionRegion = new OpenCodeCompactionRegionBody(
+                        demand.Descriptor,
+                        OpenCodeCompactionRegionBodyStatus.Loading,
+                        Array.Empty<OpenCodeMessage>());
+                }
+                else
+                {
+                    SelectedCompactionRegion = OpenCodeCompactionRegionBody.Empty;
+                }
+            }
+            else if (_selectedRegionAcquisitionTask is not null)
+            {
+                Interlocked.Increment(ref _selectedRegionGeneration);
             }
             _selectedRegionCancellation?.Cancel();
             return _baselineAcquisitionTask is null;
+        }
+    }
+
+    private void SupersedeActiveTranscriptBaselineDemand()
+    {
+        lock (_transcriptAcquisitionSync)
+        {
+            if (_baselineAcquisitionTask is not null)
+            {
+                _transcriptBaselineDemandRevision++;
+            }
         }
     }
 
@@ -760,7 +1336,7 @@ public sealed partial class OpenCodeRuntimeSession
         var summaryIds = new HashSet<string>(StringComparer.Ordinal);
         var endCursorValues = new HashSet<string>(StringComparer.Ordinal);
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        string? previousMarkerId = null;
+        OpenCodeCompactionRegionDescriptor? previousDescriptor = null;
         string? previousSummaryId = null;
         string? cursor = null;
         do
@@ -796,6 +1372,17 @@ public sealed partial class OpenCodeRuntimeSession
                     || string.Equals(parsed.Descriptor.StartMessageId, parsed.Descriptor.MarkerId, StringComparison.Ordinal)
                     || string.Equals(parsed.Descriptor.StartMessageId, parsed.Descriptor.SummaryMessageId, StringComparison.Ordinal)
                     || string.Equals(parsed.Descriptor.MarkerId, parsed.Descriptor.SummaryMessageId, StringComparison.Ordinal)
+                    || ComparePhysicalPosition(
+                        parsed.Descriptor.StartCreatedAt,
+                        parsed.Descriptor.StartMessageId,
+                        parsed.Descriptor.MarkerCreatedAt,
+                        parsed.Descriptor.MarkerId) >= 0
+                    || previousDescriptor is not null
+                    && ComparePhysicalPosition(
+                        parsed.Descriptor.MarkerCreatedAt,
+                        parsed.Descriptor.MarkerId,
+                        previousDescriptor.MarkerCreatedAt,
+                        previousDescriptor.MarkerId) <= 0
                     || !string.Equals(parsed.Descriptor.PrecedingSummaryMessageId, previousSummaryId, StringComparison.Ordinal))
                 {
                     throw new InvalidDataException("OpenCode compaction catalog returned inconsistent or non-canonical descriptor boundaries.");
@@ -803,7 +1390,7 @@ public sealed partial class OpenCodeRuntimeSession
 
                 result.Add(parsed.Descriptor);
                 endCursors.Add(parsed.Descriptor.MarkerId, parsed.EndExclusiveCursor);
-                previousMarkerId = parsed.Descriptor.MarkerId;
+                previousDescriptor = parsed.Descriptor;
                 previousSummaryId = parsed.Descriptor.SummaryMessageId;
             }
 
@@ -834,6 +1421,10 @@ public sealed partial class OpenCodeRuntimeSession
             value.TryGetProperty(name, out var count) && count.TryGetInt32(out var parsed) && parsed >= 0
                 ? parsed
                 : throw new InvalidDataException($"OpenCode compaction descriptor returned invalid {name}.");
+        static DateTimeOffset Time(JsonElement value, string name) =>
+            value.TryGetProperty(name, out var time) && time.TryGetInt64(out var milliseconds)
+                ? DateTimeOffset.FromUnixTimeMilliseconds(milliseconds)
+                : throw new InvalidDataException($"OpenCode compaction descriptor returned invalid {name}.");
 
         var preview = Required(item, "summaryPreview");
         if (preview.Length > 80)
@@ -851,7 +1442,9 @@ public sealed partial class OpenCodeRuntimeSession
         return new ParsedCompactionRegionDescriptor(
             new OpenCodeCompactionRegionDescriptor(
                 Required(item, "startMessageID"),
+                Time(item, "startTimeCreated"),
                 Required(item, "markerID"),
+                Time(item, "markerTimeCreated"),
                 physicalMessageCount,
                 semanticMessageCount,
                 Required(item, "summaryMessageID"),
@@ -958,10 +1551,14 @@ public sealed partial class OpenCodeRuntimeSession
         return result.Document!;
     }
 
-    private async Task<JsonDocument?> TrySendIdempotentGetAsync(string path, CancellationToken cancellationToken)
+    private async Task<OptionalExactMessageResult> TryLoadExactMessageAsync(
+        string sessionId,
+        string messageId,
+        CancellationToken cancellationToken)
     {
+        var path = $"/session/{Uri.EscapeDataString(sessionId)}/message/{Uri.EscapeDataString(messageId)}";
         var result = await SendIdempotentGetCoreAsync(path, allowNotFound: true, cancellationToken).ConfigureAwait(false);
-        return result.Document;
+        return new OptionalExactMessageResult(messageId, result.Document, result.AttemptStartRevision);
     }
 
     private async Task<(JsonDocument Document, long AttemptStartRevision)> SendIdempotentGetWithAttemptAsync(
@@ -1020,7 +1617,7 @@ public sealed partial class OpenCodeRuntimeSession
             }
             catch (Exception exception) when (
                 !linked.IsCancellationRequested
-                && TranscriptGetRetryPolicy.ShouldRetry(HttpMethod.Get, exception, attempt))
+                && TranscriptGetRetryPolicy.ShouldRetry(exception, attempt))
             {
                 await Task.Delay(TranscriptGetRetryPolicy.Delays[attempt - 1], _timeProvider, linked.Token).ConfigureAwait(false);
             }
@@ -1036,6 +1633,7 @@ public sealed partial class OpenCodeRuntimeSession
 
     public void AttachTranscriptPresentation(object owner)
     {
+        ThrowIfDisposed();
         ArgumentNullException.ThrowIfNull(owner);
         lock (_transcriptPresentationSync)
         {
@@ -1050,28 +1648,41 @@ public sealed partial class OpenCodeRuntimeSession
 
     public void DetachTranscriptPresentation(object owner)
     {
+        ThrowIfDisposed();
         ArgumentNullException.ThrowIfNull(owner);
         lock (_transcriptPresentationSync)
         {
             if (ReferenceEquals(_transcriptPresentationOwner, owner))
             {
                 _transcriptPresentationOwner = null;
-                RetireSelectedRegionDemand();
+                _ = RetireSelectedRegionDemand();
             }
         }
     }
 
-    private void RetireSelectedRegionDemand()
+    private Task RetireSelectedRegionDemand(long? expectedDemandGeneration = null)
     {
-        Interlocked.Increment(ref _selectedRegionGeneration);
+        LatestSelectedRegionDemand? retiredDemand;
+        Task ownerDrain;
         lock (_transcriptAcquisitionSync)
         {
-            _requestedCompactionRegion = null;
+            if (expectedDemandGeneration is { } expected
+                && _latestSelectedRegionDemand?.Generation != expected)
+            {
+                return Task.CompletedTask;
+            }
+
+            ownerDrain = _selectedRegionAcquisitionTask ?? Task.CompletedTask;
+            Interlocked.Increment(ref _selectedRegionGeneration);
+            retiredDemand = _latestSelectedRegionDemand;
+            _latestSelectedRegionDemand = null;
             _selectedRegionCancellation?.Cancel();
+            ClearSelectedRegionResidency();
+            SelectedCompactionRegion = OpenCodeCompactionRegionBody.Empty;
         }
 
-        ClearSelectedRegionResidency();
-        SelectedCompactionRegion = OpenCodeCompactionRegionBody.Empty;
+        retiredDemand?.Completion.TrySetCanceled();
+        return ownerDrain;
     }
 
     private void RetireTranscriptPresentationForSessionChange()
@@ -1081,7 +1692,7 @@ public sealed partial class OpenCodeRuntimeSession
             _transcriptPresentationOwner = null;
         }
 
-        RetireSelectedRegionDemand();
+        _ = RetireSelectedRegionDemand();
     }
 
     private void ClearSelectedRegionResidency()
@@ -1117,18 +1728,20 @@ public sealed partial class OpenCodeRuntimeSession
             {
                 var added = messages.ToList();
                 added.Add(ParseMessageInfo(transition.Value, Array.Empty<OpenCodeMessagePart>()));
-                messages = added
-                    .OrderBy(static message => message.CreatedAt)
-                    .ThenBy(static message => message.Id, StringComparer.Ordinal)
-                    .ToArray();
+                added.Sort(static (left, right) => ComparePhysicalPosition(
+                    left.CreatedAt,
+                    left.Id,
+                    right.CreatedAt,
+                    right.Id));
+                messages = added.ToArray();
                 partIdsByMessageId[transition.MessageId] = [];
                 return true;
             }
 
-            var resident = messages.ToArray();
-            var message = resident[messageIndex];
-            resident[messageIndex] = ParseMessageInfo(transition.Value, message.Parts);
-            messages = resident;
+            var updatedMessages = messages.ToArray();
+            var existingMessage = updatedMessages[messageIndex];
+            updatedMessages[messageIndex] = ParseMessageInfo(transition.Value, existingMessage.Parts);
+            messages = updatedMessages;
             return true;
         }
 
@@ -1300,9 +1913,10 @@ public sealed partial class OpenCodeRuntimeSession
         OpenCodeCompactionRegionDescriptor? descriptor,
         CancellationToken cancellationToken = default)
     {
+        ThrowIfDisposed();
         if (descriptor is null)
         {
-            RetireSelectedRegionDemand();
+            _ = RetireSelectedRegionDemand();
             NotifyChanged(OpenCodeSessionChangeKind.Transcript);
             return;
         }
@@ -1315,86 +1929,120 @@ public sealed partial class OpenCodeRuntimeSession
             }
         }
 
-        if (!TranscriptBaseline.Regions.Contains(descriptor))
-        {
-            throw new InvalidOperationException("The selected compaction region is not present in the current catalog.");
-        }
-
-        Task? acquisition;
+        LatestSelectedRegionDemand? supersededDemand = null;
+        Task demandCompletion;
         lock (_transcriptAcquisitionSync)
         {
-            _requestedCompactionRegion = descriptor;
-            if (_baselineAcquisitionTask is not null || _mandatoryTranscriptBaselinePending || _transcriptCatalogDirty)
+            var canonical = TranscriptBaseline.Regions.FirstOrDefault(
+                candidate => string.Equals(candidate.MarkerId, descriptor.MarkerId, StringComparison.Ordinal));
+            if (canonical is null)
             {
-                SelectedCompactionRegion = new OpenCodeCompactionRegionBody(
-                    descriptor,
-                    OpenCodeCompactionRegionBodyStatus.Loading,
-                    Array.Empty<OpenCodeMessage>());
-                acquisition = null;
+                throw new InvalidOperationException("The selected compaction region is not present in the current catalog.");
             }
-            else if (_selectedRegionAcquisitionTask is not null)
+
+            LatestSelectedRegionDemand demand;
+            if (_latestSelectedRegionDemand is { } existing
+                && string.Equals(existing.Descriptor.MarkerId, canonical.MarkerId, StringComparison.Ordinal))
             {
-                if (Equals(SelectedCompactionRegion.Descriptor, descriptor))
-                {
-                    acquisition = _selectedRegionAcquisitionTask;
-                }
-                else
-                {
-                    _selectedRegionCancellation?.Cancel();
-                    SelectedCompactionRegion = new OpenCodeCompactionRegionBody(
-                        descriptor,
-                        OpenCodeCompactionRegionBodyStatus.Loading,
-                        Array.Empty<OpenCodeMessage>());
-                    acquisition = null;
-                }
+                demand = existing with { Descriptor = canonical };
+                _latestSelectedRegionDemand = demand;
             }
             else
             {
-                acquisition = StartSelectedRegionAcquisitionLocked(descriptor, cancellationToken);
+                supersededDemand = _latestSelectedRegionDemand;
+                demand = CreateLatestSelectedRegionDemand(canonical);
+                _latestSelectedRegionDemand = demand;
+                Interlocked.Increment(ref _selectedRegionGeneration);
+                _selectedRegionCancellation?.Cancel();
+                ClearSelectedRegionResidency();
+                SelectedCompactionRegion = new OpenCodeCompactionRegionBody(
+                    canonical,
+                    OpenCodeCompactionRegionBodyStatus.Loading,
+                    Array.Empty<OpenCodeMessage>());
+            }
+
+            demandCompletion = demand.Completion.Task;
+            if (_baselineAcquisitionTask is null
+                && !_mandatoryTranscriptBaselinePending
+                && !_transcriptCatalogDirty
+                && _selectedRegionAcquisitionTask is null
+                && !demandCompletion.IsCompleted)
+            {
+                StartSelectedRegionAcquisitionLocked(demand);
             }
         }
 
+        supersededDemand?.Completion.TrySetCanceled();
         NotifyChanged(OpenCodeSessionChangeKind.Transcript);
-        if (acquisition is not null)
-        {
-            await acquisition.ConfigureAwait(false);
-        }
+        await demandCompletion.WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    private Task StartSelectedRegionAcquisitionLocked(
-        OpenCodeCompactionRegionDescriptor descriptor,
-        CancellationToken cancellationToken)
+    private LatestSelectedRegionDemand CreateLatestSelectedRegionDemand(
+        OpenCodeCompactionRegionDescriptor descriptor) =>
+        new(
+            descriptor,
+            ++_selectedRegionDemandGeneration,
+            new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+
+    private bool StartSelectedRegionAcquisitionLocked(LatestSelectedRegionDemand demand)
     {
+        if (_selectedRegionAcquisitionTask is not null
+            || demand.Completion.Task.IsCompleted
+            || !ReferenceEquals(_latestSelectedRegionDemand, demand))
+        {
+            return false;
+        }
+
+        RuntimeEventConnectionOwnership connection;
+        try
+        {
+            connection = CaptureCurrentEventConnectionOwnership();
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+
         var generation = Interlocked.Increment(ref _selectedRegionGeneration);
         _selectedRegionCancellation?.Dispose();
-        var selectionCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _disposeCts.Token);
+        var selectionCancellation = CancellationTokenSource.CreateLinkedTokenSource(_disposeCts.Token);
+        _selectedConnectionOwnership = connection;
         _selectedRegionCancellation = selectionCancellation;
         ClearSelectedRegionResidency();
         SelectedCompactionRegion = new OpenCodeCompactionRegionBody(
-            descriptor,
+            demand.Descriptor,
             OpenCodeCompactionRegionBodyStatus.Loading,
             Array.Empty<OpenCodeMessage>());
-        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _selectedRegionAcquisitionTask = completion.Task;
-        _presentationDrainTask = completion.Task;
-        _ = RunSelectedRegionAcquisitionAsync(completion, descriptor, generation, selectionCancellation);
-        return completion.Task;
+        var ownerCompletion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _selectedRegionAcquisitionTask = ownerCompletion.Task;
+        _presentationDrainTask = ownerCompletion.Task;
+        _ = RunSelectedRegionAcquisitionAsync(
+            ownerCompletion,
+            demand.Descriptor,
+            demand.Generation,
+            generation,
+            connection,
+            selectionCancellation);
+        return true;
     }
 
     private async Task RunSelectedRegionAcquisitionAsync(
-        TaskCompletionSource completion,
+        TaskCompletionSource ownerCompletion,
         OpenCodeCompactionRegionDescriptor descriptor,
-        long generation,
+        long demandGeneration,
+        long ownerGeneration,
+        RuntimeEventConnectionOwnership connection,
         CancellationTokenSource selectionCancellation)
     {
-        var reevaluateDifferentSelection = false;
         var eventStateGeneration = 0L;
+        LatestSelectedRegionDemand? demandToSettle = null;
         try
         {
             long attemptStartRevision;
             await _stateLock.WaitAsync(selectionCancellation.Token).ConfigureAwait(false);
             try
             {
+                EnsureCurrentEventConnectionOwnership(SessionId, connection);
                 attemptStartRevision = _liveTranscriptRevision;
                 eventStateGeneration = BeginTranscriptAcquisitionEventState(
                     _refreshGeneration,
@@ -1407,15 +2055,40 @@ public sealed partial class OpenCodeRuntimeSession
             }
 
             var loaded = await LoadCompactionRegionBodyAsync(descriptor, selectionCancellation.Token).ConfigureAwait(false);
-            await _stateLock.WaitAsync(selectionCancellation.Token).ConfigureAwait(false);
+            await _eventApplicationLock.WaitAsync(selectionCancellation.Token).ConfigureAwait(false);
             try
             {
-                if (generation == Interlocked.Read(ref _selectedRegionGeneration)
-                    && _activeTranscriptAcquisition is { Generation: var activeGeneration, OwnerGeneration: var ownerGeneration }
-                    && activeGeneration == eventStateGeneration
-                    && ownerGeneration == _refreshGeneration
-                    && TranscriptBaseline.Regions.Contains(descriptor))
+                await _stateLock.WaitAsync(selectionCancellation.Token).ConfigureAwait(false);
+                try
                 {
+                    EnsureCurrentEventConnectionOwnership(SessionId, connection);
+                    LatestSelectedRegionDemand demand;
+                    lock (_transcriptAcquisitionSync)
+                    {
+                        if (ownerGeneration != Interlocked.Read(ref _selectedRegionGeneration)
+                            || !ReferenceEquals(_selectedRegionAcquisitionTask, ownerCompletion.Task)
+                            || _latestSelectedRegionDemand is not { } currentDemand
+                            || currentDemand.Generation != demandGeneration
+                            || !string.Equals(currentDemand.Descriptor.MarkerId, descriptor.MarkerId, StringComparison.Ordinal)
+                            || currentDemand.Completion.Task.IsCompleted)
+                        {
+                            throw new OperationCanceledException("The selected-region acquisition owner no longer matches the latest retained demand.");
+                        }
+                        demand = currentDemand;
+                    }
+
+                    if (_activeTranscriptAcquisition is not { Generation: var activeGeneration, OwnerGeneration: var acquisitionOwnerGeneration }
+                        || activeGeneration != eventStateGeneration
+                        || acquisitionOwnerGeneration != _refreshGeneration
+                        || !TranscriptBaseline.Regions.Any(
+                            candidate => string.Equals(candidate.MarkerId, demand.Descriptor.MarkerId, StringComparison.Ordinal)))
+                    {
+                        throw new OperationCanceledException("The selected-region acquisition owner retired before publication.");
+                    }
+
+                    var existingReplaySourceIds = ApplyReplaySourceCurrentStatePrecedence(
+                        loaded.ExistingReplaySourceIds,
+                        loaded.ReplaySourceAttemptStartRevisionsByMessageId);
                     var selectedIds = loaded.Body.Messages
                         .Select(static message => message.Id)
                         .ToHashSet(StringComparer.Ordinal);
@@ -1426,18 +2099,26 @@ public sealed partial class OpenCodeRuntimeSession
                             AttemptStartRevisionsByMessageId: loaded.AttemptStartRevisionsByMessageId),
                         attemptStartRevision,
                         selectedIds,
-                        messageId => string.Equals(messageId, descriptor.StartMessageId, StringComparison.Ordinal)
-                            || string.CompareOrdinal(messageId, descriptor.StartMessageId) > 0
-                            && string.CompareOrdinal(messageId, descriptor.MarkerId) < 0);
+                        message => ComparePhysicalPosition(
+                                message.CreatedAt,
+                                message.Id,
+                                descriptor.StartCreatedAt,
+                                descriptor.StartMessageId) >= 0
+                            && ComparePhysicalPosition(
+                                message.CreatedAt,
+                                message.Id,
+                                descriptor.MarkerCreatedAt,
+                                descriptor.MarkerId) < 0);
                     if (selected.Messages.Count != descriptor.PhysicalMessageCount)
                     {
                         throw new InvalidDataException("Compaction region physical count changed before publication.");
                     }
 
                     var preceding = loaded.PrecedingSummary;
+                    LiveMessageSnapshot? convergedPreceding = null;
                     if (preceding is not null)
                     {
-                        var exact = ConvergeBaselineWithLiveState(
+                        convergedPreceding = ConvergeBaselineWithLiveState(
                             new LiveMessageSnapshot(
                                 [preceding.Message],
                                 new Dictionary<string, List<string>>(StringComparer.Ordinal)
@@ -1450,12 +2131,12 @@ public sealed partial class OpenCodeRuntimeSession
                                 }),
                             attemptStartRevision,
                             new HashSet<string>(StringComparer.Ordinal) { preceding.Message.Id });
-                        preceding = exact.Messages.SingleOrDefault() is { } message
+                        preceding = convergedPreceding.Messages.SingleOrDefault() is { } message
                             ? preceding with { Message = message }
                             : null;
                     }
 
-                    var descriptorIndex = TranscriptBaseline.Regions.ToList().IndexOf(descriptor);
+                    var descriptorIndex = TranscriptBaseline.Regions.ToList().IndexOf(demand.Descriptor);
                     if (descriptorIndex < 0)
                     {
                         throw new InvalidDataException("Compaction region is no longer present in the current catalog.");
@@ -1465,7 +2146,7 @@ public sealed partial class OpenCodeRuntimeSession
                         ? TranscriptBaseline.Regions[descriptorIndex - 1].MarkerId
                         : null;
                     ValidatePrecedingSummary(
-                        descriptor,
+                        demand.Descriptor,
                         descriptorIndex > 0 ? TranscriptBaseline.Regions[descriptorIndex - 1] : null,
                         preceding?.Message);
                     var rows = OpenCodeTranscriptSemanticClassifier.Classify(
@@ -1474,9 +2155,9 @@ public sealed partial class OpenCodeRuntimeSession
                         ownerMarkerId,
                         _revertMessageId,
                         _revertPartId,
-                        loaded.ExistingReplaySourceIds,
+                        existingReplaySourceIds,
                         missingRevertBoundaryHidesAll: false);
-                    if (rows.Count != descriptor.SemanticMessageCount)
+                    if (rows.Count != demand.Descriptor.SemanticMessageCount)
                     {
                         throw new InvalidDataException("Compaction region semantic count does not match its classified body.");
                     }
@@ -1514,9 +2195,10 @@ public sealed partial class OpenCodeRuntimeSession
                     _selectedRegionPredecessorOwnerMessageIds = preceding is null
                         ? new HashSet<string>(StringComparer.Ordinal)
                         : new HashSet<string>(StringComparer.Ordinal) { preceding.Message.Id };
-                    _selectedRegionExistingReplaySourceIds = loaded.ExistingReplaySourceIds;
+                    _selectedRegionExistingReplaySourceIds = existingReplaySourceIds;
                     SelectedCompactionRegion = loaded.Body with
                     {
+                        Descriptor = demand.Descriptor,
                         Messages = OpenCodeTranscriptSemanticClassifier.ApplyVisibility(
                             selected.Messages,
                             selected.PartIdsByMessageId,
@@ -1526,39 +2208,90 @@ public sealed partial class OpenCodeRuntimeSession
                         Rows = rows,
                         PrecedingSummaryRow = precedingRow,
                     };
+
+                    ApplyStagedTranscriptConvergenceMutations(
+                        TranscriptConvergenceMutations.Combine(
+                            selected.ConvergenceMutations,
+                            convergedPreceding?.ConvergenceMutations));
+                    PublishPhysicalRetirementSnapshot();
+
+                    EndTranscriptAcquisitionEventState(eventStateGeneration);
+                    eventStateGeneration = 0;
+                }
+                finally
+                {
+                    _stateLock.Release();
                 }
 
-                EndTranscriptAcquisitionEventState(eventStateGeneration);
+                EnsureCurrentEventConnectionOwnership(SessionId, connection);
+                NotifyChanged(OpenCodeSessionChangeKind.Transcript, SessionId, connection);
+                lock (_transcriptAcquisitionSync)
+                {
+                    if (_latestSelectedRegionDemand is { } currentDemand
+                        && currentDemand.Generation == demandGeneration
+                        && string.Equals(currentDemand.Descriptor.MarkerId, descriptor.MarkerId, StringComparison.Ordinal)
+                        && ReferenceEquals(_selectedRegionAcquisitionTask, ownerCompletion.Task)
+                        && ownerGeneration == Interlocked.Read(ref _selectedRegionGeneration))
+                    {
+                        demandToSettle = currentDemand;
+                    }
+                }
             }
             finally
             {
-                _stateLock.Release();
+                _eventApplicationLock.Release();
             }
 
-            completion.TrySetResult();
         }
-        catch (OperationCanceledException) when (selectionCancellation.IsCancellationRequested)
+        catch (OperationCanceledException)
         {
-            if (generation == Interlocked.Read(ref _selectedRegionGeneration))
-            {
-                ClearSelectedRegionResidency();
-                SelectedCompactionRegion = OpenCodeCompactionRegionBody.Empty;
-            }
-            completion.TrySetResult();
         }
         catch (Exception exception)
         {
-            if (generation == Interlocked.Read(ref _selectedRegionGeneration))
+            await _eventApplicationLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+            try
             {
-                ClearSelectedRegionResidency();
-                SelectedCompactionRegion = new OpenCodeCompactionRegionBody(
-                    descriptor,
-                    OpenCodeCompactionRegionBodyStatus.Error,
-                    Array.Empty<OpenCodeMessage>(),
-                    NormalizeRuntimeOwnedErrorText(exception.Message));
-            }
+                if (IsCurrentEventConnectionOwnership(SessionId, connection))
+                {
+                    LatestSelectedRegionDemand? failedDemand = null;
+                    await _stateLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+                    try
+                    {
+                        lock (_transcriptAcquisitionSync)
+                        {
+                            if (ownerGeneration == Interlocked.Read(ref _selectedRegionGeneration)
+                                && ReferenceEquals(_selectedRegionAcquisitionTask, ownerCompletion.Task)
+                                && _latestSelectedRegionDemand is { } currentDemand
+                                && currentDemand.Generation == demandGeneration
+                                && string.Equals(currentDemand.Descriptor.MarkerId, descriptor.MarkerId, StringComparison.Ordinal)
+                                && !currentDemand.Completion.Task.IsCompleted)
+                            {
+                                failedDemand = currentDemand;
+                                ClearSelectedRegionResidency();
+                                SelectedCompactionRegion = new OpenCodeCompactionRegionBody(
+                                    currentDemand.Descriptor,
+                                    OpenCodeCompactionRegionBodyStatus.Error,
+                                    Array.Empty<OpenCodeMessage>(),
+                                    NormalizeRuntimeOwnedErrorText(exception.Message));
+                            }
+                        }
+                    }
+                    finally
+                    {
+                        _stateLock.Release();
+                    }
 
-            completion.TrySetResult();
+                    if (failedDemand is not null)
+                    {
+                        NotifyChanged(OpenCodeSessionChangeKind.Transcript, SessionId, connection);
+                        demandToSettle = failedDemand;
+                    }
+                }
+            }
+            finally
+            {
+                _eventApplicationLock.Release();
+            }
         }
         finally
         {
@@ -1580,58 +2313,58 @@ public sealed partial class OpenCodeRuntimeSession
                 if (ReferenceEquals(_selectedRegionCancellation, selectionCancellation))
                 {
                     _selectedRegionCancellation = null;
+                    _selectedConnectionOwnership = default;
                 }
 
-                if (ReferenceEquals(_selectedRegionAcquisitionTask, completion.Task))
+                if (ReferenceEquals(_selectedRegionAcquisitionTask, ownerCompletion.Task))
                 {
                     _selectedRegionAcquisitionTask = null;
                 }
-
-                reevaluateDifferentSelection = _baselineAcquisitionTask is null
-                                               && !_mandatoryTranscriptBaselinePending
-                                               && _requestedCompactionRegion is { } requested
-                                               && (!Equals(requested, descriptor)
-                                                   || SelectedCompactionRegion.Status != OpenCodeCompactionRegionBodyStatus.Complete);
             }
 
             selectionCancellation.Dispose();
         }
 
-        NotifyChanged(OpenCodeSessionChangeKind.Transcript);
-        if (reevaluateDifferentSelection)
-        {
-            ReevaluateRequestedCompactionRegion();
-        }
+        demandToSettle?.Completion.TrySetResult();
+        ReevaluateLatestSelectedRegionDemand();
+        ownerCompletion.TrySetResult();
     }
 
-    private void ReevaluateRequestedCompactionRegion()
+    private void ReevaluateLatestSelectedRegionDemand()
     {
+        LatestSelectedRegionDemand? retiredDemand = null;
         lock (_transcriptAcquisitionSync)
         {
-            if (_requestedCompactionRegion is { } requested)
-            {
-                _requestedCompactionRegion = TranscriptBaseline.Regions.FirstOrDefault(
-                    descriptor => string.Equals(descriptor.MarkerId, requested.MarkerId, StringComparison.Ordinal));
-                if (_requestedCompactionRegion is null)
-                {
-                    return;
-                }
-            }
-
             if (_baselineAcquisitionTask is not null
                 || _mandatoryTranscriptBaselinePending
                 || _transcriptCatalogDirty
                 || _selectedRegionAcquisitionTask is not null
-                || _requestedCompactionRegion is not { } descriptor
-                || !TranscriptBaseline.Regions.Contains(descriptor)
-                || SelectedCompactionRegion.Status == OpenCodeCompactionRegionBodyStatus.Complete
-                    && Equals(SelectedCompactionRegion.Descriptor, descriptor))
+                || _latestSelectedRegionDemand is not { } demand
+                || demand.Completion.Task.IsCompleted)
             {
                 return;
             }
 
-            StartSelectedRegionAcquisitionLocked(descriptor, CancellationToken.None);
+            var canonical = TranscriptBaseline.Regions.FirstOrDefault(
+                descriptor => string.Equals(descriptor.MarkerId, demand.Descriptor.MarkerId, StringComparison.Ordinal));
+            if (canonical is null)
+            {
+                retiredDemand = demand;
+                _latestSelectedRegionDemand = null;
+                Interlocked.Increment(ref _selectedRegionGeneration);
+                _selectedRegionCancellation?.Cancel();
+                ClearSelectedRegionResidency();
+                SelectedCompactionRegion = OpenCodeCompactionRegionBody.Empty;
+            }
+            else
+            {
+                demand = demand with { Descriptor = canonical };
+                _latestSelectedRegionDemand = demand;
+                StartSelectedRegionAcquisitionLocked(demand);
+            }
         }
+
+        retiredDemand?.Completion.TrySetCanceled();
     }
 
     private async Task<SelectedRegionLoadResult> LoadCompactionRegionBodyAsync(
@@ -1688,7 +2421,7 @@ public sealed partial class OpenCodeRuntimeSession
         }
 
         var messages = ordered.Select(static item => item.Message).ToArray();
-        var existingReplaySources = await VerifyReplaySourceExistenceAsync(
+        var replaySourceExistence = await VerifyReplaySourceExistenceAsync(
             SessionId,
             messages,
             cancellationToken).ConfigureAwait(false);
@@ -1707,7 +2440,8 @@ public sealed partial class OpenCodeRuntimeSession
                 static item => item.PartIds.ToList(),
                 StringComparer.Ordinal),
             preceding,
-            existingReplaySources,
+            replaySourceExistence.ExistingIds,
+            replaySourceExistence.AttemptStartRevisionsByMessageId,
             ordered.ToDictionary(
                 static item => item.Message.Id,
                 static item => item.AttemptStartRevision,
@@ -1720,12 +2454,14 @@ public sealed partial class OpenCodeRuntimeSession
     {
         if (messages.Count != descriptor.PhysicalMessageCount
             || messages.Count == 0
-            || !string.Equals(messages[0].Message.Id, descriptor.StartMessageId, StringComparison.Ordinal))
+            || !string.Equals(messages[0].Message.Id, descriptor.StartMessageId, StringComparison.Ordinal)
+            || messages[0].Message.CreatedAt != descriptor.StartCreatedAt)
         {
             throw new InvalidDataException("Compaction region does not match its declared physical boundary.");
         }
 
         var ids = new HashSet<string>(StringComparer.Ordinal);
+        OpenCodeMessage? previous = null;
         foreach (var message in messages)
         {
             if (string.IsNullOrWhiteSpace(message.Message.Id)
@@ -1735,6 +2471,21 @@ public sealed partial class OpenCodeRuntimeSession
             {
                 throw new InvalidDataException("Compaction region returned inconsistent message identities.");
             }
+            if (previous is not null
+                && ComparePhysicalPosition(
+                    message.Message.CreatedAt,
+                    message.Message.Id,
+                    previous.CreatedAt,
+                    previous.Id) <= 0
+                || ComparePhysicalPosition(
+                    message.Message.CreatedAt,
+                    message.Message.Id,
+                    descriptor.MarkerCreatedAt,
+                    descriptor.MarkerId) >= 0)
+            {
+                throw new InvalidDataException("Compaction region contradicted canonical physical order.");
+            }
+            previous = message.Message;
         }
     }
 
@@ -1769,7 +2520,7 @@ public sealed partial class OpenCodeRuntimeSession
         }
     }
 
-    private async Task<IReadOnlySet<string>> VerifyReplaySourceExistenceAsync(
+    private async Task<ReplaySourceExistenceResult> VerifyReplaySourceExistenceAsync(
         string sessionId,
         IReadOnlyList<OpenCodeMessage> messages,
         CancellationToken cancellationToken)
@@ -1783,17 +2534,16 @@ public sealed partial class OpenCodeRuntimeSession
             .Distinct(StringComparer.Ordinal)
             .ToArray();
         var existing = new HashSet<string>(StringComparer.Ordinal);
+        var attemptStartRevisions = new Dictionary<string, long>(StringComparer.Ordinal);
         foreach (var sourceId in sources)
         {
-            if (_removedLiveMessageRevisions.ContainsKey(sourceId))
-            {
-                continue;
-            }
-
             await AddActiveTranscriptExactIdentityAsync(sourceId, cancellationToken).ConfigureAwait(false);
-            var exact = await TrySendIdempotentGetAsync(
-                $"/session/{Uri.EscapeDataString(sessionId)}/message/{Uri.EscapeDataString(sourceId)}",
+            var exactResult = await TryLoadExactMessageAsync(
+                sessionId,
+                sourceId,
                 cancellationToken).ConfigureAwait(false);
+            attemptStartRevisions[sourceId] = exactResult.AttemptStartRevision;
+            var exact = exactResult.Document;
             if (exact is null)
             {
                 continue;
@@ -1810,7 +2560,7 @@ public sealed partial class OpenCodeRuntimeSession
             existing.Add(sourceId);
         }
 
-        return existing;
+        return new ReplaySourceExistenceResult(existing, attemptStartRevisions);
     }
 
     private async Task AddActiveTranscriptExactIdentityAsync(string messageId, CancellationToken cancellationToken)
@@ -1828,6 +2578,7 @@ public sealed partial class OpenCodeRuntimeSession
 
     public async Task DrainPresentationAsync(CancellationToken cancellationToken = default)
     {
+        ThrowIfDisposed();
         Task drain;
         lock (_transcriptAcquisitionSync)
         {
@@ -1854,17 +2605,34 @@ public sealed partial class OpenCodeRuntimeSession
         Dictionary<string, List<string>> PartIdsByMessageId,
         ParsedMessage? PrecedingSummary,
         IReadOnlySet<string> ExistingReplaySourceIds,
+        IReadOnlyDictionary<string, long> ReplaySourceAttemptStartRevisionsByMessageId,
         IReadOnlyDictionary<string, long> AttemptStartRevisionsByMessageId);
+
+    private sealed record ReplaySourceExistenceResult(
+        IReadOnlySet<string> ExistingIds,
+        IReadOnlyDictionary<string, long> AttemptStartRevisionsByMessageId);
+
+    private sealed record OptionalExactMessageResult(
+        string MessageId,
+        JsonDocument? Document,
+        long AttemptStartRevision);
 
     private sealed record CompactionCatalogLoadResult(
         IReadOnlyList<OpenCodeCompactionRegionDescriptor> Regions,
         Dictionary<string, string> EndCursorsByMarkerId);
 
+    private sealed record TranscriptBaselineAcquisitionResult(
+        LiveMessageSnapshot Snapshot,
+        OpenCodeSessionChangeKind ChangeKind);
+
+    private sealed record LatestSelectedRegionDemand(
+        OpenCodeCompactionRegionDescriptor Descriptor,
+        long Generation,
+        TaskCompletionSource Completion);
+
     private sealed record ParsedCompactionRegionDescriptor(
         OpenCodeCompactionRegionDescriptor Descriptor,
         string EndExclusiveCursor);
-
-    private readonly record struct TranscriptBaselineCompletion(bool Installed, bool ReplacementRequired);
 
     private enum TranscriptLifecycleTransitionKind
     {
@@ -1873,6 +2641,13 @@ public sealed partial class OpenCodeRuntimeSession
         PartUpdated,
         PartRemoved,
         TextDelta,
+    }
+
+    private enum OptionalExactCurrentState
+    {
+        Unchanged,
+        Present,
+        Removed,
     }
 
     private readonly record struct TranscriptLifecycleTransition(

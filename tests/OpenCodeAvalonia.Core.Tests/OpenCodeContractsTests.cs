@@ -225,7 +225,9 @@ public sealed class OpenCodeContractsTests
         var request = new OpenCodeSessionNavigationRequest(reference, OpenCodeSessionNavigationDirection.Specific, "test");
         var region = new OpenCodeCompactionRegionDescriptor(
             "msg-start",
+            DateTimeOffset.UnixEpoch,
             "marker-1",
+            DateTimeOffset.UnixEpoch.AddMilliseconds(1),
             3,
             2,
             "msg-summary",

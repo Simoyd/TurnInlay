@@ -1,4 +1,5 @@
 using System.Net.Sockets;
+using System.Text.Json;
 
 namespace OpenCodeAvalonia.Runtime;
 
@@ -37,17 +38,31 @@ internal static class TranscriptGetRetryPolicy
     public static TimeSpan AggregateDeadline { get; } = TimeSpan.FromSeconds(30);
     public static IReadOnlyList<TimeSpan> Delays { get; } = [TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(1)];
 
-    public static bool ShouldRetry(HttpMethod method, Exception exception, int completedAttempt) =>
-        method == HttpMethod.Get && completedAttempt < MaximumAttempts && IsTransient(exception);
+    public static bool ShouldRetry(Exception exception, int completedAttempt) =>
+        completedAttempt < MaximumAttempts && IsTransient(exception);
 
     public static bool IsTransient(Exception exception)
     {
-        if (EnumerateExceptionChain(exception).Any(static current => current is HttpRequestException { StatusCode: not null }))
+        var chain = EnumerateExceptionChain(exception).ToArray();
+        if (chain.Any(static current => current is OperationCanceledException
+                or ObjectDisposedException
+                or InvalidDataException
+                or InvalidOperationException
+                or JsonException
+                or FormatException
+                or TimeoutException
+                or HttpRequestException { StatusCode: not null }))
         {
             return false;
         }
 
-        foreach (var current in EnumerateExceptionChain(exception))
+        var hasTypedTransportOwner = chain.Any(static current => current is HttpRequestException or SocketException);
+        if (!hasTypedTransportOwner)
+        {
+            return false;
+        }
+
+        foreach (var current in chain)
         {
             if (current is SocketException socket
                 && socket.SocketErrorCode is SocketError.ConnectionReset
@@ -57,7 +72,8 @@ internal static class TranscriptGetRetryPolicy
                 return true;
             }
 
-            if (TransientMessages.Any(candidate => current.Message.Contains(candidate, StringComparison.OrdinalIgnoreCase)))
+            if (current is (HttpRequestException or IOException or SocketException)
+                && TransientMessages.Any(candidate => current.Message.Contains(candidate, StringComparison.OrdinalIgnoreCase)))
             {
                 return true;
             }

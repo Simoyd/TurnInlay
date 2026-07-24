@@ -15,11 +15,15 @@ public sealed partial class OpenCodeRuntimeSession
     private readonly HashSet<Task> _childTaskActivityInitializationTasks = [];
     private long _childTaskActivityConnectionGeneration;
 
-    private async Task<bool> RestartChildTaskActivitySubscriptionsAsync(CancellationToken cancellationToken)
+    private async Task<bool> RestartChildTaskActivitySubscriptionsAsync(
+        string expectedSessionId,
+        RuntimeEventConnectionOwnership connectionOwnership,
+        CancellationToken cancellationToken)
     {
         await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            EnsureCurrentEventConnectionOwnership(expectedSessionId, connectionOwnership);
             _childTaskActivityConnectionGeneration++;
             var changed = ReconcileChildTaskActivitySubscriptions(
                 GetPublishableChildTasks(),
@@ -79,8 +83,12 @@ public sealed partial class OpenCodeRuntimeSession
     {
         var childSessionId = task.ChildSession.SessionId.Trim();
         var activityGeneration = Interlocked.Read(ref _childTaskActivityGeneration);
+        var parentSessionId = SessionId;
+        var connectionOwnership = CaptureCurrentEventConnectionOwnership();
         if (_childTaskActivitySubscriptions.TryGetValue(task.TaskKey, out var existing)
             && string.Equals(existing.ChildSessionId, childSessionId, StringComparison.Ordinal)
+            && string.Equals(existing.ParentSessionId, parentSessionId, StringComparison.Ordinal)
+            && existing.ConnectionOwnership == connectionOwnership
             && string.Equals(existing.ExactTurnMessageId, task.ChildTurnMessageId, StringComparison.Ordinal)
             && existing.RequiresExactTurnBoundary == (task.InputClassification == OpenCodeTaskInputClassification.Supplied)
             && existing.ConnectionGeneration == _childTaskActivityConnectionGeneration
@@ -118,6 +126,8 @@ public sealed partial class OpenCodeRuntimeSession
         var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_disposeCts.Token);
         var state = new ChildTaskActivitySubscriptionState(
             childSessionId,
+            parentSessionId,
+            connectionOwnership,
             _childTaskActivityConnectionGeneration,
             activityGeneration,
             task.ChildTurnMessageId,
@@ -289,101 +299,115 @@ public sealed partial class OpenCodeRuntimeSession
                 state.RequiresExactTurnBoundary ? state.ExactTurnMessageId : null,
                 cancellationToken).ConfigureAwait(false);
             var changed = false;
-            await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+            await _eventApplicationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
-                if (!_childTaskActivitySubscriptions.TryGetValue(taskKey, out var current)
-                    || !ReferenceEquals(current, state)
-                    || state.ActivityGeneration != Interlocked.Read(ref _childTaskActivityGeneration)
-                    || state.ConnectionGeneration != _childTaskActivityConnectionGeneration
-                    || !TryGetCurrentPublishableChildTask(
-                        taskKey,
-                        state.ChildSessionId,
-                        state.ExactTurnMessageId,
-                        out _))
+                EnsureCurrentEventConnectionOwnership(state.ParentSessionId, state.ConnectionOwnership);
+                await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+                try
                 {
-                    return;
-                }
-
-                var merged = new ChildTaskObservedActivityState();
-                foreach (var ownership in snapshot.MessageOwnership)
-                {
-                    if (ApplyChildTaskMessageOwnership(state, ownership))
+                    EnsureCurrentEventConnectionOwnership(state.ParentSessionId, state.ConnectionOwnership);
+                    if (!_childTaskActivitySubscriptions.TryGetValue(taskKey, out var current)
+                        || !ReferenceEquals(current, state)
+                        || state.ActivityGeneration != Interlocked.Read(ref _childTaskActivityGeneration)
+                        || state.ConnectionGeneration != _childTaskActivityConnectionGeneration
+                        || !TryGetCurrentPublishableChildTask(
+                            taskKey,
+                            state.ChildSessionId,
+                            state.ExactTurnMessageId,
+                            out _))
                     {
-                        throw new ChildTaskAcquisitionException("activity-message-conflict");
+                        return;
                     }
-                }
-                var promotedUnowned = TakeAuthorizedUnownedChildTaskActivity(state);
 
-                ApplyChildTaskActivityObservation(merged, snapshot.Observation, ChildTaskMaxParts);
-                ApplyChildTaskActivityObservation(
-                    merged,
-                    new ChildTaskActivityObservation(state.BufferedActivity.Tools.Values.ToArray()),
-                    ChildTaskMaxParts);
-                if (promotedUnowned is not null)
-                {
-                    ApplyChildTaskActivityObservation(merged, promotedUnowned, ChildTaskMaxParts);
-                }
-                if (merged.ConflictDetected)
-                {
-                    throw new ChildTaskAcquisitionException("activity-tool-conflict");
-                }
-
-                if (merged.Tools.Count == 0)
-                {
-                    _observedChildTaskActivity.Remove(taskKey);
-                    _retainedChildTaskActivitySummaries.Remove(taskKey);
-                }
-                else
-                {
-                    _observedChildTaskActivity[taskKey] = merged;
-                    var summary = SelectChildTaskActivitySummary(merged);
-                    if (summary is null)
+                    var merged = new ChildTaskObservedActivityState();
+                    foreach (var ownership in snapshot.MessageOwnership)
                     {
+                        if (ApplyChildTaskMessageOwnership(state, ownership))
+                        {
+                            throw new ChildTaskAcquisitionException("activity-message-conflict");
+                        }
+                    }
+                    var promotedUnowned = TakeAuthorizedUnownedChildTaskActivity(state);
+
+                    ApplyChildTaskActivityObservation(merged, snapshot.Observation, ChildTaskMaxParts);
+                    ApplyChildTaskActivityObservation(
+                        merged,
+                        new ChildTaskActivityObservation(state.BufferedActivity.Tools.Values.ToArray()),
+                        ChildTaskMaxParts);
+                    if (promotedUnowned is not null)
+                    {
+                        ApplyChildTaskActivityObservation(merged, promotedUnowned, ChildTaskMaxParts);
+                    }
+                    if (merged.ConflictDetected)
+                    {
+                        throw new ChildTaskAcquisitionException("activity-tool-conflict");
+                    }
+
+                    if (merged.Tools.Count == 0)
+                    {
+                        _observedChildTaskActivity.Remove(taskKey);
                         _retainedChildTaskActivitySummaries.Remove(taskKey);
                     }
                     else
                     {
-                        _retainedChildTaskActivitySummaries[taskKey] = summary;
+                        _observedChildTaskActivity[taskKey] = merged;
+                        var summary = SelectChildTaskActivitySummary(merged);
+                        if (summary is null)
+                        {
+                            _retainedChildTaskActivitySummaries.Remove(taskKey);
+                        }
+                        else
+                        {
+                            _retainedChildTaskActivitySummaries[taskKey] = summary;
+                        }
                     }
-                }
 
-                if (state.HasBufferedRetryUpdate)
+                    if (state.HasBufferedRetryUpdate)
+                    {
+                        if (state.BufferedRetrySummary is null)
+                        {
+                            _retryChildTaskActivitySummaries.Remove(taskKey);
+                        }
+                        else
+                        {
+                            _retryChildTaskActivitySummaries[taskKey] = state.BufferedRetrySummary;
+                        }
+                    }
+
+                    state.BufferedActivity.Tools.Clear();
+                    state.BufferedRetrySummary = null;
+                    state.HasBufferedRetryUpdate = false;
+                    state.Initialized = true;
+                    changed = RebuildChildTaskActivitySummaries();
+                    RecordDiagnosticEvent(
+                        "child-task-activity",
+                        "session.messages",
+                        false,
+                        $"state-init:completed:tools{merged.Tools.Count}",
+                        taskKey.SourceMessageId,
+                        null,
+                        null,
+                        null,
+                        routeMode: "state-plus-stream");
+                }
+                finally
                 {
-                    if (state.BufferedRetrySummary is null)
-                    {
-                        _retryChildTaskActivitySummaries.Remove(taskKey);
-                    }
-                    else
-                    {
-                        _retryChildTaskActivitySummaries[taskKey] = state.BufferedRetrySummary;
-                    }
+                    _stateLock.Release();
                 }
 
-                state.BufferedActivity.Tools.Clear();
-                state.BufferedRetrySummary = null;
-                state.HasBufferedRetryUpdate = false;
-                state.Initialized = true;
-                changed = RebuildChildTaskActivitySummaries();
-                RecordDiagnosticEvent(
-                    "child-task-activity",
-                    "session.messages",
-                    false,
-                    $"state-init:completed:tools{merged.Tools.Count}",
-                    taskKey.SourceMessageId,
-                    null,
-                    null,
-                    null,
-                    routeMode: "state-plus-stream");
+                if (changed)
+                {
+                    EnsureCurrentEventConnectionOwnership(state.ParentSessionId, state.ConnectionOwnership);
+                    NotifyChanged(
+                        OpenCodeSessionChangeKind.ToolActivity,
+                        state.ParentSessionId,
+                        state.ConnectionOwnership);
+                }
             }
             finally
             {
-                _stateLock.Release();
-            }
-
-            if (changed)
-            {
-                NotifyChanged(OpenCodeSessionChangeKind.ToolActivity);
+                _eventApplicationLock.Release();
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -408,32 +432,46 @@ public sealed partial class OpenCodeRuntimeSession
         ChildTaskActivitySubscriptionState state,
         string reason)
     {
-        await _stateLock.WaitAsync().ConfigureAwait(false);
+        await _eventApplicationLock.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (_childTaskActivitySubscriptions.TryGetValue(taskKey, out var current)
-                && ReferenceEquals(current, state))
+            if (!IsCurrentEventConnectionOwnership(state.ParentSessionId, state.ConnectionOwnership))
             {
-                state.BufferedActivity.Tools.Clear();
-                state.BufferedRetrySummary = null;
-                state.HasBufferedRetryUpdate = false;
-                state.Failed = true;
-                state.FailureReason = "state-init-failed";
-                RecordDiagnosticEvent(
-                    "child-task-activity",
-                    "session.messages",
-                    false,
-                    $"state-init:failed:{reason}",
-                    taskKey.SourceMessageId,
-                    null,
-                    null,
-                    null,
-                    routeMode: "state-plus-stream");
+                return;
+            }
+
+            await _stateLock.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                if (IsCurrentEventConnectionOwnership(state.ParentSessionId, state.ConnectionOwnership)
+                    && _childTaskActivitySubscriptions.TryGetValue(taskKey, out var current)
+                    && ReferenceEquals(current, state))
+                {
+                    state.BufferedActivity.Tools.Clear();
+                    state.BufferedRetrySummary = null;
+                    state.HasBufferedRetryUpdate = false;
+                    state.Failed = true;
+                    state.FailureReason = "state-init-failed";
+                    RecordDiagnosticEvent(
+                        "child-task-activity",
+                        "session.messages",
+                        false,
+                        $"state-init:failed:{reason}",
+                        taskKey.SourceMessageId,
+                        null,
+                        null,
+                        null,
+                        routeMode: "state-plus-stream");
+                }
+            }
+            finally
+            {
+                _stateLock.Release();
             }
         }
         finally
         {
-            _stateLock.Release();
+            _eventApplicationLock.Release();
         }
     }
 
@@ -716,6 +754,8 @@ public sealed partial class OpenCodeRuntimeSession
 
     private sealed class ChildTaskActivitySubscriptionState(
         string childSessionId,
+        string parentSessionId,
+        RuntimeEventConnectionOwnership connectionOwnership,
         long connectionGeneration,
         long activityGeneration,
         string? exactTurnMessageId,
@@ -723,6 +763,10 @@ public sealed partial class OpenCodeRuntimeSession
         CancellationTokenSource initializationCts)
     {
         public string ChildSessionId { get; } = childSessionId;
+
+        public string ParentSessionId { get; } = parentSessionId;
+
+        public RuntimeEventConnectionOwnership ConnectionOwnership { get; } = connectionOwnership;
 
         public long ConnectionGeneration { get; } = connectionGeneration;
 

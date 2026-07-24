@@ -93,6 +93,87 @@ public sealed class BoundedSemanticObserverLaneTests
         }
     }
 
+    [Fact]
+    public async Task DequeueSettlementCompletesBeforeDispatchAndSurvivesHandlerFailure()
+    {
+        var firstEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondDispatched = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var lane = new BoundedSemanticObserverLane<Notification>(
+            2,
+            static item => item.Key,
+            static (_, next) => next,
+            item =>
+            {
+                if (item.Revision == 1)
+                {
+                    firstEntered.TrySetResult();
+                    releaseFirst.Task.GetAwaiter().GetResult();
+                    throw new InvalidOperationException("observer failure");
+                }
+
+                secondDispatched.TrySetResult();
+            });
+
+        try
+        {
+            lane.Publish(new Notification("first", 1));
+            await firstEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+
+            var dequeued = lane.PublishAndWaitForDequeueAsync(new Notification("second", 2));
+            Assert.False(dequeued.IsCompleted);
+            releaseFirst.TrySetResult();
+
+            await dequeued.WaitAsync(TimeSpan.FromSeconds(3));
+            await secondDispatched.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        }
+        finally
+        {
+            releaseFirst.TrySetResult();
+            lane.Stop();
+        }
+    }
+
+    [Fact]
+    public async Task StopSettlesPendingDequeueWithoutDispatchingIt()
+    {
+        var firstEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var observed = new ConcurrentQueue<Notification>();
+        var lane = new BoundedSemanticObserverLane<Notification>(
+            1,
+            static item => item.Key,
+            static (_, next) => next,
+            item =>
+            {
+                observed.Enqueue(item);
+                if (item.Revision == 1)
+                {
+                    firstEntered.TrySetResult();
+                    releaseFirst.Task.GetAwaiter().GetResult();
+                }
+            });
+
+        try
+        {
+            lane.Publish(new Notification("first", 1));
+            await firstEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            var dequeued = lane.PublishAndWaitForDequeueAsync(new Notification("second", 2));
+
+            lane.Stop();
+
+            await dequeued.WaitAsync(TimeSpan.FromSeconds(3));
+            releaseFirst.TrySetResult();
+            await Task.Delay(50);
+            Assert.Equal([new Notification("first", 1)], observed);
+        }
+        finally
+        {
+            releaseFirst.TrySetResult();
+            lane.Stop();
+        }
+    }
+
     private static async Task WaitUntilAsync(Func<bool> predicate, TimeSpan timeout)
     {
         using var cts = new CancellationTokenSource(timeout);

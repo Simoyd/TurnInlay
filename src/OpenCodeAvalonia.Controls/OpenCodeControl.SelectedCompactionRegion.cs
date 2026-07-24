@@ -48,6 +48,7 @@ public partial class OpenCodeControl
     {
         foreach (var summary in EnumerateCompactionSummaries())
         {
+            _viewModel.DiscardNestedTranscriptExpansionState(summary.Messages);
             summary.ResetVolatileState();
         }
 
@@ -118,6 +119,7 @@ public partial class OpenCodeControl
                 summaries.SelectMany(static summary => summary.Messages).Select(static message => message.Id));
             foreach (var summary in summaries)
             {
+                _viewModel.DiscardNestedTranscriptExpansionState(summary.Messages);
                 summary.ResetVolatileState();
             }
         });

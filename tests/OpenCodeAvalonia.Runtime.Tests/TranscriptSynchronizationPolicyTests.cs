@@ -34,6 +34,19 @@ public sealed class TranscriptSynchronizationPolicyTests
     }
 
     [Fact]
+    public void SelectedEventCoalescerDoesNotMergeCompletePartsAcrossSessions()
+    {
+        const string first = """
+            {"type":"message.part.updated","properties":{"sessionID":"s1","part":{"id":"p","messageID":"m","sessionID":"s1","type":"text","text":"first"}}}
+            """;
+        const string second = """
+            {"type":"message.part.updated","properties":{"sessionID":"s2","part":{"id":"p","messageID":"m","sessionID":"s2","type":"text","text":"second"}}}
+            """;
+
+        Assert.False(OpenCodeSelectedEventCoalescer.TryMerge("d", first, "d", second, out _));
+    }
+
+    [Fact]
     public void SelectedEventCoalescerConcatenatesOnlyAdjacentFullKeyTextDeltas()
     {
         const string first = """
@@ -54,12 +67,11 @@ public sealed class TranscriptSynchronizationPolicyTests
     [InlineData("Network connection was lost")]
     [InlineData("ECONNRESET")]
     [InlineData("socket hang up")]
-    public void RetryClassifierAllowsOnlyNamedTransientGetFailures(string message)
+    public void RetryClassifierAllowsOnlyNamedTransientTypedGetFailures(string message)
     {
         Assert.True(TranscriptGetRetryPolicy.IsTransient(new HttpRequestException(message)));
-        Assert.False(TranscriptGetRetryPolicy.ShouldRetry(HttpMethod.Post, new HttpRequestException(message), 1));
-        Assert.True(TranscriptGetRetryPolicy.ShouldRetry(HttpMethod.Get, new HttpRequestException(message), 1));
-        Assert.False(TranscriptGetRetryPolicy.ShouldRetry(HttpMethod.Get, new HttpRequestException(message), 3));
+        Assert.True(TranscriptGetRetryPolicy.ShouldRetry(new HttpRequestException(message), 1));
+        Assert.False(TranscriptGetRetryPolicy.ShouldRetry(new HttpRequestException(message), 3));
     }
 
     [Theory]
@@ -78,7 +90,7 @@ public sealed class TranscriptSynchronizationPolicyTests
             new HttpRequestException("status failure", null, HttpStatusCode.ServiceUnavailable));
 
         Assert.False(TranscriptGetRetryPolicy.IsTransient(exception));
-        Assert.False(TranscriptGetRetryPolicy.ShouldRetry(HttpMethod.Get, exception, 1));
+        Assert.False(TranscriptGetRetryPolicy.ShouldRetry(exception, 1));
     }
 
     [Fact]

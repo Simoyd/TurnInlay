@@ -395,6 +395,60 @@ const shortLine = 1;
     }
 
     [Fact]
+    [Trait("Risk", "TranscriptScroll")]
+    public async Task ExpandedCompactionRegionInsertAndRemovePreserveDisclosureViewportAnchor()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateLongTranscript(90);
+            var descriptor = CreateCompactionRegionDescriptor("msg-archive-start", "marker-anchor", 18, 18, "msg-summary-anchor", "Anchor region");
+            fakeSession.TranscriptBaseline = new OpenCodeTranscriptBaseline([descriptor]);
+            fakeSession.Capabilities = fakeSession.Capabilities with { SupportsCompactionRecall = true };
+            var archived = Enumerable.Range(0, 18)
+                .Select(index => CreateTestMessage(
+                    $"msg-archived-{index:D2}",
+                    index % 2 == 0 ? OpenCodeMessageRole.User : OpenCodeMessageRole.Assistant,
+                    [new OpenCodeTextMessagePart(CreateMultilineText($"Archived row {index:D2}", 3))]))
+                .ToArray();
+            fakeSession.CompactionRegionResult = new OpenCodeCompactionRegionBody(
+                descriptor,
+                OpenCodeCompactionRegionBodyStatus.Complete,
+                archived);
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 760, Height = 500, Content = control };
+
+            window.Show();
+            await WaitForLayoutAsync(6);
+            var scrollViewer = GetTranscriptScrollViewer(control);
+            await UserScrollToAsync(control, scrollViewer, 0, settle: true);
+            var toggle = Assert.Single(control.GetVisualDescendants().OfType<Button>(), button =>
+                button.Name == "CompactionSummaryToggleButton" && IsEffectivelyVisible(button));
+            var summary = toggle.CommandParameter!;
+            var beforeY = toggle.TranslatePoint(default, scrollViewer)!.Value.Y;
+
+            toggle.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => ReadProperty<IEnumerable<object>>(summary, "Messages").Count() == archived.Length, TimeSpan.FromSeconds(2));
+            await WaitForLayoutAsync(5);
+            var expandedToggle = Assert.Single(control.GetVisualDescendants().OfType<Button>(), button =>
+                button.Name == "CompactionSummaryToggleButton" && IsEffectivelyVisible(button));
+            var expandedY = expandedToggle.TranslatePoint(default, scrollViewer)!.Value.Y;
+            Assert.InRange(Math.Abs(expandedY - beforeY), 0, 1);
+
+            expandedToggle.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => !ReadProperty<bool>(summary, "IsExpanded"), TimeSpan.FromSeconds(2));
+            await WaitForLayoutAsync(5);
+            var collapsedToggle = Assert.Single(control.GetVisualDescendants().OfType<Button>(), button =>
+                button.Name == "CompactionSummaryToggleButton" && IsEffectivelyVisible(button));
+            var collapsedY = collapsedToggle.TranslatePoint(default, scrollViewer)!.Value.Y;
+            Assert.InRange(Math.Abs(collapsedY - beforeY), 0, 1);
+
+            await CloseWindowAndDrainAsync(window);
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     [Trait("Speed", "Slow")]
     [Trait("Risk", "TranscriptScroll")]
     public async Task TranscriptSelectableTextPointerFocusDoesNotChangeOffBottomOffset()
@@ -902,7 +956,7 @@ const shortLine = 1;
             var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Running, "Waiting for final response");
             fakeSession.Messages = [messages[^1]];
             fakeSession.TranscriptBaseline = new OpenCodeTranscriptBaseline(
-                [new OpenCodeCompactionRegionDescriptor("msg-start", "marker-1", 2, 2, "msg-summary", "Summary preview")]);
+                [CreateCompactionRegionDescriptor("msg-start", "marker-1", 2, 2, "msg-summary", "Summary preview")]);
             fakeSession.Capabilities = fakeSession.Capabilities with
             {
                 SupportsCompactionMarkers = true,

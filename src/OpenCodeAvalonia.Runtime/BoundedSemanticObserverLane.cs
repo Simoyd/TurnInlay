@@ -7,6 +7,7 @@ internal sealed class BoundedSemanticObserverLane<T>
     private readonly Func<T, string> _keySelector;
     private readonly Func<T, T, T> _merge;
     private readonly Action<T> _dispatch;
+    private readonly Func<T, T, bool>? _replaceWhenFullWithDifferentKey;
     private readonly LinkedList<PendingNotification> _pending = new();
     private readonly SemaphoreSlim _signal = new(0);
     private readonly CancellationTokenSource _stop = new();
@@ -17,7 +18,8 @@ internal sealed class BoundedSemanticObserverLane<T>
         int capacity,
         Func<T, string> keySelector,
         Func<T, T, T> merge,
-        Action<T> dispatch)
+        Action<T> dispatch,
+        Func<T, T, bool>? replaceWhenFullWithDifferentKey = null)
     {
         if (capacity <= 0)
         {
@@ -28,6 +30,7 @@ internal sealed class BoundedSemanticObserverLane<T>
         _keySelector = keySelector;
         _merge = merge;
         _dispatch = dispatch;
+        _replaceWhenFullWithDifferentKey = replaceWhenFullWithDifferentKey;
         _worker = Task.Run(RunAsync);
         _ = _worker.ContinueWith(
             static task => _ = task.Exception,
@@ -38,12 +41,26 @@ internal sealed class BoundedSemanticObserverLane<T>
 
     public void Publish(T notification)
     {
+        _ = PublishCore(notification, waitForDequeue: false);
+    }
+
+    public Task PublishAndWaitForDequeueAsync(T notification)
+    {
+        return PublishCore(notification, waitForDequeue: true);
+    }
+
+    private Task PublishCore(T notification, bool waitForDequeue)
+    {
         var release = false;
+        var dequeued = waitForDequeue
+            ? new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)
+            : null;
         lock (_sync)
         {
             if (_stopped)
             {
-                return;
+                dequeued?.TrySetResult();
+                return dequeued?.Task ?? Task.CompletedTask;
             }
 
             var key = _keySelector(notification);
@@ -56,16 +73,28 @@ internal sealed class BoundedSemanticObserverLane<T>
                         continue;
                     }
 
-                    node.Value = new PendingNotification(key, _merge(node.Value.Notification, notification));
-                    return;
+                    node.Value.Notification = _merge(node.Value.Notification, notification);
+                    if (dequeued is not null)
+                    {
+                        node.Value.Dequeued.Add(dequeued);
+                    }
+                    return dequeued?.Task ?? Task.CompletedTask;
                 }
 
+                if (_replaceWhenFullWithDifferentKey is not null
+                    && !_replaceWhenFullWithDifferentKey(_pending.First!.Value.Notification, notification))
+                {
+                    dequeued?.TrySetResult();
+                    return dequeued?.Task ?? Task.CompletedTask;
+                }
+
+                CompleteDequeued(_pending.First!.Value);
                 _pending.RemoveFirst();
-                _pending.AddLast(new PendingNotification(key, notification));
-                return;
+                _pending.AddLast(new PendingNotification(key, notification, dequeued));
+                return dequeued?.Task ?? Task.CompletedTask;
             }
 
-            _pending.AddLast(new PendingNotification(key, notification));
+            _pending.AddLast(new PendingNotification(key, notification, dequeued));
             release = true;
         }
 
@@ -73,6 +102,8 @@ internal sealed class BoundedSemanticObserverLane<T>
         {
             _signal.Release();
         }
+
+        return dequeued?.Task ?? Task.CompletedTask;
     }
 
     public void Stop()
@@ -85,6 +116,10 @@ internal sealed class BoundedSemanticObserverLane<T>
             }
 
             _stopped = true;
+            foreach (var pending in _pending)
+            {
+                CompleteDequeued(pending);
+            }
             _pending.Clear();
         }
 
@@ -98,7 +133,7 @@ internal sealed class BoundedSemanticObserverLane<T>
             while (true)
             {
                 await _signal.WaitAsync(_stop.Token).ConfigureAwait(false);
-                T notification;
+                PendingNotification pending;
                 lock (_sync)
                 {
                     if (_pending.First is not { } first)
@@ -106,13 +141,15 @@ internal sealed class BoundedSemanticObserverLane<T>
                         continue;
                     }
 
-                    notification = first.Value.Notification;
+                    pending = first.Value;
                     _pending.RemoveFirst();
                 }
 
+                CompleteDequeued(pending);
+
                 try
                 {
-                    _dispatch(notification);
+                    _dispatch(pending.Notification);
                 }
                 catch
                 {
@@ -124,5 +161,27 @@ internal sealed class BoundedSemanticObserverLane<T>
         }
     }
 
-    private readonly record struct PendingNotification(string Key, T Notification);
+    private static void CompleteDequeued(PendingNotification pending)
+    {
+        foreach (var completion in pending.Dequeued)
+        {
+            completion.TrySetResult();
+        }
+    }
+
+    private sealed class PendingNotification
+    {
+        public PendingNotification(string key, T notification, TaskCompletionSource? dequeued)
+        {
+            Key = key;
+            Notification = notification;
+            Dequeued = dequeued is null ? [] : [dequeued];
+        }
+
+        public string Key { get; }
+
+        public T Notification { get; set; }
+
+        public List<TaskCompletionSource> Dequeued { get; }
+    }
 }

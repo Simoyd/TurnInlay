@@ -200,7 +200,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     private const string DefaultTitleText = "OpenCode";
     private readonly Dictionary<string, OpenCodeMessageViewItem> _messagesById = new(StringComparer.Ordinal);
     private readonly Dictionary<string, OpenCodeTranscriptDetailExpansionState> _detailExpansionOverrides = new(StringComparer.Ordinal);
-    private HashSet<string> _residentProjectionOwnerMessageIds = new(StringComparer.Ordinal);
     private OpenCodeProjectionDiagnosticSnapshot _lastProjectionDiagnostics = OpenCodeProjectionDiagnosticSnapshot.Empty;
     private OpenCodeControlRenderApplyDiagnostic? _lastRenderApplyDiagnostics;
     private string? _transcriptOwnerSessionId;
@@ -947,7 +946,9 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(ApprovalManagerEmptyText));
     }
 
-    public OpenCodeTranscriptPresentationState? ExportTranscriptPresentationState()
+    public OpenCodeTranscriptPresentationState? ExportTranscriptPresentationState(
+        IReadOnlySet<string>? physicallyRetiredOwnerIds = null,
+        IReadOnlySet<string>? visibleOwnerIds = null)
     {
         var statesByKey = _detailExpansionOverrides
             .Where(state => OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey(state.Key))
@@ -976,6 +977,16 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             }
         }
 
+        foreach (var key in statesByKey.Keys.ToArray())
+        {
+            if (!OpenCodeTranscriptProjectionKeys.TryParsePersistentExpansionKey(key, out var parsed)
+                || physicallyRetiredOwnerIds?.Contains(parsed.OwnerMessageId) == true
+                || visibleOwnerIds is not null && !visibleOwnerIds.Contains(parsed.OwnerMessageId))
+            {
+                statesByKey.Remove(key);
+            }
+        }
+
         var states = statesByKey.Values
             .OrderBy(state => state.DetailKey, StringComparer.Ordinal)
             .ToArray();
@@ -985,7 +996,10 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             : new OpenCodeTranscriptPresentationState(states);
     }
 
-    public void ImportTranscriptPresentationState(OpenCodeTranscriptPresentationState? state)
+    public void ImportTranscriptPresentationState(
+        OpenCodeTranscriptPresentationState? state,
+        IReadOnlySet<string>? physicallyRetiredOwnerIds = null,
+        IReadOnlySet<string>? visibleOwnerIds = null)
     {
         _detailExpansionOverrides.Clear();
         ResetTranscriptExpansionState();
@@ -999,11 +1013,15 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
 
         foreach (var detailState in state.DetailExpansionStates)
         {
-            if (OpenCodeTranscriptProjectionKeys.IsPersistentExpansionKey(detailState.DetailKey))
+            if (OpenCodeTranscriptProjectionKeys.TryParsePersistentExpansionKey(detailState.DetailKey, out var parsed)
+                && physicallyRetiredOwnerIds?.Contains(parsed.OwnerMessageId) != true
+                && (visibleOwnerIds is null || visibleOwnerIds.Contains(parsed.OwnerMessageId)))
             {
                 _detailExpansionOverrides[detailState.DetailKey] = detailState;
             }
         }
+
+        PrunePhysicallyRetiredPresentationOwners(physicallyRetiredOwnerIds);
 
         ApplyExpansionOverridesToMessages();
     }
@@ -1494,7 +1512,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         var renderOptions = OpenCodeMessageRenderOptions.Create(capabilities, toggles, diagnosticsEnabled, GetFinalOutputMessageIds(session));
         var projected = ProjectTranscriptBaseline(session, source);
         ResetTranscriptOwnerStateIfSessionChanged(session.SessionId);
-        PrunePhysicallyRetiredPresentationOwners(session, projected);
+        ReconcileMaterializedPresentationOwners(session, projected);
         renderOptions = renderOptions with
         {
             QueuedUserMessageIds = queuedUserMessageIds,
@@ -1653,42 +1671,73 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         }
 
         _transcriptOwnerSessionId = normalizedSessionId;
-        _residentProjectionOwnerMessageIds = new HashSet<string>(StringComparer.Ordinal);
     }
 
-    private void PrunePhysicallyRetiredPresentationOwners(
+    private void ReconcileMaterializedPresentationOwners(
         IOpenCodeSession session,
         IReadOnlyList<OpenCodeMessage> projected)
     {
-        var currentOwners = new HashSet<string>(_residentProjectionOwnerMessageIds, StringComparer.Ordinal);
-        currentOwners.UnionWith(projected
-            .Where(static message => !OpenCodeTranscriptProjectionKeys.IsSyntheticCompactionSummaryMessageId(message.Id))
-            .Select(static message => message.Id));
-        if (session is IOpenCodeTranscriptHistorySession currentHistory)
-        {
-            currentOwners.UnionWith(currentHistory.TranscriptBaseline.CurrentRows.Select(static row => row.Message.Id));
-            currentOwners.UnionWith(currentHistory.SelectedCompactionRegion.Messages.Select(static message => message.Id));
-            currentOwners.UnionWith(currentHistory.SelectedCompactionRegion.Rows.Select(static row => row.Message.Id));
-            if (currentHistory.SelectedCompactionRegion.PrecedingSummaryRow is { } predecessor)
-            {
-                currentOwners.Add(predecessor.Message.Id);
-            }
+        _ = projected;
+        var currentOwners = GetProjectionPresentationOwnerIds(session);
 
-            var retiredOwners = currentHistory.PhysicallyRetiredTranscriptOwnerIds;
-            if (retiredOwners.Count > 0)
+        PruneMaterializedPresentationOwnerState(owner => !currentOwners.Contains(owner));
+
+        foreach (var key in _detailExpansionOverrides.Keys.ToArray())
+        {
+            if (!OpenCodeTranscriptProjectionKeys.TryGetPersistentOwnerMessageId(key, out var owner)
+                || !currentOwners.Contains(owner))
             {
-                currentOwners.ExceptWith(retiredOwners);
-                foreach (var key in _detailExpansionOverrides.Keys.ToArray())
-                {
-                    if (OpenCodeTranscriptProjectionKeys.TryGetPersistentOwnerMessageId(key, out var owner)
-                        && retiredOwners.Contains(owner))
-                    {
-                        _detailExpansionOverrides.Remove(key);
-                    }
-                }
+                _detailExpansionOverrides.Remove(key);
             }
         }
-        _residentProjectionOwnerMessageIds = currentOwners;
+    }
+
+    internal void PrunePhysicallyRetiredPresentationOwners(IReadOnlySet<string>? retiredOwners)
+    {
+        if (retiredOwners is null || retiredOwners.Count == 0)
+        {
+            return;
+        }
+
+        PruneMaterializedPresentationOwnerState(retiredOwners.Contains);
+
+        foreach (var key in _detailExpansionOverrides.Keys.ToArray())
+        {
+            if (OpenCodeTranscriptProjectionKeys.TryGetPersistentOwnerMessageId(key, out var owner)
+                && retiredOwners.Contains(owner))
+            {
+                _detailExpansionOverrides.Remove(key);
+            }
+        }
+    }
+
+    private void PruneMaterializedPresentationOwnerState(Func<string, bool> shouldPrune)
+    {
+        foreach (var tool in Messages.SelectMany(EnumerateToolDetails))
+        {
+            if (OpenCodeTranscriptProjectionKeys.TryGetPersistentOwnerMessageId(tool.ExpansionKey, out var owner)
+                && shouldPrune(owner))
+            {
+                tool.RestoreExpansionState(tool.IsExpandedByDefault, hasOperatorExpansionState: false);
+            }
+        }
+
+        foreach (var detail in Messages.SelectMany(EnumerateExpandableTranscriptDetails))
+        {
+            if (detail.PersistsExpansionState
+                && OpenCodeTranscriptProjectionKeys.TryGetPersistentOwnerMessageId(detail.ExpansionKey, out var owner)
+                && shouldPrune(owner))
+            {
+                ResetNestedDetailExpansionState(detail);
+                detail.ResetVolatileState();
+                detail.RestoreExpansionState(isExpanded: false, hasOperatorExpansionState: false);
+            }
+        }
+    }
+
+    internal void DiscardNestedTranscriptExpansionState(IReadOnlyList<OpenCodeMessageViewItem> messages)
+    {
+        ResetNestedExpansionState(messages);
     }
 
     private static IReadOnlySet<string> GetQueuedUserMessageIds(
@@ -1935,13 +1984,8 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             return null;
         }
 
-        for (var index = projected.Count - 1; index >= 0; index--)
-        {
-            var candidate = projected[index];
-            return candidate.Role == OpenCodeMessageRole.Assistant ? candidate.Id : null;
-        }
-
-        return null;
+        var candidate = projected[^1];
+        return candidate.Role == OpenCodeMessageRole.Assistant ? candidate.Id : null;
     }
 
     private static string? ResolveStreamingMarkdownMessageId(

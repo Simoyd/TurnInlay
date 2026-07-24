@@ -1423,6 +1423,8 @@ public sealed class DebugHostTests : IClassFixture<DebugHostTests.HeadlessFixtur
 
         public OpenCodeCompactionRegionBody SelectedCompactionRegion => OpenCodeCompactionRegionBody.Empty;
 
+        public IReadOnlySet<string> PhysicallyRetiredTranscriptOwnerIds { get; } = new HashSet<string>(StringComparer.Ordinal);
+
         public void AttachTranscriptPresentation(object owner)
         {
         }

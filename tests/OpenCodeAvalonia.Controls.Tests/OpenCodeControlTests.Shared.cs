@@ -46,9 +46,35 @@ public sealed partial class OpenCodeControlTests : IClassFixture<OpenCodeControl
         return new OpenCodeCompactionSummaryViewItem(
             "v1:test-compaction-summary",
             "Summary preview",
-            new OpenCodeCompactionRegionDescriptor("msg-start", "marker-1", messageCount, messageCount, "msg-summary", "Summary preview"),
+            CreateCompactionRegionDescriptor("msg-start", "marker-1", messageCount, messageCount, "msg-summary", "Summary preview"),
             canRecall,
             messages => messages.Select(message => new OpenCodeMessageViewItem(message.Id)).ToArray());
+    }
+
+    private static OpenCodeCompactionRegionDescriptor CreateCompactionRegionDescriptor(
+        string startMessageId,
+        string markerId,
+        int physicalMessageCount,
+        int semanticMessageCount,
+        string summaryMessageId,
+        string summaryPreview,
+        DateTimeOffset? startCreatedAt = null,
+        DateTimeOffset? markerCreatedAt = null,
+        string? precedingSummaryMessageId = null)
+    {
+        var start = startCreatedAt ?? DateTimeOffset.UnixEpoch;
+        return new OpenCodeCompactionRegionDescriptor(
+            startMessageId,
+            start,
+            markerId,
+            markerCreatedAt ?? start.AddMilliseconds(1),
+            physicalMessageCount,
+            semanticMessageCount,
+            summaryMessageId,
+            summaryPreview)
+        {
+            PrecedingSummaryMessageId = precedingSummaryMessageId,
+        };
     }
 
     private static OpenCodeMessage CreateTestMessage(
@@ -250,6 +276,8 @@ console.log("markdown");
         }
 
         public OpenCodeCompactionRegionBody SelectedCompactionRegion { get; private set; } = OpenCodeCompactionRegionBody.Empty;
+
+        public IReadOnlySet<string> PhysicallyRetiredTranscriptOwnerIds { get; set; } = new HashSet<string>(StringComparer.Ordinal);
 
         public IReadOnlyList<OpenCodeApprovalHistoryRecord> ApprovalHistory { get; private set; } = Array.Empty<OpenCodeApprovalHistoryRecord>();
 

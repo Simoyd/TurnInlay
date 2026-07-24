@@ -2767,13 +2767,27 @@ public sealed class OpenCodeRuntimeSmokeTests : IClassFixture<OpenCodeRuntimeSmo
         OpenCodeSessionChangeKind kind,
         CancellationToken cancellationToken)
     {
-        var method = typeof(OpenCodeRuntimeSession).GetMethod(
-            "RefreshAllAsync",
-            BindingFlags.Instance | BindingFlags.NonPublic);
-        Assert.NotNull(method);
+        var method = Assert.Single(typeof(OpenCodeRuntimeSession)
+            .GetMethods(BindingFlags.Instance | BindingFlags.NonPublic)
+            .Where(candidate =>
+                candidate.Name == "RefreshAllAsync"
+                && candidate.ReturnType == typeof(Task)
+                && candidate.GetParameters().Length == 10));
         return Assert.IsAssignableFrom<Task>(method!.Invoke(
             session,
-            new object?[] { kind, cancellationToken, "source-cut-artifact-proof", true, 0L, null, 0, null, null, false, false, null }));
+            new object?[]
+            {
+                kind,
+                cancellationToken,
+                "manual-refresh",
+                true,
+                Type.Missing,
+                Type.Missing,
+                Type.Missing,
+                Type.Missing,
+                Type.Missing,
+                Type.Missing,
+            }));
     }
 
     private static async Task WaitForSidecarTranscriptTextAsync(

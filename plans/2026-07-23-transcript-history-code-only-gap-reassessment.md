@@ -2,22 +2,23 @@
 
 Date: 2026-07-23
 
-Phase: **six-lane production-source reassessment complete — implementation deferred to a later prompt**
+Phase: **R1–R9 implementation and QA closure complete — final local handoff pending**
 
 Authority: `plans/2026-07-21-transcript-history-architecture-plan-final.md` remains the sole behavioral authority. This record supersedes only the source-completion status in `plans/2026-07-22-transcript-history-implementation-gap-analysis.md`; it does not add C7, change Candidate B, or promote excluded architecture.
 
 ## Decisions for Review
 
-- Candidate B remains the implementation direction. The current tree needs direct completion inside C1–C6, not a replacement architecture.
-- The prior “C1–C6 source closure implemented” claim is reopened by current production-source evidence at parent `b02240eb3ffcf85688694f3c9de63e8cd3e3d15d` and upstream `1636d0bd185b90ed282e130d95c4dcf950a50866`.
-- Controls' visible compact disclosure and stable semantic timeline are substantially present. Remaining work is concentrated in canonical ownership/order, Runtime acquisition and connection ownership, revert/snapshot/presentation lifecycle, and bounded deletion residue.
-- This was source-only analysis. No build, test, restore, generation, sidecar launch, application launch, rendering check, or Windows validation ran.
+- Candidate B remains the implemented architecture. R1–R9 are closed aliases inside C1–C6; no replacement architecture or C7 was introduced.
+- The implementation anchor advances from the reassessment baseline to local upstream `fd6c4532ff4e4400ccf4aa2f2cd9a360cc095745` plus the retained parent Candidate B task worktree.
+- Canonical ownership/order, Runtime acquisition/connection ownership, revert/snapshot/presentation lifecycle, bounded deletion, observer settlement, disposal cancellation ordering, and shared-hub epoch retirement are implemented and covered by focused and broad proof.
+- Automated WSL proof is current. Windows-native visual and managed-WSL lifecycle validation remains operator-owned and was not run; no interactive app/provider smoke ran.
 
 ## Blockers
 
 - Investigation blockers: none.
 - Later implementation blockers established by this review: none.
-- Implementation and executable validation were intentionally not performed in this prompt.
+- Implementation blockers: none.
+- Local publication blocker: none because publication was not requested; the clean local-only upstream gitlink intentionally remains in the retained worktree.
 
 Human decisions: none.
 
@@ -27,11 +28,11 @@ Human decisions: none.
 | --- | --- |
 | Worktree | `/home/operator/source/repos/worktrees/event-runtime-convergence-plan` |
 | Parent branch | `ai/event-runtime-convergence-plan` |
-| Parent commit | `b02240eb3ffcf85688694f3c9de63e8cd3e3d15d` |
+| Parent implementation base | `0135cb8d9e19490c8c87fca16992042a22e2fb72` plus the inherited Candidate B dirty repair set |
 | Upstream branch | `avalonia/event-runtime-convergence-plan` |
-| Upstream commit / parent gitlink | `1636d0bd185b90ed282e130d95c4dcf950a50866` |
-| Initial tracked state | clean |
-| Review evidence | production source only; tests and product docs excluded |
+| Upstream commit / parent gitlink | `fd6c4532ff4e4400ccf4aa2f2cd9a360cc095745` |
+| Initial tracked state | expected inherited parent dirt; upstream clean |
+| Current evidence | source, focused/broad tests, generation, exact current-RID artifact, docs, and hygiene |
 
 Any later source mutation invalidates only the affected rows below and must update the implementation anchor before claiming closure.
 
@@ -64,6 +65,22 @@ The scout reports were consolidated by semantic root mechanism. These nine rows 
 | R8 | C5 | Physical presentation retirement is incomplete. The public set enumerates a mutable tombstone dictionary without its state owner, and exact baseline omission removes resident messages without recording them as physically retired, so Controls cannot prune their persistent detail keys (`OpenCodeRuntimeSession.cs:181-186`; `OpenCodeRuntimeSession.Windowing.cs:250-320`; installation at `OpenCodeRuntimeSession.cs:10713-10734`). Presentation attach/detach/null-selection methods also accept calls after disposal (`OpenCodeRuntimeSession.Windowing.cs:1037-1075,1299-1307`). | Publish an immutable retirement snapshot under existing state synchronization, record exact-scope authoritative physical disappearance, and reject presentation mutation after disposal. |
 | R9 | C6 | Bounded alternate/dead code remains. The unused top-level Todo/activity transcript block kinds, factories, projection keys, records, and XAML templates have no production producer while nested tool Todo details remain independently used (`OpenCodeTranscriptBlockViewItems.cs:3-19,151-209`; `OpenCodeControl.axaml:341-370`). Runtime retains the obsolete `FastTranscriptRepair` branch, and Live Smoke retains behavior-bearing archive command/helper aliases for the current compact-region path (`OpenCodeRuntimeSession.cs:10323-10339`; `tools/OpenCodeAvalonia.LiveSmoke/LiveSmokeOptions.cs:5-14,111-121`; `LiveSmokeUiHost.cs:170-196,557-574`). | Delete only the dead top-level supplement graph and obsolete repair branch; preserve nested Todo details and generic diagnostics. Rename/remove archive-specific controlled-tool aliases without changing current compact-region behavior. |
 
+## Implementation And QA Closure — 2026-07-24
+
+| ID | Status | Closure |
+| --- | --- | --- |
+| R1 | passed | Sidecar projector validates canonical parent ownership, deletes by the complete owner triple, reconciles the validated owner, and hydrates parts with session containment. |
+| R2 | passed | Runtime carries canonical `(time_created,id)` physical positions through seam, region, revert, and selected-scope decisions; focused boundary/order tests and upstream pagination tests pass. |
+| R3 | passed | One transcript acquisition owner retains fetch-through-publication responsibility, semantic priority re-evaluation replaces automatic same-scope reacquisition, and the obsolete repair branch is deleted. |
+| R4 | passed | Connection generation owns baseline/application work. Shared-hub product delivery now has per-admitted-epoch cancellation before Runtime retirement; Runtime disposal cancels/unsubscribes before its final application barrier. Exact managed/advanced source-cut and reconnect/disposal siblings pass. |
+| R5 | passed | Advanced selected SSE fails terminally for well-formed wrong-session events while managed child/operator routing remains managed-only. |
+| R6 | passed | Revert cutoff survives optimistic mutation and accepted session-info changes reapply centralized transcript visibility. |
+| R7 | passed | Snapshot import relies on the normal authoritative baseline and applies only bounded snapshot-owned presentation/preferences afterward. |
+| R8 | passed | Physical retirement is published as an immutable synchronized snapshot; exact omission and disposal/presentation mutation edges are closed. |
+| R9 | passed | Dead top-level Todo/activity projection, obsolete repair admission, and archive-specific Live Smoke aliases/flag are deleted; `--verify-repeated-compaction-regions` is the clean controlled-tool shape. |
+
+The final lifecycle repair preserves one bounded FIFO observer lane per registration. Product event application captures dequeue settlement without awaiting host callback progress; internal state reaches `Ready`, then a blocked observer receives one queued transcript notification before the distinct idle notification after release. Handler throw, observer removal/lane stop, disposal cancellation, unsubscribe, catalog saturation, accepted-prefix failure, and stale epoch rejection all have focused proof. No second lane, timeout fallback, retry, polling, replay, sequence authority, or topology failover was added.
+
 ## Findings Not Admitted
 
 - `IOpenCodeSession.Messages` is still required for non-history session behavior and Controls appends only explicit Runtime presentation supplements after semantic projection (`OpenCodeControlViewModel.SemanticProjection.cs:23-46`); it is not a second persisted body store.
@@ -85,10 +102,14 @@ No replay, source sequence/watermark authority, FIFO, polling, correctness retry
 
 ## Validation State
 
-- Production source inspection: `passed` for the bounded six-lane inventory and owner source checks.
-- Build/test/generated/artifact/rendering validation: `not run` by this investigation-only scope.
+- Production source inspection: `passed` for C1–C6/R1–R9 and the direct lifecycle sibling inventory.
+- Focused Runtime lifecycle proof: `passed`; new settlement/ordering/epoch/disposal cases 5/5, affected cohorts 27/27, complete shared-sidecar class 163/163, and RuntimeSession class 339 passed with 4 expected skips.
+- Broad parent proof: `passed`; Runtime non-slow 1,336 with 8 expected skips, Controls 545, Core 34, DebugHost 85, Zellij 327, Live Smoke 24, and LSP Broker 13.
+- Upstream proof: `passed` for Core event 53/53, Opencode focused 142 passed/1 skipped, and two clean SDK generations. Typecheck remains `failed` only at known unrelated baseline diagnostics: Core 1 and Opencode 9; no error suppression.
+- Exact artifact proof: `passed` for the current `linux-x64` sidecar and both managed/advanced source-cut topologies 2/2 after correcting the stale test helper to use the production manual-refresh route.
+- Canonical final build/fast/all-slow proof: pending final-tree rerun before commit.
 - Windows-native visual/lifecycle validation: `not run`; operator-owned if later required by an implementation pass.
-- Product behavior completion: not claimed.
+- Interactive Live Smoke/provider validation: `not run`; explicitly prohibited for this packet.
 
 ## Done Ledger
 
@@ -99,18 +120,19 @@ No replay, source sequence/watermark authority, FIFO, polling, correctness retry
 - [x] Independently inspect the material source paths and reject non-authorizing or plan-incompatible candidates.
 - [x] Consolidate the accepted evidence into R1–R9 without adding C7 or replacement architecture.
 - [x] Record the current implementation status and recommended next sequence.
-- [ ] Implement R1–R9 in a later explicitly authorized prompt.
-- [ ] Run the plan-required focused, generated, exact-artifact, parity, fast, slow-risk, rendering, build, and operator-owned proof after implementation.
+- [x] Implement R1–R9 in the explicitly authorized continuation without C7 or replacement architecture.
+- [x] Run focused, generated, exact-artifact, parity, project-fast, and headless rendering proof.
+- [ ] Finish final-tree build, canonical fast, all-slow, docs/hygiene, and local parent handoff commit.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | State | Effect | Bypass |
 | --- | --- | --- | --- |
 | Investigation environment | clear | All required production source was available at the exact anchors | none |
-| Executable validation | not requested in this prompt | Source findings are not executable proof | no source-only bypass; run after implementation |
+| Executable validation | current and passing through focused/project-fast/exact-artifact proof; final canonical reruns pending | Source findings are backed by executable proof | no bypass |
 | Windows visual/lifecycle proof | operator-owned and not run | No Windows acceptance claim | no WSL interoperability substitute |
-| Upstream/parent publication | not requested | No effect on local investigation record | none |
+| Upstream/parent publication | not requested | No effect on complete local implementation/validation/handoff | retain the clean worktree and local-only gitlink; publish only after later authorization |
 
 ## Current Handoff
 
-The current tree is not source-complete against Candidate B. Work should resume from R1–R9 in this file, preserving the existing Controls affordance and the architecture exclusions above.
+R1–R9 source and focused QA closure is complete against Candidate B. Finish the pending final-tree canonical validation, reconcile exact counts/hygiene, and create the normal local parent handoff commit. Preserve the retained worktree and local-only upstream gitlink; do not push, merge, mutate the protected root, launch an app/provider, or substitute WSL interop for operator-owned Windows validation.

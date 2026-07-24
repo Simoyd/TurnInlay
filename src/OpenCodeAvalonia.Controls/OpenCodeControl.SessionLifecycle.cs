@@ -12,6 +12,9 @@ public partial class OpenCodeControl
 {
     private readonly List<Visual> _presentationVisibilityAncestors = [];
     private bool _transcriptPresentationAttached;
+    private bool _transcriptPresentationHandoffInProgress;
+    private long _transcriptPresentationHandoffGeneration;
+    private TranscriptPresentationHandoff? _activeTranscriptPresentationHandoff;
 
     private void EnsureCanAssignSession(IOpenCodeSession? session)
     {
@@ -54,6 +57,8 @@ public partial class OpenCodeControl
         _activeSession = session;
         _ownsSession = ownsSession;
         _transcriptPresentationAttached = attachPresentation;
+        _transcriptPresentationHandoffInProgress = false;
+        _activeTranscriptPresentationHandoff = null;
         ResetPublishedEventState();
         ResetHandledPendingRequestState();
         ClearQueuedSync();
@@ -87,6 +92,9 @@ public partial class OpenCodeControl
 
         _activeSession = null;
         _ownsSession = false;
+        _transcriptPresentationHandoffInProgress = false;
+        _activeTranscriptPresentationHandoff = null;
+        Interlocked.Increment(ref _transcriptPresentationHandoffGeneration);
         ResetPublishedEventState();
         ResetHandledPendingRequestState();
         ClearQueuedSync();
@@ -181,6 +189,8 @@ public partial class OpenCodeControl
     private void OnSessionChanged(object? sender, OpenCodeSessionChangedEventArgs e)
     {
         if (_isAttachedToVisualTree
+            && !_transcriptPresentationHandoffInProgress
+            && !_transcriptPresentationAttached
             && ReferenceEquals(sender, _activeSession)
             && sender is IOpenCodeTranscriptHistorySession history)
         {
@@ -264,6 +274,7 @@ public partial class OpenCodeControl
     private void AttachTranscriptPresentationIfNeeded()
     {
         if (!_isAttachedToVisualTree
+            || _transcriptPresentationHandoffInProgress
             || _transcriptPresentationAttached
             || _activeSession is not IOpenCodeTranscriptHistorySession history)
         {
@@ -288,6 +299,161 @@ public partial class OpenCodeControl
 
         _transcriptPresentationAttached = false;
     }
+
+    private TranscriptPresentationHandoff? BeginTranscriptPresentationHandoff(IOpenCodeSession session)
+    {
+        if (!ReferenceEquals(_activeSession, session)
+            || session is not IOpenCodeTranscriptHistorySession history)
+        {
+            return null;
+        }
+
+        if (_activeTranscriptPresentationHandoff is not null)
+        {
+            throw new InvalidOperationException("Another transcript presentation lifecycle handoff is already active.");
+        }
+
+        var handoff = new TranscriptPresentationHandoff(
+            Interlocked.Increment(ref _transcriptPresentationHandoffGeneration),
+            session,
+            history,
+            session.SessionId,
+            session.State,
+            Interlocked.Read(ref _lifecycleVersion),
+            _transcriptPresentationAttached);
+        _activeTranscriptPresentationHandoff = handoff;
+        _transcriptPresentationHandoffInProgress = true;
+        return handoff;
+    }
+
+    private void EndTranscriptPresentationHandoff(
+        TranscriptPresentationHandoff handoff,
+        bool restoreAttachment)
+    {
+        if (!_transcriptPresentationHandoffInProgress
+            || _activeTranscriptPresentationHandoff is not { } active
+            || active.Generation != handoff.Generation)
+        {
+            return;
+        }
+
+        _activeTranscriptPresentationHandoff = null;
+        _transcriptPresentationHandoffInProgress = false;
+        if (restoreAttachment
+            && handoff.WasPresentationAttached
+            && _isAttachedToVisualTree
+            && !_shutdownCts.IsCancellationRequested
+            && ReferenceEquals(_activeSession, handoff.Session))
+        {
+            handoff.History.AttachTranscriptPresentation(this);
+            _transcriptPresentationAttached = true;
+        }
+        else
+        {
+            _transcriptPresentationAttached = false;
+        }
+    }
+
+    private bool IsCurrentTranscriptPresentationHandoff(TranscriptPresentationHandoff handoff) =>
+        _activeTranscriptPresentationHandoff is { } active
+        && active.Generation == handoff.Generation
+        && ReferenceEquals(_activeSession, handoff.Session)
+        && handoff.LifecycleVersion == Interlocked.Read(ref _lifecycleVersion);
+
+    private async Task DrainTranscriptPresentationHandoffAsync(TranscriptPresentationHandoff handoff)
+    {
+        await handoff.History.DrainPresentationAsync().ConfigureAwait(false);
+        Task renderDrain = Task.CompletedTask;
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (_activeTranscriptPresentationHandoff is { } active
+                && active.Generation == handoff.Generation)
+            {
+                var summaries = EnumerateCompactionSummaries().ToArray();
+                foreach (var summary in summaries)
+                {
+                    _viewModel.DiscardNestedTranscriptExpansionState(summary.Messages);
+                }
+                renderDrain = _viewModel.RetireMessageRenderStatesAsync(
+                    summaries.SelectMany(static summary => summary.Messages).Select(static message => message.Id));
+                ResetSelectedCompactionPresentation();
+            }
+        });
+        await renderDrain.ConfigureAwait(false);
+    }
+
+    private async Task RestoreTranscriptPresentationHandoffAfterFailureAsync(
+        TranscriptPresentationHandoff handoff,
+        bool allowPrecommitRecovery)
+    {
+        var recoverable = false;
+        var handoffStillOwned = false;
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            handoffStillOwned = _activeTranscriptPresentationHandoff is { } active
+                && active.Generation == handoff.Generation;
+            if (!handoffStillOwned)
+            {
+                return;
+            }
+
+            recoverable = allowPrecommitRecovery
+                && IsTranscriptPresentationHandoffRecoverable(handoff);
+        });
+
+        if (!handoffStillOwned)
+        {
+            return;
+        }
+
+        if (!recoverable)
+        {
+            try
+            {
+                await DrainTranscriptPresentationHandoffAsync(handoff).ConfigureAwait(false);
+            }
+            catch
+            {
+                // Preserve the transition failure while the final bookkeeping below
+                // still follows the Runtime's already-destructive lifecycle state.
+            }
+        }
+
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (!IsCurrentTranscriptPresentationHandoff(handoff))
+            {
+                return;
+            }
+
+            recoverable = allowPrecommitRecovery
+                && IsTranscriptPresentationHandoffRecoverable(handoff);
+            EndTranscriptPresentationHandoff(handoff, recoverable);
+            if (!recoverable)
+            {
+                ResetSelectedCompactionPresentation();
+                _viewModel.ImportTranscriptPresentationState(null);
+            }
+            QueueSyncFromSession(OpenCodeControlSyncScope.All);
+        });
+    }
+
+    private bool IsTranscriptPresentationHandoffRecoverable(TranscriptPresentationHandoff handoff) =>
+        !_shutdownCts.IsCancellationRequested
+        && ReferenceEquals(_activeSession, handoff.Session)
+        && handoff.LifecycleVersion == Interlocked.Read(ref _lifecycleVersion)
+        && !string.IsNullOrWhiteSpace(handoff.SessionId)
+        && string.Equals(handoff.Session.SessionId, handoff.SessionId, StringComparison.Ordinal)
+        && handoff.Session.State == handoff.State;
+
+    private readonly record struct TranscriptPresentationHandoff(
+        long Generation,
+        IOpenCodeSession Session,
+        IOpenCodeTranscriptHistorySession History,
+        string SessionId,
+        OpenCodeSessionState State,
+        long LifecycleVersion,
+        bool WasPresentationAttached);
 
     private void TrackPresentationVisibilityAncestors()
     {

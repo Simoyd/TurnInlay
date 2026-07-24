@@ -35,10 +35,11 @@ public sealed partial class OpenCodeRuntimeSession
                 throw new InvalidOperationException("There is no recoverable snapshot boundary available to export.");
             }
 
-            var notices = _lastRecoverableSnapshot.RestoreNotices
+            var currentRecoverableSnapshot = FilterSnapshotForCurrentVisibility(_lastRecoverableSnapshot);
+            var notices = currentRecoverableSnapshot.RestoreNotices
                 .Append(CreateInterruptedNotice(State))
                 .ToReadOnly();
-            var interruptedSnapshot = _lastRecoverableSnapshot with
+            var interruptedSnapshot = currentRecoverableSnapshot with
             {
                 CapturedAtUtc = DateTimeOffset.UtcNow,
                 CapturedState = State,
@@ -70,143 +71,174 @@ public sealed partial class OpenCodeRuntimeSession
 
         var prepared = await Task.Run(() => PrepareSnapshotImport(snapshot), cancellationToken).ConfigureAwait(false);
         snapshot = prepared.Snapshot;
+        using var mutation = acquireMutation
+            ? await EnterSessionMutationAsync(cancellationToken).ConfigureAwait(false)
+            : SessionMutationLease.Unowned();
+
+        EnsureCanImportSnapshot();
+        if (!PathsEqual(snapshot.WorkspacePath, _normalizedWorkspacePath))
+        {
+            throw new InvalidOperationException("The snapshot workspace does not match the active workspace.");
+        }
+
+        await _sessionLifecycleLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        BeginNotificationSuppression();
+        var switchedSubscription = false;
         var eventApplicationLockAcquired = false;
-        await _eventApplicationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-        eventApplicationLockAcquired = true;
+        var mutationCommitted = false;
+        var transitionCancellationToken = _disposeCts.Token;
+        var receiptChangeKind = OpenCodeSessionChangeKind.None;
+        var snapshotBaselineOwnership = default(RuntimeEventConnectionOwnership);
         try
         {
-            using var mutation = acquireMutation
-                ? await EnterSessionMutationAsync(cancellationToken).ConfigureAwait(false)
-                : SessionMutationLease.Unowned();
-
-            EnsureCanImportSnapshot();
-            if (!PathsEqual(snapshot.WorkspacePath, _normalizedWorkspacePath))
-            {
-                throw new InvalidOperationException("The snapshot workspace does not match the active workspace.");
-            }
-
-            await _sessionLifecycleLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-            BeginNotificationSuppression();
-            var switchedSubscription = false;
             try
             {
-            RetireTranscriptAcquisitionsForSessionChange();
-            RetireTranscriptPresentationForSessionChange();
-            var retiredEventSubscription = DetachEventLoopForSessionChange();
-            if (retiredEventSubscription is not null)
-            {
-                await retiredEventSubscription.DisposeAsync().ConfigureAwait(false);
+                await _eventApplicationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+                eventApplicationLockAcquired = true;
+                await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+                OpenCodeGlobalEventSubscription? retiredEventSubscription;
+                try
+                {
+                    mutation.ThrowIfTerminalBoundaryCrossed();
+                    cancellationToken.ThrowIfCancellationRequested();
+                    mutationCommitted = true;
+                    RetireTranscriptAcquisitionsForSessionChange();
+                    RetireTranscriptPresentationForSessionChange();
+                    retiredEventSubscription = DetachEventLoopForSessionChange();
+                    var sessionChanged = !string.Equals(SessionId, snapshot.SessionId, StringComparison.Ordinal);
+                    if (sessionChanged)
+                    {
+                        receiptChangeKind |= ClearActiveSessionState();
+                    }
+                    else
+                    {
+                        receiptChangeKind |= ResetRestoredState();
+                    }
+
+                    SessionId = snapshot.SessionId;
+                    _refreshGeneration++;
+                }
+                finally
+                {
+                    _stateLock.Release();
+                }
+
+                _eventApplicationLock.Release();
+                eventApplicationLockAcquired = false;
+                await RetireGlobalConnectionBaselineAsync().ConfigureAwait(false);
+                if (retiredEventSubscription is not null)
+                {
+                    await retiredEventSubscription.DisposeAsync().ConfigureAwait(false);
+                }
+
+                await StartEventLoopIfNeededAsync(
+                    OpenCodeSessionChangeKind.None,
+                    transitionCancellationToken).ConfigureAwait(false);
+                switchedSubscription = true;
+
+                using var sessionDocument = await SendAndReadBoundedDocumentAsync(
+                    HttpMethod.Get,
+                    $"/session/{Uri.EscapeDataString(snapshot.SessionId)}",
+                    64 * 1024,
+                    null,
+                    transitionCancellationToken).ConfigureAwait(false);
+                var sessionInfo = ParseSessionInfo(sessionDocument.RootElement);
+                if (!string.Equals(sessionInfo.Id, snapshot.SessionId, StringComparison.Ordinal)
+                    || !IsSessionInfoInWorkspace(sessionInfo))
+                {
+                    throw new InvalidOperationException("The snapshot source response does not match the requested session and workspace.");
+                }
+
+                snapshotBaselineOwnership = await RefreshInitialSessionBaselineAsync(transitionCancellationToken).ConfigureAwait(false);
+
+                await _eventApplicationLock.WaitAsync(transitionCancellationToken).ConfigureAwait(false);
+                eventApplicationLockAcquired = true;
+
+                await _stateLock.WaitAsync(transitionCancellationToken).ConfigureAwait(false);
+                try
+                {
+                    EnsureCurrentEventConnectionOwnership(snapshot.SessionId, snapshotBaselineOwnership);
+                    var noticeMessages = CreateNoticeMessages(prepared.Notices);
+                    _localPresentationMessages = noticeMessages;
+                    receiptChangeKind |= RebuildCombinedState();
+                    SetRouteState(RuntimeRoute.CompactionRecall, OpenCodeRuntimeRouteSupport.Supported, notify: false);
+                    _preferredModel = snapshot.PreferredModel is null
+                        ? null
+                        : new OpenCodeModelSelection(
+                            snapshot.PreferredModel.ProviderId,
+                            snapshot.PreferredModel.ModelId,
+                            NormalizeVariant(snapshot.PreferredVariant ?? snapshot.PreferredModel.Variant));
+                    _hasExplicitPreferredModel = _preferredModel is not null;
+                    _preferredAgent = string.IsNullOrWhiteSpace(snapshot.PreferredAgent) ? null : snapshot.PreferredAgent.Trim();
+                    _hasExplicitPreferredAgent = _preferredAgent is not null;
+                    receiptChangeKind |= RebuildCombinedState();
+                    UpdateCapabilitiesFromMessages(Messages);
+                }
+                finally
+                {
+                    _stateLock.Release();
+                }
+
+                _eventApplicationLock.Release();
+                eventApplicationLockAcquired = false;
+
+                await _stagedContextOperationLock.WaitAsync(transitionCancellationToken).ConfigureAwait(false);
+                try
+                {
+                    await ReconcileStagedContextsAsync(transitionCancellationToken).ConfigureAwait(false);
+                }
+                finally
+                {
+                    _stagedContextOperationLock.Release();
+                }
+
+                mutation.ThrowIfTerminalBoundaryCrossed();
+                OpenCodeGlobalEventSubscription? targetSubscription;
+                lock (_eventLoopSync)
+                {
+                    targetSubscription = _globalEventSubscription;
+                }
+
+                if (targetSubscription is not null)
+                {
+                    var publicationWatermark = targetSubscription.CaptureEnqueuedWatermark();
+                    await targetSubscription.WaitForAppliedWatermarkAsync(publicationWatermark, transitionCancellationToken).ConfigureAwait(false);
+                }
+
+                await CaptureRecoverableBoundaryAsync(
+                    transitionCancellationToken,
+                    snapshot.SessionId,
+                    snapshotBaselineOwnership).ConfigureAwait(false);
+
+                await _eventApplicationLock.WaitAsync(transitionCancellationToken).ConfigureAwait(false);
+                eventApplicationLockAcquired = true;
+                await _stateLock.WaitAsync(transitionCancellationToken).ConfigureAwait(false);
+                try
+                {
+                    EnsureCurrentEventConnectionOwnership(snapshot.SessionId, snapshotBaselineOwnership);
+                }
+                finally
+                {
+                    _stateLock.Release();
+                }
+
+                NotifyChanged(
+                    OpenCodeSessionChangeKind.Transcript
+                    | OpenCodeSessionChangeKind.Approval
+                    | OpenCodeSessionChangeKind.Question
+                    | OpenCodeSessionChangeKind.State
+                    | OpenCodeSessionChangeKind.ToolActivity
+                    | OpenCodeSessionChangeKind.Capabilities
+                    | OpenCodeSessionChangeKind.Title
+                    | receiptChangeKind,
+                    snapshot.SessionId,
+                    snapshotBaselineOwnership);
+                _eventApplicationLock.Release();
+                eventApplicationLockAcquired = false;
             }
-
-            SessionId = snapshot.SessionId;
-            _refreshGeneration++;
-            await StartEventLoopIfNeededAsync(cancellationToken).ConfigureAwait(false);
-            switchedSubscription = true;
-
-            using var sessionDocument = await SendAndReadBoundedDocumentAsync(
-            HttpMethod.Get,
-            $"/session/{Uri.EscapeDataString(snapshot.SessionId)}",
-            64 * 1024,
-            null,
-            cancellationToken).ConfigureAwait(false);
-        var sessionInfo = ParseSessionInfo(sessionDocument.RootElement);
-        if (!string.Equals(sessionInfo.Id, snapshot.SessionId, StringComparison.Ordinal)
-            || !IsSessionInfoInWorkspace(sessionInfo))
-        {
-            throw new InvalidOperationException("The snapshot source response does not match the requested session and workspace.");
-        }
-
-        _eventApplicationLock.Release();
-        eventApplicationLockAcquired = false;
-        await RefreshInitialSessionBaselineAsync(cancellationToken).ConfigureAwait(false);
-
-        var statusTask = LoadSessionStatusAsync(cancellationToken, snapshot.SessionId);
-        var approvalTask = LoadPendingApprovalAsync(
-            cancellationToken,
-            suppressRoutedChildApprovalReuse: true,
-            targetSessionId: snapshot.SessionId,
-            allowPersistedReuse: false);
-        var questionTask = LoadPendingQuestionAsync(cancellationToken, snapshot.SessionId);
-        await Task.WhenAll(statusTask, approvalTask, questionTask).ConfigureAwait(false);
-        var stagedStatus = statusTask.Result;
-        var stagedApprovals = approvalTask.Result;
-        var stagedQuestions = questionTask.Result;
-
-        await _eventApplicationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-        eventApplicationLockAcquired = true;
-
-        await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            ResetRestoredState();
-            ApplySessionInfo(sessionInfo);
-            var noticeMessages = CreateNoticeMessages(prepared.Notices);
-            _localPresentationMessages = noticeMessages;
-            RebuildCombinedState();
-            SetRouteState(RuntimeRoute.CompactionRecall, OpenCodeRuntimeRouteSupport.Supported, notify: false);
-            _preferredModel = snapshot.PreferredModel is null
-                ? null
-                : new OpenCodeModelSelection(
-                    snapshot.PreferredModel.ProviderId,
-                    snapshot.PreferredModel.ModelId,
-                    NormalizeVariant(snapshot.PreferredVariant ?? snapshot.PreferredModel.Variant));
-            _hasExplicitPreferredModel = _preferredModel is not null;
-            _preferredAgent = string.IsNullOrWhiteSpace(snapshot.PreferredAgent) ? null : snapshot.PreferredAgent.Trim();
-            _hasExplicitPreferredAgent = _preferredAgent is not null;
-            UpdateTitle(snapshot.Title ?? sessionInfo.Title);
-            LastError = snapshot.LastError;
-            _livePendingApproval = stagedApprovals.Active;
-            _liveRoutedChildPendingApprovals = SelectSafeRoutedChildApprovals(stagedApprovals.Requests);
-            _livePendingQuestion = stagedQuestions.Active;
-            _liveRoutedChildPendingQuestions = SelectSafeRoutedChildQuestions(stagedQuestions.Requests);
-            RefreshRoutedChildPendingInteractionOrder();
-            RebuildCombinedState();
-            UpdateCapabilitiesFromMessages(Messages);
-            SetState(OpenCodeSessionState.Ready, snapshot.StatusText);
-            _ = ApplyStatus(stagedStatus, out _);
-            RebuildCombinedState();
-        }
-        finally
-        {
-            _stateLock.Release();
-        }
-
-        _eventApplicationLock.Release();
-        eventApplicationLockAcquired = false;
-
-        await _stagedContextOperationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            await ReconcileStagedContextsAsync(cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            _stagedContextOperationLock.Release();
-        }
-
-        mutation.ThrowIfTerminalBoundaryCrossed();
-        OpenCodeGlobalEventSubscription? targetSubscription;
-        lock (_eventLoopSync)
-        {
-            targetSubscription = _globalEventSubscription;
-        }
-
-        if (targetSubscription is not null)
-        {
-            var publicationWatermark = targetSubscription.CaptureEnqueuedWatermark();
-            await targetSubscription.WaitForAppliedWatermarkAsync(publicationWatermark, cancellationToken).ConfigureAwait(false);
-        }
-
-        await CaptureRecoverableBoundaryAsync(cancellationToken).ConfigureAwait(false);
-
-        NotifyChanged(
-                 OpenCodeSessionChangeKind.Transcript
-                | OpenCodeSessionChangeKind.Approval
-                | OpenCodeSessionChangeKind.Question
-                | OpenCodeSessionChangeKind.State
-                | OpenCodeSessionChangeKind.ToolActivity
-                 | OpenCodeSessionChangeKind.Capabilities
-                 | OpenCodeSessionChangeKind.Title);
+            catch when (!mutationCommitted)
+            {
+                throw;
             }
             catch (OperationCanceledException) when (Volatile.Read(ref _disposeStarted) != 0)
             {
@@ -214,10 +246,21 @@ public sealed partial class OpenCodeRuntimeSession
             }
             catch
             {
-            AbandonCompletedTranscriptBaselineAcquisition();
-            if (switchedSubscription)
-            {
-                var failedSubscription = DetachEventLoopForSessionChange();
+                if (!eventApplicationLockAcquired)
+                {
+                    await _eventApplicationLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+                    eventApplicationLockAcquired = true;
+                }
+
+                OpenCodeGlobalEventSubscription? failedSubscription = null;
+                if (switchedSubscription)
+                {
+                    failedSubscription = DetachEventLoopForSessionChange();
+                }
+
+                _eventApplicationLock.Release();
+                eventApplicationLockAcquired = false;
+                await RetireGlobalConnectionBaselineAsync().ConfigureAwait(false);
                 if (failedSubscription is not null)
                 {
                     try
@@ -228,31 +271,27 @@ public sealed partial class OpenCodeRuntimeSession
                     {
                     }
                 }
-            }
 
-            await _stateLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
-            try
-            {
-                ClearActiveSessionState();
-                const string error = "Snapshot import failed before a complete target-session baseline could be published.";
-                LastError = error;
-                _terminalRuntimeFailure = new InvalidOperationException(error);
-                Interlocked.Increment(ref _terminalGeneration);
-                _mutationAdmissionCts.Cancel();
-                SetState(OpenCodeSessionState.Faulted, error);
-                NotifyChanged(OpenCodeSessionChangeKind.All | OpenCodeSessionChangeKind.Error);
-            }
-            finally
-            {
-                _stateLock.Release();
-            }
+                await _eventApplicationLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+                eventApplicationLockAcquired = true;
+                await _stateLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+                try
+                {
+                    var resetChangeKind = ClearActiveSessionState();
+                    const string error = "Snapshot import failed before a complete target-session baseline could be published.";
+                    LastError = error;
+                    _terminalRuntimeFailure = new InvalidOperationException(error);
+                    Interlocked.Increment(ref _terminalGeneration);
+                    _mutationAdmissionCts.Cancel();
+                    SetState(OpenCodeSessionState.Faulted, error);
+                    NotifyChanged(OpenCodeSessionChangeKind.All | OpenCodeSessionChangeKind.Error | resetChangeKind);
+                }
+                finally
+                {
+                    _stateLock.Release();
+                }
 
                 throw;
-            }
-            finally
-            {
-                _sessionLifecycleLock.Release();
-                EndNotificationSuppression();
             }
         }
         finally
@@ -261,6 +300,8 @@ public sealed partial class OpenCodeRuntimeSession
             {
                 _eventApplicationLock.Release();
             }
+            _sessionLifecycleLock.Release();
+            EndNotificationSuppression();
         }
     }
 
@@ -432,12 +473,19 @@ public sealed partial class OpenCodeRuntimeSession
         return reference.Target;
     }
 
-    private async Task CaptureRecoverableBoundaryAsync(CancellationToken cancellationToken)
+    private async Task CaptureRecoverableBoundaryAsync(
+        CancellationToken cancellationToken,
+        string? expectedEventSessionId = null,
+        RuntimeEventConnectionOwnership? connectionOwnership = null)
     {
         OpenCodeSessionSnapshot? snapshot;
         await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (expectedEventSessionId is not null && connectionOwnership is { } ownership)
+            {
+                EnsureCurrentEventConnectionOwnership(expectedEventSessionId, ownership);
+            }
             snapshot = CaptureRecoverableBoundaryUnderStateLock();
         }
         finally
@@ -450,7 +498,16 @@ public sealed partial class OpenCodeRuntimeSession
             return;
         }
 
-        await MaybeAutosaveAsync(snapshot, cancellationToken).ConfigureAwait(false);
+        if (expectedEventSessionId is not null && connectionOwnership is { } publicationOwnership)
+        {
+            EnsureCurrentEventConnectionOwnership(expectedEventSessionId, publicationOwnership);
+        }
+
+        await MaybeAutosaveAsync(
+            snapshot,
+            cancellationToken,
+            expectedEventSessionId,
+            connectionOwnership).ConfigureAwait(false);
     }
 
     private OpenCodeSessionSnapshot? CaptureRecoverableBoundaryUnderStateLock()
@@ -513,6 +570,15 @@ public sealed partial class OpenCodeRuntimeSession
             BuildCheckpointReferences(Messages),
             SanitizeSnapshotNotices(restoreNotices),
             SanitizeSnapshotOwnedText(Title));
+    }
+
+    private OpenCodeSessionSnapshot FilterSnapshotForCurrentVisibility(OpenCodeSessionSnapshot snapshot)
+    {
+        var checkpointReferences = snapshot.CheckpointReferences
+            .Where(reference => string.IsNullOrWhiteSpace(reference.MessageId)
+                || IsInteractionVisible(reference.MessageId, toolCallId: null))
+            .ToReadOnly();
+        return snapshot with { CheckpointReferences = checkpointReferences };
     }
 
     private IReadOnlyList<OpenCodeSnapshotCheckpointReference> BuildCheckpointReferences(IReadOnlyList<OpenCodeMessage> messages)
@@ -829,7 +895,11 @@ public sealed partial class OpenCodeRuntimeSession
         }
     }
 
-    private async Task MaybeAutosaveAsync(OpenCodeSessionSnapshot snapshot, CancellationToken cancellationToken)
+    private async Task MaybeAutosaveAsync(
+        OpenCodeSessionSnapshot snapshot,
+        CancellationToken cancellationToken,
+        string? expectedEventSessionId = null,
+        RuntimeEventConnectionOwnership? connectionOwnership = null)
     {
         if (!CanAutosave())
         {
@@ -867,19 +937,77 @@ public sealed partial class OpenCodeRuntimeSession
                 autosaveDirectory,
                 $"snapshot-{persistedSnapshot.CapturedAtUtc.UtcDateTime:yyyyMMddTHHmmssfffffffZ}.json");
             var json = JsonSerializer.Serialize(persistedSnapshot, SnapshotJsonOptions);
-            await WriteSnapshotAtomicallyAsync(filePath, json, cancellationToken).ConfigureAwait(false);
-
-            _lastAutosaveFingerprint = fingerprint;
-            TrimWorkspaceAutosaveFiles(workspaceAutosaveRoot, Math.Max(1, _persistenceOptions.MaxAutosaveSnapshots));
+            await WriteSnapshotAtomicallyAsync(
+                filePath,
+                json,
+                cancellationToken,
+                autosaveFingerprint: fingerprint,
+                workspaceAutosaveRoot: workspaceAutosaveRoot,
+                expectedEventSessionId: expectedEventSessionId,
+                connectionOwnership: connectionOwnership).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
         }
+        catch (OperationCanceledException) when (
+            expectedEventSessionId is not null
+            && connectionOwnership is { } retiredOwnership
+            && !IsCurrentEventConnectionOwnership(expectedEventSessionId, retiredOwnership))
+        {
+        }
         catch (Exception ex)
         {
-            LastError = $"Autosave failed: {ex.Message}";
-            NotifyChanged(OpenCodeSessionChangeKind.Error);
+            await PublishAutosaveFailureAsync(
+                ex,
+                expectedEventSessionId,
+                connectionOwnership).ConfigureAwait(false);
+        }
+    }
+
+    private async Task PublishAutosaveFailureAsync(
+        Exception exception,
+        string? expectedEventSessionId,
+        RuntimeEventConnectionOwnership? connectionOwnership)
+    {
+        var applicationLockAcquired = false;
+        if (expectedEventSessionId is not null && connectionOwnership is { })
+        {
+            await _eventApplicationLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+            applicationLockAcquired = true;
+        }
+
+        try
+        {
+            await _stateLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+            try
+            {
+                if (expectedEventSessionId is not null && connectionOwnership is { } ownership)
+                {
+                    if (!IsCurrentEventConnectionOwnership(expectedEventSessionId, ownership))
+                    {
+                        return;
+                    }
+                }
+
+                LastError = $"Autosave failed: {exception.Message}";
+            }
+            finally
+            {
+                _stateLock.Release();
+            }
+
+            NotifyChanged(
+                OpenCodeSessionChangeKind.Error,
+                expectedEventSessionId,
+                connectionOwnership);
+        }
+        finally
+        {
+            if (applicationLockAcquired)
+            {
+                _eventApplicationLock.Release();
+            }
         }
     }
 
@@ -905,7 +1033,8 @@ public sealed partial class OpenCodeRuntimeSession
     private async Task RecordApprovalDecisionAsync(
         OpenCodeApprovalRequest request,
         OpenCodeApprovalDecision decision,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        RuntimeEventWriteAdmission? writeAdmission = null)
     {
         ThrowIfDisposed();
         ArgumentNullException.ThrowIfNull(request);
@@ -942,6 +1071,7 @@ public sealed partial class OpenCodeRuntimeSession
                 .ThenBy(existing => existing.RequestId, StringComparer.Ordinal)
                 .ToReadOnly();
 
+            EnsureEventWriteResponseOwnership(writeAdmission);
             if (string.Equals(targetSessionId, SessionId, StringComparison.Ordinal))
             {
                 lock (_approvalHistorySync)
@@ -961,6 +1091,7 @@ public sealed partial class OpenCodeRuntimeSession
                 return;
             }
 
+            EnsureEventWriteResponseOwnership(writeAdmission);
             Directory.CreateDirectory(directory);
             var document = new ApprovalHistoryDocument(
                 ApprovalHistorySchemaVersion,
@@ -968,7 +1099,12 @@ public sealed partial class OpenCodeRuntimeSession
                 targetSessionId,
                 records);
             var json = JsonSerializer.Serialize(document, SnapshotJsonOptions);
-            await WriteSnapshotAtomicallyAsync(filePath, json, cancellationToken).ConfigureAwait(false);
+            EnsureEventWriteResponseOwnership(writeAdmission);
+            await WriteSnapshotAtomicallyAsync(
+                filePath,
+                json,
+                cancellationToken,
+                writeAdmission: writeAdmission).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -976,8 +1112,19 @@ public sealed partial class OpenCodeRuntimeSession
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException or InvalidDataException)
         {
+            EnsureEventWriteResponseOwnership(writeAdmission);
             LastError = $"Approval history persistence failed: {ex.Message}";
-            NotifyChanged(OpenCodeSessionChangeKind.Error);
+            if (writeAdmission is { } admission)
+            {
+                NotifyChanged(
+                    OpenCodeSessionChangeKind.Error,
+                    admission.SessionId,
+                    admission.ConnectionOwnership);
+            }
+            else
+            {
+                NotifyChanged(OpenCodeSessionChangeKind.Error);
+            }
             throw new InvalidOperationException(LastError, ex);
         }
         finally
@@ -991,9 +1138,11 @@ public sealed partial class OpenCodeRuntimeSession
         }
     }
 
-    private async Task ClearApprovalHistoryForActiveSessionAsync(CancellationToken cancellationToken)
+    private async Task ClearApprovalHistoryForSessionAsync(
+        string sessionId,
+        CancellationToken cancellationToken)
     {
-        var filePath = GetSessionApprovalHistoryFilePath();
+        var filePath = GetSessionApprovalHistoryFilePath(sessionId);
         var pathLock = filePath is null ? null : ApprovalHistoryPathLocks.GetOrAdd(Path.GetFullPath(filePath), static _ => new SemaphoreSlim(1, 1));
         var pathLockAcquired = false;
         await _approvalHistoryOperationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -1011,7 +1160,7 @@ public sealed partial class OpenCodeRuntimeSession
                 _approvalHistory = Array.Empty<OpenCodeApprovalHistoryRecord>();
             }
 
-            if (filePath is null || !CanPersistApprovalHistory())
+            if (filePath is null || !CanPersistApprovalHistory(sessionId))
             {
                 return;
             }
@@ -1026,7 +1175,7 @@ public sealed partial class OpenCodeRuntimeSession
             var document = new ApprovalHistoryDocument(
                 ApprovalHistorySchemaVersion,
                 GetWorkspaceStorageIdentity(),
-                SessionId,
+                sessionId,
                 Array.Empty<OpenCodeApprovalHistoryRecord>());
             var json = JsonSerializer.Serialize(document, SnapshotJsonOptions);
             await WriteSnapshotAtomicallyAsync(filePath, json, cancellationToken).ConfigureAwait(false);
@@ -1171,7 +1320,15 @@ public sealed partial class OpenCodeRuntimeSession
             : value;
     }
 
-    private static async Task WriteSnapshotAtomicallyAsync(string filePath, string json, CancellationToken cancellationToken)
+    private async Task WriteSnapshotAtomicallyAsync(
+        string filePath,
+        string json,
+        CancellationToken cancellationToken,
+        string? autosaveFingerprint = null,
+        string? workspaceAutosaveRoot = null,
+        string? expectedEventSessionId = null,
+        RuntimeEventConnectionOwnership? connectionOwnership = null,
+        RuntimeEventWriteAdmission? writeAdmission = null)
     {
         var directory = Path.GetDirectoryName(filePath) ?? throw new InvalidOperationException("Snapshot path must include a directory.");
         var tempPath = Path.Combine(directory, $".{Path.GetFileName(filePath)}.{Guid.NewGuid():N}.tmp");
@@ -1192,7 +1349,35 @@ public sealed partial class OpenCodeRuntimeSession
                 stream.Flush(flushToDisk: true);
             }
 
-            File.Move(tempPath, filePath, overwrite: true);
+            var applicationLockAcquired = false;
+            if (expectedEventSessionId is not null && connectionOwnership is { })
+            {
+                await _eventApplicationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+                applicationLockAcquired = true;
+            }
+
+            try
+            {
+                EnsureEventWriteResponseOwnership(writeAdmission);
+                if (expectedEventSessionId is not null && connectionOwnership is { } ownership)
+                {
+                    EnsureCurrentEventConnectionOwnership(expectedEventSessionId, ownership);
+                }
+
+                File.Move(tempPath, filePath, overwrite: true);
+                if (autosaveFingerprint is not null && workspaceAutosaveRoot is not null)
+                {
+                    _lastAutosaveFingerprint = autosaveFingerprint;
+                    TrimWorkspaceAutosaveFiles(workspaceAutosaveRoot, Math.Max(1, _persistenceOptions.MaxAutosaveSnapshots));
+                }
+            }
+            finally
+            {
+                if (applicationLockAcquired)
+                {
+                    _eventApplicationLock.Release();
+                }
+            }
         }
         finally
         {
@@ -1227,9 +1412,14 @@ public sealed partial class OpenCodeRuntimeSession
 
     private bool CanPersistApprovalHistory()
     {
+        return CanPersistApprovalHistory(SessionId);
+    }
+
+    private bool CanPersistApprovalHistory(string sessionId)
+    {
         return _persistenceOptions.Enabled
                && !string.IsNullOrWhiteSpace(_storageRoot)
-               && !string.IsNullOrWhiteSpace(SessionId);
+               && !string.IsNullOrWhiteSpace(sessionId);
     }
 
     private string? GetWorkspaceAutosaveRootDirectory()
@@ -1252,11 +1442,6 @@ public sealed partial class OpenCodeRuntimeSession
         }
 
         return Path.Combine(workspaceAutosaveRoot, SessionId);
-    }
-
-    private string? GetSessionApprovalHistoryFilePath()
-    {
-        return GetSessionApprovalHistoryFilePath(SessionId);
     }
 
     private string? GetSessionApprovalHistoryFilePath(string sessionId)
