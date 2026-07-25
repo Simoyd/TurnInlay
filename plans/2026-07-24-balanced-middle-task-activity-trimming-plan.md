@@ -4,11 +4,13 @@ Date: 2026-07-24
 
 Task ID: `TASK-ACTIVITY-BALANCED-TRIM-2026-07-24`
 
-Status: **planned; implementation not started**
+Status: **implementation paused after source-only candidate review; human allocation-priority decision recorded; candidate revision and validation pending**
 
 Baseline: retained task worktree `/home/operator/source/repos/worktrees/task-row-inline-middle-trim`, branch `ai/task-row-inline-middle-trim`, commit `543f98dcc823f2506f951f07955358b9ddbaddc4`.
 
 Authority: the user-requested balanced-middle visual behavior, current repository policy, and current controlled callers. This plan is an execution record, not independent scope authority. It follows the completed inline-status and responsive activity-summary repair at the baseline above; it does not reopen that repair.
+
+Decision update (2026-07-25): prioritize measured visual balance and usable residual width over nested endpoint retention. For the same source text, shaping context, and exact available width, output must be deterministic. As width changes, the selected complete beginning or ending clusters may be replaced at discrete thresholds to produce a better-balanced, space-efficient result; the allocator must not depend on resize history or retain cross-width state.
 
 ## Outcome
 
@@ -20,7 +22,7 @@ The required visible behavior is:
 2. On overflow, show exactly one inline U+2026 ellipsis between complete retained beginning and ending shaping clusters.
 3. Allocate approximately equal measured visual width to the retained beginning and ending, then spend residual measured capacity only on another complete cluster.
 4. Keep the ellipsis visually centered and contiguous with both retained runs as ordinary inline typography. Unavoidable discrete-glyph slack belongs at the outside edges, not beside the ellipsis.
-5. Reveal non-decreasing complete content as width increases and restore the full source at the fit threshold.
+5. Produce deterministic output at each exact width, permit endpoint-cluster substitution while rebalancing across widths, and restore the full source at the fit threshold.
 6. Preserve one semantic/native text surface with no duplicate or overlay text, partial glyph clipping, arbitrary visible character cap, or width-driven view-model rewriting.
 
 ## Current Problem
@@ -107,11 +109,12 @@ The public attachment seam is verified. Public sufficiency for the exact balance
 - **Full fit:** render the original line with no ellipsis.
 - **First overflow:** render exactly one inline U+2026 between legal retained endpoint clusters.
 - **Responsive overflow:** choose endpoint sets whose measured visual widths are approximately balanced; add complete clusters as room grows.
+- **Deterministic rebalancing:** the same source, shaping context, and exact width produce the same output. Width changes may replace previously retained endpoint clusters to improve measured balance and residual use; nested retention is not required.
 - **Ellipsis-only range:** when the ellipsis fits but one complete cluster from each endpoint does not, render only the ellipsis.
 - **Below ellipsis width:** render no partial symbol or glyph.
 - **Restored fit:** return the complete original line at the measured fit threshold.
 
-“Approximately balanced” means measured half-budget allocation plus complete-cluster residual fill. It does not introduce a numerical tolerance, character count, or fixed width threshold.
+“Approximately balanced” means measured half-budget allocation plus complete-cluster residual fill. Selection at each exact width prioritizes filling both measured endpoint budgets and then uses remaining capacity only with complete clusters. Exact ties must resolve deterministically without resize-history state. This does not introduce a numerical tolerance, character count, or fixed width threshold.
 
 ### Accessibility and interaction
 
@@ -145,8 +148,9 @@ Add a stateless Controls-internal `TextTrimming` policy whose `CreateCollapsingP
 3. Allocate the remaining measured width approximately equally to the logical source beginning and end.
 4. Select legal complete cluster boundaries from measured run data.
 5. Spend residual capacity only when another complete endpoint cluster fits.
-6. Prefer delegation to Avalonia's public leading-prefix collapse construction after dynamically selecting the measured prefix boundary, where characterization proves that route preserves logical order, suffix selection, clusters, and flow direction.
-7. Return logical-order runs and let Avalonia perform native line finalization and visual ordering.
+6. Select the best deterministic admissible endpoint pair independently at each exact width; permit complete endpoint clusters to be replaced across width thresholds when that improves measured balance and residual use.
+7. Prefer delegation to Avalonia's public leading-prefix collapse construction after dynamically selecting the measured prefix boundary, where characterization proves that route preserves logical order, suffix selection, clusters, and flow direction.
+8. Return logical-order runs and let Avalonia perform native line finalization and visual ordering.
 
 The policy remains internal and reusable but is initially assigned only to the task activity line.
 
@@ -159,7 +163,7 @@ Before completing the implementation, a production-shaped compile/headless gate 
 - legal cluster boundaries for combining text, surrogate pairs, emoji/ZWJ sequences, variation selectors, ligatures, and fallback-font runs;
 - LTR, inherited RTL, and mixed-BiDi logical endpoint retention and visual ordering;
 - multi-run suffix selection;
-- current-width responsiveness and monotonic reveal;
+- current-width responsiveness, same-width determinism, and permitted endpoint substitution during rebalancing;
 - ellipsis-only and below-symbol widths.
 
 If a required case needs inaccessible formatter internals, copied broad formatter machinery, pre-applied visual ordering, or partial clipping, stop DC1 and record the exact failed case and API limitation.
@@ -247,7 +251,7 @@ Sibling closure is complete for the current mechanism. Any broader adoption requ
 | Measured visual balance | Proportional-font wide/narrow-glyph fixture; compare retained measured widths, not character counts |
 | Contiguous inline output | Assert one text owner, one ellipsis, no overlay/columns, and no artificial center gap/overlap in snapshot inspection |
 | Cluster safety | Combining marks, surrogate pairs, emoji/ZWJ, variation selectors, ligatures, and fallback-font boundaries |
-| Responsive growth | Ordered widths proving non-decreasing retained complete content and full restoration |
+| Responsive rebalancing | Repeated exact-width results proving determinism, ordered widths proving permitted endpoint substitution without partial clusters, and full restoration |
 | Tiny-width safety | Below-symbol, symbol-only, and first-two-endpoint-clusters boundaries |
 | Flow correctness | LTR, inherited RTL, and mixed-BiDi characterization through native visual finalization |
 | Complete assistive source | Full tooltip and existing automation-help/name assertions |
@@ -260,6 +264,7 @@ Sibling closure is complete for the current mechanism. Any broader adoption requ
 ### Focused automated proof
 
 - Full fit, first overflow, narrow, intermediate, near-fit, exact-fit, and wide widths.
+- Repeated identical-width measurements proving stable output, plus pixel-by-pixel width sweeps proving deterministic rebalancing without resize-history state.
 - Current proportional UI-font chain and one monospace family.
 - A wide/narrow-glyph fixture proving measured allocation.
 - Combining marks, surrogate-pair emoji, ZWJ emoji, variation selectors, ligatures, and fallback-font boundaries.
@@ -270,7 +275,7 @@ Sibling closure is complete for the current mechanism. Any broader adoption requ
 
 ### Planned commands
 
-All are **not run** during this planning-only task.
+All remain **not run** for the current unvalidated source candidate unless later QA records otherwise.
 
 ```bash
 dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "<focused balanced-middle tests>" -m:1
@@ -306,7 +311,7 @@ rg "PrefixCharacterEllipsis|balanced-middle|balanced middle" docs plans src test
 - [x] D03 — Complete the UI Affordance Precedent Brief.
 - [x] D04 — Write this dated plan and add current plan routing.
 - [x] D05 — Run docs-only diff/conflict/routing checks and commit the plan artifact.
-- [ ] D06 — Re-establish implementation ownership and baseline before product edits.
+- [x] D06 — Re-establish implementation ownership and baseline before product edits.
 - [ ] D07 — Complete the DC1 public-seam viability gate.
 - [ ] D08 — Record the DC1 result and activate DC2 only after exact failure evidence.
 - [ ] D09 — Implement the one accepted internal balanced-middle owner.
@@ -320,14 +325,15 @@ rg "PrefixCharacterEllipsis|balanced-middle|balanced middle" docs plans src test
 - [ ] D17 — Update current transcript docs justified by the final implementation.
 - [ ] D18 — Commit the validated implementation and record final handoff state.
 - [ ] D19 — Reconcile decisions, blockers, bypasses, unknowns, and expansion options.
+- [x] D20 — Record the human decision to prioritize measured balance and residual use while permitting deterministic endpoint substitution across widths.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Needed manual decision/resource | Why the agent cannot supply it | Bypass/fallback | Confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| None | None | None | None | DC2 is a conditional technical gate, not an active bypass | Not needed | Clear | Begin DC1 viability proof only after an explicit implementation request |
+| Allocation priority conflict | Measured balance, residual use, and nested endpoint retention cannot all be guaranteed for arbitrary shaped-cluster widths | Choose which behavior has priority | The three requirements are jointly incompatible for a stateless deterministic allocator | Prioritize measured balance and residual use; permit deterministic endpoint substitution across widths | Confirmed by user on 2026-07-25 | Resolved | Revise the existing source candidate to the selected objective, then run the DC1 viability and QA proof |
 
-Manual blocker and bypass ledger: **clear**.
+Manual blocker and bypass ledger: **clear; the allocation-priority decision is resolved**.
 
 ## Decisions For Review
 
@@ -337,16 +343,18 @@ Manual blocker and bypass ledger: **clear**.
 4. Define approximate balance by measured half-budget allocation plus complete-cluster residual fill, with no numerical tolerance or character threshold.
 5. Require LTR, RTL, mixed-BiDi, fallback-font, and multi-run proof before declaring DC1 viable.
 6. Keep broader trimming adoption out of scope.
+7. Prioritize measured visual balance and usable residual width over nested endpoint retention. Require deterministic output for the same source, shaping context, and exact width; permit complete endpoint substitution at width thresholds without resize-history state.
 
 ## Human Decisions
 
-None required before implementation. Human review is required only if an implementation owner proposes narrower cluster/BiDi behavior, different tiny-width semantics, copied broad formatter internals, or broader caller adoption.
+Resolved on 2026-07-25: the user selected measured balance and residual use with deterministic endpoint substitution across widths. Nested endpoint retention is not required. Further human review is required only if an implementation owner proposes narrower cluster/BiDi behavior, different tiny-width semantics, resize-history state, copied broad formatter internals, or broader caller adoption.
 
 ## Blockers And Unknowns
 
-- Blockers: **none at planning time**.
+- Blockers: **none after the allocation-priority decision**.
+- Current candidate gap: the unvalidated source-only candidate still uses a nested lower-width-first progression and must be revised to the selected per-width balanced objective before QA.
 - Unknown: whether Avalonia 12.0.1's public run APIs are sufficient for exact balanced suffix/logical-order behavior across mixed-BiDi and multi-run fallback-font lines. Phase 1 resolves this deterministically.
-- Product validation: **not run**; not applicable to this planning-only write.
+- Product validation: **not run** for the current source candidate; this decision-record update does not continue implementation or validation.
 
 ## Expansion Options
 
