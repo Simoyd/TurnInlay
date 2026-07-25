@@ -112,6 +112,14 @@ public sealed class OpenCodeContractsTests
     }
 
     [Fact]
+    public void DefaultSingleLineNormalizationStripsControlsWithoutSeparatingWords()
+    {
+        var normalized = OpenCodeTextNormalization.NormalizeSingleLine("current\u0001directory");
+
+        Assert.Equal("currentdirectory", normalized);
+    }
+
+    [Fact]
     public void MessageDerivedFlagsReflectParts()
     {
         var message = new OpenCodeMessage(

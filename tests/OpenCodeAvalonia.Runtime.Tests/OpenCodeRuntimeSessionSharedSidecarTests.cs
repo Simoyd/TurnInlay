@@ -1188,7 +1188,8 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             () => parent.ChildTaskLifecycles.Count == 1 && crossWorkspaceParent.ChildTaskLifecycles.Count == 1,
             TimeSpan.FromSeconds(3));
 
-        var longPathTitle = "/workspace/root/" + new string('p', 300) + "/ending/ActivityFile.cs";
+        var rawLongPathTitle = "/workspace\u0001root/" + new string('p', 300) + "/ending/ActivityFile.cs";
+        var longPathTitle = "/workspace root/" + new string('p', 300) + "/ending/ActivityFile.cs";
         server.PushGlobalEvent(workspace, "message.part.updated", new
         {
             sessionID = "child-live",
@@ -1199,11 +1200,11 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                 sessionID = "child-live",
                 type = "tool",
                 callID = "call-child-bash",
-                tool = "bash",
+                tool = "ba\u0001sh",
                 state = new
                 {
                     status = "running",
-                    title = longPathTitle,
+                    title = rawLongPathTitle,
                 },
             },
         });
@@ -1212,7 +1213,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             () => parent.ChildTaskActivitySummaries.TryGetValue(
                     new OpenCodeSessionBoundTaskKey("ses-parent", "msg-task-parent", "call-task-parent"),
                     out var summary)
-                && summary.ToolName == "bash"
+                && summary.ToolName == "ba sh"
                 && summary.Status == OpenCodeToolStatus.Running
                 && summary.Title == longPathTitle
                 && child.ExportDiagnosticSnapshot().Events.Count(entry =>
@@ -1741,11 +1742,11 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                 sessionID = childSessionId,
                 type = "tool",
                 callID = "call-child-prebinding",
-                tool = "glob",
+                tool = "glo\u0001b",
                 state = new
                 {
                     status = "running",
-                    title = "Inventory before binding",
+                    title = "Inventory\u0001before binding",
                 },
             },
         });
@@ -1767,7 +1768,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         await WaitUntilAsync(
             () => parent.ChildTaskActivitySummaries.TryGetValue(key, out var summary)
                 && summary.Kind == OpenCodeTaskActivitySummaryKind.Tool
-                && summary.ToolName == "glob"
+                && summary.ToolName == "glo b"
                 && summary.Title == "Inventory before binding",
             TimeSpan.FromSeconds(3));
     }
@@ -3534,11 +3535,12 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             sessionID = childSessionId,
             status = new { type = "retry", attempt = 2, message = "first retry" },
         });
+        var rawRetryMessage = "retrying\u0001" + new string('r', 300) + "\u0001final detail";
         var completeRetryMessage = "retrying " + new string('r', 300) + " final detail";
         server.PushGlobalEvent(workspace, "session.status", new
         {
             sessionID = childSessionId,
-            status = new { type = "retry", attempt = 3, message = completeRetryMessage },
+            status = new { type = "retry", attempt = 3, message = rawRetryMessage },
         });
         server.PushGlobalEvent(workspace, "message.part.updated", new
         {

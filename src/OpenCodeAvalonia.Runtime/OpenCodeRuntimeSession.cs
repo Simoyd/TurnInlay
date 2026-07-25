@@ -9232,7 +9232,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private static OpenCodeTaskActivitySummary? TryCreateChildRetryActivitySummary(UpstreamSessionStatus status)
     {
-        var normalizedTitle = OpenCodeTextNormalization.NormalizeSingleLine(status.RetryMessage);
+        var normalizedTitle = OpenCodeTextNormalization.NormalizeSingleLine(
+            status.RetryMessage,
+            treatControlsAsWhitespace: true);
         return string.Equals(status.Type, "retry", StringComparison.OrdinalIgnoreCase) && status.RetryAttempt is > 0
             ? new OpenCodeTaskActivitySummary("retry", OpenCodeToolStatus.Running, normalizedTitle, DateTimeOffset.UtcNow)
             {
@@ -9513,8 +9515,11 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         var normalizedName = OpenCodeTextNormalization.NormalizeSingleLine(
             GetOptionalString(part, "tool"),
-            OpenCodeToolPresentationFacts.MaxStringTextElements);
-        var normalizedTitle = OpenCodeTextNormalization.NormalizeSingleLine(GetOptionalString(state, "title"));
+            OpenCodeToolPresentationFacts.MaxStringTextElements,
+            treatControlsAsWhitespace: true);
+        var normalizedTitle = OpenCodeTextNormalization.NormalizeSingleLine(
+            GetOptionalString(state, "title"),
+            treatControlsAsWhitespace: true);
         if (string.IsNullOrWhiteSpace(normalizedName)
             || string.IsNullOrWhiteSpace(normalizedTitle))
         {
@@ -9649,7 +9654,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         var normalizedName = OpenCodeTextNormalization.NormalizeSingleLine(
             summary.ToolName,
-            OpenCodeToolPresentationFacts.MaxStringTextElements);
+            OpenCodeToolPresentationFacts.MaxStringTextElements,
+            treatControlsAsWhitespace: true);
         if (string.IsNullOrWhiteSpace(normalizedName))
         {
             return null;
@@ -9658,7 +9664,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         return summary with
         {
             ToolName = normalizedName,
-            Title = OpenCodeTextNormalization.NormalizeSingleLine(summary.Title),
+            Title = OpenCodeTextNormalization.NormalizeSingleLine(
+                summary.Title,
+                treatControlsAsWhitespace: true),
         };
     }
 
