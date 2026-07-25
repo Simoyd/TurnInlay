@@ -7,6 +7,7 @@ Upstream publication-first wording in older plans is superseded. Current upstrea
 ## Current Routing
 | Area | Current file |
 | --- | --- |
+| Test-suite speed, bounded completion, and reliability | `plans/2026-07-24-test-suite-speed-timeout-reliability-plan.md` is the active QA Plan v1 execution, timing, reclassification, timeout-decision, validation, and WSL/Windows proof ledger. |
 | Post-route gap ledger | `plans/2026-04-28-post-route-boundary-gap-check-plan.md` |
 | Overflow compaction raw-rendering fix | `plans/2026-04-28-compaction-overflow-raw-rendering-plan.md` |
 | Minimal live compaction original-prompt trigger | `plans/2026-04-30-minimal-compaction-trigger-plan.md` |

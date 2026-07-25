@@ -67,7 +67,7 @@ Avalonia is the UI layer because this project is meant to be embedded into host-
 - Compared with WPF or WinUI, Avalonia keeps familiar XAML-style application patterns without being Windows-only.
 - Compared with browser-shell or non-.NET UI stacks, it keeps the operator surface, domain models, tests, and host integration in the .NET ecosystem.
 - Because Avalonia renders its own cross-platform-capable UI, `OpenCodeControl` can provide a consistent branded operator surface while the host owns composition, identity, storage, and surrounding tools.
-- Avalonia's official MCP tooling can also support AI-assisted UI work through docs/API guidance and, with the separately licensed DevTools setup, live visual-tree inspection; that tooling is part of the Avalonia ecosystem, not an OpenCodeAvalonia runtime feature.
+- Avalonia's official documentation/API tooling can support AI-assisted UI work; interactive Avalonia Developer Tools remain prohibited in this repository.
 
 The point is not that every team should choose Avalonia. It is that teams already building or standardizing on Avalonia/.NET hosts across supported platforms can add OpenCode-backed session infrastructure without adopting someone else's shell.
 
@@ -141,7 +141,7 @@ That path is there to help teams get moving faster, but it is not meant to defin
 
 ```bash
 dotnet build OpenCodeAvalonia.sln
-dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1
+bash scripts/run-fast-tests.sh
 ```
 
 The following launcher is an operator-owned route for a separate Windows-native PowerShell context. A WSL agent never invokes it through interop:
@@ -226,11 +226,11 @@ Use a `.NET 10` SDK.
 
 ```bash
 dotnet build OpenCodeAvalonia.sln
-dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1
+bash scripts/run-fast-tests.sh
 bash scripts/run-slow-tests-with-sidecar.sh
 ```
 
-The `dotnet test` command is the canonical fast suite. Running both test commands is the supported full local validation route; the slow helper provisions and verifies the repo-selected current-RID sidecar without launching a GUI.
+The fast helper preserves the exact `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` selection while supervising the whole route and each xUnit test. Running both helpers is the supported full local validation route; the slow helper first bounds RID/Bun discovery, then provisions and verifies the repo-selected current-RID sidecar without launching a GUI. Arguments after `--` remain RunSettings/application arguments and cannot override helper-owned filters or no-dump policy.
 
 ## Run The Sample Host
 

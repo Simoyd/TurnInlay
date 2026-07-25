@@ -11,23 +11,14 @@ using System.Text.Json;
 
 namespace OpenCodeAvalonia.DebugHost.Tests;
 
-public sealed class DebugHostTaskTruthDiagnosticsTests : IClassFixture<DebugHostTaskTruthDiagnosticsTests.HeadlessFixture>
+[Collection(DebugHostHeadlessCollection.Name)]
+public sealed class DebugHostTaskTruthDiagnosticsTests
 {
     private readonly SharedHeadlessTestSession _session;
 
-    public DebugHostTaskTruthDiagnosticsTests(HeadlessFixture fixture)
+    public DebugHostTaskTruthDiagnosticsTests(DebugHostHeadlessFixture fixture)
     {
         _session = fixture.Headless;
-    }
-
-    public sealed class HeadlessFixture : IDisposable
-    {
-        internal SharedHeadlessTestSession Headless { get; } = new(typeof(HeadlessDebugHostTestApp));
-
-        public void Dispose()
-        {
-            Headless.Dispose();
-        }
     }
 
     [Fact]

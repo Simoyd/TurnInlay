@@ -3,11 +3,12 @@ using OpenCodeAvalonia.Testing;
 
 namespace OpenCodeAvalonia.ZellijSampleHost.Tests;
 
-public sealed class ZellijSampleLiveDiagnosticsTests : IClassFixture<ZellijSampleHostTests.HeadlessFixture>
+[Collection(ZellijHeadlessCollection.Name)]
+public sealed class ZellijSampleLiveDiagnosticsTests
 {
     private readonly SharedHeadlessTestSession _session;
 
-    public ZellijSampleLiveDiagnosticsTests(ZellijSampleHostTests.HeadlessFixture fixture)
+    public ZellijSampleLiveDiagnosticsTests(ZellijHeadlessFixture fixture)
     {
         _session = fixture.Headless;
     }

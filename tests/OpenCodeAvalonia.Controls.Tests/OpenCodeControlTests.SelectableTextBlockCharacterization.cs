@@ -1115,6 +1115,7 @@ public sealed partial class OpenCodeControlTests
         string endToken,
         bool expectedWrapped)
     {
+        PublishHeadlessInputState();
         Assert.True(block.Bounds.Width > 0, "Selectable text must be laid out before dragging.");
         Assert.True(block.Bounds.Height > 0, "Selectable text must be laid out before dragging.");
         Assert.True(!expectedWrapped || block.TextLayout.TextLines.Count > 1, $"Expected wrapped text layout for '{expectedText}'.");
@@ -1151,6 +1152,7 @@ public sealed partial class OpenCodeControlTests
         int tokenLength,
         bool leadingEdge)
     {
+        PublishHeadlessInputState();
         var glyphRect = GetValidatedGlyphRect(block, tokenStart, tokenLength, leadingEdge);
         var visualShift = block is SelectableRichProseText richProseText
             ? richProseText.GetVisualGapShiftBeforeNativeOffsetForTesting(tokenStart)
@@ -1181,6 +1183,7 @@ public sealed partial class OpenCodeControlTests
         bool leadingEdge,
         int sourceGapRowsBefore)
     {
+        PublishHeadlessInputState();
         var glyphRect = GetValidatedGlyphRect(block, tokenStart, tokenLength, leadingEdge);
         var localPoint = new Point(
             glyphRect.X + (glyphRect.Width * (leadingEdge ? 0.01 : 0.99)),
@@ -1202,6 +1205,7 @@ public sealed partial class OpenCodeControlTests
         double visualGapShift,
         bool leadingEdge)
     {
+        PublishHeadlessInputState();
         var glyphRect = GetValidatedGlyphRect(block, tokenStart, tokenLength, leadingEdge);
         var localPoint = new Point(
             glyphRect.X + (glyphRect.Width * (leadingEdge ? 0.01 : 0.99)),
@@ -1248,6 +1252,7 @@ public sealed partial class OpenCodeControlTests
 
     private static async Task<Point> GetNativeTextPositionPointAsync(Window window, SelectableTextBlock block, int tokenStart, int tokenLength)
     {
+        PublishHeadlessInputState();
         var deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(2);
         var diagnostic = string.Empty;
         while (DateTimeOffset.UtcNow < deadline)

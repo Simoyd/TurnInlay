@@ -3261,16 +3261,67 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.NotNull(routed.RoutedPendingApproval);
 
         var observedKinds = new ConcurrentQueue<OpenCodeSessionChangeKind>();
-        session.Changed += (_, args) => observedKinds.Enqueue(args.Kind);
+        var approvalChanged = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        session.Changed += (_, args) =>
+        {
+            observedKinds.Enqueue(args.Kind);
+            if (args.Kind.HasFlag(OpenCodeSessionChangeKind.Approval))
+            {
+                approvalChanged.TrySetResult();
+            }
+        };
         server.SetMessages(session.SessionId, [server.CreateTaskMessage("msg-task-stale", "call-task-stale", childSessionId, session.SessionId, status: "completed")]);
+        Assert.NotNull(routed.RoutedPendingApproval);
 
         await InvokeRefreshAllAsync(
             session,
             OpenCodeSessionChangeKind.Transcript,
             CancellationToken.None);
 
+        await approvalChanged.Task.WaitAsync(TimeSpan.FromSeconds(2));
         Assert.Null(routed.RoutedPendingApproval);
         Assert.Contains(observedKinds, kind => kind.HasFlag(OpenCodeSessionChangeKind.Approval));
+    }
+
+    [Fact]
+    public async Task RoutedChildQuestionStateClearsAndNotifiesWhenTaskBindingBecomesUnsafe()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var childSessionId = "ses-child-stale-question-binding";
+        server.SetMessages(session.SessionId, [server.CreateTaskMessage("msg-task-stale-question", "call-task-stale-question", childSessionId, session.SessionId)]);
+        server.SetExactTaskChildSessions(("msg-task-stale-question", "call-task-stale-question", childSessionId, session.SessionId));
+        server.SetQuestions(childSessionId, [server.CreateSafeQuestion("question-child-stale", childSessionId, "call-child-stale-question", "msg-child-stale-question")]);
+
+        await InvokeRefreshAllAsync(
+            session,
+            OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Question,
+            CancellationToken.None);
+
+        var routed = Assert.IsAssignableFrom<IOpenCodeRoutedPendingInteractionSession>(session);
+        Assert.NotNull(routed.RoutedPendingQuestion);
+
+        var observedKinds = new ConcurrentQueue<OpenCodeSessionChangeKind>();
+        var questionChanged = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        session.Changed += (_, args) =>
+        {
+            observedKinds.Enqueue(args.Kind);
+            if (args.Kind.HasFlag(OpenCodeSessionChangeKind.Question))
+            {
+                questionChanged.TrySetResult();
+            }
+        };
+        server.SetMessages(session.SessionId, [server.CreateTaskMessage("msg-task-stale-question", "call-task-stale-question", childSessionId, session.SessionId, status: "completed")]);
+        Assert.NotNull(routed.RoutedPendingQuestion);
+
+        await InvokeRefreshAllAsync(
+            session,
+            OpenCodeSessionChangeKind.Transcript,
+            CancellationToken.None);
+
+        await questionChanged.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.Null(routed.RoutedPendingQuestion);
+        Assert.Contains(observedKinds, kind => kind.HasFlag(OpenCodeSessionChangeKind.Question));
     }
 
     [Theory(Skip = "Child-session operator fanout is supported and covered only by the managed-global topology.")]

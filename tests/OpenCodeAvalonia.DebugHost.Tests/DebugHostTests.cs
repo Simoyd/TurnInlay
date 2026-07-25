@@ -14,7 +14,8 @@ using System.Text.Json;
 
 namespace OpenCodeAvalonia.DebugHost.Tests;
 
-public sealed class DebugHostTests : IClassFixture<DebugHostTests.HeadlessFixture>
+[Collection(DebugHostHeadlessCollection.Name)]
+public sealed class DebugHostTests
 {
     private static string ExpectedDebugHostTempDirectoryName => OperatingSystem.IsWindows()
         ? "OpenCodeAvalonia.DebugHost"
@@ -26,19 +27,9 @@ public sealed class DebugHostTests : IClassFixture<DebugHostTests.HeadlessFixtur
 
     private readonly SharedHeadlessTestSession _session;
 
-    public DebugHostTests(HeadlessFixture fixture)
+    public DebugHostTests(DebugHostHeadlessFixture fixture)
     {
         _session = fixture.Headless;
-    }
-
-    public sealed class HeadlessFixture : IDisposable
-    {
-        internal SharedHeadlessTestSession Headless { get; } = new(typeof(HeadlessDebugHostTestApp));
-
-        public void Dispose()
-        {
-            Headless.Dispose();
-        }
     }
 
     [Fact]
