@@ -6,7 +6,7 @@ Status: **implementation plan ready; production implementation, documentation, v
 
 Authority: the user's 2026-07-24 behavior decisions and 2026-07-25 clean-reimplementation authorization in this task define the product behavior. Current repository authority remains `AGENTS.md`, `docs/reference/transcript-projection.md`, `docs/reference/control-contract.md`, `docs/architecture/current-state.md`, and Candidate B in `plans/2026-07-21-transcript-history-architecture-plan-final.md`. This plan replaces the rejected source candidates currently left uncommitted in the task worktree; it does not revive `/turns`, transcript windows, compacted-range routes, polling, replay fallback, a second transcript body store, or a public run/segment contract.
 
-The inherited dirty production candidate is reduction-review evidence only. It is approximately 3.6K net production lines across 18 files, is unvalidated, and must not be patched, completed, or transplanted wholesale. The next implementation starts conceptually from clean production source at `09e1266cf7f1b9966b4b873a8691eefd0e211fc2`, preserves the tested Candidate-B coordinator behavior, and re-authors only changes independently justified below.
+The inherited dirty production candidate is reduction-review evidence only. It is approximately 3.6K net production lines across 18 files, has only merge-time build proof, and must not be patched, completed, or transplanted wholesale. The next implementation starts conceptually from the clean latest integrated production source at `9e088d675cf06ab089f2212447453d1cb3f6c1aa`, recorded on this task branch by merge commit `77278742b38cd529ab2aa3abb9ea7268434982c9`, preserves the tested Candidate-B coordinator behavior, and re-authors only changes independently justified below.
 
 ## Goal
 
@@ -84,7 +84,7 @@ Generation 2 is viable because the exact selected sidecar already provides one s
 
 The accumulated dirty Runtime/Controls candidate overfit stale-event handling around complete alias lineage. Reduction review found approximately 3.6K net production lines across 18 files, including a large `OpenCodeRuntimeSession.MarkedRuns.cs` architecture and broad Controls ownership that are not required by P1-P11. The candidate remains useful only as evidence about reached callers, failure modes, and proof needs.
 
-The authorized strategy is a clean minimal reimplementation from the `09e1266c` production baseline. Preserve the existing Candidate-B coordinator and its tested current-submission behavior. Add only D1 persistence, prospective semantic admission, a small run projector, separate success and negative terminal predicates, cross-marker run-root paging, and the minimal Controls presentation required by the locked behavior. Re-author each retained concept independently; do not copy the dirty machinery as a starting point.
+The authorized strategy is a clean minimal reimplementation from the latest integrated `9e088d67` production baseline. Preserve the existing Candidate-B coordinator and its tested current-submission behavior. Add only D1 persistence, prospective semantic admission, a small run projector, separate success and negative terminal predicates, cross-marker run-root paging, and the minimal Controls presentation required by the locked behavior. Re-author each retained concept independently; do not copy the dirty machinery as a starting point.
 
 ## Adopted Internal Decisions
 
@@ -206,7 +206,7 @@ Controls receives only coherent normalized semantic rows and stable display IDs 
 
 ### Phase 0 — Restore the authorized production baseline
 
-- Preserve this committed plan update, but restore every inherited dirty production path to its `09e1266c` content before implementation.
+- Preserve the committed plan and integration history, but restore every inherited dirty production path to its clean `9e088d67` content before implementation.
 - Do not patch, copy, cherry-pick, or transplant `OpenCodeRuntimeSession.MarkedRuns.cs` or any other accumulated dirty candidate machinery.
 - Use the dirty candidate only as reduction-review evidence for reached callers and test cases.
 - Verify the tested Candidate-B coordinator remains intact before adding new behavior.
@@ -273,7 +273,7 @@ Controls receives only coherent normalized semantic rows and stable display IDs 
 
 ## Validation Route
 
-The following route applies to the next production implementation, not to this plan-only handoff. This plan update does not satisfy or mark complete any implementation validation item.
+The following route applies to the next production implementation. The merge-time solution build does not satisfy or mark complete any implementation validation item.
 
 1. Focused deterministic Core tests for metadata round-trip/serialization and unchanged public contract shape.
 2. Focused Runtime tests for admission, parsing, projection, cancellation/error/interruption, reattach, compaction crossing, malformed provenance, and direct/managed settlement callers.
@@ -291,6 +291,7 @@ No external provider or LLM-response evaluation is authorized or needed. Interac
 ## Flat Done Ledger
 
 - [x] Verify retained task worktree, branch, exact `09e1266c` pre-plan HEAD, and inherited 18-file dirty production candidate.
+- [x] Merge latest `origin/dev` commit `9e088d67` into the task branch as `77278742`, restore the dirty evidence candidate, resolve the Windowing overlap, and pass `dotnet build OpenCodeAvalonia.sln -m:1` with two existing nullable warnings.
 - [x] Record the user's final active/raw, follow-up segmentation, terminal outcome, and crash-recovery decisions.
 - [x] Preserve both generation-1 failure receipts and root-cause barrier in the plan.
 - [x] Complete a source-backed UI Affordance Precedent Brief.
@@ -298,9 +299,9 @@ No external provider or LLM-response evaluation is authorized or needed. Interac
 - [x] Select the generation-2 run-root metadata and chronological segment route.
 - [x] Create this dated plan with the required manual ledger and plan routing entry.
 - [x] Record the superseding 2026-07-25 authorization for behavioral D8 settled-run immutability and D9 persisted reconstruction without complete alias lineage.
-- [x] Record reduction review: the approximately 3.6K-net/18-file dirty candidate is unvalidated evidence only and cannot be patched or transplanted wholesale.
+- [x] Record reduction review: the approximately 3.6K-net/18-file dirty candidate is product-unvalidated evidence only and cannot be patched or transplanted wholesale.
 - [x] Lock existing-coordinator reuse, prospective admission, negative-first terminal taxonomy, legacy/raw attached-run handling, and the exact selection exception.
-- [ ] Restore inherited production paths to the clean `09e1266c` source baseline while preserving this plan commit.
+- [ ] Restore inherited production paths to the clean latest integrated `9e088d67` source baseline while preserving the plan and merge commits.
 - [ ] Re-author the minimal implementation without alias-lineage machinery.
 - [ ] Implement and prove private run-root provenance across optimistic, persisted, paged, replayed, and reattached prompt paths.
 - [ ] Implement the active-raw and terminal segmented run projector.
@@ -316,14 +317,14 @@ No external provider or LLM-response evaluation is authorized or needed. Interac
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Product behavior | Correct run/segment/terminal semantics | Explicit choice for follow-up timing, cancellation, failure, interruption, recovery, settled-run immutability, reconstruction, attached runs, and selection | Implementation could not infer presentation or lifecycle policy from the old classifier | No bypass; user decisions are recorded in P1-P11 and D8-D14 | Confirmed in this task, including the 2026-07-25 clean-reimplementation authorization | Clear | Implement exactly this plan from the clean production baseline |
-| Inherited dirty candidate | Minimal, reviewable implementation | Authorization to patch versus replace approximately 3.6K net production lines across 18 files | The accumulated candidate materially exceeds the required mechanism and remains unvalidated | No bypass; candidate is evidence only and wholesale transplant is rejected | User authorized clean reimplementation from `09e1266c` | Clear; not an implementation candidate | Next implementation restores production paths to `09e1266c`, then re-authors only independently justified changes |
+| Product behavior | Correct run/segment/terminal semantics | Explicit choice for follow-up timing, cancellation, failure, interruption, recovery, settled-run immutability, reconstruction, attached runs, and selection | Implementation could not infer presentation or lifecycle policy from the old classifier | No bypass; user decisions are recorded in P1-P11 and D8-D14 | Confirmed in this task, including the 2026-07-25 clean-reimplementation authorization | Clear | Implement exactly this plan from the clean latest integrated production baseline |
+| Inherited dirty candidate | Minimal, reviewable implementation | Authorization to patch versus replace approximately 3.6K net production lines across 18 files | The accumulated candidate materially exceeds the required mechanism and has only merge-time build proof | No bypass; candidate is evidence only and wholesale transplant is rejected | User authorized clean reimplementation; latest `origin/dev` is now integrated at `9e088d67` | Clear; not an implementation candidate | Next implementation restores production paths to `9e088d67`, then re-authors only independently justified changes |
 | Exact selected-sidecar artifact | P6-P9 persistence and recovery claims | Runnable current-RID custom sidecar and normal provisioning dependencies | Static source evidence cannot prove compiled artifact behavior | No fake/official/ambient sidecar substitute | Current repo policy already requires exact artifact proof | Pending engineering validation, not a manual blocker | Run helper-driven `Risk=RuntimeSidecar`; report exact blocker if provisioning fails |
 | External provider/LLM behavior | None; response quality is not acceptance | None | Repository policy prohibits model-response evaluation tests | No bypass; deterministic provider/application proof only | Not needed | Clear | Do not contact an external provider or evaluate response meaning |
 | Interactive/manual UI | Manual desktop visual/accessibility confirmation | Separate operator-owned UI checkpoint if later desired | WSL agent must not launch Windows UI or use interop; formal accessibility is later policy | Automated headless/rendering/scroll proof; no manual claim | No manual checkpoint requested | Clear for local implementation | Report manual Windows UI/accessibility as not run |
 | Publication/merge/cleanup | Remote integration | Explicit later push/closeout authorization | Current request authorizes local plan/implementation only | No bypass | Not requested | Clear for local task | Keep validated work in local task commit; do not push |
 
-Manual blocker/bypass ledger: clear for this plan-only handoff and the authorized clean implementation route. The inherited dirty source remains unvalidated and must not be treated as the candidate to finish. Exact sidecar validation remains pending engineering work, not a bypass.
+Manual blocker/bypass ledger: clear for the authorized clean implementation route. The inherited dirty source has merge-time build proof only and must not be treated as the candidate to finish. Exact sidecar validation remains pending engineering work, not a bypass.
 
 ## Expansion Options
 
@@ -341,7 +342,7 @@ Manual blocker/bypass ledger: clear for this plan-only handoff and the authorize
 - D12 locks separate negative-first and successful-final terminal predicates.
 - D13 keeps unmarked attached runs legacy/raw and preserves the ordinary active-follow-up contract except where P1-P11 directly requires change.
 - D14 locks the exact-containing-Working-group selection exception and rejects general recursive selection machinery.
-- Reduction review rejects patching/transplanting the approximately 3.6K-net/18-file unvalidated dirty candidate; implementation re-authors the retained concepts from clean `09e1266c` production source.
+- Reduction review rejects patching/transplanting the approximately 3.6K-net/18-file product-unvalidated dirty candidate; implementation re-authors the retained concepts from clean latest integrated `9e088d67` production source.
 - No adopted technical limit, retry, polling route, compatibility migration, public run API, journal/second store, upstream/sidecar change, Developer Tools, or alternate execution path exists.
 - The fail-visible invalid-provenance rule in D3/D11 is the only material safe default: ambiguous marked content remains visible and uncollapsed rather than being hidden or attached to a guessed run.
 
@@ -349,7 +350,7 @@ Manual blocker/bypass ledger: clear for this plan-only handoff and the authorize
 
 The next implementation prompt must use this authorization without rediscovering or renegotiating the mechanism:
 
-1. Preserve this plan commit, but conceptually restart production work from clean source at `09e1266c`. The inherited approximately 3.6K-net/18-file dirty candidate is unvalidated evidence only; restore it away and do not patch or transplant it wholesale.
+1. Preserve the plan and integration commits, but conceptually restart production work from clean latest integrated source at `9e088d67`. The inherited approximately 3.6K-net/18-file dirty candidate has merge-time build proof only and remains rejected evidence; restore it away and do not patch or transplant it wholesale.
 2. Preserve the tested Candidate-B coordinator. Reuse only existing `SubmittedPromptTurnState` for the current submission; add no run-wide occurrence graph, alias registry, retired alias-to-root map, or convergence cloning.
 3. Persist and strictly validate D1. Before mutation on the existing serialized lane, prospectively admit valid active/new-root semantic events, ignore proven settled-root events, fail visible for invalid D1, and leave unknown no-D1 aliases unadmitted until authority exists.
 4. Implement one small projector over coherent normalized semantic rows. Keep marked active runs raw; page across compact markers to the run root; on settlement project chronological segments, continuation rows, and the root outcome with stable IDs.
@@ -359,4 +360,4 @@ The next implementation prompt must use this authorization without rediscovering
 8. Controls receives only coherent normalized semantic rows and stable display IDs. It does not parse D1 or own physical aliases. Keep new Working groups collapsed, except that an actively focused nonempty selection expands only its exact containing group and is restored; focus-only falls back to disclosure without expansion.
 9. Retain only minimal continuation/outcome UI and successful-final unread. Add no public run API, journal/second store, polling/retry, compatibility migration, upstream/sidecar change, Developer Tools, or new technical limit.
 
-This authorization resolves the prior human-decision blocker. No implementation or product validation item is complete. The current dirty source remains unvalidated and must not be treated as the candidate to finish; the next owner must first restore the authorized production baseline, then re-author, test, document, validate, review, and create the normal implementation handoff commit.
+This authorization resolves the prior human-decision blocker. No implementation or product-validation item is complete; the successful merge-time solution build proves only that the integrated dirty tree compiles. The current dirty source must not be treated as the candidate to finish; the next owner must first restore the authorized latest integrated production baseline, then re-author, test, document, validate, review, and create the normal implementation handoff commit.
