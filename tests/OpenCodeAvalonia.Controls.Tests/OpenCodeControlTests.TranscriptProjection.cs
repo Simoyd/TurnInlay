@@ -1347,7 +1347,7 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal(TextWrapping.NoWrap, header.TextWrapping);
             Assert.DoesNotContain(rowText, block => string.Equals(block.Text, " — Running", StringComparison.Ordinal));
             Assert.Equal(expectedActivity, activity.Text);
-            Assert.Equal(TextTrimming.PrefixCharacterEllipsis, activity.TextTrimming);
+            Assert.Same(BalancedMiddleTextTrimming.Instance, activity.TextTrimming);
             Assert.Equal(TextWrapping.NoWrap, activity.TextWrapping);
             Assert.Equal(expectedActivity, ToolTip.GetTip(activity));
             Assert.Equal("General Task — Review implementation — Running; collapsed", AutomationProperties.GetName(toolToggle));
@@ -1389,6 +1389,16 @@ public sealed partial class OpenCodeControlTests
             await WaitForLayoutAsync(2);
             Assert.False(ReadProperty<bool>(toolDetail, "IsExpanded"));
             Assert.Equal("General Task — Review implementation — Running; collapsed", AutomationProperties.GetName(toolToggle));
+
+            toolToggle.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Space, PhysicalKey = PhysicalKey.Space });
+            toolToggle.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.Space, PhysicalKey = PhysicalKey.Space });
+            await WaitForLayoutAsync(2);
+            Assert.True(ReadProperty<bool>(toolDetail, "IsExpanded"));
+            Assert.True(toolToggle.IsFocused);
+
+            toolToggle.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            await WaitForLayoutAsync(2);
+            Assert.False(ReadProperty<bool>(toolDetail, "IsExpanded"));
 
             window.Close();
             await control.ResetAsync();

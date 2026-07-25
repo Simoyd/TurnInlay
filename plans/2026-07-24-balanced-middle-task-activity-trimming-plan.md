@@ -4,9 +4,9 @@ Date: 2026-07-24
 
 Task ID: `TASK-ACTIVITY-BALANCED-TRIM-2026-07-24`
 
-Status: **implementation paused after source-only candidate review; human allocation-priority decision recorded; candidate revision and validation pending**
+Status: **QA complete and committed in the local task branch; exact commit identity is recorded in the QA receipt**
 
-Baseline: retained task worktree `/home/operator/source/repos/worktrees/task-row-inline-middle-trim`, branch `ai/task-row-inline-middle-trim`, commit `543f98dcc823f2506f951f07955358b9ddbaddc4`.
+Baseline: retained task worktree `/home/operator/source/repos/worktrees/task-row-inline-middle-trim`, branch `ai/task-row-inline-middle-trim`; QA transfer HEAD `e186de03d5ed61e967b8d37aef2c9320d2468d09` with the source-only inherited candidate described in the handoff packet.
 
 Authority: the user-requested balanced-middle visual behavior, current repository policy, and current controlled callers. This plan is an execution record, not independent scope authority. It follows the completed inline-status and responsive activity-summary repair at the baseline above; it does not reopen that repair.
 
@@ -273,19 +273,30 @@ Sibling closure is complete for the current mechanism. Any broader adoption requ
 - Unchanged first-line header, disclosure marker, pointer, keyboard, focus, expansion, and row density.
 - Top-level and nested shared-template consumers.
 
-### Planned commands
+### QA validation record (2026-07-25)
 
-All remain **not run** for the current unvalidated source candidate unless later QA records otherwise.
+DC1 is accepted. Avalonia 12.0.1 public collapse APIs compiled and passed full-fit, overflow, objective-order, exact-width determinism, endpoint substitution, tiny-width, cluster, fallback/multi-run, inherited RTL, mixed-BiDi, and native finalization proof. DC2 remains inactive; no inaccessible-public-seam failure was found.
 
-```bash
-dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "<focused balanced-middle tests>" -m:1
-dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1
-bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=TranscriptRendering"
-```
+Final commands and outcomes:
 
-Run the UI snapshot route documented by `docs/playbooks/ui-snapshot-vision.md`, including `control-tool-projection` at representative normal and narrow widths.
+- `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~BalancedMiddle|FullyQualifiedName~ToolRowUsesInlineHeaderAndResponsiveMiddleEllipsisWithoutChangingExpansionSemantics" -m:1`: **passed**, 6/6.
+- Shared top-level/Working/compaction/activity regression filter: **passed**, 4/4.
+- `dotnet build OpenCodeAvalonia.sln -m:1`: **passed**, 0 warnings/errors in 14.76s.
+- `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`: **passed**, 2,398 passed and 8 existing platform skips.
+- `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=TranscriptRendering"`: **passed**, current `linux-x64` sidecar provision/build passed and Controls slow group passed 105/105 in 16s.
+- `dotnet run --project tools/OpenCodeAvalonia.UiSnapshots -- --out .ui-snapshots --only control-tool-projection --sizes 900x700,360x700`: generation **passed** after fixture compile repair; manifest/gallery and both PNGs were inspected and visual review **passed**. Artifacts remain ignored under `.ui-snapshots/run-local/`.
 
-Manual visual validation should inspect slow width changes across the fit threshold, proportional and monospace fonts, default and host-overridden font/brush resources, and available rendering scales. Its current status is **not run**.
+Initial failure and repair evidence:
+
+- The first focused run found one test-source character-literal compile error; the literals were repaired before executable proof.
+- The first executable focused run exposed a real mixed fallback/ZWJ seam plus two test-width assumptions. Production now groups complete text elements across shaped runs and preserves zero-glyph/default-ignorable run content; the three exact failing tests then passed individually.
+- The first snapshot run found fixture visibility/character-literal compile errors; the fixture was repaired and the exact snapshot command passed.
+- The first proportional substitution fixture used the headless mock font whose glyph advances were uniformly one em; it was replaced with native variable-size shaped runs so the public collapse path exercises a real measured non-nested endpoint substitution. Its exact test and final focused group passed.
+
+Headless/manual status:
+
+- Headless deterministic interaction/accessibility and snapshot visual inspection: **passed**.
+- Interactive Windows/manual live UI, host font override sweep, and rendering-scale sweep: **not run**; they are operator-owned and were not required as a substitute for the authorized headless proof. No Windows interop was attempted.
 
 Docs/diff hygiene:
 
@@ -312,19 +323,19 @@ rg "PrefixCharacterEllipsis|balanced-middle|balanced middle" docs plans src test
 - [x] D04 — Write this dated plan and add current plan routing.
 - [x] D05 — Run docs-only diff/conflict/routing checks and commit the plan artifact.
 - [x] D06 — Re-establish implementation ownership and baseline before product edits.
-- [ ] D07 — Complete the DC1 public-seam viability gate.
-- [ ] D08 — Record the DC1 result and activate DC2 only after exact failure evidence.
-- [ ] D09 — Implement the one accepted internal balanced-middle owner.
-- [ ] D10 — Replace only the shared task activity caller.
-- [ ] D11 — Prove full-fit, overflow, balance, responsiveness, tiny widths, and cluster safety.
-- [ ] D12 — Prove LTR, RTL, mixed-BiDi, and fallback-font/multi-run behavior.
-- [ ] D13 — Prove complete tooltip/automation source and unchanged input/focus/expansion behavior.
-- [ ] D14 — Prove shared top-level/nested consumers and existing independent limits.
-- [ ] D15 — Update and inspect `control-tool-projection` snapshots.
-- [ ] D16 — Run focused, canonical fast, exact slow-risk, snapshot, and hygiene validation.
-- [ ] D17 — Update current transcript docs justified by the final implementation.
-- [ ] D18 — Commit the validated implementation and record final handoff state.
-- [ ] D19 — Reconcile decisions, blockers, bypasses, unknowns, and expansion options.
+- [x] D07 — Complete the DC1 public-seam viability gate.
+- [x] D08 — Record the DC1 result and activate DC2 only after exact failure evidence.
+- [x] D09 — Implement the one accepted internal balanced-middle owner.
+- [x] D10 — Replace only the shared task activity caller.
+- [x] D11 — Prove full-fit, overflow, balance, responsiveness, tiny widths, and cluster safety.
+- [x] D12 — Prove LTR, RTL, mixed-BiDi, and fallback-font/multi-run behavior.
+- [x] D13 — Prove complete tooltip/automation source and unchanged input/focus/expansion behavior.
+- [x] D14 — Prove shared top-level/nested consumers and existing independent limits.
+- [x] D15 — Update and inspect `control-tool-projection` snapshots.
+- [x] D16 — Run focused, canonical fast, exact slow-risk, snapshot, and hygiene validation.
+- [x] D17 — Update current transcript docs justified by the final implementation.
+- [x] D18 — Commit the validated implementation and record final handoff state; the self-identifying local QA commit is recorded in the final receipt because a commit cannot embed its own SHA.
+- [x] D19 — Reconcile decisions, blockers, bypasses, unknowns, and expansion options.
 - [x] D20 — Record the human decision to prioritize measured balance and residual use while permitting deterministic endpoint substitution across widths.
 
 ## Manual Blocker And Bypass Ledger
@@ -333,7 +344,7 @@ rg "PrefixCharacterEllipsis|balanced-middle|balanced middle" docs plans src test
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Allocation priority conflict | Measured balance, residual use, and nested endpoint retention cannot all be guaranteed for arbitrary shaped-cluster widths | Choose which behavior has priority | The three requirements are jointly incompatible for a stateless deterministic allocator | Prioritize measured balance and residual use; permit deterministic endpoint substitution across widths | Confirmed by user on 2026-07-25 | Resolved | Revise the existing source candidate to the selected objective, then run the DC1 viability and QA proof |
 
-Manual blocker and bypass ledger: **clear; the allocation-priority decision is resolved**.
+Manual blocker and bypass ledger: **clear; the allocation-priority decision is resolved, no bypass/fallback was used, and operator-owned Windows/manual live UI remains honestly not run rather than a completion blocker for this authorized headless QA packet**.
 
 ## Decisions For Review
 
@@ -352,9 +363,9 @@ Resolved on 2026-07-25: the user selected measured balance and residual use with
 ## Blockers And Unknowns
 
 - Blockers: **none after the allocation-priority decision**.
-- Current candidate gap: the unvalidated source-only candidate still uses a nested lower-width-first progression and must be revised to the selected per-width balanced objective before QA.
-- Unknown: whether Avalonia 12.0.1's public run APIs are sufficient for exact balanced suffix/logical-order behavior across mixed-BiDi and multi-run fallback-font lines. Phase 1 resolves this deterministically.
-- Product validation: **not run** for the current source candidate; this decision-record update does not continue implementation or validation.
+- Candidate gaps: **none after QA repair and validation**.
+- DC1 public-seam sufficiency: **resolved and accepted** by compile/headless/fallback/BiDi proof; DC2 remains inactive.
+- Product validation: **passed** for the final pre-commit candidate as recorded above. Windows/manual live UI remains **not run**.
 
 ## Expansion Options
 

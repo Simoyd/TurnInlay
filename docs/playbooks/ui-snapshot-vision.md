@@ -68,7 +68,7 @@ Available first-pass targets:
 - `control-constrained-width`: narrow/control composer layout proof.
 - `control-mixed-transcript`: mixed sanitized transcript density proof.
 - `control-reasoning-lines`: sanitized collapsed/expanded completed reasoning rows, active `Thinking`, long-title trimming, title-free expanded body, visible sibling copy, and generic inline activity-indicator coexistence.
-- `control-tool-projection`: sanitized exact active/completed/error/resumed Task rows, known-tool zero/one/many/long/unknown grammar, all four literal status tokens, bounded narrow-width body trimming, Task activity/final summary lines, and an expanded Bash row preserving raw detail/actions. Its semantic preflight requires the active and completed summary text, requires its intentionally inexact supplied/resumed fixture summary to remain absent, and uses a production-valid blank-child completed receipt.
+- `control-tool-projection`: sanitized exact active/completed/error/resumed Task rows, known-tool zero/one/many/long/unknown grammar, all four literal status tokens, bounded narrow-width body trimming, a genuinely overflowing cluster-sensitive Task activity line, final summary lines, and an expanded Bash row preserving raw detail/actions. Its semantic preflight requires the active and completed summary text, requires its intentionally inexact supplied/resumed fixture summary to remain absent, and uses a production-valid blank-child completed receipt.
 
 Deferred first-pass target:
 

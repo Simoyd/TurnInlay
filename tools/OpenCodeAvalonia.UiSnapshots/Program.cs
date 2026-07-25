@@ -516,7 +516,7 @@ internal sealed class ControlSnapshotScene : ISnapshotScene
                 static tool => (string)tool!.GetType().GetProperty("CallId")!.GetValue(tool)!,
                 static tool => tool!,
                 StringComparer.Ordinal);
-        if (!HasActivitySummary(toolsByCallId, "task-active", "↳ Glob: Scanning fixture files")
+        if (!HasActivitySummary(toolsByCallId, "task-active", $"↳ Glob: {SnapshotFakeSession.ToolProjectionActiveActivityTitle}")
             || !HasActivitySummary(toolsByCallId, "task-completed", "↳ 12 toolcalls · 1m 5s")
             || !HasNoActivitySummary(toolsByCallId, "task-resumed"))
         {
@@ -1012,6 +1012,9 @@ internal sealed class SnapshotFakeSession : IOpenCodeSession, IOpenCodeAgentSess
         ];
     }
 
+    internal static string ToolProjectionActiveActivityTitle { get; } =
+        "Scanning fixture/e\u0301/😀/" + new string((char)0x57, 72) + "/ending/Result😀.cs";
+
     private static IReadOnlyList<OpenCodeMessage> ToolProjectionMessages()
     {
         var longPath = "fixture/" + new string('x', 190) + "/result.txt";
@@ -1105,7 +1108,7 @@ internal sealed class SnapshotFakeSession : IOpenCodeSession, IOpenCodeAgentSess
     {
         return new Dictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary>
         {
-            [new("vision-fixture-session", "fixture-assistant-tools", "task-active")] = new("glob", OpenCodeToolStatus.Running, "Scanning fixture files", FixtureTime)
+            [new("vision-fixture-session", "fixture-assistant-tools", "task-active")] = new("glob", OpenCodeToolStatus.Running, ToolProjectionActiveActivityTitle, FixtureTime)
             {
                 Kind = OpenCodeTaskActivitySummaryKind.Tool,
             },
