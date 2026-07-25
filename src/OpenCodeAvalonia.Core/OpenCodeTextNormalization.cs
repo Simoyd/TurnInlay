@@ -12,14 +12,15 @@ internal static class OpenCodeTextNormalization
     public static string? NormalizeSingleLine(
         string? value,
         int? maxTextElements = null,
-        int maxSourceCodeUnits = DefaultMaxSourceCodeUnits)
+        int maxSourceCodeUnits = DefaultMaxSourceCodeUnits,
+        bool treatControlsAsWhitespace = false)
     {
         if (maxTextElements <= 0)
         {
             return null;
         }
 
-        var comparison = NormalizeSingleLineForComparison(value, maxSourceCodeUnits);
+        var comparison = NormalizeSingleLineForComparison(value, maxSourceCodeUnits, treatControlsAsWhitespace);
         var normalized = comparison.Value;
         if (normalized is null)
         {
@@ -49,7 +50,8 @@ internal static class OpenCodeTextNormalization
 
     internal static OpenCodeSingleLineNormalization NormalizeSingleLineForComparison(
         string? value,
-        int maxSourceCodeUnits = DefaultMaxSourceCodeUnits)
+        int maxSourceCodeUnits = DefaultMaxSourceCodeUnits,
+        bool treatControlsAsWhitespace = false)
     {
         if (value is null || value.Length == 0)
         {
@@ -81,7 +83,17 @@ internal static class OpenCodeTextNormalization
             }
 
             var category = Rune.GetUnicodeCategory(rune);
-            if (category is UnicodeCategory.Control or UnicodeCategory.Format)
+            if (category == UnicodeCategory.Control)
+            {
+                if (treatControlsAsWhitespace)
+                {
+                    pendingSpace = builder.Length > 0;
+                }
+
+                continue;
+            }
+
+            if (category == UnicodeCategory.Format)
             {
                 continue;
             }

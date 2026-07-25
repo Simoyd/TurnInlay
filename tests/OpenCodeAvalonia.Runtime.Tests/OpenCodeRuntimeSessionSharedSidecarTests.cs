@@ -1188,6 +1188,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             () => parent.ChildTaskLifecycles.Count == 1 && crossWorkspaceParent.ChildTaskLifecycles.Count == 1,
             TimeSpan.FromSeconds(3));
 
+        var longPathTitle = "/workspace/root/" + new string('p', 300) + "/ending/ActivityFile.cs";
         server.PushGlobalEvent(workspace, "message.part.updated", new
         {
             sessionID = "child-live",
@@ -1202,7 +1203,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                 state = new
                 {
                     status = "running",
-                    title = "Inventory workspace",
+                    title = longPathTitle,
                 },
             },
         });
@@ -1213,7 +1214,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                     out var summary)
                 && summary.ToolName == "bash"
                 && summary.Status == OpenCodeToolStatus.Running
-                && summary.Title == "Inventory workspace"
+                && summary.Title == longPathTitle
                 && child.ExportDiagnosticSnapshot().Events.Count(entry =>
                     entry.Kind == "sse"
                     && entry.EventType == "message.part.updated"
@@ -3533,11 +3534,11 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             sessionID = childSessionId,
             status = new { type = "retry", attempt = 2, message = "first retry" },
         });
-        var oversizedRetryMessage = new string('r', 10_000);
+        var completeRetryMessage = "retrying " + new string('r', 300) + " final detail";
         server.PushGlobalEvent(workspace, "session.status", new
         {
             sessionID = childSessionId,
-            status = new { type = "retry", attempt = 3, message = oversizedRetryMessage },
+            status = new { type = "retry", attempt = 3, message = completeRetryMessage },
         });
         server.PushGlobalEvent(workspace, "message.part.updated", new
         {
@@ -3562,8 +3563,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             () => parent.ChildTaskActivitySummaries.TryGetValue(key, out var summary)
                 && summary.Kind == OpenCodeTaskActivitySummaryKind.Retry
                 && summary.RetryAttempt == 3
-                && summary.Title is { Length: <= 160 }
-                && summary.Title.EndsWith('…'),
+                && summary.Title == completeRetryMessage,
             TimeSpan.FromSeconds(3));
     }
 

@@ -29,7 +29,6 @@ internal sealed record OpenCodeToolPresentation(
 {
     internal const int MaxFieldTextElements = 160;
     internal const int MaxBodyTextElements = 320;
-    internal const int MaxSecondaryTextElements = 240;
 
     private static readonly IReadOnlyDictionary<string, string> KnownDisplayNames =
         new Dictionary<string, string>(StringComparer.Ordinal)
@@ -64,7 +63,7 @@ internal sealed record OpenCodeToolPresentation(
         var body = CreateBody(canonicalId, fallbackToolName, fallbackTitle, facts, task, todoDetails);
         body = BoundText(body, MaxBodyTextElements) ?? ResolveKnownDisplayName(canonicalId, fallbackToolName);
         var secondary = OpenCodeTaskActivitySummaryProjection.IsDisplayableActivitySummary(activitySummary)
-            ? BoundText(OpenCodeTaskActivitySummaryProjection.FormatSummaryLine(activitySummary), MaxSecondaryTextElements)
+            ? OpenCodeTaskActivitySummaryProjection.FormatSummaryLine(activitySummary)
             : null;
         var visibleText = body + statusText;
         var automationName = $"{visibleText}; collapsed";

@@ -1182,6 +1182,14 @@ public sealed partial class OpenCodeControlTests
         return ReadAnyProperty<int>(message, "RenderFingerprint");
     }
 
+    private static string ReadRenderedText(TextBlock textBlock)
+    {
+        return string.Concat(
+            textBlock.TextLayout.TextLines
+                .SelectMany(static line => line.TextRuns)
+                .Select(static run => run.Text.ToString()));
+    }
+
     private static string ReadTaskActivitySummaryText(OpenCodeControl control, string messageId)
     {
         var message = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == messageId);
@@ -1289,6 +1297,107 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task ToolRowUsesInlineHeaderAndResponsiveMiddleEllipsisWithoutChangingExpansionSemantics()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            var activityTitle = "/workspace/root/" + new string('p', 45) + "/ending/ActivityFile.cs";
+            var expectedActivity = $"↳ Read: {activityTitle}";
+            var fakeSession = FakeSession.CreateReady("parent-session");
+            fakeSession.SetStateForTest(OpenCodeSessionState.WaitingForTool, "Using task");
+            fakeSession.Capabilities = fakeSession.Capabilities with { SupportsTaskProgress = true };
+            fakeSession.Messages =
+            [
+                CreateTestMessage("msg-task", OpenCodeMessageRole.Assistant, [new OpenCodeToolMessagePart("call-task", "task", OpenCodeToolStatus.Running, "Review implementation", "review src", null)]),
+            ];
+            fakeSession.ChildTaskLifecycles =
+            [
+                CreateExactTaskLifecycle(
+                    new OpenCodeSessionReference("child-session", "parent-session", "Review task", "subagent", null, null, "msg-task", "call-task"),
+                    "parent-session",
+                    "msg-task",
+                    "call-task",
+                    OpenCodeToolStatus.Running,
+                    now),
+            ];
+            fakeSession.ChildTaskActivitySummaries = new Dictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary>
+            {
+                [new OpenCodeSessionBoundTaskKey("parent-session", "msg-task", "call-task")] = new("read", OpenCodeToolStatus.Running, activityTitle, now),
+            };
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 1400, Height = 700, Content = control };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var toolToggle = Assert.Single(control.GetVisualDescendants().OfType<Button>().Where(button => button.Name == "ToolDetailToggleButton" && IsEffectivelyVisible(button)));
+            var grid = Assert.IsType<Grid>(toolToggle.Content);
+            Assert.Equal(2, grid.ColumnDefinitions.Count);
+            Assert.True(grid.ColumnDefinitions[0].Width.IsAuto);
+            Assert.True(grid.ColumnDefinitions[1].Width.IsStar);
+            Assert.Equal(2, grid.RowDefinitions.Count);
+
+            var rowText = grid.Children.OfType<TextBlock>().ToArray();
+            Assert.Equal(3, rowText.Length);
+            var header = Assert.Single(rowText, block => Grid.GetRow(block) == 0 && Grid.GetColumn(block) == 1);
+            var activity = Assert.Single(rowText, block => Grid.GetRow(block) == 1 && Grid.GetColumn(block) == 1);
+            Assert.Equal("General Task — Review implementation — Running", header.Text);
+            Assert.Equal(TextTrimming.CharacterEllipsis, header.TextTrimming);
+            Assert.Equal(TextWrapping.NoWrap, header.TextWrapping);
+            Assert.DoesNotContain(rowText, block => string.Equals(block.Text, " — Running", StringComparison.Ordinal));
+            Assert.Equal(expectedActivity, activity.Text);
+            Assert.Equal(TextTrimming.PrefixCharacterEllipsis, activity.TextTrimming);
+            Assert.Equal(TextWrapping.NoWrap, activity.TextWrapping);
+            Assert.Equal(expectedActivity, ToolTip.GetTip(activity));
+            Assert.Equal("General Task — Review implementation — Running; collapsed", AutomationProperties.GetName(toolToggle));
+            Assert.StartsWith("Press Enter or Space to show or hide original tool details. Current child activity:", AutomationProperties.GetHelpText(toolToggle), StringComparison.Ordinal);
+            Assert.Equal(expectedActivity, ReadRenderedText(activity));
+
+            window.Width = 500;
+            await WaitForLayoutAsync(4);
+            var narrowText = ReadRenderedText(activity);
+            Assert.True(Assert.Single(activity.TextLayout.TextLines).HasCollapsed);
+            Assert.Contains('…', narrowText);
+            Assert.StartsWith("↳ Read: ", narrowText, StringComparison.Ordinal);
+            Assert.EndsWith("ActivityFile.cs", narrowText, StringComparison.Ordinal);
+
+            window.Width = 700;
+            await WaitForLayoutAsync(4);
+            var widerText = ReadRenderedText(activity);
+            Assert.StartsWith("↳ Read: ", widerText, StringComparison.Ordinal);
+            Assert.EndsWith("ActivityFile.cs", widerText, StringComparison.Ordinal);
+            Assert.True(widerText.Length > narrowText.Length, $"Wider layout should reveal more text. Narrow='{narrowText}', wider='{widerText}'.");
+
+            window.Width = 1400;
+            await WaitForLayoutAsync(4);
+            Assert.Equal(expectedActivity, ReadRenderedText(activity));
+
+            var toolDetail = ReadProperty<object>(toolToggle.DataContext!, "Tool");
+            Assert.True(toolToggle.Focusable);
+            toolToggle.Focus();
+            await WaitUntilAsync(() => toolToggle.IsFocused, TimeSpan.FromSeconds(2));
+            toolToggle.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            await WaitForLayoutAsync(2);
+            Assert.True(ReadProperty<bool>(toolDetail, "IsExpanded"));
+            Assert.Equal("General Task — Review implementation — Running; expanded", AutomationProperties.GetName(toolToggle));
+
+            var togglePoint = toolToggle.TranslatePoint(new Point(toolToggle.Bounds.Width / 2, toolToggle.Bounds.Height / 2), window);
+            Assert.NotNull(togglePoint);
+            window.MouseDown(togglePoint!.Value, MouseButton.Left, RawInputModifiers.LeftMouseButton);
+            window.MouseUp(togglePoint.Value, MouseButton.Left, RawInputModifiers.None);
+            await WaitForLayoutAsync(2);
+            Assert.False(ReadProperty<bool>(toolDetail, "IsExpanded"));
+            Assert.Equal("General Task — Review implementation — Running; collapsed", AutomationProperties.GetName(toolToggle));
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     [Trait("Risk", "TranscriptRendering")]
     public async Task TranscriptTaskReplacementShowsLiveChildActivitySummaryWithoutStandaloneRows()
     {
@@ -1334,9 +1443,10 @@ public sealed partial class OpenCodeControlTests
             await WaitForLayoutAsync(2);
             Assert.True(ReadProperty<bool>(taskTool, "IsExpanded"));
 
+            var completeLongActivityTitle = "Shows\ncurrent\tworking\u0001directory /workspace/root/" + new string('x', 300) + "/ending/ActivityFile.cs";
             fakeSession.ChildTaskActivitySummaries = new Dictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary>()
             {
-                [new OpenCodeSessionBoundTaskKey("parent-session", "msg-task", "call-task")] = new("bash\nhelper\u0001", OpenCodeToolStatus.Running, "Shows\ncurrent\tworking\u0001directory " + new string('x', 220), now.AddMilliseconds(1)),
+                [new OpenCodeSessionBoundTaskKey("parent-session", "msg-task", "call-task")] = new("bash\nhelper\u0001", OpenCodeToolStatus.Running, completeLongActivityTitle, now.AddMilliseconds(1)),
             };
             fakeSession.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
             await Task.Delay(100);
@@ -1350,15 +1460,17 @@ public sealed partial class OpenCodeControlTests
             Assert.DoesNotContain('\n', activitySummaryText);
             Assert.DoesNotContain('\t', activitySummaryText);
             Assert.DoesNotContain(activitySummaryText, static character => char.IsControl(character));
-            Assert.True(activitySummaryText.Length <= "↳ Bash helper: ".Length + 160);
-            Assert.EndsWith("…", activitySummaryText);
+            Assert.True(activitySummaryText.Length > 240);
+            Assert.Equal("↳ Bash helper: Shows current working directory /workspace/root/" + new string('x', 300) + "/ending/ActivityFile.cs", activitySummaryText);
             Assert.True(ReadProperty<bool>(taskTool, "IsExpanded"));
             Assert.Contains(activitySummaryText, VisibleText(window));
             Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-activity:", StringComparison.Ordinal));
 
             toolToggle = Assert.Single(control.GetVisualDescendants().OfType<Button>().Where(button => button.Name == "ToolDetailToggleButton" && IsEffectivelyVisible(button)));
             Assert.Equal("General Task — Review implementation — Running; expanded", AutomationProperties.GetName(toolToggle));
-            Assert.Contains($"Current child activity: {activitySummaryText}.", AutomationProperties.GetHelpText(toolToggle), StringComparison.Ordinal);
+            var automationHelp = AutomationProperties.GetHelpText(toolToggle);
+            Assert.StartsWith("Press Enter or Space to show or hide original tool details. Current child activity:", automationHelp, StringComparison.Ordinal);
+            Assert.EndsWith("…", automationHelp, StringComparison.Ordinal);
             Assert.Equal($"General Task — Review implementation — Running\n{activitySummaryText}", ToolTip.GetTip(toolToggle));
 
             fakeSession.ChildTaskActivitySummaries = new Dictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary>()
