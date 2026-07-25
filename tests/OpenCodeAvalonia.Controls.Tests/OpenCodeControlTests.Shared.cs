@@ -2299,6 +2299,7 @@ var value = {index};
 
     private static Point ResolveSelectableHitPoint(Window window, SelectableTextBlock block, Rect bounds, Point preferred, double lineHeight)
     {
+        PublishHeadlessInputState();
         if (IsSelectableHitTarget(window, block, preferred))
         {
             return preferred;
@@ -2325,6 +2326,14 @@ var value = {index};
     {
         var hit = window.InputHitTest(point);
         return hit is Visual visual && (ReferenceEquals(visual, block) || visual.GetVisualAncestors().Contains(block));
+    }
+
+    private static void PublishHeadlessInputState()
+    {
+        // InputHitTest consumes the published render tree, not only completed measure/arrange.
+        Dispatcher.UIThread.RunJobs();
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        Dispatcher.UIThread.RunJobs();
     }
 
     private static double ResolveLineHeight(TextBlock block)

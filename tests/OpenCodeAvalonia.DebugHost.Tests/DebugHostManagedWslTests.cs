@@ -10,11 +10,12 @@ using System.Globalization;
 
 namespace OpenCodeAvalonia.DebugHost.Tests;
 
-public sealed class DebugHostManagedWslTests : IClassFixture<DebugHostTests.HeadlessFixture>
+[Collection(DebugHostHeadlessCollection.Name)]
+public sealed class DebugHostManagedWslTests
 {
     private readonly SharedHeadlessTestSession _session;
 
-    public DebugHostManagedWslTests(DebugHostTests.HeadlessFixture fixture)
+    public DebugHostManagedWslTests(DebugHostHeadlessFixture fixture)
     {
         _session = fixture.Headless;
     }

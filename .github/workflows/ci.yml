@@ -25,7 +25,8 @@ jobs:
         run: dotnet build OpenCodeAvalonia.sln --configuration Release --no-restore
 
       - name: Fast Tests
-        run: dotnet test OpenCodeAvalonia.sln --configuration Release --no-build --filter "Speed!=Slow" -m:1
+        shell: pwsh
+        run: ./scripts/dotnet-test-measured.ps1 OpenCodeAvalonia.sln --configuration Release --no-build --filter "Speed!=Slow" -m:1
 
       - name: Workflow Script Tests (PowerShell 7)
         shell: pwsh

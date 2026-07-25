@@ -108,7 +108,8 @@ public sealed class OpenCodeRuntimeSidecarResolverIsolationTests : IDisposable
         startInfo.ArgumentList.Add("0");
 
         await using var process = OpenCodeManagedSidecarProcessLauncher.Start(startInfo, "Windows pinned-image test", ticket);
-        await process.WaitForExitAsync(CancellationToken.None);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await process.WaitForExitAsync(timeout.Token);
 
         Assert.Equal(0, process.ExitCode);
     }
@@ -169,7 +170,16 @@ public sealed class OpenCodeRuntimeSidecarResolverIsolationTests : IDisposable
         startInfo.ArgumentList.Add("0");
 
         using var process = OpenCodeManagedSidecarProcessLauncher.StartInteractive(startInfo, ticket);
-        await process.WaitForExitAsync();
+        try
+        {
+            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        }
+        catch (TimeoutException)
+        {
+            process.Kill(entireProcessTree: true);
+            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            throw;
+        }
 
         Assert.Equal(0, process.ExitCode);
     }
@@ -302,7 +312,8 @@ public sealed class OpenCodeRuntimeSidecarResolverIsolationTests : IDisposable
         startInfo.ArgumentList.Add(resultPath);
 
         await using var process = OpenCodeManagedSidecarProcessLauncher.Start(startInfo, "sealed ticket test", ticket);
-        await process.WaitForExitAsync(CancellationToken.None);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await process.WaitForExitAsync(timeout.Token);
 
         Assert.Equal(0, process.ExitCode);
         Assert.Equal("verified", await File.ReadAllTextAsync(resultPath));

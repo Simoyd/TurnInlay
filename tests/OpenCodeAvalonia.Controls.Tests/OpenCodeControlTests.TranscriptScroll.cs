@@ -326,11 +326,12 @@ const shortLine = 1;
             window.Show();
             await WaitForLayoutAsync(4);
             fakeSession.UpdateTailText(CreateMultilineText("diagnostic tail", 70));
-            var deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(2);
+            var publicationWait = System.Diagnostics.Stopwatch.StartNew();
             OpenCodeControlDiagnosticSnapshot diagnostics;
             do
             {
                 await WaitForLayoutAsync(1);
+                PublishHeadlessInputState();
                 diagnostics = await control.ExportDiagnosticSnapshotAsync(new OpenCodeDiagnosticCaptureOptions(HistoryLimit: 300));
                 if (diagnostics.PresentationEvents.Any(entry => entry.Phase == "sync-applied")
                     && diagnostics.PresentationEvents.Any(entry => entry.Phase == "render-priority")
@@ -341,7 +342,7 @@ const shortLine = 1;
                     break;
                 }
             }
-            while (DateTimeOffset.UtcNow < deadline);
+            while (publicationWait.Elapsed < TimeSpan.FromSeconds(2));
 
             Assert.Contains(diagnostics.PresentationEvents, entry => entry.Phase == "sync-applied" && entry.ProjectedRowCount > 0 && entry.TailTextLength > 0);
             Assert.Contains(diagnostics.PresentationEvents, entry => entry.Phase == "render-priority" && entry.MillisecondsSincePresentationQueued is >= 0);
@@ -395,6 +396,7 @@ const shortLine = 1;
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
     [Trait("Risk", "TranscriptScroll")]
     public async Task ExpandedCompactionRegionInsertAndRemovePreserveDisclosureViewportAnchor()
     {
@@ -485,6 +487,7 @@ const shortLine = 1;
             var viewportCandidates = selectableCandidates
                 .Where(block => IsWithinTranscriptViewport(block, scrollViewer))
                 .ToArray();
+            PublishHeadlessInputState();
             SelectableTextBlock? selectableText = null;
             var dragStart = default(Point);
             var dragEnd = default(Point);

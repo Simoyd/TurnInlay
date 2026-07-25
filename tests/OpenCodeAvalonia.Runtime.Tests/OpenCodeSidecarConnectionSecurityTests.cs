@@ -18,20 +18,24 @@ public sealed class OpenCodeSidecarConnectionSecurityTests
         var sourceEndpoint = Assert.IsType<IPEndPoint>(source.LocalEndpoint);
         var targetEndpoint = Assert.IsType<IPEndPoint>(target.LocalEndpoint);
         var targetUri = new Uri($"http://127.0.0.1:{targetEndpoint.Port}/capture");
+        using var sourceTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         var sourceTask = Task.Run(async () =>
         {
-            using var accepted = await source.AcceptTcpClientAsync();
+            using var accepted = await source.AcceptTcpClientAsync(sourceTimeout.Token);
             var stream = accepted.GetStream();
             var requestBuffer = new byte[8 * 1024];
-            _ = await stream.ReadAsync(requestBuffer);
+            _ = await stream.ReadAsync(requestBuffer, sourceTimeout.Token);
             var responseBytes = Encoding.ASCII.GetBytes(
                 $"HTTP/1.1 307 Temporary Redirect\r\nLocation: {targetUri}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
-            await stream.WriteAsync(responseBytes);
+            await stream.WriteAsync(responseBytes, sourceTimeout.Token);
         });
 
         using var client = OpenCodeSidecarConnectionSecurity.CreateNoRedirectHttpClient(
             new Uri($"http://127.0.0.1:{sourceEndpoint.Port}/"));
-        using var response = await client.PostAsync("prompt", new StringContent("must-not-forward", Encoding.UTF8, "application/json"));
+        using var response = await client.PostAsync(
+            "prompt",
+            new StringContent("must-not-forward", Encoding.UTF8, "application/json"),
+            sourceTimeout.Token);
         await sourceTask;
 
         Assert.Equal(HttpStatusCode.TemporaryRedirect, response.StatusCode);

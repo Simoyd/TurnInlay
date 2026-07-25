@@ -6,10 +6,13 @@ namespace OpenCodeAvalonia.Testing;
 internal sealed class SharedHeadlessTestSession : IDisposable
 {
     private const string HeadlessSessionSemaphoreKey = "OpenCodeAvalonia.Tests.HeadlessSession.Lock.v1";
+    private static readonly TimeSpan HeadlessSessionAcquisitionTimeout = TimeSpan.FromSeconds(30);
 
     private readonly SemaphoreSlim _headlessSessionSemaphore;
-    private readonly HeadlessUnitTestSession _session;
+    private readonly IDisposable _sessionLifetime;
+    private readonly HeadlessUnitTestSession? _session;
     private bool _headlessSessionSemaphoreHeld;
+    private bool _disposed;
 
     public SharedHeadlessTestSession(Type applicationType)
         : this(applicationType, AvaloniaTestIsolationLevel.PerTest)
@@ -17,13 +20,33 @@ internal sealed class SharedHeadlessTestSession : IDisposable
     }
 
     public SharedHeadlessTestSession(Type applicationType, AvaloniaTestIsolationLevel isolationLevel)
+        : this(
+            GetInProcessHeadlessSessionSemaphore(),
+            HeadlessSessionAcquisitionTimeout,
+            () => HeadlessUnitTestSession.StartNew(applicationType, isolationLevel))
     {
-        _headlessSessionSemaphore = GetInProcessHeadlessSessionSemaphore();
-        _headlessSessionSemaphore.Wait();
+    }
+
+    internal SharedHeadlessTestSession(
+        SemaphoreSlim headlessSessionSemaphore,
+        TimeSpan acquisitionTimeout,
+        Func<IDisposable> startSession)
+    {
+        ArgumentNullException.ThrowIfNull(headlessSessionSemaphore);
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(acquisitionTimeout, TimeSpan.Zero);
+        ArgumentNullException.ThrowIfNull(startSession);
+        _headlessSessionSemaphore = headlessSessionSemaphore;
+        if (!_headlessSessionSemaphore.Wait(acquisitionTimeout))
+        {
+            throw new TimeoutException(
+                $"Timed out after {acquisitionTimeout} waiting for the process-global Avalonia.Headless session lease.");
+        }
+
         _headlessSessionSemaphoreHeld = true;
         try
         {
-            _session = HeadlessUnitTestSession.StartNew(applicationType, isolationLevel);
+            _sessionLifetime = startSession();
+            _session = _sessionLifetime as HeadlessUnitTestSession;
         }
         catch
         {
@@ -32,9 +55,13 @@ internal sealed class SharedHeadlessTestSession : IDisposable
         }
     }
 
-    public async Task Dispatch(Action action, CancellationToken cancellationToken)
+    private HeadlessUnitTestSession Session => _session
+        ?? throw new InvalidOperationException("This lease-only headless test session does not expose dispatcher operations.");
+
+    public Task Dispatch(Action action, CancellationToken cancellationToken)
     {
-        await _session.Dispatch(
+        cancellationToken.ThrowIfCancellationRequested();
+        return Session.Dispatch<bool>(
             async () =>
             {
                 try
@@ -47,12 +74,13 @@ internal sealed class SharedHeadlessTestSession : IDisposable
                     await DrainDispatcherAsync();
                 }
             },
-            cancellationToken);
+            CancellationToken.None);
     }
 
-    public async Task Dispatch(Func<Task> action, CancellationToken cancellationToken)
+    public Task Dispatch(Func<Task> action, CancellationToken cancellationToken)
     {
-        await _session.Dispatch(
+        cancellationToken.ThrowIfCancellationRequested();
+        return Session.Dispatch<bool>(
             async () =>
             {
                 try
@@ -65,12 +93,13 @@ internal sealed class SharedHeadlessTestSession : IDisposable
                     await DrainDispatcherAsync();
                 }
             },
-            cancellationToken);
+            CancellationToken.None);
     }
 
     public Task<T> Dispatch<T>(Func<T> action, CancellationToken cancellationToken)
     {
-        return _session.Dispatch(
+        cancellationToken.ThrowIfCancellationRequested();
+        return Session.Dispatch<T>(
             async () =>
             {
                 try
@@ -82,12 +111,13 @@ internal sealed class SharedHeadlessTestSession : IDisposable
                     await DrainDispatcherAsync();
                 }
             },
-            cancellationToken);
+            CancellationToken.None);
     }
 
     public Task<T> Dispatch<T>(Func<Task<T>> action, CancellationToken cancellationToken)
     {
-        return _session.Dispatch(
+        cancellationToken.ThrowIfCancellationRequested();
+        return Session.Dispatch<T>(
             async () =>
             {
                 try
@@ -99,14 +129,26 @@ internal sealed class SharedHeadlessTestSession : IDisposable
                     await DrainDispatcherAsync();
                 }
             },
-            cancellationToken);
+            CancellationToken.None);
     }
+
+    // Once Avalonia accepts a dispatch, caller cancellation cannot safely isolate a non-cooperative
+    // delegate from process-global dispatcher/platform state. Cancellation is therefore a request-time
+    // check only. The dispatch, its dispatcher drain, and session disposal run to completion; if they do
+    // not, VSTest terminates the test host at the per-test deadline and the route watchdog bounds fixture
+    // disposal/host shutdown. The process-global lease is released only after session disposal returns.
 
     public void Dispose()
     {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
         try
         {
-            _session.Dispose();
+            _sessionLifetime.Dispose();
         }
         finally
         {
@@ -145,8 +187,12 @@ internal sealed class SharedHeadlessTestSession : IDisposable
 
     private static async Task DrainDispatcherAsync()
     {
-        // UI thread required: drain queued render/layout continuations before PerTest isolation tears down
-        // the headless dispatcher. Leaving those jobs queued can bind the next compositor to stale state.
+        // UI thread required: publish the headless render tick and drain both sides of it before explicit render/background barriers allow the next PerTest application/dispatcher boundary.
+        Dispatcher.UIThread.RunJobs();
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        Dispatcher.UIThread.RunJobs();
+        await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Render);
         await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
+        Dispatcher.UIThread.RunJobs();
     }
 }

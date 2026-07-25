@@ -1902,6 +1902,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         PushPendingChildToolActivity(server, workspace, childSessionId, "reset-drain");
         await WaitUntilAsync(() => GetPendingChildTaskActivityCount(parent) == 1, TimeSpan.FromSeconds(3));
 
+        await WaitUntilAsync(() => clock.HasTimer, TimeSpan.FromSeconds(3));
         var queuedCallback = clock.QueueCallback();
         await queuedCallback.Queued.WaitAsync(TimeSpan.FromSeconds(3));
         var reset = parent.StartNewConversationAsync();
@@ -1941,7 +1942,8 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             PushPendingChildToolActivity(server, workspace, childSessionId, "dispose-drain");
             await WaitUntilAsync(() => GetPendingChildTaskActivityCount(parent) == 1, TimeSpan.FromSeconds(3));
 
-            var queuedCallback = clock.QueueCallback();
+            await WaitUntilAsync(() => clock.HasTimer, TimeSpan.FromSeconds(3));
+        var queuedCallback = clock.QueueCallback();
             await queuedCallback.Queued.WaitAsync(TimeSpan.FromSeconds(3));
             var disposal = parent.DisposeAsync().AsTask();
             await clock.DisposeEntered.WaitAsync(TimeSpan.FromSeconds(3));
@@ -6540,7 +6542,6 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                     && entry.Action == "endpoint-liveness-failed"
                     && entry.ReceiveState == "fail-closed"),
                 TimeSpan.FromSeconds(3));
-            await Task.Delay(TimeSpan.FromMilliseconds(2200));
             var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => session.SubmitAsync("runner loss should fail closed"));
 
             Assert.Contains("managed OpenCode sidecar process exited after readiness", failure.Message, StringComparison.Ordinal);
@@ -6572,8 +6573,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         server.GlobalEventStatusCode = statusCode;
         server.CloseGlobalEventStreams();
 
-        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 2, TimeSpan.FromSeconds(3));
-        await Task.Delay(TimeSpan.FromMilliseconds(2200));
+        await WaitUntilAsync(() => session.State == OpenCodeSessionState.Faulted, TimeSpan.FromSeconds(3));
 
         Assert.Equal(2, server.GlobalEventRequestPaths.Count);
         Assert.Empty(server.EventRequestPaths);
@@ -6913,7 +6913,9 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     {
         private QueuedCallbackTimer? _timer;
 
-        public Task DisposeEntered => _timer?.DisposeEntered ?? Task.CompletedTask;
+        public Task DisposeEntered => Volatile.Read(ref _timer)?.DisposeEntered ?? Task.CompletedTask;
+
+        public bool HasTimer => Volatile.Read(ref _timer) is not null;
 
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {

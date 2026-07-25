@@ -833,16 +833,18 @@ public sealed class OpenCodeServerProcessLaunchTests
                 "printf '%s\\n' \"$$\" > \"$OCA_FAKE_PID_FILE\"\n" +
                 "while :; do sleep 1; done\n");
 
-            using var runner = StartGeneratedRunner(
-                root,
-                sidecar,
-                sidecarPidPath,
-                launchId,
-                includeManagedWslStateScope: false);
-            await runner.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            var result = await BoundedTestProcess.RunAsync(
+                CreateGeneratedRunnerStartInfo(
+                    root,
+                    sidecar,
+                    sidecarPidPath,
+                    launchId,
+                    includeManagedWslStateScope: false),
+                TimeSpan.FromSeconds(5),
+                "generated managed WSL runner missing-state-scope failure");
 
-            Assert.NotEqual(0, runner.ExitCode);
-            var stderr = await runner.StandardError.ReadToEndAsync();
+            Assert.NotEqual(0, result.ExitCode);
+            var stderr = result.StandardError;
             Assert.Contains("Managed WSL runner state environment label is invalid.", stderr, StringComparison.Ordinal);
             Assert.False(File.Exists(sidecarPidPath));
         }
@@ -871,16 +873,18 @@ public sealed class OpenCodeServerProcessLaunchTests
                 "printf '%s\\n' \"$$\" > \"$OCA_FAKE_PID_FILE\"\n" +
                 "while :; do sleep 1; done\n");
 
-            using var runner = StartGeneratedRunner(
-                root,
-                sidecar,
-                sidecarPidPath,
-                launchId,
-                homeRoot: "/mnt/c/Users/operator");
-            await runner.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            var result = await BoundedTestProcess.RunAsync(
+                CreateGeneratedRunnerStartInfo(
+                    root,
+                    sidecar,
+                    sidecarPidPath,
+                    launchId,
+                    homeRoot: "/mnt/c/Users/operator"),
+                TimeSpan.FromSeconds(5),
+                "generated managed WSL runner DrvFs-state failure");
 
-            Assert.NotEqual(0, runner.ExitCode);
-            var stderr = await runner.StandardError.ReadToEndAsync();
+            Assert.NotEqual(0, result.ExitCode);
+            var stderr = result.StandardError;
             Assert.Contains("refuses to place mutable state under /mnt or DrvFs", stderr, StringComparison.Ordinal);
             Assert.False(File.Exists(sidecarPidPath));
         }
@@ -910,15 +914,17 @@ public sealed class OpenCodeServerProcessLaunchTests
                 "printf '%s\\n' \"$$\" > \"$OCA_FAKE_PID_FILE\"\n" +
                 "while :; do sleep 1; done\n");
 
-            using var runner = StartGeneratedRunner(
-                root,
-                sidecar,
-                sidecarPidPath,
-                launchId);
-            await runner.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            var result = await BoundedTestProcess.RunAsync(
+                CreateGeneratedRunnerStartInfo(
+                    root,
+                    sidecar,
+                    sidecarPidPath,
+                    launchId),
+                TimeSpan.FromSeconds(5),
+                "generated managed WSL runner linked-state-ancestor failure");
 
-            Assert.NotEqual(0, runner.ExitCode);
-            var stderr = await runner.StandardError.ReadToEndAsync();
+            Assert.NotEqual(0, result.ExitCode);
+            var stderr = result.StandardError;
             Assert.Contains("refuses to place mutable state under /mnt or DrvFs", stderr, StringComparison.Ordinal);
             Assert.False(File.Exists(sidecarPidPath));
         }
@@ -952,16 +958,18 @@ public sealed class OpenCodeServerProcessLaunchTests
                 "printf '%s\\n' \"$$\" > \"$OCA_FAKE_PID_FILE\"\n" +
                 "while :; do sleep 1; done\n");
 
-            using var runner = StartGeneratedRunner(
-                root,
-                sidecar,
-                sidecarPidPath,
-                launchId,
-                managedWslStateScope: scope);
-            await runner.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            var result = await BoundedTestProcess.RunAsync(
+                CreateGeneratedRunnerStartInfo(
+                    root,
+                    sidecar,
+                    sidecarPidPath,
+                    launchId,
+                    managedWslStateScope: scope),
+                TimeSpan.FromSeconds(5),
+                "generated managed WSL runner linked-child-root failure");
 
-            Assert.NotEqual(0, runner.ExitCode);
-            var stderr = await runner.StandardError.ReadToEndAsync();
+            Assert.NotEqual(0, result.ExitCode);
+            var stderr = result.StandardError;
             Assert.Contains("refuses to place mutable state under /mnt or DrvFs", stderr, StringComparison.Ordinal);
             Assert.Contains("managed WSL config root", stderr, StringComparison.Ordinal);
             Assert.False(File.Exists(sidecarPidPath));
@@ -1300,6 +1308,33 @@ public sealed class OpenCodeServerProcessLaunchTests
             Assert.Equal(typeof(IntPtr), field.FieldType);
             Assert.False(typeof(SafeHandle).IsAssignableFrom(field.FieldType));
         });
+    }
+
+    [Fact]
+    public async Task StartupHealthServerDisposalCancelsHeldHeaderReadAndDrainsHandler()
+    {
+        var server = await StartupHealthServer.StartAsync(HttpStatusCode.OK, expectedAuthorization: null);
+        using var client = new TcpClient();
+        await client.ConnectAsync(IPAddress.Loopback, server.Endpoint.Port);
+        var stream = client.GetStream();
+        await stream.WriteAsync(Encoding.ASCII.GetBytes("GET / HTTP/1.1\r\nAuthorization: Basic held"));
+        await stream.FlushAsync();
+        await server.WaitForHandlerAsync().WaitAsync(TimeSpan.FromSeconds(2));
+
+        await server.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(6));
+
+        Assert.Equal(0, server.ActiveHandlerCount);
+        try
+        {
+            var read = await stream.ReadAsync(new byte[1]).AsTask().WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.Equal(0, read);
+        }
+        catch (IOException)
+        {
+        }
+        catch (ObjectDisposedException)
+        {
+        }
     }
 
     [Fact]
@@ -1672,27 +1707,16 @@ public sealed class OpenCodeServerProcessLaunchTests
         startInfo.ArgumentList.Add("-lc");
         startInfo.ArgumentList.Add(command);
 
-        using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("Failed to start wsl.exe for live runner test setup.");
-        var standardOutput = process.StandardOutput.ReadToEndAsync();
-        var standardError = process.StandardError.ReadToEndAsync();
-        try
+        var result = await BoundedTestProcess.RunAsync(
+            startInfo,
+            timeout,
+            "wsl.exe live runner test setup").ConfigureAwait(false);
+        if (result.ExitCode != 0)
         {
-            await process.WaitForExitAsync().WaitAsync(timeout).ConfigureAwait(false);
-        }
-        catch
-        {
-            await DisposeProcessBestEffortAsync(process).ConfigureAwait(false);
-            throw;
+            throw new InvalidOperationException($"wsl.exe live runner test command failed with exit code {result.ExitCode}. stdout: {result.StandardOutput} stderr: {result.StandardError}");
         }
 
-        var output = await standardOutput.ConfigureAwait(false);
-        var error = await standardError.ConfigureAwait(false);
-        if (process.ExitCode != 0)
-        {
-            throw new InvalidOperationException($"wsl.exe live runner test command failed with exit code {process.ExitCode}. stdout: {output} stderr: {error}");
-        }
-
-        return (output, error);
+        return (result.StandardOutput, result.StandardError);
     }
 
     private static async Task DisposeManagedSidecarHandleBestEffortAsync(IOpenCodeManagedSidecarProcessHandle? process)
@@ -1718,7 +1742,7 @@ public sealed class OpenCodeServerProcessLaunchTests
 
     private sealed record LiveWslFakeSidecarRoot(string RootPath, string SidecarPath, string PidPath);
 
-    private static Process StartGeneratedRunner(
+    private static ProcessStartInfo CreateGeneratedRunnerStartInfo(
         string runtimeRoot,
         string sidecarPath,
         string sidecarPidPath,
@@ -1796,7 +1820,33 @@ public sealed class OpenCodeServerProcessLaunchTests
         startInfo.ArgumentList.Add("0");
         startInfo.ArgumentList.Add(launchId);
 
-        return Process.Start(startInfo) ?? throw new InvalidOperationException("Failed to start generated managed WSL runner shell test process.");
+        return startInfo;
+    }
+
+    private static Process StartGeneratedRunner(
+        string runtimeRoot,
+        string sidecarPath,
+        string sidecarPidPath,
+        string launchId,
+        OpenCodeManagedWslStateScope? managedWslStateScope = null,
+        string? sidecarEnvPath = null,
+        string? pathPrefix = null,
+        IReadOnlyDictionary<string, string>? additionalEnvironment = null,
+        string? homeRoot = null,
+        bool includeManagedWslStateScope = true)
+    {
+        return Process.Start(CreateGeneratedRunnerStartInfo(
+            runtimeRoot,
+            sidecarPath,
+            sidecarPidPath,
+            launchId,
+            managedWslStateScope,
+            sidecarEnvPath,
+            pathPrefix,
+            additionalEnvironment,
+            homeRoot,
+            includeManagedWslStateScope))
+            ?? throw new InvalidOperationException("Failed to start generated managed WSL runner shell test process.");
     }
 
     private static Process StartSetsidShellScript(string scriptPath, string pidPath)
@@ -2094,9 +2144,14 @@ public sealed class OpenCodeServerProcessLaunchTests
     {
         private readonly TcpListener _listener;
         private readonly CancellationTokenSource _cancellation = new();
+        private static readonly TimeSpan HandlerCleanupTimeout = TimeSpan.FromSeconds(5);
         private readonly Task _acceptTask;
         private readonly object _sync = new();
         private readonly List<string?> _authorizationHeaders = [];
+        private readonly HashSet<TcpClient> _activeClients = [];
+        private readonly HashSet<Task> _handlerTasks = [];
+        private readonly TaskCompletionSource _handlerAccepted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private bool _disposed;
         private readonly string? _expectedAuthorization;
         private readonly HttpStatusCode _statusCode;
         private readonly string _body;
@@ -2129,6 +2184,19 @@ public sealed class OpenCodeServerProcessLaunchTests
             }
         }
 
+        public int ActiveHandlerCount
+        {
+            get
+            {
+                lock (_sync)
+                {
+                    return _handlerTasks.Count;
+                }
+            }
+        }
+
+        public Task WaitForHandlerAsync() => _handlerAccepted.Task;
+
         public static Task<StartupHealthServer> StartAsync(
             HttpStatusCode statusCode,
             string? expectedAuthorization,
@@ -2144,17 +2212,47 @@ public sealed class OpenCodeServerProcessLaunchTests
 
         public async ValueTask DisposeAsync()
         {
-            _cancellation.Cancel();
-            _listener.Stop();
-            try
+            if (_disposed)
             {
-                await _acceptTask.WaitAsync(TimeSpan.FromSeconds(2));
-            }
-            catch
-            {
+                return;
             }
 
-            _cancellation.Dispose();
+            _disposed = true;
+            _cancellation.Cancel();
+            _listener.Stop();
+            TcpClient[] clients;
+            lock (_sync)
+            {
+                clients = _activeClients.ToArray();
+            }
+            foreach (var client in clients)
+            {
+                client.Dispose();
+            }
+
+            await _acceptTask.WaitAsync(HandlerCleanupTimeout).ConfigureAwait(false);
+            Task[] handlers;
+            lock (_sync)
+            {
+                handlers = _handlerTasks.ToArray();
+            }
+            try
+            {
+                await Task.WhenAll(handlers).WaitAsync(HandlerCleanupTimeout).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (_cancellation.IsCancellationRequested)
+            {
+            }
+            catch (TimeoutException exception)
+            {
+                throw new TimeoutException(
+                    $"Startup health server handler cleanup exceeded {HandlerCleanupTimeout}; {ActiveHandlerCount} handler(s) remain active.",
+                    exception);
+            }
+            finally
+            {
+                _cancellation.Dispose();
+            }
         }
 
         private async Task AcceptAsync()
@@ -2179,39 +2277,75 @@ public sealed class OpenCodeServerProcessLaunchTests
                     return;
                 }
 
-                _ = Task.Run(() => HandleAsync(client));
+                StartHandler(client);
             }
+        }
+
+        private void StartHandler(TcpClient client)
+        {
+            Task handler;
+            lock (_sync)
+            {
+                _activeClients.Add(client);
+                handler = Task.Run(() => HandleAsync(client));
+                _handlerTasks.Add(handler);
+            }
+            _handlerAccepted.TrySetResult();
+            _ = handler.ContinueWith(
+                completed =>
+                {
+                    lock (_sync)
+                    {
+                        _activeClients.Remove(client);
+                        _handlerTasks.Remove(completed);
+                    }
+                },
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
         }
 
         private async Task HandleAsync(TcpClient client)
         {
             using var _ = client;
-            var stream = client.GetStream();
-            using var reader = new StreamReader(stream, Encoding.ASCII, leaveOpen: true);
-            string? authorization = null;
-            while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line && line.Length > 0)
+            try
             {
-                const string authorizationPrefix = "Authorization:";
-                if (line.StartsWith(authorizationPrefix, StringComparison.OrdinalIgnoreCase))
+                var stream = client.GetStream();
+                using var reader = new StreamReader(stream, Encoding.ASCII, leaveOpen: true);
+                string? authorization = null;
+                while (await reader.ReadLineAsync(_cancellation.Token).ConfigureAwait(false) is { } line && line.Length > 0)
                 {
-                    authorization = line[authorizationPrefix.Length..].Trim();
+                    const string authorizationPrefix = "Authorization:";
+                    if (line.StartsWith(authorizationPrefix, StringComparison.OrdinalIgnoreCase))
+                    {
+                        authorization = line[authorizationPrefix.Length..].Trim();
+                    }
                 }
-            }
 
-            lock (_sync)
+                lock (_sync)
+                {
+                    _authorizationHeaders.Add(authorization);
+                }
+
+                var statusCode = string.IsNullOrWhiteSpace(_expectedAuthorization)
+                                 || string.Equals(authorization, _expectedAuthorization, StringComparison.Ordinal)
+                    ? _statusCode
+                    : HttpStatusCode.Unauthorized;
+                var responseBody = Encoding.UTF8.GetBytes(_body);
+                var response = Encoding.ASCII.GetBytes(
+                    $"HTTP/1.1 {(int)statusCode} {statusCode}\r\nContent-Length: {responseBody.Length}\r\nContent-Type: text/plain; charset=utf-8\r\nConnection: close\r\n\r\n");
+                await stream.WriteAsync(response, _cancellation.Token).ConfigureAwait(false);
+                await stream.WriteAsync(responseBody, _cancellation.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (_cancellation.IsCancellationRequested)
             {
-                _authorizationHeaders.Add(authorization);
             }
-
-            var statusCode = string.IsNullOrWhiteSpace(_expectedAuthorization)
-                             || string.Equals(authorization, _expectedAuthorization, StringComparison.Ordinal)
-                ? _statusCode
-                : HttpStatusCode.Unauthorized;
-            var responseBody = Encoding.UTF8.GetBytes(_body);
-            var response = Encoding.ASCII.GetBytes(
-                $"HTTP/1.1 {(int)statusCode} {statusCode}\r\nContent-Length: {responseBody.Length}\r\nContent-Type: text/plain; charset=utf-8\r\nConnection: close\r\n\r\n");
-            await stream.WriteAsync(response).ConfigureAwait(false);
-            await stream.WriteAsync(responseBody).ConfigureAwait(false);
+            catch (ObjectDisposedException) when (_cancellation.IsCancellationRequested)
+            {
+            }
+            catch (IOException) when (_cancellation.IsCancellationRequested)
+            {
+            }
         }
     }
 

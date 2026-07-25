@@ -567,7 +567,7 @@ public sealed class SidecarEnsureWindowsBunWorkspaceTests : IDisposable
     }
 
     [WindowsFact]
-    public void ClearWindowsBunInstallStateUnlinksWindowsJunctionRootWithoutFollowingTarget()
+    public async Task ClearWindowsBunInstallStateUnlinksWindowsJunctionRootWithoutFollowingTarget()
     {
         var buildRoot = Path.Combine(root, "junction-node-modules-root");
         var external = Path.Combine(root, "external-junction-root");
@@ -576,13 +576,24 @@ public sealed class SidecarEnsureWindowsBunWorkspaceTests : IDisposable
         var marker = Path.Combine(external, "keep.txt");
         File.WriteAllText(marker, "keep", Encoding.UTF8);
         var junction = Path.Combine(buildRoot, "node_modules");
-        using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/d /c mklink /J \"{junction}\" \"{external}\"")
+        var startInfo = new System.Diagnostics.ProcessStartInfo("cmd.exe")
         {
             UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
             CreateNoWindow = true,
-        });
-        process!.WaitForExit();
-        Assert.Equal(0, process.ExitCode);
+        };
+        startInfo.ArgumentList.Add("/d");
+        startInfo.ArgumentList.Add("/c");
+        startInfo.ArgumentList.Add("mklink");
+        startInfo.ArgumentList.Add("/J");
+        startInfo.ArgumentList.Add(junction);
+        startInfo.ArgumentList.Add(external);
+        var result = await BoundedTestProcess.RunAsync(
+            startInfo,
+            TimeSpan.FromSeconds(10),
+            "Windows junction creation");
+        Assert.Equal(0, result.ExitCode);
 
         Program.ClearWindowsBunInstallState(buildRoot);
 
