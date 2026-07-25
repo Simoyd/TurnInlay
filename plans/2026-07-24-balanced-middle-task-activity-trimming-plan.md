@@ -4,9 +4,9 @@ Date: 2026-07-24
 
 Task ID: `TASK-ACTIVITY-BALANCED-TRIM-2026-07-24`
 
-Status: **QA completion logical attempt 2 is closed on validated implementation/proof anchor `b5345d8ae5563c5e41d303fe9067860570a5496a`; the containing additive plan-only closeout successor changes no product, build, test, runtime, or snapshot input**
+Status: **QA completion freshness cycle is closed on current-authority integrated product/proof anchor `2c82b218958f35935d4d8b0c3265dadc3f4d892e`; the containing additive evidence closeout changes only current documentation**
 
-Baseline: retained task worktree `/home/operator/source/repos/worktrees/task-row-inline-middle-trim`, branch `ai/task-row-inline-middle-trim`. The frozen validated implementation/proof anchor is `b5345d8ae5563c5e41d303fe9067860570a5496a`, whose parent is QA attempt-2 evidence commit `fc914b1aa52c468a453addc307dd930cd0fc9e38`. Post-integration merge `15cb0feed46f0064b4da7571571b162cee1c26af` has validated feature first parent `16d12217058485510e07ef673c4d8b09fa620bbc` and fetched `origin/dev` reliability second parent `26fb0c13e9e02f2914c7feb92e50bdd394072182`. The earlier source-only QA transfer began at `e186de03d5ed61e967b8d37aef2c9320d2468d09`. The exact identity and post-commit cleanliness of the containing plan-only successor are reported by Git history and the coordinator final response, not embedded in this plan.
+Baseline: retained task worktree `/home/operator/source/repos/worktrees/task-row-inline-middle-trim`, branch `ai/task-row-inline-middle-trim`. The prior frozen validated implementation/proof anchor is `b5345d8ae5563c5e41d303fe9067860570a5496a`, whose containing plan-only closeout is `dd6ae575197a96d98b70bca7e78d8ae7b2903548`. Current-authority merge `2c82b218958f35935d4d8b0c3265dadc3f4d892e` integrates fetched `origin/dev` repair `9e088d675cf06ab089f2212447453d1cb3f6c1aa` over merge base `26fb0c13e9e02f2914c7feb92e50bdd394072182` without conflict. The incoming repair preserves Controls and adds physical-only selected-region convergence plus containing-message replay/continuation marker identity. The exact identity and post-commit cleanliness of the containing documentation successor are reported by Git history and the coordinator final response, not embedded in this plan.
 
 Authority: the user-requested balanced-middle visual behavior, the current accessibility status-reservation contract, current repository policy, and current controlled callers. This plan is an execution record, not independent scope authority. QA attempt 2 directly repairs the shared row-0 status layout because current authority requires complete literal statuses at narrow width.
 
@@ -373,7 +373,7 @@ Failure and rerun record:
 Artifact and handoff state:
 
 - Retained ignored artifacts are `.ui-snapshots/run-local/`; `artifacts/opencode-sidecars/dev/` and other sidecar build inputs; normal sample/source/test/tool `bin/` and `obj/`; and ignored test-project `TestResults/` trees containing empty per-run directories. A file scan found no retained content under those `TestResults/` trees, so no retained `.trx` is claimed or demonstrated; raw TRX retention is not required. These outputs remain uncommitted, and cleanup is not authorized.
-- The frozen product/proof handoff is commit `b5345d8ae5563c5e41d303fe9067860570a5496a`. The containing additive plan-only closeout successor modifies only this plan and changes no product, build, test, runtime, or snapshot input. Its exact identity and post-commit cleanliness are reported by Git history and the coordinator final response. No push, merge, protected-root sync, or cleanup is authorized.
+- The frozen attempt-2 product/proof handoff is commit `b5345d8ae5563c5e41d303fe9067860570a5496a`. The containing additive plan-only closeout successor modifies only this plan and changes no product, build, test, runtime, or snapshot input. Its exact identity and post-commit cleanliness are reported by Git history and the coordinator final response. At that handoff, no push, later current-authority merge, protected-root sync, or cleanup had occurred.
 
 Docs/diff hygiene for the plan-only closeout:
 
@@ -392,7 +392,23 @@ rg "^(<<<<<<<|=======|>>>>>>>)" plans/2026-07-24-balanced-middle-task-activity-t
 - The validated product/proof anchor is `b5345d8ae5563c5e41d303fe9067860570a5496a`.
 - The containing additive successor changes only this active plan. Git history and the coordinator final response report its exact identity, parent, subject, one-file delta, and post-hook cleanliness.
 - Snapshot, build, sidecar, and empty-directory test artifacts remain ignored and uncommitted; cleanup is not authorized.
-- No push, merge, protected-root synchronization, or cleanup occurred.
+- The current freshness cycle adds local current-authority merge `2c82b218`; no push, protected-root synchronization, publication, or cleanup occurred.
+
+### Current-authority freshness QA record (2026-07-25)
+
+Fresh QA ownership fetched `origin/dev` at `9e088d675cf06ab089f2212447453d1cb3f6c1aa` and integrated it through conflict-free merge `2c82b218958f35935d4d8b0c3265dadc3f4d892e`. The incoming repair changes Runtime selected-region convergence, compaction marker identity, replay/continuation regressions, and matching current docs. It does not replace the balanced-trimming Controls owner, its one shared template caller, shaping tests, or snapshots. No production or test repair was needed after integration.
+
+Final integrated commands and outcomes:
+
+- `bash scripts/run-fast-tests.sh --filter "FullyQualifiedName~BalancedMiddle|FullyQualifiedName~ToolRowUsesInlineHeaderAndResponsiveMiddleEllipsisWithoutChangingExpansionSemantics|FullyQualifiedName~ToolRowsReserveCompleteLiteralStatusesWhileBodiesTrimAtNarrowWidth|FullyQualifiedName~RecalledCompactionTaskActivityUsesSharedBalancedTrimmingTemplate|FullyQualifiedName~CompletedCompactionsProjectNewestSummaryTopLevelAndPredecessorOnceInSelectedRegion|FullyQualifiedName~NoCatalogLiveCompactionUsesContainingMessageIdentityForReplayOwnership"`: **passed**; Runtime 2/2, Controls 8/8, package-controlled shaping 5/5.
+- Shared top-level, `Working`, genuine recalled compaction, retry/count/duration/final-summary, and complete-presentation filter: **passed**, Controls 6/6.
+- `dotnet build OpenCodeAvalonia.sln -m:1`: **passed**, 0 warnings and 0 errors in 5.67s.
+- `bash scripts/run-fast-tests.sh`: **passed**, 2,418 passed with 8 expected platform skips; Runtime 1,372, Controls 556, package-controlled shaping 5, and every other project passed.
+- `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=TranscriptRendering"`: **passed**, verified current `linux-x64` app-local sidecar provisioning/build and Controls 106/106 in 22s.
+- `dotnet run --project tools/OpenCodeAvalonia.UiSnapshots -- --out .ui-snapshots --only control-tool-projection --sizes 900x700,360x700`: generation **passed**. Manifest/gallery inspection found both exact-size entries `captured` / `open-state-observed`. Direct inspection of both PNGs **passed**: one contiguous balanced inline ellipsis retained logical beginning/end content, all four literal statuses remained complete, the 360-DIP body trimmed before its reserved status, and no extra activity row or interaction surface appeared.
+- Windows/manual live UI: **not run** and operator-owned. No Windows interop or interactive app launch was attempted.
+
+The earliest integrated focused falsifier was the first command above and passed before broad validation or documentation edits. Current source still has exactly one production `BalancedMiddleTextTrimming` caller on the shared row-1 activity `TextBlock` and no production `PrefixCharacterEllipsis` caller. The fetched replay-region repair now proves its selected semantic rows independently in Runtime, while Controls' genuine `OpenCodeCompactionRegionBody` / `CompactionSummaryMessages` test proves that recalled Task activity still reaches the same complete `ActivitySummaryText` and native balanced collapse owner. DC2 remains inactive, no alternate path or technical limit was added, and the reduction check remains not triggered.
 
 ## Done Ledger
 
@@ -426,6 +442,11 @@ rg "^(<<<<<<<|=======|>>>>>>>)" plans/2026-07-24-balanced-middle-task-activity-t
 - [x] D28 — Run final focused, exact-replacement, build, canonical fast, exact slow-risk, snapshot, and hygiene proof on QA attempt 2.
 - [x] D29 — Close QA attempt 2 on validated implementation/proof commit `b5345d8ae5563c5e41d303fe9067860570a5496a`.
 - [x] D30 — Close the durable plan in the containing additive plan-only successor; Git history and the coordinator final response report successor identity and cleanliness.
+- [x] D31 — Fetch and inspect current `origin/dev`, both ancestry directions, the complete incoming repair, outgoing range, and retained artifacts.
+- [x] D32 — Integrate compaction replay-region recall repair `9e088d67` through conflict-free merge `2c82b218` and inspect its selected-region intent.
+- [x] D33 — Pass the earliest integrated balanced/status/recalled/replay focused falsifier and complete shaping/shared-consumer matrix.
+- [x] D34 — Pass zero-warning build, canonical fast, exact transcript-rendering slow risk, and both required directly inspected snapshots on the integrated product tree.
+- [x] D35 — Reconcile current docs, closure inventory, artifacts, hygiene, and local QA handoff without push, root sync, or cleanup.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -456,7 +477,7 @@ Resolved on 2026-07-25: the user selected measured balance and residual use with
 - Blockers: **none**.
 - Candidate gaps: **none within assigned G1–G3/A1–A10 scope**.
 - DC1 public-seam sufficiency: **passed** through public formatter/collapse APIs and split shaping proof; DC2 remains inactive.
-- Product validation at frozen anchor `b5345d8ae5563c5e41d303fe9067860570a5496a`: focused, build, canonical fast, exact slow-risk, and snapshots **passed**. Product tests for the containing docs-only successor are **not applicable** because it changes no product/build/test/runtime/snapshot input. Windows CI/manual live UI remains **not run** and operator-owned.
+- Product validation at current-authority integrated anchor `2c82b218958f35935d4d8b0c3265dadc3f4d892e`: focused, build, canonical fast, exact slow-risk, and snapshots **passed**. Product tests for the containing docs-only successor are **not applicable** because it changes no product/build/test/runtime/snapshot input. Windows CI/manual live UI remains **not run** and operator-owned.
 - Consolidated-remediation gaps: **none**.
 
 ## Expansion Options
