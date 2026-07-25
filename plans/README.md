@@ -110,6 +110,7 @@ Upstream publication-first wording in older plans is superseded. Current upstrea
 | Control chrome edge gap removal | `plans/2026-05-24-zero-control-edge-gaps-plan.md` |
 | Transcript scroll-area top inset | `plans/2026-05-24-transcript-scroll-top-inset-plan.md` |
 | Working block bottom-gap spacing | `plans/2026-05-20-working-block-bottom-gap-plan.md` |
+| Deferred current-run Working collapse and segmented terminal outcomes | `plans/2026-07-24-deferred-working-collapse-plan.md` is the current implementation route: keep every marked overall-run segment raw while active, then terminally project per-prompt Working disclosures with visible follow-up/cancel/failure/interruption outcomes using one private persisted run-root metadata key. It replaces the rejected all-nonterminal-owner and latest-prompt candidates and does not revive `/turns`, polling, replay fallback, or a second transcript body store. |
 | Send/streaming latency patch planning | `plans/2026-05-19-send-streaming-latency-plan.md` |
 | Prompt/result error lockup investigation | `plans/2026-05-25-prompt-error-lockup-investigation-plan.md` |
 | OpenCodeControl unread operator-input attention dot | Base implementation record in `plans/2026-06-11-unread-turn-attention-dot-plan.md`; current max-confidence follow-up for missing parent-routed and controlled-monitor approval workspace dots in `plans/2026-07-10-workspace-approval-unread-dot-plan.md` |
