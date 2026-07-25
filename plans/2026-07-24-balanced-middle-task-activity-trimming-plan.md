@@ -4,9 +4,9 @@ Date: 2026-07-24
 
 Task ID: `TASK-ACTIVITY-BALANCED-TRIM-2026-07-24`
 
-Status: **QA complete and committed in the local task branch; exact commit identity is recorded in the QA receipt**
+Status: **Post-merge QA revalidation passed and is ready for the required local follow-up evidence commit; the exact final commit identity is recorded in the QA receipt because a commit cannot embed its own SHA**
 
-Baseline: retained task worktree `/home/operator/source/repos/worktrees/task-row-inline-middle-trim`, branch `ai/task-row-inline-middle-trim`; QA transfer HEAD `e186de03d5ed61e967b8d37aef2c9320d2468d09` with the source-only inherited candidate described in the handoff packet.
+Baseline: retained task worktree `/home/operator/source/repos/worktrees/task-row-inline-middle-trim`, branch `ai/task-row-inline-middle-trim`. Post-integration QA baseline is clean merge `15cb0feed46f0064b4da7571571b162cee1c26af`, with validated feature first parent `16d12217058485510e07ef673c4d8b09fa620bbc` and fetched `origin/dev` reliability second parent `26fb0c13e9e02f2914c7feb92e50bdd394072182`. The earlier source-only QA transfer began at `e186de03d5ed61e967b8d37aef2c9320d2468d09`.
 
 Authority: the user-requested balanced-middle visual behavior, current repository policy, and current controlled callers. This plan is an execution record, not independent scope authority. It follows the completed inline-status and responsive activity-summary repair at the baseline above; it does not reopen that repair.
 
@@ -273,11 +273,13 @@ Sibling closure is complete for the current mechanism. Any broader adoption requ
 - Unchanged first-line header, disclosure marker, pointer, keyboard, focus, expansion, and row density.
 - Top-level and nested shared-template consumers.
 
-### QA validation record (2026-07-25)
+### Pre-merge QA validation record (2026-07-25)
+
+This evidence applies to feature commit `16d12217058485510e07ef673c4d8b09fa620bbc`. It established the accepted mechanism but became stale for final acceptance when merge `15cb0feed46f0064b4da7571571b162cee1c26af` incorporated test-suite reliability and test-file changes. It was not disproved and did not count as a QA strategy failure.
 
 DC1 is accepted. Avalonia 12.0.1 public collapse APIs compiled and passed full-fit, overflow, objective-order, exact-width determinism, endpoint substitution, tiny-width, cluster, fallback/multi-run, inherited RTL, mixed-BiDi, and native finalization proof. DC2 remains inactive; no inaccessible-public-seam failure was found.
 
-Final commands and outcomes:
+Pre-merge commands and outcomes:
 
 - `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~BalancedMiddle|FullyQualifiedName~ToolRowUsesInlineHeaderAndResponsiveMiddleEllipsisWithoutChangingExpansionSemantics" -m:1`: **passed**, 6/6.
 - Shared top-level/Working/compaction/activity regression filter: **passed**, 4/4.
@@ -297,6 +299,27 @@ Headless/manual status:
 
 - Headless deterministic interaction/accessibility and snapshot visual inspection: **passed**.
 - Interactive Windows/manual live UI, host font override sweep, and rendering-scale sweep: **not run**; they are operator-owned and were not required as a substitute for the authorized headless proof. No Windows interop was attempted.
+
+### Post-merge QA revalidation record (2026-07-25)
+
+Merge `15cb0feed46f0064b4da7571571b162cee1c26af` was revalidated on the exact merged tree after integrating `origin/dev` parent `26fb0c13e9e02f2914c7feb92e50bdd394072182`. The merge preserved every feature file. The sole same-file overlap was `tests/OpenCodeAvalonia.Controls.Tests/OpenCodeControlTests.TranscriptProjection.cs`; incoming changes only added `Speed=Slow` and `Risk=TranscriptRendering` traits to the unrelated `ReplayStableOwnerAloneSurvivesLiveReconciliationAndPresentationSnapshotRoundTrip` test. No feature source, acceptance behavior, or focused test was altered by merge resolution.
+
+Current canonical commands and exact outcomes:
+
+- `bash scripts/run-fast-tests.sh --filter "FullyQualifiedName~BalancedMiddle|FullyQualifiedName~ToolRowUsesInlineHeaderAndResponsiveMiddleEllipsisWithoutChangingExpansionSemantics"`: **passed**, 6/6, 0 skipped, 35.06s wall time. This covers every exact feature test that failed during the earlier QA cycle; merged HEAD produced no new focused failure.
+- `bash scripts/run-fast-tests.sh --filter "FullyQualifiedName~TranscriptTaskReplacementShowsLiveChildActivitySummaryWithoutStandaloneRows|FullyQualifiedName~ToolActivityNarrowSyncUpdatesTaskReplacementNestedInWorkingRow|FullyQualifiedName~RepeatedCompactionRendersPredecessorNestedAndNewestSummaryTopLevelExactlyOnce|FullyQualifiedName~TaskActivitySummaryChangeUpdatesOnlyOwningTranscriptTaskRowAfterInputYield"`: **passed**, 4/4, 0 skipped, 10.58s wall time.
+- `dotnet build OpenCodeAvalonia.sln -m:1`: **passed**, 0 warnings/errors, 4.45s wall time.
+- `bash scripts/run-fast-tests.sh`: **passed** through the canonical 8-minute whole-route and renewed 90-second per-test supervision, 2,409 passed and 8 existing platform skips, 155.88s wall time.
+- `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=TranscriptRendering"`: **passed**, verified current `linux-x64` app-local sidecar provisioning/build and 106/106 Controls tests, 0 skipped, 31.06s wall time.
+- `dotnet run --project tools/OpenCodeAvalonia.UiSnapshots -- --out .ui-snapshots --only control-tool-projection --sizes 900x700,360x700`: generation **passed** in 3.59s. Manifest/gallery inspection **passed**; both entries were `captured` with `open-state-observed`. Separate visual inspection of both PNGs **passed** for one contiguous measured balanced ellipsis, complete literal statuses, subordinate activity, retained expanded Bash details/actions, and no new activity row or disclosure target.
+
+Freshness and artifact status:
+
+- These executable results supersede the stale pre-merge acceptance evidence and apply to merged candidate `15cb0feed46f0064b4da7571571b162cee1c26af`; the later plan/routing evidence-only commit does not mutate product, build, test, runtime, or snapshot inputs.
+- Interactive Windows/manual live UI remains **not run** and operator-owned. No Windows interop or interactive app launch was attempted.
+- Ignored `.ui-snapshots/run-local/`, `artifacts/opencode-sidecars/dev/`, and normal `bin/`/`obj/` outputs are classified validation artifacts and remain untracked. No unexplained artifact was found.
+- Outgoing-range whitespace, conflict, stale wording, prohibited Developer Tools, secret-signature, gitlink, and generated-artifact hygiene passed after the routing correction. The broad conflict scan match in `OpenCodeMarkdownRendererTests.cs` is the intentional `==============` Setext-heading fixture, not a conflict marker. Historical policy documents mention prohibited Developer Tools only as rejected/superseded history; production, sample, and tool code/project scans are clear.
+- No merged-head production or test defect was found; no source/test repair or exact failure rerun was required.
 
 Docs/diff hygiene:
 
@@ -337,6 +360,9 @@ rg "PrefixCharacterEllipsis|balanced-middle|balanced middle" docs plans src test
 - [x] D18 — Commit the validated implementation and record final handoff state; the self-identifying local QA commit is recorded in the final receipt because a commit cannot embed its own SHA.
 - [x] D19 — Reconcile decisions, blockers, bypasses, unknowns, and expansion options.
 - [x] D20 — Record the human decision to prioritize measured balance and residual use while permitting deterministic endpoint substitution across widths.
+- [x] D21 — Inspect merge `15cb0fee`, its parents, combined overlap, complete feature files, and current mechanism/sibling closure.
+- [x] D22 — Re-establish focused, shared, build, canonical fast, exact slow-risk, and snapshot proof on the exact merged tree.
+- [x] D23 — Refresh durable post-merge evidence and routing; create the normal evidence-only local handoff commit whose exact identity is recorded in the QA receipt.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -365,7 +391,7 @@ Resolved on 2026-07-25: the user selected measured balance and residual use with
 - Blockers: **none after the allocation-priority decision**.
 - Candidate gaps: **none after QA repair and validation**.
 - DC1 public-seam sufficiency: **resolved and accepted** by compile/headless/fallback/BiDi proof; DC2 remains inactive.
-- Product validation: **passed** for the final pre-commit candidate as recorded above. Windows/manual live UI remains **not run**.
+- Product validation: **passed** for exact merged candidate `15cb0feed46f0064b4da7571571b162cee1c26af` through the current canonical routes recorded above. The follow-up plan/routing mutation is evidence-only and does not stale that product proof. Windows/manual live UI remains **not run**.
 
 ## Expansion Options
 
