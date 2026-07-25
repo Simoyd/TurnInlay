@@ -4,7 +4,9 @@ Date: 2026-07-24
 
 Status: **implementation plan ready; production implementation, documentation, validation, and local handoff pending**
 
-Authority: the user's 2026-07-24 decisions in this task define the product behavior. Current repository authority remains `AGENTS.md`, `docs/reference/transcript-projection.md`, `docs/reference/control-contract.md`, `docs/architecture/current-state.md`, and Candidate B in `plans/2026-07-21-transcript-history-architecture-plan-final.md`. This plan replaces the two rejected source candidates currently left uncommitted in the task worktree; it does not revive `/turns`, transcript windows, compacted-range routes, polling, replay fallback, a second transcript body store, or a public run/segment contract.
+Authority: the user's 2026-07-24 behavior decisions and 2026-07-25 clean-reimplementation authorization in this task define the product behavior. Current repository authority remains `AGENTS.md`, `docs/reference/transcript-projection.md`, `docs/reference/control-contract.md`, `docs/architecture/current-state.md`, and Candidate B in `plans/2026-07-21-transcript-history-architecture-plan-final.md`. This plan replaces the rejected source candidates currently left uncommitted in the task worktree; it does not revive `/turns`, transcript windows, compacted-range routes, polling, replay fallback, a second transcript body store, or a public run/segment contract.
+
+The inherited dirty production candidate is reduction-review evidence only. It is approximately 3.6K net production lines across 18 files, is unvalidated, and must not be patched, completed, or transplanted wholesale. The next implementation starts conceptually from clean production source at `09e1266cf7f1b9966b4b873a8691eefd0e211fc2`, preserves the tested Candidate-B coordinator behavior, and re-authors only changes independently justified below.
 
 ## Goal
 
@@ -78,6 +80,12 @@ The user selected a materially different presentation contract:
 
 Generation 2 is viable because the exact selected sidecar already provides one sufficient persisted text-part metadata dictionary. Static production-source tracing at pinned fork commit `fd6c4532ff4e4400ccf4aa2f2cd9a360cc095745` proved that metadata survives prompt commit, database storage, paged message hydration, process restart, ordinary compaction, and overflow replay. No upstream source or gitlink change is planned.
 
+### Reduction review and clean-reimplementation authorization
+
+The accumulated dirty Runtime/Controls candidate overfit stale-event handling around complete alias lineage. Reduction review found approximately 3.6K net production lines across 18 files, including a large `OpenCodeRuntimeSession.MarkedRuns.cs` architecture and broad Controls ownership that are not required by P1-P11. The candidate remains useful only as evidence about reached callers, failure modes, and proof needs.
+
+The authorized strategy is a clean minimal reimplementation from the `09e1266c` production baseline. Preserve the existing Candidate-B coordinator and its tested current-submission behavior. Add only D1 persistence, prospective semantic admission, a small run projector, separate success and negative terminal predicates, cross-marker run-root paging, and the minimal Controls presentation required by the locked behavior. Re-author each retained concept independently; do not copy the dirty machinery as a starting point.
+
 ## Adopted Internal Decisions
 
 | ID | Decision | Rationale and boundary |
@@ -89,8 +97,13 @@ Generation 2 is viable because the exact selected sidecar already provides one s
 | D5 | Terminal outcomes use deterministic synthetic identities derived from run root/outcome kind; continuation identities derive from the follow-up prompt ID; `Working` identities derive from the segment prompt ID. | Stable, privacy-safe IDs make refresh/recovery idempotent and preserve expansion/viewport ownership without text matching. |
 | D6 | Reuse existing Runtime terminal-message sanitization and Controls terminal-notice families. Add no icon, glyph, new role rail, card interaction, nested scroller, or dedicated action. | The UI precedent favors compact text, existing resources, and no new metaphor. |
 | D7 | Build and publish one coherent Runtime baseline before notifying Controls. First preserve the existing synchronous UI-thread reconciliation; add a narrow batch/reset collection seam only if focused proof demonstrates an observable intermediate projection. | This satisfies no-raw-recovery behavior without pre-authorizing another collection abstraction. |
-| D8 | Runtime owns one run-scoped lineage of every accepted root/follow-up occurrence identity and every authoritative source alias reached for those occurrences. A follow-up extends that lineage instead of replacing it. At any authoritative terminal result, Runtime retires the complete lineage and ignores later message, part, delta, removal, refresh, or replay events for those retired identities. A new root, session reset, deletion, or disposal clears the prior active lineage without affecting the retired identities still needed to reject stale events. | The user explicitly authorized this route on 2026-07-25. It fixes the reviewed failure where only the latest follow-up was protected after settlement. The lineage is internal Runtime state, not UI state, a public contract, a database, or another transcript body store. |
-| D9 | Restart and reattach reconstruction use persisted ordinary messages plus D1 metadata to rebuild the complete run and its prompt/source identity lineage. A persisted successful final projects the requested segmented `Working` regions; a durable known cancellation/failure projects its exact outcome; a genuinely unfinished non-resumable run projects one deterministic `Response interrupted` outcome. Runtime rebuilds stale-event suppression from the reconstructed completed run before publishing, and Controls only renders that normalized projection. | The user explicitly authorized this recovery rule on 2026-07-25. No UI-only memory, second body store, or run journal is allowed. If an exact prior terminal cause is not durably knowable, interruption is the honest recovery outcome rather than a guessed cancellation or failure. |
+| D8 | After an authoritative terminal result, the settled run is behaviorally immutable. Before mutating run state, Runtime prospectively admits semantic events on the existing serialized lane using D1 and current normalized facts. Valid events for the active/new root apply; events proven to target a settled root are ignored; invalid D1 fails visible; an unknown first-seen alias without semantic proof is not admitted and cannot reopen or change the run. | Existing event order and durable/current semantic facts are sufficient. Do not build complete alias lineage, an alias registry, retired alias-to-root state, lineage cloning, or restart alias reconstruction. |
+| D9 | Restart/reattach reconstructs marked membership, chronological prompt segments, and the durably knowable terminal outcome from persisted ordinary messages plus D1. A persisted successful final retains success; exact durable cancellation, failure, or interruption retains its meaning; a genuinely unfinished idle non-resumable marked run deterministically becomes interrupted. Transient aliases are neither reconstructed nor required, and snapshots remain body-free. | Persisted semantic facts, not transient transport identities, own recovery. No UI-only memory, second body store, run journal, or guessed terminal cause is allowed. |
+| D10 | Reuse the existing coordinator, including only `SubmittedPromptTurnState` for the current submission. | Preserve tested Candidate-B submission/reconciliation behavior. Do not add a run-wide occurrence graph, retired alias-to-root map, or convergence cloning. |
+| D11 | Perform prospective semantic admission before mutation on the existing serialized lane. Valid active/new-root events apply, settled-root events are ignored, invalid D1 fails visible, and unknown no-D1 aliases remain unadmitted until current or durable authority exists. | Admission prevents stale or ambiguous transport events from creating semantic state without requiring total alias knowledge. |
+| D12 | Use negative-first terminal taxonomy with separate predicates. Explicit/durable cancellation, failure, and interruption settle without waiting for active-tool completion; unresolved work remains inside `Working`. Success still requires Ready, no busy state, no pending deltas, and no active tools. | Negative terminal authority must not be blocked by incomplete work, while success must not publish before all successful-work gates close. |
+| D13 | Unmarked attached runs remain legacy/raw and are never retroactively absorbed into deferred-collapse grouping. Preserve the current ordinary active-follow-up contract unless a locked P1-P11 behavior directly requires change. | D1 is prospective provenance, not a compatibility migration or a reason to reinterpret preview-era/attached history. |
+| D14 | `Working` is collapsed by default. If an actively focused nonempty text selection would be hidden by creation of a new `Working` group, expand only that selection's exact containing group and restore the selection. Focus without a nonempty selection falls back to the disclosure without expansion. | This is the only selection exception. Do not add general recursive selection ownership or broad tree reconciliation. |
 
 No technical size/count/time limit or alternate execution route is introduced. The metadata value is one existing message ID validated by the existing bounded identifier grammar.
 
@@ -107,6 +120,34 @@ Parent integration is narrow:
 5. reconstruct marked runs from root ID plus physical message order.
 
 The selected sidecar remains unchanged. Exact current-RID artifact validation is still required because static source evidence does not prove the runnable artifact path.
+
+## Retain, Rewrite, And Reject Boundary
+
+### Retain conceptually, then re-author from the clean baseline
+
+- D1 and its strict parser/validation rules.
+- One small pure run projector over coherent normalized semantic rows.
+- Cross-marker run-root paging through persisted ordinary-message authority.
+- Deterministic run-root terminal messages for cancellation, failure, and interruption.
+- Minimal continuation/outcome UI using existing row families.
+- Successful-final unread behavior only.
+
+### Rewrite narrowly
+
+- Current-submission provenance and reconciliation around existing `SubmittedPromptTurnState`.
+- Prospective semantic admission before mutation on the existing serialized lane.
+- Separate negative-first and successful-final terminal predicates.
+- Marked-run reconstruction from D1, chronological persisted messages, and durably knowable outcome facts.
+- Selection preservation only for the D14 exact-containing-group case.
+
+### Reject from the dirty candidate
+
+- `OpenCodeRuntimeSession.MarkedRuns.cs` and its complete alias-lineage architecture.
+- Run-wide occurrence graphs, retired alias-to-root maps, and lineage convergence cloning.
+- Broad Controls-side D1 parsing, physical alias ownership, in-place collection reconciliation, and general recursive selection machinery.
+- Any attempt to patch or transplant the accumulated dirty Runtime/Controls machinery wholesale.
+
+Controls receives only coherent normalized semantic rows and stable display IDs from Runtime. It does not infer D1 membership, own transport aliases, or reconstruct runs.
 
 ## UI AFFORDANCE PRECEDENT BRIEF
 
@@ -143,65 +184,65 @@ The selected sidecar remains unchanged. Exact current-RID artifact validation is
 
 | Producer-to-consumer edge | Current production surface | Planned disposition |
 | --- | --- | --- |
-| Root/follow-up submission and optimistic message | `OpenCodeRuntimeSession.SubmitPromptCoreAsync`, `BuildPromptPartPayloads`, `ApplyOptimisticSubmittedMessageAsync`, `SubmittedPromptTurnState` | Generate/preserve D1 under existing submission/state serialization. Failed/rejected submissions must not leave accepted run facts. |
+| Root/follow-up submission and optimistic message | `OpenCodeRuntimeSession.SubmitPromptCoreAsync`, `BuildPromptPartPayloads`, `ApplyOptimisticSubmittedMessageAsync`, `SubmittedPromptTurnState` | Generate/preserve D1 under existing submission/state serialization while retaining only the current-submission coordinator. Failed/rejected submissions must not leave accepted run facts. |
 | Prompt parser and persisted payload | `OpenCodeRuntimeSession.ProtocolParsing.ParseTextPartMetadata`, `OpenCodeTextMessagePart.Metadata` | Allowlist and validate D1; do not widen arbitrary metadata exposure. |
-| Active follow-up admission and terminal race | `IOpenCodeActiveRunPromptSession`, `CanSubmitActiveRunPromptFollowUpNow`, event-application/state gates, optimistic reconciliation | Freeze root membership at accepted serialized admission. A prompt admitted after terminal settlement starts a new self-rooted run. |
-| Message/part/delta reduction | `ApplyLiveTranscriptMutation`, live message/part/tombstone/delta state | Recompute one marked-run projection from coherent normalized facts; keep every marked active-run row ordinary. |
+| Active follow-up admission and terminal race | `IOpenCodeActiveRunPromptSession`, `CanSubmitActiveRunPromptFollowUpNow`, event-application/state gates, optimistic reconciliation | Freeze root membership at accepted serialized admission. A prompt admitted after terminal settlement starts a new self-rooted run. Preserve the ordinary active-follow-up contract unless P1-P11 requires otherwise. |
+| Prospective event admission | Existing serialized event-application lane plus current normalized message/part facts | Before mutation, apply valid active/new-root events, ignore proven settled-root events, fail visible for invalid D1, and leave unknown no-D1 aliases unadmitted until authority exists. Do not accumulate alias lineage. |
+| Message/part/delta reduction | `ApplyLiveTranscriptMutation`, live message/part/tombstone/delta state | Recompute one marked-run projection from admitted coherent normalized facts; keep every marked active-run row ordinary and keep unmarked attached runs legacy/raw. |
 | Lower-level semantic classification | `OpenCodeTranscriptSemanticClassifier` | Remove generation-1 `incompleteAssistantMessageIds`; preserve protocol/replay/summary/revert classification as the lower-level input to one run projector. |
 | Current seam and baseline convergence | `OpenCodeRuntimeSession.Windowing`, three current classifier calls, `PublishLiveTranscriptBaseline` | Apply run projection consistently on initial hydration, convergence, and live publication. Historical selected-region calls retain default lower-level behavior. |
 | Run crossing compaction | compact catalog/current seam acquisition, ordinary persisted message paging, replay metadata, selected region ownership | Reacquire the complete marked current-run body from existing persisted-message authority when a compact boundary intersects it; deduplicate exact physical IDs from selected historical projection. Add no second body store or route. |
-| Successful final | existing terminal assistant predicates, duplicate implicit-preamble guard, active-tool checks | Keep final output top-level; collapse only after authoritative terminal settlement and after pending deltas drain. |
-| User cancellation | `_cancelledPromptMessageId`, `CancelAsync`, `MessageAbortedError`, canonical idle/status refresh | Synthesize one run-root cancellation outcome only after confirmed settlement; include partial work in segment Working rows; no raw abort text. |
-| Failure | Runtime prompt failure normalization and local presentation messages | Reuse sanitized bounded failure detail and deterministic terminal identity at the run root. |
-| Interruption/recovery | reattach idle-unfinished handling, terminal hub/process/session ownership, snapshot/import startup | Close only genuinely unfinished non-resumable marked runs. Detach/hide/transient reconnect remains non-terminal. Repeated recovery reconstructs the same IDs exactly once. |
+| Successful final | existing terminal assistant predicates, duplicate implicit-preamble guard, busy/pending-delta/active-tool facts | Keep final output top-level; settle success only when Ready, not busy, no pending deltas, and no active tools. |
+| Negative terminal outcomes | `_cancelledPromptMessageId`, `CancelAsync`, `MessageAbortedError`, Runtime failure normalization, process/session terminal ownership | Cancellation, failure, and interruption use separate negative-first predicates and bypass active-tool completion. Put unresolved work in Working and synthesize one sanitized deterministic run-root outcome. |
+| Interruption/recovery | reattach idle-unfinished handling, terminal hub/process/session ownership, snapshot/import startup | Preserve exact durable negative outcomes; close only genuinely unfinished idle non-resumable marked runs as interrupted. Detach/hide/transient reconnect remains non-terminal. Repeated recovery reconstructs the same stable semantic IDs exactly once without aliases. |
 | Runtime publication | `TranscriptBaseline`, combined `Messages`, state/error facts, observer notification FIFO | Publish mutually consistent transcript/state/error facts after the complete terminal projection is staged. |
-| Controls projection | `OpenCodeControlViewModel.SemanticProjection`, `OpenCodeTranscriptProjectionKeys`, `OpenCodeMessageRenderState` | Group per-segment Working rows, render continuation/outcome metadata, preserve represented-message suppression and stable owner IDs. |
+| Controls projection | `OpenCodeControlViewModel.SemanticProjection`, `OpenCodeTranscriptProjectionKeys`, `OpenCodeMessageRenderState` | Consume coherent normalized rows and stable display IDs; group per-segment Working rows and render continuation/outcome metadata without parsing D1 or owning physical aliases. |
 | Controls rendering | `OpenCodeTranscriptBlockViewItems`, `OpenCodeControl.axaml`, resources | Reuse established compact protocol/terminal templates with exact UI brief wording. |
-| Collection reconciliation | `OpenCodeControlViewModel.SyncMessages`, render-state and presentation-owner inventories | Reconcile only the complete next projection; preserve focus, selection, expansion, scroll anchor, tool replacement, diagnostics, and retirement. |
+| Selection and disclosure | Existing semantic projection, render state, and selectable-text focus/selection seams | Keep new Working groups collapsed. Only an actively focused nonempty selection expands its exact containing new group and is restored; focus-only falls back to disclosure without expansion. No general recursive selection mechanism. |
 | Unread completion | `OpenCodeControl.UnreadOperatorInput`, final-row identity | Only a real terminal assistant output creates completed-turn unread. Continuation/cancel/failure/interruption rows do not masquerade as successful assistant completion. |
-| Snapshots/autosave/import | Runtime snapshots plus selected-sidecar persisted ordinary messages | Snapshots remain body-free. Reconstruct run facts from selected-sidecar persisted metadata/messages; do not add a second transcript body or StorageRoot run journal. |
+| Snapshots/autosave/import | Runtime snapshots plus selected-sidecar persisted ordinary messages | Snapshots remain body-free. Reconstruct membership, chronological segments, and durably knowable outcome from persisted metadata/messages; do not reconstruct aliases or add a second transcript body/StorageRoot run journal. |
 
 ## Implementation Sequence
 
-### Phase 1 — Remove rejected candidate and land run provenance
+### Phase 0 — Restore the authorized production baseline
 
-- Delete generation-1 incomplete-owner/latest-prompt classification and wrapper-only settlement publication.
-- Retain only independently valid candidate changes after re-verification, such as active-tool terminal gating and terminal parent correlation.
-- Add D1 to optimistic and wire prompt text parts, reconciliation, parser allowlist, and marked-message validation.
-- Prove root, multiple follow-ups, rejection/rollback, paging, malformed/conflicting metadata, and textless prompt carrier behavior.
+- Preserve this committed plan update, but restore every inherited dirty production path to its `09e1266c` content before implementation.
+- Do not patch, copy, cherry-pick, or transplant `OpenCodeRuntimeSession.MarkedRuns.cs` or any other accumulated dirty candidate machinery.
+- Use the dirty candidate only as reduction-review evidence for reached callers and test cases.
+- Verify the tested Candidate-B coordinator remains intact before adding new behavior.
 
-### Phase 2 — Add the internal run projector
+### Phase 1 — Land D1 and prospective semantic admission
+
+- Add D1 to optimistic and wire prompt text parts, reconciliation, parser allowlist, and strict marked-message validation around existing `SubmittedPromptTurnState`.
+- Admit semantic events before mutation on the existing serialized lane according to D8/D11; do not add alias registries or occurrence graphs.
+- Prove root, multiple follow-ups, rejection/rollback, malformed/conflicting metadata, unknown no-D1 aliases, settled roots, and textless prompt carrier behavior.
+
+### Phase 2 — Add the small projector and cross-marker root paging
 
 - Keep the existing semantic classifier as the protocol/revert/replay/summary layer.
-- Add one internal pure/procedural projector over coherent normalized rows plus marked run facts and terminal outcome.
-- While active, emit all marked current-run rows as ordinary presentation.
+- Add one small pure/procedural projector over coherent normalized rows, marked run facts, and terminal outcome.
+- While active, emit all marked current-run rows as ordinary presentation. Keep unmarked attached runs legacy/raw.
 - At terminal, split chronologically at marked user prompts and emit per-segment Working/continuation/final outcome rows with D5 identities.
-- Preserve unmarked historical behavior and both selected historical region classifier paths.
+- Page ordinary persisted messages across compact markers when needed to recover the marked root prefix; deduplicate exact physical IDs against selected historical bodies.
+- Preserve descriptor, summary/predecessor, revert/unrevert, retirement, selected-region, and current ordinary active-follow-up contracts.
 
-### Phase 3 — Complete terminal and recovery outcomes
+### Phase 3 — Implement separate terminal and recovery predicates
 
-- Route successful final, confirmed cancel, explicit failure, and interruption through one run-level terminal projection seam.
-- Retain every accepted root/follow-up occurrence and authoritative source alias in the run-scoped D8 lineage; follow-up admission extends rather than replaces that lineage.
-- On every authoritative terminal path—including an already-present outcome—retire the complete lineage before later events can mutate the settled run.
+- Evaluate explicit/durable cancellation, failure, and interruption before successful-final completion and without active-tool gating.
+- Require Ready, no busy state, no pending deltas, and no active tools for successful settlement.
 - Cover direct events, managed hub events, status refresh, MessageAborted, reattach, process/session terminal ownership, and command-failure recovery.
-- Ensure pending message deltas settle before terminal projection and no later stale snapshot restores raw active rows.
-- Keep visual detach, hidden controls, retained runners, and transient reconnect non-terminal.
+- Reconstruct D9 facts from persisted ordinary messages plus D1; never reconstruct transient aliases.
+- Ensure no later semantically unadmitted event changes a settled run, and keep visual detach, hidden controls, retained runners, and transient reconnect non-terminal.
 
-### Phase 4 — Close compaction-crossing runs
+### Phase 4 — Render only the minimal continuation/outcome UI
 
-- Use ordinary persisted message paging to recover any marked current-run prefix behind completed compact markers.
-- Keep one current projection owner and exact-ID deduplication against selected historical bodies.
-- Preserve descriptor, summary/predecessor, revert/unrevert, retirement, and one-selected-region contracts.
-- Do not add route/window/range authority, replay polling, or another body cache.
+- Pass only coherent normalized semantic rows and stable display IDs to Controls.
+- Implement the approved UI brief through existing row/template/resource families and suppress empty Working/orphan continuation rows.
+- Preserve role rails, copy/action permissions, automation, narrow-width wrapping, one-scroll-surface behavior, and host theme overrides.
+- Apply only D14 selection behavior; reject broad D1 parsing, alias ownership, recursive selection machinery, and in-place collection reconciliation in Controls.
+- Preserve successful-final unread; continuation/cancel/failure/interruption do not create successful unread.
 
-### Phase 5 — Render compact continuation and terminal rows
-
-- Implement the approved UI brief through existing row/template/resource families.
-- Suppress empty Working/orphan continuation rows.
-- Preserve role rails, copy/action permissions, focus, automation, narrow-width wrapping, one-scroll-surface behavior, and host theme overrides.
-- Use existing synchronous final-projection reconciliation first; add narrow batch notification only if required proof exposes an intermediate observable state.
-
-### Phase 6 — Documentation, validation, review, and handoff
+### Phase 5 — Documentation, validation, review, and handoff
 
 - Update `docs/reference/transcript-projection.md`, `docs/reference/control-contract.md`, and `docs/architecture/current-state.md`.
 - Update this plan's ledgers and `plans/README.md` with final evidence/status.
@@ -215,19 +256,24 @@ The selected sidecar remains unchanged. Exact current-RID artifact validation is
 | Active raw projection | One prompt and multiple follow-ups retain every current-run row top-level; no `oca-working:` or continuation/outcome row appears before terminal settlement. |
 | Terminal successful projection | One, two, and several segments produce exact prompt/Working/continuation ordering with one final assistant output outside Working. |
 | Empty segments | Follow-up before assistant output yields no empty Working and no orphan continuation. |
-| Membership and race | Root/follow-up metadata survives optimistic reconciliation and distinguishes accepted-before-terminal follow-up from accepted-after-terminal new root. |
+| Coordinator and membership race | Existing `SubmittedPromptTurnState` remains current-submission-only. Root/follow-up metadata survives optimistic reconciliation and distinguishes accepted-before-terminal follow-up from accepted-after-terminal new root without an occurrence graph. |
+| Prospective admission | Before mutation, valid active/new events apply, settled-root events are ignored, invalid D1 fails visible, and unknown first-seen/no-D1 aliases remain unadmitted until semantic authority exists. |
 | Parent mismatch | Assistant parent IDs remaining on the root do not merge chronological segments. |
 | Cancellation | Before text, after partial text, and during tools; all partial work moves into Working and one `Response stopped by user` remains visible. Cover SSE idle, MessageAborted, and refresh-only settlement. |
-| Failure/interruption | Safe detail preserved, unsafe detail sanitized/omitted, process/session terminal interruption shown once, and reattach interruption reconstructs once. |
-| Run-wide retirement | Root plus multiple follow-ups retain every public/raw/authoritative source identity through settlement. After success, cancel, failure, interruption, or an already-present terminal outcome, delayed message/part/delta/removal/refresh events for any occurrence are ignored, while a new run remains unaffected. |
+| Failure/interruption | Safe detail preserved, unsafe detail sanitized/omitted, process/session terminal interruption shown once, and reattach interruption reconstructs once. Negative outcomes bypass active-tool completion while unresolved work remains in Working. |
+| Successful terminal | Success requires Ready, no busy state, no pending deltas, and no active tools; the successful final remains top-level and alone creates successful-final unread. |
+| Settled-run immutability | After success, cancel, failure, interruption, or an already-present terminal outcome, later incremental events cannot reopen/change the run unless prospective semantic admission proves a distinct valid new root. No proof depends on complete alias lineage. |
 | Non-terminal lifecycle | Hide/detach/workspace switch and recoverable Runtime reconnect leave the run raw and active. |
-| Persistence | Exact selected-sidecar round trip through prompt commit, paged reattach, ordinary compaction, overflow replay, and repeated recovery. Restart rebuilds the complete D8 lineage from D1-marked persisted messages before terminal projection and stale-event suppression. |
-| Compaction | Active marked run spanning one or more compact regions remains complete and raw; terminal projection is complete; selected history has no duplicate physical rows. |
-| Historical stability | Prior unmarked completed turns and selected regions retain stable row IDs/order/default collapse and revert/unrevert behavior. |
-| Controls | Exact wording, no icons/actions on continuation, terminal copy eligibility, no focus theft, stable expansion/tool detail/diagnostics/unread/viewport, narrow width, and no nested scroller. |
+| Persistence | Exact selected-sidecar round trip through prompt commit, paged reattach, ordinary compaction, overflow replay, and repeated recovery. Restart reconstructs marked membership, chronological segments, and durable terminal meaning from ordinary messages plus D1; transient aliases are absent and unnecessary; snapshots remain body-free. |
+| Compaction | Active marked run spanning one or more compact markers remains complete and raw through cross-marker root paging; terminal projection is complete; selected history has no duplicate physical rows. |
+| Legacy/attached stability | Prior unmarked completed turns and unmarked attached runs remain legacy/raw, keep stable row IDs/order and revert/unrevert behavior, and are never retroactively grouped. Current ordinary active-follow-up behavior changes only where P1-P11 requires it. |
+| Controls | Controls receives only coherent normalized semantic rows/stable display IDs. Exact wording, no icons/actions on continuation, terminal copy eligibility, tool detail/diagnostics/viewport stability, narrow width, and no nested scroller are preserved. |
+| Selection exception | New Working groups are collapsed. An actively focused nonempty selection expands only its exact containing group and is restored; focus-only falls back to disclosure without expansion; unrelated groups stay collapsed. |
 | Atomicity | Runtime observers and Controls see one coherent terminal projection; no raw-message reappearance after recovery or stale refresh. |
 
 ## Validation Route
+
+The following route applies to the next production implementation, not to this plan-only handoff. This plan update does not satisfy or mark complete any implementation validation item.
 
 1. Focused deterministic Core tests for metadata round-trip/serialization and unchanged public contract shape.
 2. Focused Runtime tests for admission, parsing, projection, cancellation/error/interruption, reattach, compaction crossing, malformed provenance, and direct/managed settlement callers.
@@ -244,15 +290,18 @@ No external provider or LLM-response evaluation is authorized or needed. Interac
 
 ## Flat Done Ledger
 
-- [x] Verify retained task worktree, branch, base revision, and inherited three-file rejected candidate.
+- [x] Verify retained task worktree, branch, exact `09e1266c` pre-plan HEAD, and inherited 18-file dirty production candidate.
 - [x] Record the user's final active/raw, follow-up segmentation, terminal outcome, and crash-recovery decisions.
 - [x] Preserve both generation-1 failure receipts and root-cause barrier in the plan.
 - [x] Complete a source-backed UI Affordance Precedent Brief.
 - [x] Verify the exact selected sidecar's existing persisted text-part metadata carrier and compaction/replay round trip without initializing the submodule.
 - [x] Select the generation-2 run-root metadata and chronological segment route.
 - [x] Create this dated plan with the required manual ledger and plan routing entry.
-- [x] Record the user's 2026-07-25 authorization of D8 run-wide retirement and D9 restart/reattach reconstruction for the next implementation prompt.
-- [ ] Replace the rejected generation-1 source candidate.
+- [x] Record the superseding 2026-07-25 authorization for behavioral D8 settled-run immutability and D9 persisted reconstruction without complete alias lineage.
+- [x] Record reduction review: the approximately 3.6K-net/18-file dirty candidate is unvalidated evidence only and cannot be patched or transplanted wholesale.
+- [x] Lock existing-coordinator reuse, prospective admission, negative-first terminal taxonomy, legacy/raw attached-run handling, and the exact selection exception.
+- [ ] Restore inherited production paths to the clean `09e1266c` source baseline while preserving this plan commit.
+- [ ] Re-author the minimal implementation without alias-lineage machinery.
 - [ ] Implement and prove private run-root provenance across optimistic, persisted, paged, replayed, and reattached prompt paths.
 - [ ] Implement the active-raw and terminal segmented run projector.
 - [ ] Implement cancellation, failure, interruption, recovery, and terminal ordering across all current callers.
@@ -267,13 +316,14 @@ No external provider or LLM-response evaluation is authorized or needed. Interac
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Product behavior | Correct run/segment/terminal semantics | Explicit choice for follow-up timing, cancellation, failure, interruption, recovery, run-wide stale-event retirement, and restart reconstruction | Implementation could not infer presentation or lifecycle policy from the old classifier | No bypass; user decisions are recorded in P1-P11 and D8-D9 | Confirmed in this task, including the 2026-07-25 resume authorization | Clear | Implement exactly this plan |
+| Product behavior | Correct run/segment/terminal semantics | Explicit choice for follow-up timing, cancellation, failure, interruption, recovery, settled-run immutability, reconstruction, attached runs, and selection | Implementation could not infer presentation or lifecycle policy from the old classifier | No bypass; user decisions are recorded in P1-P11 and D8-D14 | Confirmed in this task, including the 2026-07-25 clean-reimplementation authorization | Clear | Implement exactly this plan from the clean production baseline |
+| Inherited dirty candidate | Minimal, reviewable implementation | Authorization to patch versus replace approximately 3.6K net production lines across 18 files | The accumulated candidate materially exceeds the required mechanism and remains unvalidated | No bypass; candidate is evidence only and wholesale transplant is rejected | User authorized clean reimplementation from `09e1266c` | Clear; not an implementation candidate | Next implementation restores production paths to `09e1266c`, then re-authors only independently justified changes |
 | Exact selected-sidecar artifact | P6-P9 persistence and recovery claims | Runnable current-RID custom sidecar and normal provisioning dependencies | Static source evidence cannot prove compiled artifact behavior | No fake/official/ambient sidecar substitute | Current repo policy already requires exact artifact proof | Pending engineering validation, not a manual blocker | Run helper-driven `Risk=RuntimeSidecar`; report exact blocker if provisioning fails |
 | External provider/LLM behavior | None; response quality is not acceptance | None | Repository policy prohibits model-response evaluation tests | No bypass; deterministic provider/application proof only | Not needed | Clear | Do not contact an external provider or evaluate response meaning |
 | Interactive/manual UI | Manual desktop visual/accessibility confirmation | Separate operator-owned UI checkpoint if later desired | WSL agent must not launch Windows UI or use interop; formal accessibility is later policy | Automated headless/rendering/scroll proof; no manual claim | No manual checkpoint requested | Clear for local implementation | Report manual Windows UI/accessibility as not run |
 | Publication/merge/cleanup | Remote integration | Explicit later push/closeout authorization | Current request authorizes local plan/implementation only | No bypass | Not requested | Clear for local task | Keep validated work in local task commit; do not push |
 
-Manual blocker/bypass ledger: clear for plan creation and local implementation. Exact sidecar validation remains pending engineering work, not a bypass.
+Manual blocker/bypass ledger: clear for this plan-only handoff and the authorized clean implementation route. The inherited dirty source remains unvalidated and must not be treated as the candidate to finish. Exact sidecar validation remains pending engineering work, not a bypass.
 
 ## Expansion Options
 
@@ -284,19 +334,29 @@ Manual blocker/bypass ledger: clear for plan creation and local implementation. 
 
 ## Decisions For Review
 
-- D1-D9 are planned and grounded in explicit user behavior plus current production/source evidence. D8-D9 are explicitly authorized resume constraints as of 2026-07-25.
-- No adopted technical limit or alternate path exists.
-- The fail-visible invalid-provenance rule in D3 is the only material safe default: ambiguous marked content remains visible and uncollapsed rather than being hidden or attached to a guessed run.
+- D1-D7 remain unchanged.
+- D8-D9 now lock behavioral settled-run immutability and persisted semantic reconstruction; neither requires complete transient-alias tracking, alias registries, retired alias-to-root maps, or restart alias reconstruction.
+- D10 preserves the existing Candidate-B/current-submission coordinator only.
+- D11 locks prospective semantic admission before mutation on the existing serialized lane.
+- D12 locks separate negative-first and successful-final terminal predicates.
+- D13 keeps unmarked attached runs legacy/raw and preserves the ordinary active-follow-up contract except where P1-P11 directly requires change.
+- D14 locks the exact-containing-Working-group selection exception and rejects general recursive selection machinery.
+- Reduction review rejects patching/transplanting the approximately 3.6K-net/18-file unvalidated dirty candidate; implementation re-authors the retained concepts from clean `09e1266c` production source.
+- No adopted technical limit, retry, polling route, compatibility migration, public run API, journal/second store, upstream/sidecar change, Developer Tools, or alternate execution path exists.
+- The fail-visible invalid-provenance rule in D3/D11 is the only material safe default: ambiguous marked content remains visible and uncollapsed rather than being hidden or attached to a guessed run.
 
 ## 2026-07-25 Locked Resume Handoff
 
-The next implementation prompt must resume from D8-D9 rather than rediscovering or renegotiating the terminal lineage and recovery model:
+The next implementation prompt must use this authorization without rediscovering or renegotiating the mechanism:
 
-1. Runtime—not Controls—tracks every accepted prompt occurrence and authoritative source alias for the active overall run.
-2. Follow-ups extend that run-wide lineage; they never replace earlier occurrence identities.
-3. Authoritative settlement retires the entire lineage, and all later events for any retired identity are ignored.
-4. Restart/reattach reconstructs the lineage from persisted D1-marked ordinary messages before projecting the completed run.
-5. Successful final output produces segmented `Working` regions; durable known cancel/failure retains its exact outcome; genuinely unfinished non-resumable recovery produces deterministic interruption.
-6. Controls remains a renderer of the normalized Runtime projection. No UI-only run state, second transcript body store, run journal, polling, or public run API is authorized.
+1. Preserve this plan commit, but conceptually restart production work from clean source at `09e1266c`. The inherited approximately 3.6K-net/18-file dirty candidate is unvalidated evidence only; restore it away and do not patch or transplant it wholesale.
+2. Preserve the tested Candidate-B coordinator. Reuse only existing `SubmittedPromptTurnState` for the current submission; add no run-wide occurrence graph, alias registry, retired alias-to-root map, or convergence cloning.
+3. Persist and strictly validate D1. Before mutation on the existing serialized lane, prospectively admit valid active/new-root semantic events, ignore proven settled-root events, fail visible for invalid D1, and leave unknown no-D1 aliases unadmitted until authority exists.
+4. Implement one small projector over coherent normalized semantic rows. Keep marked active runs raw; page across compact markers to the run root; on settlement project chronological segments, continuation rows, and the root outcome with stable IDs.
+5. Evaluate explicit/durable cancellation, failure, and interruption before success and without active-tool completion. Keep unresolved work inside Working. Success requires Ready, no busy state, no pending deltas, and no active tools.
+6. Restart/reattach reconstructs marked membership, chronological segments, and durable outcome meaning from persisted ordinary messages plus D1. Preserve exact durable success/cancel/failure/interruption; convert only genuinely unfinished idle non-resumable marked runs to deterministic interruption. Do not reconstruct transient aliases; snapshots stay body-free.
+7. Keep unmarked attached runs legacy/raw and never retroactively absorb them into deferred-collapse grouping. Do not silently remove the current ordinary active-follow-up contract unless P1-P11 requires it.
+8. Controls receives only coherent normalized semantic rows and stable display IDs. It does not parse D1 or own physical aliases. Keep new Working groups collapsed, except that an actively focused nonempty selection expands only its exact containing group and is restored; focus-only falls back to disclosure without expansion.
+9. Retain only minimal continuation/outcome UI and successful-final unread. Add no public run API, journal/second store, polling/retry, compatibility migration, upstream/sidecar change, Developer Tools, or new technical limit.
 
-This authorization resolves the prior human-decision blocker. Production source remains unvalidated and must still complete source repair, focused review, QA, documentation, and the normal local task commit.
+This authorization resolves the prior human-decision blocker. No implementation or product validation item is complete. The current dirty source remains unvalidated and must not be treated as the candidate to finish; the next owner must first restore the authorized production baseline, then re-author, test, document, validate, review, and create the normal implementation handoff commit.
