@@ -7756,14 +7756,17 @@ public sealed class OpenCodeRuntimeSessionTests
     public async Task CompletedCompactionsProjectNewestSummaryTopLevelAndPredecessorOnceInSelectedRegion()
     {
         using var server = new FakeOpenCodeServer();
-        var firstBody = server.CreateUserMessage("msg-region-1", "first compacted body");
-        var firstMarker = server.CreateCompactionMessage("marker-1");
+        const string firstBodyMessageId = "msg-region-1";
+        var firstBody = server.CreateUserMessage(firstBodyMessageId, "first compacted body");
+        const string firstMarkerMessageId = "marker-message-1";
+        const string firstMarkerPartId = "marker-part-1";
+        var firstMarker = server.CreateCompactionMessage(firstMarkerMessageId, firstMarkerPartId);
         var first = server.CreateArchiveDescriptor(
             "region-1",
             "revision-1",
-            "marker-1",
+            firstMarkerMessageId,
             null,
-            "msg-region-1",
+            firstBodyMessageId,
             [firstBody]);
         var firstSummary = server.CreateSummaryMessage(first.SummaryMessageId, "first authoritative summary", first.MarkerId);
         server.SetCompactionCatalogDescriptors(first);
@@ -7779,15 +7782,22 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.Equal(first.SummaryMessageId, firstTopLevelSummary.Message.Id);
         Assert.True(firstTopLevelSummary.Message.Metadata.IsSummaryMessage);
 
-        var secondBody = server.CreateUserMessage("msg-region-2", "second compacted body");
-        var secondMarker = server.CreateCompactionMessage("marker-2");
+        var replay = server.CreateReplayMessage(
+            "msg-region-2-replay",
+            "replayed first compacted body",
+            firstBodyMessageId,
+            first.MarkerId);
+        var continuation = server.CreateSyntheticContinueMessage("msg-region-2-continuation", first.MarkerId);
+        const string secondMarkerMessageId = "marker-message-2";
+        const string secondMarkerPartId = "marker-part-2";
+        var secondMarker = server.CreateCompactionMessage(secondMarkerMessageId, secondMarkerPartId);
         var second = server.CreateArchiveDescriptor(
             "region-2",
             "revision-2",
-            "marker-2",
+            secondMarkerMessageId,
             null,
             first.SummaryMessageId,
-            [firstSummary, secondBody]) with
+            [firstSummary, replay, continuation]) with
         {
             SemanticMessageCount = 1,
             PrecedingSummaryMessageId = first.SummaryMessageId,
@@ -7799,7 +7809,8 @@ public sealed class OpenCodeRuntimeSessionTests
             firstBody,
             firstMarker,
             firstSummary,
-            secondBody,
+            replay,
+            continuation,
             secondMarker,
             secondSummary,
         ]);
@@ -7822,12 +7833,27 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.True(
             history.SelectedCompactionRegion.Status == OpenCodeCompactionRegionBodyStatus.Complete,
             $"Selected region status was {history.SelectedCompactionRegion.Status}: {history.SelectedCompactionRegion.Error}");
+        Assert.Null(history.SelectedCompactionRegion.Error);
+        Assert.Equal(second.PhysicalMessageCount, history.SelectedCompactionRegion.Messages.Count);
+        Assert.Equal(second.SemanticMessageCount, history.SelectedCompactionRegion.Rows.Count);
+        var replayRow = Assert.Single(history.SelectedCompactionRegion.Rows);
+        Assert.Equal(OpenCodeTranscriptSemanticRowKind.Replay, replayRow.Kind);
+        Assert.Equal(firstBodyMessageId, replayRow.StableId);
+        Assert.Equal(replayRow.StableId, replayRow.SourceMessageId);
+        Assert.Equal(first.MarkerId, replayRow.OwnerMarkerId);
+        Assert.Equal("msg-region-2-replay", replayRow.Message.Id);
+        Assert.DoesNotContain(history.SelectedCompactionRegion.Rows, row => row.Message.Id == "msg-region-2-continuation");
+        Assert.Equal(
+            history.SelectedCompactionRegion.Rows.Count,
+            history.SelectedCompactionRegion.Rows.Select(static row => row.StableId).Distinct(StringComparer.Ordinal).Count());
         var predecessor = Assert.IsType<OpenCodeTranscriptSemanticRow>(history.SelectedCompactionRegion.PrecedingSummaryRow);
         Assert.Equal(first.SummaryMessageId, predecessor.StableId);
         Assert.Equal(first.SummaryMessageId, predecessor.Message.Id);
         Assert.True(predecessor.Message.Metadata.IsSummaryMessage);
         Assert.DoesNotContain(history.SelectedCompactionRegion.Rows, row => row.Message.Id == first.SummaryMessageId);
         Assert.DoesNotContain(history.SelectedCompactionRegion.Rows, row => row.Message.Id == second.SummaryMessageId);
+        var firstSelectionPhysicalIds = history.SelectedCompactionRegion.Messages.Select(static message => message.Id).ToArray();
+        var firstSelectionStableIds = history.SelectedCompactionRegion.Rows.Select(static row => row.StableId).ToArray();
 
         await history.SelectCompactionRegionAsync(null);
         await WaitUntilAsync(
@@ -7838,6 +7864,10 @@ public sealed class OpenCodeRuntimeSessionTests
         var rematerializedPredecessor = Assert.IsType<OpenCodeTranscriptSemanticRow>(history.SelectedCompactionRegion.PrecedingSummaryRow);
         Assert.Equal(first.SummaryMessageId, rematerializedPredecessor.Message.Id);
         Assert.DoesNotContain(history.SelectedCompactionRegion.Rows, row => row.Message.Id == first.SummaryMessageId);
+        Assert.Equal(firstSelectionPhysicalIds, history.SelectedCompactionRegion.Messages.Select(static message => message.Id));
+        Assert.Equal(firstSelectionStableIds, history.SelectedCompactionRegion.Rows.Select(static row => row.StableId));
+        Assert.Equal(second.PhysicalMessageCount, history.SelectedCompactionRegion.Messages.Count);
+        Assert.Equal(second.SemanticMessageCount, history.SelectedCompactionRegion.Rows.Count);
         Assert.Equal(second.SummaryMessageId, Assert.Single(history.TranscriptBaseline.CurrentRows).Message.Id);
 
         server.SetRevertMessageId(second.MarkerId);
@@ -7870,6 +7900,41 @@ public sealed class OpenCodeRuntimeSessionTests
         var restoredHistory = (IOpenCodeTranscriptHistorySession)restoredSession;
         Assert.Equal([first.MarkerId, second.MarkerId], restoredHistory.TranscriptBaseline.Regions.Select(static region => region.MarkerId));
         Assert.Equal(second.SummaryMessageId, Assert.Single(restoredHistory.TranscriptBaseline.CurrentRows).Message.Id);
+    }
+
+    [Fact]
+    public async Task NoCatalogLiveCompactionUsesContainingMessageIdentityForReplayOwnership()
+    {
+        using var server = new FakeOpenCodeServer();
+        const string sourceMessageId = "msg-live-source";
+        const string markerMessageId = "msg-live-marker";
+        const string markerPartId = "part-live-marker";
+        Assert.NotEqual(markerMessageId, markerPartId);
+        var source = server.CreateUserMessage(sourceMessageId, "canonical source");
+        server.SetMessages(server.SessionId, [source]);
+        await using var session = await server.CreateSessionAsync();
+
+        server.SetMessages(server.SessionId,
+        [
+            source,
+            server.CreateCompactionMessage(markerMessageId, markerPartId, overflow: true),
+            server.CreateReplayMessage("msg-live-replay", "canonical replay", sourceMessageId, markerMessageId),
+        ]);
+        server.PushConfiguredTranscriptEvents(session.SessionId);
+
+        await WaitUntilAsync(
+            () => session.TranscriptBaseline.CurrentRows.Count == 1
+                  && session.TranscriptBaseline.CurrentRows[0].Kind == OpenCodeTranscriptSemanticRowKind.Replay,
+            TimeSpan.FromSeconds(3));
+
+        Assert.Empty(session.TranscriptBaseline.Regions);
+        var replay = Assert.Single(session.TranscriptBaseline.CurrentRows);
+        Assert.Equal(sourceMessageId, replay.StableId);
+        Assert.Equal(sourceMessageId, replay.SourceMessageId);
+        Assert.Equal(markerMessageId, replay.OwnerMarkerId);
+        Assert.Equal("msg-live-replay", replay.Message.Id);
+        Assert.NotEqual(markerPartId, replay.OwnerMarkerId);
+        Assert.NotEqual(OpenCodeSessionState.Faulted, session.State);
     }
 
     [Theory]
@@ -8836,8 +8901,8 @@ public sealed class OpenCodeRuntimeSessionTests
                 var tail = scenario switch
                 {
                     "completed-tool" => server.CreateToolMessage("msg-post-tool", "call-tool", "bash", "completed"),
-                    "replay-wait" => server.CreateReplayMessage("msg-replay", "continue after overflow", "msg-user"),
-                    "continue-wait" => server.CreateSyntheticContinueMessage("msg-continue"),
+                    "replay-wait" => server.CreateReplayMessage("msg-replay", "continue after overflow", "msg-user", "msg-compact"),
+                    "continue-wait" => server.CreateSyntheticContinueMessage("msg-continue", "msg-compact"),
                     "ambiguous-assistant" => server.CreateAssistantMessage("msg-empty-assistant", string.Empty, "msg-summary"),
                     _ => throw new ArgumentOutOfRangeException(nameof(scenario), scenario, null),
                 };
@@ -14133,7 +14198,7 @@ public sealed class OpenCodeRuntimeSessionTests
             };
         }
 
-        public object CreateCompactionMessage(string id, string? markerId = null, string? tailStartId = null, bool overflow = false)
+        public object CreateCompactionMessage(string id, string? partId = null, string? tailStartId = null, bool overflow = false)
         {
             return new
             {
@@ -14151,7 +14216,7 @@ public sealed class OpenCodeRuntimeSessionTests
                 {
                     new
                     {
-                        id = markerId,
+                        id = partId,
                         messageID = id,
                         sessionID = SessionId,
                         type = "compaction",
@@ -14227,7 +14292,7 @@ public sealed class OpenCodeRuntimeSessionTests
             };
         }
 
-        public object CreateSyntheticContinueMessage(string id, string ownerMarkerId = "marker-1")
+        public object CreateSyntheticContinueMessage(string id, string ownerMarkerId)
         {
             return new
             {
@@ -14261,7 +14326,7 @@ public sealed class OpenCodeRuntimeSessionTests
             };
         }
 
-        public object CreateReplayMessage(string id, string text, string sourceMessageId, string ownerMarkerId = "marker-1")
+        public object CreateReplayMessage(string id, string text, string sourceMessageId, string ownerMarkerId)
         {
             return new
             {
