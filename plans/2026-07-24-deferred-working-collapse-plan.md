@@ -89,6 +89,8 @@ Generation 2 is viable because the exact selected sidecar already provides one s
 | D5 | Terminal outcomes use deterministic synthetic identities derived from run root/outcome kind; continuation identities derive from the follow-up prompt ID; `Working` identities derive from the segment prompt ID. | Stable, privacy-safe IDs make refresh/recovery idempotent and preserve expansion/viewport ownership without text matching. |
 | D6 | Reuse existing Runtime terminal-message sanitization and Controls terminal-notice families. Add no icon, glyph, new role rail, card interaction, nested scroller, or dedicated action. | The UI precedent favors compact text, existing resources, and no new metaphor. |
 | D7 | Build and publish one coherent Runtime baseline before notifying Controls. First preserve the existing synchronous UI-thread reconciliation; add a narrow batch/reset collection seam only if focused proof demonstrates an observable intermediate projection. | This satisfies no-raw-recovery behavior without pre-authorizing another collection abstraction. |
+| D8 | Runtime owns one run-scoped lineage of every accepted root/follow-up occurrence identity and every authoritative source alias reached for those occurrences. A follow-up extends that lineage instead of replacing it. At any authoritative terminal result, Runtime retires the complete lineage and ignores later message, part, delta, removal, refresh, or replay events for those retired identities. A new root, session reset, deletion, or disposal clears the prior active lineage without affecting the retired identities still needed to reject stale events. | The user explicitly authorized this route on 2026-07-25. It fixes the reviewed failure where only the latest follow-up was protected after settlement. The lineage is internal Runtime state, not UI state, a public contract, a database, or another transcript body store. |
+| D9 | Restart and reattach reconstruction use persisted ordinary messages plus D1 metadata to rebuild the complete run and its prompt/source identity lineage. A persisted successful final projects the requested segmented `Working` regions; a durable known cancellation/failure projects its exact outcome; a genuinely unfinished non-resumable run projects one deterministic `Response interrupted` outcome. Runtime rebuilds stale-event suppression from the reconstructed completed run before publishing, and Controls only renders that normalized projection. | The user explicitly authorized this recovery rule on 2026-07-25. No UI-only memory, second body store, or run journal is allowed. If an exact prior terminal cause is not durably knowable, interruption is the honest recovery outcome rather than a guessed cancellation or failure. |
 
 No technical size/count/time limit or alternate execution route is introduced. The metadata value is one existing message ID validated by the existing bounded identifier grammar.
 
@@ -179,6 +181,8 @@ The selected sidecar remains unchanged. Exact current-RID artifact validation is
 ### Phase 3 — Complete terminal and recovery outcomes
 
 - Route successful final, confirmed cancel, explicit failure, and interruption through one run-level terminal projection seam.
+- Retain every accepted root/follow-up occurrence and authoritative source alias in the run-scoped D8 lineage; follow-up admission extends rather than replaces that lineage.
+- On every authoritative terminal path—including an already-present outcome—retire the complete lineage before later events can mutate the settled run.
 - Cover direct events, managed hub events, status refresh, MessageAborted, reattach, process/session terminal ownership, and command-failure recovery.
 - Ensure pending message deltas settle before terminal projection and no later stale snapshot restores raw active rows.
 - Keep visual detach, hidden controls, retained runners, and transient reconnect non-terminal.
@@ -215,8 +219,9 @@ The selected sidecar remains unchanged. Exact current-RID artifact validation is
 | Parent mismatch | Assistant parent IDs remaining on the root do not merge chronological segments. |
 | Cancellation | Before text, after partial text, and during tools; all partial work moves into Working and one `Response stopped by user` remains visible. Cover SSE idle, MessageAborted, and refresh-only settlement. |
 | Failure/interruption | Safe detail preserved, unsafe detail sanitized/omitted, process/session terminal interruption shown once, and reattach interruption reconstructs once. |
+| Run-wide retirement | Root plus multiple follow-ups retain every public/raw/authoritative source identity through settlement. After success, cancel, failure, interruption, or an already-present terminal outcome, delayed message/part/delta/removal/refresh events for any occurrence are ignored, while a new run remains unaffected. |
 | Non-terminal lifecycle | Hide/detach/workspace switch and recoverable Runtime reconnect leave the run raw and active. |
-| Persistence | Exact selected-sidecar round trip through prompt commit, paged reattach, ordinary compaction, overflow replay, and repeated recovery. |
+| Persistence | Exact selected-sidecar round trip through prompt commit, paged reattach, ordinary compaction, overflow replay, and repeated recovery. Restart rebuilds the complete D8 lineage from D1-marked persisted messages before terminal projection and stale-event suppression. |
 | Compaction | Active marked run spanning one or more compact regions remains complete and raw; terminal projection is complete; selected history has no duplicate physical rows. |
 | Historical stability | Prior unmarked completed turns and selected regions retain stable row IDs/order/default collapse and revert/unrevert behavior. |
 | Controls | Exact wording, no icons/actions on continuation, terminal copy eligibility, no focus theft, stable expansion/tool detail/diagnostics/unread/viewport, narrow width, and no nested scroller. |
@@ -246,6 +251,7 @@ No external provider or LLM-response evaluation is authorized or needed. Interac
 - [x] Verify the exact selected sidecar's existing persisted text-part metadata carrier and compaction/replay round trip without initializing the submodule.
 - [x] Select the generation-2 run-root metadata and chronological segment route.
 - [x] Create this dated plan with the required manual ledger and plan routing entry.
+- [x] Record the user's 2026-07-25 authorization of D8 run-wide retirement and D9 restart/reattach reconstruction for the next implementation prompt.
 - [ ] Replace the rejected generation-1 source candidate.
 - [ ] Implement and prove private run-root provenance across optimistic, persisted, paged, replayed, and reattached prompt paths.
 - [ ] Implement the active-raw and terminal segmented run projector.
@@ -261,7 +267,7 @@ No external provider or LLM-response evaluation is authorized or needed. Interac
 
 | Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Product behavior | Correct run/segment/terminal semantics | Explicit choice for follow-up timing, cancellation, failure, interruption, and recovery | Implementation could not infer presentation policy from the old classifier | No bypass; user decisions are recorded in P1-P11 | Confirmed in this task | Clear | Implement exactly this plan |
+| Product behavior | Correct run/segment/terminal semantics | Explicit choice for follow-up timing, cancellation, failure, interruption, recovery, run-wide stale-event retirement, and restart reconstruction | Implementation could not infer presentation or lifecycle policy from the old classifier | No bypass; user decisions are recorded in P1-P11 and D8-D9 | Confirmed in this task, including the 2026-07-25 resume authorization | Clear | Implement exactly this plan |
 | Exact selected-sidecar artifact | P6-P9 persistence and recovery claims | Runnable current-RID custom sidecar and normal provisioning dependencies | Static source evidence cannot prove compiled artifact behavior | No fake/official/ambient sidecar substitute | Current repo policy already requires exact artifact proof | Pending engineering validation, not a manual blocker | Run helper-driven `Risk=RuntimeSidecar`; report exact blocker if provisioning fails |
 | External provider/LLM behavior | None; response quality is not acceptance | None | Repository policy prohibits model-response evaluation tests | No bypass; deterministic provider/application proof only | Not needed | Clear | Do not contact an external provider or evaluate response meaning |
 | Interactive/manual UI | Manual desktop visual/accessibility confirmation | Separate operator-owned UI checkpoint if later desired | WSL agent must not launch Windows UI or use interop; formal accessibility is later policy | Automated headless/rendering/scroll proof; no manual claim | No manual checkpoint requested | Clear for local implementation | Report manual Windows UI/accessibility as not run |
@@ -278,6 +284,19 @@ Manual blocker/bypass ledger: clear for plan creation and local implementation. 
 
 ## Decisions For Review
 
-- D1-D7 are planned and grounded in explicit user behavior plus current production/source evidence.
+- D1-D9 are planned and grounded in explicit user behavior plus current production/source evidence. D8-D9 are explicitly authorized resume constraints as of 2026-07-25.
 - No adopted technical limit or alternate path exists.
 - The fail-visible invalid-provenance rule in D3 is the only material safe default: ambiguous marked content remains visible and uncollapsed rather than being hidden or attached to a guessed run.
+
+## 2026-07-25 Locked Resume Handoff
+
+The next implementation prompt must resume from D8-D9 rather than rediscovering or renegotiating the terminal lineage and recovery model:
+
+1. Runtime—not Controls—tracks every accepted prompt occurrence and authoritative source alias for the active overall run.
+2. Follow-ups extend that run-wide lineage; they never replace earlier occurrence identities.
+3. Authoritative settlement retires the entire lineage, and all later events for any retired identity are ignored.
+4. Restart/reattach reconstructs the lineage from persisted D1-marked ordinary messages before projecting the completed run.
+5. Successful final output produces segmented `Working` regions; durable known cancel/failure retains its exact outcome; genuinely unfinished non-resumable recovery produces deterministic interruption.
+6. Controls remains a renderer of the normalized Runtime projection. No UI-only run state, second transcript body store, run journal, polling, or public run API is authorized.
+
+This authorization resolves the prior human-decision blocker. Production source remains unvalidated and must still complete source repair, focused review, QA, documentation, and the normal local task commit.
