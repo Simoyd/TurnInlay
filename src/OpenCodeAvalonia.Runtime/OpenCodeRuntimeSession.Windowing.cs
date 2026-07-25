@@ -396,15 +396,16 @@ public sealed partial class OpenCodeRuntimeSession
         {
             baseline = baseline with
             {
-                CurrentRows = OpenCodeTranscriptSemanticClassifier.Classify(
-                    ordered,
-                    partIds,
-                    ResolveCurrentSemanticOwnerMarkerId(ordered, visibleRegions),
-                    visibleRegions.LastOrDefault()?.SummaryMessageId,
-                    visibilityRevertMessageId,
-                    visibilityRevertPartId,
-                    existingReplaySourceIds,
-                    requireTopLevelSummary: visibleRegions.Count > 0),
+                CurrentRows = OpenCodeTerminalBoundedTranscriptProjector.Project(
+                    OpenCodeTranscriptSemanticClassifier.Classify(
+                        ordered,
+                        partIds,
+                        ResolveCurrentSemanticOwnerMarkerId(ordered, visibleRegions),
+                        visibleRegions.LastOrDefault()?.SummaryMessageId,
+                        visibilityRevertMessageId,
+                        visibilityRevertPartId,
+                        existingReplaySourceIds,
+                        requireTopLevelSummary: visibleRegions.Count > 0)),
             };
         }
         foreach (var message in ordered)
@@ -674,16 +675,17 @@ public sealed partial class OpenCodeRuntimeSession
         TranscriptBaseline = TranscriptBaseline with
         {
             Regions = visibleRegions,
-            CurrentRows = OpenCodeTranscriptSemanticClassifier.Classify(
-                currentMessages,
-                _livePartIdsByMessageId,
-                ResolveCurrentSemanticOwnerMarkerId(currentMessages, visibleRegions),
-                visibleRegions.LastOrDefault()?.SummaryMessageId,
-                _revertMessageId,
-                _revertPartId,
-                _knownExistingReplaySourceMessageIds
-                    .Where(id => !_removedLiveMessageRevisions.ContainsKey(id))
-                    .ToHashSet(StringComparer.Ordinal)),
+            CurrentRows = OpenCodeTerminalBoundedTranscriptProjector.Project(
+                OpenCodeTranscriptSemanticClassifier.Classify(
+                    currentMessages,
+                    _livePartIdsByMessageId,
+                    ResolveCurrentSemanticOwnerMarkerId(currentMessages, visibleRegions),
+                    visibleRegions.LastOrDefault()?.SummaryMessageId,
+                    _revertMessageId,
+                    _revertPartId,
+                    _knownExistingReplaySourceMessageIds
+                        .Where(id => !_removedLiveMessageRevisions.ContainsKey(id))
+                        .ToHashSet(StringComparer.Ordinal))),
         };
     }
 
@@ -887,15 +889,16 @@ public sealed partial class OpenCodeRuntimeSession
             cancellationToken).ConfigureAwait(false);
         var baseline = new OpenCodeTranscriptBaseline(visibleRegions)
         {
-            CurrentRows = OpenCodeTranscriptSemanticClassifier.Classify(
-                currentMessages,
-                partIds,
-                ResolveCurrentSemanticOwnerMarkerId(currentMessages, visibleRegions),
-                visibleRegions.LastOrDefault()?.SummaryMessageId,
-                revertMessageId,
-                revertPartId,
-                replaySourceExistence.ExistingIds,
-                requireTopLevelSummary: visibleRegions.Count > 0),
+            CurrentRows = OpenCodeTerminalBoundedTranscriptProjector.Project(
+                OpenCodeTranscriptSemanticClassifier.Classify(
+                    currentMessages,
+                    partIds,
+                    ResolveCurrentSemanticOwnerMarkerId(currentMessages, visibleRegions),
+                    visibleRegions.LastOrDefault()?.SummaryMessageId,
+                    revertMessageId,
+                    revertPartId,
+                    replaySourceExistence.ExistingIds,
+                    requireTopLevelSummary: visibleRegions.Count > 0)),
         };
         return new LiveMessageSnapshot(
             currentMessages,

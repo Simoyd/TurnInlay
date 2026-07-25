@@ -1107,6 +1107,32 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         }
     }
 
+    internal bool TryGetDirectWorkingPresentation(
+        string childMessageId,
+        out string hostMessageId,
+        out OpenCodeWorkingSpanViewItem working)
+    {
+        foreach (var host in Messages)
+        {
+            foreach (var block in host.Blocks)
+            {
+                if (block.Working is not { } candidate
+                    || !candidate.Messages.Any(child => string.Equals(child.Id, childMessageId, StringComparison.Ordinal)))
+                {
+                    continue;
+                }
+
+                hostMessageId = host.Id;
+                working = candidate;
+                return true;
+            }
+        }
+
+        hostMessageId = string.Empty;
+        working = null!;
+        return false;
+    }
+
     private void SetCompactionSummaryExpansion(OpenCodeCompactionSummaryViewItem target, bool isExpanded)
     {
         if (isExpanded && !target.CanRecall)

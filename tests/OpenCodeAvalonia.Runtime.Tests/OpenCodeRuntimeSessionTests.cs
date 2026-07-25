@@ -10933,6 +10933,92 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task CurrentHydrationAndLiveConvergenceUseTheSameTerminalBoundedProjection()
+    {
+        using var server = new FakeOpenCodeServer();
+        var epoch = DateTimeOffset.FromUnixTimeMilliseconds(1_760_000_000_000);
+        var promptA = server.CreateUserMessage("prompt-terminal-a", "Prompt A", epoch.AddSeconds(1));
+        var workingA = server.CreateAssistantMessage(
+            "working-terminal-a",
+            "Working A",
+            "prompt-terminal-a",
+            "tool-calls",
+            epoch.AddSeconds(2));
+        var promptB = server.CreateUserMessage("prompt-terminal-b", "Prompt B", epoch.AddSeconds(3));
+        var workingB = server.CreateAssistantMessage(
+            "working-terminal-b",
+            "Working B",
+            "prompt-terminal-a",
+            "tool-calls",
+            epoch.AddSeconds(4));
+        var finalB = server.CreateAssistantMessage(
+            "final-terminal-b",
+            "Final B",
+            "prompt-terminal-a",
+            "stop",
+            epoch.AddSeconds(5));
+        var promptC = server.CreateUserMessage("prompt-terminal-c", "Prompt C", epoch.AddSeconds(6));
+        var workingC1 = server.CreateAssistantMessage(
+            "working-terminal-c-1",
+            "Working C1",
+            "prompt-terminal-c",
+            "tool-calls",
+            epoch.AddSeconds(7));
+        var workingC2 = server.CreateAssistantMessage(
+            "working-terminal-c-2",
+            "Working C2",
+            "prompt-terminal-c",
+            "tool-calls",
+            epoch.AddSeconds(8));
+        server.SetMessages(server.SessionId, [promptA, workingA, promptB, workingB, finalB, promptC, workingC1, workingC2]);
+
+        await using var session = await server.CreateSessionAsync();
+        var history = (IOpenCodeTranscriptHistorySession)session;
+        var hydrated = history.TranscriptBaseline.CurrentRows;
+
+        Assert.Equal(
+            [
+                "prompt-terminal-a",
+                "working-terminal-a",
+                "Continued with follow-up",
+                "prompt-terminal-b",
+                "working-terminal-b",
+                "final-terminal-b",
+                "prompt-terminal-c",
+                "working-terminal-c-1",
+                "working-terminal-c-2",
+            ],
+            hydrated.Select(row => OpenCodeTerminalBoundedTranscriptProjector.IsContinuationMessage(row.Message)
+                ? OpenCodeTerminalBoundedTranscriptProjector.ContinuationText
+                : row.Message.Id));
+        Assert.Equal(OpenCodeTranscriptSemanticRowKind.Working, hydrated[1].Kind);
+        Assert.Equal(OpenCodeTranscriptSemanticRowKind.Working, hydrated[4].Kind);
+        Assert.Equal(OpenCodeTranscriptSemanticRowKind.Final, hydrated[5].Kind);
+        Assert.Equal(OpenCodeTranscriptSemanticRowKind.Ordinary, hydrated[7].Kind);
+        Assert.Equal(OpenCodeTranscriptSemanticRowKind.Ordinary, hydrated[8].Kind);
+
+        var finalC = server.CreateAssistantMessage(
+            "final-terminal-c",
+            "Final C",
+            "prompt-terminal-c",
+            "stop",
+            epoch.AddSeconds(9));
+        server.SetMessages(
+            session.SessionId,
+            [promptA, workingA, promptB, workingB, finalB, promptC, workingC1, workingC2, finalC]);
+        server.PushEvent("message.updated", new { sessionID = session.SessionId });
+
+        await WaitUntilAsync(
+            () => history.TranscriptBaseline.CurrentRows.Any(row => row.Message.Id == "final-terminal-c"),
+            TimeSpan.FromSeconds(3));
+        var converged = history.TranscriptBaseline.CurrentRows;
+        Assert.Equal(OpenCodeTranscriptSemanticRowKind.Working, Assert.Single(converged, row => row.Message.Id == "working-terminal-c-1").Kind);
+        Assert.Equal(OpenCodeTranscriptSemanticRowKind.Working, Assert.Single(converged, row => row.Message.Id == "working-terminal-c-2").Kind);
+        Assert.Equal(OpenCodeTranscriptSemanticRowKind.Final, Assert.Single(converged, row => row.Message.Id == "final-terminal-c").Kind);
+        Assert.Single(converged, row => OpenCodeTerminalBoundedTranscriptProjector.IsContinuationMessage(row.Message));
+    }
+
+    [Fact]
     public async Task AntiCorrelatedIdsAndTimestampsDriveCurrentSeamSelectedAndRevertMembership()
     {
         using var server = new FakeOpenCodeServer();

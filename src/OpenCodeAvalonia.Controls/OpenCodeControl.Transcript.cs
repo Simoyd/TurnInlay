@@ -280,6 +280,43 @@ public partial class OpenCodeControl
             : null;
     }
 
+    private string? GetFocusedSelectedTranscriptMessageId()
+    {
+        var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
+        if (focused is not SelectableTextBlock selectableText
+            || selectableText.SelectionStart == selectableText.SelectionEnd)
+        {
+            return null;
+        }
+
+        return TryGetTranscriptMessageGroup(selectableText)?.DataContext is OpenCodeMessageViewItem message
+            ? message.Id
+            : null;
+    }
+
+    private void ExpandWorkingPresentationContainingFocusedSelection(string? childMessageId)
+    {
+        if (childMessageId is null
+            || !_viewModel.TryGetDirectWorkingPresentation(childMessageId, out _, out var working)
+            || working.IsExpanded)
+        {
+            return;
+        }
+
+        _viewModel.SetTranscriptDetailExpansion(working, isExpanded: true);
+    }
+
+    private void RemapTranscriptViewportAnchorToWorkingPresentation()
+    {
+        if (_transcriptViewportAnchor is not { } anchor
+            || !_viewModel.TryGetDirectWorkingPresentation(anchor.MessageId, out var hostMessageId, out _))
+        {
+            return;
+        }
+
+        _transcriptViewportAnchor = new TranscriptViewportAnchor(hostMessageId, anchor.Y);
+    }
+
     private static SelectableTextBlock? TryGetTranscriptSelectableHitArea(Visual visual)
     {
         if (visual is SelectableTextBlock selectableText && selectableText.Classes.Contains("transcriptSelectableHitArea"))

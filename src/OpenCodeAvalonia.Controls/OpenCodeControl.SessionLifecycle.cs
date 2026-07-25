@@ -653,6 +653,9 @@ public partial class OpenCodeControl
 
     private void SyncFromSession(OpenCodeControlSyncScope scope)
     {
+        var focusedSelectedMessageId = scope.HasFlag(OpenCodeControlSyncScope.Transcript)
+            ? GetFocusedSelectedTranscriptMessageId()
+            : null;
         ReasoningFocusRestoreRequest? reasoningFocusRequest = null;
         var reasoningFocusGeneration = 0L;
         if (scope.HasFlag(OpenCodeControlSyncScope.Transcript))
@@ -711,6 +714,8 @@ public partial class OpenCodeControl
         }
 
         _viewModel.SyncFromSession(activeSession, scope, normalizedSessionBoundTasks ?? _lastPublishedSessionBoundTasks, EffectiveFeatureToggles(), DiagnosticsEnabled, AllowsOperatorInput, IsInteractive, AllowsMonitorChildSessionApprovalActions, HeaderTitle);
+        ExpandWorkingPresentationContainingFocusedSelection(focusedSelectedMessageId);
+        RemapTranscriptViewportAnchorToWorkingPresentation();
         RestoreReasoningFocus(reasoningFocusRequest, reasoningFocusGeneration);
         RestoreToolFocus(toolFocusRequest, toolFocusGeneration);
         RestoreCompactionFocus(compactionFocusRequest);

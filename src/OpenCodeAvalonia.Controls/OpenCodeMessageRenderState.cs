@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using OpenCodeAvalonia.Core;
+using OpenCodeAvalonia.Runtime;
 
 namespace OpenCodeAvalonia.Controls;
 
@@ -224,6 +225,34 @@ internal sealed class OpenCodeMessageRenderState
                 Array.Empty<OpenCodeDiagnosticViewItem>(),
                 OpenCodeMessageActionAvailability.None,
                 summaryPart.SummaryPreview,
+                null,
+                false,
+                false,
+                false,
+                false,
+                null);
+        }
+
+        if (OpenCodeTerminalBoundedTranscriptProjector.IsContinuationMessage(message))
+        {
+            return new OpenCodeMessageRenderState(
+                fingerprint,
+                nameof(OpenCodeMessageRole.Assistant),
+                string.Empty,
+                false,
+                Array.Empty<string>(),
+                Array.Empty<OpenCodeTextBlockViewItem>(),
+                [OpenCodeTranscriptBlockViewItem.CreatePassiveContinuation(
+                    message.Id,
+                    OpenCodeTerminalBoundedTranscriptProjector.ContinuationText)],
+                Array.Empty<string>(),
+                Array.Empty<OpenCodeToolDetailViewItem>(),
+                Array.Empty<OpenCodeCompactionMarkerViewItem>(),
+                Array.Empty<OpenCodeSessionReference>(),
+                Array.Empty<OpenCodeExternalTargetViewItem>(),
+                Array.Empty<OpenCodeDiagnosticViewItem>(),
+                OpenCodeMessageActionAvailability.None,
+                string.Empty,
                 null,
                 false,
                 false,

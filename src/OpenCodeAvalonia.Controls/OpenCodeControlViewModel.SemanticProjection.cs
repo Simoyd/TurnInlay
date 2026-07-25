@@ -1,4 +1,5 @@
 using OpenCodeAvalonia.Core;
+using OpenCodeAvalonia.Runtime;
 
 namespace OpenCodeAvalonia.Controls;
 
@@ -34,7 +35,9 @@ internal sealed partial class OpenCodeControlViewModel
             .ToHashSet(StringComparer.Ordinal);
         return historySession.TranscriptBaseline.Regions
             .Select((descriptor, ordinal) => CreateCompactionRegionMessage(descriptor, ordinal))
-            .Concat(ProjectSemanticTranscriptRows(historySession.TranscriptBaseline.CurrentRows))
+            .Concat(ProjectSemanticTranscriptRows(
+                historySession.TranscriptBaseline.CurrentRows,
+                groupWorkingByPrompt: true))
             .Concat(source.Where(message => !representedMessageIds.Contains(message.Id) && IsRuntimePresentationSupplement(message)))
             .ToArray();
     }
@@ -46,29 +49,56 @@ internal sealed partial class OpenCodeControlViewModel
             && source is "opencodeavalonia_runtime_prompt_error" or "opencodeavalonia_runtime_prompt_interrupted");
 
     internal static IReadOnlyList<OpenCodeMessage> ProjectSemanticTranscriptRows(
-        IReadOnlyList<OpenCodeTranscriptSemanticRow> rows)
+        IReadOnlyList<OpenCodeTranscriptSemanticRow> rows,
+        bool groupWorkingByPrompt = false)
     {
         var projected = new List<OpenCodeMessage>(rows.Count);
+        string? promptStableId = null;
         for (var index = 0; index < rows.Count; index++)
         {
             var row = rows[index];
+            if (groupWorkingByPrompt && OpenCodeTerminalBoundedTranscriptProjector.IsRealPrompt(row))
+            {
+                promptStableId = row.StableId;
+            }
+
             if (row.Kind != OpenCodeTranscriptSemanticRowKind.Working)
+            {
+                projected.Add(row.Message with { Id = row.StableId });
+                if (groupWorkingByPrompt && row.Kind == OpenCodeTranscriptSemanticRowKind.Final)
+                {
+                    promptStableId = null;
+                }
+
+                continue;
+            }
+
+            var ownerId = groupWorkingByPrompt
+                ? promptStableId
+                : row.SourceMessageId ?? row.StableId;
+            if (string.IsNullOrWhiteSpace(ownerId)
+                || groupWorkingByPrompt
+                && !OpenCodeTerminalBoundedTranscriptProjector.HasVisibleWork(row.Message))
             {
                 projected.Add(row.Message with { Id = row.StableId });
                 continue;
             }
 
-            var ownerId = row.SourceMessageId ?? row.StableId;
             var children = new List<OpenCodeMessage> { row.Message };
             while (index + 1 < rows.Count
                    && rows[index + 1] is { Kind: OpenCodeTranscriptSemanticRowKind.Working } next
-                   && string.Equals(next.SourceMessageId ?? next.StableId, ownerId, StringComparison.Ordinal))
+                   && (groupWorkingByPrompt
+                       ? OpenCodeTerminalBoundedTranscriptProjector.HasVisibleWork(next.Message)
+                       : string.Equals(next.SourceMessageId ?? next.StableId, ownerId, StringComparison.Ordinal)))
             {
                 children.Add(next.Message);
                 index++;
             }
 
-            projected.Add(CreateWorkingMessage(ownerId, children, row.Message.CreatedAt));
+            var spanId = groupWorkingByPrompt
+                ? row.StableId
+                : OpenCodeTranscriptProjectionKeys.SpanPre;
+            projected.Add(CreateWorkingMessage(ownerId, spanId, children, row.Message.CreatedAt));
         }
 
         return projected;
@@ -87,7 +117,7 @@ internal sealed partial class OpenCodeControlViewModel
             return owners;
         }
 
-        AddProjectionPresentationOwnerIds(owners, history.TranscriptBaseline.CurrentRows);
+        AddCurrentProjectionPresentationOwnerIds(owners, history.TranscriptBaseline.CurrentRows);
         AddProjectionPresentationOwnerIds(owners, history.SelectedCompactionRegion.Rows);
         if (history.SelectedCompactionRegion.PrecedingSummaryRow is { } predecessor)
         {
@@ -96,6 +126,38 @@ internal sealed partial class OpenCodeControlViewModel
 
         owners.ExceptWith(history.PhysicallyRetiredTranscriptOwnerIds);
         return owners;
+    }
+
+    private static void AddCurrentProjectionPresentationOwnerIds(
+        ISet<string> owners,
+        IEnumerable<OpenCodeTranscriptSemanticRow> rows)
+    {
+        string? promptStableId = null;
+        foreach (var row in rows)
+        {
+            if (OpenCodeTerminalBoundedTranscriptProjector.IsRealPrompt(row))
+            {
+                promptStableId = row.StableId;
+            }
+
+            if (row.Kind == OpenCodeTranscriptSemanticRowKind.Working
+                && promptStableId is not null
+                && OpenCodeTerminalBoundedTranscriptProjector.HasVisibleWork(row.Message))
+            {
+                AddProjectionOwner(owners, promptStableId);
+                AddProjectionOwner(owners, row.StableId);
+                AddProjectionOwner(owners, row.Message.Id);
+            }
+            else
+            {
+                AddProjectionOwner(owners, row.StableId);
+            }
+
+            if (row.Kind == OpenCodeTranscriptSemanticRowKind.Final)
+            {
+                promptStableId = null;
+            }
+        }
     }
 
     private static void AddProjectionPresentationOwnerIds(
@@ -137,10 +199,11 @@ internal sealed partial class OpenCodeControlViewModel
 
     private static OpenCodeMessage CreateWorkingMessage(
         string ownerId,
+        string spanId,
         IReadOnlyList<OpenCodeMessage> children,
         DateTimeOffset createdAt) =>
         new(
-            OpenCodeTranscriptProjectionKeys.CreateWorkingMessageId(ownerId, OpenCodeTranscriptProjectionKeys.SpanPre),
+            OpenCodeTranscriptProjectionKeys.CreateWorkingMessageId(ownerId, spanId),
             OpenCodeMessageRole.Assistant,
             createdAt,
             [new OpenCodeWorkingSpanMessagePart(children)],

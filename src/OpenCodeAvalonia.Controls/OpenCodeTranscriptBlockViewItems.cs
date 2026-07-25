@@ -32,7 +32,8 @@ internal sealed class OpenCodeTranscriptBlockViewItem
         OpenCodeSessionReference? childSession,
         OpenCodeExternalTargetViewItem? file,
         bool hostsMessageActionCluster,
-        bool allowsGranularActions = true)
+        bool allowsGranularActions = true,
+        bool isPassiveContinuation = false)
     {
         Key = key;
         MessageId = messageId;
@@ -50,6 +51,7 @@ internal sealed class OpenCodeTranscriptBlockViewItem
         File = file;
         HostsMessageActionCluster = hostsMessageActionCluster;
         AllowsGranularActions = allowsGranularActions;
+        IsPassiveContinuation = isPassiveContinuation;
     }
     public string Key { get; }
     public string MessageId { get; }
@@ -67,6 +69,7 @@ internal sealed class OpenCodeTranscriptBlockViewItem
     public OpenCodeExternalTargetViewItem? File { get; }
     public bool HostsMessageActionCluster { get; }
     public bool AllowsGranularActions { get; }
+    public bool IsPassiveContinuation { get; }
     public bool IsWorking => Kind == OpenCodeTranscriptBlockKind.Working;
     public bool IsCompactionSummary => Kind == OpenCodeTranscriptBlockKind.CompactionSummary;
     public bool IsGeneratedContext => Kind == OpenCodeTranscriptBlockKind.GeneratedContext;
@@ -77,6 +80,7 @@ internal sealed class OpenCodeTranscriptBlockViewItem
     public bool IsChildSession => Kind == OpenCodeTranscriptBlockKind.ChildSession;
     public bool IsFile => Kind == OpenCodeTranscriptBlockKind.File;
     public bool IsProtocolNotice => Kind == OpenCodeTranscriptBlockKind.ProtocolNotice;
+    public bool IsSelectableProtocolNotice => IsProtocolNotice && !IsPassiveContinuation;
     public bool IsPromptError => Kind == OpenCodeTranscriptBlockKind.PromptError;
     public bool IsPromptInterrupted => Kind == OpenCodeTranscriptBlockKind.PromptInterrupted;
     public string ProtocolNoticeText => TextBlocks.Count > 0 ? TextBlocks[0].DisplayText : string.Empty;
@@ -88,7 +92,7 @@ internal sealed class OpenCodeTranscriptBlockViewItem
         {
             return this;
         }
-        return new OpenCodeTranscriptBlockViewItem(Key, MessageId, Kind, TextBlocks, TextForCopy, Working, CompactionSummary, GeneratedContext, Reasoning, Tool, Compaction, ChildSession, File, true, AllowsGranularActions);
+        return new OpenCodeTranscriptBlockViewItem(Key, MessageId, Kind, TextBlocks, TextForCopy, Working, CompactionSummary, GeneratedContext, Reasoning, Tool, Compaction, ChildSession, File, true, AllowsGranularActions, IsPassiveContinuation);
     }
     public static OpenCodeTranscriptBlockViewItem CreateWorking(string workId, OpenCodeWorkingSpanViewItem working)
     {
@@ -129,6 +133,10 @@ internal sealed class OpenCodeTranscriptBlockViewItem
     public static OpenCodeTranscriptBlockViewItem CreateProtocolNotice(string messageId, string text)
     {
         return new OpenCodeTranscriptBlockViewItem(OpenCodeTranscriptProjectionKeys.CreateProtocolNoticeBlockKey(messageId), messageId, OpenCodeTranscriptBlockKind.ProtocolNotice, [OpenCodeTextBlockViewItem.CreateParagraph(messageId, text)], null, null, null, null, null, null, null, null, null, false);
+    }
+    public static OpenCodeTranscriptBlockViewItem CreatePassiveContinuation(string messageId, string text)
+    {
+        return new OpenCodeTranscriptBlockViewItem(OpenCodeTranscriptProjectionKeys.CreateProtocolNoticeBlockKey(messageId), messageId, OpenCodeTranscriptBlockKind.ProtocolNotice, [OpenCodeTextBlockViewItem.CreateParagraph(messageId, text)], null, null, null, null, null, null, null, null, null, false, false, true);
     }
     public static OpenCodeTranscriptBlockViewItem CreatePromptError(string messageId, int ordinal, string text)
     {

@@ -3,7 +3,7 @@
 Date: 2026-07-24
 Last revised: 2026-07-25
 
-Status: **implementation-ready; failed production candidates must be removed before implementation; tests, documentation, validation, and local handoff pending**
+Status: **QA complete locally; focused, build, fast, sidecar-aware risk, all-slow, hygiene, and task-branch handoff are complete; publication not requested**
 
 Authority: the user's latest decision in this task supersedes the earlier run-root/D1, prospective-admission, inferred-recovery, and run-reconstruction designs in this plan. Current repository authority remains `AGENTS.md`, `docs/reference/transcript-projection.md`, `docs/reference/control-contract.md`, and `docs/architecture/current-state.md`.
 
@@ -43,7 +43,7 @@ No logical run identity, admission history, prompt provenance, or recovery infer
 | P7 | Multiple completed intervals in the current semantic transcript are projected independently. A terminal row closes only the interval since the previous terminal row. |
 | P8 | Reattach, reopen, process restart, snapshot/import, and a newly opened pane perform the same pure projection. They do not manufacture interruption, terminal cause, run membership, or collapse authority. |
 | P9 | Previously completed history, replay/revert semantics, compaction descriptors, selected historical regions, copy/tool actions, unread behavior, and terminal wording remain unchanged except for the directly controlled current-row `Working` grouping. |
-| P10 | Stable child message/display identities are preserved before and after grouping. Only the enclosing `Working` disclosure receives a group identity derived deterministically from the segment prompt. Never encode child identity into a delimiter protocol or replace physical/action identity during grouping. |
+| P10 | Stable child message/display identities are preserved before and after grouping. Only the enclosing `Working` disclosure receives a deterministic collision-free group identity derived from the segment prompt stable id plus that run's first original child stable id. Never encode child identity into a delimiter protocol or replace physical/action identity during grouping. |
 | P11 | The implementation is internal and display-only. It adds no D1 metadata, prompt-payload change, run registry, provenance index, pending-event queue, alias map, journal, second transcript body, snapshot field, admission gate, polling/retry, public run API, sidecar change, compatibility migration, or Avalonia Developer Tools. |
 
 ## Explicit Product Tradeoff
@@ -97,7 +97,7 @@ Preserve the merged `9e088d67` boundary:
 
 ### D4 — Contiguous per-prompt grouping
 
-Controls groups contiguous projected `Working` rows after one prompt until the next non-`Working` row. The enclosing disclosure identity derives from that preceding prompt's existing stable ID. Child message IDs, stable IDs, action IDs, tool IDs, and replay/source identities remain unchanged.
+Controls groups contiguous projected visible `Working` rows after one prompt until the next non-visible-`Working` row. A contentless `Working` row remains top-level and may split one prompt into multiple maximal visible runs. Each enclosing disclosure identity derives from the preceding prompt's existing stable ID plus that run's first original child stable ID. Child message IDs, stable IDs, action IDs, tool IDs, and replay/source identities remain unchanged.
 
 No Runtime-to-Controls packed ID codec is introduced.
 
@@ -125,9 +125,7 @@ If an actively focused nonempty selection would be hidden when a completed inter
 
 ## Removed And Rejected Designs
 
-All current uncommitted production changes in this task worktree are failed attempts and must be removed before new implementation begins. They are evidence only and must not be patched, copied, cherry-picked, or transplanted.
-
-The next implementation must restore every dirty production path to committed `HEAD` production content, which corresponds to the integrated `9e088d67` production baseline, while preserving this plan and the existing task-branch commits. Delete the untracked failed projector.
+Historical clarification: the failed-attempt wording in the prior plan revision referred to the older D1/provenance generation. That generation was removed before the current terminal-bounded candidate was authored. The inherited nine-file production candidate reviewed by the terminal Runtime and Controls source scouts is the current QA candidate and must not be reset to `HEAD`.
 
 Specifically rejected:
 
@@ -182,12 +180,10 @@ Failure of this proof blocks continuation, broad selection, recovery, and docume
 
 ## Implementation Sequence
 
-### Phase 0 — Remove every failed attempt
+### Phase 0 — Remove every failed attempt (complete before current source generation)
 
-- Restore all dirty tracked production paths to committed `HEAD` content.
-- Delete the untracked failed projector.
-- Verify the remaining worktree difference is this committed plan only before authoring new source.
-- Do not retain helpers, metadata keys, codecs, admission gates, recovery flags, or UI machinery because they appear reusable.
+- The older D1/provenance candidate was removed before the current terminal-bounded source generation.
+- No helper, metadata key, codec, admission gate, recovery flag, or rejected UI machinery was retained.
 
 ### Phase 1 — Implement the pure projection
 
@@ -243,31 +239,45 @@ Failure of this proof blocks continuation, broad selection, recovery, and docume
 
 No external provider or LLM-response evaluation is authorized or needed. Interactive UI launch is not routine validation. Windows-native visual/accessibility proof remains operator-owned and is `not run` unless separately performed.
 
+### QA Validation Evidence — 2026-07-25
+
+- Focused Runtime terminal projection: 14/14 passed (13 pure projector cases plus hydration/live-convergence integration).
+- Focused Controls projection/interaction: 8/8 passed after the reached presentation-owner inventory was updated to use real-prompt authority and prompt-plus-first-child host identity.
+- `dotnet build OpenCodeAvalonia.sln -m:1`: passed with 0 warnings and 0 errors in 11.90 seconds.
+- Canonical fast route: final rerun passed Core 34, Runtime 1,386 with 8 expected platform skips, Controls 554, DebugHost 85, Zellij SampleHost 327, LSP Broker 13, and deterministic LiveSmoke 24 (2,423 passed, 8 skipped, 0 failed). The first fast run found one stale current-owner fixture and one Avalonia headless isolated-application thread-affinity failure. The owner fixture was repaired and passed exact reproof; the headless failure passed exact reproof without code change and did not recur in the final fast route.
+- Sidecar-aware `Risk=RuntimeReconnect`: 1/1 passed.
+- Sidecar-aware `Risk=TranscriptRendering`: 106/106 passed.
+- Sidecar-aware `Risk=TranscriptScroll`: 19/19 passed.
+- Complete sidecar-aware slow suite: Runtime 19/19 and Controls 21/21 passed.
+- Every sidecar-aware route provisioned and verified the current portable `linux-x64` app-local custom sidecar; no fake, ambient, or official sidecar substitution was used.
+- Windows-native visual/accessibility/lifecycle validation and interactive UI launch: not run; operator-owned outside WSL. External provider/LLM evaluation: not applicable and not run.
+
 ## Flat Done Ledger
 
 - [x] Merge latest `origin/dev` production baseline `9e088d67` into the task branch as `77278742`.
 - [x] Establish that existing semantic `Final` rows already provide the required display boundary.
 - [x] User selected terminal-boundary-only projection and accepted a permanently raw suffix when no terminal row exists.
 - [x] Reject D1, logical-run reconstruction, prospective admission, inferred recovery boundaries, and provenance/alias systems for this display feature.
-- [x] Record that every current dirty production change and untracked projector is a failed attempt to be removed, not implementation to finish.
+- [x] Record and remove the older D1/provenance failed production generation before authoring the current candidate.
 - [x] Replace the active plan with this terminal-bounded projection route.
-- [ ] Restore all failed production changes to committed `HEAD` and remove the failed untracked projector.
-- [ ] Implement the pure current-row projector without changing lower classification or event/session mechanics.
-- [ ] Implement minimal prompt-contiguous Controls grouping and passive continuation presentation.
-- [ ] Add focused Runtime/Controls proof.
-- [ ] Update current-state, transcript, and control documentation after validated behavior exists.
-- [ ] Run build, fast, matching risk, all-slow, and hygiene validation.
-- [ ] Complete adversarial final review and repair any admitted gap without adding authority/state.
-- [ ] Inspect final source/docs/tests/status/diff/staged state and create the normal local task-branch handoff commit.
+- [x] Verify the current inherited nine-file source candidate contains no rejected D1/provenance machinery.
+- [x] Implement the pure current-row projector without changing lower classification or event/session mechanics.
+- [x] Implement minimal prompt-contiguous Controls grouping and passive continuation presentation.
+- [x] Add focused Runtime/Controls proof: 13 pure Runtime projector cases, 1 Runtime hydration/convergence integration case, and 8 Controls grouping/rendering/interaction/owner-inventory cases pass.
+- [x] Update current-state, transcript, control, and plan-index documentation after focused validated behavior exists.
+- [x] Run build, focused, canonical fast, matching sidecar-aware risks, and all-slow validation.
+- [x] Complete final docs/hygiene, generated-artifact, secret/private-data, conflict, and completion-integrity checks.
+- [x] Complete fresh terminal Runtime and Controls source reviews; both traversed reached production siblings and classified P1-P11 present before executable QA.
+- [x] Inspect final source/docs/tests/status/diff/staged state and create the normal local task-branch handoff commit.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Manual decision/resource | Bypass/fallback | Confirmation | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- |
 | Collapse authority | Deterministic display and recovery | Choose terminal-only boundary versus inferred run recovery | No inference; raw suffix is accepted | User selected terminal-only boundary | Clear | Implement only from existing semantic Final rows |
-| Failed source attempts | Minimal reviewable implementation | Decide patch versus discard | All current dirty production attempts are rejected wholesale | User explicitly required removal | Clear | Restore production to committed HEAD before new source |
+| Older failed source generation | Minimal reviewable implementation | Decide patch versus discard | Older D1/provenance candidate was discarded before the current source generation | User handoff and completed source reviews identify the current terminal-bounded candidate as QA-authorized | Clear | Preserve and validate the inherited terminal-bounded candidate |
 | No-terminal recovery | Abandoned or interrupted suffix presentation | Accept raw indefinite suffix | Leave suffix raw; do not synthesize interruption for collapse | User accepted simpler consistent behavior | Clear | Prove identical open/reopen projection |
-| Exact sidecar artifact | Persisted semantic-row behavior on reattach | Current-RID sidecar provisioned by normal validation route | No fake/ambient/official substitute | Existing repo policy | Pending engineering validation, not manual blocker | Run sidecar-aware reconnect proof after implementation |
+| Exact sidecar artifact | Persisted semantic-row behavior on reattach | Current-RID sidecar provisioned by normal validation route | No fake/ambient/official substitute | Existing repo policy | Clear; RuntimeReconnect, transcript risks, and all-slow passed with verified app-local `linux-x64` artifact | Preserve evidence in the local handoff |
 | Interactive/manual UI | Optional visual/accessibility confirmation | Separate Windows-native operator context | Automated headless/rendering/scroll proof | Not requested | Clear for local implementation | Report Windows manual proof as not run |
 | Publication | Remote integration | Explicit later push authorization | No push | Not requested | Clear | Keep validated work in a local task commit |
 
@@ -291,12 +301,12 @@ Promote one only through a new explicit human decision backed by a concrete curr
 ## Locked Resume Handoff
 
 1. Preserve plan and integration commits.
-2. Remove every current dirty production change and the untracked failed projector; they are rejected attempts.
-3. Start source work from committed `HEAD` production content corresponding to integrated `9e088d67`.
-4. Implement only terminal-bounded pure projection over current semantic rows.
+2. Preserve the current inherited terminal-bounded production candidate; only the older D1/provenance generation was rejected and removed.
+3. Continue QA from the current candidate over the integrated `9e088d67` production baseline.
+4. Keep implementation limited to terminal-bounded pure projection over current semantic rows.
 5. Do not add D1, run identity, event admission, recovery inference, paging-to-root, alias/provenance machinery, or packed IDs.
 6. Keep the raw suffix raw on every open/reopen until an existing semantic Final appears.
 7. Preserve selected historical classification, child identities, existing terminal semantics, and current Controls interaction behavior.
 8. Gate broader implementation on the earliest falsifier, then test, document, validate, review, and create the normal local task commit.
 
-No implementation or product-validation item is complete. This plan update authorizes the next implementation generation; it does not validate the current dirty source.
+Focused and canonical executable validation, final hygiene reconciliation, and the local task handoff are complete. Publication was not requested.
