@@ -1383,7 +1383,8 @@ public sealed class OpenCodeChildTaskAcquisitionTests
         enqueue.Invoke(session, new[] { CreateSchedulerRequest(0) });
         Assert.True(factoryEntered.Wait(TimeSpan.FromSeconds(5)));
 
-        var disposal = session.DisposeAsync().AsTask();
+        var disposal = Task.Run(async () => await session.DisposeAsync());
+        await WaitUntilAsync(() => GetPrivateField<int>(session, "_disposeStarted") != 0, TimeSpan.FromSeconds(2));
         releaseFactory.Set();
         await disposal.WaitAsync(TimeSpan.FromSeconds(5));
 

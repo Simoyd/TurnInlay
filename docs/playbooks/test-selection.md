@@ -4,7 +4,7 @@ This playbook records the current slow-test gating workflow for the measured loc
 
 The goal is faster iteration without hiding relevant regressions. Do not treat this as permission to skip risky coverage when the touched code can affect it.
 
-Tool timeouts are not validation budgets. Set execution-tool timeouts comfortably above the expected runtime so a timeout means likely hang or severe regression, not a command that merely ran slightly longer than the last timing snapshot.
+Repository-owned watchdogs are part of the canonical routes. API/tool callers should still set their own execution timeout above the route deadline so the repository route can emit its stage identity, terminate its process group, and return the diagnostic status first.
 
 ## Traits
 
@@ -16,6 +16,8 @@ The currently measured slow tests are tagged with:
 - `Risk=RuntimeSidecar`: exact stamped-dev startup/create/stream/cancel smoke, immutable launch-ticket/provenance checks, and every runtime route/event seam that product code expects the supported sidecar to expose.
 - `Risk=RuntimeWslLifecycle`: operator-owned, Windows-native, opt-in non-GUI managed WSL runner lifecycle proof using real `wsl.exe` plus launch-scoped fake sidecars; this is lifecycle proof only, not product sidecar artifact proof and is never agent-run through WSL interop.
 - `Risk=RuntimeReconnect`: advanced external-endpoint event-stream disconnect/reconnect and active-run continuity without polling, replay, or fallback.
+- `Risk=RuntimeLifecycle`: long in-process runtime lifecycle/convergence cases that do not require the live sidecar artifact.
+- `Risk=BuildIntegration`: real nested MSBuild evaluation of sample build/publish validation targets.
 - `Risk=ControlRichSurface`: rich control capability/toggle surface rendering.
 
 ## When Adding Or Retagging Tests
@@ -31,18 +33,20 @@ The currently measured slow tests are tagged with:
 Run the default fast suite during normal edit loops:
 
 ```bash
-dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1
+bash scripts/run-fast-tests.sh
 ```
+
+The helper runs the exact solution selection `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`, adds VSTest's `90s` per-test deadline (renewed for each xUnit test), disables hang dumps with `--blame-hang-dump-type none`, and places the whole restore/build/test route inside an `8m` process-group watchdog. The direct `dotnet test` expression remains the selection contract for filters and external tooling, but it is not the canonical supervised route.
 
 The repository includes root-level `Directory.Build.rsp` and repo-wide `BuildInParallel=false` for command-line MSBuild and project-reference build serialization. Direct proof showed `Directory.Build.rsp` is consumed, but it does not override the `-maxcpucount` switch injected by this `dotnet test` route strongly enough to prevent shared project-output races. Keep the explicit `-m:1` on the command above; it is the reliable solution-level serialization for the fast suite, while `BuildInParallel=false` remains an additional repo-local project-reference guard.
 
 In WSL, use the native shell when elapsed wall-clock time is needed:
 
 ```bash
-time dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1
+time bash scripts/run-fast-tests.sh
 ```
 
-An already-installed WSL-native `pwsh` may run `scripts/dotnet-test-measured.ps1`, but a WSL agent must never invoke Windows PowerShell to use that wrapper. Neither route manages process timeouts; API/tool callers must still set a wide enough timeout.
+An already-installed WSL-native `pwsh` may run `scripts/dotnet-test-measured.ps1`; it defaults to the same fast selection, `90s` VSTest per-test deadline, no-dump policy, and `8m` process-tree deadline. Positional and remaining arguments bind to `DotnetTestArgs`, while `-TimeoutSeconds` is named-only. The wrapper recognizes separate-token and `--name=value` hang options only before the `--` RunSettings boundary, inserts repository-owned options before that boundary, rejects pre-boundary dump types other than `none`, preserves quoted argument boundaries through `ProcessStartInfo.ArgumentList`, and gives forced tree cleanup `15s` before reporting cleanup failure. `-TimeoutSeconds` may narrow a focused measurement when its expected duration is already known. A WSL agent must never invoke Windows PowerShell to use that wrapper.
 
 ## UI Snapshot Vision
 
@@ -53,8 +57,10 @@ Use `docs/playbooks/ui-snapshot-vision.md` for commands, target selection, artif
 If a fast test fails, fix the issue and rerun that single failed test first:
 
 ```bash
-dotnet test OpenCodeAvalonia.sln --filter "FullyQualifiedName~ExactFailingTestName" -m:1
+bash scripts/run-fast-tests.sh --filter "FullyQualifiedName~ExactFailingTestName"
 ```
+
+Arguments supplied to the fast helper are appended to `dotnet test`; a `--filter` supplied before `--` overrides the helper default. Filter-shaped arguments after `--` are RunSettings/application tokens and do not suppress `Speed!=Slow`.
 
 ## Manual Real-Provider Headless Smoke
 
@@ -70,7 +76,7 @@ Run only the slow risk group or exact slow test that matches the changed code. U
 bash scripts/run-slow-tests-with-sidecar.sh
 ```
 
-The helper builds DebugHost without launching it, verifies the app-local current portable artifact-RID exact stamped development sidecar under `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net10.0/runtimes/<portable-artifact-rid>/native`, and runs `dotnet test OpenCodeAvalonia.sln --filter "Speed=Slow" -m:1` by default, or the supplied `--filter`, with `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` set to that native directory. It clears the removed legacy source-launch environment defensively. During the test step it passes `OpenCodeAvaloniaEnsureDevSidecar=false` and `OpenCodeAvaloniaPackageManagedWslSidecar=false` so the slow-suite build does not re-run sidecar provisioning unnecessarily. This provisions the sidecar even for slow UI/control risk groups that do not directly consume it; that cost is intentional so all slow WSL/Linux routes share one supported environment.
+The helper gives RID/Bun/external preflight a `30s` watchdog and sidecar provisioning/build a separate `5m` phase watchdog, then verifies the app-local current portable artifact-RID exact stamped development sidecar under `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net10.0/runtimes/<portable-artifact-rid>/native`, and runs `dotnet test OpenCodeAvalonia.sln --filter "Speed=Slow" -m:1` by default, or the supplied `--filter`, inside a `6m` slow-test phase watchdog plus a `90s` VSTest per-test deadline and no-dump policy, with `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` set to that native directory. It clears the removed legacy source-launch environment defensively. During the test step it passes `OpenCodeAvaloniaEnsureDevSidecar=false` and `OpenCodeAvaloniaPackageManagedWslSidecar=false` so the slow-suite build does not re-run sidecar provisioning unnecessarily. This provisions the sidecar even for slow UI/control risk groups that do not directly consume it; that cost is intentional so all slow WSL/Linux routes share one supported environment.
 
 First provisioning can initialize or update `upstream/opencode`, require Git and Bun, run `bun install`/sidecar build work, write normal `bin/`/`obj/` outputs, and populate `artifacts/opencode-sidecars/...` plus the DebugHost app-local `runtimes/<portable-artifact-rid>/native` output. SidecarEnsure selects `HEAD:upstream/opencode`; after a clean local upstream commit, record the updated gitlink and aligned pins in a local parent candidate before provisioning. Remote upstream publication is not required for this local build/test step. The helper honors `bun` on `PATH`; when non-interactive WSL shells omit the user's profile PATH, it also probes `$BUN_INSTALL/bin/bun`, `$HOME/.bun/bin/bun`, `$HOME/.local/share/bun/bin/bun`, `/usr/local/bin/bun`, and `/opt/bun/bin/bun`, then prepends the discovered Bun directory to `PATH` for SidecarEnsure. Missing Bun after those checks, unavailable package/cache dependencies, submodule checkout failures, mismatched parent gitlinks, unsupported current RID, or a missing/non-executable app-local sidecar are blockers; do not substitute fake sidecars or source-only proof for `Risk=RuntimeSidecar` validation.
 
@@ -111,7 +117,7 @@ This section is retained only as historical evidence for `b49bd35920761a1d119f7e
 | Transcript scroll anchoring, bottom-locking, resize/reflow, detail expansion, huge transcript fixtures | `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=TranscriptScroll"` |
 | Long transcript item realization or transcript panel selection | `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=TranscriptRendering"` |
 | Runtime sidecar resolver, current-RID custom sidecar provenance, packaged runtime startup, session create/submit/cancel smoke, or any product feature that calls a runtime route/event added or changed in upstream OpenCode | `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=RuntimeSidecar"` |
-| Managed WSL runner lifecycle containment without GUI or product sidecar artifact claims | Operator-only Windows-native route: set `OPENCODE_AVALONIA_ENABLE_LIVE_WSL_RUNNER_TESTS=1` and `OPENCODE_AVALONIA_LIVE_WSL_DISTRO=<Ubuntu distro>`, then run `dotnet test OpenCodeAvalonia.sln --filter "Risk=RuntimeWslLifecycle" -m:1` from a Windows host process; the opt-in test exercises the production managed launcher handle/dispose liveness path, not redirected standard input, and WSL agents report this checkpoint as `not run` |
+| Managed WSL runner lifecycle containment without GUI or product sidecar artifact claims | Operator-only Windows-native route: set `OPENCODE_AVALONIA_ENABLE_LIVE_WSL_RUNNER_TESTS=1` and `OPENCODE_AVALONIA_LIVE_WSL_DISTRO=<Ubuntu distro>`, then run `pwsh -NoLogo -NoProfile -File scripts/dotnet-test-measured.ps1 -TimeoutSeconds 180 OpenCodeAvalonia.sln --filter "Risk=RuntimeWslLifecycle" -m:1` from a Windows host process. The reviewed `180s` route cap covers the test's reached `20s` startup/readiness operations, the renewed `90s` per-test fuse, and finite process cleanup without permitting an unbounded Windows route; WSL agents report this checkpoint as `not run`. |
 | Advanced external-endpoint SSE disconnect/reconnect and active-run continuity without polling, replay, or fallback | `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=RuntimeReconnect"` |
 | Rich control capability/toggle display surfaces | `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=ControlRichSurface"` |
 
@@ -127,14 +133,18 @@ bash scripts/run-slow-tests-with-sidecar.sh --filter "FullyQualifiedName~HugeMix
 
 ## Current Timing Snapshot
 
-Last measured: 2026-04-26 on a Windows task worktree after the working-block original-detail correction.
+Last measured: 2026-07-24 in the WSL task worktree for the bounded-completion pass. Raw TRX/timing evidence remains ignored; these are sanitized wall-clock observations.
 
-| Command | Measured wall-clock | Timeout guidance |
+| Command/stage | Measured wall-clock | Repository deadline |
 | --- | ---: | ---: |
-| `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1` | `71.8s` | at least `600s` |
-| `bash scripts/run-slow-tests-with-sidecar.sh` | `283.4s` plus sidecar provisioning when cold | at least `1800s`; use `3600000ms` for first/cold provisioning |
+| Restore only, cold task-worktree outputs | `2.52s` | part of fast route `480s` total |
+| Initial solution build including current-RID sidecar source build | `78.22s`; final warm build `6.93s` | part of fast route `480s` total |
+| Canonical fast selection before reclassification/repair | `254.18s`, then `217.45s` with reliability failures | fast route `480s`; per-test `90s` |
+| Forced exact-selected source-workspace-cold provision (shared dependency caches retained) | `44.48s` | provision `300s` operational cap |
+| Final helper-driven all-slow | `200.48s` total (`2.44s` warm provision; Runtime 19 in `79s`; Controls 21 in `105s`) | preflight `30s`; provision `300s`; tests `360s`; per-test `90s` |
+| Final canonical fast route | `183.33s`, `186.70s` (`1.84%` variance) | fast route `480s`; per-test `90s` |
 
-These timings are local observations, not hard limits. Runtime sidecar and headless Avalonia UI tests can vary by machine load, local custom sidecar artifact state, network conditions, and display/layout timing.
+The final fast per-project phases were Core `0.16–0.17s`, Runtime `45s`, Controls `57–58s`, DebugHost `5–6s`, Zellij `60–62s`, LSP Broker `0.10s`, and deterministic LiveSmoke `1s`. One nested-MSBuild test consumed `17.5–18.7s` and was moved to `Speed=Slow`/`Risk=BuildIntegration`; two headless rendering/layout tests consuming `~5.0s` and `~2.9s` moved to their existing rendering/scroll risks. These are local observations, not performance assertions.
 
 ## Docs-Only Validation
 
@@ -146,13 +156,12 @@ Interactive app/UI launches are not routine automated validation. A WSL agent ma
 
 ## Timeout Budget Rules
 
-- Do not use the default shell/tool timeout for slow suites or broad risk groups; in this environment that default has been too small for meaningful slow validation.
-- For exact focused tests and fast-suite runs, use at least `600000ms` (`10m`) unless the command is known to be trivial.
-- For focused risk-group commands, use the table guidance above unless the run is exploratory, unclear, or broader than the named group.
-- For all-slow, full-suite, `Risk=TranscriptScroll`, combined UI-risk, broad live-runtime, or otherwise broad/uncertain commands, use at least `1800000ms` (`30m`).
-- For exploratory timing runs, first runs after major test infrastructure changes, or commands whose scope is unclear, use `3600000ms` (`1h`).
-- If a command times out, report it as a timeout with the configured budget and rerun with a wider budget before treating it as a product or test failure, unless there is clear evidence of a deadlock or runaway process.
-- A timeout should be wide enough that stopping the command saves the repo from a likely hang, not so tight that it cuts off a run near expected completion.
+- `scripts/run-fast-tests.sh` owns an `8m` whole-route deadline. Below it, normal output and exit status pass through; at/above it, GNU `timeout` sends `TERM` to the command process group, sends `KILL` after `15s` if needed, reports `stage=fast-suite`, and exits nonzero.
+- `scripts/run-slow-tests-with-sidecar.sh` bounds `slow-preflight` at `30s`, `slow-sidecar-provision` at `5m`, and `slow-test-suite` at `6m`, with the same `TERM`/`15s`/`KILL` cleanup and stage-qualified nonzero result. RID/Bun discovery and `dotnet --info` therefore run only under supervision; a hung preflight or cold provision cannot consume the later phase budget.
+- Both canonical routes pass `--blame-hang-timeout 90s --blame-hang-dump-type none`. Installed SDK help defines this as a per-test deadline renewed after every xUnit test case, not a no-progress or whole-host timer. At the deadline VSTest terminates the test host without a hang dump; the route watchdog remains the whole-command bound.
+- Shared test infrastructure bounds the cross-process global host lock at `2m` and in-process headless-session acquisition at `30s`. Once a headless dispatch is accepted, caller cancellation is not allowed to report completion while the delegate remains active: the action and dispatcher drain settle before reuse, disposal finishes before the process-global lease is released, and a non-cooperative delegate is isolated by VSTest terminating that host at `90s` rather than by a false in-process cancellation claim.
+- Reached finite child-process operations use one operation deadline for parent exit plus redirected-stream EOF (`5–30s` by command class). Multi-stage RuntimeSmoke tests also own a `75s` aggregate deadline; their ordinary provider/request/readiness stages retain `60s` local bounds, while the measured task-parity path retains `45s` stages after a `~33s` observed run. The forty-call nested-MSBuild test owns a `45s` aggregate over its `5s` calls after a `16.7s` observed run. These aggregates leave at least `15s` for test cleanup before the renewed `90s` host fuse. Timeout or caller cancellation kills the owned tree, then gives reap/drain `5s`; cleanup failure is part of the thrown timeout/cancellation diagnostic. Linux uses a dedicated process group; Windows finite test commands reuse runtime Job Object containment so descendants retaining pipes remain killable after direct-parent exit. Test HTTP handlers/clients are tracked, canceled/closed, and drained within the existing `5s` cleanup class before fixture disposal returns.
+- Tool/API timeouts must be above the repository route limit (normally `600000ms` for fast and `900000ms` for all-slow) so repository diagnostics win. Do not widen and rerun a repository watchdog timeout merely because it fired; diagnose the named stage/test.
 
 ## Updating Timing Information
 
@@ -170,7 +179,7 @@ Do not edit this file for every minor focused test run. The goal is practical ti
 Before committing normal work, run:
 
 ```bash
-dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1
+bash scripts/run-fast-tests.sh
 ```
 
 Also run:

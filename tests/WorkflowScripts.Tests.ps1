@@ -73,6 +73,26 @@ function New-TestCommit {
     return Invoke-TestGit $Repository @("rev-parse", "HEAD")
 }
 
+$mergeScriptText = Get-Content -LiteralPath (Join-Path $repoRoot "scripts/agent-merge-to-dev.ps1") -Raw
+Assert-True ($mergeScriptText.Contains('Invoke-WorkflowNative "pwsh" @("-NoLogo", "-NoProfile", "-File", $measuredTestScript')) "Default merge validation must route the fast suite through the bounded measured PowerShell wrapper."
+Assert-True (-not $mergeScriptText.Contains('Invoke-WorkflowNative "dotnet" @("test", "OpenCodeAvalonia.sln", "--filter", "Speed!=Slow", "-m:1")')) "Default merge validation must not retain the raw unbounded full fast-suite invocation."
+
+$ciWorkflowText = Get-Content -LiteralPath (Join-Path $repoRoot ".github/workflows/ci.yml") -Raw
+Assert-True ($ciWorkflowText.Contains("./scripts/dotnet-test-measured.ps1 OpenCodeAvalonia.sln")) "Windows manual CI must route the fast suite through the bounded measured PowerShell wrapper."
+
+$measuredTestScriptPath = Join-Path $repoRoot "scripts/dotnet-test-measured.ps1"
+$measuredTestScriptText = Get-Content -LiteralPath $measuredTestScriptPath -Raw
+$measuredTokens = $null
+$measuredParseErrors = $null
+[System.Management.Automation.Language.Parser]::ParseFile($measuredTestScriptPath, [ref]$measuredTokens, [ref]$measuredParseErrors) | Out-Null
+Assert-Equal 0 $measuredParseErrors.Count "Measured test wrapper must parse on the current PowerShell engine."
+Assert-True ($measuredTestScriptText.Contains('[Parameter(Position = 0, ValueFromRemainingArguments = $true)]')) "Measured wrapper positional/remaining arguments must bind to DotnetTestArgs."
+Assert-True ($measuredTestScriptText.Contains('[Parameter()]') -and $measuredTestScriptText.Contains('[int]$TimeoutSeconds = 480')) "Measured wrapper TimeoutSeconds must remain named-only with the reviewed default."
+Assert-True ($measuredTestScriptText.Contains('if ($argument -eq "--")')) "Measured test option discovery must stop at the RunSettings boundary."
+Assert-True ($measuredTestScriptText.Contains('Add-VSTestOptionBeforeRunSettings')) "Measured test owned options must be inserted before the RunSettings boundary."
+Assert-True ($measuredTestScriptText.Contains('"--blame-hang-dump-type" "none"')) "Measured tests must default to no hang dumps."
+Assert-True ($measuredTestScriptText.Contains('$process.WaitForExit(15000)')) "Measured test timeout cleanup must have a finite 15-second reap deadline."
+
 $testRoot = Join-Path $repoRoot ("artifacts/workflow-script-tests-" + [Guid]::NewGuid().ToString("N"))
 $junctions = New-Object System.Collections.Generic.List[string]
 

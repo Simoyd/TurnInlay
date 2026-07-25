@@ -39,9 +39,10 @@ function Invoke-ValidationCommand {
     if ([string]::IsNullOrWhiteSpace($Command)) {
         Write-WorkflowStep "Running default merge validation: dotnet build OpenCodeAvalonia.sln"
         Invoke-WorkflowNative "dotnet" @("build", "OpenCodeAvalonia.sln") $WorkingDirectory "validation" "dotnet build failed. Remote origin/dev was not updated." | Out-Null
-        Write-WorkflowStep "Running default merge validation: dotnet test OpenCodeAvalonia.sln --filter Speed!=Slow -m:1"
-        Invoke-WorkflowNative "dotnet" @("test", "OpenCodeAvalonia.sln", "--filter", "Speed!=Slow", "-m:1") $WorkingDirectory "validation" "Fast dotnet test suite failed. Remote origin/dev was not updated." | Out-Null
-        return "dotnet build OpenCodeAvalonia.sln; dotnet test OpenCodeAvalonia.sln --filter Speed!=Slow -m:1"
+        $measuredTestScript = Join-Path $PSScriptRoot "dotnet-test-measured.ps1"
+        Write-WorkflowStep "Running default merge validation: bounded canonical fast suite"
+        Invoke-WorkflowNative "pwsh" @("-NoLogo", "-NoProfile", "-File", $measuredTestScript, "OpenCodeAvalonia.sln", "--filter", "Speed!=Slow", "-m:1") $WorkingDirectory "validation" "Bounded fast dotnet test suite failed. Remote origin/dev was not updated." | Out-Null
+        return "dotnet build OpenCodeAvalonia.sln; pwsh -NoLogo -NoProfile -File scripts/dotnet-test-measured.ps1 OpenCodeAvalonia.sln --filter Speed!=Slow -m:1"
     }
 
     Write-WorkflowStep "Running custom merge validation: $Command $($Arguments -join ' ')"

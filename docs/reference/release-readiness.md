@@ -61,7 +61,7 @@ WSL agents use only applicable WSL-native Linux routes, such as the repository's
 
 ## Required Before Stronger Release Claims
 - Successful local `dotnet build OpenCodeAvalonia.sln`.
-- Successful local `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`.
+- Successful local `bash scripts/run-fast-tests.sh` (the bounded canonical `Speed!=Slow`/`-m:1` selection).
 - Successful local `dotnet pack OpenCodeAvalonia.sln -c Release` without sample packages.
 - Targeted slow/risk tests for touched runtime/control areas through the sidecar-aware route in `docs/playbooks/test-selection.md`, except its documented Windows lifecycle route.
 - Live current-RID custom sidecar proof for any runtime route/event claim.

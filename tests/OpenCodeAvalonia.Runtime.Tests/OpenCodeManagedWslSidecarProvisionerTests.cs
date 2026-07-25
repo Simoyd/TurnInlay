@@ -386,11 +386,12 @@ public sealed class OpenCodeManagedWslSidecarProvisionerTests
         startInfo.ArgumentList.Add("oca-install-test");
         startInfo.ArgumentList.Add("test-scope");
         startInfo.ArgumentList.Add(package.ArchivePath);
-        using var process = Process.Start(startInfo)
-            ?? throw new InvalidOperationException("Failed to start managed WSL install-script test.");
-        await process.WaitForExitAsync();
+        var result = await BoundedTestProcess.RunAsync(
+            startInfo,
+            TimeSpan.FromSeconds(10),
+            "managed WSL malicious install-script test");
 
-        Assert.NotEqual(0, process.ExitCode);
+        Assert.NotEqual(0, result.ExitCode);
         Assert.Equal("unchanged", await File.ReadAllTextAsync(victim));
         Assert.False(File.Exists(Path.Combine(
             home,
@@ -469,13 +470,13 @@ public sealed class OpenCodeManagedWslSidecarProvisionerTests
         startInfo.ArgumentList.Add("test-scope");
         startInfo.ArgumentList.Add(package.ArchivePath);
 
-        using var process = Process.Start(startInfo)!;
-        var output = await process.StandardOutput.ReadToEndAsync().ConfigureAwait(false);
-        var error = await process.StandardError.ReadToEndAsync().ConfigureAwait(false);
-        await process.WaitForExitAsync().ConfigureAwait(false);
-        Assert.True(process.ExitCode == 0, error);
+        var result = await BoundedTestProcess.RunAsync(
+            startInfo,
+            TimeSpan.FromSeconds(10),
+            "managed WSL install-script provenance test").ConfigureAwait(false);
+        Assert.True(result.ExitCode == 0, result.StandardError);
 
-        var executablePath = output
+        var executablePath = result.StandardOutput
             .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Last();
         var stampPath = Path.Combine(Path.GetDirectoryName(executablePath)!, "opencode-dev-sidecar.stamp.json");

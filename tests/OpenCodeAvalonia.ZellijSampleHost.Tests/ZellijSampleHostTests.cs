@@ -21,7 +21,8 @@ using System.Text.Json;
 
 namespace OpenCodeAvalonia.ZellijSampleHost.Tests;
 
-public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.HeadlessFixture>
+[Collection(ZellijHeadlessCollection.Name)]
+public sealed class ZellijSampleHostTests
 {
     private const double ThinPaneGap = 1;
     private static readonly Thickness ZeroControlChromePadding = new(0);
@@ -32,21 +33,9 @@ public sealed class ZellijSampleHostTests : IClassFixture<ZellijSampleHostTests.
 
     private readonly SharedHeadlessTestSession _session;
 
-    public ZellijSampleHostTests(HeadlessFixture fixture)
+    public ZellijSampleHostTests(ZellijHeadlessFixture fixture)
     {
         _session = fixture.Headless;
-    }
-
-    public sealed class HeadlessFixture : IDisposable
-    {
-        internal SharedHeadlessTestSession Headless { get; } = new(
-            typeof(HeadlessZellijSampleHostTestApp),
-            AvaloniaTestIsolationLevel.PerTest);
-
-        public void Dispose()
-        {
-            Headless.Dispose();
-        }
     }
 
     [Fact]

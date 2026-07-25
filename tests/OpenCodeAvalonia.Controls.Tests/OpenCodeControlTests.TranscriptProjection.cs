@@ -3851,6 +3851,8 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "TranscriptRendering")]
     public async Task ReplayStableOwnerAloneSurvivesLiveReconciliationAndPresentationSnapshotRoundTrip()
     {
         await _session.Dispatch(async () =>

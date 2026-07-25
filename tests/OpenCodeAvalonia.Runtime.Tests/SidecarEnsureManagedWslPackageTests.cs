@@ -2086,8 +2086,13 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "BuildIntegration")]
     public async Task SampleHostBuildAndPublishDistroValidationTargetsUseActualMsBuildEvaluation()
     {
+        using var deadline = new TestAggregateDeadline(
+            nameof(SampleHostBuildAndPublishDistroValidationTargetsUseActualMsBuildEvaluation),
+            TimeSpan.FromSeconds(45));
         var repoRoot = ResolveRepoRoot();
         var projects = new[]
         {
@@ -2120,7 +2125,8 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
             {
                 foreach (var (distroName, expected) in validationCases)
                 {
-                    var result = await RunMsBuildDistroValidationAsync(repoRoot, project, target, distroName).ConfigureAwait(false);
+                    var stage = $"nested MSBuild {Path.GetFileName(project)}:{target}:{distroName}";
+                    var result = await RunMsBuildDistroValidationAsync(repoRoot, project, target, distroName, deadline, stage).ConfigureAwait(false);
                     if (expected)
                     {
                         Assert.True(result.ExitCode == 0, $"MSBuild rejected '{distroName}' for {Path.GetFileName(project)} target {target}:{Environment.NewLine}{result.Output}");
@@ -2389,7 +2395,9 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         string repoRoot,
         string project,
         string target,
-        string distroName)
+        string distroName,
+        TestAggregateDeadline deadline,
+        string stage)
     {
         var startInfo = new ProcessStartInfo("dotnet")
         {
@@ -2410,11 +2418,12 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         startInfo.ArgumentList.Add($"-p:PublishDir={Path.Combine(repoRoot, "artifacts", "msbuild-distro-validation")}{Path.DirectorySeparatorChar}");
         startInfo.Environment["OPENCODE_AVALONIA_MANAGED_WSL_BUILD_DISTRO"] = distroName;
 
-        using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("Unable to start dotnet msbuild for managed WSL distro validation.");
-        var standardOutput = process.StandardOutput.ReadToEndAsync();
-        var standardError = process.StandardError.ReadToEndAsync();
-        await process.WaitForExitAsync().ConfigureAwait(false);
-        return (process.ExitCode, string.Concat(await standardOutput.ConfigureAwait(false), await standardError.ConfigureAwait(false)));
+        var result = await BoundedTestProcess.RunAsync(
+            startInfo,
+            deadline.Remaining(stage, TimeSpan.FromSeconds(5)),
+            stage,
+            deadline.Token).ConfigureAwait(false);
+        return (result.ExitCode, string.Concat(result.StandardOutput, result.StandardError));
     }
 
     private static void AssertScriptContainsAfter(string script, string marker, string expected)

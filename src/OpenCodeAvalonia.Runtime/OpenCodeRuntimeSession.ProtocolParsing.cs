@@ -1003,11 +1003,15 @@ public sealed partial class OpenCodeRuntimeSession
                 };
                 return true;
             case "compaction":
+                if (string.IsNullOrWhiteSpace(sourceMessageId))
+                {
+                    return false;
+                }
                 messagePart = new OpenCodeCompactionMessagePart(
                     part.TryGetProperty("auto", out var auto) && auto.ValueKind == JsonValueKind.True,
                     part.TryGetProperty("overflow", out var overflow) && overflow.ValueKind == JsonValueKind.True)
                 {
-                    MarkerId = GetOptionalString(part, "id") ?? GetOptionalString(part, "markerID") ?? GetOptionalString(part, "markerId"),
+                    MarkerId = sourceMessageId,
                     TailStartMessageId = GetOptionalString(part, "tail_start_id") ?? GetOptionalString(part, "tailStartID") ?? GetOptionalString(part, "tailStartId"),
                 };
                 return true;

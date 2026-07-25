@@ -240,14 +240,14 @@ public sealed class WindowsDevArtifactResolverTests
             }
         }
 
-        using var process = Process.Start(startInfo) ?? throw new InvalidOperationException($"Unable to start {fileName}.");
-        var standardOutput = process.StandardOutput.ReadToEndAsync();
-        var standardError = process.StandardError.ReadToEndAsync();
-        await process.WaitForExitAsync().ConfigureAwait(false);
+        var result = await BoundedTestProcess.RunAsync(
+            startInfo,
+            TimeSpan.FromSeconds(30),
+            $"Windows artifact resolver process {Path.GetFileName(fileName)}").ConfigureAwait(false);
         return new ProcessResult(
-            process.ExitCode,
-            (await standardOutput.ConfigureAwait(false)).Trim(),
-            (await standardError.ConfigureAwait(false)).Trim());
+            result.ExitCode,
+            result.StandardOutput.Trim(),
+            result.StandardError.Trim());
     }
 
     private static string CreateTestRoot()

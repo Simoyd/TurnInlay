@@ -5,6 +5,7 @@ configuration="Debug"
 test_filter="Speed=Slow"
 runtime_identifier=""
 dry_run=false
+internal_preflight=false
 extra_dotnet_test_args=()
 
 usage() {
@@ -56,6 +57,11 @@ while [ "$#" -gt 0 ]; do
       dry_run=true
       shift
       ;;
+    --internal-preflight)
+      internal_preflight=true
+      runtime_identifier="${2-}"
+      shift 2
+      ;;
     --)
       shift
       extra_dotnet_test_args=("$@")
@@ -73,8 +79,14 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
-script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+script_dir="${BASH_SOURCE[0]%/*}"
+if [ "$script_dir" = "${BASH_SOURCE[0]}" ]; then
+  script_dir="."
+fi
+script_dir="$(cd -- "$script_dir" && pwd)"
 repo_root="$(cd -- "$script_dir/.." && pwd)"
+# shellcheck source=scripts/test-watchdog.sh
+source "$script_dir/test-watchdog.sh"
 debughost_project="$repo_root/samples/OpenCodeAvalonia.DebugHost/OpenCodeAvalonia.DebugHost.csproj"
 solution="$repo_root/OpenCodeAvalonia.sln"
 
@@ -216,22 +228,63 @@ ensure_bun_on_path() {
   bun_executable="$resolved_bun_executable"
 }
 
-if [ -z "$runtime_identifier" ]; then
-  runtime_identifier="$(resolve_current_artifact_rid)"
-else
-  requested_runtime_identifier="$runtime_identifier"
-  runtime_identifier="$(normalize_artifact_rid "$runtime_identifier")"
-  if [ "$runtime_identifier" != "$requested_runtime_identifier" ]; then
-    printf 'Normalized requested RID %s to sidecar artifact RID %s.\n' "$requested_runtime_identifier" "$runtime_identifier" >&2
+if [ "$internal_preflight" = true ]; then
+  if [ -z "$runtime_identifier" ]; then
+    runtime_identifier="$(resolve_current_artifact_rid)"
+  else
+    runtime_identifier="$(normalize_artifact_rid "$runtime_identifier")"
   fi
+  bun_executable="$(resolve_bun_executable || true)"
+  printf 'OCA_SLOW_PREFLIGHT_RID=%s\n' "$runtime_identifier"
+  printf 'OCA_SLOW_PREFLIGHT_BUN=%s\n' "$bun_executable"
+  exit 0
+fi
+
+requested_runtime_identifier="$runtime_identifier"
+preflight_output=""
+if preflight_output="$(run_test_watchdog "slow-preflight" "30s" bash "$script_dir/run-slow-tests-with-sidecar.sh" --internal-preflight "$requested_runtime_identifier")"; then
+  :
+else
+  preflight_status=$?
+  printf '%s\n' "$preflight_output"
+  exit "$preflight_status"
+fi
+
+runtime_identifier=""
+bun_executable=""
+while IFS= read -r preflight_line; do
+  case "$preflight_line" in
+    OCA_SLOW_PREFLIGHT_RID=*)
+      runtime_identifier="${preflight_line#OCA_SLOW_PREFLIGHT_RID=}"
+      ;;
+    OCA_SLOW_PREFLIGHT_BUN=*)
+      bun_executable="${preflight_line#OCA_SLOW_PREFLIGHT_BUN=}"
+      ;;
+    *)
+      printf '%s\n' "$preflight_line"
+      ;;
+  esac
+done <<< "$preflight_output"
+
+if [ -z "$runtime_identifier" ]; then
+  printf 'The bounded slow preflight did not return a current sidecar artifact RID.\n' >&2
+  exit 2
+fi
+
+if [ -n "$requested_runtime_identifier" ] && [ "$runtime_identifier" != "$requested_runtime_identifier" ]; then
+  printf 'Normalized requested RID %s to sidecar artifact RID %s.\n' "$requested_runtime_identifier" "$runtime_identifier" >&2
 fi
 
 executable_name="$(executable_name_for_rid "$runtime_identifier")"
 asset_root="$repo_root/samples/OpenCodeAvalonia.DebugHost/bin/$configuration/net10.0/runtimes/$runtime_identifier/native"
 sidecar_executable="$asset_root/$executable_name"
-bun_executable=""
 bun_path_status="not found; provisioning would fail before sidecar build"
-if ensure_bun_on_path; then
+if [ -n "$bun_executable" ]; then
+  bun_dir="$(cd -- "${bun_executable%/*}" && pwd)"
+  case ":$PATH:" in
+    *":$bun_dir:"*) ;;
+    *) export PATH="$bun_dir:$PATH" ;;
+  esac
   bun_path_status="$bun_executable"
 fi
 
@@ -253,10 +306,11 @@ fi
 printf 'Using Bun executable: %s\n' "$bun_executable"
 
 printf 'Provisioning current portable artifact-RID DebugHost sidecar artifact for %s...\n' "$runtime_identifier"
-dotnet build "$debughost_project" \
-  --configuration "$configuration" \
-  -p:OpenCodeAvaloniaEnsureDevSidecar=true \
-  -p:OpenCodeAvaloniaPackageManagedWslSidecar=false
+run_test_watchdog "slow-sidecar-provision" "300s" \
+  dotnet build "$debughost_project" \
+    --configuration "$configuration" \
+    -p:OpenCodeAvaloniaEnsureDevSidecar=true \
+    -p:OpenCodeAvaloniaPackageManagedWslSidecar=false
 
 if [ ! -d "$asset_root" ]; then
   printf 'DebugHost sidecar asset root was not created: %s\n' "$asset_root" >&2
@@ -276,12 +330,17 @@ fi
 printf 'Verified OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT=%s\n' "$asset_root"
 printf 'Running slow-suite filter: %s\n' "$test_filter"
 
-OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT="$asset_root" \
-OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH=0 \
-dotnet test "$solution" \
-  --configuration "$configuration" \
-  --filter "$test_filter" \
-  -m:1 \
-  -p:OpenCodeAvaloniaEnsureDevSidecar=false \
-  -p:OpenCodeAvaloniaPackageManagedWslSidecar=false \
-  "${extra_dotnet_test_args[@]}"
+run_test_watchdog "slow-test-suite" "360s" \
+  env \
+    OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT="$asset_root" \
+    OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH=0 \
+  dotnet test "$solution" \
+    --configuration "$configuration" \
+    --filter "$test_filter" \
+    -m:1 \
+    --blame-hang-timeout 90s \
+    --blame-hang-dump-type none \
+    -p:OpenCodeAvaloniaEnsureDevSidecar=false \
+    -p:OpenCodeAvaloniaPackageManagedWslSidecar=false \
+    -- \
+    "${extra_dotnet_test_args[@]}"

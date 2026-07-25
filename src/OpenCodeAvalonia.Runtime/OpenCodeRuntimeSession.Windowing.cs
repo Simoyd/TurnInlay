@@ -391,19 +391,22 @@ public sealed partial class OpenCodeRuntimeSession
         var existingReplaySourceIds = ApplyReplaySourceCurrentStatePrecedence(
             fetched.ExistingReplaySourceMessageIds,
             fetched.ReplaySourceAttemptStartRevisionsByMessageId);
-        var baseline = baselineTemplate with
+        var baseline = baselineTemplate with { Regions = visibleRegions };
+        if (exactScopeMessageIds is null)
         {
-            Regions = visibleRegions,
-            CurrentRows = OpenCodeTranscriptSemanticClassifier.Classify(
-                ordered,
-                partIds,
-                ResolveCurrentSemanticOwnerMarkerId(ordered, visibleRegions),
-                visibleRegions.LastOrDefault()?.SummaryMessageId,
-                visibilityRevertMessageId,
-                visibilityRevertPartId,
-                existingReplaySourceIds,
-                requireTopLevelSummary: visibleRegions.Count > 0),
-        };
+            baseline = baseline with
+            {
+                CurrentRows = OpenCodeTranscriptSemanticClassifier.Classify(
+                    ordered,
+                    partIds,
+                    ResolveCurrentSemanticOwnerMarkerId(ordered, visibleRegions),
+                    visibleRegions.LastOrDefault()?.SummaryMessageId,
+                    visibilityRevertMessageId,
+                    visibilityRevertPartId,
+                    existingReplaySourceIds,
+                    requireTopLevelSummary: visibleRegions.Count > 0),
+            };
+        }
         foreach (var message in ordered)
         {
             stagedClearedMessageUpdateIds.Add(message.Id);

@@ -107,14 +107,25 @@ public sealed class OpenCodeTranscriptSemanticClassifierTests
         Assert.NotEqual(OpenCodeTranscriptSemanticRowKind.Final, row.Kind);
     }
 
-    [Fact]
-    public void ClassifierRejectsContradictoryProtocolOwnership()
+    [Theory]
+    [InlineData("replay")]
+    [InlineData("continuation")]
+    public void ClassifierRejectsContradictoryProtocolOwnership(string protocolRole)
     {
-        var message = Message(
-            "msg-replay",
-            OpenCodeMessageRole.User,
-            replay: ("wrong-marker", "msg-source"),
-            parts: [Text("replay")]);
+        var message = protocolRole switch
+        {
+            "replay" => Message(
+                "msg-replay",
+                OpenCodeMessageRole.User,
+                replay: ("wrong-marker", "msg-source"),
+                parts: [Text("replay")]),
+            "continuation" => Message(
+                "msg-continuation",
+                OpenCodeMessageRole.User,
+                continuationOwner: "wrong-marker",
+                parts: [Text("continuation")]),
+            _ => throw new InvalidOperationException($"Unknown protocol role {protocolRole}."),
+        };
 
         Assert.Throws<InvalidDataException>(() => OpenCodeTranscriptSemanticClassifier.Classify(
             [message],
