@@ -4,9 +4,9 @@ Date: 2026-07-24
 
 Task ID: `TASK-ACTIVITY-BALANCED-TRIM-2026-07-24`
 
-Status: **QA completion logical attempt 2 is validated and prepared for the normal additive local handoff commit; the exact self-identifying commit and post-hook state belong in the final QA receipt because a commit cannot embed its own SHA**
+Status: **QA completion logical attempt 2 is closed on validated implementation/proof anchor `b5345d8ae5563c5e41d303fe9067860570a5496a`; the containing additive plan-only closeout successor changes no product, build, test, runtime, or snapshot input**
 
-Baseline: retained task worktree `/home/operator/source/repos/worktrees/task-row-inline-middle-trim`, branch `ai/task-row-inline-middle-trim`. QA completion attempt 2 starts from clean evidence commit `fc914b1aa52c468a453addc307dd930cd0fc9e38`. Post-integration merge `15cb0feed46f0064b4da7571571b162cee1c26af` has validated feature first parent `16d12217058485510e07ef673c4d8b09fa620bbc` and fetched `origin/dev` reliability second parent `26fb0c13e9e02f2914c7feb92e50bdd394072182`. The earlier source-only QA transfer began at `e186de03d5ed61e967b8d37aef2c9320d2468d09`.
+Baseline: retained task worktree `/home/operator/source/repos/worktrees/task-row-inline-middle-trim`, branch `ai/task-row-inline-middle-trim`. The frozen validated implementation/proof anchor is `b5345d8ae5563c5e41d303fe9067860570a5496a`, whose parent is QA attempt-2 evidence commit `fc914b1aa52c468a453addc307dd930cd0fc9e38`. Post-integration merge `15cb0feed46f0064b4da7571571b162cee1c26af` has validated feature first parent `16d12217058485510e07ef673c4d8b09fa620bbc` and fetched `origin/dev` reliability second parent `26fb0c13e9e02f2914c7feb92e50bdd394072182`. The earlier source-only QA transfer began at `e186de03d5ed61e967b8d37aef2c9320d2468d09`. The exact identity and post-commit cleanliness of the containing plan-only successor are reported by Git history and the coordinator final response, not embedded in this plan.
 
 Authority: the user-requested balanced-middle visual behavior, the current accessibility status-reservation contract, current repository policy, and current controlled callers. This plan is an execution record, not independent scope authority. QA attempt 2 directly repairs the shared row-0 status layout because current authority requires complete literal statuses at narrow width.
 
@@ -299,7 +299,7 @@ DC1 is accepted. Avalonia 12.0.1 public collapse APIs compiled and passed full-f
 Pre-merge commands and outcomes:
 
 - `dotnet test tests/OpenCodeAvalonia.Controls.Tests/OpenCodeAvalonia.Controls.Tests.csproj --filter "FullyQualifiedName~BalancedMiddle|FullyQualifiedName~ToolRowUsesInlineHeaderAndResponsiveMiddleEllipsisWithoutChangingExpansionSemantics" -m:1`: **passed**, 6/6.
-- Shared top-level/Working/compaction/activity regression filter: **passed**, 4/4.
+- Shared top-level/Working/compaction/activity regression filter: **passed**, 4/4. Its exact historical shell string is not retained in the durable evidence, so this record does not reconstruct it.
 - `dotnet build OpenCodeAvalonia.sln -m:1`: **passed**, 0 warnings/errors in 14.76s.
 - `dotnet test OpenCodeAvalonia.sln --filter "Speed!=Slow" -m:1`: **passed**, 2,398 passed and 8 existing platform skips.
 - `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=TranscriptRendering"`: **passed**, current `linux-x64` sidecar provision/build passed and Controls slow group passed 105/105 in 16s.
@@ -332,15 +332,17 @@ Current canonical commands and exact outcomes:
 
 Freshness and artifact status:
 
-- These executable results supersede the stale pre-merge acceptance evidence and apply to merged candidate `15cb0feed46f0064b4da7571571b162cee1c26af`; the later plan/routing evidence-only commit does not mutate product, build, test, runtime, or snapshot inputs.
+- These executable results supersede the stale pre-merge acceptance evidence and apply to merged candidate `15cb0feed46f0064b4da7571571b162cee1c26af`. QA attempt 2 later superseded this candidate with frozen validated implementation/proof anchor `b5345d8ae5563c5e41d303fe9067860570a5496a`.
 - Interactive Windows/manual live UI remains **not run** and operator-owned. No Windows interop or interactive app launch was attempted.
-- Ignored `.ui-snapshots/run-local/`, `artifacts/opencode-sidecars/dev/`, and normal `bin/`/`obj/` outputs are classified validation artifacts and remain untracked. No `TestResults/` tree is materialized in the final attempt-2 workspace; raw TRX retention is not a separate acceptance requirement. No unexplained artifact was found.
+- Ignored `.ui-snapshots/run-local/`, `artifacts/opencode-sidecars/dev/`, and normal `bin/`/`obj/` outputs are classified validation artifacts and remain untracked. Ignored test-project `TestResults/` trees are present and contain empty per-run directories; no retained `.trx` is claimed or demonstrated. Raw TRX retention is not a separate acceptance requirement, and artifact cleanup is not authorized. No unexplained artifact was found.
 - Outgoing-range whitespace, conflict, stale wording, prohibited Developer Tools, secret-signature, gitlink, and generated-artifact hygiene passed after the routing correction. The broad conflict scan match in `OpenCodeMarkdownRendererTests.cs` is the intentional `==============` Setext-heading fixture, not a conflict marker. Historical policy documents mention prohibited Developer Tools only as rejected/superseded history; production, sample, and tool code/project scans are clear.
 - That post-merge pass found no row-1 balanced-trimming defect, but its conclusion about row-0 status visibility was superseded when current accessibility authority was reconciled in QA attempt 2.
 
 ### QA completion attempt 2 repair record (2026-07-25)
 
-This record supersedes the completion claims above where the reconciled gap inventory and current accessibility authority disproved them. Attempt 2 starts from `fc914b1aa52c468a453addc307dd930cd0fc9e38`; all implementation, test, documentation, snapshot, and validation obligations are now complete on the prepared additive candidate.
+This record supersedes the completion claims above where the reconciled gap inventory and current accessibility authority disproved them. Attempt 2 started from `fc914b1aa52c468a453addc307dd930cd0fc9e38` and closed on frozen validated implementation/proof anchor `b5345d8ae5563c5e41d303fe9067860570a5496a`. The A1–A10/G1–G3 product implementation, test, snapshot, and current product-documentation proof is complete at that anchor; this containing additive plan-only successor reconciles only the durable closeout record and changes no product, build, test, runtime, or snapshot input. Git history and the coordinator final response report the successor's exact identity and post-commit cleanliness.
+
+The plan-only closeout uses QA strategy generation 2, logical attempt 1, with zero within-generation failures. Two lifetime counted failures remain preserved. QA root-cause barrier 1 selected this one-file state-model repair; no counter is reset or independently incremented by this closeout.
 
 Gap disposition:
 
@@ -350,14 +352,16 @@ Gap disposition:
 
 Current attempt-2 command evidence:
 
-- Exact deterministic shaped-cluster production-collapse test through `scripts/run-fast-tests.sh`: **passed**, 1/1.
-- Package-controlled Inter shaping plus deterministic shaped-cluster test filter: **passed**, 5/5.
-- Focused balanced/status/top-level/Working/compaction filter: **passed**, Controls 8/8 and Shaping 5/5.
-- Shared top-level/Working/compaction activity filter: **passed**, 5/5.
+The exact historical shell strings are quoted only where already retained below. Exact invocation strings are not retained for the focused attempt-2 filters or snapshot generation; those entries therefore record outcomes and counts without reconstructing commands. Any source-derived product reproduction command is a reproduction route only and was **not run** during this docs-only closeout.
+
+- Exact deterministic shaped-cluster production-collapse test through `scripts/run-fast-tests.sh`: **passed**, 1/1; exact historical invocation string not retained.
+- Package-controlled Inter shaping plus deterministic shaped-cluster test filter: **passed**, 5/5; exact historical invocation string not retained.
+- Focused balanced/status/top-level/Working/compaction filter: **passed**, Controls 8/8 and Shaping 5/5; exact historical invocation strings not retained.
+- Shared top-level/Working/compaction activity filter: **passed**, 5/5; exact historical invocation string not retained.
 - `dotnet build OpenCodeAvalonia.sln -m:1`: **passed**, 0 warnings/errors in 3.92s (4.07s wall).
 - Canonical `bash scripts/run-fast-tests.sh`: **passed**, 2,416 passed and 8 existing platform skips in 2m35.80s wall.
 - `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=TranscriptRendering"`: **passed**, verified current `linux-x64` app-local sidecar provisioning/build and Controls 106/106 in 29.62s wall.
-- Snapshot generation at 900x700 and 360x700: **passed** in 3.33s wall. Both manifest entries are exact-size `captured` / `open-state-observed`; semantic preflight verifies three-column rows, all complete rendered statuses, and narrow body-first trimming. Direct inspection of both PNGs **passed** for all four complete statuses and the separate balanced row-1 activity line.
+- Snapshot generation at 900x700 and 360x700: **passed** in 3.33s wall; exact historical invocation string not retained for this attempt. Both manifest entries are exact-size `captured` / `open-state-observed`; semantic preflight verifies three-column rows, all complete rendered statuses, and narrow body-first trimming. Direct inspection of both PNGs **passed** for all four complete statuses and the separate balanced row-1 activity line.
 - Windows CI/manual live UI: **not run** and operator-owned; no Windows interop or interactive app launch was attempted. The package-controlled shaping route is statically portable and makes no Windows-runtime claim.
 
 Failure and rerun record:
@@ -368,24 +372,27 @@ Failure and rerun record:
 
 Artifact and handoff state:
 
-- Retained ignored artifacts are `.ui-snapshots/run-local/`; `artifacts/opencode-sidecars/dev/` and other sidecar build inputs; and normal sample/source/test/tool `bin/` and `obj/`. No `TestResults/` tree is materialized; raw TRX retention is not required. These generated artifacts are intentionally untracked and excluded from the commit.
-- The normal additive local commit is prepared from the final task files only. Its exact SHA and post-hook status are recorded in the final QA receipt; no push, merge, protected-root sync, or cleanup is authorized.
+- Retained ignored artifacts are `.ui-snapshots/run-local/`; `artifacts/opencode-sidecars/dev/` and other sidecar build inputs; normal sample/source/test/tool `bin/` and `obj/`; and ignored test-project `TestResults/` trees containing empty per-run directories. A file scan found no retained content under those `TestResults/` trees, so no retained `.trx` is claimed or demonstrated; raw TRX retention is not required. These outputs remain uncommitted, and cleanup is not authorized.
+- The frozen product/proof handoff is commit `b5345d8ae5563c5e41d303fe9067860570a5496a`. The containing additive plan-only closeout successor modifies only this plan and changes no product, build, test, runtime, or snapshot input. Its exact identity and post-commit cleanliness are reported by Git history and the coordinator final response. No push, merge, protected-root sync, or cleanup is authorized.
 
-Docs/diff hygiene:
+Docs/diff hygiene for the plan-only closeout:
 
 ```bash
 git diff --check
-rg "^(<<<<<<<|=======|>>>>>>>)" AGENTS.md README.md docs plans samples -g "*.md"
-rg "PrefixCharacterEllipsis|balanced-middle|balanced middle" docs plans src tests -g "*.md" -g "*.cs" -g "*.axaml"
+rg "^(<<<<<<<|=======|>>>>>>>)" plans/2026-07-24-balanced-middle-task-activity-trimming-plan.md
 ```
 
-## Commit And Handoff Plan
+- The containing plan-only successor passed the targeted closeout-wording scan, one-file status/name/stat/full-diff review, staged diff/check, unresolved-conflict review, private-content review, and mode/gitlink review.
+- Product tests are **not applicable** to this wording-only closeout because it changes no product code, contract, build input, test input, runtime behavior, or snapshot input. No product test or source-derived reproduction command was rerun for this docs-only mutation.
+- All A1–A10/G1–G3 product and snapshot validation remains anchored to `b5345d8ae5563c5e41d303fe9067860570a5496a`.
 
-- Preserve existing commits `e8dad3b2`, `543f98dc`, and all later branch history; do not amend or rewrite them.
-- Stage only the final task files after complete status/diff/range/mode/gitlink/artifact/secret/conflict review.
-- Keep snapshot/build/sidecar artifacts ignored and uncommitted.
-- Create the normal additive task-branch commit and record its exact identity plus post-hook cleanliness in the final QA receipt.
-- Do not push, merge, synchronize the protected root, or clean up without separate authorization.
+## Commit And Handoff State
+
+- Existing commits `e8dad3b2`, `543f98dc`, and all later branch history remain unchanged; no amend or rewrite occurred.
+- The validated product/proof anchor is `b5345d8ae5563c5e41d303fe9067860570a5496a`.
+- The containing additive successor changes only this active plan. Git history and the coordinator final response report its exact identity, parent, subject, one-file delta, and post-hook cleanliness.
+- Snapshot, build, sidecar, and empty-directory test artifacts remain ignored and uncommitted; cleanup is not authorized.
+- No push, merge, protected-root synchronization, or cleanup occurred.
 
 ## Done Ledger
 
@@ -406,18 +413,19 @@ rg "PrefixCharacterEllipsis|balanced-middle|balanced middle" docs plans src test
 - [x] D15 — Update and inspect `control-tool-projection` snapshots.
 - [x] D16 — Run focused, canonical fast, exact slow-risk, snapshot, and hygiene validation.
 - [x] D17 — Update current transcript docs justified by the final implementation.
-- [x] D18 — Commit the validated implementation and record final handoff state; the self-identifying local QA commit is recorded in the final receipt because a commit cannot embed its own SHA.
+- [x] D18 — Record the validated implementation handoff in branch history; the final product/proof anchor is `b5345d8ae5563c5e41d303fe9067860570a5496a`.
 - [x] D19 — Reconcile decisions, blockers, bypasses, unknowns, and expansion options.
 - [x] D20 — Record the human decision to prioritize measured balance and residual use while permitting deterministic endpoint substitution across widths.
 - [x] D21 — Inspect merge `15cb0fee`, its parents, combined overlap, complete feature files, and current mechanism/sibling closure.
 - [x] D22 — Re-establish focused, shared, build, canonical fast, exact slow-risk, and snapshot proof on the exact merged tree.
-- [x] D23 — Refresh durable post-merge evidence and routing; create the normal evidence-only local handoff commit whose exact identity is recorded in the QA receipt.
+- [x] D23 — Refresh durable post-merge evidence and routing in evidence-only commit `fc914b1aa52c468a453addc307dd930cd0fc9e38`.
 - [x] D24 — Admit the complete G1–G3 gap inventory and directly repair the shared row-0 status layout plus controlled tests/docs while preserving Runtime/Core and row-1 production logic.
 - [x] D25 — Complete split shaping proof: independent package-controlled real Inter objective/default-ignorable/distinct-typeface/BiDi integration plus deterministic actual-Avalonia multi-character shaped-cluster production-collapse proof.
 - [x] D26 — Add genuine recalled-compaction Task activity proof through `CompactionSummaryMessages` and preserve top-level/Working proof.
 - [x] D27 — Reconcile snapshot, plan, first-line history, and ignored-artifact truth.
 - [x] D28 — Run final focused, exact-replacement, build, canonical fast, exact slow-risk, snapshot, and hygiene proof on QA attempt 2.
-- [x] D29 — Prepare the normal additive local handoff commit; its self-identifying SHA and post-hook status belong in the final receipt.
+- [x] D29 — Close QA attempt 2 on validated implementation/proof commit `b5345d8ae5563c5e41d303fe9067860570a5496a`.
+- [x] D30 — Close the durable plan in the containing additive plan-only successor; Git history and the coordinator final response report successor identity and cleanliness.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -441,15 +449,16 @@ Manual blocker and bypass ledger: **clear. No bypass/fallback is active. Operato
 
 ## Human Decisions
 
-Resolved on 2026-07-25: the user selected measured balance and residual use with deterministic endpoint substitution across widths; nested endpoint retention is not required. The user also resolved the ligature proof boundary by authorizing package-controlled real Inter integration alongside deterministic actual-Avalonia shaped-cluster production-consumer proof, without requiring or claiming a particular Inter substitution. No current human decision blocks the additive local handoff.
+Resolved on 2026-07-25: the user selected measured balance and residual use with deterministic endpoint substitution across widths; nested endpoint retention is not required. The user also resolved the ligature proof boundary by authorizing package-controlled real Inter integration alongside deterministic actual-Avalonia shaped-cluster production-consumer proof, without requiring or claiming a particular Inter substitution. Remaining human decisions: **none**.
 
 ## Blockers And Unknowns
 
 - Blockers: **none**.
 - Candidate gaps: **none within assigned G1–G3/A1–A10 scope**.
 - DC1 public-seam sufficiency: **passed** through public formatter/collapse APIs and split shaping proof; DC2 remains inactive.
-- Product validation: focused, build, canonical fast, exact slow-risk, and snapshots **passed**. Windows CI/manual live UI remains **not run** and operator-owned.
+- Product validation at frozen anchor `b5345d8ae5563c5e41d303fe9067860570a5496a`: focused, build, canonical fast, exact slow-risk, and snapshots **passed**. Product tests for the containing docs-only successor are **not applicable** because it changes no product/build/test/runtime/snapshot input. Windows CI/manual live UI remains **not run** and operator-owned.
+- Consolidated-remediation gaps: **none**.
 
 ## Expansion Options
 
-None. Formal cross-platform assistive-technology certification and broader host font/theme/render-scale sweeps remain under their existing post-RC or separately promoted authority; they are not incomplete work for this assignment.
+None. No expansion remains for this assignment.
