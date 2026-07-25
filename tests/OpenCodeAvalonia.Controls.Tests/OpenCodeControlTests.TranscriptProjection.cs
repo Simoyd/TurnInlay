@@ -1029,6 +1029,8 @@ public sealed partial class OpenCodeControlTests
                 [new OpenCodeSessionBoundTaskKey("parent-session", "msg-task", "call-task")] = new("bash", OpenCodeToolStatus.Running, "initial hidden", now),
             };
             var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 360, Height = 700, Content = control };
+            window.Show();
 
             await WaitUntilAsync(
                 () => string.Equals(ReadWorkingNestedTaskActivitySummaryText(control, "msg-task"), "↳ Bash: initial hidden", StringComparison.Ordinal),
@@ -1037,6 +1039,25 @@ public sealed partial class OpenCodeControlTests
             var workingRowId = Assert.Single(initialIds, id => id.StartsWith("oca-working:", StringComparison.Ordinal));
             Assert.Equal(["msg-start", workingRowId, "msg-final"], initialIds);
             Assert.DoesNotContain(initialIds, id => id.StartsWith("oca-activity:", StringComparison.Ordinal));
+            var workingMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == workingRowId);
+            var working = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(workingMessage)), "Working");
+            InvokeNonPublicHandler(
+                control,
+                "OnTranscriptDetailToggleClick",
+                new Button { CommandParameter = working },
+                new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitForLayoutAsync(4);
+            var nestedToggle = Assert.Single(control.GetVisualDescendants().OfType<Button>(), button =>
+                button.Name == "ToolDetailToggleButton" && IsEffectivelyVisible(button));
+            var nestedGrid = Assert.IsType<Grid>(nestedToggle.Content);
+            var nestedStatus = Assert.Single(nestedGrid.Children.OfType<TextBlock>(), block =>
+                Grid.GetRow(block) == 0 && Grid.GetColumn(block) == 2);
+            var nestedActivity = Assert.Single(nestedGrid.Children.OfType<TextBlock>(), block =>
+                Grid.GetRow(block) == 1 && Grid.GetColumn(block) == 1);
+            Assert.Equal(" — Running", ReadRenderedText(nestedStatus));
+            Assert.False(Assert.Single(nestedStatus.TextLayout.TextLines).HasCollapsed);
+            Assert.Equal(2, Grid.GetColumnSpan(nestedActivity));
+            Assert.Same(BalancedMiddleTextTrimming.Instance, nestedActivity.TextTrimming);
             var workingBefore = ReadRenderFingerprint(control, workingRowId);
             var tailBefore = ReadRenderFingerprint(control, "msg-final");
             var beforeDiagnostics = await control.ExportDiagnosticSnapshotAsync(new OpenCodeDiagnosticCaptureOptions(HistoryLimit: 100));
@@ -1070,6 +1091,7 @@ public sealed partial class OpenCodeControlTests
                     && entry.RowsApplied == 1
                     && entry.RowsChanged == 1);
 
+            window.Close();
             await control.ResetAsync();
             await fakeSession.DisposeAsync();
             return true;
@@ -1333,20 +1355,25 @@ public sealed partial class OpenCodeControlTests
 
             var toolToggle = Assert.Single(control.GetVisualDescendants().OfType<Button>().Where(button => button.Name == "ToolDetailToggleButton" && IsEffectivelyVisible(button)));
             var grid = Assert.IsType<Grid>(toolToggle.Content);
-            Assert.Equal(2, grid.ColumnDefinitions.Count);
+            Assert.Equal(3, grid.ColumnDefinitions.Count);
             Assert.True(grid.ColumnDefinitions[0].Width.IsAuto);
             Assert.True(grid.ColumnDefinitions[1].Width.IsStar);
+            Assert.True(grid.ColumnDefinitions[2].Width.IsAuto);
             Assert.Equal(2, grid.RowDefinitions.Count);
 
             var rowText = grid.Children.OfType<TextBlock>().ToArray();
-            Assert.Equal(3, rowText.Length);
-            var header = Assert.Single(rowText, block => Grid.GetRow(block) == 0 && Grid.GetColumn(block) == 1);
+            Assert.Equal(4, rowText.Length);
+            var body = Assert.Single(rowText, block => Grid.GetRow(block) == 0 && Grid.GetColumn(block) == 1);
+            var status = Assert.Single(rowText, block => Grid.GetRow(block) == 0 && Grid.GetColumn(block) == 2);
             var activity = Assert.Single(rowText, block => Grid.GetRow(block) == 1 && Grid.GetColumn(block) == 1);
-            Assert.Equal("General Task — Review implementation — Running", header.Text);
-            Assert.Equal(TextTrimming.CharacterEllipsis, header.TextTrimming);
-            Assert.Equal(TextWrapping.NoWrap, header.TextWrapping);
-            Assert.DoesNotContain(rowText, block => string.Equals(block.Text, " — Running", StringComparison.Ordinal));
+            Assert.Equal("General Task — Review implementation", body.Text);
+            Assert.Equal(TextTrimming.CharacterEllipsis, body.TextTrimming);
+            Assert.Equal(TextWrapping.NoWrap, body.TextWrapping);
+            Assert.Equal(" — Running", status.Text);
+            Assert.Equal(TextTrimming.None, status.TextTrimming);
+            Assert.Equal(TextWrapping.NoWrap, status.TextWrapping);
             Assert.Equal(expectedActivity, activity.Text);
+            Assert.Equal(2, Grid.GetColumnSpan(activity));
             Assert.Same(BalancedMiddleTextTrimming.Instance, activity.TextTrimming);
             Assert.Equal(TextWrapping.NoWrap, activity.TextWrapping);
             Assert.Equal(expectedActivity, ToolTip.GetTip(activity));
@@ -1356,6 +1383,9 @@ public sealed partial class OpenCodeControlTests
 
             window.Width = 500;
             await WaitForLayoutAsync(4);
+            Assert.True(Assert.Single(body.TextLayout.TextLines).HasCollapsed);
+            Assert.Equal(" — Running", ReadRenderedText(status));
+            Assert.False(Assert.Single(status.TextLayout.TextLines).HasCollapsed);
             var narrowText = ReadRenderedText(activity);
             Assert.True(Assert.Single(activity.TextLayout.TextLines).HasCollapsed);
             Assert.Contains('…', narrowText);
@@ -1371,6 +1401,8 @@ public sealed partial class OpenCodeControlTests
 
             window.Width = 1400;
             await WaitForLayoutAsync(4);
+            Assert.Equal("General Task — Review implementation", ReadRenderedText(body));
+            Assert.Equal(" — Running", ReadRenderedText(status));
             Assert.Equal(expectedActivity, ReadRenderedText(activity));
 
             var toolDetail = ReadProperty<object>(toolToggle.DataContext!, "Tool");
@@ -1402,6 +1434,87 @@ public sealed partial class OpenCodeControlTests
 
             window.Close();
             await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ToolRowsReserveCompleteLiteralStatusesWhileBodiesTrimAtNarrowWidth()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var statuses = new[]
+            {
+                OpenCodeToolStatus.Pending,
+                OpenCodeToolStatus.Running,
+                OpenCodeToolStatus.Completed,
+                OpenCodeToolStatus.Error,
+            };
+            var fakeSession = FakeSession.CreateReady("status-session");
+            fakeSession.Messages =
+            [
+                CreateTestMessage(
+                    "msg-statuses",
+                    OpenCodeMessageRole.Assistant,
+                    statuses.Select((status, index) => (OpenCodeMessagePart)new OpenCodeToolMessagePart(
+                        $"call-status-{index}",
+                        "bash",
+                        status,
+                        "Long narrow status fixture",
+                        null,
+                        status == OpenCodeToolStatus.Error ? "Synthetic status error" : null)
+                    {
+                        PresentationFacts = new OpenCodeToolPresentationFacts
+                        {
+                            Description = $"status fixture {index} " + new string('W', 180),
+                        },
+                    }).ToArray()),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 360, Height = 700, Content = control };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var buttons = control.GetVisualDescendants()
+                .OfType<Button>()
+                .Where(button => button.Name == "ToolDetailToggleButton" && IsEffectivelyVisible(button))
+                .ToArray();
+            Assert.Equal(4, buttons.Length);
+            var expectedStatuses = new[] { " — Pending", " — Running", " — Completed", " — Error" };
+            for (var index = 0; index < buttons.Length; index++)
+            {
+                var button = buttons[index];
+                var grid = Assert.IsType<Grid>(button.Content);
+                Assert.Equal(3, grid.ColumnDefinitions.Count);
+                Assert.True(grid.ColumnDefinitions[0].Width.IsAuto);
+                Assert.True(grid.ColumnDefinitions[1].Width.IsStar);
+                Assert.True(grid.ColumnDefinitions[2].Width.IsAuto);
+                Assert.Equal(2, grid.RowDefinitions.Count);
+                var text = grid.Children.OfType<TextBlock>().ToArray();
+                var body = Assert.Single(text, block => Grid.GetRow(block) == 0 && Grid.GetColumn(block) == 1);
+                var status = Assert.Single(text, block => Grid.GetRow(block) == 0 && Grid.GetColumn(block) == 2);
+                var activity = Assert.Single(text, block => Grid.GetRow(block) == 1 && Grid.GetColumn(block) == 1);
+
+                Assert.True(Assert.Single(body.TextLayout.TextLines).HasCollapsed);
+                Assert.Equal(TextTrimming.CharacterEllipsis, body.TextTrimming);
+                Assert.Equal(expectedStatuses[index], status.Text);
+                Assert.Equal(expectedStatuses[index], ReadRenderedText(status));
+                Assert.Equal(TextTrimming.None, status.TextTrimming);
+                Assert.Equal(TextWrapping.NoWrap, status.TextWrapping);
+                Assert.False(Assert.Single(status.TextLayout.TextLines).HasCollapsed);
+                Assert.False(activity.IsVisible);
+                Assert.Equal(2, Grid.GetColumnSpan(activity));
+                Assert.True(
+                    grid.RowDefinitions[1].ActualHeight < grid.RowDefinitions[0].ActualHeight,
+                    $"Hidden activity row height {grid.RowDefinitions[1].ActualHeight} must stay below visible header height {grid.RowDefinitions[0].ActualHeight}.");
+                Assert.Empty(grid.GetVisualDescendants().OfType<Button>());
+                Assert.Equal($"{body.Text}{status.Text}", ToolTip.GetTip(button));
+                Assert.Equal($"{body.Text}{status.Text}; collapsed", AutomationProperties.GetName(button));
+            }
+
+            window.Close();
             await fakeSession.DisposeAsync();
             return true;
         }, CancellationToken.None);
@@ -2046,6 +2159,125 @@ public sealed partial class OpenCodeControlTests
                 border.Name == "ToolDetailBubble" && IsEffectivelyVisible(border));
             Assert.Contains(archiveRegion.GetVisualDescendants().OfType<TextBlock>(), block =>
                 block.Name == "TurnFooterTextBlock" && IsEffectivelyVisible(block) && block.Text == "build - openai · gpt-5.6 · high");
+
+            await control.DrainPresentationAsync();
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task RecalledCompactionTaskActivityUsesSharedBalancedTrimmingTemplate()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            var activityTitle = "fixture/e\u0301/😀/" + new string('W', 90) + "/ending/CompactionActivity.cs";
+            var expectedActivity = $"↳ Read: {activityTitle}";
+            var taskMessage = CreateTestMessage(
+                "msg-recalled-task",
+                OpenCodeMessageRole.Assistant,
+                [new OpenCodeToolMessagePart("call-recalled-task", "task", OpenCodeToolStatus.Running, "Inspect recalled activity", "inspect recall", null)]);
+            var descriptor = CreateCompactionRegionDescriptor(
+                "msg-recalled-task",
+                "marker-recalled-task",
+                1,
+                1,
+                "msg-summary-recalled-task",
+                "Recalled task activity");
+            var fakeSession = FakeSession.CreateReady("parent-session");
+            fakeSession.SetStateForTest(OpenCodeSessionState.WaitingForTool, "Using recalled task");
+            fakeSession.Messages = [taskMessage];
+            fakeSession.TranscriptBaseline = new OpenCodeTranscriptBaseline([descriptor]);
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsTaskProgress = true,
+                SupportsCompactionRecall = true,
+            };
+            fakeSession.ChildTaskLifecycles =
+            [
+                CreateExactTaskLifecycle(
+                    new OpenCodeSessionReference(
+                        "child-recalled-task",
+                        "parent-session",
+                        "Recalled task",
+                        "general",
+                        null,
+                        null,
+                        taskMessage.Id,
+                        "call-recalled-task"),
+                    "parent-session",
+                    taskMessage.Id,
+                    "call-recalled-task",
+                    OpenCodeToolStatus.Running,
+                    now),
+            ];
+            fakeSession.ChildTaskActivitySummaries = new Dictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary>
+            {
+                [new OpenCodeSessionBoundTaskKey("parent-session", taskMessage.Id, "call-recalled-task")] = new("read", OpenCodeToolStatus.Running, activityTitle, now),
+            };
+            fakeSession.CompactionRegionResult = new OpenCodeCompactionRegionBody(
+                descriptor,
+                OpenCodeCompactionRegionBodyStatus.Complete,
+                [taskMessage])
+            {
+                Rows =
+                [
+                    new OpenCodeTranscriptSemanticRow(taskMessage.Id, OpenCodeTranscriptSemanticRowKind.Ordinary, taskMessage),
+                ],
+            };
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 600, Height = 700, Content = control };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+            var summaryRow = Assert.Single(
+                ReadViewModelMessages(control),
+                message => ReadProperty<string>(message, "Id").StartsWith("oca-compacted:", StringComparison.Ordinal));
+            var summary = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(summaryRow)), "CompactionSummary");
+            InvokeNonPublicHandler(
+                control,
+                "OnTranscriptDetailToggleClick",
+                new Button { CommandParameter = summary },
+                new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => ReadProperty<IEnumerable<object>>(summary, "Messages").Count() == 1, TimeSpan.FromSeconds(2));
+            await WaitForLayoutAsync(4);
+
+            var archiveRegion = Assert.Single(window.GetVisualDescendants().OfType<ItemsControl>(), region =>
+                region.Name == "CompactionSummaryMessages" && IsEffectivelyVisible(region));
+            var recalledToggle = Assert.Single(archiveRegion.GetVisualDescendants().OfType<Button>(), button =>
+                button.Name == "ToolDetailToggleButton" && IsEffectivelyVisible(button));
+            var recalledGrid = Assert.IsType<Grid>(recalledToggle.Content);
+            Assert.Equal(3, recalledGrid.ColumnDefinitions.Count);
+            var recalledBody = Assert.Single(recalledGrid.Children.OfType<TextBlock>(), block =>
+                Grid.GetRow(block) == 0 && Grid.GetColumn(block) == 1);
+            var recalledStatus = Assert.Single(recalledGrid.Children.OfType<TextBlock>(), block =>
+                Grid.GetRow(block) == 0 && Grid.GetColumn(block) == 2);
+            var recalledActivity = Assert.Single(recalledGrid.Children.OfType<TextBlock>(), block =>
+                Grid.GetRow(block) == 1 && Grid.GetColumn(block) == 1);
+            var topLevelToggle = Assert.Single(control.GetVisualDescendants().OfType<Button>(), button =>
+                button.Name == "ToolDetailToggleButton"
+                && IsEffectivelyVisible(button)
+                && !archiveRegion.GetVisualDescendants().Contains(button));
+            var topLevelActivity = Assert.Single(Assert.IsType<Grid>(topLevelToggle.Content).Children.OfType<TextBlock>(), block =>
+                Grid.GetRow(block) == 1 && Grid.GetColumn(block) == 1);
+
+            Assert.Equal("General Task — Inspect recalled activity", recalledBody.Text);
+            Assert.Equal(" — Running", recalledStatus.Text);
+            Assert.Equal(" — Running", ReadRenderedText(recalledStatus));
+            Assert.False(Assert.Single(recalledStatus.TextLayout.TextLines).HasCollapsed);
+            Assert.Equal(expectedActivity, recalledActivity.Text);
+            Assert.Equal(2, Grid.GetColumnSpan(recalledActivity));
+            Assert.Same(BalancedMiddleTextTrimming.Instance, recalledActivity.TextTrimming);
+            Assert.Same(topLevelActivity.TextTrimming, recalledActivity.TextTrimming);
+            Assert.Equal(expectedActivity, ToolTip.GetTip(recalledActivity));
+            Assert.Equal($"General Task — Inspect recalled activity — Running\n{expectedActivity}", ToolTip.GetTip(recalledToggle));
+            var nativeCollapsed = ReadRenderedText(recalledActivity);
+            Assert.True(Assert.Single(recalledActivity.TextLayout.TextLines).HasCollapsed);
+            AssertBalancedCollapsedText(expectedActivity, nativeCollapsed);
+            Assert.StartsWith("↳ Read: ", nativeCollapsed, StringComparison.Ordinal);
+            Assert.EndsWith("CompactionActivity.cs", nativeCollapsed, StringComparison.Ordinal);
 
             await control.DrainPresentationAsync();
             window.Close();

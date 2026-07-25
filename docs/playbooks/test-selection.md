@@ -40,6 +40,8 @@ The helper runs the exact solution selection `dotnet test OpenCodeAvalonia.sln -
 
 The repository includes root-level `Directory.Build.rsp` and repo-wide `BuildInParallel=false` for command-line MSBuild and project-reference build serialization. Direct proof showed `Directory.Build.rsp` is consumed, but it does not override the `-maxcpucount` switch injected by this `dotnet test` route strongly enough to prevent shared project-output races. Keep the explicit `-m:1` on the command above; it is the reliable solution-level serialization for the fast suite, while `BuildInParallel=false` remains an additional repo-local project-reference guard.
 
+The dedicated Controls shaping test project uses Avalonia.Headless with the Skia drawing backend plus test-only `Avalonia.Fonts.Inter` 12.0.1, `.WithInterFont()`, and collection-qualified `fonts:Inter#Inter`. Proof is intentionally split: package-controlled real Inter shaping covers exhaustive objective ranking, zero-glyph/default-ignorable content, Regular/Bold distinct-typeface multi-run seams, inherited RTL, and mixed BiDi; a deterministic real `ShapedBuffer`/`ShapedTextRun` source formatted by Avalonia covers an explicit multi-character cluster through the production collapse consumer. This keeps both platform shaping integration and cluster-boundary behavior independent from host font inventories without asserting that a particular package font forms a particular ligature. Both are noninteractive headless proof; they do not replace snapshot inspection or operator-owned Windows UI validation.
+
 In WSL, use the native shell when elapsed wall-clock time is needed:
 
 ```bash

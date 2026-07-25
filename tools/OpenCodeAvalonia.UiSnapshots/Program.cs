@@ -495,6 +495,37 @@ internal sealed class ControlSnapshotScene : ISnapshotScene
             return PopupProof.Failed($"Expected at least 13 realized tool rows and all literal statuses; saw {toolButtons.Length} rows and {string.Join(",", observedStatuses)}.");
         }
 
+        var rowGrids = toolButtons.Select(static button => button.Content as Grid).ToArray();
+        if (rowGrids.Any(static grid => grid is null || grid.ColumnDefinitions.Count != 3))
+        {
+            return PopupProof.Failed("Every tool row must use the shared three-column marker/body/status template.");
+        }
+
+        var statusBlocks = rowGrids
+            .SelectMany(static grid => grid!.Children.OfType<TextBlock>())
+            .Where(static block => Grid.GetRow(block) == 0 && Grid.GetColumn(block) == 2)
+            .ToArray();
+        var renderedStatuses = statusBlocks
+            .Select(static block => string.Concat(block.TextLayout.TextLines.SelectMany(static line => line.TextRuns).Select(static run => run.Text.ToString())))
+            .ToArray();
+        if (expectedStatuses.Any(expected => !renderedStatuses.Contains(expected, StringComparer.Ordinal))
+            || statusBlocks.Any(static block => block.TextTrimming != TextTrimming.None
+                || block.TextLayout.TextLines.Count != 1
+                || block.TextLayout.TextLines[0].HasCollapsed))
+        {
+            return PopupProof.Failed($"Reserved status slots did not render every complete literal status: {string.Join(",", renderedStatuses)}.");
+        }
+
+        var bodyBlocks = rowGrids
+            .SelectMany(static grid => grid!.Children.OfType<TextBlock>())
+            .Where(static block => Grid.GetRow(block) == 0 && Grid.GetColumn(block) == 1)
+            .ToArray();
+        if (_control.Bounds.Width <= 400
+            && !bodyBlocks.Any(static block => block.TextLayout.TextLines.Count == 1 && block.TextLayout.TextLines[0].HasCollapsed))
+        {
+            return PopupProof.Failed("Narrow tool projection must trim a body before any reserved literal status.");
+        }
+
         var bodies = toolButtons
             .Select(button => button.CommandParameter?.GetType().GetProperty("BodyText")?.GetValue(button.CommandParameter) as string)
             .Where(static body => body is not null)

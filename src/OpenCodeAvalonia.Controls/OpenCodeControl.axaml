@@ -482,10 +482,11 @@
                                   ToolTip.Tip="{Binding Tool.ToolTipText}"
                                   automation:AutomationProperties.Name="{Binding Tool.AutomationName}"
                                   automation:AutomationProperties.HelpText="{Binding Tool.AutomationHelpText}">
-                            <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="{DynamicResource OpenCodeControlTranscriptToggleContentGap}">
+                            <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="{DynamicResource OpenCodeControlTranscriptToggleContentGap}">
                               <TextBlock Grid.Column="0" Width="{DynamicResource OpenCodeControlReasoningMarkerWidth}" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Tool.ToggleGlyph}" VerticalAlignment="Center" />
-                              <TextBlock Grid.Column="1" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Tool.Header}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" VerticalAlignment="Center" />
-                              <TextBlock Grid.Column="1" Grid.Row="1" IsVisible="{Binding Tool.HasActivitySummary}" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding Tool.ActivitySummaryText}" TextTrimming="{x:Static controls:BalancedMiddleTextTrimming.Instance}" TextWrapping="NoWrap" ToolTip.Tip="{Binding Tool.ActivitySummaryText}" />
+                              <TextBlock Grid.Column="1" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Tool.BodyText}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" VerticalAlignment="Center" />
+                              <TextBlock Grid.Column="2" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Tool.StatusText}" TextTrimming="None" TextWrapping="NoWrap" VerticalAlignment="Center" />
+                              <TextBlock Grid.Column="1" Grid.ColumnSpan="2" Grid.Row="1" IsVisible="{Binding Tool.HasActivitySummary}" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding Tool.ActivitySummaryText}" TextTrimming="{x:Static controls:BalancedMiddleTextTrimming.Instance}" TextWrapping="NoWrap" ToolTip.Tip="{Binding Tool.ActivitySummaryText}" />
                             </Grid>
                           </Button>
                           <Border x:Name="ToolTodoDetails"

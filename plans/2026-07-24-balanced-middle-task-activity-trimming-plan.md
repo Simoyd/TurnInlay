@@ -4,11 +4,11 @@ Date: 2026-07-24
 
 Task ID: `TASK-ACTIVITY-BALANCED-TRIM-2026-07-24`
 
-Status: **Post-merge QA revalidation passed and is ready for the required local follow-up evidence commit; the exact final commit identity is recorded in the QA receipt because a commit cannot embed its own SHA**
+Status: **QA completion logical attempt 2 is validated and prepared for the normal additive local handoff commit; the exact self-identifying commit and post-hook state belong in the final QA receipt because a commit cannot embed its own SHA**
 
-Baseline: retained task worktree `/home/operator/source/repos/worktrees/task-row-inline-middle-trim`, branch `ai/task-row-inline-middle-trim`. Post-integration QA baseline is clean merge `15cb0feed46f0064b4da7571571b162cee1c26af`, with validated feature first parent `16d12217058485510e07ef673c4d8b09fa620bbc` and fetched `origin/dev` reliability second parent `26fb0c13e9e02f2914c7feb92e50bdd394072182`. The earlier source-only QA transfer began at `e186de03d5ed61e967b8d37aef2c9320d2468d09`.
+Baseline: retained task worktree `/home/operator/source/repos/worktrees/task-row-inline-middle-trim`, branch `ai/task-row-inline-middle-trim`. QA completion attempt 2 starts from clean evidence commit `fc914b1aa52c468a453addc307dd930cd0fc9e38`. Post-integration merge `15cb0feed46f0064b4da7571571b162cee1c26af` has validated feature first parent `16d12217058485510e07ef673c4d8b09fa620bbc` and fetched `origin/dev` reliability second parent `26fb0c13e9e02f2914c7feb92e50bdd394072182`. The earlier source-only QA transfer began at `e186de03d5ed61e967b8d37aef2c9320d2468d09`.
 
-Authority: the user-requested balanced-middle visual behavior, current repository policy, and current controlled callers. This plan is an execution record, not independent scope authority. It follows the completed inline-status and responsive activity-summary repair at the baseline above; it does not reopen that repair.
+Authority: the user-requested balanced-middle visual behavior, the current accessibility status-reservation contract, current repository policy, and current controlled callers. This plan is an execution record, not independent scope authority. QA attempt 2 directly repairs the shared row-0 status layout because current authority requires complete literal statuses at narrow width.
 
 Decision update (2026-07-25): prioritize measured visual balance and usable residual width over nested endpoint retention. For the same source text, shaping context, and exact available width, output must be deterministic. As width changes, the selected complete beginning or ending clusters may be replaced at discrete thresholds to produce a better-balanced, space-efficient result; the allocator must not depend on resize history or retain cross-width state.
 
@@ -38,11 +38,12 @@ The complete source, tooltip, automation help, one-line density, and responsive 
 - One Controls-internal reusable balanced-middle `TextTrimming` policy.
 - The existing task activity/detail `TextBlock` in the shared tool transcript template.
 - Focused text-formatting, control-layout, accessibility, input, snapshot, and regression proof.
-- Current transcript-projection wording after implementation.
+- The shared row-0 `Auto,*,Auto` body/status layout required by current accessibility acceptance.
+- Current transcript-projection, control-contract, current-state, test-selection, and snapshot-playbook wording after implementation.
 
 ### Locked behavior
 
-- The first-line task/tool status remains inline through `Tool.Header`.
+- The first-line task/tool status remains inline in the same disclosure Button, with `Tool.BodyText` in the trimming stretch slot and complete `Tool.StatusText` in the reserved non-trimming slot.
 - `OpenCodeTaskActivitySummaryProjection.FormatSummaryLine(...)`, `OpenCodeToolPresentation.SecondaryText`, and `ActivitySummaryText` continue carrying complete normalized source text.
 - The activity line remains a single nonfocusable text surface inside the existing focusable disclosure button.
 - The complete activity tooltip, button tooltip, automation name/help, pointer behavior, Enter/Space behavior, focus, expansion state, typography, brush, spacing, and row count remain unchanged.
@@ -97,10 +98,11 @@ The public attachment seam is verified. Public sufficiency for the exact balance
 
 ### Local precedent and ownership
 
-- `ToolDetailToggleButton` owns one `Auto,*`, two-row disclosure layout.
+- `ToolDetailToggleButton` owns one `Auto,*,Auto`, two-row disclosure layout.
 - Column 0 remains the fixed disclosure marker.
-- Column 1 row 0 remains the combined first-line header.
-- Column 1 row 1 remains the optional, nonfocusable, `NoWrap` activity text using the complete post-marker width.
+- Column 1 row 0 is the bounded `NoWrap`/`CharacterEllipsis` body.
+- Column 2 row 0 is the complete `NoWrap`/non-trimming literal status.
+- Row 1 starts in column 1 and spans columns 1-2 so the optional nonfocusable activity text keeps the complete post-marker width.
 - The parent button remains the sole pointer, keyboard, focus, and automation interaction owner.
 - `OpenCodeAvalonia.Controls` owns the visual policy. Core, Runtime, hosts, and samples do not.
 
@@ -191,7 +193,7 @@ DC2 must not introduce custom drawing, duplicate text controls, view-model trunc
 | Top-level task rows | covered by shared template |
 | Nested `Working` and compaction-recall task rows | covered by shared template |
 | Rows without activity | remain one line with no empty row |
-| First-line header | retain `CharacterEllipsis` and inline status behavior |
+| First-line body/status | use the shared `Auto,*,Auto` row: body `CharacterEllipsis`, complete non-trimming status |
 | Tooltips and automation | retain complete values |
 | Pointer/keyboard/focus/expansion | unchanged |
 | DebugHost and Zellij SampleHost | no-edit consumers |
@@ -259,6 +261,21 @@ Sibling closure is complete for the current mechanism. Any broader adoption requ
 | Shared consumers | Top-level plus representative nested `Working`/compaction render proof |
 | Existing limits | Regression proof for 4,096 source safeguard and independent ToolName/facts/body/help bounds |
 
+Trace aliases for the current request:
+
+| ID | Current acceptance |
+| --- | --- |
+| A1 | Full fitting activity source renders unchanged. |
+| A2 | Overflow renders exactly one inline U+2026 between complete logical endpoint clusters. |
+| A3 | Endpoint selection follows measured half-budget balance and residual use rather than character counts. |
+| A4 | Exact width is deterministic and width changes may substitute endpoints without resize-history state. |
+| A5 | Tiny widths preserve below-symbol, symbol-only, and first-two-endpoint-cluster semantics without partial glyphs. |
+| A6 | Combining, surrogate, ZWJ/default-ignorable, variation, ligature, distinct-typeface/multi-run, inherited RTL, and mixed-BiDi seams receive executable proof. |
+| A7 | Producer → `FormatSummaryLine` → `SecondaryText` → `ActivitySummaryText` → shared row-1 owner remains complete and covers top-level, Working, compaction, retry/count/duration/final summaries. |
+| A8 | One native text surface and one disclosure Button preserve density, tooltips, automation, focus, pointer, Enter/Space, expansion, details/actions, and navigation. |
+| A9 | The same shared template reserves a non-trimming literal status slot for Pending/Running/Completed/Error while body text trims first; row-1 spans the full post-marker width. |
+| A10 | Current docs, snapshots, artifacts, exact failures, broad validation, diff/range hygiene, and local handoff truth are reconciled without Developer Tools, host/sample workarounds, or unapproved assets. |
+
 ## Test And Validation Plan
 
 ### Focused automated proof
@@ -311,15 +328,48 @@ Current canonical commands and exact outcomes:
 - `dotnet build OpenCodeAvalonia.sln -m:1`: **passed**, 0 warnings/errors, 4.45s wall time.
 - `bash scripts/run-fast-tests.sh`: **passed** through the canonical 8-minute whole-route and renewed 90-second per-test supervision, 2,409 passed and 8 existing platform skips, 155.88s wall time.
 - `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=TranscriptRendering"`: **passed**, verified current `linux-x64` app-local sidecar provisioning/build and 106/106 Controls tests, 0 skipped, 31.06s wall time.
-- `dotnet run --project tools/OpenCodeAvalonia.UiSnapshots -- --out .ui-snapshots --only control-tool-projection --sizes 900x700,360x700`: generation **passed** in 3.59s. Manifest/gallery inspection **passed**; both entries were `captured` with `open-state-observed`. Separate visual inspection of both PNGs **passed** for one contiguous measured balanced ellipsis, complete literal statuses, subordinate activity, retained expanded Bash details/actions, and no new activity row or disclosure target.
+- `dotnet run --project tools/OpenCodeAvalonia.UiSnapshots -- --out .ui-snapshots --only control-tool-projection --sizes 900x700,360x700`: generation **passed** in 3.59s. Manifest/gallery inspection **passed**; both entries were `captured` with `open-state-observed`. The balanced activity line visibly passed at both sizes. The 360-DIP image also exposed that the then-current combined header could trim literal status text, contradicting the already-current accessibility contract; QA attempt 2 repairs that shared row-0 defect directly.
 
 Freshness and artifact status:
 
 - These executable results supersede the stale pre-merge acceptance evidence and apply to merged candidate `15cb0feed46f0064b4da7571571b162cee1c26af`; the later plan/routing evidence-only commit does not mutate product, build, test, runtime, or snapshot inputs.
 - Interactive Windows/manual live UI remains **not run** and operator-owned. No Windows interop or interactive app launch was attempted.
-- Ignored `.ui-snapshots/run-local/`, `artifacts/opencode-sidecars/dev/`, and normal `bin/`/`obj/` outputs are classified validation artifacts and remain untracked. No unexplained artifact was found.
+- Ignored `.ui-snapshots/run-local/`, `artifacts/opencode-sidecars/dev/`, and normal `bin/`/`obj/` outputs are classified validation artifacts and remain untracked. No `TestResults/` tree is materialized in the final attempt-2 workspace; raw TRX retention is not a separate acceptance requirement. No unexplained artifact was found.
 - Outgoing-range whitespace, conflict, stale wording, prohibited Developer Tools, secret-signature, gitlink, and generated-artifact hygiene passed after the routing correction. The broad conflict scan match in `OpenCodeMarkdownRendererTests.cs` is the intentional `==============` Setext-heading fixture, not a conflict marker. Historical policy documents mention prohibited Developer Tools only as rejected/superseded history; production, sample, and tool code/project scans are clear.
-- No merged-head production or test defect was found; no source/test repair or exact failure rerun was required.
+- That post-merge pass found no row-1 balanced-trimming defect, but its conclusion about row-0 status visibility was superseded when current accessibility authority was reconciled in QA attempt 2.
+
+### QA completion attempt 2 repair record (2026-07-25)
+
+This record supersedes the completion claims above where the reconciled gap inventory and current accessibility authority disproved them. Attempt 2 starts from `fc914b1aa52c468a453addc307dd930cd0fc9e38`; all implementation, test, documentation, snapshot, and validation obligations are now complete on the prepared additive candidate.
+
+Gap disposition:
+
+- **G1 proof portability/strength: complete through split proof.** The isolated Skia project references test-only `Avalonia.Fonts.Inter` 12.0.1, configures `.WithInterFont()`, and uses `fonts:Inter#Inter`. Package-controlled real Inter shaping independently proves exhaustive objective ranking, zero-glyph/default-ignorable content, Regular/Bold distinct-typeface multi-run behavior, inherited RTL, mixed BiDi, and native finalization. A separate deterministic actual-Avalonia source uses that package-controlled Inter typeface with a real `ShapedBuffer`/`ShapedTextRun`, explicit clusters `0,1,3,4` for `AffMZ`, `ITextSource`, and `TextFormatter.Current.FormatLine`; production `CreateCollapsingProperties(...)` plus `TextLine.Collapse(...)` proves the atomic `A…Z` to `Aff…Z` transition, never `Af…Z`, with no boundary at source index 2. The split deliberately makes no claim that Inter itself forms that cluster.
+- **G2 shared compaction proof: complete.** `RecalledCompactionTaskActivityUsesSharedBalancedTrimmingTemplate` drives genuine overflowing Task activity through `OpenCodeCompactionRegionBody` and `CompactionSummaryMessages`, then proves the shared policy, source, tooltips, native collapse, endpoints, reserved status, and row-1 span. Top-level and Working consumers pass the same focused proof.
+- **G3 status/evidence/hygiene: complete.** The shared template is `Auto,*,Auto` inside the same Button: marker, body with `CharacterEllipsis`, complete non-trimming status, and row-1 activity spanning columns 1-2. All four statuses pass at 360 and 900 DIPs, body-first trimming passes, no-activity rows remain single-line, and pointer/Enter/Space/focus/automation/tooltips remain on the original Button. Current docs and snapshot playbook preserve that contract.
+
+Current attempt-2 command evidence:
+
+- Exact deterministic shaped-cluster production-collapse test through `scripts/run-fast-tests.sh`: **passed**, 1/1.
+- Package-controlled Inter shaping plus deterministic shaped-cluster test filter: **passed**, 5/5.
+- Focused balanced/status/top-level/Working/compaction filter: **passed**, Controls 8/8 and Shaping 5/5.
+- Shared top-level/Working/compaction activity filter: **passed**, 5/5.
+- `dotnet build OpenCodeAvalonia.sln -m:1`: **passed**, 0 warnings/errors in 3.92s (4.07s wall).
+- Canonical `bash scripts/run-fast-tests.sh`: **passed**, 2,416 passed and 8 existing platform skips in 2m35.80s wall.
+- `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=TranscriptRendering"`: **passed**, verified current `linux-x64` app-local sidecar provisioning/build and Controls 106/106 in 29.62s wall.
+- Snapshot generation at 900x700 and 360x700: **passed** in 3.33s wall. Both manifest entries are exact-size `captured` / `open-state-observed`; semantic preflight verifies three-column rows, all complete rendered statuses, and narrow body-first trimming. Direct inspection of both PNGs **passed** for all four complete statuses and the separate balanced row-1 activity line.
+- Windows CI/manual live UI: **not run** and operator-owned; no Windows interop or interactive app launch was attempted. The package-controlled shaping route is statically portable and makes no Windows-runtime claim.
+
+Failure and rerun record:
+
+- Before the proof boundary was reviewed, an Inter-specific cluster assertion failed exactly because the package produced separate one-code-unit clusters. The review resolved that assertion as an over-constrained proof route rather than a product defect. The stale assertion was removed, not weakened or marked skipped.
+- Its authorized replacement test passed 1/1, then the complete split shaping filter passed 5/5, focused Controls/Shaping passed 8/8 plus 5/5, and canonical fast passed with no failures.
+- The earlier no-activity row test assumption failed twice while the status repair was being developed; the corrected single-line density geometry test passed its exact rerun before this final candidate. No current validation failure remains actionable.
+
+Artifact and handoff state:
+
+- Retained ignored artifacts are `.ui-snapshots/run-local/`; `artifacts/opencode-sidecars/dev/` and other sidecar build inputs; and normal sample/source/test/tool `bin/` and `obj/`. No `TestResults/` tree is materialized; raw TRX retention is not required. These generated artifacts are intentionally untracked and excluded from the commit.
+- The normal additive local commit is prepared from the final task files only. Its exact SHA and post-hook status are recorded in the final QA receipt; no push, merge, protected-root sync, or cleanup is authorized.
 
 Docs/diff hygiene:
 
@@ -331,11 +381,10 @@ rg "PrefixCharacterEllipsis|balanced-middle|balanced middle" docs plans src test
 
 ## Commit And Handoff Plan
 
-- Continue only in the retained task worktree after fresh preflight and exclusive ownership proof.
-- Preserve existing commits `e8dad3b2` and `543f98dc`; do not amend or rewrite them.
-- Commit the plan/routing artifacts separately from later implementation where practical.
-- Commit production, tests, and current docs only after required final proof.
-- Keep snapshot/build artifacts ignored and uncommitted.
+- Preserve existing commits `e8dad3b2`, `543f98dc`, and all later branch history; do not amend or rewrite them.
+- Stage only the final task files after complete status/diff/range/mode/gitlink/artifact/secret/conflict review.
+- Keep snapshot/build/sidecar artifacts ignored and uncommitted.
+- Create the normal additive task-branch commit and record its exact identity plus post-hook cleanliness in the final QA receipt.
 - Do not push, merge, synchronize the protected root, or clean up without separate authorization.
 
 ## Done Ledger
@@ -363,14 +412,21 @@ rg "PrefixCharacterEllipsis|balanced-middle|balanced middle" docs plans src test
 - [x] D21 — Inspect merge `15cb0fee`, its parents, combined overlap, complete feature files, and current mechanism/sibling closure.
 - [x] D22 — Re-establish focused, shared, build, canonical fast, exact slow-risk, and snapshot proof on the exact merged tree.
 - [x] D23 — Refresh durable post-merge evidence and routing; create the normal evidence-only local handoff commit whose exact identity is recorded in the QA receipt.
+- [x] D24 — Admit the complete G1–G3 gap inventory and directly repair the shared row-0 status layout plus controlled tests/docs while preserving Runtime/Core and row-1 production logic.
+- [x] D25 — Complete split shaping proof: independent package-controlled real Inter objective/default-ignorable/distinct-typeface/BiDi integration plus deterministic actual-Avalonia multi-character shaped-cluster production-collapse proof.
+- [x] D26 — Add genuine recalled-compaction Task activity proof through `CompactionSummaryMessages` and preserve top-level/Working proof.
+- [x] D27 — Reconcile snapshot, plan, first-line history, and ignored-artifact truth.
+- [x] D28 — Run final focused, exact-replacement, build, canonical fast, exact slow-risk, snapshot, and hygiene proof on QA attempt 2.
+- [x] D29 — Prepare the normal additive local handoff commit; its self-identifying SHA and post-hook status belong in the final receipt.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Needed manual decision/resource | Why the agent cannot supply it | Bypass/fallback | Confirmation state | Current status | Next honest action |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Allocation priority conflict | Measured balance, residual use, and nested endpoint retention cannot all be guaranteed for arbitrary shaped-cluster widths | Choose which behavior has priority | The three requirements are jointly incompatible for a stateless deterministic allocator | Prioritize measured balance and residual use; permit deterministic endpoint substitution across widths | Confirmed by user on 2026-07-25 | Resolved | Revise the existing source candidate to the selected objective, then run the DC1 viability and QA proof |
+| Allocation priority conflict | Measured balance, residual use, and nested endpoint retention cannot all be guaranteed for arbitrary shaped-cluster widths | Choose which behavior has priority | The three requirements are jointly incompatible for a stateless deterministic allocator | Prioritize measured balance and residual use; permit deterministic endpoint substitution across widths | Confirmed by user on 2026-07-25 | Resolved | Preserve the selected objective and its executable oracle |
+| Shaped-cluster proof boundary | Executable multi-character cluster safety must reach the production collapse consumer without depending on an incidental package-font substitution | Confirm whether the cluster witness must be font-produced or may be a deterministic actual-Avalonia shaped source | The package font integration and cluster-consumer mechanism are distinct proof obligations | No fallback used; split package-controlled real-shaping integration from deterministic actual-Avalonia shaped-cluster consumer proof | Confirmed by user on 2026-07-25 | Resolved | Keep both proof halves and make no package-font ligature claim |
 
-Manual blocker and bypass ledger: **clear; the allocation-priority decision is resolved, no bypass/fallback was used, and operator-owned Windows/manual live UI remains honestly not run rather than a completion blocker for this authorized headless QA packet**.
+Manual blocker and bypass ledger: **clear. No bypass/fallback is active. Operator-owned Windows/manual live UI remains honestly not run and is not a blocker for this WSL-authorized package/static/headless scope.**
 
 ## Decisions For Review
 
@@ -381,18 +437,19 @@ Manual blocker and bypass ledger: **clear; the allocation-priority decision is r
 5. Require LTR, RTL, mixed-BiDi, fallback-font, and multi-run proof before declaring DC1 viable.
 6. Keep broader trimming adoption out of scope.
 7. Prioritize measured visual balance and usable residual width over nested endpoint retention. Require deterministic output for the same source, shaping context, and exact width; permit complete endpoint substitution at width thresholds without resize-history state.
+8. Prove shaping portability and cluster-consumer safety separately: package-controlled real Inter integration plus a deterministic actual-Avalonia shaped-cluster source through the production collapse path.
 
 ## Human Decisions
 
-Resolved on 2026-07-25: the user selected measured balance and residual use with deterministic endpoint substitution across widths. Nested endpoint retention is not required. Further human review is required only if an implementation owner proposes narrower cluster/BiDi behavior, different tiny-width semantics, resize-history state, copied broad formatter internals, or broader caller adoption.
+Resolved on 2026-07-25: the user selected measured balance and residual use with deterministic endpoint substitution across widths; nested endpoint retention is not required. The user also resolved the ligature proof boundary by authorizing package-controlled real Inter integration alongside deterministic actual-Avalonia shaped-cluster production-consumer proof, without requiring or claiming a particular Inter substitution. No current human decision blocks the additive local handoff.
 
 ## Blockers And Unknowns
 
-- Blockers: **none after the allocation-priority decision**.
-- Candidate gaps: **none after QA repair and validation**.
-- DC1 public-seam sufficiency: **resolved and accepted** by compile/headless/fallback/BiDi proof; DC2 remains inactive.
-- Product validation: **passed** for exact merged candidate `15cb0feed46f0064b4da7571571b162cee1c26af` through the current canonical routes recorded above. The follow-up plan/routing mutation is evidence-only and does not stale that product proof. Windows/manual live UI remains **not run**.
+- Blockers: **none**.
+- Candidate gaps: **none within assigned G1–G3/A1–A10 scope**.
+- DC1 public-seam sufficiency: **passed** through public formatter/collapse APIs and split shaping proof; DC2 remains inactive.
+- Product validation: focused, build, canonical fast, exact slow-risk, and snapshots **passed**. Windows CI/manual live UI remains **not run** and operator-owned.
 
 ## Expansion Options
 
-None currently. A broader caller may adopt the internal policy only after separate current evidence demonstrates the same balanced-middle requirement.
+None. Formal cross-platform assistive-technology certification and broader host font/theme/render-scale sweeps remain under their existing post-RC or separately promoted authority; they are not incomplete work for this assignment.
