@@ -4,10 +4,10 @@ Date: 2026-07-26
 
 ## Status
 
-- Phase: implementation, final repair, deterministic validation, documentation, hygiene, and staged review complete; local commit pending.
+- Phase: implementation, final repair, deterministic validation, documentation, hygiene, and local implementation handoff commit complete; no push, merge, or cleanup was authorized or performed.
 - QA confidence: high for deterministic history-Markdown, inter-batch input ordering, multi-control fairness, hidden-presentation, exact render identity, terminal-cache behavior, selected-compaction retirement settlement, and test-resource cleanup. Windows-native perceptual proof remains separately operator-owned.
 - Current plan path: `plans/2026-07-26-streaming-ui-input-responsiveness-plan.md`.
-- Next action: create the reviewed local task-branch handoff commit without push; the final QA receipt supplies its SHA.
+- Next action: optionally run the operator-owned Windows perceptual validation and/or perform normal closeout only after later authorization; neither action implies current push authorization.
 
 ## Decisions for Review
 
@@ -251,6 +251,7 @@ With a control detached or effectively invisible, issue repeated transcript-only
 - Generation 1 reached the QA barrier without a canonical completion claim: core responsiveness work existed, but partial QA/review left mixed-urgent ordering, selected-compaction lifetime settlement, fake drain observability, and synchronization-resource cleanup unresolved. Those partial returns do not increment the counted QA-completion failure total.
 - Generation 2 retained the admitted patch-the-current-mechanism strategy. Two terminal final source reviews accepted the existing per-control pump, mixed urgent split, scope-valued pending presentation, hidden/ancestor catch-up, exact Markdown identity/cache, empty-session convergence, stale-publication cancellation, scroll/focus/diagnostic/thinking behavior, reset/rebind, and two-control fairness. Their consolidated final packet admitted only selected-compaction operation ownership/settlement, non-vacuous proof, resource cleanup, noise removal, final validation, and ledger reconciliation.
 - The final repair did not add a scheduler, lifecycle state machine, retry, timer, threshold, Runtime seam, cadence/protocol change, public API, layout change, or virtualization mechanism.
+- The first canonical QA-completion claim was disproved only because this committed plan retained pre-commit handoff wording. This documentation-only reconciliation is logical completion attempt 2 under the same direct documentation strategy; one prior documentation completion failure is counted, and no Reduction Check or root-cause barrier was triggered.
 
 ### Validation Results
 
@@ -267,7 +268,7 @@ With a control detached or effectively invisible, issue repeated transcript-only
 - `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=TranscriptRendering"`: `passed`, Controls 121/121.
 - `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=TranscriptScroll"`: `passed`, Controls 19/19.
 - `bash scripts/run-slow-tests-with-sidecar.sh`: `passed`, Runtime 19/19 and Controls 21/21.
-- Final hygiene and staged review: `passed` (`git diff --check`, staged `--check`, unresolved-path check, conflict/stale/perceptual-wording scans, status/name/stat/full-delta review, Zellij absence, and generated/temp artifact review). The exact documented 20-file unit is staged with no unstaged task change.
+- Final hygiene and committed review: `passed` (`git diff --check`, staged `--check`, unresolved-path check, conflict/stale/perceptual-wording scans, status/name/stat/full-delta review, Zellij absence, and generated/temp artifact review). The exact documented 20-file implementation/test/docs unit is committed locally as `a9fb7bb9035d4d93d555cfc528b87dfadb229c11` (`fix: keep streaming transcript presentation responsive`), with no subsequent product or test change.
 - Windows multi-pane interaction/perception: `not run`, operator-owned Windows-native route; nonblocking for deterministic local handoff but still blocks wording that the original perceptual desktop symptom is resolved.
 
 Fresh focused commands, in execution order:
@@ -350,7 +351,7 @@ Not current scope unless the gates above produce evidence:
 - [x] Record operator-owned Windows proof as honestly not run.
 - [x] Review final unstaged diff/status, remove task-owned temporary results, and verify the intended 20-file inventory with the Zellij test absent.
 - [x] Stage and inspect only the complete 20-file unit with no unstaged task change.
-- [ ] Create the local task-branch handoff commit and preserve the worktree until normal closeout authority exists.
+- [x] Create the local task-branch handoff commit and preserve the worktree until normal closeout authority exists.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -366,14 +367,15 @@ Not current scope unless the gates above produce evidence:
 
 ## Handoff
 
-The validated implementation and QA unit remains in the retained task worktree pending its local handoff commit:
+The validated implementation and QA unit remains locally committed in the retained clean task worktree; no push, merge, or cleanup was authorized or performed:
 
 - Worktree: `/home/operator/source/repos/worktrees/streaming-ui-yield-plan`
 - Branch: `ai/streaming-ui-yield-plan`
 - Base: `7baa8ba5e9623cd5b984e2a0ac9bf365d937679e`
-- Intended commit scope: 20 files: nine Controls production files; seven Controls test files; this plan; `plans/README.md`; `docs/reference/control-contract.md`; and `docs/architecture/current-state.md`. The Zellij test file is intentionally absent.
+- Implementation commit: `a9fb7bb9035d4d93d555cfc528b87dfadb229c11` (`fix: keep streaming transcript presentation responsive`).
+- Committed scope: 20 files: nine Controls production files; seven Controls test files; this plan; `plans/README.md`; `docs/reference/control-contract.md`; and `docs/architecture/current-state.md`. The Zellij test file is intentionally absent.
 - Production files: `OpenCodeControl.Diagnostics.cs`, `OpenCodeControl.SelectedCompactionRegion.cs`, `OpenCodeControl.SessionLifecycle.cs`, `OpenCodeControl.StartupOverlay.cs`, `OpenCodeControl.Transcript.cs`, `OpenCodeControl.axaml.cs`, `OpenCodeControlViewModel.Rendering.cs`, `OpenCodeControlViewModel.cs`, and `OpenCodeStreamingMarkdownRenderCoordinator.cs` under `src/OpenCodeAvalonia.Controls/`.
 - Controls test files: `OpenCodeControlTests.Api.cs`, `OpenCodeControlTests.Lifecycle.cs`, `OpenCodeControlTests.Shared.cs`, `OpenCodeControlTests.TranscriptProjection.cs`, `OpenCodeControlTests.TranscriptRendering.cs`, `OpenCodeControlTests.TranscriptScroll.cs`, and `OpenCodeStreamingMarkdownRenderCoordinatorTests.cs` under `tests/OpenCodeAvalonia.Controls.Tests/`.
 - Push/merge/cleanup: not authorized and not performed
 
-The containing local commit is pending. Its identity will be recorded by the QA receipt after the required local commit is created.
+This plan reconciliation is committed in its containing documentation-only follow-up commit. Its SHA and message are reported by the final QA handoff rather than guessed inside the commit's own content.
