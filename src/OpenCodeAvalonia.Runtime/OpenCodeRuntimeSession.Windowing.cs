@@ -1766,7 +1766,15 @@ public sealed partial class OpenCodeRuntimeSession
 
             var updatedMessages = messages.ToArray();
             var existingMessage = updatedMessages[messageIndex];
-            updatedMessages[messageIndex] = ParseMessageInfo(transition.Value, existingMessage.Parts);
+            var updatedMessage = ParseMessageInfo(transition.Value, existingMessage.Parts);
+            var diagnostics = existingMessage.Diagnostics
+                .Where(static diagnostic => !string.Equals(diagnostic.Key, "finish", StringComparison.Ordinal))
+                .Concat(updatedMessage.Diagnostics)
+                .ToList();
+            updatedMessages[messageIndex] = updatedMessage with
+            {
+                Diagnostics = new ReadOnlyCollection<OpenCodeDiagnosticItem>(diagnostics),
+            };
             messages = updatedMessages;
             return true;
         }

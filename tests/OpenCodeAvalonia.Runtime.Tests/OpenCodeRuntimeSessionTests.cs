@@ -8441,6 +8441,134 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    [Trait("Parity", "DesktopSynchronization")]
+    public async Task SelectedRegionMessageUpdateRetainsLoadedStepFinishDiagnostics()
+    {
+        using var server = new FakeOpenCodeServer();
+        var sourceCreatedAt = DateTimeOffset.UtcNow.AddMinutes(-2);
+        var sourceMessage = new
+        {
+            info = new
+            {
+                id = "msg-source",
+                sessionID = server.SessionId,
+                role = "assistant",
+                parentID = "msg-original-parent",
+                finish = "tool-calls",
+                agent = "assistant",
+                time = new
+                {
+                    created = server.ResolveMessageCreatedAtMilliseconds("msg-source", sourceCreatedAt),
+                },
+                model = new
+                {
+                    providerID = "opencode",
+                    modelID = "gpt-5-nano",
+                },
+            },
+            parts = new object[]
+            {
+                new
+                {
+                    id = "part-text",
+                    messageID = "msg-source",
+                    sessionID = server.SessionId,
+                    type = "text",
+                    text = "source",
+                },
+                new
+                {
+                    id = "part-step-finish",
+                    messageID = "msg-source",
+                    sessionID = server.SessionId,
+                    type = "step-finish",
+                    cost = 0.75,
+                    tokens = new
+                    {
+                        input = 32768,
+                        output = 256,
+                    },
+                },
+            },
+        };
+        var descriptor = server.CreateArchiveDescriptor(
+            "archive-1",
+            "archive-revision-1",
+            "msg-marker",
+            "msg-tail",
+            "msg-source",
+            [sourceMessage]);
+        server.SetCompactionCatalogDescriptors(descriptor);
+        server.SetMessages(server.SessionId,
+        [
+            sourceMessage,
+            server.CreateCompactionMessage("msg-marker"),
+            server.CreateSummaryMessage(descriptor.SummaryMessageId, "summary", "msg-marker"),
+            server.CreateAssistantMessage("msg-tail", "tail", "msg-source", "stop"),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+        ((IOpenCodeTranscriptHistorySession)session).AttachTranscriptPresentation(new object());
+        await session.SelectCompactionRegionAsync(descriptor);
+        var loadedMessage = Assert.Single(
+            session.SelectedCompactionRegion.Messages,
+            message => message.Id == "msg-source");
+        Assert.Contains(loadedMessage.Diagnostics, diagnostic => diagnostic.Key == "input" && diagnostic.Value == "32768");
+        Assert.Contains(loadedMessage.Diagnostics, diagnostic => diagnostic.Key == "finish" && diagnostic.Value == "tool-calls");
+
+        var updatedObserved = new TaskCompletionSource<OpenCodeMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        void ObserveSelectedUpdate(object? _, OpenCodeSessionChangedEventArgs args)
+        {
+            if (!args.HasChange(OpenCodeSessionChangeKind.Transcript))
+            {
+                return;
+            }
+
+            var message = session.SelectedCompactionRegion.Messages.FirstOrDefault(message =>
+                message.Id == "msg-source"
+                && message.Metadata.Agent == "build"
+                && message.Metadata.ParentMessageId == "msg-updated-parent");
+            if (message is not null)
+            {
+                updatedObserved.TrySetResult(message);
+            }
+        }
+
+        session.Changed += ObserveSelectedUpdate;
+        server.PushEventWithoutTranscriptProjection("message.updated", new
+        {
+            sessionID = session.SessionId,
+            info = new
+            {
+                id = "msg-source",
+                sessionID = session.SessionId,
+                role = "assistant",
+                parentID = "msg-updated-parent",
+                agent = "build",
+                time = new
+                {
+                    created = sourceCreatedAt.ToUnixTimeMilliseconds(),
+                    completed = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                },
+                model = new
+                {
+                    providerID = "test",
+                    modelID = "selected-model",
+                },
+            },
+        });
+        var updatedMessage = await updatedObserved.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        session.Changed -= ObserveSelectedUpdate;
+
+        Assert.Equal("selected-model", updatedMessage.Metadata.Model?.ModelId);
+        Assert.Null(updatedMessage.Metadata.FinishReason);
+        Assert.NotNull(updatedMessage.Metadata.CompletedAt);
+        Assert.Contains(updatedMessage.Diagnostics, diagnostic => diagnostic.Key == "cost" && diagnostic.Value == "0.75");
+        Assert.Contains(updatedMessage.Diagnostics, diagnostic => diagnostic.Key == "input" && diagnostic.Value == "32768");
+        Assert.Contains(updatedMessage.Diagnostics, diagnostic => diagnostic.Key == "output" && diagnostic.Value == "256");
+        Assert.DoesNotContain(updatedMessage.Diagnostics, diagnostic => diagnostic.Key == "finish");
+    }
+
+    [Fact]
     public async Task CatalogInvalidationReloadsInstalledSelectedBodyEvenWhenDescriptorIsEqual()
     {
         using var server = new FakeOpenCodeServer();
@@ -9187,6 +9315,125 @@ public sealed class OpenCodeRuntimeSessionTests
             () => session.ToolActivities.Any(activity =>
                 activity.ToolName == "bash" && activity.Status == OpenCodeToolStatus.Completed),
             TimeSpan.FromSeconds(3));
+    }
+
+    [Fact]
+    public async Task FinalMessageInfoUpdatePreservesStepFinishDiagnosticsAndRefreshesMetadata()
+    {
+        using var server = new FakeOpenCodeServer();
+        var createdAt = DateTimeOffset.UtcNow.AddMinutes(-1);
+        var completedAt = DateTimeOffset.UtcNow;
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateAssistantMessage(
+                "msg-terminal-diagnostics",
+                "done",
+                "msg-original-parent",
+                "tool-calls",
+                createdAt),
+        ]);
+        await using var session = await server.CreateSessionAsync();
+        Assert.Single(session.Messages, message => message.Id == "msg-terminal-diagnostics");
+
+        var stepFinishObserved = new TaskCompletionSource<OpenCodeMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        void ObserveStepFinish(object? _, OpenCodeSessionChangedEventArgs args)
+        {
+            if (!args.HasChange(OpenCodeSessionChangeKind.Transcript))
+            {
+                return;
+            }
+
+            var message = session.Messages.FirstOrDefault(message =>
+                message.Id == "msg-terminal-diagnostics"
+                && message.Diagnostics.Any(diagnostic => diagnostic.Key == "input" && diagnostic.Value == "49152"));
+            if (message is not null)
+            {
+                stepFinishObserved.TrySetResult(message);
+            }
+        }
+
+        session.Changed += ObserveStepFinish;
+        server.PushEventWithoutTranscriptProjection("message.part.updated", new
+        {
+            sessionID = session.SessionId,
+            part = new
+            {
+                id = "part-step-finish",
+                messageID = "msg-terminal-diagnostics",
+                sessionID = session.SessionId,
+                type = "step-finish",
+                cost = 1.25,
+                tokens = new
+                {
+                    input = 49152,
+                    output = 512,
+                },
+            },
+        });
+        var afterStepFinish = await stepFinishObserved.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        session.Changed -= ObserveStepFinish;
+
+        Assert.Contains(afterStepFinish.Diagnostics, diagnostic => diagnostic.Key == "cost" && diagnostic.Value == "1.25");
+        Assert.Contains(afterStepFinish.Diagnostics, diagnostic => diagnostic.Key == "output" && diagnostic.Value == "512");
+        Assert.Contains(afterStepFinish.Diagnostics, diagnostic => diagnostic.Key == "finish" && diagnostic.Value == "tool-calls");
+
+        var finalInfoObserved = new TaskCompletionSource<OpenCodeMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        void ObserveFinalInfo(object? _, OpenCodeSessionChangedEventArgs args)
+        {
+            if (!args.HasChange(OpenCodeSessionChangeKind.Transcript))
+            {
+                return;
+            }
+
+            var message = session.Messages.FirstOrDefault(message =>
+                message.Id == "msg-terminal-diagnostics"
+                && message.Metadata.FinishReason == "stop"
+                && message.Metadata.Agent == "build"
+                && message.Metadata.ParentMessageId == "msg-final-parent");
+            if (message is not null)
+            {
+                finalInfoObserved.TrySetResult(message);
+            }
+        }
+
+        session.Changed += ObserveFinalInfo;
+        server.PushEventWithoutTranscriptProjection("message.updated", new
+        {
+            sessionID = session.SessionId,
+            info = new
+            {
+                id = "msg-terminal-diagnostics",
+                sessionID = session.SessionId,
+                role = "assistant",
+                parentID = "msg-final-parent",
+                finish = "stop",
+                agent = "build",
+                time = new
+                {
+                    created = createdAt.ToUnixTimeMilliseconds(),
+                    completed = completedAt.ToUnixTimeMilliseconds(),
+                },
+                model = new
+                {
+                    providerID = "test",
+                    modelID = "test-model",
+                },
+            },
+        });
+        var finalMessage = await finalInfoObserved.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        session.Changed -= ObserveFinalInfo;
+
+        Assert.Equal("test", finalMessage.Metadata.Model?.ProviderId);
+        Assert.Equal("test-model", finalMessage.Metadata.Model?.ModelId);
+        Assert.Equal(completedAt.ToUnixTimeMilliseconds(), finalMessage.Metadata.CompletedAt?.ToUnixTimeMilliseconds());
+        Assert.Contains(finalMessage.Diagnostics, diagnostic => diagnostic.Key == "cost" && diagnostic.Value == "1.25");
+        Assert.Contains(finalMessage.Diagnostics, diagnostic => diagnostic.Key == "input" && diagnostic.Value == "49152");
+        Assert.Contains(finalMessage.Diagnostics, diagnostic => diagnostic.Key == "output" && diagnostic.Value == "512");
+        var finish = Assert.Single(finalMessage.Diagnostics, diagnostic => diagnostic.Key == "finish");
+        Assert.Equal("stop", finish.Value);
+        Assert.DoesNotContain(finalMessage.Diagnostics, diagnostic => diagnostic.Value == "tool-calls");
+        Assert.Throws<NotSupportedException>(() =>
+            ((IList<OpenCodeDiagnosticItem>)finalMessage.Diagnostics).Add(new OpenCodeDiagnosticItem("extra", "value")));
     }
 
     [Fact]
