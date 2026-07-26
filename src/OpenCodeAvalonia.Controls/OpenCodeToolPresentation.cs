@@ -23,6 +23,7 @@ internal sealed record OpenCodeToolPresentation(
     string BodyText,
     string StatusText,
     bool IsSpecializedTask,
+    bool IsPendingTaskPlaceholder,
     string? SecondaryText,
     string AutomationName,
     string AutomationHelpText,
@@ -61,9 +62,19 @@ internal sealed record OpenCodeToolPresentation(
         var facts = ResolveFacts(part);
         var status = FormatStatus(part.Status);
         var statusText = $" — {status}";
-        var body = CreateBody(canonicalId, fallbackToolName, fallbackTitle, facts, task, todoDetails, out var isSpecializedTask);
+        var body = CreateBody(
+            canonicalId,
+            part.Status,
+            fallbackToolName,
+            fallbackTitle,
+            facts,
+            task,
+            todoDetails,
+            out var isSpecializedTask,
+            out var isPendingTaskPlaceholder);
         body = BoundText(body, MaxBodyTextElements) ?? ResolveKnownDisplayName(canonicalId, fallbackToolName);
-        var secondary = OpenCodeTaskActivitySummaryProjection.IsDisplayableActivitySummary(activitySummary)
+        var secondary = !isPendingTaskPlaceholder
+            && OpenCodeTaskActivitySummaryProjection.IsDisplayableActivitySummary(activitySummary)
             ? OpenCodeTaskActivitySummaryProjection.FormatSummaryLine(activitySummary)
             : null;
         var visibleText = body + statusText;
@@ -80,6 +91,7 @@ internal sealed record OpenCodeToolPresentation(
             body,
             statusText,
             isSpecializedTask,
+            isPendingTaskPlaceholder,
             secondary,
             automationName,
             BoundText(help, MaxBodyTextElements) ?? help,
@@ -95,20 +107,29 @@ internal sealed record OpenCodeToolPresentation(
 
     private static string CreateBody(
         string canonicalId,
+        OpenCodeToolStatus status,
         string fallbackToolName,
         string? fallbackTitle,
         OpenCodeToolPresentationFacts facts,
         OpenCodeSessionBoundTask? task,
         OpenCodeTranscriptTodoBlockViewItem? todoDetails,
-        out bool isSpecializedTask)
+        out bool isSpecializedTask,
+        out bool isPendingTaskPlaceholder)
     {
         isSpecializedTask = false;
+        isPendingTaskPlaceholder = false;
         if (canonicalId == "task")
         {
             if (TryCreateTaskBody(facts, task, out var taskBody))
             {
                 isSpecializedTask = true;
                 return taskBody;
+            }
+
+            if (status == OpenCodeToolStatus.Pending)
+            {
+                isPendingTaskPlaceholder = true;
+                return "Delegating…";
             }
 
             return CreateGenericBody(fallbackToolName, fallbackTitle);

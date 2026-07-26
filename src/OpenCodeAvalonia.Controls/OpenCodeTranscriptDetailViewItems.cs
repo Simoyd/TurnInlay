@@ -453,6 +453,7 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged, IOpen
         BodyText = presentation.BodyText;
         StatusText = presentation.StatusText;
         IsSpecializedTask = presentation.IsSpecializedTask;
+        IsPendingTaskPlaceholder = presentation.IsPendingTaskPlaceholder;
         SecondaryText = presentation.SecondaryText;
         AutomationHelpText = presentation.AutomationHelpText;
         ToolTipText = presentation.ToolTipText;
@@ -512,19 +513,23 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged, IOpen
 
     public bool IsSpecializedTask { get; }
 
-    public bool ShowsLiteralStatus => !IsSpecializedTask;
+    public bool IsPendingTaskPlaceholder { get; }
+
+    public bool ShowsTaskStatusIndicator => IsSpecializedTask || IsPendingTaskPlaceholder;
+
+    public bool ShowsLiteralStatus => !ShowsTaskStatusIndicator;
 
     public bool IsTaskRunning => IsSpecializedTask && Status == OpenCodeToolStatus.Running;
 
-    public bool IsTaskStaticStatusIndicator => IsSpecializedTask && !IsTaskRunning;
+    public bool IsTaskStaticStatusIndicator => ShowsTaskStatusIndicator && !IsTaskRunning;
 
-    public bool IsTaskError => IsSpecializedTask && Status == OpenCodeToolStatus.Error;
+    public bool IsTaskError => ShowsTaskStatusIndicator && Status == OpenCodeToolStatus.Error;
 
-    public string TaskStatusIndicatorText => !IsSpecializedTask
+    public string TaskStatusIndicatorText => !ShowsTaskStatusIndicator
         ? string.Empty
         : Status switch
         {
-            OpenCodeToolStatus.Pending => "⋯",
+            OpenCodeToolStatus.Pending => "~",
             OpenCodeToolStatus.Running => string.Empty,
             OpenCodeToolStatus.Completed => "✓",
             OpenCodeToolStatus.Error => "✕",
@@ -649,6 +654,7 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged, IOpen
             replacement.ActivitySummary,
             replacement.TodoDetails);
         var expandedStatusText = presentation.IsSpecializedTask
+            || presentation.IsPendingTaskPlaceholder
             || string.IsNullOrWhiteSpace(descriptor?.StatusText)
                 ? literalStatusText
                 : descriptor!.StatusText!;

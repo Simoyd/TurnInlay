@@ -2104,7 +2104,7 @@ public sealed partial class OpenCodeControlTests
                 .OrderBy(button => ReadProperty<string>(button.CommandParameter!, "CallId"), StringComparer.Ordinal)
                 .ToArray();
             Assert.Equal(4, buttons.Length);
-            var expectedGlyphs = new[] { "⋯", string.Empty, "✓", "✕" };
+            var expectedGlyphs = new[] { "~", string.Empty, "✓", "✕" };
             var expectedStates = new[] { "Pending", "Running", "Completed", "Error" };
 
             for (var index = 0; index < buttons.Length; index++)
@@ -2124,6 +2124,7 @@ public sealed partial class OpenCodeControlTests
                 var indicator = Assert.Single(header.Children.OfType<Grid>());
                 var running = Assert.Single(indicator.Children.OfType<Grid>());
                 var glyph = Assert.Single(indicator.Children.OfType<TextBlock>());
+                var runningArc = Assert.Single(running.Children.OfType<ShapePath>());
 
                 Assert.Equal(TextTrimming.CharacterEllipsis, body.TextTrimming);
                 Assert.True(Assert.Single(body.TextLayout.TextLines).HasCollapsed);
@@ -2131,6 +2132,13 @@ public sealed partial class OpenCodeControlTests
                 Assert.Equal($" — {expectedStates[index]}", literalStatus.Text);
                 Assert.Equal(index == 1, running.IsVisible);
                 Assert.Equal(index == 1, running.Classes.Contains("taskRunningIndicator"));
+                Assert.Equal(8d, running.Width);
+                Assert.Equal(8d, running.Height);
+                Assert.Equal(new RelativePoint(0.5, 0.5, RelativeUnit.Relative), running.RenderTransformOrigin);
+                Assert.IsType<RotateTransform>(running.RenderTransform);
+                Assert.Equal(8d, runningArc.Width);
+                Assert.Equal(8d, runningArc.Height);
+                Assert.Equal(Stretch.None, runningArc.Stretch);
                 Assert.Equal(index != 1, glyph.IsVisible);
                 Assert.Equal(expectedGlyphs[index], glyph.Text);
                 Assert.Equal(index == 3, glyph.Classes.Contains("error"));
@@ -2138,6 +2146,194 @@ public sealed partial class OpenCodeControlTests
                 Assert.Contains($" — {expectedStates[index]}", ToolTip.GetTip(button)?.ToString(), StringComparison.Ordinal);
                 Assert.Empty(indicator.GetVisualDescendants().OfType<Button>());
             }
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task UnqualifiedPendingTaskRendersSafePlaceholderIndicatorAndLiteralAssistiveState()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateReady("pending-task-placeholder-session");
+            fakeSession.SetStateForTest(OpenCodeSessionState.WaitingForTool, "Delegating task");
+            fakeSession.Messages =
+            [
+                CreateTestMessage(
+                    "msg-pending-task-placeholder",
+                    OpenCodeMessageRole.Assistant,
+                    [new OpenCodeToolMessagePart(
+                        "call-pending-task-placeholder",
+                        "task",
+                        OpenCodeToolStatus.Pending,
+                        "untrusted title",
+                        null,
+                        null)
+                    {
+                        DisplayDescriptor = new OpenCodeToolDisplayDescriptor(null, null, "Untrusted pending descriptor"),
+                        PresentationFacts = new OpenCodeToolPresentationFacts
+                        {
+                            Description = "untrusted description",
+                            SubagentType = "untrusted-agent",
+                        },
+                    }]),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 360, Height = 700, Content = control };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var button = Assert.Single(control.GetVisualDescendants().OfType<Button>(), candidate =>
+                candidate.Name == "ToolDetailToggleButton" && IsEffectivelyVisible(candidate));
+            var tool = button.CommandParameter!;
+            var grid = Assert.IsType<Grid>(button.Content);
+            var header = Assert.Single(grid.Children.OfType<DockPanel>(), panel => Grid.GetRow(panel) == 0);
+            var body = Assert.Single(header.Children.OfType<TextBlock>(), block => block.Classes.Contains("toolHeaderText"));
+            var literalStatus = Assert.Single(header.Children.OfType<TextBlock>(), block => !block.Classes.Contains("toolHeaderText"));
+            var indicator = Assert.Single(header.Children.OfType<Grid>());
+            var running = Assert.Single(indicator.Children.OfType<Grid>());
+            var glyph = Assert.Single(indicator.Children.OfType<TextBlock>());
+
+            Assert.False(ReadProperty<bool>(tool, "IsSpecializedTask"));
+            Assert.True(ReadProperty<bool>(tool, "IsPendingTaskPlaceholder"));
+            Assert.True(ReadProperty<bool>(tool, "ShowsTaskStatusIndicator"));
+            Assert.False(ReadProperty<bool>(tool, "ShowsLiteralStatus"));
+            Assert.Equal("Delegating…", body.Text);
+            Assert.True(indicator.IsVisible);
+            Assert.False(indicator.Focusable);
+            Assert.False(indicator.IsHitTestVisible);
+            Assert.Equal(AccessibilityView.Raw, AutomationProperties.GetAccessibilityView(indicator));
+            Assert.False(running.IsVisible);
+            Assert.DoesNotContain("taskRunningIndicator", running.Classes);
+            Assert.True(glyph.IsVisible);
+            Assert.Equal("~", glyph.Text);
+            Assert.False(literalStatus.IsVisible);
+            Assert.Equal(" — Pending", literalStatus.Text);
+            Assert.Equal("Delegating… — Pending; collapsed", AutomationProperties.GetName(button));
+            Assert.Equal("Delegating… — Pending", ToolTip.GetTip(button));
+            Assert.Equal("Pending", ReadProperty<string>(tool, "ExpandedStatusText"));
+            Assert.False(ReadProperty<bool>(tool, "HasActivitySummary"));
+            Assert.DoesNotContain("untrusted", VisibleText(window).Where(static text => text is not null), StringComparer.OrdinalIgnoreCase);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task PendingTaskPlaceholderBecomesQualifiedRunningThenCompletedWithoutLosingExpansionOrFocus()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            var pendingPart = new OpenCodeToolMessagePart(
+                "call-task-transition",
+                "task",
+                OpenCodeToolStatus.Pending,
+                "untrusted pending title",
+                "transition output",
+                null)
+            {
+                DisplayDescriptor = new OpenCodeToolDisplayDescriptor(null, null, "Untrusted pending descriptor"),
+                PresentationFacts = new OpenCodeToolPresentationFacts { Description = "qualified transition" },
+            };
+            var fakeSession = FakeSession.CreateReady("task-transition-session");
+            fakeSession.SetStateForTest(OpenCodeSessionState.WaitingForTool, "Delegating task");
+            fakeSession.Messages =
+            [
+                CreateTestMessage("msg-task-transition", OpenCodeMessageRole.Assistant, [pendingPart]),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 700, Height = 700, Content = control };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var pendingToggle = Assert.Single(control.GetVisualDescendants().OfType<Button>(), candidate =>
+                candidate.Name == "ToolDetailToggleButton" && IsEffectivelyVisible(candidate));
+            var pendingTool = pendingToggle.CommandParameter!;
+            Assert.True(ReadProperty<bool>(pendingTool, "IsPendingTaskPlaceholder"));
+            Assert.Equal("Delegating… — Pending; collapsed", AutomationProperties.GetName(pendingToggle));
+            pendingToggle.Focus();
+            await WaitUntilAsync(() => pendingToggle.IsFocused, TimeSpan.FromSeconds(2));
+            pendingToggle.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            await WaitForLayoutAsync(2);
+            Assert.True(ReadProperty<bool>(pendingTool, "IsExpanded"));
+
+            fakeSession.Messages =
+            [
+                fakeSession.Messages.Single() with
+                {
+                    Parts = [pendingPart with { Status = OpenCodeToolStatus.Running }],
+                },
+            ];
+            fakeSession.ChildTaskLifecycles =
+            [
+                CreateExactTaskLifecycle(
+                    new OpenCodeSessionReference(
+                        "child-task-transition",
+                        "task-transition-session",
+                        "Transition task",
+                        "general",
+                        null,
+                        null,
+                        "msg-task-transition",
+                        "call-task-transition"),
+                    "task-transition-session",
+                    "msg-task-transition",
+                    "call-task-transition",
+                    OpenCodeToolStatus.Running,
+                    now),
+            ];
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
+            await WaitForLayoutAsync(4);
+
+            var runningToggle = Assert.Single(control.GetVisualDescendants().OfType<Button>(), candidate =>
+                candidate.Name == "ToolDetailToggleButton" && IsEffectivelyVisible(candidate));
+            var runningTool = runningToggle.CommandParameter!;
+            var runningHeader = Assert.Single(
+                Assert.IsType<Grid>(runningToggle.Content).Children.OfType<DockPanel>(),
+                panel => Grid.GetRow(panel) == 0);
+            var runningIndicator = Assert.Single(runningHeader.Children.OfType<Grid>());
+            Assert.True(ReadProperty<bool>(runningTool, "IsSpecializedTask"));
+            Assert.False(ReadProperty<bool>(runningTool, "IsPendingTaskPlaceholder"));
+            Assert.True(ReadProperty<bool>(runningTool, "IsExpanded"));
+            Assert.True(runningToggle.IsFocused);
+            Assert.True(Assert.Single(runningIndicator.Children.OfType<Grid>()).IsVisible);
+            Assert.Equal("General Task — qualified transition — Running; expanded", AutomationProperties.GetName(runningToggle));
+
+            var runningPart = Assert.IsType<OpenCodeToolMessagePart>(fakeSession.Messages.Single().Parts.Single());
+            fakeSession.Messages =
+            [
+                fakeSession.Messages.Single() with
+                {
+                    Parts = [runningPart with { Status = OpenCodeToolStatus.Completed }],
+                },
+            ];
+            fakeSession.ChildTaskLifecycles =
+            [
+                fakeSession.ChildTaskLifecycles.Single() with { Status = OpenCodeToolStatus.Completed },
+            ];
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
+            await WaitForLayoutAsync(4);
+
+            var completedToggle = Assert.Single(control.GetVisualDescendants().OfType<Button>(), candidate =>
+                candidate.Name == "ToolDetailToggleButton" && IsEffectivelyVisible(candidate));
+            var completedTool = completedToggle.CommandParameter!;
+            var completedHeader = Assert.Single(
+                Assert.IsType<Grid>(completedToggle.Content).Children.OfType<DockPanel>(),
+                panel => Grid.GetRow(panel) == 0);
+            var completedIndicator = Assert.Single(completedHeader.Children.OfType<Grid>());
+            Assert.True(ReadProperty<bool>(completedTool, "IsExpanded"));
+            Assert.True(completedToggle.IsFocused);
+            Assert.False(Assert.Single(completedIndicator.Children.OfType<Grid>()).IsVisible);
+            Assert.Equal("✓", Assert.Single(completedIndicator.Children.OfType<TextBlock>()).Text);
+            Assert.Equal("General Task — qualified transition — Completed; expanded", AutomationProperties.GetName(completedToggle));
 
             window.Close();
             await fakeSession.DisposeAsync();

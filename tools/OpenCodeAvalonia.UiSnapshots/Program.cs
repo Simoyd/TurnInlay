@@ -513,10 +513,10 @@ internal sealed class ControlSnapshotScene : ISnapshotScene
         }
 
         var genericButtons = toolButtons
-            .Where(static button => button.CommandParameter?.GetType().GetProperty("IsSpecializedTask")?.GetValue(button.CommandParameter) as bool? != true)
+            .Where(static button => button.CommandParameter?.GetType().GetProperty("ShowsTaskStatusIndicator")?.GetValue(button.CommandParameter) as bool? != true)
             .ToArray();
-        var specializedButtons = toolButtons
-            .Where(static button => button.CommandParameter?.GetType().GetProperty("IsSpecializedTask")?.GetValue(button.CommandParameter) as bool? == true)
+        var indicatorButtons = toolButtons
+            .Where(static button => button.CommandParameter?.GetType().GetProperty("ShowsTaskStatusIndicator")?.GetValue(button.CommandParameter) as bool? == true)
             .ToArray();
         var genericStatusBlocks = genericButtons
             .Select(static button => ((Grid)button.Content!).Children.OfType<DockPanel>().Single(panel => Grid.GetRow(panel) == 0))
@@ -536,7 +536,7 @@ internal sealed class ControlSnapshotScene : ISnapshotScene
         }
 
         if (_control.Bounds.Width <= 400
-            && !specializedButtons
+            && !indicatorButtons
                 .Select(static button => ((Grid)button.Content!).Children.OfType<DockPanel>().Single(panel => Grid.GetRow(panel) == 0))
                 .SelectMany(static header => header.Children.OfType<TextBlock>())
                 .Where(static block => block.Classes.Contains("toolHeaderText"))
@@ -547,12 +547,12 @@ internal sealed class ControlSnapshotScene : ISnapshotScene
 
         var expectedTaskIndicators = new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            [" — Pending"] = "⋯",
+            [" — Pending"] = "~",
             [" — Running"] = string.Empty,
             [" — Completed"] = "✓",
             [" — Error"] = "✕",
         };
-        foreach (var button in specializedButtons)
+        foreach (var button in indicatorButtons)
         {
             var tool = button.CommandParameter!;
             var status = tool.GetType().GetProperty("StatusText")?.GetValue(tool)?.ToString();
@@ -570,7 +570,7 @@ internal sealed class ControlSnapshotScene : ISnapshotScene
                 || glyph.IsVisible != !string.Equals(status, " — Running", StringComparison.Ordinal)
                 || !string.Equals(glyph.Text, expectedGlyph, StringComparison.Ordinal))
             {
-                return PopupProof.Failed($"Specialized Task indicator projection was incomplete for {status ?? "unknown"}.");
+                return PopupProof.Failed($"Task indicator projection was incomplete for {status ?? "unknown"}.");
             }
         }
 
@@ -598,10 +598,16 @@ internal sealed class ControlSnapshotScene : ISnapshotScene
         if (!HasActivitySummary(toolsByCallId, "task-active", $"↳ Glob: {SnapshotFakeSession.ToolProjectionActiveActivityTitle}")
             || !HasActivitySummary(toolsByCallId, "task-completed", "↳ 12 toolcalls · 1m 5s")
             || !HasNoActivitySummary(toolsByCallId, "task-resumed")
+            || !toolsByCallId.TryGetValue("task-pending-placeholder", out var pendingPlaceholder)
+            || pendingPlaceholder.GetType().GetProperty("IsPendingTaskPlaceholder")?.GetValue(pendingPlaceholder) as bool? != true
+            || pendingPlaceholder.GetType().GetProperty("IsSpecializedTask")?.GetValue(pendingPlaceholder) as bool? == true
+            || !string.Equals(pendingPlaceholder.GetType().GetProperty("BodyText")?.GetValue(pendingPlaceholder)?.ToString(), "Delegating…", StringComparison.Ordinal)
+            || !string.Equals(pendingPlaceholder.GetType().GetProperty("ExpandedStatusText")?.GetValue(pendingPlaceholder)?.ToString(), "Pending", StringComparison.Ordinal)
+            || !HasNoActivitySummary(toolsByCallId, "task-pending-placeholder")
             || !toolsByCallId.TryGetValue("task-generic", out var genericTask)
             || genericTask.GetType().GetProperty("IsSpecializedTask")?.GetValue(genericTask) as bool? == true)
         {
-            return PopupProof.Failed("Task fixture semantics were invalid: active/completed summaries, resumed omission, and unqualified generic fallback are required.");
+            return PopupProof.Failed("Task fixture semantics were invalid: active/completed summaries, resumed omission, safe Pending placeholder, and unqualified non-Pending generic fallback are required.");
         }
 
         var bash = toolButtons.FirstOrDefault(button =>
@@ -629,8 +635,8 @@ internal sealed class ControlSnapshotScene : ISnapshotScene
 
         await Program.PumpRenderedFrameAsync(2);
         return PopupProof.Open(_control.Bounds.Width > 400
-            ? "Sanitized generic rows retained all literal statuses; specialized Tasks realized all four passive indicators without visible status suffixes; unqualified Task stayed generic; Bash raw details expanded."
-            : "Sanitized generic rows retained all literal statuses; specialized Tasks realized all four passive indicators without visible status suffixes; unqualified Task stayed generic; narrow titles trimmed without an extra status slot.");
+            ? "Sanitized generic rows retained all literal statuses; qualified Tasks and the safe unqualified Pending placeholder realized passive indicators without visible status suffixes; unqualified non-Pending Task stayed generic; Bash raw details expanded."
+            : "Sanitized generic rows retained all literal statuses; qualified Tasks and the safe unqualified Pending placeholder realized passive indicators without visible status suffixes; unqualified non-Pending Task stayed generic; narrow titles trimmed without an extra status slot.");
     }
 
     private static bool HasActivitySummary(
@@ -1116,6 +1122,10 @@ internal sealed class SnapshotFakeSession : IOpenCodeSession, IOpenCodeAgentSess
                     Tool("task-completed", "task", OpenCodeToolStatus.Completed, "Completed task", facts: new() { Description = "mutable description", SubagentType = "general", Background = false, TaskInputClassification = OpenCodeTaskInputClassification.Fresh }),
                     Tool("task-error", "task", OpenCodeToolStatus.Error, "Error task", error: "Synthetic fixture error", facts: new() { Description = "check error path", SubagentType = "reviewer", Background = false, TaskInputClassification = OpenCodeTaskInputClassification.Fresh }),
                     Tool("task-resumed", "task", OpenCodeToolStatus.Completed, "Resumed task", facts: new() { Description = "resume prior child", SubagentType = "general", Background = false, TaskInputClassification = OpenCodeTaskInputClassification.Supplied }),
+                    Tool("task-pending-placeholder", "task", OpenCodeToolStatus.Pending, "Untrusted pending title", facts: new() { Description = "untrusted pending description", SubagentType = "untrusted-agent", Background = false, TaskInputClassification = OpenCodeTaskInputClassification.Fresh }) with
+                    {
+                        DisplayDescriptor = new OpenCodeToolDisplayDescriptor(null, null, "Untrusted pending descriptor"),
+                    },
                     Tool("task-generic", "task", OpenCodeToolStatus.Completed, "Generic task", facts: new() { Description = "must remain generic", SubagentType = "general", Background = false, TaskInputClassification = OpenCodeTaskInputClassification.Fresh }),
                     Tool("tool-bash", "bash", OpenCodeToolStatus.Running, "Compile fixture", input: "{\"command\":\"dotnet build Fixture.sln\"}", output: "Synthetic build output", facts: new() { Description = "compile fixture", Command = "dotnet build Fixture.sln" }),
                     Tool("tool-glob-zero", "glob", OpenCodeToolStatus.Completed, facts: new() { Pattern = "**/*.axaml", Path = "fixture", MatchCount = 0 }),

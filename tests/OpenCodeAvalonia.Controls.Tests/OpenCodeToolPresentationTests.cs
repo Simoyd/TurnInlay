@@ -205,6 +205,33 @@ public sealed class OpenCodeToolPresentationTests
     }
 
     [Fact]
+    public void UnqualifiedPendingTaskUsesSafeDelegatingPlaceholderWithoutUntrustedActivity()
+    {
+        var activity = new OpenCodeTaskActivitySummary(
+            "bash",
+            OpenCodeToolStatus.Running,
+            "untrusted child activity",
+            DateTimeOffset.UnixEpoch);
+
+        var presentation = Create(
+            "  TaSk  ",
+            OpenCodeToolStatus.Pending,
+            fallbackTitle: "untrusted title",
+            facts: new() { Description = "untrusted description", SubagentType = "untrusted-agent" },
+            task: CreateTask(OpenCodeTaskBindingAuthority.Inferred, "untrusted-agent", false),
+            activity: activity);
+
+        Assert.Equal("Delegating…", presentation.BodyText);
+        Assert.Equal(" — Pending", presentation.StatusText);
+        Assert.False(presentation.IsSpecializedTask);
+        Assert.True(presentation.IsPendingTaskPlaceholder);
+        Assert.Null(presentation.SecondaryText);
+        Assert.Equal("Delegating… — Pending; collapsed", presentation.AutomationName);
+        Assert.Equal("Delegating… — Pending", presentation.ToolTipText);
+        Assert.DoesNotContain("untrusted", presentation.AutomationHelpText, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public void TaskAgentConflictAndInferredBindingRemainGeneric()
     {
         var exactConflict = Create(

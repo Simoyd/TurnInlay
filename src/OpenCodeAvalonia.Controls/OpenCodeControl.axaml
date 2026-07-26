@@ -496,7 +496,7 @@
                                       VerticalAlignment="Center"
                                       Focusable="False"
                                       IsHitTestVisible="False"
-                                      IsVisible="{Binding Tool.IsSpecializedTask}"
+                                      IsVisible="{Binding Tool.ShowsTaskStatusIndicator}"
                                       automation:AutomationProperties.AccessibilityView="Raw">
                                   <TextBlock Classes="ocaChrome taskStatusGlyph"
                                              Classes.error="{Binding Tool.IsTaskError}"
@@ -526,7 +526,7 @@
                                           VerticalAlignment="Center"
                                           Data="M 4,0.75 A 3.25,3.25 0 1 1 1.7,6.3"
                                           Fill="Transparent"
-                                          Stretch="Uniform"
+                                          Stretch="None"
                                           Stroke="{DynamicResource OpenCodeControlTextMutedBrush}"
                                           StrokeLineCap="Round"
                                           StrokeThickness="1.25" />
@@ -534,7 +534,7 @@
                                 </Grid>
                                 <Border DockPanel.Dock="Left"
                                         Width="{DynamicResource OpenCodeControlTranscriptToggleContentGap}"
-                                        IsVisible="{Binding Tool.IsSpecializedTask}" />
+                                        IsVisible="{Binding Tool.ShowsTaskStatusIndicator}" />
                                 <TextBlock DockPanel.Dock="Right" IsVisible="{Binding Tool.ShowsLiteralStatus}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Tool.StatusText}" TextTrimming="None" TextWrapping="NoWrap" VerticalAlignment="Center" />
                                 <Border DockPanel.Dock="Right"
                                         Width="{DynamicResource OpenCodeControlTranscriptToggleContentGap}"
@@ -544,10 +544,10 @@
                               <DockPanel Grid.Column="1" Grid.Row="1" LastChildFill="True">
                                 <Border DockPanel.Dock="Left"
                                         Width="{DynamicResource OpenCodeControlReasoningMarkerWidth}"
-                                        IsVisible="{Binding Tool.IsSpecializedTask}" />
+                                        IsVisible="{Binding Tool.ShowsTaskStatusIndicator}" />
                                 <Border DockPanel.Dock="Left"
                                         Width="{DynamicResource OpenCodeControlTranscriptToggleContentGap}"
-                                        IsVisible="{Binding Tool.IsSpecializedTask}" />
+                                        IsVisible="{Binding Tool.ShowsTaskStatusIndicator}" />
                                 <TextBlock Classes="ocaChrome toolActivityText" IsVisible="{Binding Tool.HasActivitySummary}" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding Tool.ActivitySummaryText}" TextTrimming="{x:Static controls:BalancedMiddleTextTrimming.Instance}" TextWrapping="NoWrap" ToolTip.Tip="{Binding Tool.ActivitySummaryText}" />
                               </DockPanel>
                             </Grid>

@@ -4,13 +4,15 @@ Date: 2026-07-26
 
 Task ID: `TASK-ROW-STATE-INDICATOR-2026-07-26`
 
-Status: **implementation, repaired QA closure, and local task-branch follow-up handoff complete**
+Status: **reopened follow-up implementation and QA evidence complete; normal local handoff commit prepared**
 
 Baseline: `origin/dev` / `7baa8ba5e9623cd5b984e2a0ac9bf365d937679e` in retained planning worktree `/home/operator/source/repos/worktrees/task-row-state-plan`, branch `ai/plan-task-row-state`.
 
 ## Decisions for Review
 
 - **D1 — adopted for review:** Running uses the same `0.9s` infinite linear rotation cycle as the existing local startup-spinner precedent. Scope is the realized Running indicator only; Pending and terminal indicators remain static. Controls owns the choice; no public contract fixes the cycle duration. It is a reversible style-only value and is covered by AXAML compilation plus Running-only class-selection/teardown proof. No alternate animation path was added.
+- **D2 — latest user decision, used in reopened follow-up:** A canonical Pending Task that cannot qualify for trusted title specialization uses the TUI-safe passive `~` plus `Delegating…` placeholder. Controls owns this bounded presentation path; it suppresses untrusted title, agent, description, and activity while retaining normalized literal `Pending` in assistive, detail, and diagnostic consumers. It replaces the prior generic Pending fallback and prior visible `⋯`, is reversible in Controls presentation, and is covered by direct presentation, headless template, lifecycle, and snapshot semantic proof.
+- **D3 — latest user decision, used in reopened follow-up:** The existing Running arc keeps its authored 8×8 local coordinates and rotates around the existing 8×8 Grid center. `Stretch=None` removes fitting; no CenterX/CenterY offset, measurement path, timer, second algorithm, package, or layout animation is added. Controls owns the realization; the fixed geometry is covered by headless object-property proof and snapshot inspection.
 
 ## Blockers
 
@@ -20,7 +22,58 @@ None for deterministic implementation/QA. Windows-native interactive visual acce
 
 None outstanding.
 
-## Outcome
+## Reopened Follow-Up Authority And Scope
+
+The latest user request reopens this same Task-row mechanism at stable baseline `86afa326a347ccc2fbaa181d498a2122b1c4a944`. It supersedes only the prior Pending `⋯` choice, the exclusion of a practically unqualified canonical Pending Task fallback, and the spinner arc's prior `Stretch=Uniform` realization. All other one-Button, Task-only, exact-title qualification, literal assistive state, title trimming, activity alignment, no-timer/no-package, declarative Running animation, shared top-level/Working/recall, generic non-Pending, and lifecycle behavior remains locked.
+
+The sections from **Prior Accepted Outcome** through **Prior Acceptance Criteria** retain the accepted first implementation and its QA history. Within those explicitly historical sections, `⋯` and universal generic Pending fallback wording describe superseded behavior rather than current truth. Current implementation and acceptance are defined only by this reopened section, the latest user packet, current docs, source, tests, and refreshed evidence.
+
+Reopened packet strategy state is strategy generation 1, logical attempt 1, with zero counted canonical completion-claim failures and no prior root-cause investigation. The earlier first-feature QA closure miss at `f9d73d13` and additive docs repair at `86afa326` remain preserved below as prior packet history; they are not erased or independently recounted into this reopened packet.
+
+### Reopened acceptance set
+
+- **A1:** Canonical unqualified Pending Task renders passive `~` plus `Delegating…`, no visible Pending suffix, and no untrusted agent/description/title/activity disclosure.
+- **A2:** Qualified specialized Pending Task renders `~` before trusted `<Agent> Task — <description>`; no current Task product/test/doc/snapshot truth uses `⋯` outside clearly labeled historical prose.
+- **A3:** Both Pending paths retain normalized literal `Pending` in automation, tooltip/help, expanded raw status/details, and diagnostics; the placeholder ignores arbitrary display-descriptor status.
+- **A4:** Exact Task qualification/replacement authority is unchanged. Unqualified non-Pending Task rows and non-Task tools retain current literal behavior. Core, Runtime, samples, upstream, and public APIs remain unchanged.
+- **A5:** Qualified Running Task uses only the existing declarative animation, with one 8×8 arc authored around `(4,4)`, `Stretch=None`, and the existing centered Grid render transform.
+- **A6:** One disclosure Button retains marker, input/focus/automation ownership, expansion persistence, details/actions, title ellipsis, density, and optional trusted activity alignment. The placeholder reuses the passive indicator/gap slots.
+- **A7:** Top-level, Working, and recalled-compaction consumers share one realization; Pending-placeholder → Running → Completed/Error replacement uses existing immutable same-key rendering and focus/expansion behavior.
+- **A8:** Current deterministic tests, semantic snapshot preflight, inspected 900×700 and 360×700 images, docs, routing, ledger, and committed tree agree with A1–A7.
+- **A9:** Focused, solution build, matching `Risk=TranscriptRendering`, snapshot, and canonical fast proof pass at the final candidate. Windows-native motion/assistive proof is honestly `not run`; Runtime/sidecar slow proof is `not applicable` for this Controls-only change.
+- **A10:** Final Git state/diff/history/staging/secret/conflict checks pass and a normal task-scoped local commit is created without push, merge, root mutation, cleanup, or Windows interop.
+
+### Reopened mechanism and causal signature
+
+Producer remains canonical `OpenCodeToolMessagePart.ToolName` plus authoritative `OpenCodeToolStatus`. `TryCreateTaskBody` remains the only trusted title-specialization authority; `CreateBody` owns the safe unqualified Pending placeholder. `OpenCodeToolPresentation` hands immutable specialization/placeholder facts to `OpenCodeToolDetailViewItem`; expanded status and assistive strings remain literal consumers; the shared AXAML template binds marker/indicator/literal/title/activity; the existing style owns the only animation; render fingerprints and expansion keys own replacement lifecycle. Top-level, Working, and recalled compaction are same-template consumers. Unqualified non-Pending Task and non-Task rows remain generic alternate dispositions.
+
+Selected causal signature: canonical Task identity plus enum status; primary path is unqualified Pending placeholder or qualified Task indicator; lifecycle is immutable same-key replacement; handoff is existing shared bindings; alternate path is generic non-Pending behavior; focused falsifier is headless Controls presentation/layout/lifecycle proof. Reduction Check remains **not-triggered**: the candidate removes Stretch fitting and adds one direct internal presentation fact without another state owner, lifecycle, synchronization path, alternate algorithm, timer, package, or fallback.
+
+### Reopened follow-up flat done ledger
+
+- [x] Verify exclusive retained worktree/branch, exact `86afa326` baseline, and three-file inherited production dirt before mutation.
+- [x] Rebuild producer-to-consumer, sibling, test, snapshot, diagnostics, docs, and validation-route inventory.
+- [x] Run the earliest representative proof for unqualified Pending, qualified Pending, and fixed Running geometry/animation activation; passed 3/3.
+- [x] Add focused placeholder presentation/template, literal assistive/detail, geometry, and Pending → Running → terminal lifecycle proof.
+- [x] Update semantic snapshot fixture/preflight for both Pending paths and unqualified non-Pending fallback.
+- [x] Reconcile current docs and plan routing; preserve prior accepted history while marking superseded Pending prose historical.
+- [x] Run consolidated focused proof and exact reruns for any failures; passed 54/54 with no failed-test rerun needed.
+- [x] Run solution build and matching helper-driven `Risk=TranscriptRendering` proof; passed 0-warning build and 106/106 risk tests.
+- [x] Generate semantic snapshot proof at 900×700 and 360×700 and directly inspect both images.
+- [x] Run canonical `bash scripts/run-fast-tests.sh`; passed 2,463 tests with 8 platform skips and no failures before this evidence-only ledger update.
+- [x] Complete final gap/diff/status/staging/conflict/private-content/history review and prepare the normal local task commit; the non-self-referential commit identity and post-hook state are reported in the external QA receipt.
+
+## Reopened QA Evidence
+
+- Earliest representative focused route: **passed 3/3 Controls tests in 999 ms**. It directly covered the unqualified Pending `~ Delegating…` placeholder, qualified Pending `~`, and the existing Running declarative-animation class with 8×8 Grid/Path geometry, centered render origin, and `Stretch=None`.
+- Consolidated presentation/layout/lifecycle/shared-consumer route: **passed 54/54 Controls tests in 2 s**. Coverage includes literal automation/tooltip/expanded state, untrusted descriptor/activity suppression, exact qualification, generic non-Pending fallback, one-Button interaction ownership, Pending-placeholder → qualified Running → Completed focus/expansion retention, Running teardown, top-level, Working, and recalled compaction realization.
+- Exact solution build: **passed** with 0 warnings and 0 errors in `4.11s`.
+- Helper-driven matching `Risk=TranscriptRendering`: sidecar preflight/provision **passed** and Controls risk proof **passed 106/106 in 20 s**; other projects correctly reported no matching tests. This remains Controls rendering proof, not a Runtime/sidecar behavior claim.
+- `control-tool-projection` semantic preflight and generation: **passed** for exact `900x700` and `360x700` captures; the manifest records matching pixel sizes and `captured` status. Direct inspection confirmed qualified marker-first `~`/fixed arc/`✓`/red `✕`, unqualified `~ Delegating…` without leaked title/activity, generic non-Pending literal status, centered indicator geometry, trusted activity alignment, narrow title/activity ellipsis, one disclosure owner, and normal-width expanded Bash details/actions.
+- Canonical fast route before the evidence-only plan update: **passed 2,463 tests with 8 platform skips and 0 failures**. Project totals were Core 36; Runtime 1,394 passed/8 skipped; Controls 575; DebugHost 89; Zellij SampleHost 327; LSP Broker 13; LiveSmoke 24; Controls shaping 5.
+- An exact-final-tree canonical fast rerun follows this ledger update and is reported externally without another self-staling plan edit. Windows-native interactive motion/glyph/assistive proof remains **not run** under the WSL boundary and is nonblocking. Runtime/sidecar all-slow behavior proof is **not applicable** because no Runtime/Core/upstream behavior changed.
+
+## Prior Accepted Outcome (Historical; Pending behavior superseded above)
 
 Replace the far-right literal status on exact foreground Task transcript rows with a compact TUI-like state indicator immediately after the existing `+` / `-` disclosure marker. Keep the complete Task title as the final stretch element so it remains naturally left-aligned and uses ordinary trailing ellipsis without custom measurement.
 
@@ -39,7 +92,7 @@ State mapping:
 | `Completed` | `✓` | Static, muted success indicator. |
 | `Error` | `✕` | Static error-colored failure indicator; no enclosing circle. |
 
-## Locked User Decisions
+## Prior Locked User Decisions (Historical; Pending behavior superseded above)
 
 - Keep the existing `+` / `-` disclosure marker at the very start of the line.
 - Put the Task state indicator in the next fixed slot.
@@ -76,7 +129,7 @@ State mapping:
 - A distinct Aborted/Cancelled Task state. The normalized model has only Pending, Running, Completed, and Error; interruption remains Error presentation unless a future promoted contract adds a distinct state.
 - A host-configurable animation/reduced-motion API or formal accessibility certification.
 
-## UI Affordance Precedent Brief
+## Prior UI Affordance Precedent Brief (Historical; latest accepted brief is summarized in D2-D3)
 
 ### External precedent
 
@@ -120,7 +173,7 @@ State mapping:
 - State is not color-only: `⋯`, rotating arc shape, `✓`, and `✕` are visually distinct, while automation supplies the literal meaning.
 - Pointer, Enter, Space, focus retention/restoration, expansion persistence, child navigation, details/actions, and error expansion remain unchanged.
 
-## End-To-End Mechanism
+## Prior End-To-End Mechanism (Historical; current mechanism is stated above)
 
 1. Core/Runtime continue producing authoritative `OpenCodeToolStatus` on the Task tool part and exact Task lifecycle/receipt facts.
 2. Existing Task replacement eligibility continues deciding whether a row is specialized. No indicator may upgrade an ambiguous or generic Task row.
@@ -220,7 +273,7 @@ If this representative proof cannot activate animation declaratively without hid
 
 Validation results must be reported only as `passed`, `failed`, `timed out`, `not run`, `blocked`, or `not applicable`.
 
-## Acceptance Criteria
+## Prior Acceptance Criteria (Historical; Pending criteria superseded above)
 
 - **A1:** Specialized exact Task headers show `+/-`, state indicator, and `<Agent> Task — <description>` in that order.
 - **A2:** Specialized Task headers draw no literal `Pending`, `Running`, `Completed`, or `Error` suffix.
@@ -235,7 +288,7 @@ Validation results must be reported only as `passed`, `failed`, `timed out`, `no
 - **A11:** Generic/ambiguous Task and non-Task tool behavior remains unchanged unless a directly reached shared-template correction is necessary and explicitly documented.
 - **A12:** Current docs, tests, semantic snapshot preflight, and inspected headless images agree with the new Task-only contract.
 
-## Flat Done Ledger
+## Prior Flat Done Ledger (Historical first-feature closure)
 
 - [x] Trace the reported alignment regression through `e8dad3b2`, `b5345d8a`, current XAML, tests, and docs.
 - [x] Confirm current OpenCode TUI Task title/spinner/check precedent and local Avalonia startup-spinner precedent.
@@ -253,7 +306,7 @@ Validation results must be reported only as `passed`, `failed`, `timed out`, `no
 - [x] Run targeted docs-only maintenance proof without ceremonially rerunning the byte-identical product tree.
 - [x] Create the normal additive follow-up commit and report its non-self-referential identity in the QA receipt; no amendment, push, merge, or cleanup is authorized.
 
-## QA Evidence
+## Prior QA Evidence (Historical first-feature closure)
 
 - Earliest representative Controls proof: inherited AXAML first **failed** at compile with `AVLN3000`; after the same-mechanism DockPanel repair, the exact rerun **passed 6/6 in 1s**.
 - Consolidated focused Controls presentation/layout/Working/recall proof: **passed 51/51 in 1s**. The one reached recalled-width expectation was repaired to retain a complete measured endpoint under the intentionally narrower title-aligned activity width, then its exact rerun **passed 1/1 in 929ms** before the consolidated rerun.
@@ -264,7 +317,7 @@ Validation results must be reported only as `passed`, `failed`, `timed out`, `no
 - `control-tool-projection` snapshot semantic preflight and generation: **passed** for exact `900x700` and `360x700`; manifest recorded matching pixel sizes and `captured` status. Direct image inspection confirmed all four specialized symbols, dynamic error color, no specialized literal/far-right status, one title-aligned balanced-middle activity row, narrow Task title trimming, generic literal statuses, and retained normal-width expanded Bash details/actions. Static snapshots do not prove motion smoothness.
 - Windows-native interactive motion/visual/assistive proof: **not run** under the WSL execution boundary; nonblocking and supplemental.
 
-## QA Completion Review And Direct Repair
+## Prior QA Completion Review And Direct Repair (Historical first-feature closure)
 
 - The first canonical QA completion claim at `f9d73d13b08debcff6824b79ff5997a5a597da5f` was disproved by the next complete QA review: `docs/reference/control-contract.md` still universally said every first row reserved a complete literal status after the body. That stale sentence contradicted qualified exact Task presentation, the later paragraph in the same contract, production, and the other current docs. This was one counted QA failure in strategy generation 1 and closed logical attempt 1.
 - Logical attempt 2 directly repaired that documentation closure miss by separating generic, ambiguous, and presentation-rejected rows (trimming body plus adjacent complete literal status) from successfully qualified exact Task rows (marker, passive state indicator, stretching title, and literal state retained in automation, tooltip/help, expanded details, and diagnostics).
@@ -289,7 +342,7 @@ No bypass is accepted for source, deterministic Controls behavior, automation, g
 - A host-configurable/reduced-motion animation policy only after a concrete cross-control requirement is promoted; do not create it speculatively in this task.
 - Applying state indicators to all known tool rows only through a separate user decision and same-mechanism audit; this plan is intentionally Task-specific.
 
-## Completion Confidence And Next Action
+## Prior Completion Confidence And Next Action (Historical first-feature closure)
 
 Completion confidence: **high after direct QA repair**. The first canonical QA claim was disproved by one stale universal control-contract statement; the additive follow-up now reconciles that statement with source ownership, specialization authority, shared consumers, accessibility ownership, deterministic lifecycle/geometry proof, snapshots, current docs, validation, local handoff, and exclusions. The only intentionally unproven surface is operator-owned native desktop motion/assistive acceptance, which remains supplemental.
 
