@@ -4,7 +4,7 @@ Date: 2026-07-26
 
 Task ID: `TASK-ROW-STATE-INDICATOR-2026-07-26`
 
-Status: **implementation, QA, and local task-branch handoff complete**
+Status: **implementation, repaired QA closure, and local task-branch follow-up handoff complete**
 
 Baseline: `origin/dev` / `7baa8ba5e9623cd5b984e2a0ac9bf365d937679e` in retained planning worktree `/home/operator/source/repos/worktrees/task-row-state-plan`, branch `ai/plan-task-row-state`.
 
@@ -248,6 +248,10 @@ Validation results must be reported only as `passed`, `failed`, `timed out`, `no
 - [x] Run focused, risk-matched, build, snapshot, and canonical fast-suite validation.
 - [x] Run `bash scripts/run-fast-tests.sh` at the final exact candidate and record the result below.
 - [x] Create the required local task-branch implementation/QA handoff commit; publication is not requested.
+- [x] Record the first canonical QA completion claim and its stale-control-contract disproof as one counted strategy-generation-1 QA failure closing logical attempt 1.
+- [x] Directly repair the stale universal literal-status statement and confirm all reached current same-mechanism docs agree.
+- [x] Run targeted docs-only maintenance proof without ceremonially rerunning the byte-identical product tree.
+- [x] Create the normal additive follow-up commit and report its non-self-referential identity in the QA receipt; no amendment, push, merge, or cleanup is authorized.
 
 ## QA Evidence
 
@@ -259,6 +263,17 @@ Validation results must be reported only as `passed`, `failed`, `timed out`, `no
 - Canonical `bash scripts/run-fast-tests.sh`: **passed 2,460 tests with 8 Windows/platform skips and 0 failures** under the repository `480s` watchdog. Project totals were Core 36, Runtime 1,394 passed/8 skipped, Controls 572, DebugHost 89, Zellij SampleHost 327, LSP Broker 13, LiveSmoke 24, and Controls shaping 5.
 - `control-tool-projection` snapshot semantic preflight and generation: **passed** for exact `900x700` and `360x700`; manifest recorded matching pixel sizes and `captured` status. Direct image inspection confirmed all four specialized symbols, dynamic error color, no specialized literal/far-right status, one title-aligned balanced-middle activity row, narrow Task title trimming, generic literal statuses, and retained normal-width expanded Bash details/actions. Static snapshots do not prove motion smoothness.
 - Windows-native interactive motion/visual/assistive proof: **not run** under the WSL execution boundary; nonblocking and supplemental.
+
+## QA Completion Review And Direct Repair
+
+- The first canonical QA completion claim at `f9d73d13b08debcff6824b79ff5997a5a597da5f` was disproved by the next complete QA review: `docs/reference/control-contract.md` still universally said every first row reserved a complete literal status after the body. That stale sentence contradicted qualified exact Task presentation, the later paragraph in the same contract, production, and the other current docs. This was one counted QA failure in strategy generation 1 and closed logical attempt 1.
+- Logical attempt 2 directly repaired that documentation closure miss by separating generic, ambiguous, and presentation-rejected rows (trimming body plus adjacent complete literal status) from successfully qualified exact Task rows (marker, passive state indicator, stretching title, and literal state retained in automation, tooltip/help, expanded details, and diagnostics).
+- The complete affected control-contract section and directly reached current-state, transcript-projection, accessibility, snapshot-playbook, and plan-routing wording were reinspected. No second current same-mechanism contradiction was found; older dated plans retain historical pre-indicator behavior as execution evidence rather than current authority.
+- This follow-up changes only `docs/reference/control-contract.md` and this plan. Product source, tests, and tools remain byte-identical to `f9d73d13`; therefore product build, tests, `Risk=TranscriptRendering`, and snapshots are **not applicable** to this docs-only follow-up and were not rerun. The preceding QA evidence remains the product proof for the unchanged tree. Windows-native motion/glyph/screen-reader proof remains **not run** and nonblocking; static snapshot smoothness proof remains not applicable.
+- Targeted docs maintenance for the repaired tree passed `git diff --check`, the Markdown conflict-marker scan, exact stale universal-status wording scans, affected-doc agreement review, and status/diff/staged/private-content inspection. An initial broader scan also found this section's intentional historical description of the disproved sentence; it is labeled as failure history rather than current behavior. The normal follow-up commit identity is reported in the external QA receipt because a commit cannot self-record its own SHA without amendment; the commit containing this paragraph is the durable local follow-up handoff.
+- The selected product causal signature, source of truth, ownership, lifecycle, alternate-path set, and focused falsifier are unchanged. Reduction Check remains **not-triggered** because the disproof exposed only a documentation closure miss and required no retained realization machinery, new owner, lifecycle, synchronization, or alternate path.
+
+Follow-up packet acceptance: A1-A8 remain supported by the unchanged product candidate and retained proof; A9 is closed by agreement across all reached current docs and this plan; A10 is closed by targeted docs proof plus the normal clean additive follow-up commit reported in the external QA receipt.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -276,6 +291,6 @@ No bypass is accepted for source, deterministic Controls behavior, automation, g
 
 ## Completion Confidence And Next Action
 
-Completion confidence: **high**. Source ownership, specialization authority, shared consumers, accessibility ownership, deterministic lifecycle/geometry proof, snapshots, docs, validation, local handoff, and exclusions are reconciled. The only intentionally unproven surface is operator-owned native desktop motion/assistive acceptance, which remains supplemental.
+Completion confidence: **high after direct QA repair**. The first canonical QA claim was disproved by one stale universal control-contract statement; the additive follow-up now reconciles that statement with source ownership, specialization authority, shared consumers, accessibility ownership, deterministic lifecycle/geometry proof, snapshots, current docs, validation, local handoff, and exclusions. The only intentionally unproven surface is operator-owned native desktop motion/assistive acceptance, which remains supplemental.
 
 Next action: retain the committed task branch/worktree for coordinator review. No push, merge, or cleanup is authorized by this task.
