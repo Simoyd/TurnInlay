@@ -335,6 +335,8 @@ console.log("markdown");
 
         public OpenCodeRuntimeActionKind? LastRuntimeAction { get; private set; }
 
+        public int RuntimeActionCallCount { get; private set; }
+
         public string? LastRuntimeActionSourceMessageId { get; private set; }
 
         public Uri? RuntimeActionShareUri { get; set; }
@@ -1704,6 +1706,7 @@ var value = {index};
         {
             ArgumentNullException.ThrowIfNull(invocation);
             var action = invocation.Kind;
+            RuntimeActionCallCount++;
             LastRuntimeAction = action;
             LastRuntimeActionSourceMessageId = invocation.SourceMessageId;
             if (RuntimeActionRelease is not null)

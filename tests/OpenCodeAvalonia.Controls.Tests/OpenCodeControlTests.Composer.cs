@@ -1655,7 +1655,7 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
-    public async Task ComposerKeepsExactRuntimeActionSlashCommandUntilActionCompletes()
+    public async Task ComposerClearsExactRuntimeActionBeforeCompletionAndPreservesNewerDraft()
     {
         await _session.Dispatch(async () =>
         {
@@ -1669,21 +1669,130 @@ public sealed partial class OpenCodeControlTests
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window { Width = 900, Height = 700, Content = control };
             var composer = control.FindControl<TextBox>("ComposerTextBox");
+            var attachments = control.FindControl<ItemsControl>("ComposerAttachmentItems");
+            var suggestionCard = control.FindControl<Border>("ComposerSuggestionCard");
 
             window.Show();
             await Task.Delay(75);
             composer!.Text = "/compact";
             composer.CaretIndex = composer.Text.Length;
+            AddComposerAttachmentsForTest(control, [new OpenCodePromptAttachment("file:///C:/repo/runtime-action.md", "text/markdown", "runtime-action.md")]);
+            await WaitUntilAsync(() => suggestionCard!.IsVisible && attachments!.IsVisible, TimeSpan.FromSeconds(2));
 
             InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
             await WaitUntilAsync(() => fakeSession.LastRuntimeAction == OpenCodeRuntimeActionKind.Compact, TimeSpan.FromSeconds(2));
 
-            Assert.Equal("/compact", composer.Text);
-            Assert.Equal("/compact".Length, composer.CaretIndex);
-            Assert.Equal("/compact", control.GetDraftText());
+            Assert.Equal(string.Empty, composer.Text);
+            Assert.Equal(string.Empty, control.GetDraftText());
+            Assert.False(attachments!.IsVisible);
+            Assert.False(suggestionCard!.IsVisible);
+
+            composer.Text = "keep this newer draft";
+            composer.CaretIndex = composer.Text.Length;
 
             fakeSession.RuntimeActionRelease.SetResult(true);
-            await WaitUntilAsync(() => composer.Text == string.Empty, TimeSpan.FromSeconds(2));
+            await WaitForLayoutAsync(1);
+
+            Assert.Equal("keep this newer draft", composer.Text);
+            Assert.Equal("keep this newer draft", control.GetDraftText());
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ComposerDirectSubmitClearsExactRuntimeActionBeforeCompletion()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsRuntimeActions = true,
+                RuntimeActions = [new OpenCodeRuntimeActionOption(OpenCodeRuntimeActionKind.Compact, "Compact")],
+            };
+            fakeSession.RuntimeActionRelease = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+            var submitButton = control.FindControl<Button>("SubmitButton");
+            var attachments = control.FindControl<ItemsControl>("ComposerAttachmentItems");
+            var suggestionCard = control.FindControl<Border>("ComposerSuggestionCard");
+
+            window.Show();
+            await Task.Delay(75);
+            composer!.Text = "/compact";
+            composer.CaretIndex = composer.Text.Length;
+            AddComposerAttachmentsForTest(control, [new OpenCodePromptAttachment("file:///C:/repo/submitted.md", "text/markdown", "submitted.md")]);
+            await WaitUntilAsync(() => suggestionCard!.IsVisible && attachments!.IsVisible, TimeSpan.FromSeconds(2));
+
+            InvokeNonPublicHandler(control, "OnSubmitClick", submitButton, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => fakeSession.RuntimeActionCallCount == 1, TimeSpan.FromSeconds(2));
+
+            Assert.Equal(string.Empty, composer.Text);
+            Assert.False(attachments!.IsVisible);
+            Assert.False(suggestionCard!.IsVisible);
+
+            composer.Text = "next draft";
+            composer.CaretIndex = composer.Text.Length;
+            AddComposerAttachmentsForTest(control, [new OpenCodePromptAttachment("file:///C:/repo/next.md", "text/markdown", "next.md")]);
+            fakeSession.RuntimeActionRelease.SetResult(true);
+            await WaitForLayoutAsync(1);
+
+            Assert.Equal("next draft", composer.Text);
+            var remainingAttachment = Assert.Single((IEnumerable<object>)attachments.ItemsSource!);
+            Assert.Equal("next.md", ReadStringProperty(remainingAttachment, "DisplayName"));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ComposerAppliesRuntimeActionSuggestionsThroughTabAndClick()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsRuntimeActions = true,
+                RuntimeActions = [new OpenCodeRuntimeActionOption(OpenCodeRuntimeActionKind.Compact, "Compact")],
+            };
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            var composer = control.FindControl<TextBox>("ComposerTextBox");
+            var suggestions = control.FindControl<ItemsControl>("ComposerSuggestionItems")!;
+
+            window.Show();
+            await Task.Delay(75);
+            composer!.Text = "/compac";
+            composer.CaretIndex = composer.Text.Length;
+            await WaitUntilAsync(() => ((IEnumerable<object>)suggestions!.ItemsSource!).Count() == 1, TimeSpan.FromSeconds(2));
+
+            var tab = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Tab };
+            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, tab);
+            await WaitUntilAsync(() => fakeSession.RuntimeActionCallCount == 1, TimeSpan.FromSeconds(2));
+
+            Assert.True(tab.Handled);
+            Assert.Equal(string.Empty, composer.Text);
+
+            composer.Text = "/summarize";
+            composer.CaretIndex = composer.Text.Length;
+            await WaitUntilAsync(() => ((IEnumerable<object>)suggestions.ItemsSource!).Count() == 1, TimeSpan.FromSeconds(2));
+            var aliasSuggestion = Assert.Single((IEnumerable<object>)suggestions.ItemsSource!);
+            InvokeNonPublicHandler(
+                control,
+                "OnComposerSuggestionClick",
+                new Button { CommandParameter = aliasSuggestion },
+                new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => fakeSession.RuntimeActionCallCount == 2, TimeSpan.FromSeconds(2));
+
+            Assert.Equal(OpenCodeRuntimeActionKind.Compact, fakeSession.LastRuntimeAction);
+            Assert.Equal(string.Empty, composer.Text);
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -1703,10 +1812,13 @@ public sealed partial class OpenCodeControlTests
                 RuntimeActions = [new OpenCodeRuntimeActionOption(OpenCodeRuntimeActionKind.Compact, "Compact")],
             };
             fakeSession.RuntimeActionException = new InvalidOperationException("action failed");
+            fakeSession.RuntimeActionRelease = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window { Width = 900, Height = 700, Content = control };
             var composer = control.FindControl<TextBox>("ComposerTextBox");
             var attachments = control.FindControl<ItemsControl>("ComposerAttachmentItems");
+            var errors = new List<string>();
+            control.ErrorRaised += (_, args) => errors.Add(args.Message);
 
             window.Show();
             await Task.Delay(75);
@@ -1715,18 +1827,36 @@ public sealed partial class OpenCodeControlTests
             AddComposerAttachmentsForTest(control, [new OpenCodePromptAttachment("file:///C:/repo/runtime-action.md", "text/markdown", "runtime-action.md")]);
 
             InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
-            await WaitForLayoutAsync(1);
+            await WaitUntilAsync(() => fakeSession.RuntimeActionCallCount == 1, TimeSpan.FromSeconds(2));
 
             Assert.Equal(OpenCodeRuntimeActionKind.Compact, fakeSession.LastRuntimeAction);
+            Assert.Equal(string.Empty, composer.Text);
+            Assert.False(attachments!.IsVisible);
+
+            fakeSession.RuntimeActionRelease.SetResult(true);
+            await WaitUntilAsync(() => errors.Count == 1, TimeSpan.FromSeconds(2));
+
             Assert.Equal("/compact", composer.Text);
             Assert.Equal("/compact", control.GetDraftText());
-            Assert.True(attachments!.IsVisible);
+            Assert.True(attachments.IsVisible);
+            Assert.Equal("runtime-action.md", ReadStringProperty(Assert.Single((IEnumerable<object>)attachments.ItemsSource!), "DisplayName"));
 
-            fakeSession.RuntimeActionException = null;
-            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
-            await WaitUntilAsync(() => composer.Text == string.Empty, TimeSpan.FromSeconds(2));
+            errors.Clear();
+            fakeSession.RuntimeActionRelease = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            InvokeNonPublicHandler(control, "OnSubmitClick", control.FindControl<Button>("SubmitButton"), new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => fakeSession.RuntimeActionCallCount == 2, TimeSpan.FromSeconds(2));
+
             Assert.Equal(string.Empty, composer.Text);
             Assert.False(attachments.IsVisible);
+
+            composer.Text = "newer draft";
+            composer.CaretIndex = composer.Text.Length;
+            AddComposerAttachmentsForTest(control, [new OpenCodePromptAttachment("file:///C:/repo/newer.md", "text/markdown", "newer.md")]);
+            fakeSession.RuntimeActionRelease.SetResult(true);
+            await WaitUntilAsync(() => errors.Count == 1, TimeSpan.FromSeconds(2));
+
+            Assert.Equal("newer draft", composer.Text);
+            Assert.Equal("newer.md", ReadStringProperty(Assert.Single((IEnumerable<object>)attachments.ItemsSource!), "DisplayName"));
 
             window.Close();
             await fakeSession.DisposeAsync();
