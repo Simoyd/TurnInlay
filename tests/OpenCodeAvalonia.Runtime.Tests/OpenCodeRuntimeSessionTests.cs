@@ -10,6 +10,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Channels;
+using OpenCodeAvalonia.Controls;
 using OpenCodeAvalonia.Core;
 using OpenCodeAvalonia.Runtime;
 
@@ -4834,10 +4835,14 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
-    public async Task ReattachedIdleUnfinishedLatestUserTurnAddsNeutralInterruptedRowAndUnblocksSubmission()
+    public async Task ReattachedIdleUnfinishedTurnKeepsNeutralSupplementOutsideRawSemanticBaselineAndUnblocksSubmission()
     {
         using var server = new FakeOpenCodeServer();
-        server.SetMessages(server.SessionId, [server.CreateUserMessage("msg-stale-user", "unfinished before restart")]);
+        server.SetMessages(server.SessionId,
+        [
+            server.CreateUserMessage("msg-stale-user", "unfinished before restart"),
+            server.CreateAssistantMessage("msg-stale-work", "Using tools", "msg-stale-user", "tool-calls"),
+        ]);
         server.SetStatus(server.SessionId, new { type = "idle" });
 
         await using var session = await server.CreateSessionAsync(existingSessionId: server.SessionId);
@@ -4854,11 +4859,32 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.Contains(session.Messages, message =>
             message.Role == OpenCodeMessageRole.User
             && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "unfinished before restart"));
+        Assert.Contains(session.Messages, message =>
+            string.Equals(message.Id, "msg-stale-work", StringComparison.Ordinal)
+            && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "Using tools"));
         var interrupted = Assert.Single(session.Messages.Where(message => message.Role == OpenCodeMessageRole.Assistant
             && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Metadata.TryGetValue("source", out var source)
                 && string.Equals(source, "opencodeavalonia_runtime_prompt_interrupted", StringComparison.Ordinal))));
         Assert.Equal("interrupted", interrupted.Metadata.FinishReason);
         Assert.Contains("Previous run did not finish", interrupted.Parts.OfType<OpenCodeTextMessagePart>().Single().Text, StringComparison.Ordinal);
+
+        var currentRows = session.TranscriptBaseline.CurrentRows;
+        Assert.Equal(["msg-stale-user", "msg-stale-work"], currentRows.Select(static row => row.Message.Id));
+        Assert.All(currentRows, static row => Assert.Equal(OpenCodeTranscriptSemanticRowKind.Ordinary, row.Kind));
+        Assert.DoesNotContain(currentRows, row => string.Equals(row.Message.Id, interrupted.Id, StringComparison.Ordinal));
+        Assert.DoesNotContain(currentRows, static row => row.Kind == OpenCodeTranscriptSemanticRowKind.Final);
+
+        var viewModelType = typeof(OpenCodeControl).Assembly.GetType(
+            "OpenCodeAvalonia.Controls.OpenCodeControlViewModel",
+            throwOnError: true)!;
+        var projectBaseline = viewModelType.GetMethod(
+            "ProjectTranscriptBaseline",
+            BindingFlags.Static | BindingFlags.NonPublic);
+        Assert.NotNull(projectBaseline);
+        var controlProjection = Assert.IsAssignableFrom<IReadOnlyList<OpenCodeMessage>>(
+            projectBaseline!.Invoke(null, [session, session.Messages]));
+        Assert.Equal(["msg-stale-user", "msg-stale-work", interrupted.Id], controlProjection.Select(static message => message.Id));
+        Assert.DoesNotContain(controlProjection, static message => message.Id.StartsWith("oca-working:", StringComparison.Ordinal));
 
         await session.SubmitAsync("after reattach");
         Assert.Contains(session.Messages, message => message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "after reattach"));

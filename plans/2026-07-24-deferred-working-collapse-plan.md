@@ -3,7 +3,7 @@
 Date: 2026-07-24
 Last revised: 2026-07-25
 
-Status: **QA complete locally; focused, build, fast, sidecar-aware risk, all-slow, hygiene, and task-branch handoff are complete; publication not requested**
+Status: **QA complete locally for strategy generation 2; realistic recovery/viewport proof, current-doc reconciliation, build, fast, sidecar-aware risks, all-slow, hygiene, and the follow-up local handoff are complete; publication not requested**
 
 Authority: the user's latest decision in this task supersedes the earlier run-root/D1, prospective-admission, inferred-recovery, and run-reconstruction designs in this plan. Current repository authority remains `AGENTS.md`, `docs/reference/transcript-projection.md`, `docs/reference/control-contract.md`, and `docs/architecture/current-state.md`.
 
@@ -17,7 +17,8 @@ Authority: the user's latest decision in this task supersedes the earlier run-ro
 
 ## Human Decisions
 
-- none; the user selected terminal-boundary-only projection and accepted that a suffix without a persisted semantic terminal row remains raw indefinitely.
+- resolved: the user selected terminal-boundary-only `Working` projection and accepted that a suffix without a persisted semantic terminal row remains raw indefinitely.
+- resolved: preserve the existing Runtime-owned reattach interruption notice and readiness behavior as a separate presentation supplement outside semantic `CurrentRows`; it may remain visible but never becomes semantic `Final`, never authorizes `Working` collapse, and does not create a new recovery flow or upstream requirement.
 
 ## Goal
 
@@ -26,7 +27,7 @@ Make deferred `Working` collapse a deterministic display projection over the ord
 1. Persisted semantic terminal rows are the only collapse boundaries.
 2. Every completed interval between terminal rows may be projected into prompt-based `Working` regions.
 3. The suffix after the latest terminal row always remains raw.
-4. Recovery, reattach, a new pane, and an already-open pane produce the same display from the same semantic rows.
+4. Recovery, reattach, a new pane, and an already-open pane produce the same terminal-bounded `Working` projection from the same semantic `CurrentRows`; existing Runtime-owned recovery notices remain separate presentation supplements.
 
 No logical run identity, admission history, prompt provenance, or recovery inference is required.
 
@@ -41,8 +42,8 @@ No logical run identity, admission history, prompt provenance, or recovery infer
 | P5 | The interval's terminal row remains top-level outside the final `Working` disclosure. Existing successful, cancellation, failure, and interruption presentation is reused only when such a semantic terminal row already exists. Projection does not synthesize terminal outcomes. |
 | P6 | Empty segments produce no `Working` disclosure. A passive `Continued with follow-up` row appears before a later prompt only when the preceding segment contains nonempty eligible work; no orphan continuation row is emitted. |
 | P7 | Multiple completed intervals in the current semantic transcript are projected independently. A terminal row closes only the interval since the previous terminal row. |
-| P8 | Reattach, reopen, process restart, snapshot/import, and a newly opened pane perform the same pure projection. They do not manufacture interruption, terminal cause, run membership, or collapse authority. |
-| P9 | Previously completed history, replay/revert semantics, compaction descriptors, selected historical regions, copy/tool actions, unread behavior, and terminal wording remain unchanged except for the directly controlled current-row `Working` grouping. |
+| P8 | Reattach, reopen, process restart, snapshot/import, and a newly opened pane perform the same pure terminal-bounded projection over identical semantic `CurrentRows`. Existing Runtime-owned recovery presentation supplements may differ by lifecycle, remain outside `CurrentRows`, and never manufacture semantic `Final`, run membership, or `Working` collapse authority. |
+| P9 | Previously completed history, replay/revert semantics, compaction descriptors, selected historical regions, copy/tool actions, unread behavior, terminal wording, and existing reattach readiness/interruption-notice behavior remain unchanged except for the directly controlled current-row `Working` grouping. |
 | P10 | Stable child message/display identities are preserved before and after grouping. Only the enclosing `Working` disclosure receives a deterministic collision-free group identity derived from the segment prompt stable id plus that run's first original child stable id. Never encode child identity into a delimiter protocol or replace physical/action identity during grouping. |
 | P11 | The implementation is internal and display-only. It adds no D1 metadata, prompt-payload change, run registry, provenance index, pending-event queue, alias map, journal, second transcript body, snapshot field, admission gate, polling/retry, public run API, sidecar change, compatibility migration, or Avalonia Developer Tools. |
 
@@ -52,6 +53,8 @@ An unfinished suffix without a persisted semantic terminal row may remain raw pe
 
 If another prompt is later appended, it remains part of the same raw display suffix. If a semantic terminal row eventually appears, the full suffix is then projected into prompt-based segments. The display never guesses a missing historical boundary.
 
+The existing reattach interruption notice is not part of that semantic suffix and is not collapse authority. It remains a separate Runtime presentation supplement solely to preserve the current usable reattach/readiness flow. This feature neither creates nor redesigns recovery.
+
 ## Terminology And Ownership
 
 - **Terminal boundary:** an existing semantic row whose kind is `Final`; this is the only collapse authority.
@@ -59,6 +62,7 @@ If another prompt is later appended, it remains part of the same raw display suf
 - **Raw suffix:** rows after the latest terminal boundary, or the whole transcript when no terminal boundary exists.
 - **Prompt segment:** one user prompt plus rows after it up to the next user prompt or the interval terminal.
 - **Eligible work:** existing lower-classifier `Working` rows with visible content; user prompts, the terminal row, replay/summary rows that are not already work, and contentless rows are not newly hidden.
+- **Recovery presentation supplement:** an existing Runtime-owned visible notice outside semantic `CurrentRows`; it may preserve readiness UX but cannot become a terminal boundary or affect `Working` grouping.
 - Runtime owns the pure semantic-row projection.
 - Controls owns rendering the projected rows, disclosure state, selection/focus, actions, and viewport behavior.
 - The lower semantic classifier remains the authority for `Final`, replay, summary, revert, protocol, and baseline `Working` facts.
@@ -83,7 +87,7 @@ Its algorithm is:
 6. Insert a continuation row only for a completed nonempty segment followed by another prompt in the same interval.
 7. Demote lower `Working` rows in the raw suffix to ordinary presentation so the suffix remains fully expanded.
 
-The projector does not read session status, message metadata keys, parent IDs, transport IDs, timestamps, snapshots, or Controls state.
+The projector does not read session status, parent IDs, transport IDs, timestamps, snapshots, or Controls state. It uses only ordered semantic-row facts plus bounded real-prompt content facts, including rejection of existing `host_visible_context` text metadata.
 
 ### D3 — Current semantic rows only
 
@@ -117,6 +121,8 @@ The projector consumes existing `Final` rows and does not create, relabel, or pe
 
 Controls continues to use Runtime's authoritative semantic `Final` rows for successful footer/unread behavior where that contract already applies. Continuation and `Working` rows never create successful completion unread.
 
+Existing Runtime-owned reattach interruption supplements remain on their current presentation/readiness path outside semantic `CurrentRows`. They are not reclassified as semantic `Final` and never authorize collapse.
+
 ### D7 — Stable interaction behavior without new systems
 
 Preserve child identities so existing selection, focus, tool/reasoning expansion, copy/actions, and viewport anchors continue to target the same child before and after regrouping.
@@ -138,7 +144,7 @@ Specifically rejected:
 - Runtime/Controls packed segment-ID protocols;
 - Controls-side D1 parsing, physical-alias ownership, selected-history filtering, broad recursive selection restoration, or in-place collection reconciliation;
 - changes to the lower semantic classifier made solely to support marked-run provenance;
-- all prior failed candidates and barrier-driven repairs in the current dirty tree.
+- all source from the older rejected D1/provenance generation.
 
 ## End-To-End Mechanism Map
 
@@ -149,10 +155,10 @@ Specifically rejected:
 | Completed interval detection | Ordered `TranscriptBaseline.CurrentRows` candidate | Partition only at existing semantic `Final` rows. |
 | Raw suffix | Rows after latest `Final` | Present every row expanded; demote lower `Working` rows to ordinary presentation without changing child identity. |
 | Prompt segmentation | User-role semantic rows inside one completed interval | Prompt rows divide contiguous work groups; do not infer logical run membership. |
-| Working presentation | Existing Controls semantic projection and Working detail item | Create one disclosure per nonempty contiguous prompt segment; host ID from prompt, children unchanged. |
+| Working presentation | Existing Controls semantic projection and Working detail item | Create one disclosure per maximal nonempty contiguous visible run; host ID from prompt plus first child, children unchanged. |
 | Continuation presentation | Existing protocol notice family | Insert passive `Continued with follow-up` only between completed nonempty segments. |
 | Terminal rendering | Existing `Final` row rendering | Keep final/outcome top-level; do not create or reinterpret terminal facts. |
-| Recovery/reopen | Same ordered semantic rows after hydration | Re-run the same pure projection; no recovery-specific branch. |
+| Recovery/reopen | Same ordered semantic `CurrentRows` after hydration | Re-run the same pure `Working` projection. Preserve existing separate Runtime recovery supplements without using them as terminal or grouping authority. |
 | Interaction preservation | Existing expansion, selection, copy/tool, and viewport seams | Reuse stable child identities and existing direct disclosure mechanics; no general new subsystem. |
 
 ## Earliest Falsifier
@@ -174,7 +180,7 @@ Required result:
 - the completed interval through `Final B` renders Prompt A, one collapsed Working A, continuation, Prompt B, one collapsed Working B, then Final B;
 - Prompt C and intermediate C remain fully raw because no later `Final` exists;
 - child stable/action identities are unchanged;
-- reopening from the same rows produces the identical projection.
+- reopening from the same semantic `CurrentRows` produces the identical `Working` projection, independent of any separate existing recovery supplement.
 
 Failure of this proof blocks continuation, broad selection, recovery, and documentation expansion; repair the pure projection rather than adding authority or state.
 
@@ -196,7 +202,7 @@ Failure of this proof blocks continuation, broad selection, recovery, and docume
 ### Phase 2 — Implement minimal Controls grouping
 
 - Group contiguous `Working` rows by the preceding prompt in the projected order.
-- Keep child identities unchanged and derive only the disclosure host identity from the prompt.
+- Keep child identities unchanged and derive only the disclosure host identity from the prompt plus the run's first original child.
 - Render the passive continuation through the existing protocol notice family.
 - Reuse current synchronous reconciliation, expansion, selection, copy/tool, and viewport behavior.
 
@@ -214,10 +220,10 @@ Failure of this proof blocks continuation, broad selection, recovery, and docume
 | No terminal rows | Entire transcript remains raw; no Working or continuation. |
 | Active suffix | Completed earlier intervals collapse; every row after latest Final remains raw. |
 | Single prompt completion | Prompt, optional Working, Final; final remains top-level. |
-| Multiple prompts before one Final | One optional Working per prompt segment, continuation only after nonempty prior work, one final outside. |
+| Multiple prompts before one Final | One optional Working per maximal visible run, continuation only after nonempty prior prompt work, one final outside. |
 | Multiple completed intervals | Each Final independently closes only its preceding interval. |
 | Later completion | A previously raw multi-prompt suffix collapses only when a new Final row appears. |
-| Recovery/new pane | Identical semantic rows produce identical projection; no synthetic interruption or recovered run identity. |
+| Recovery/new pane | Identical semantic `CurrentRows` produce identical `Working` projection; an existing separate Runtime recovery supplement may appear but cannot alter grouping, create semantic `Final`, or infer recovered run identity. |
 | Abandoned/aborted no-Final suffix | Remains raw indefinitely and after recovery. |
 | Empty segments | No empty Working and no orphan continuation. |
 | Existing terminal outcomes | Existing Final cancellation/failure/interruption rows remain outside Working with unchanged wording; projector creates none. |
@@ -252,6 +258,25 @@ No external provider or LLM-response evaluation is authorized or needed. Interac
 - Every sidecar-aware route provisioned and verified the current portable `linux-x64` app-local custom sidecar; no fake, ambient, or official sidecar substitution was used.
 - Windows-native visual/accessibility/lifecycle validation and interactive UI launch: not run; operator-owned outside WSL. External provider/LLM evaluation: not applicable and not run.
 
+### Final Review Reopen — 2026-07-25
+
+- Final Runtime review found that the original P8 wording incorrectly treated full visible presentation as identical across reattach even though the established Runtime adds a separate interruption supplement to preserve readiness.
+- The user resolved that conflict by keeping the existing supplement/readiness flow unchanged while locking terminal-bounded collapse to semantic `CurrentRows` only. No new recovery state, upstream requirement, or alternate flow is authorized.
+- Final Controls review found no production defect but rejected the helper-only viewport test as insufficient proof of the real sync/materialization/queued-restore/Y-position path.
+- The prior executable evidence remains historical evidence for commit `fe393249`; acceptance is reopened until the recovery wording is reconciled in current docs, the realistic viewport proof passes, affected validation is refreshed, and a fresh final review supports the follow-up candidate.
+
+### Strategy Generation 2 QA Completion Evidence — 2026-07-25
+
+- Strategy generation 2 began after the explicit human decision separating semantic `CurrentRows` from the established Runtime recovery supplement. This is its first logical completion attempt and has zero counted failures. Lifetime history remains two counted strategy-generation-1 completion-claim/scout-disproof failures plus comprehensive barrier 1; no counter was independently incremented in this pass.
+- The existing reattach test now exercises an unfinished user turn with intermediate assistant work and proves in one Runtime/Controls-projection path that the session returns to `Ready`, the neutral interruption supplement remains visible, the semantic baseline contains only the raw persisted user/work rows with no `Final`, the supplement is outside `CurrentRows`, no `Working` disclosure is created, and ordinary subsequent submission remains unblocked. Exact test: `ReattachedIdleUnfinishedTurnKeepsNeutralSupplementOutsideRawSemanticBaselineAndUnblocksSubmission`, 1/1 passed.
+- The helper-only viewport test was replaced by `OffBottomRawWorkingChildRegroupPreservesMappedHostViewportThroughTranscriptSync`. It uses a real headless control, captured off-bottom child anchor, transcript `Changed`, observable collection reset, synchronous nonvirtualizing materialization, queued restore/layout passes, deterministic prompt-plus-first-child host identity, 8 px Y tolerance, external focus preservation, and the existing sole transcript scroller. It passed 1/1. Temporarily removing only the production sync remap call made the test fail on the stale child anchor; restoring the call returned it to passed and left production source unchanged.
+- Complete focused Runtime terminal/recovery proof passed 15/15; complete focused Controls projection/interaction/owner proof passed 8/8.
+- `dotnet build OpenCodeAvalonia.sln -m:1` passed with 0 warnings and 0 errors in 10.09 seconds.
+- The first canonical fast run exposed two unrelated existing timing/thread-affinity failures after the changed Runtime and Controls bodies passed. Both exact failures passed 1/1 on immediate supervised rerun. The complete final canonical fast route passed Core 34, Runtime 1,386 with 8 expected platform skips, Controls 554, DebugHost 85, Zellij SampleHost 327, LSP Broker 13, and deterministic LiveSmoke 24: 2,423 passed, 8 skipped, 0 failed.
+- Sidecar-aware `Risk=RuntimeReconnect` passed 1/1, `Risk=TranscriptRendering` passed 106/106, `Risk=TranscriptScroll` passed 19/19, and complete all-slow passed Runtime 19/19 plus Controls 21/21. Every route provisioned and verified the current app-local `linux-x64` custom sidecar.
+- Current docs now distinguish semantic terminal-bounded `CurrentRows` grouping from lifecycle-specific Runtime presentation supplements. Diff/conflict/stale-wording/untracked/generated-artifact/secret-scope hygiene and the complete QA-owner diff review passed. No production repair was required in strategy generation 2.
+- Windows-native visual/accessibility/lifecycle validation and interactive UI launch remain not run and operator-owned outside WSL. External provider/LLM evaluation is not applicable.
+
 ## Flat Done Ledger
 
 - [x] Merge latest `origin/dev` production baseline `9e088d67` into the task branch as `77278742`.
@@ -269,6 +294,11 @@ No external provider or LLM-response evaluation is authorized or needed. Interac
 - [x] Complete final docs/hygiene, generated-artifact, secret/private-data, conflict, and completion-integrity checks.
 - [x] Complete fresh terminal Runtime and Controls source reviews; both traversed reached production siblings and classified P1-P11 present before executable QA.
 - [x] Inspect final source/docs/tests/status/diff/staged state and create the normal local task-branch handoff commit.
+- [x] Resolve the final-review P8 conflict: preserve the existing Runtime recovery supplement/readiness path outside semantic `CurrentRows` and prohibit it from authorizing collapse.
+- [x] Replace the helper-only viewport test with a real off-bottom raw-child-to-`Working` transcript transition that proves host remapping and final Y tolerance through the production sync path.
+- [x] Reconcile `docs/reference/transcript-projection.md`, `docs/reference/control-contract.md`, and `docs/architecture/current-state.md` with the locked semantic-rows-versus-recovery-supplement boundary.
+- [x] Rerun the affected focused Controls/Runtime proof, build, fast suite, reconnect/rendering/scroll risks, all-slow suite, and hygiene.
+- [x] Complete final QA-owner review and create the follow-up local task-branch handoff commit.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -276,18 +306,19 @@ No external provider or LLM-response evaluation is authorized or needed. Interac
 | --- | --- | --- | --- | --- | --- | --- |
 | Collapse authority | Deterministic display and recovery | Choose terminal-only boundary versus inferred run recovery | No inference; raw suffix is accepted | User selected terminal-only boundary | Clear | Implement only from existing semantic Final rows |
 | Older failed source generation | Minimal reviewable implementation | Decide patch versus discard | Older D1/provenance candidate was discarded before the current source generation | User handoff and completed source reviews identify the current terminal-bounded candidate as QA-authorized | Clear | Preserve and validate the inherited terminal-bounded candidate |
-| No-terminal recovery | Abandoned or interrupted suffix presentation | Accept raw indefinite suffix | Leave suffix raw; do not synthesize interruption for collapse | User accepted simpler consistent behavior | Clear | Prove identical open/reopen projection |
+| No-terminal recovery | Abandoned or interrupted suffix presentation | Separate semantic grouping from existing recovery UX | Keep the semantic suffix raw; preserve the existing Runtime interruption supplement outside `CurrentRows`; never use it as collapse authority | User locked the display-only boundary | Clear; focused reattach boundary passed | Preserve this semantic/presentation ownership split |
 | Exact sidecar artifact | Persisted semantic-row behavior on reattach | Current-RID sidecar provisioned by normal validation route | No fake/ambient/official substitute | Existing repo policy | Clear; RuntimeReconnect, transcript risks, and all-slow passed with verified app-local `linux-x64` artifact | Preserve evidence in the local handoff |
+| Viewport regrouping proof | Stable visible position when a raw child becomes grouped | Exercise real transcript sync/materialization/layout instead of a private helper | No helper-only acceptance bypass | Final Controls review | Clear; production-path test and removal falsifier passed | Preserve the production sync regression |
 | Interactive/manual UI | Optional visual/accessibility confirmation | Separate Windows-native operator context | Automated headless/rendering/scroll proof | Not requested | Clear for local implementation | Report Windows manual proof as not run |
 | Publication | Remote integration | Explicit later push authorization | No push | Not requested | Clear | Keep validated work in a local task commit |
 
-Manual blocker/bypass ledger: clear for implementation. No recovery or authority bypass is hidden; the raw no-terminal suffix is the selected product behavior.
+Manual blocker/bypass ledger: clear. No manual decision, engineering proof gap, bypass, or hidden recovery fallback remains in the assigned local QA unit.
 
 ## Expansion Options
 
 The following are excluded from current scope and must not influence implementation completion:
 
-- inferred interruption or collapse during recovery without a semantic terminal row;
+- any new/replacement inferred recovery interruption, or use of the existing recovery supplement as semantic terminal/collapse authority;
 - D1 or any persisted logical-run/prompt-membership metadata;
 - distinction between follow-up and new run inside one raw suffix;
 - per-event provenance tracking, buffering, or settled-run admission policy;
@@ -306,7 +337,8 @@ Promote one only through a new explicit human decision backed by a concrete curr
 4. Keep implementation limited to terminal-bounded pure projection over current semantic rows.
 5. Do not add D1, run identity, event admission, recovery inference, paging-to-root, alias/provenance machinery, or packed IDs.
 6. Keep the raw suffix raw on every open/reopen until an existing semantic Final appears.
-7. Preserve selected historical classification, child identities, existing terminal semantics, and current Controls interaction behavior.
-8. Gate broader implementation on the earliest falsifier, then test, document, validate, review, and create the normal local task commit.
+7. Preserve the existing Runtime reattach interruption supplement/readiness behavior outside semantic `CurrentRows`; it must never become semantic Final or collapse authority.
+8. Preserve selected historical classification, child identities, existing terminal semantics, and current Controls interaction behavior.
+9. Preserve the realistic production-path viewport and reattach-boundary regressions, current docs, and recorded validation evidence in the follow-up local task commit.
 
-Focused and canonical executable validation, final hygiene reconciliation, and the local task handoff are complete. Publication was not requested.
+The strategy-generation-2 QA unit is complete in this plan's containing follow-up local task commit on top of `fe393249`. The terminal-bounded production mechanism is unchanged, recovery remains separately owned, required proof and docs are current, and publication was not requested.

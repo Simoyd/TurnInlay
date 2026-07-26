@@ -421,48 +421,153 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
-    public async Task ViewportAnchorMapsNestedChildToWorkingHostAndLeavesOrdinaryAnchorUntouched()
+    public async Task OffBottomRawWorkingChildRegroupPreservesMappedHostViewportThroughTranscriptSync()
     {
         await _session.Dispatch(async () =>
         {
-            var prompt = CreateTestMessage("prompt-anchor", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Prompt")]);
-            var child = CreateTestMessage("working-anchor", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("Work")]);
+            var priorMessages = Enumerable.Range(0, 24)
+                .SelectMany(index => new[]
+                {
+                    CreateTestMessage($"prior-prompt-{index:D2}", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart($"Prior prompt {index:D2}")]),
+                    CreateTestMessage($"prior-final-{index:D2}", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart($"Prior final {index:D2}")]),
+                })
+                .ToArray();
+            var prompt = CreateTestMessage("prompt-anchor", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Prompt before grouped work")]);
+            var children = Enumerable.Range(0, 5)
+                .Select(index => CreateTestMessage(
+                    $"working-anchor-{index:D2}",
+                    OpenCodeMessageRole.Assistant,
+                    [new OpenCodeTextMessagePart($"Raw working child {index:D2}")]))
+                .ToArray();
+            var anchoredChild = children[^1];
+            var laterPrompts = Enumerable.Range(0, 24)
+                .Select(index => CreateTestMessage(
+                    $"later-prompt-{index:D2}",
+                    OpenCodeMessageRole.User,
+                    [new OpenCodeTextMessagePart($"Later prompt {index:D2}")]))
+                .ToArray();
+            var continuation = new OpenCodeMessage(
+                "oca-continuation:v1:viewport-anchor",
+                OpenCodeMessageRole.Assistant,
+                DateTimeOffset.UnixEpoch,
+                [new OpenCodeTextMessagePart("Continued with follow-up") { IsSynthetic = true }],
+                new OpenCodeMessageMetadata(null, null),
+                Array.Empty<OpenCodeDiagnosticItem>(),
+                OpenCodeMessageActionAvailability.None);
             var final = CreateTestMessage("final-anchor", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("Final")]);
+            var initialMessages = priorMessages
+                .Append(prompt)
+                .Concat(children)
+                .Concat(laterPrompts)
+                .ToArray();
+            var initialRows = priorMessages
+                .Select((message, index) => new OpenCodeTranscriptSemanticRow(
+                    message.Id,
+                    index % 2 == 0 ? OpenCodeTranscriptSemanticRowKind.Ordinary : OpenCodeTranscriptSemanticRowKind.Final,
+                    message))
+                .Concat(new[] { new OpenCodeTranscriptSemanticRow(prompt.Id, OpenCodeTranscriptSemanticRowKind.Ordinary, prompt) })
+                .Concat(children.Select(static message => new OpenCodeTranscriptSemanticRow(
+                    message.Id,
+                    OpenCodeTranscriptSemanticRowKind.Ordinary,
+                    message)))
+                .Concat(laterPrompts.Select(static message => new OpenCodeTranscriptSemanticRow(
+                    message.Id,
+                    OpenCodeTranscriptSemanticRowKind.Ordinary,
+                    message)))
+                .ToArray();
             var fakeSession = FakeSession.CreateReady();
-            fakeSession.Messages = [prompt, child, final];
+            fakeSession.Messages = initialMessages;
             fakeSession.TranscriptBaseline = new OpenCodeTranscriptBaseline(Array.Empty<OpenCodeCompactionRegionDescriptor>())
             {
-                CurrentRows =
-                [
-                    new(prompt.Id, OpenCodeTranscriptSemanticRowKind.Ordinary, prompt),
-                    new(child.Id, OpenCodeTranscriptSemanticRowKind.Working, child),
-                    new(final.Id, OpenCodeTranscriptSemanticRowKind.Final, final),
-                ],
+                CurrentRows = initialRows,
             };
             var control = new OpenCodeControl { Session = fakeSession };
-            var window = new Window { Width = 700, Height = 500, Content = control };
+            var externalFocus = new Button { Content = "External focus" };
+            var host = new DockPanel();
+            DockPanel.SetDock(externalFocus, Dock.Bottom);
+            host.Children.Add(externalFocus);
+            host.Children.Add(control);
+            var window = new Window { Width = 700, Height = 500, Content = host };
             window.Show();
-            await WaitForLayoutAsync(3);
+            await WaitForInitialTranscriptFollowAsync();
 
-            var hostMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-working:", StringComparison.Ordinal));
-            var anchorField = typeof(OpenCodeControl).GetField("_transcriptViewportAnchor", BindingFlags.Instance | BindingFlags.NonPublic);
-            Assert.NotNull(anchorField);
-            var anchorType = Nullable.GetUnderlyingType(anchorField!.FieldType)!;
-            anchorField.SetValue(control, Activator.CreateInstance(anchorType, child.Id, 37d));
-            InvokeNonPublicHandler(control, "RemapTranscriptViewportAnchorToWorkingPresentation");
-            var nestedAnchor = ReadNonPublicField<object?>(control, "_transcriptViewportAnchor");
-            Assert.NotNull(nestedAnchor);
-            Assert.Equal(ReadProperty<string>(hostMessage, "Id"), ReadProperty<string>(nestedAnchor!, "MessageId"));
-            Assert.Equal(37d, ReadProperty<double>(nestedAnchor!, "Y"));
+            var scrollViewer = GetTranscriptScrollViewer(control);
+            var anchoredGroup = GetMessageGroup(window, anchoredChild.Id);
+            var anchoredPoint = anchoredGroup.TranslatePoint(new Point(0, 0), scrollViewer);
+            Assert.NotNull(anchoredPoint);
+            var targetOffsetY = scrollViewer.Offset.Y + anchoredPoint!.Value.Y - (scrollViewer.Viewport.Height / 2);
+            await UserScrollToAsync(control, scrollViewer, targetOffsetY, settle: true);
 
-            anchorField.SetValue(control, Activator.CreateInstance(anchorType, prompt.Id, 19d));
-            InvokeNonPublicHandler(control, "RemapTranscriptViewportAnchorToWorkingPresentation");
-            var ordinaryAnchor = ReadNonPublicField<object?>(control, "_transcriptViewportAnchor");
-            Assert.NotNull(ordinaryAnchor);
-            Assert.Equal(prompt.Id, ReadProperty<string>(ordinaryAnchor!, "MessageId"));
-            Assert.Equal(19d, ReadProperty<double>(ordinaryAnchor!, "Y"));
+            var anchorBefore = ReadNonPublicField<object?>(control, "_transcriptViewportAnchor");
+            Assert.NotNull(anchorBefore);
+            Assert.Equal(anchoredChild.Id, ReadProperty<string>(anchorBefore!, "MessageId"));
+            var childYBefore = GetMessageGroup(window, anchoredChild.Id)
+                .TranslatePoint(new Point(0, 0), scrollViewer)!.Value.Y;
+            Assert.InRange(Math.Abs(childYBefore - ReadProperty<double>(anchorBefore!, "Y")), 0, 0.5);
+            Assert.False(IsAtScrollBottom(scrollViewer));
 
-            window.Close();
+            externalFocus.Focus();
+            await WaitUntilAsync(() => externalFocus.IsFocused, TimeSpan.FromSeconds(2));
+            var messages = ReadViewModelMessages(control);
+            var collectionActions = new List<NotifyCollectionChangedAction>();
+            Assert.IsAssignableFrom<INotifyCollectionChanged>(messages).CollectionChanged += (_, args) => collectionActions.Add(args.Action);
+
+            fakeSession.Messages = initialMessages.Append(final).ToArray();
+            fakeSession.TranscriptBaseline = new OpenCodeTranscriptBaseline(Array.Empty<OpenCodeCompactionRegionDescriptor>())
+            {
+                CurrentRows = initialRows
+                    .Take(priorMessages.Length + 1)
+                    .Concat(children.Select(static message => new OpenCodeTranscriptSemanticRow(
+                        message.Id,
+                        OpenCodeTranscriptSemanticRowKind.Working,
+                        message)))
+                    .Append(new OpenCodeTranscriptSemanticRow(
+                        continuation.Id,
+                        OpenCodeTranscriptSemanticRowKind.Ordinary,
+                        continuation))
+                    .Concat(laterPrompts.Select(static message => new OpenCodeTranscriptSemanticRow(
+                        message.Id,
+                        OpenCodeTranscriptSemanticRowKind.Ordinary,
+                        message)))
+                    .Append(new OpenCodeTranscriptSemanticRow(
+                        final.Id,
+                        OpenCodeTranscriptSemanticRowKind.Final,
+                        final))
+                    .ToArray(),
+            };
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+
+            var workingHostId = OpenCodeTranscriptProjectionKeys.CreateWorkingMessageId(prompt.Id, children[0].Id);
+            await WaitUntilAsync(
+                () => ReadViewModelMessages(control).Any(message => ReadProperty<string>(message, "Id") == workingHostId),
+                TimeSpan.FromSeconds(2));
+            await WaitForLayoutAsync(6);
+
+            Assert.Contains(NotifyCollectionChangedAction.Reset, collectionActions);
+            var mappedAnchor = ReadNonPublicField<object?>(control, "_transcriptViewportAnchor");
+            Assert.NotNull(mappedAnchor);
+            Assert.Equal(workingHostId, ReadProperty<string>(mappedAnchor!, "MessageId"));
+            var workingHostGroup = GetMessageGroup(window, workingHostId);
+            var workingHostY = workingHostGroup.TranslatePoint(new Point(0, 0), scrollViewer);
+            Assert.NotNull(workingHostY);
+            Assert.InRange(Math.Abs(workingHostY!.Value.Y - childYBefore), 0, 8);
+            Assert.False(IsAtScrollBottom(scrollViewer));
+            Assert.True(externalFocus.IsFocused);
+            Assert.Same(scrollViewer, GetTranscriptScrollViewer(control));
+            Assert.DoesNotContain(
+                workingHostGroup.GetVisualDescendants().OfType<ScrollViewer>(),
+                viewer => viewer.VerticalScrollBarVisibility is ScrollBarVisibility.Auto or ScrollBarVisibility.Visible);
+            Assert.DoesNotContain(
+                window.GetVisualDescendants().OfType<Grid>(),
+                group => group.Name == "TranscriptMessageGroup"
+                    && group.DataContext is not null
+                    && string.Equals(ReadProperty<string>(group.DataContext, "Id"), anchoredChild.Id, StringComparison.Ordinal));
+
+            var hostMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == workingHostId);
+            var working = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(hostMessage)), "Working");
+            Assert.Equal(children.Select(static child => child.Id), ReadProperty<IEnumerable<object>>(working, "Messages").Select(message => ReadProperty<string>(message, "Id")));
+
+            await CloseWindowAndDrainAsync(window);
             await fakeSession.DisposeAsync();
             return true;
         }, CancellationToken.None);
