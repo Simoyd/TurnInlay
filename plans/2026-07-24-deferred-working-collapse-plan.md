@@ -3,7 +3,7 @@
 Date: 2026-07-24
 Last revised: 2026-07-25
 
-Status: **QA complete locally for strategy generation 2; realistic recovery/viewport proof, current-doc reconciliation, build, fast, sidecar-aware risks, all-slow, hygiene, and the follow-up local handoff are complete; publication not requested**
+Status: **strategy-generation-2 proof-attribution correction complete locally; production/tests and prior validation receipts are preserved, but whole-unit completion remains reopened pending fresh targeted final review; publication not requested**
 
 Authority: the user's latest decision in this task supersedes the earlier run-root/D1, prospective-admission, inferred-recovery, and run-reconstruction designs in this plan. Current repository authority remains `AGENTS.md`, `docs/reference/transcript-projection.md`, `docs/reference/control-contract.md`, and `docs/architecture/current-state.md`.
 
@@ -233,11 +233,11 @@ Failure of this proof blocks continuation, broad selection, recovery, and docume
 
 ## Validation Route
 
-1. Focused deterministic Runtime projection tests for no-final, one-final, multiple-final, multiple-prompt, empty-segment, and later-final sequences.
+1. Focused deterministic Runtime projection tests for no-final, one-final, multiple-final, multiple-prompt, empty-segment, and later-final sequences. The canonical fast selection also includes `ReattachedIdleUnfinishedTurnKeepsNeutralSupplementOutsideRawSemanticBaselineAndUnblocksSubmission`, which proves the existing-session reattach boundary: semantic `CurrentRows` stay raw without `Final`, the interruption supplement remains outside them, readiness returns, and submission is unblocked.
 2. Focused Avalonia headless Controls tests for contiguous grouping, child identity, continuation presentation, selection/focus, copy/tool, and viewport behavior.
 3. `dotnet build OpenCodeAvalonia.sln -m:1`.
 4. `bash scripts/run-fast-tests.sh`.
-5. `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=RuntimeReconnect"` for identical reattach projection from persisted semantic rows.
+5. `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=RuntimeReconnect"` as broad external-endpoint SSE disconnect/reconnect and active-run continuity regression evidence. This route does not prove existing-session reattach, persisted semantic rows, interruption supplements, semantic `CurrentRows`, or Controls grouping.
 6. `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=TranscriptRendering"`.
 7. `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=TranscriptScroll"`.
 8. Run the complete sidecar-aware slow suite because shared Runtime/Controls transcript projection is touched.
@@ -251,7 +251,7 @@ No external provider or LLM-response evaluation is authorized or needed. Interac
 - Focused Controls projection/interaction: 8/8 passed after the reached presentation-owner inventory was updated to use real-prompt authority and prompt-plus-first-child host identity.
 - `dotnet build OpenCodeAvalonia.sln -m:1`: passed with 0 warnings and 0 errors in 11.90 seconds.
 - Canonical fast route: final rerun passed Core 34, Runtime 1,386 with 8 expected platform skips, Controls 554, DebugHost 85, Zellij SampleHost 327, LSP Broker 13, and deterministic LiveSmoke 24 (2,423 passed, 8 skipped, 0 failed). The first fast run found one stale current-owner fixture and one Avalonia headless isolated-application thread-affinity failure. The owner fixture was repaired and passed exact reproof; the headless failure passed exact reproof without code change and did not recur in the final fast route.
-- Sidecar-aware `Risk=RuntimeReconnect`: 1/1 passed.
+- Sidecar-aware `Risk=RuntimeReconnect`: 1/1 passed as broad external-endpoint SSE disconnect/reconnect and active-run continuity regression evidence, not existing-session reattach projection proof.
 - Sidecar-aware `Risk=TranscriptRendering`: 106/106 passed.
 - Sidecar-aware `Risk=TranscriptScroll`: 19/19 passed.
 - Complete sidecar-aware slow suite: Runtime 19/19 and Controls 21/21 passed.
@@ -265,17 +265,25 @@ No external provider or LLM-response evaluation is authorized or needed. Interac
 - Final Controls review found no production defect but rejected the helper-only viewport test as insufficient proof of the real sync/materialization/queued-restore/Y-position path.
 - The prior executable evidence remains historical evidence for commit `fe393249`; acceptance is reopened until the recovery wording is reconciled in current docs, the realistic viewport proof passes, affected validation is refreshed, and a fresh final review supports the follow-up candidate.
 
-### Strategy Generation 2 QA Completion Evidence — 2026-07-25
+### Strategy Generation 2 First QA Completion Attempt Evidence — 2026-07-25
 
-- Strategy generation 2 began after the explicit human decision separating semantic `CurrentRows` from the established Runtime recovery supplement. This is its first logical completion attempt and has zero counted failures. Lifetime history remains two counted strategy-generation-1 completion-claim/scout-disproof failures plus comprehensive barrier 1; no counter was independently incremented in this pass.
+- Strategy generation 2 began after the explicit human decision separating semantic `CurrentRows` from the established Runtime recovery supplement. The evidence below supported its first logical completion claim. A later final Runtime review directly disproved that claim solely because this plan overattributed `Risk=RuntimeReconnect`; that claim/review pair is the first counted strategy-generation-2 failure. Lifetime history remains two counted strategy-generation-1 failures plus comprehensive barrier 1, followed by this one counted generation-2 failure. This plan records the supplied count and does not independently increment it.
 - The existing reattach test now exercises an unfinished user turn with intermediate assistant work and proves in one Runtime/Controls-projection path that the session returns to `Ready`, the neutral interruption supplement remains visible, the semantic baseline contains only the raw persisted user/work rows with no `Final`, the supplement is outside `CurrentRows`, no `Working` disclosure is created, and ordinary subsequent submission remains unblocked. Exact test: `ReattachedIdleUnfinishedTurnKeepsNeutralSupplementOutsideRawSemanticBaselineAndUnblocksSubmission`, 1/1 passed.
 - The helper-only viewport test was replaced by `OffBottomRawWorkingChildRegroupPreservesMappedHostViewportThroughTranscriptSync`. It uses a real headless control, captured off-bottom child anchor, transcript `Changed`, observable collection reset, synchronous nonvirtualizing materialization, queued restore/layout passes, deterministic prompt-plus-first-child host identity, 8 px Y tolerance, external focus preservation, and the existing sole transcript scroller. It passed 1/1. Temporarily removing only the production sync remap call made the test fail on the stale child anchor; restoring the call returned it to passed and left production source unchanged.
 - Complete focused Runtime terminal/recovery proof passed 15/15; complete focused Controls projection/interaction/owner proof passed 8/8.
 - `dotnet build OpenCodeAvalonia.sln -m:1` passed with 0 warnings and 0 errors in 10.09 seconds.
 - The first canonical fast run exposed two unrelated existing timing/thread-affinity failures after the changed Runtime and Controls bodies passed. Both exact failures passed 1/1 on immediate supervised rerun. The complete final canonical fast route passed Core 34, Runtime 1,386 with 8 expected platform skips, Controls 554, DebugHost 85, Zellij SampleHost 327, LSP Broker 13, and deterministic LiveSmoke 24: 2,423 passed, 8 skipped, 0 failed.
-- Sidecar-aware `Risk=RuntimeReconnect` passed 1/1, `Risk=TranscriptRendering` passed 106/106, `Risk=TranscriptScroll` passed 19/19, and complete all-slow passed Runtime 19/19 plus Controls 21/21. Every route provisioned and verified the current app-local `linux-x64` custom sidecar.
+- Sidecar-aware `Risk=RuntimeReconnect` passed 1/1 as broad external-endpoint SSE reconnect/active-run continuity regression evidence, `Risk=TranscriptRendering` passed 106/106, `Risk=TranscriptScroll` passed 19/19, and complete all-slow passed Runtime 19/19 plus Controls 21/21. Every route provisioned and verified the current app-local `linux-x64` custom sidecar. The focused fast reattach test above—not `RuntimeReconnect`—proves semantic `CurrentRows`, supplement separation, readiness, and submission behavior for existing-session reattach.
 - Current docs now distinguish semantic terminal-bounded `CurrentRows` grouping from lifecycle-specific Runtime presentation supplements. Diff/conflict/stale-wording/untracked/generated-artifact/secret-scope hygiene and the complete QA-owner diff review passed. No production repair was required in strategy generation 2.
 - Windows-native visual/accessibility/lifecycle validation and interactive UI launch remain not run and operator-owned outside WSL. External provider/LLM evaluation is not applicable.
+
+### Proof-Attribution Repair And Reopened Review — 2026-07-25
+
+- The final Controls review supported P1-P11 and the canonical completion claim without a gap. The final Runtime review independently classified P1-P11 present and found no production or focused-test defect, but directly disproved completion because the plan described `Risk=RuntimeReconnect` as persisted-row reattach projection proof.
+- `docs/playbooks/test-selection.md` and the test traits establish that `Risk=RuntimeReconnect` selects only `UnexpectedEventStreamFailureDegradesWithoutFaulting`, which covers advanced external-endpoint SSE disconnect/reconnect and active-run continuity without polling, replay, or fallback. It does not exercise existing-session reattach, persisted unfinished semantic rows, interruption supplements, semantic `CurrentRows`, or Controls grouping.
+- Existing-session reattach semantics remain proven by the fast focused test `ReattachedIdleUnfinishedTurnKeepsNeutralSupplementOutsideRawSemanticBaselineAndUnblocksSubmission`, included in the 15-test focused Runtime set and canonical fast route. Its preserved 1/1 result proves the raw unfinished semantic baseline, supplement separation, readiness, and subsequent submission behavior.
+- This repair subtracts only the unsupported proof attribution. `src/`, `tests/`, P1-P11, product behavior, semantic ownership, and the prior command results remain unchanged from candidate `bcc6a42d0899f5330f257b202e708183ecf09def` (tree `00e2e55e08142417d58657d5d313655693d3bc7e`). Build, focused, fast, risk, and all-slow receipts above remain exact-tree evidence and were not rerun for this docs-only follow-up.
+- This is the next logical completion attempt in strategy generation 2. The writer correction and docs-only hygiene may complete locally, but whole-unit completion and coordinator acceptance remain reopened until a fresh targeted final review confirms the corrected attribution. No Reduction Check is triggered and no new strategy architecture is introduced.
 
 ## Flat Done Ledger
 
@@ -298,7 +306,10 @@ No external provider or LLM-response evaluation is authorized or needed. Interac
 - [x] Replace the helper-only viewport test with a real off-bottom raw-child-to-`Working` transcript transition that proves host remapping and final Y tolerance through the production sync path.
 - [x] Reconcile `docs/reference/transcript-projection.md`, `docs/reference/control-contract.md`, and `docs/architecture/current-state.md` with the locked semantic-rows-versus-recovery-supplement boundary.
 - [x] Rerun the affected focused Controls/Runtime proof, build, fast suite, reconnect/rendering/scroll risks, all-slow suite, and hygiene.
-- [x] Complete final QA-owner review and create the follow-up local task-branch handoff commit.
+- [x] Complete the first strategy-generation-2 QA-owner pass and create candidate commit `bcc6a42d`; subsequent final Runtime review found the proof-attribution defect recorded above.
+- [x] Inspect every current `RuntimeReconnect`/reattach-proof attribution and confirm the stale attribution is confined to this active plan; current product docs, the plans index, and `docs/playbooks/test-selection.md` remain accurate.
+- [x] Correct the validation route, evidence, and blocker ledger so the focused fast Runtime test owns existing-session semantic-row/supplement/readiness proof and `RuntimeReconnect` remains broad SSE reconnect regression evidence only.
+- [ ] Obtain a fresh targeted final review of this docs-only proof-attribution correction before restoring a whole-unit completion claim.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -307,12 +318,13 @@ No external provider or LLM-response evaluation is authorized or needed. Interac
 | Collapse authority | Deterministic display and recovery | Choose terminal-only boundary versus inferred run recovery | No inference; raw suffix is accepted | User selected terminal-only boundary | Clear | Implement only from existing semantic Final rows |
 | Older failed source generation | Minimal reviewable implementation | Decide patch versus discard | Older D1/provenance candidate was discarded before the current source generation | User handoff and completed source reviews identify the current terminal-bounded candidate as QA-authorized | Clear | Preserve and validate the inherited terminal-bounded candidate |
 | No-terminal recovery | Abandoned or interrupted suffix presentation | Separate semantic grouping from existing recovery UX | Keep the semantic suffix raw; preserve the existing Runtime interruption supplement outside `CurrentRows`; never use it as collapse authority | User locked the display-only boundary | Clear; focused reattach boundary passed | Preserve this semantic/presentation ownership split |
-| Exact sidecar artifact | Persisted semantic-row behavior on reattach | Current-RID sidecar provisioned by normal validation route | No fake/ambient/official substitute | Existing repo policy | Clear; RuntimeReconnect, transcript risks, and all-slow passed with verified app-local `linux-x64` artifact | Preserve evidence in the local handoff |
+| Existing-session reattach semantics | Persisted unfinished semantic rows, interruption-supplement separation, readiness, and subsequent submission | Focused fast Runtime test `ReattachedIdleUnfinishedTurnKeepsNeutralSupplementOutsideRawSemanticBaselineAndUnblocksSubmission` | Do not substitute a broad reconnect risk route or infer live-sidecar proof | Human-locked display-only recovery contract and realistic reattach test | Clear; focused test passed 1/1 within the 15-test Runtime set and canonical fast route | Preserve this focused proof attribution |
+| Exact sidecar reconnect regression | Broad external-endpoint SSE disconnect/reconnect and active-run continuity without polling, replay, or fallback | Current-RID sidecar provisioned by normal validation route | No fake/ambient/official substitute; do not treat this as existing-session reattach proof | Existing repo test-selection policy | Clear; `RuntimeReconnect` passed 1/1 and transcript risks/all-slow passed with verified app-local `linux-x64` artifact | Preserve as broad reconnect regression evidence only |
 | Viewport regrouping proof | Stable visible position when a raw child becomes grouped | Exercise real transcript sync/materialization/layout instead of a private helper | No helper-only acceptance bypass | Final Controls review | Clear; production-path test and removal falsifier passed | Preserve the production sync regression |
 | Interactive/manual UI | Optional visual/accessibility confirmation | Separate Windows-native operator context | Automated headless/rendering/scroll proof | Not requested | Clear for local implementation | Report Windows manual proof as not run |
 | Publication | Remote integration | Explicit later push authorization | No push | Not requested | Clear | Keep validated work in a local task commit |
 
-Manual blocker/bypass ledger: clear. No manual decision, engineering proof gap, bypass, or hidden recovery fallback remains in the assigned local QA unit.
+Manual blocker/bypass ledger: clear. No manual decision, engineering proof gap, bypass, or hidden recovery fallback remains in the writer packet. Fresh targeted final review of the corrected attribution remains a completion gate, not a product-proof substitute or manual bypass.
 
 ## Expansion Options
 
@@ -339,6 +351,6 @@ Promote one only through a new explicit human decision backed by a concrete curr
 6. Keep the raw suffix raw on every open/reopen until an existing semantic Final appears.
 7. Preserve the existing Runtime reattach interruption supplement/readiness behavior outside semantic `CurrentRows`; it must never become semantic Final or collapse authority.
 8. Preserve selected historical classification, child identities, existing terminal semantics, and current Controls interaction behavior.
-9. Preserve the realistic production-path viewport and reattach-boundary regressions, current docs, and recorded validation evidence in the follow-up local task commit.
+9. Preserve the realistic production-path viewport and focused fast reattach-boundary regressions, current docs, and recorded validation evidence in the follow-up local task commit; retain `RuntimeReconnect` only as broad SSE reconnect/active-run continuity regression evidence.
 
-The strategy-generation-2 QA unit is complete in this plan's containing follow-up local task commit on top of `fe393249`. The terminal-bounded production mechanism is unchanged, recovery remains separately owned, required proof and docs are current, and publication was not requested.
+The docs-only writer packet is complete in this plan's containing follow-up local task commit on top of `bcc6a42d`. The terminal-bounded production mechanism, tests, recovery ownership, and exact prior validation receipts are unchanged. Whole-unit completion remains reopened pending fresh targeted final review, and publication was not requested.
