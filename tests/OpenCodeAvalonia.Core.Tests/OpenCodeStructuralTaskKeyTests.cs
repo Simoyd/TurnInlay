@@ -59,18 +59,36 @@ public sealed class OpenCodeStructuralTaskKeyTests
     }
 
     [Fact]
-    public void ChildActivityTextIsSingleLineFormatFreeAndTextElementBounded()
+    public void ChildActivityTitleIsSingleLineAndCompleteWhileToolNameRemainsBounded()
     {
-        var title = "first\r\n\u200D" + string.Concat(Enumerable.Repeat("e\u0301", 170));
+        var title = "first\r\n\u200D" + string.Concat(Enumerable.Repeat("e\u0301", 300)) + " final.cs";
+        var toolName = "bash\nhelper\u0001" + new string('t', 200);
 
-        var summary = new OpenCodeTaskActivitySummary("bash\nhelper\u0001tool", OpenCodeToolStatus.Running, title, DateTimeOffset.UnixEpoch);
+        var summary = new OpenCodeTaskActivitySummary(toolName, OpenCodeToolStatus.Running, title, DateTimeOffset.UnixEpoch);
+        var initialized = new OpenCodeTaskActivitySummary("read", OpenCodeToolStatus.Running, null, DateTimeOffset.UnixEpoch)
+        {
+            Title = "initialized\u0001detail\t" + new string('i', 300) + " output.json",
+        };
+        var updated = summary with { Title = "updated\n" + new string('u', 300) + " result.log" };
 
-        Assert.Equal("bash helper tool", summary.ToolName);
-        Assert.NotNull(summary.Title);
+        Assert.Equal(160, new System.Globalization.StringInfo(summary.ToolName).LengthInTextElements);
+        Assert.EndsWith("…", summary.ToolName, StringComparison.Ordinal);
+        Assert.Equal("first " + string.Concat(Enumerable.Repeat("e\u0301", 300)) + " final.cs", summary.Title);
+        Assert.Equal("initialized detail " + new string('i', 300) + " output.json", initialized.Title);
+        Assert.Equal("updated " + new string('u', 300) + " result.log", updated.Title);
         Assert.DoesNotContain(summary.Title!, static character => char.IsControl(character));
         Assert.DoesNotContain("\u200D", summary.Title!, StringComparison.Ordinal);
-        Assert.Equal(160, new System.Globalization.StringInfo(summary.Title!).LengthInTextElements);
-        Assert.EndsWith("…", summary.Title!, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ChildActivityTitleRetainsThe4096SourceInspectionSafeguard()
+    {
+        var overBudget = new string('x', OpenCodeTextNormalization.DefaultMaxSourceCodeUnits) + "unreachable-tail.cs";
+
+        var summary = new OpenCodeTaskActivitySummary("read", OpenCodeToolStatus.Running, overBudget, DateTimeOffset.UnixEpoch);
+
+        Assert.Equal(new string('x', OpenCodeTextNormalization.DefaultMaxSourceCodeUnits) + "…", summary.Title);
+        Assert.DoesNotContain("unreachable-tail.cs", summary.Title, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -47,6 +47,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "OpenCodeAvalonia.LspBroker.
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "OpenCodeAvalonia.LiveSmoke.Tests", "tests\OpenCodeAvalonia.LiveSmoke.Tests\OpenCodeAvalonia.LiveSmoke.Tests.csproj", "{6A2DBF7B-5300-43F3-A89E-25E70A0F879D}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "OpenCodeAvalonia.Controls.Shaping.Tests", "tests\OpenCodeAvalonia.Controls.Shaping.Tests\OpenCodeAvalonia.Controls.Shaping.Tests.csproj", "{96EC6B87-7E24-4188-8854-E8E850440F20}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -273,6 +275,18 @@ Global
 		{6A2DBF7B-5300-43F3-A89E-25E70A0F879D}.Release|x64.Build.0 = Release|Any CPU
 		{6A2DBF7B-5300-43F3-A89E-25E70A0F879D}.Release|x86.ActiveCfg = Release|Any CPU
 		{6A2DBF7B-5300-43F3-A89E-25E70A0F879D}.Release|x86.Build.0 = Release|Any CPU
+		{96EC6B87-7E24-4188-8854-E8E850440F20}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{96EC6B87-7E24-4188-8854-E8E850440F20}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{96EC6B87-7E24-4188-8854-E8E850440F20}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{96EC6B87-7E24-4188-8854-E8E850440F20}.Debug|x64.Build.0 = Debug|Any CPU
+		{96EC6B87-7E24-4188-8854-E8E850440F20}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{96EC6B87-7E24-4188-8854-E8E850440F20}.Debug|x86.Build.0 = Debug|Any CPU
+		{96EC6B87-7E24-4188-8854-E8E850440F20}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{96EC6B87-7E24-4188-8854-E8E850440F20}.Release|Any CPU.Build.0 = Release|Any CPU
+		{96EC6B87-7E24-4188-8854-E8E850440F20}.Release|x64.ActiveCfg = Release|Any CPU
+		{96EC6B87-7E24-4188-8854-E8E850440F20}.Release|x64.Build.0 = Release|Any CPU
+		{96EC6B87-7E24-4188-8854-E8E850440F20}.Release|x86.ActiveCfg = Release|Any CPU
+		{96EC6B87-7E24-4188-8854-E8E850440F20}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -296,5 +310,6 @@ Global
 		{13D42486-2C8C-4C79-AEB7-960346907589} = {0E16469B-08B2-4D1A-9C54-38037D448D19}
 		{954028DB-23C9-46C4-B824-2FC8EEDF569E} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 		{6A2DBF7B-5300-43F3-A89E-25E70A0F879D} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
+		{96EC6B87-7E24-4188-8854-E8E850440F20} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 	EndGlobalSection
 EndGlobal

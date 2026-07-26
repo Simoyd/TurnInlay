@@ -251,6 +251,35 @@ public sealed class OpenCodeToolPresentationTests
         Assert.Contains(expected, presentation.AutomationHelpText, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void LongPathAndNonPathActivityRemainCompleteThroughPresentationWhileExistingBoundsRemain()
+    {
+        var titles = new[]
+        {
+            "/workspace/root/" + new string('p', 300) + "/ending/ActivityFile.cs",
+            "processing " + new string('n', 300) + " final detail",
+        };
+
+        foreach (var title in titles)
+        {
+            var activity = new OpenCodeTaskActivitySummary("read", OpenCodeToolStatus.Running, title, DateTimeOffset.UnixEpoch);
+            var presentation = Create(
+                "task",
+                OpenCodeToolStatus.Running,
+                facts: new() { Description = new string('b', 500) },
+                task: CreateTask(OpenCodeTaskBindingAuthority.ExactLiveOrigin, "general", false),
+                activity: activity);
+            var expected = $"↳ Read: {title}";
+
+            Assert.Equal(expected, presentation.SecondaryText);
+            Assert.EndsWith(title, presentation.ToolTipText, StringComparison.Ordinal);
+            Assert.True(new StringInfo(presentation.BodyText).LengthInTextElements <= OpenCodeToolPresentation.MaxBodyTextElements);
+            Assert.EndsWith("…", presentation.BodyText, StringComparison.Ordinal);
+            Assert.Equal(OpenCodeToolPresentation.MaxBodyTextElements, new StringInfo(presentation.AutomationHelpText).LengthInTextElements);
+            Assert.EndsWith("…", presentation.AutomationHelpText, StringComparison.Ordinal);
+        }
+    }
+
     [Theory]
     [InlineData("todo")]
     [InlineData("todo-write")]

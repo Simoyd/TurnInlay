@@ -9232,9 +9232,11 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private static OpenCodeTaskActivitySummary? TryCreateChildRetryActivitySummary(UpstreamSessionStatus status)
     {
-        var normalized = new OpenCodeToolPresentationFacts { Description = status.RetryMessage };
+        var normalizedTitle = OpenCodeTextNormalization.NormalizeSingleLine(
+            status.RetryMessage,
+            treatControlsAsWhitespace: true);
         return string.Equals(status.Type, "retry", StringComparison.OrdinalIgnoreCase) && status.RetryAttempt is > 0
-            ? new OpenCodeTaskActivitySummary("retry", OpenCodeToolStatus.Running, normalized.Description, DateTimeOffset.UtcNow)
+            ? new OpenCodeTaskActivitySummary("retry", OpenCodeToolStatus.Running, normalizedTitle, DateTimeOffset.UtcNow)
             {
                 Kind = OpenCodeTaskActivitySummaryKind.Retry,
                 RetryAttempt = status.RetryAttempt,
@@ -9511,13 +9513,15 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             return false;
         }
 
-        var normalized = new OpenCodeToolPresentationFacts
-        {
-            Name = GetOptionalString(part, "tool"),
-            Description = GetOptionalString(state, "title"),
-        };
-        if (string.IsNullOrWhiteSpace(normalized.Name)
-            || string.IsNullOrWhiteSpace(normalized.Description))
+        var normalizedName = OpenCodeTextNormalization.NormalizeSingleLine(
+            GetOptionalString(part, "tool"),
+            OpenCodeToolPresentationFacts.MaxStringTextElements,
+            treatControlsAsWhitespace: true);
+        var normalizedTitle = OpenCodeTextNormalization.NormalizeSingleLine(
+            GetOptionalString(state, "title"),
+            treatControlsAsWhitespace: true);
+        if (string.IsNullOrWhiteSpace(normalizedName)
+            || string.IsNullOrWhiteSpace(normalizedTitle))
         {
             return false;
         }
@@ -9528,9 +9532,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         summary = new OpenCodeTaskActivitySummary(
-            normalized.Name,
+            normalizedName,
             status,
-            normalized.Description,
+            normalizedTitle,
             DateTimeOffset.UtcNow);
         return true;
     }
@@ -9648,20 +9652,21 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             return null;
         }
 
-        var normalized = new OpenCodeToolPresentationFacts
-        {
-            Name = summary.ToolName,
-            Description = summary.Title,
-        };
-        if (string.IsNullOrWhiteSpace(normalized.Name))
+        var normalizedName = OpenCodeTextNormalization.NormalizeSingleLine(
+            summary.ToolName,
+            OpenCodeToolPresentationFacts.MaxStringTextElements,
+            treatControlsAsWhitespace: true);
+        if (string.IsNullOrWhiteSpace(normalizedName))
         {
             return null;
         }
 
         return summary with
         {
-            ToolName = normalized.Name,
-            Title = normalized.Description,
+            ToolName = normalizedName,
+            Title = OpenCodeTextNormalization.NormalizeSingleLine(
+                summary.Title,
+                treatControlsAsWhitespace: true),
         };
     }
 

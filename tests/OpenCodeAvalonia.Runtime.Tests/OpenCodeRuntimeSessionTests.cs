@@ -1263,8 +1263,9 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.DoesNotContain('\n', summary.Title!);
         Assert.DoesNotContain('\t', summary.Title!);
         Assert.DoesNotContain(summary.Title!, static character => char.IsControl(character));
-        Assert.True(summary.Title.Length <= 160);
-        Assert.EndsWith("…", summary.Title);
+        Assert.Equal(4097, summary.Title.Length);
+        Assert.StartsWith("first line ", summary.Title, StringComparison.Ordinal);
+        Assert.EndsWith("…", summary.Title, StringComparison.Ordinal);
 
         server.PushEvent("message.part.updated", new
         {

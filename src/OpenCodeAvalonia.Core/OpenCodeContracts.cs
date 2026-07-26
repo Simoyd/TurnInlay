@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Globalization;
 using System.Text;
 using System.Text.Json.Serialization;
 
@@ -392,22 +391,22 @@ public sealed record OpenCodeTaskActivitySummary(
     string? Title,
     DateTimeOffset Timestamp)
 {
-    private const int MaxSingleLineTextLength = 160;
+    private const int MaxToolNameTextElements = 160;
 
-    private readonly string _toolName = NormalizeSingleLineText(ToolName) ?? string.Empty;
+    private readonly string _toolName = OpenCodeTextNormalization.NormalizeSingleLine(ToolName, MaxToolNameTextElements, treatControlsAsWhitespace: true) ?? string.Empty;
 
-    private readonly string? _title = NormalizeSingleLineText(Title);
+    private readonly string? _title = OpenCodeTextNormalization.NormalizeSingleLine(Title, treatControlsAsWhitespace: true);
 
     public string ToolName
     {
         get => _toolName;
-        init => _toolName = NormalizeSingleLineText(value) ?? string.Empty;
+        init => _toolName = OpenCodeTextNormalization.NormalizeSingleLine(value, MaxToolNameTextElements, treatControlsAsWhitespace: true) ?? string.Empty;
     }
 
     public string? Title
     {
         get => _title;
-        init => _title = NormalizeSingleLineText(value);
+        init => _title = OpenCodeTextNormalization.NormalizeSingleLine(value, treatControlsAsWhitespace: true);
     }
 
     public OpenCodeTaskActivitySummaryKind Kind { get; init; } = OpenCodeTaskActivitySummaryKind.Tool;
@@ -418,59 +417,6 @@ public sealed record OpenCodeTaskActivitySummary(
 
     public int? RetryAttempt { get; init; }
 
-    private static string? NormalizeSingleLineText(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            return null;
-        }
-
-        var builder = new StringBuilder(value.Length);
-        var pendingSpace = false;
-        foreach (var rune in value.EnumerateRunes())
-        {
-            if (Rune.IsWhiteSpace(rune))
-            {
-                pendingSpace = builder.Length > 0;
-                continue;
-            }
-
-            var category = Rune.GetUnicodeCategory(rune);
-            if (category == UnicodeCategory.Control)
-            {
-                pendingSpace = builder.Length > 0;
-                continue;
-            }
-
-            if (category == UnicodeCategory.Format)
-            {
-                continue;
-            }
-
-            if (pendingSpace)
-            {
-                builder.Append(' ');
-                pendingSpace = false;
-            }
-
-            builder.Append(rune.ToString());
-        }
-
-        var normalized = builder.ToString().Trim();
-        if (normalized.Length == 0)
-        {
-            return null;
-        }
-
-        var indexes = StringInfo.ParseCombiningCharacters(normalized);
-        if (indexes.Length <= MaxSingleLineTextLength)
-        {
-            return normalized;
-        }
-
-        var end = indexes[MaxSingleLineTextLength - 1];
-        return normalized[..end].TrimEnd() + "…";
-    }
 }
 
 public sealed record OpenCodeSessionBoundTaskKey(
