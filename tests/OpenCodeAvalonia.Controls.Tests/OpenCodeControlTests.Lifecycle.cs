@@ -26,6 +26,592 @@ public sealed partial class OpenCodeControlTests
 {
     [Fact]
     [Trait("Risk", "TranscriptRendering")]
+    public async Task VisibleMixedUrgentChangePublishesOperatorFactsBeforeTranscriptPresentation()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var renderer = new ControlledControlMarkdownRenderer();
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Running, "Streaming");
+            fakeSession.Capabilities = fakeSession.Capabilities with { SupportsMarkdown = true };
+            fakeSession.Messages =
+            [
+                CreateTestMessage("msg-initial", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("initial")]),
+            ];
+            var control = new OpenCodeControl(renderer.Render) { Session = fakeSession };
+            await using var mount = MountControlForPresentation(control, fakeSession);
+            var approvalPublished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var statePublished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            control.ApprovalRequested += (_, args) =>
+            {
+                if (args.Approval?.RequestId == "approval-urgent")
+                {
+                    approvalPublished.TrySetResult();
+                }
+            };
+            control.SessionStateChanged += (_, args) =>
+            {
+                if (args.State == OpenCodeSessionState.WaitingForApproval)
+                {
+                    statePublished.TrySetResult();
+                }
+            };
+
+            try
+            {
+                await WaitUntilAsync(
+                    () => ReadMessagePlainText(control, "msg-initial") == "initial",
+                    TimeSpan.FromSeconds(2));
+
+                var presentationObservation = Task.Run(async () =>
+                {
+                    var render = await renderer.WaitForStartAsync("# urgent transcript");
+                    var urgentFactsPublished = approvalPublished.Task.IsCompletedSuccessfully
+                                               && statePublished.Task.IsCompletedSuccessfully;
+                    render.Complete();
+                    return urgentFactsPublished;
+                });
+
+                fakeSession.ApplyCombinedTerminalMarkdownAndApprovalChange(
+                    "msg-urgent",
+                    "# urgent transcript",
+                    "approval-urgent");
+
+                Assert.True(await presentationObservation.WaitAsync(TimeSpan.FromSeconds(2)));
+                await approvalPublished.Task.WaitAsync(TimeSpan.FromSeconds(2));
+                await statePublished.Task.WaitAsync(TimeSpan.FromSeconds(2));
+                await WaitUntilAsync(
+                    () => ReadBlocks(ReadViewModelMessages(control).Single(message => ReadStringProperty(message, "Id") == "msg-urgent"))
+                        .Any(block => string.Equals(ReadStringProperty(block, "DisplayText"), "urgent transcript", StringComparison.Ordinal)),
+                    TimeSpan.FromSeconds(2));
+            }
+            finally
+            {
+                await renderer.ReleaseAllAndDrainAsync();
+            }
+
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task EffectiveAncestorVisibilitySuppressesMarkdownUntilOneLatestCatchUp()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var renderer = new ControlledControlMarkdownRenderer();
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Running, "Streaming");
+            fakeSession.Capabilities = fakeSession.Capabilities with { SupportsMarkdown = true };
+            fakeSession.Messages =
+            [
+                CreateTestMessage("msg-stream", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("# A", OpenCodeTextFormat.Markdown)]),
+            ];
+            var control = new OpenCodeControl(renderer.Render) { Session = fakeSession };
+            var visibilityOwner = new Border { Child = control };
+            await using var mount = MountControlForPresentation(control, visibilityOwner, fakeSession);
+
+            try
+            {
+                var first = await renderer.WaitForStartAsync("# A");
+                first.Complete();
+                await WaitUntilAsync(
+                    () => ReadBlocks(ReadViewModelMessages(control).Single())
+                        .Any(block => string.Equals(ReadStringProperty(block, "DisplayText"), "A", StringComparison.Ordinal)),
+                    TimeSpan.FromSeconds(2));
+
+                visibilityOwner.IsVisible = false;
+                await WaitUntilAsync(
+                    () => ReadNonPublicField<OpenCodeControlPresentationLifetime?>(control, "_transcriptPresentationLifetime") is null,
+                    TimeSpan.FromSeconds(2));
+                fakeSession.UpdateTailMarkdownText("# B");
+                fakeSession.UpdateTailMarkdownText("# C");
+                fakeSession.SetStateForTest(OpenCodeSessionState.WaitingForTool, "Hidden urgent state");
+                await WaitUntilAsync(
+                    () => ReadStringProperty(control.DataContext!, "StatusText") == "Hidden urgent state",
+                    TimeSpan.FromSeconds(2));
+
+                Assert.DoesNotContain(renderer.StartedMarkdown, markdown => markdown is "# B" or "# C");
+
+                visibilityOwner.IsVisible = true;
+                var latest = await renderer.WaitForStartAsync("# C");
+                latest.Complete();
+                await WaitUntilAsync(
+                    () => ReadBlocks(ReadViewModelMessages(control).Single())
+                        .Any(block => string.Equals(ReadStringProperty(block, "DisplayText"), "C", StringComparison.Ordinal)),
+                    TimeSpan.FromSeconds(2));
+
+                Assert.Equal(["# A", "# C"], renderer.StartedMarkdown);
+                Assert.Equal("# C", ReadMessagePlainText(control, "msg-stream"));
+            }
+            finally
+            {
+                await renderer.ReleaseAllAndDrainAsync();
+            }
+
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task ResetAndRebindSameMessageIdRejectsBlockedRenderFromPriorSession()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var renderer = new ControlledControlMarkdownRenderer();
+            var firstSession = FakeSession.CreateWithState(OpenCodeSessionState.Running, "First");
+            firstSession.Capabilities = firstSession.Capabilities with { SupportsMarkdown = true };
+            firstSession.Messages =
+            [
+                CreateTestMessage("msg-same", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("# stale", OpenCodeTextFormat.Markdown)]),
+            ];
+            var secondSession = FakeSession.CreateWithState(OpenCodeSessionState.Running, "Second");
+            secondSession.Capabilities = secondSession.Capabilities with { SupportsMarkdown = true };
+            secondSession.Messages =
+            [
+                CreateTestMessage("msg-same", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("# current", OpenCodeTextFormat.Markdown)]),
+            ];
+            var control = new OpenCodeControl(renderer.Render) { Session = firstSession };
+            await using var mount = MountControlForPresentation(control, firstSession, secondSession);
+
+            try
+            {
+                var stale = await renderer.WaitForStartAsync("# stale");
+                var reset = control.ResetAsync();
+                await WaitUntilAsync(
+                    () => ReadNonPublicField<OpenCodeControlPresentationLifetime?>(control, "_transcriptPresentationLifetime") is null,
+                    TimeSpan.FromSeconds(2));
+                stale.Complete();
+                await reset;
+
+                control.Session = secondSession;
+                var current = await renderer.WaitForStartAsync("# current");
+                current.Complete();
+                await WaitUntilAsync(
+                    () => ReadBlocks(ReadViewModelMessages(control).Single())
+                        .Any(block => string.Equals(ReadStringProperty(block, "DisplayText"), "current", StringComparison.Ordinal)),
+                    TimeSpan.FromSeconds(2));
+
+                Assert.Equal("# current", ReadMessagePlainText(control, "msg-same"));
+                Assert.DoesNotContain(
+                    ReadBlocks(ReadViewModelMessages(control).Single()),
+                    block => string.Equals(ReadStringProperty(block, "DisplayText"), "stale", StringComparison.Ordinal));
+            }
+            finally
+            {
+                await renderer.ReleaseAllAndDrainAsync();
+            }
+
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task LiveHistoryMarkdownRendererFailureConvergesToExactPlainText(bool cancellation)
+    {
+        await _session.Dispatch(async () =>
+        {
+            var renderAttempted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            OpenCodeMarkdownParseResult Render(string markdown)
+            {
+                renderAttempted.TrySetResult(Dispatcher.UIThread.CheckAccess());
+                if (cancellation)
+                {
+                    throw new OperationCanceledException(markdown);
+                }
+
+                throw new InvalidOperationException(markdown);
+            }
+
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Running, "Streaming");
+            fakeSession.Capabilities = fakeSession.Capabilities with { SupportsMarkdown = true };
+            fakeSession.Messages =
+            [
+                CreateTestMessage("msg-live", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("# exact fallback", OpenCodeTextFormat.Markdown)]),
+            ];
+            var control = new OpenCodeControl(Render) { Session = fakeSession };
+            await using var mount = MountControlForPresentation(control, fakeSession);
+
+            Assert.False(await renderAttempted.Task.WaitAsync(TimeSpan.FromSeconds(2)));
+            await WaitUntilAsync(
+                () => ReadMessagePlainText(control, "msg-live") == "# exact fallback",
+                TimeSpan.FromSeconds(2));
+            Assert.Contains(
+                ReadBlocks(ReadViewModelMessages(control).Single()),
+                block => string.Equals(ReadStringProperty(block, "DisplayText"), "# exact fallback", StringComparison.Ordinal));
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task EmptySessionPresentationCatchUpSettlesWithoutReposting()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var control = new OpenCodeControl
+            {
+                FeatureToggles = OpenCodeFeatureToggles.Default with { ShowMarkdown = false },
+            };
+            await using var mount = MountControlForPresentation(control);
+
+            await WaitUntilAsync(
+                () => ReadNonPublicField<OpenCodeControlSyncScope>(control, "_transcriptPresentationPendingScope") == OpenCodeControlSyncScope.None
+                    && !ReadNonPublicField<bool>(control, "_backgroundSyncQueued")
+                    && !ReadNonPublicField<bool>(control, "_foregroundSyncQueued"),
+                TimeSpan.FromSeconds(2));
+
+            var inputCheckpoint = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            Dispatcher.UIThread.Post(() => inputCheckpoint.TrySetResult(), DispatcherPriority.Input);
+            await inputCheckpoint.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task VisibilityOwnerTurnoverRejectsStaleMarkdownAndYieldsToInputAfterCatchUpBatch()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var renderer = new ControlledControlMarkdownRenderer();
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Running, "Streaming");
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsMarkdown = true,
+                SupportsTaskProgress = true,
+            };
+            fakeSession.TodoItems = [new OpenCodeTodoItem("First", OpenCodeTodoStatus.InProgress, OpenCodeTodoPriority.High)];
+            fakeSession.Messages =
+            [
+                CreateTestMessage(
+                    "msg-stream",
+                    OpenCodeMessageRole.Assistant,
+                    [
+                        new OpenCodeTextMessagePart("# A", OpenCodeTextFormat.Markdown),
+                        new OpenCodeToolMessagePart("call-stream", "todowrite", OpenCodeToolStatus.Running, "Streaming tool", "first", null),
+                    ]),
+            ];
+            fakeSession.SetToolActivitiesForTest(
+            [
+                new OpenCodeToolActivity("call-stream", "todowrite", OpenCodeToolStatus.Running, "Streaming tool", "first", DateTimeOffset.UtcNow)
+                {
+                    SourceMessageId = "msg-stream",
+                },
+            ]);
+            var control = new OpenCodeControl(renderer.Render) { Session = fakeSession };
+            await using var mount = MountControlForPresentation(control, fakeSession);
+
+            try
+            {
+                var staleA = await renderer.WaitForStartAsync("# A");
+                Assert.False(staleA.StartedOnUiThread);
+                await WaitUntilAsync(() => ReadMessagePlainText(control, "msg-stream") == "# A", TimeSpan.FromSeconds(2));
+                Assert.Contains(
+                    ReadBlocks(ReadViewModelMessages(control).Single()),
+                    block => string.Equals(ReadStringProperty(block, "DisplayText"), "# A", StringComparison.Ordinal));
+                var initialPresentationSequence = ReadNonPublicField<long>(control, "_presentationDiagnosticSequence");
+
+                control.IsVisible = false;
+                await WaitUntilAsync(
+                    () => ReadNonPublicField<OpenCodeControlPresentationLifetime?>(control, "_transcriptPresentationLifetime") is null,
+                    TimeSpan.FromSeconds(2));
+
+                fakeSession.UpdateTailMarkdownText("# B");
+                fakeSession.UpdateTailMarkdownText("# C");
+                fakeSession.SetStateForTest(OpenCodeSessionState.WaitingForTool, "Urgent tool state");
+                await WaitUntilAsync(
+                    () => ReadStringProperty(control.DataContext!, "StatusText") == "Urgent tool state",
+                    TimeSpan.FromSeconds(2));
+
+            Assert.Equal("# A", ReadMessagePlainText(control, "msg-stream"));
+            Assert.Equal(initialPresentationSequence, ReadNonPublicField<long>(control, "_presentationDiagnosticSequence"));
+            Assert.DoesNotContain(renderer.StartedMarkdown, markdown => markdown is "# B" or "# C");
+
+            var catchUpCount = 0;
+            var inputCheckpoint = new TaskCompletionSource<(string Text, long PresentationSequence)>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var currentMessage = Assert.IsAssignableFrom<INotifyPropertyChanged>(ReadViewModelMessages(control).Single());
+            currentMessage.PropertyChanged += (_, _) =>
+            {
+                if (ReadMessagePlainText(control, "msg-stream") != "# C" || catchUpCount != 0)
+                {
+                    return;
+                }
+
+                catchUpCount++;
+                fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+                Dispatcher.UIThread.Post(
+                    () => inputCheckpoint.TrySetResult((
+                        ReadMessagePlainText(control, "msg-stream"),
+                        ReadNonPublicField<long>(control, "_presentationDiagnosticSequence"))),
+                    DispatcherPriority.Input);
+            };
+
+            control.IsVisible = true;
+            var currentC = await renderer.WaitForStartAsync("# C");
+            var checkpoint = await inputCheckpoint.Task.WaitAsync(TimeSpan.FromSeconds(2));
+
+            Assert.Equal("# C", checkpoint.Text);
+            Assert.Equal(1, catchUpCount);
+            Assert.Equal(initialPresentationSequence + 1, checkpoint.PresentationSequence);
+            Assert.False(staleA.IsCompleted);
+            Assert.Equal("Urgent tool state", ReadStringProperty(control.DataContext!, "StatusText"));
+            Assert.Equal(2, fakeSession.TranscriptPresentationAttachCallCount);
+            Assert.Equal(1, fakeSession.TranscriptPresentationDetachCallCount);
+
+            await WaitUntilAsync(
+                () => ReadNonPublicField<long>(control, "_presentationDiagnosticSequence") > checkpoint.PresentationSequence,
+                TimeSpan.FromSeconds(2));
+
+            staleA.Complete();
+            await renderer.WaitForActiveRenderCountAsync(1);
+            Assert.Equal("# C", ReadMessagePlainText(control, "msg-stream"));
+            Assert.DoesNotContain(
+                ReadBlocks(ReadViewModelMessages(control).Single()),
+                block => string.Equals(ReadStringProperty(block, "DisplayText"), "A", StringComparison.Ordinal));
+
+            currentC.Complete();
+            await WaitUntilAsync(
+                () => ReadBlocks(ReadViewModelMessages(control).Single())
+                    .Any(block => string.Equals(ReadStringProperty(block, "DisplayText"), "C", StringComparison.Ordinal)),
+                TimeSpan.FromSeconds(2));
+
+            Assert.Equal("# C", ReadMessagePlainText(control, "msg-stream"));
+            Assert.Equal(1, catchUpCount);
+            Assert.Equal(["# A", "# C"], renderer.StartedMarkdown);
+            Assert.Equal("Urgent tool state", ReadStringProperty(control.DataContext!, "StatusText"));
+
+            }
+            finally
+            {
+                await renderer.ReleaseAllAndDrainAsync();
+            }
+
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task HistoryTaskActivitySyncUsesBackgroundMarkdownAndTerminalTransitionReusesAcceptedResult()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var renderer = new ControlledControlMarkdownRenderer();
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Running, "Streaming");
+            fakeSession.Capabilities = fakeSession.Capabilities with { SupportsMarkdown = true };
+            fakeSession.Messages =
+            [
+                CreateTestMessage(
+                    "msg-stream",
+                    OpenCodeMessageRole.Assistant,
+                    [new OpenCodeTextMessagePart("# A", OpenCodeTextFormat.Markdown)]),
+            ];
+            var control = new OpenCodeControl(renderer.Render) { Session = fakeSession };
+            await using var mount = MountControlForPresentation(control, fakeSession);
+
+            try
+            {
+                var first = await renderer.WaitForStartAsync("# A");
+            Assert.False(first.StartedOnUiThread);
+            Assert.Contains(
+                ReadBlocks(ReadViewModelMessages(control).Single()),
+                block => string.Equals(ReadStringProperty(block, "DisplayText"), "# A", StringComparison.Ordinal));
+            first.Complete();
+            await WaitUntilAsync(
+                () => ReadBlocks(ReadViewModelMessages(control).Single())
+                    .Any(block => string.Equals(ReadStringProperty(block, "DisplayText"), "A", StringComparison.Ordinal)),
+                TimeSpan.FromSeconds(2));
+
+            var current = fakeSession.Messages.Single();
+            fakeSession.Messages =
+            [
+                current with
+                {
+                    Parts =
+                    [
+                        new OpenCodeTextMessagePart("# B", OpenCodeTextFormat.Markdown),
+                        new OpenCodeToolMessagePart("call-stream", "todowrite", OpenCodeToolStatus.Running, "Streaming tool", "second", null),
+                    ],
+                },
+            ];
+            fakeSession.TodoItems = [new OpenCodeTodoItem("Second", OpenCodeTodoStatus.InProgress, OpenCodeTodoPriority.High)];
+            fakeSession.SetToolActivitiesForTest(
+            [
+                new OpenCodeToolActivity("call-stream", "todowrite", OpenCodeToolStatus.Running, "Streaming tool", "second", DateTimeOffset.UtcNow)
+                {
+                    SourceMessageId = "msg-stream",
+                },
+            ]);
+
+            var second = await renderer.WaitForStartAsync("# B");
+            Assert.False(second.StartedOnUiThread);
+            second.Complete();
+            await WaitUntilAsync(
+                () => ReadBlocks(ReadViewModelMessages(control).Single())
+                    .Any(block => string.Equals(ReadStringProperty(block, "DisplayText"), "B", StringComparison.Ordinal)),
+                TimeSpan.FromSeconds(2));
+
+            fakeSession.Messages =
+            [
+                fakeSession.Messages.Single() with
+                {
+                    Metadata = fakeSession.Messages.Single().Metadata with { CompletedAt = DateTimeOffset.UtcNow },
+                },
+            ];
+            fakeSession.SetStateForTest(
+                OpenCodeSessionState.Ready,
+                "Ready",
+                OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.State);
+            await WaitUntilAsync(
+                () => ReadStringProperty(control.DataContext!, "StatusText") == "Ready"
+                    && ReadBlocks(ReadViewModelMessages(control).Single())
+                        .Any(block => string.Equals(ReadStringProperty(block, "DisplayText"), "B", StringComparison.Ordinal)),
+                TimeSpan.FromSeconds(2));
+
+                Assert.Equal(2, renderer.StartCount);
+            }
+            finally
+            {
+                await renderer.ReleaseAllAndDrainAsync();
+            }
+
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task TwoContinuouslyReplenishedControlsYieldToInputAndBothReachLatestState()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var firstSession = FakeSession.CreateReady("first-session");
+            firstSession.Messages = [CreateTestMessage("first-message", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("first-0")])];
+            var secondSession = FakeSession.CreateReady("second-session");
+            secondSession.Messages = [CreateTestMessage("second-message", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("second-0")])];
+            var firstControl = new OpenCodeControl { Session = firstSession };
+            var secondControl = new OpenCodeControl { Session = secondSession };
+            var grid = new Grid { RowDefinitions = new RowDefinitions("*,*") };
+            Grid.SetRow(secondControl, 1);
+            grid.Children.Add(firstControl);
+            grid.Children.Add(secondControl);
+            await using var mount = MountControlsForPresentation(
+                grid,
+                [firstControl, secondControl],
+                firstSession,
+                secondSession);
+            await WaitUntilAsync(
+                () => ReadMessagePlainText(firstControl, "first-message") == "first-0"
+                    && ReadMessagePlainText(secondControl, "second-message") == "second-0",
+                TimeSpan.FromSeconds(2));
+
+            var applyCount = 0;
+            var latestAppliedRevision = new Dictionary<string, int>(StringComparer.Ordinal);
+            var inputCheckpoint = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+            AttachReplenisher(firstControl, firstSession, "first-message", "first");
+            AttachReplenisher(secondControl, secondSession, "second-message", "second");
+
+            firstSession.UpdateTailText("first-1");
+            secondSession.UpdateTailText("second-1");
+
+            Assert.Equal(1, await inputCheckpoint.Task.WaitAsync(TimeSpan.FromSeconds(2)));
+            await WaitUntilAsync(
+                () => ReadMessagePlainText(firstControl, "first-message") == "first-4"
+                    && ReadMessagePlainText(secondControl, "second-message") == "second-4",
+                TimeSpan.FromSeconds(2));
+            Assert.Equal(8, applyCount);
+
+            return true;
+
+            void AttachReplenisher(OpenCodeControl control, FakeSession session, string messageId, string prefix)
+            {
+                var message = Assert.IsAssignableFrom<INotifyPropertyChanged>(ReadViewModelMessages(control).Single());
+                message.PropertyChanged += (_, _) =>
+                {
+                    var text = ReadMessagePlainText(control, messageId);
+                    if (!text.StartsWith(prefix + "-", StringComparison.Ordinal)
+                        || !int.TryParse(text[(prefix.Length + 1)..], out var revision)
+                        || revision == 0)
+                    {
+                        return;
+                    }
+
+                    if (latestAppliedRevision.TryGetValue(prefix, out var latest) && revision <= latest)
+                    {
+                        return;
+                    }
+
+                    latestAppliedRevision[prefix] = revision;
+                    applyCount++;
+                    if (revision < 4)
+                    {
+                        session.UpdateTailText($"{prefix}-{revision + 1}");
+                        Assert.True(ReadNonPublicField<bool>(control, "_backgroundSyncQueued"));
+                    }
+
+                    if (applyCount == 1)
+                    {
+                        Dispatcher.UIThread.Post(
+                            () => inputCheckpoint.TrySetResult(applyCount),
+                            DispatcherPriority.Input);
+                    }
+                };
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task DetachedMixedUrgentScopeKeepsOutputsLiveWithoutConsumingLatestTranscriptCatchUp()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateReady("hidden-session");
+            fakeSession.Messages = [CreateTestMessage("msg-initial", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("initial")])];
+            var control = new OpenCodeControl { Session = fakeSession };
+
+            Assert.Empty(ReadViewModelMessages(control));
+            Assert.NotEqual(OpenCodeControlSyncScope.None, ReadNonPublicField<OpenCodeControlSyncScope>(control, "_transcriptPresentationPendingScope"));
+
+            await using var mount = MountControlForPresentation(control, fakeSession);
+            await WaitUntilAsync(() => ReadMessagePlainText(control, "msg-initial") == "initial", TimeSpan.FromSeconds(2));
+            mount.Window.Content = null;
+            await WaitUntilAsync(
+                () => ReadNonPublicField<OpenCodeControlPresentationLifetime?>(control, "_transcriptPresentationLifetime") is null,
+                TimeSpan.FromSeconds(2));
+            var hiddenPresentationSequence = ReadNonPublicField<long>(control, "_presentationDiagnosticSequence");
+            var hiddenScrollSequence = ReadNonPublicField<long>(control, "_transcriptScrollDiagnosticSequence");
+
+            fakeSession.ApplyCombinedTranscriptAndApprovalChange("msg-latest", "latest", "approval-hidden");
+            fakeSession.UpdateTitle("Hidden title");
+            await WaitUntilAsync(
+                () => control.HasUnreadOperatorInput
+                    && ReadStringProperty(control.DataContext!, "TitleText") == "Hidden title"
+                    && ReadBoolProperty(control.DataContext!, "HasPendingApproval"),
+                TimeSpan.FromSeconds(2));
+
+            Assert.Equal("initial", ReadMessagePlainText(control, "msg-initial"));
+            Assert.Equal(string.Empty, ReadMessagePlainText(control, "msg-latest"));
+            Assert.NotEqual(OpenCodeControlSyncScope.None, ReadNonPublicField<OpenCodeControlSyncScope>(control, "_transcriptPresentationPendingScope"));
+            Assert.Equal(hiddenPresentationSequence, ReadNonPublicField<long>(control, "_presentationDiagnosticSequence"));
+            Assert.Equal(hiddenScrollSequence, ReadNonPublicField<long>(control, "_transcriptScrollDiagnosticSequence"));
+
+            mount.Window.Content = control;
+            await WaitUntilAsync(() => ReadMessagePlainText(control, "msg-latest") == "latest", TimeSpan.FromSeconds(2));
+            Assert.Equal(OpenCodeControlSyncScope.None, ReadNonPublicField<OpenCodeControlSyncScope>(control, "_transcriptPresentationPendingScope"));
+            Assert.True(control.HasUnreadOperatorInput);
+            Assert.True(ReadBoolProperty(control.DataContext!, "HasPendingApproval"));
+
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
     public async Task TranscriptOnlySessionChangeFromUiThreadYieldsToInputPriorityBeforeApplying()
     {
         await _session.Dispatch(async () =>
@@ -36,6 +622,7 @@ public sealed partial class OpenCodeControlTests
                 CreateTestMessage("msg-stream", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("initial")]),
             ];
             var control = new OpenCodeControl { Session = fakeSession };
+            await using var mount = MountControlForPresentation(control, fakeSession);
             await WaitUntilAsync(() => ReadMessagePlainText(control, "msg-stream") == "initial", TimeSpan.FromSeconds(2));
 
             fakeSession.UpdateTailText("updated");
@@ -47,8 +634,6 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal("initial", await inputCheckpoint.Task.WaitAsync(TimeSpan.FromSeconds(2)));
             await WaitUntilAsync(() => ReadMessagePlainText(control, "msg-stream") == "updated", TimeSpan.FromSeconds(2));
 
-            await control.ResetAsync();
-            await fakeSession.DisposeAsync();
             return true;
         }, CancellationToken.None);
     }
@@ -65,6 +650,7 @@ public sealed partial class OpenCodeControlTests
                 CreateTestMessage("msg-stream", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("initial")]),
             ];
             var control = new OpenCodeControl { Session = fakeSession };
+            await using var mount = MountControlForPresentation(control, fakeSession);
             await WaitUntilAsync(() => ReadMessagePlainText(control, "msg-stream") == "initial", TimeSpan.FromSeconds(2));
 
             fakeSession.UpdateTailText("updated");
@@ -76,8 +662,6 @@ public sealed partial class OpenCodeControlTests
 
             Assert.True(await inputCheckpoint.Task.WaitAsync(TimeSpan.FromSeconds(2)));
 
-            await control.ResetAsync();
-            await fakeSession.DisposeAsync();
             return true;
         }, CancellationToken.None);
     }
@@ -94,6 +678,7 @@ public sealed partial class OpenCodeControlTests
                 CreateTestMessage("msg-stream", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("initial")]),
             ];
             var control = new OpenCodeControl { Session = fakeSession };
+            await using var mount = MountControlForPresentation(control, fakeSession);
             await WaitUntilAsync(() => ReadMessagePlainText(control, "msg-stream") == "initial", TimeSpan.FromSeconds(2));
 
             var inputCheckpoint = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -117,8 +702,6 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal("initial", await inputCheckpoint.Task.WaitAsync(TimeSpan.FromSeconds(2)));
             await WaitUntilAsync(() => ReadMessagePlainText(control, "msg-stream") == "reentrant", TimeSpan.FromSeconds(2));
 
-            await control.ResetAsync();
-            await fakeSession.DisposeAsync();
             return true;
         }, CancellationToken.None);
     }

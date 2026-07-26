@@ -144,8 +144,11 @@ public sealed partial class OpenCodeControlTests : IClassFixture<OpenCodeControl
 
     private sealed class FakeSession : IOpenCodeSession, IOpenCodePromptSubmissionSession, IOpenCodeActiveRunPromptSession, IOpenCodeStagedContextSession, IOpenCodeStagedContextStatusSession, IOpenCodeVisibleContextSession, IOpenCodeSnapshotSession, IOpenCodeAgentSession, IOpenCodeCommandSession, IOpenCodeShellCommandSession, IOpenCodeFileMentionSession, IOpenCodeConversationLifecycleSession, IOpenCodeTranscriptHistorySession, IOpenCodeRuntimeActionSession, IOpenCodeTaskProgressSession, IOpenCodeApprovalHistorySession, IOpenCodeChildTaskLifecycleSession, IOpenCodeChildTaskActivitySession, IOpenCodeRoutedPendingInteractionSession
     {
+        private readonly object _compactionSelectionGate = new();
         private OpenCodeTranscriptBaseline? _transcriptBaseline;
         private IReadOnlyList<OpenCodeMessage> _messages = Array.Empty<OpenCodeMessage>();
+        private TaskCompletionSource _compactionSelectionDrain = CreateCompletedCompactionSelectionDrain();
+        private int _activeCompactionSelectionCount;
         private const string MarkdownSample = """
 # Build Plan
 
@@ -175,6 +178,13 @@ console.log("markdown");
 
         private FakeSession()
         {
+        }
+
+        private static TaskCompletionSource CreateCompletedCompactionSelectionDrain()
+        {
+            var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            completion.SetResult();
+            return completion;
         }
 
         public static FakeSession CreateReady(string sessionId = "ses-test")
@@ -1362,6 +1372,33 @@ var value = {index};
             RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Approval | OpenCodeSessionChangeKind.State);
         }
 
+        public void ApplyCombinedTerminalMarkdownAndApprovalChange(string messageId, string text, string requestId)
+        {
+            var message = CreateMessage(
+                messageId,
+                OpenCodeMessageRole.Assistant,
+                text,
+                DateTimeOffset.UtcNow,
+                format: OpenCodeTextFormat.Markdown);
+            Messages = Messages
+                .Append(message with
+                {
+                    Metadata = message.Metadata with { CompletedAt = DateTimeOffset.UtcNow },
+                })
+                .ToArray();
+            PendingApproval = new OpenCodeApprovalRequest(
+                requestId,
+                SessionId,
+                "edit",
+                ["src/**"],
+                "call-combined",
+                messageId,
+                new Dictionary<string, string>());
+            State = OpenCodeSessionState.WaitingForApproval;
+            StatusText = "Waiting for approval";
+            RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Approval | OpenCodeSessionChangeKind.State);
+        }
+
         public void CompleteToolActivities()
         {
             ToolActivities = ToolActivities
@@ -1667,35 +1704,74 @@ var value = {index};
 
         public async Task SelectCompactionRegionAsync(OpenCodeCompactionRegionDescriptor? descriptor, CancellationToken cancellationToken = default)
         {
-            if (descriptor is null)
+            BeginCompactionSelection();
+            try
             {
-                SelectedCompactionRegion = OpenCodeCompactionRegionBody.Empty;
-                return;
-            }
+                if (descriptor is null)
+                {
+                    SelectedCompactionRegion = OpenCodeCompactionRegionBody.Empty;
+                    return;
+                }
 
-            LastSelectedRegionDescriptor = descriptor;
-            CompactionRegionLoadCallCount++;
-            SelectedCompactionRegion = new OpenCodeCompactionRegionBody(
-                descriptor,
-                OpenCodeCompactionRegionBodyStatus.Loading,
-                Array.Empty<OpenCodeMessage>());
-            RaiseChanged(OpenCodeSessionChangeKind.Transcript);
-            var result = CompactionRegionHandler is not null
-                ? await CompactionRegionHandler(descriptor, cancellationToken)
-                : CompactionRegionResult ?? new OpenCodeCompactionRegionBody(
+                LastSelectedRegionDescriptor = descriptor;
+                CompactionRegionLoadCallCount++;
+                SelectedCompactionRegion = new OpenCodeCompactionRegionBody(
                     descriptor,
-                    OpenCodeCompactionRegionBodyStatus.Complete,
-                    [CreateMessage("msg-recalled", OpenCodeMessageRole.Assistant, "recalled earlier turn", DateTimeOffset.UtcNow)]);
-            SelectedCompactionRegion = result with
+                    OpenCodeCompactionRegionBodyStatus.Loading,
+                    Array.Empty<OpenCodeMessage>());
+                RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+                var result = CompactionRegionHandler is not null
+                    ? await CompactionRegionHandler(descriptor, cancellationToken)
+                    : CompactionRegionResult ?? new OpenCodeCompactionRegionBody(
+                        descriptor,
+                        OpenCodeCompactionRegionBodyStatus.Complete,
+                        [CreateMessage("msg-recalled", OpenCodeMessageRole.Assistant, "recalled earlier turn", DateTimeOffset.UtcNow)]);
+                SelectedCompactionRegion = result with
+                {
+                    Rows = result.Rows.Count > 0
+                        ? result.Rows
+                        : CreateSemanticRows(result.Messages),
+                };
+                RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+            }
+            finally
             {
-                Rows = result.Rows.Count > 0
-                    ? result.Rows
-                    : CreateSemanticRows(result.Messages),
-            };
-            RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+                EndCompactionSelection();
+            }
         }
 
-        public Task DrainPresentationAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task DrainPresentationAsync(CancellationToken cancellationToken = default)
+        {
+            Task drain;
+            lock (_compactionSelectionGate)
+            {
+                drain = _compactionSelectionDrain.Task;
+            }
+
+            return drain.WaitAsync(cancellationToken);
+        }
+
+        private void BeginCompactionSelection()
+        {
+            lock (_compactionSelectionGate)
+            {
+                if (_activeCompactionSelectionCount++ == 0)
+                {
+                    _compactionSelectionDrain = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                }
+            }
+        }
+
+        private void EndCompactionSelection()
+        {
+            lock (_compactionSelectionGate)
+            {
+                if (--_activeCompactionSelectionCount == 0)
+                {
+                    _compactionSelectionDrain.TrySetResult();
+                }
+            }
+        }
 
         public async Task<OpenCodeRuntimeActionResult> ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind action, CancellationToken cancellationToken = default)
         {
@@ -2065,6 +2141,120 @@ var value = {index};
         // queued render/layout continuations should drain deterministically.
         window.Close();
         await WaitForLayoutAsync(passes);
+    }
+
+    private static MountedControlForPresentation MountControlForPresentation(
+        OpenCodeControl control,
+        params IOpenCodeSession[] hostOwnedSessions)
+        => MountControlForPresentation(control, control, hostOwnedSessions);
+
+    private static MountedControlForPresentation MountControlForPresentation(
+        OpenCodeControl control,
+        Control presentationRoot,
+        params IOpenCodeSession[] hostOwnedSessions)
+    {
+        var window = new Window
+        {
+            Width = 900,
+            Height = 700,
+            Content = presentationRoot,
+        };
+        window.Show();
+        return new MountedControlForPresentation(window, [control], hostOwnedSessions);
+    }
+
+    private static MountedControlForPresentation MountControlsForPresentation(
+        Control presentationRoot,
+        IEnumerable<OpenCodeControl> controls,
+        params IOpenCodeSession[] hostOwnedSessions)
+    {
+        var window = new Window
+        {
+            Width = 900,
+            Height = 700,
+            Content = presentationRoot,
+        };
+        window.Show();
+        return new MountedControlForPresentation(window, controls, hostOwnedSessions);
+    }
+
+    private sealed class MountedControlForPresentation : IAsyncDisposable
+    {
+        private readonly Window _window;
+        private readonly OpenCodeControl[] _controls;
+        private readonly List<IOpenCodeSession> _hostOwnedSessions;
+        private int _disposed;
+
+        public MountedControlForPresentation(
+            Window window,
+            IEnumerable<OpenCodeControl> controls,
+            IEnumerable<IOpenCodeSession> hostOwnedSessions)
+        {
+            _window = window;
+            _controls = controls.ToArray();
+            _hostOwnedSessions = [];
+            foreach (var session in hostOwnedSessions)
+            {
+                Own(session);
+            }
+        }
+
+        public Window Window => _window;
+
+        public void Own(IOpenCodeSession session)
+        {
+            if (!_hostOwnedSessions.Contains(session, ReferenceEqualityComparer.Instance))
+            {
+                _hostOwnedSessions.Add(session);
+            }
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            {
+                return;
+            }
+
+            Exception? cleanupFailure = null;
+            foreach (var control in _controls)
+            {
+                try
+                {
+                    await control.ResetAsync();
+                }
+                catch (Exception ex)
+                {
+                    cleanupFailure ??= ex;
+                }
+            }
+
+            try
+            {
+                await CloseWindowAndDrainAsync(_window);
+            }
+            catch (Exception ex)
+            {
+                cleanupFailure ??= ex;
+            }
+
+            foreach (var session in _hostOwnedSessions)
+            {
+                try
+                {
+                    await session.DisposeAsync();
+                }
+                catch (Exception ex)
+                {
+                    cleanupFailure ??= ex;
+                }
+            }
+
+            if (cleanupFailure is not null)
+            {
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(cleanupFailure).Throw();
+            }
+        }
     }
 
     private static async Task OpenSessionMenuAsync(OpenCodeControl control, int layoutPasses = 2)
@@ -2654,6 +2844,170 @@ var value = {index};
         var field = instance.GetType().GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic);
         Assert.NotNull(field);
         return (T)field!.GetValue(instance)!;
+    }
+
+    private sealed class ControlledControlMarkdownRenderer
+    {
+        private readonly object _gate = new();
+        private readonly List<ControlledControlMarkdownRenderCall> _calls = [];
+        private int _activeRenders;
+        private bool _disposed;
+
+        public IReadOnlyList<string> StartedMarkdown
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _calls.Select(static call => call.Markdown).ToArray();
+                }
+            }
+        }
+
+        public int StartCount
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _calls.Count;
+                }
+            }
+        }
+
+        public OpenCodeMarkdownParseResult Render(string markdown)
+        {
+            var call = new ControlledControlMarkdownRenderCall(markdown, Dispatcher.UIThread.CheckAccess());
+            lock (_gate)
+            {
+                if (_disposed)
+                {
+                    call.Dispose();
+                    throw new ObjectDisposedException(nameof(ControlledControlMarkdownRenderer));
+                }
+
+                _calls.Add(call);
+                _activeRenders++;
+                Monitor.PulseAll(_gate);
+            }
+
+            try
+            {
+                call.WaitForCompletion();
+                return OpenCodeMarkdownRenderer.Render(markdown);
+            }
+            finally
+            {
+                lock (_gate)
+                {
+                    _activeRenders--;
+                    Monitor.PulseAll(_gate);
+                }
+            }
+        }
+
+        public Task<ControlledControlMarkdownRenderCall> WaitForStartAsync(string markdown)
+        {
+            return Task.Run(() =>
+            {
+                var deadline = DateTime.UtcNow.AddSeconds(5);
+                lock (_gate)
+                {
+                    while (true)
+                    {
+                        var call = _calls.FirstOrDefault(candidate => string.Equals(candidate.Markdown, markdown, StringComparison.Ordinal));
+                        if (call is not null)
+                        {
+                            return call;
+                        }
+
+                        var remaining = deadline - DateTime.UtcNow;
+                        if (remaining <= TimeSpan.Zero)
+                        {
+                            throw new TimeoutException($"Timed out waiting for render start: {markdown}");
+                        }
+
+                        Monitor.Wait(_gate, remaining);
+                    }
+                }
+            });
+        }
+
+        public Task WaitForActiveRenderCountAsync(int expected)
+        {
+            return Task.Run(() =>
+            {
+                var deadline = DateTime.UtcNow.AddSeconds(5);
+                lock (_gate)
+                {
+                    while (_activeRenders != expected)
+                    {
+                        var remaining = deadline - DateTime.UtcNow;
+                        if (remaining <= TimeSpan.Zero)
+                        {
+                            throw new TimeoutException($"Timed out waiting for {expected} active Markdown render(s).");
+                        }
+
+                        Monitor.Wait(_gate, remaining);
+                    }
+                }
+            });
+        }
+
+        public async Task ReleaseAllAndDrainAsync()
+        {
+            ControlledControlMarkdownRenderCall[] calls;
+            lock (_gate)
+            {
+                if (_disposed)
+                {
+                    return;
+                }
+
+                _disposed = true;
+                calls = _calls.ToArray();
+            }
+
+            foreach (var call in calls)
+            {
+                call.Complete();
+            }
+
+            await WaitForActiveRenderCountAsync(0);
+            foreach (var call in calls)
+            {
+                call.Dispose();
+            }
+        }
+    }
+
+    private sealed class ControlledControlMarkdownRenderCall : IDisposable
+    {
+        private readonly ManualResetEventSlim _complete = new();
+
+        public ControlledControlMarkdownRenderCall(string markdown, bool startedOnUiThread)
+        {
+            Markdown = markdown;
+            StartedOnUiThread = startedOnUiThread;
+        }
+
+        public string Markdown { get; }
+
+        public bool StartedOnUiThread { get; }
+
+        public bool IsCompleted => _complete.IsSet;
+
+        public void Complete() => _complete.Set();
+
+        public void WaitForCompletion()
+        {
+            if (!_complete.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException($"Timed out waiting to complete render: {Markdown}");
+            }
+        }
+
+        public void Dispose() => _complete.Dispose();
     }
 
     private static void AssertTranscriptInteractionStateReset(OpenCodeControl control)

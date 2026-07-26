@@ -16,14 +16,19 @@ internal sealed partial class OpenCodeControlViewModel
     private readonly Dictionary<string, LinkedListNode<string>> _markdownRenderCacheNodes = new(StringComparer.Ordinal);
     private readonly LinkedList<string> _markdownRenderCacheLru = new();
     private readonly OpenCodeStreamingMarkdownRenderCoordinator _streamingMarkdownRenderCoordinator;
+    private readonly Func<string, OpenCodeMarkdownParseResult> _markdownRenderer;
+    private OpenCodeControlPresentationLifetime? _streamingMarkdownPresentationLifetime;
     private long _messageRenderCacheEstimatedBytes;
     private long _markdownRenderCacheEstimatedBytes;
 
-    public event EventHandler? StreamingMarkdownRenderAvailable;
+    public event EventHandler<OpenCodeStreamingMarkdownRenderAvailableEventArgs>? StreamingMarkdownRenderAvailable;
 
-    public OpenCodeControlViewModel()
+    public OpenCodeControlViewModel(Func<string, OpenCodeMarkdownParseResult>? markdownRenderer = null)
     {
-        _streamingMarkdownRenderCoordinator = new OpenCodeStreamingMarkdownRenderCoordinator(OnStreamingMarkdownRenderAvailable);
+        _markdownRenderer = markdownRenderer ?? OpenCodeMarkdownRenderer.Render;
+        _streamingMarkdownRenderCoordinator = new OpenCodeStreamingMarkdownRenderCoordinator(
+            OnStreamingMarkdownRenderAvailable,
+            _markdownRenderer);
     }
 
     private OpenCodeMessageRenderState GetOrCreateRenderState(OpenCodeMessage message, OpenCodeMessageRenderOptions options, bool suppressEmptyAssistantNotice, bool useStreamingMarkdown = false)
@@ -102,45 +107,65 @@ internal sealed partial class OpenCodeControlViewModel
             return cached.Result;
         }
 
-        var rendered = OpenCodeMarkdownRenderer.Render(markdown);
+        var rendered = _markdownRenderer(markdown);
+        CacheMarkdownParseResult(markdown, rendered);
+        return rendered;
+    }
+
+    private void CacheMarkdownParseResult(string markdown, OpenCodeMarkdownParseResult rendered)
+    {
+        if (_markdownRenderCache.ContainsKey(markdown))
+        {
+            TouchMarkdownRenderCache(markdown);
+            return;
+        }
+
         var estimatedBytes = EstimateMarkdownRenderBytes(markdown, rendered);
         _markdownRenderCache[markdown] = new OpenCodeMarkdownRenderCacheEntry(rendered, estimatedBytes);
         _markdownRenderCacheEstimatedBytes += estimatedBytes;
         TouchMarkdownRenderCache(markdown);
         TrimMarkdownRenderCache();
-        return rendered;
     }
 
     private OpenCodeMarkdownParseResult GetOrScheduleStreamingMarkdownParseResult(OpenCodeMarkdownRenderRequest request)
     {
-        return _streamingMarkdownRenderCoordinator.GetOrSchedule(request.MessageId, request.BlockOrdinal, request.Markdown);
+        return _streamingMarkdownPresentationLifetime is { } lifetime
+            ? _streamingMarkdownRenderCoordinator.GetOrSchedule(request.MessageId, request.BlockOrdinal, request.Markdown, lifetime)
+            : OpenCodeMarkdownRenderer.CreatePlainStreamingFallback(request.Markdown);
     }
 
-    private void OnStreamingMarkdownRenderAvailable(string messageId, Action continueRendering)
+    private void OnStreamingMarkdownRenderAvailable(OpenCodeStreamingMarkdownRenderCompletion completion)
     {
         Dispatcher.UIThread.Post(() =>
         {
-            // UI thread required: invalidates render caches and raises a control sync request that mutates bound state.
-            RemoveMessageRenderCacheEntry(messageId);
-            if (_messageRenderCacheNodes.Remove(messageId, out var node))
-            {
-                _messageRenderCacheLru.Remove(node);
-            }
-
             var handler = StreamingMarkdownRenderAvailable;
-            if (_messagesById.TryGetValue(messageId, out var message))
+            if (handler is null)
             {
-                message.InvalidateRenderState();
-                if (handler is not null)
-                {
-                    handler(this, EventArgs.Empty);
-                    Dispatcher.UIThread.Post(continueRendering, DispatcherPriority.Background);
-                    return;
-                }
+                completion.Complete(false);
+                return;
             }
 
-            continueRendering();
+            handler(this, new OpenCodeStreamingMarkdownRenderAvailableEventArgs(completion));
         }, DispatcherPriority.Background);
+    }
+
+    internal bool ApplyStreamingMarkdownRenderAvailable(OpenCodeStreamingMarkdownRenderAvailableEventArgs args)
+    {
+        if (!_streamingMarkdownRenderCoordinator.TryAcceptCompletion(args.Completion)
+            || !_messagesById.TryGetValue(args.MessageId, out var message))
+        {
+            return false;
+        }
+
+        CacheMarkdownParseResult(args.Markdown, args.Result);
+        RemoveMessageRenderCacheEntry(args.MessageId);
+        if (_messageRenderCacheNodes.Remove(args.MessageId, out var node))
+        {
+            _messageRenderCacheLru.Remove(node);
+        }
+
+        message.InvalidateRenderState();
+        return true;
     }
 
     private void TouchRenderCache(string messageId)
@@ -257,4 +282,26 @@ internal sealed partial class OpenCodeControlViewModel
         return checked(markdown.Length * 8L + result.Blocks.Count * 2_048L + derivedNodes * 512L + 2_048L);
     }
 
+}
+
+internal sealed class OpenCodeStreamingMarkdownRenderAvailableEventArgs : EventArgs
+{
+    private readonly OpenCodeStreamingMarkdownRenderCompletion _completion;
+
+    internal OpenCodeStreamingMarkdownRenderAvailableEventArgs(OpenCodeStreamingMarkdownRenderCompletion completion)
+    {
+        _completion = completion;
+    }
+
+    internal string MessageId => _completion.MessageId;
+
+    internal OpenCodeControlPresentationLifetime Lifetime => _completion.Lifetime;
+
+    internal string Markdown => _completion.Markdown;
+
+    internal OpenCodeMarkdownParseResult Result => _completion.Result;
+
+    internal OpenCodeStreamingMarkdownRenderCompletion Completion => _completion;
+
+    internal void Complete(bool continueRendering) => _completion.Complete(continueRendering);
 }

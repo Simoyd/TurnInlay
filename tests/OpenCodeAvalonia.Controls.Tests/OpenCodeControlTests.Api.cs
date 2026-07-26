@@ -1508,9 +1508,10 @@ public sealed partial class OpenCodeControlTests
             session.Messages = [facts.Message];
             session.ChildTaskLifecycles = [facts.Lifecycle];
             var control = new OpenCodeControl { Session = session };
+            await using var mount = MountControlForPresentation(control, session);
             OpenCodeSessionNavigationRequest? request = null;
             control.SessionNavigationRequested += (_, args) => request = args.Request;
-            await Task.Delay(50);
+            await WaitUntilAsync(() => Assert.IsType<OpenCodeControlViewModel>(control.DataContext).Messages.Count == 1, TimeSpan.FromSeconds(2));
 
             var viewModel = Assert.IsType<OpenCodeControlViewModel>(control.DataContext);
             Assert.Empty(viewModel.ActiveToolActivityChips);
@@ -1535,7 +1536,8 @@ public sealed partial class OpenCodeControlTests
             var session = FakeSession.CreateReady("parent-1");
             session.Messages = [CreateTaskMessage("msg-task", "tool-task", OpenCodeToolStatus.Completed, "Finished", "input", "done", null)];
             var control = new OpenCodeControl { Session = session };
-            await Task.Delay(50);
+            await using var mount = MountControlForPresentation(control, session);
+            await WaitUntilAsync(() => Assert.IsType<OpenCodeControlViewModel>(control.DataContext).Messages.Count == 1, TimeSpan.FromSeconds(2));
 
             var viewModel = Assert.IsType<OpenCodeControlViewModel>(control.DataContext);
             var tool = Assert.Single(Assert.Single(viewModel.Messages).ToolSegments);
@@ -1554,7 +1556,8 @@ public sealed partial class OpenCodeControlTests
             var session = FakeSession.CreateReady("parent-1");
             session.Messages = [completed.Message];
             var control = new OpenCodeControl { Session = session };
-            await Task.Delay(50);
+            await using var mount = MountControlForPresentation(control, session);
+            await WaitUntilAsync(() => Assert.IsType<OpenCodeControlViewModel>(control.DataContext).Messages.Count == 1, TimeSpan.FromSeconds(2));
 
             var viewModel = Assert.IsType<OpenCodeControlViewModel>(control.DataContext);
             var tool = Assert.Single(Assert.Single(viewModel.Messages).ToolSegments);
@@ -1562,15 +1565,19 @@ public sealed partial class OpenCodeControlTests
 
             session.ChildTaskLifecycles = [completed.Lifecycle];
             session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
-            await Task.Delay(50);
+            await WaitUntilAsync(
+                () => Assert.Single(Assert.Single(viewModel.Messages).ToolSegments).CanOpenChildSession,
+                TimeSpan.FromSeconds(2));
 
             tool = Assert.Single(Assert.Single(viewModel.Messages).ToolSegments);
             Assert.True(tool.CanOpenChildSession);
             Assert.Equal("child-1", tool.ChildSessionNavigationTarget!.SessionId);
 
             await control.ResetAsync();
-            control.Session = FakeSession.CreateReady("parent-2");
-            await Task.Delay(50);
+            var replacementSession = FakeSession.CreateReady("parent-2");
+            mount.Own(replacementSession);
+            control.Session = replacementSession;
+            await WaitUntilAsync(() => viewModel.Messages.Count == 0, TimeSpan.FromSeconds(2));
 
             Assert.Empty(viewModel.Messages);
             Assert.Empty(viewModel.ActiveToolActivityChips);
@@ -1598,7 +1605,8 @@ public sealed partial class OpenCodeControlTests
                 FeatureToggles = OpenCodeFeatureToggles.Default with { ShowChildSessions = false },
                 Session = session,
             };
-            await Task.Delay(50);
+            await using var mount = MountControlForPresentation(control, session);
+            await WaitUntilAsync(() => Assert.IsType<OpenCodeControlViewModel>(control.DataContext).Messages.Count == 2, TimeSpan.FromSeconds(2));
 
             var viewModel = Assert.IsType<OpenCodeControlViewModel>(control.DataContext);
             Assert.Equal(["child-1", "child-2"], control.ChildSessions.Select(reference => reference.SessionId).Order(StringComparer.Ordinal).ToArray());

@@ -7,8 +7,6 @@ using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using OpenCodeAvalonia.Core;
-using Dispatcher = Avalonia.Threading.Dispatcher;
-using DispatcherPriority = Avalonia.Threading.DispatcherPriority;
 
 namespace OpenCodeAvalonia.Controls;
 
@@ -16,6 +14,11 @@ public partial class OpenCodeControl
 {
     private void OnTranscriptMessagesChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
+        if (_transcriptPresentationLifetime is null || _transcriptPresentationPendingScope != OpenCodeControlSyncScope.None)
+        {
+            return;
+        }
+
         RecordTranscriptScrollDiagnosticEvent("messages-changed");
         if (_transcriptBottomLocked)
         {
@@ -28,6 +31,11 @@ public partial class OpenCodeControl
 
     private void OnTranscriptLayoutUpdated(object? sender, EventArgs e)
     {
+        if (_transcriptPresentationLifetime is null || _transcriptPresentationPendingScope != OpenCodeControlSyncScope.None)
+        {
+            return;
+        }
+
         EnsureTranscriptScrollViewer();
         var geometryChanged = TrackTranscriptScrollGeometry(_transcriptScrollViewer);
         RecordTranscriptScrollDiagnosticEvent("layout-updated", geometryChanged);
@@ -51,6 +59,11 @@ public partial class OpenCodeControl
 
     private void OnTranscriptSizeChanged(object? sender, SizeChangedEventArgs e)
     {
+        if (_transcriptPresentationLifetime is null || _transcriptPresentationPendingScope != OpenCodeControlSyncScope.None)
+        {
+            return;
+        }
+
         EnsureTranscriptScrollViewer();
         var geometryChanged = TrackTranscriptScrollGeometry(_transcriptScrollViewer);
         RecordTranscriptScrollDiagnosticEvent("size-changed", geometryChanged);
@@ -224,13 +237,19 @@ public partial class OpenCodeControl
     private void QueueTranscriptSelectableTextFocusSuppressionCleanup()
     {
         var generation = _transcriptSelectableTextFocusGeneration;
-        Dispatcher.UIThread.Post(() =>
+        if (_transcriptPresentationLifetime is not { } lifetime)
         {
-            if (generation == _transcriptSelectableTextFocusGeneration && !_transcriptSelectableTextFocusInputActive)
+            return;
+        }
+
+        PostTranscriptPresentation(lifetime, () =>
+        {
+            if (generation == _transcriptSelectableTextFocusGeneration
+                && !_transcriptSelectableTextFocusInputActive)
             {
                 ClearTranscriptSelectableTextFocusSuppression();
             }
-        }, DispatcherPriority.Background);
+        });
     }
 
     private void ClearTranscriptSelectableTextFocusSuppression()
@@ -478,7 +497,9 @@ public partial class OpenCodeControl
 
     private void OnTranscriptScrollChanged(object? sender, ScrollChangedEventArgs e)
     {
-        if (sender is not ScrollViewer scrollViewer)
+        if (_transcriptPresentationLifetime is null
+            || _transcriptPresentationPendingScope != OpenCodeControlSyncScope.None
+            || sender is not ScrollViewer scrollViewer)
         {
             return;
         }
@@ -527,7 +548,11 @@ public partial class OpenCodeControl
 
     private void QueueTranscriptAutoFollow()
     {
-        if (_activeSession is null || !_transcriptBottomLocked || _transcriptUserScrollActive)
+        if (_transcriptPresentationLifetime is not { } lifetime
+            || _transcriptPresentationPendingScope != OpenCodeControlSyncScope.None
+            || _activeSession is null
+            || !_transcriptBottomLocked
+            || _transcriptUserScrollActive)
         {
             return;
         }
@@ -540,21 +565,21 @@ public partial class OpenCodeControl
         _transcriptFollowQueued = true;
         RecordTranscriptScrollDiagnosticEvent("follow-queued");
         var generation = _transcriptFollowGeneration;
-        Dispatcher.UIThread.Post(() =>
+        PostTranscriptPresentation(lifetime, () =>
         {
-            _transcriptFollowQueued = false;
             if (generation != _transcriptFollowGeneration)
             {
                 return;
             }
 
+            _transcriptFollowQueued = false;
             FollowTranscriptToBottomIfNeeded();
-        }, DispatcherPriority.Background);
+        });
     }
 
     private void FollowTranscriptToBottomIfNeeded(int pass = 0)
     {
-        if (!_transcriptBottomLocked || _transcriptUserScrollActive)
+        if (_transcriptPresentationLifetime is null || !_transcriptBottomLocked || _transcriptUserScrollActive)
         {
             return;
         }
@@ -566,13 +591,19 @@ public partial class OpenCodeControl
         if (_transcriptBottomLocked && !_transcriptUserScrollActive && pass < 4)
         {
             var generation = _transcriptFollowGeneration;
-            QueueTranscriptFollowCorrection(generation, 3);
+            if (_transcriptPresentationLifetime is { } lifetime)
+            {
+                QueueTranscriptFollowCorrection(generation, lifetime, 3);
+            }
         }
     }
 
-    private void QueueTranscriptFollowCorrection(long generation, int remainingPasses)
+    private void QueueTranscriptFollowCorrection(
+        long generation,
+        OpenCodeControlPresentationLifetime lifetime,
+        int remainingPasses)
     {
-        Dispatcher.UIThread.Post(() =>
+        PostTranscriptPresentation(lifetime, () =>
         {
             if (!_transcriptBottomLocked
                 || _transcriptUserScrollActive
@@ -584,9 +615,9 @@ public partial class OpenCodeControl
             ScrollTranscriptToBottom();
             if (remainingPasses > 1 && !IsTranscriptPinnedToBottom())
             {
-                QueueTranscriptFollowCorrection(generation, remainingPasses - 1);
+                QueueTranscriptFollowCorrection(generation, lifetime, remainingPasses - 1);
             }
-        }, DispatcherPriority.Background);
+        });
     }
 
     private void ScrollTranscriptToBottom()
@@ -630,7 +661,7 @@ public partial class OpenCodeControl
 
     private void QueueTranscriptAnchorRestore()
     {
-        if (_transcriptBottomLocked || _transcriptUserScrollActive)
+        if (_transcriptPresentationLifetime is not { } lifetime || _transcriptBottomLocked || _transcriptUserScrollActive)
         {
             return;
         }
@@ -647,28 +678,33 @@ public partial class OpenCodeControl
 
         _transcriptAnchorRestoreQueued = true;
         var generation = ++_transcriptAnchorGeneration;
-        QueueTranscriptAnchorRestore(generation, 0);
+        QueueTranscriptAnchorRestore(
+            generation,
+            lifetime,
+            0);
     }
 
-    private void QueueTranscriptAnchorRestore(long generation, int pass)
+    private void QueueTranscriptAnchorRestore(
+        long generation,
+        OpenCodeControlPresentationLifetime lifetime,
+        int pass)
     {
-        Dispatcher.UIThread.Post(() =>
+        PostTranscriptPresentation(lifetime, () =>
         {
             if (generation != _transcriptAnchorGeneration)
             {
-                _transcriptAnchorRestoreQueued = false;
                 return;
             }
 
             RestoreTranscriptViewportAnchorIfNeeded(captureAfterRestore: pass >= 2);
             if (pass < 2 && !_transcriptBottomLocked && !_transcriptUserScrollActive)
             {
-                QueueTranscriptAnchorRestore(generation, pass + 1);
+                QueueTranscriptAnchorRestore(generation, lifetime, pass + 1);
                 return;
             }
 
             _transcriptAnchorRestoreQueued = false;
-        }, DispatcherPriority.Background);
+        });
     }
 
     private void RestoreTranscriptViewportAnchorIfNeeded(bool captureAfterRestore)
@@ -795,6 +831,11 @@ public partial class OpenCodeControl
 
     private void BeginTranscriptUserScrollInput()
     {
+        if (_transcriptPresentationLifetime is not { } lifetime)
+        {
+            return;
+        }
+
         EnsureTranscriptScrollViewer();
         _transcriptUserScrollActive = true;
         _transcriptUserScrollPending = true;
@@ -804,7 +845,9 @@ public partial class OpenCodeControl
         _transcriptUserScrollStartBottomY = Math.Max(0, _transcriptScrollViewer.Extent.Height - _transcriptScrollViewer.Viewport.Height);
         RecordTranscriptScrollDiagnosticEvent("user-scroll-begin");
 
-        QueueTranscriptUserScrollIdleCheck(_transcriptUserScrollGeneration);
+        QueueTranscriptUserScrollIdleCheck(
+            _transcriptUserScrollGeneration,
+            lifetime);
     }
 
     private void PauseTranscriptAutoFollowForDetailInteraction()
@@ -852,9 +895,28 @@ public partial class OpenCodeControl
 
     private void QueueTranscriptDetailAnchorRestore(Control anchor, long generation, int pass)
     {
-        Dispatcher.UIThread.Post(() =>
+        if (_transcriptPresentationLifetime is not { } lifetime)
         {
-            if (generation != _transcriptDetailAnchorGeneration || !ReferenceEquals(_pendingTranscriptDetailAnchor, anchor))
+            return;
+        }
+
+        QueueTranscriptDetailAnchorRestore(
+            anchor,
+            generation,
+            lifetime,
+            pass);
+    }
+
+    private void QueueTranscriptDetailAnchorRestore(
+        Control anchor,
+        long generation,
+        OpenCodeControlPresentationLifetime lifetime,
+        int pass)
+    {
+        PostTranscriptPresentation(lifetime, () =>
+        {
+            if (generation != _transcriptDetailAnchorGeneration
+                || !ReferenceEquals(_pendingTranscriptDetailAnchor, anchor))
             {
                 return;
             }
@@ -862,23 +924,27 @@ public partial class OpenCodeControl
             RestoreTranscriptDetailAnchor(anchor);
             if (pass < 2)
             {
-                QueueTranscriptDetailAnchorRestore(anchor, generation, pass + 1);
+                QueueTranscriptDetailAnchorRestore(anchor, generation, lifetime, pass + 1);
                 return;
             }
 
-            QueueTranscriptDetailAnchorCleanup(generation);
-        }, DispatcherPriority.Background);
+            QueueTranscriptDetailAnchorCleanup(generation, lifetime);
+        });
     }
 
-    private void QueueTranscriptDetailAnchorCleanup(long generation)
+    private void QueueTranscriptDetailAnchorCleanup(
+        long generation,
+        OpenCodeControlPresentationLifetime lifetime)
     {
-        _ = ClearTranscriptDetailAnchorAfterDelayAsync(generation);
+        _ = ClearTranscriptDetailAnchorAfterDelayAsync(generation, lifetime);
     }
 
-    private async Task ClearTranscriptDetailAnchorAfterDelayAsync(long generation)
+    private async Task ClearTranscriptDetailAnchorAfterDelayAsync(
+        long generation,
+        OpenCodeControlPresentationLifetime lifetime)
     {
         await Task.Delay(500).ConfigureAwait(false);
-        await Dispatcher.UIThread.InvokeAsync(() =>
+        PostTranscriptPresentation(lifetime, () =>
         {
             if (generation == _transcriptDetailAnchorGeneration)
             {
@@ -938,14 +1004,20 @@ public partial class OpenCodeControl
             _transcriptViewportAnchor = null;
             _transcriptUserScrollPending = false;
             QueueTranscriptAutoFollow();
-            QueueTranscriptUserScrollIdleCheck(_transcriptUserScrollGeneration);
+            if (_transcriptPresentationLifetime is { } lifetime)
+            {
+                QueueTranscriptUserScrollIdleCheck(_transcriptUserScrollGeneration, lifetime);
+            }
             return true;
         }
 
         _transcriptBottomLocked = false;
         _transcriptUserScrollPending = false;
         CaptureTranscriptViewportAnchor(scrollViewer);
-        QueueTranscriptUserScrollIdleCheck(_transcriptUserScrollGeneration);
+        if (_transcriptPresentationLifetime is { } currentLifetime)
+        {
+            QueueTranscriptUserScrollIdleCheck(_transcriptUserScrollGeneration, currentLifetime);
+        }
         return true;
     }
 
@@ -1029,17 +1101,22 @@ public partial class OpenCodeControl
         }
     }
 
-    private void QueueTranscriptUserScrollIdleCheck(long generation)
+    private void QueueTranscriptUserScrollIdleCheck(
+        long generation,
+        OpenCodeControlPresentationLifetime lifetime)
     {
-        _ = EndTranscriptUserScrollInputAfterIdleAsync(generation);
+        _ = EndTranscriptUserScrollInputAfterIdleAsync(generation, lifetime);
     }
 
-    private async Task EndTranscriptUserScrollInputAfterIdleAsync(long generation)
+    private async Task EndTranscriptUserScrollInputAfterIdleAsync(
+        long generation,
+        OpenCodeControlPresentationLifetime lifetime)
     {
         await Task.Delay(250).ConfigureAwait(false);
-        await Dispatcher.UIThread.InvokeAsync(() =>
+        PostTranscriptPresentation(lifetime, () =>
         {
-            if (generation == _transcriptUserScrollGeneration && _transcriptUserScrollActive)
+            if (generation == _transcriptUserScrollGeneration
+                && _transcriptUserScrollActive)
             {
                 EndTranscriptUserScrollInput();
             }

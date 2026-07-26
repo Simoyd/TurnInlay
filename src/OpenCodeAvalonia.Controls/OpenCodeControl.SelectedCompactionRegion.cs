@@ -5,42 +5,75 @@ namespace OpenCodeAvalonia.Controls;
 
 public partial class OpenCodeControl
 {
-    private Task? _presentationPreSyncDrainTask;
-
     private void RequestSelectedCompactionRegionTransition(OpenCodeCompactionSummaryViewItem summary)
     {
-        RunUiAction(() => TransitionSelectedCompactionRegionAsync(summary));
+        if (_activeSession is not IOpenCodeTranscriptHistorySession history
+            || _transcriptPresentationLifetime is not { } presentationLifetime
+            || !IsCurrentTranscriptPresentationLifetime(presentationLifetime))
+        {
+            return;
+        }
+
+        _ = presentationLifetime.RunSelectedCompactionOperationAsync(
+            cancellationToken => TransitionSelectedCompactionRegionAsync(
+                summary,
+                history,
+                presentationLifetime,
+                cancellationToken));
     }
 
-    private async Task TransitionSelectedCompactionRegionAsync(OpenCodeCompactionSummaryViewItem summary)
+    private async Task TransitionSelectedCompactionRegionAsync(
+        OpenCodeCompactionSummaryViewItem summary,
+        IOpenCodeTranscriptHistorySession history,
+        OpenCodeControlPresentationLifetime presentationLifetime,
+        CancellationToken cancellationToken)
     {
-        if (_activeSession is not IOpenCodeTranscriptHistorySession history)
-        {
-            return;
-        }
-
-        if (!summary.IsExpanded)
-        {
-            await history.SelectCompactionRegionAsync(null).ConfigureAwait(false);
-            await history.DrainPresentationAsync().ConfigureAwait(false);
-            return;
-        }
-
-        if (summary.Descriptor is not { } descriptor
-            || !history.TranscriptBaseline.Regions.Contains(descriptor))
-        {
-            return;
-        }
-
         try
         {
-            var selection = history.SelectCompactionRegionAsync(descriptor);
-            await Dispatcher.UIThread.InvokeAsync(() => summary.ApplySelectedRegion(history.SelectedCompactionRegion));
+            if (!summary.IsExpanded)
+            {
+                await history.SelectCompactionRegionAsync(null, cancellationToken).ConfigureAwait(false);
+                await history.DrainPresentationAsync(cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
+            if (summary.Descriptor is not { } descriptor
+                || !history.TranscriptBaseline.Regions.Contains(descriptor))
+            {
+                return;
+            }
+
+            var selection = history.SelectCompactionRegionAsync(
+                descriptor,
+                cancellationToken);
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (IsCurrentTranscriptPresentationLifetime(presentationLifetime))
+                {
+                    summary.ApplySelectedRegion(history.SelectedCompactionRegion);
+                }
+            }, DispatcherPriority.Background);
             await selection.ConfigureAwait(false);
-            await Dispatcher.UIThread.InvokeAsync(() => summary.ApplySelectedRegion(history.SelectedCompactionRegion));
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (IsCurrentTranscriptPresentationLifetime(presentationLifetime))
+                {
+                    summary.ApplySelectedRegion(history.SelectedCompactionRegion);
+                }
+            }, DispatcherPriority.Background);
         }
         catch (OperationCanceledException)
         {
+        }
+        catch (Exception ex)
+        {
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (IsCurrentTranscriptPresentationLifetime(presentationLifetime))
+                {
+                    RaiseError(ex);
+                }
+            }, DispatcherPriority.Background);
         }
     }
 
@@ -56,59 +89,94 @@ public partial class OpenCodeControl
 
     private void RevalidateSelectedCompactionPresentation()
     {
-        var drain = BeginPresentationDrainIfInvalid(out _);
-        if (drain is not null)
+        if (_transcriptPresentationLifetime is { } lifetime)
         {
-            RunUiAction(() => CompleteStandalonePresentationDrainAsync(drain));
+            ResetSelectedCompactionIfInvalid(lifetime);
         }
     }
 
-    private async Task CompleteStandalonePresentationDrainAsync(Task drain)
+    private static bool RequiresSelectedCompactionRevalidation(OpenCodeControlSyncScope scope) =>
+        scope.HasFlag(OpenCodeControlSyncScope.Transcript)
+        || scope.HasFlag(OpenCodeControlSyncScope.State)
+        || scope.HasFlag(OpenCodeControlSyncScope.Capabilities);
+
+    private void ResetSelectedCompactionIfInvalid(OpenCodeControlPresentationLifetime lifetime)
+    {
+        var summaries = EnumerateCompactionSummaries().Where(static summary => summary.IsExpanded).ToArray();
+        if (summaries.Length == 0
+            || EffectiveFeatureToggles().ShowCompactionRecall
+            && _activeSession?.Capabilities.SupportsCompactionRecall == true)
+        {
+            return;
+        }
+
+        var messageIds = summaries
+            .SelectMany(static summary => summary.Messages)
+            .Select(static message => message.Id)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        foreach (var summary in summaries)
+        {
+            _viewModel.DiscardNestedTranscriptExpansionState(summary.Messages);
+            summary.ResetVolatileState();
+        }
+
+        var history = _activeSession as IOpenCodeTranscriptHistorySession;
+        var renderDrain = _viewModel.RetireMessageRenderStatesAsync(messageIds);
+        _ = lifetime.RunSelectedCompactionOperationAsync(
+            cancellationToken => CompleteSelectedCompactionResetAsync(
+                lifetime,
+                history,
+                renderDrain,
+                cancellationToken));
+    }
+
+    private async Task CompleteSelectedCompactionResetAsync(
+        OpenCodeControlPresentationLifetime lifetime,
+        IOpenCodeTranscriptHistorySession? history,
+        Task renderDrain,
+        CancellationToken cancellationToken)
     {
         try
         {
-            await drain.ConfigureAwait(false);
+            if (history is not null && IsCurrentTranscriptPresentationLifetime(lifetime))
+            {
+                try
+                {
+                    await history.SelectCompactionRegionAsync(null, cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                }
+            }
+
+            await renderDrain.ConfigureAwait(false);
         }
-        finally
+        catch (Exception ex)
         {
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
-                if (ReferenceEquals(_presentationPreSyncDrainTask, drain))
+                if (IsCurrentTranscriptPresentationLifetime(lifetime))
                 {
-                    _presentationPreSyncDrainTask = null;
+                    RaiseError(ex);
                 }
-            });
+            }, DispatcherPriority.Background);
         }
-    }
-
-    private Task? BeginPresentationDrainIfInvalid(out bool started)
-    {
-        started = false;
-        var hasExpandedSummary = EnumerateCompactionSummaries().Any(static summary => summary.IsExpanded);
-        if (!hasExpandedSummary
-            || _isAttachedToVisualTree
-            && IsEffectivelyVisible
-            && EffectiveFeatureToggles().ShowCompactionRecall
-            && _activeSession?.Capabilities.SupportsCompactionRecall == true)
-        {
-            return null;
-        }
-
-        if (_presentationPreSyncDrainTask is not null)
-        {
-            return _presentationPreSyncDrainTask;
-        }
-
-        started = true;
-        return _presentationPreSyncDrainTask = DrainPresentationAsync();
     }
 
     public async Task DrainPresentationAsync()
     {
-        if (_activeSession is IOpenCodeTranscriptHistorySession history)
+        var presentationLifetime = _transcriptPresentationLifetime;
+        var history = _activeSession as IOpenCodeTranscriptHistorySession;
+        if (history is not null)
         {
             await history.SelectCompactionRegionAsync(null).ConfigureAwait(false);
             await history.DrainPresentationAsync().ConfigureAwait(false);
+        }
+
+        if (presentationLifetime is not null)
+        {
+            await presentationLifetime.DrainSelectedCompactionOperationAsync().ConfigureAwait(false);
         }
 
         Task renderDrain = Task.CompletedTask;

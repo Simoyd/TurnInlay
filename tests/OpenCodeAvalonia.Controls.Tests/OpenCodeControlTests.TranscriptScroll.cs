@@ -267,7 +267,9 @@ const shortLine = 1;
             {
                 Session = fakeSession,
             };
+            await using var mount = MountControlForPresentation(control, fakeSession);
             var messages = ReadViewModelMessages(control);
+            await WaitUntilAsync(() => messages.Count() == 180, TimeSpan.FromSeconds(2));
             Assert.Equal(180, messages.Count());
 
             var itemsSource = Assert.IsAssignableFrom<INotifyCollectionChanged>(messages);
@@ -299,8 +301,6 @@ const shortLine = 1;
             Assert.DoesNotContain(NotifyCollectionChangedAction.Reset, collectionActions);
             Assert.Equal("assistant streaming final", ReadFirstStringSegment(after[^1], "TextSegments"));
 
-            await control.ResetAsync();
-            await fakeSession.DisposeAsync();
             return true;
         }, CancellationToken.None);
     }
@@ -368,7 +368,9 @@ const shortLine = 1;
             {
                 Session = fakeSession,
             };
+            await using var mount = MountControlForPresentation(control, fakeSession);
             var messages = ReadViewModelMessages(control);
+            await WaitUntilAsync(() => messages.Count() == 120, TimeSpan.FromSeconds(2));
             Assert.Equal(120, messages.Count());
 
             var itemsSource = Assert.IsAssignableFrom<INotifyCollectionChanged>(messages);
@@ -389,8 +391,6 @@ const shortLine = 1;
             Assert.DoesNotContain(NotifyCollectionChangedAction.Reset, collectionActions);
             Assert.True(ReadBoolProperty(after[^1], "HasCompactionMarkers"));
 
-            await control.ResetAsync();
-            await fakeSession.DisposeAsync();
             return true;
         }, CancellationToken.None);
     }

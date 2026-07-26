@@ -193,13 +193,27 @@ public partial class OpenCodeControl
 
     private void UpdateThinkingAnimation()
     {
+        if (_transcriptPresentationLifetime is null)
+        {
+            _thinkingAnimationTimer.Stop();
+            _thinkingAnimationFrame = 0;
+            return;
+        }
+
         if (_viewModel.IsThinking)
         {
             if (!_thinkingAnimationTimer.IsEnabled)
             {
                 _thinkingAnimationFrame = 0;
                 _viewModel.ResetThinkingIndicatorFrame();
-                _thinkingAnimationTimer.Start();
+                var lifetime = _transcriptPresentationLifetime;
+                var timer = new Avalonia.Threading.DispatcherTimer(DispatcherPriority.Background)
+                {
+                    Interval = TimeSpan.FromMilliseconds(450),
+                };
+                timer.Tick += (_, _) => OnThinkingAnimationTick(timer, lifetime);
+                _thinkingAnimationTimer = timer;
+                timer.Start();
             }
 
             return;
@@ -214,11 +228,19 @@ public partial class OpenCodeControl
         _viewModel.ResetThinkingIndicatorFrame();
     }
 
-    private void OnThinkingAnimationTick(object? sender, EventArgs e)
+    private void OnThinkingAnimationTick(
+        Avalonia.Threading.DispatcherTimer timer,
+        OpenCodeControlPresentationLifetime? lifetime)
     {
-        if (!_viewModel.IsThinking)
+        if (!ReferenceEquals(timer, _thinkingAnimationTimer)
+            || !IsCurrentTranscriptPresentationLifetime(lifetime)
+            || !_viewModel.IsThinking)
         {
-            UpdateThinkingAnimation();
+            timer.Stop();
+            if (ReferenceEquals(timer, _thinkingAnimationTimer))
+            {
+                UpdateThinkingAnimation();
+            }
             return;
         }
 

@@ -9,23 +9,24 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
     [Trait("Risk", "TranscriptRendering")]
     public async Task GetOrScheduleRunsOneMarkdownRenderPerKeyAndCoalescesPendingText()
     {
-        var renderer = new ControlledMarkdownRenderer();
+        using var renderer = new ControlledMarkdownRenderer();
         var completedMessages = new List<string>();
+        await using var lifetime = new OpenCodeControlPresentationLifetime(null);
         var coordinator = new OpenCodeStreamingMarkdownRenderCoordinator(
-            (messageId, continueRendering) =>
+            completion =>
             {
                 lock (completedMessages)
                 {
-                    completedMessages.Add(messageId);
+                    completedMessages.Add(completion.MessageId);
                 }
 
-                continueRendering();
+                completion.Complete(true);
             },
             renderer.Render);
 
-        var firstFallback = coordinator.GetOrSchedule("msg", 0, "# first");
-        coordinator.GetOrSchedule("msg", 0, "# second");
-        coordinator.GetOrSchedule("msg", 0, "# third");
+        var firstFallback = coordinator.GetOrSchedule("msg", 0, "# first", lifetime);
+        coordinator.GetOrSchedule("msg", 0, "# second", lifetime);
+        coordinator.GetOrSchedule("msg", 0, "# third", lifetime);
 
         var first = await renderer.WaitForStartAsync("# first");
         Assert.Equal("# first", first.Markdown);
@@ -39,39 +40,43 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
         Assert.Equal(2, renderer.StartCount);
         Assert.Equal(1, renderer.MaxConcurrentRenders);
         Assert.DoesNotContain("# second", renderer.StartedMarkdown);
-        Assert.Contains("msg", Snapshot(completedMessages));
         third.Complete();
+        await WaitUntilAsync(() => Snapshot(completedMessages).Contains("msg"), TimeSpan.FromSeconds(2));
     }
 
     [Fact]
     [Trait("Risk", "TranscriptRendering")]
     public async Task NotificationContinuationStartsLatestPendingTextObservedDuringCallback()
     {
-        var renderer = new ControlledMarkdownRenderer();
+        using var renderer = new ControlledMarkdownRenderer();
+        await using var lifetime = new OpenCodeControlPresentationLifetime(null);
         OpenCodeStreamingMarkdownRenderCoordinator? coordinator = null;
         var updatedDuringNotification = false;
         coordinator = new OpenCodeStreamingMarkdownRenderCoordinator(
-            (_, continueRendering) =>
+            completion =>
             {
                 if (!updatedDuringNotification)
                 {
                     updatedDuringNotification = true;
-                    coordinator!.GetOrSchedule("msg", 0, "# third");
+                    coordinator!.GetOrSchedule("msg", 0, "# second", lifetime);
+                    coordinator!.GetOrSchedule("msg", 0, "# third", lifetime);
                 }
 
-                continueRendering();
+                completion.Complete(true);
             },
             renderer.Render);
 
-        coordinator.GetOrSchedule("msg", 0, "# first");
+        coordinator.GetOrSchedule("msg", 0, "# first", lifetime);
         var first = await renderer.WaitForStartAsync("# first");
-        coordinator.GetOrSchedule("msg", 0, "# second");
 
         first.Complete();
+        var second = await renderer.WaitForStartAsync("# second");
+        Assert.DoesNotContain("# third", renderer.StartedMarkdown);
+        second.Complete();
         var third = await renderer.WaitForStartAsync("# third");
 
-        Assert.Equal(2, renderer.StartCount);
-        Assert.DoesNotContain("# second", renderer.StartedMarkdown);
+        Assert.Equal(3, renderer.StartCount);
+        Assert.Equal(["# first", "# second", "# third"], renderer.StartedMarkdown);
         third.Complete();
     }
 
@@ -133,21 +138,22 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
 
     [Fact]
     [Trait("Risk", "TranscriptRendering")]
-    public async Task CompletedIntermediateRenderIsReturnedBeforeLatestPendingRenderFinishes()
+    public async Task StaleIntermediateRenderIsNotReturnedWhileLatestPendingRenderFinishes()
     {
-        var renderer = new ControlledMarkdownRenderer();
-        var coordinator = new OpenCodeStreamingMarkdownRenderCoordinator((_, continueRendering) => continueRendering(), renderer.Render);
+        using var renderer = new ControlledMarkdownRenderer();
+        await using var lifetime = new OpenCodeControlPresentationLifetime(null);
+        var coordinator = new OpenCodeStreamingMarkdownRenderCoordinator(completion => completion.Complete(true), renderer.Render);
 
-        coordinator.GetOrSchedule("msg", 0, "# first");
+        coordinator.GetOrSchedule("msg", 0, "# first", lifetime);
         var first = await renderer.WaitForStartAsync("# first");
-        coordinator.GetOrSchedule("msg", 0, "# final");
+        coordinator.GetOrSchedule("msg", 0, "# final", lifetime);
 
         first.Complete();
         var final = await renderer.WaitForStartAsync("# final");
 
-        var visibleIntermediate = coordinator.GetOrSchedule("msg", 0, "# final");
+        var visibleFallback = coordinator.GetOrSchedule("msg", 0, "# final", lifetime);
 
-        Assert.Equal("first", Assert.Single(visibleIntermediate.Blocks).Text);
+        Assert.Equal("# final", Assert.Single(visibleFallback.Blocks).Text);
         Assert.Equal(2, renderer.StartCount);
         Assert.Equal(1, renderer.MaxConcurrentRenders);
         final.Complete();
@@ -155,26 +161,27 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
 
     [Fact]
     [Trait("Risk", "TranscriptRendering")]
-    public async Task NotificationContinuationCanBeDelayedUntilIntermediateRenderIsObserved()
+    public async Task NotificationCompletionCanDelayTheLatestSuccessorWithoutPublishingStaleText()
     {
-        var renderer = new ControlledMarkdownRenderer();
-        Action? continueRendering = null;
+        using var renderer = new ControlledMarkdownRenderer();
+        await using var lifetime = new OpenCodeControlPresentationLifetime(null);
+        OpenCodeStreamingMarkdownRenderCompletion? completion = null;
         var coordinator = new OpenCodeStreamingMarkdownRenderCoordinator(
-            (_, continuation) => continueRendering = continuation,
+            available => completion = available,
             renderer.Render);
 
-        coordinator.GetOrSchedule("msg", 0, "# first");
+        coordinator.GetOrSchedule("msg", 0, "# first", lifetime);
         var first = await renderer.WaitForStartAsync("# first");
-        coordinator.GetOrSchedule("msg", 0, "# final");
 
         first.Complete();
-        await WaitUntilAsync(() => continueRendering is not null, TimeSpan.FromSeconds(2));
+        await WaitUntilAsync(() => completion is not null, TimeSpan.FromSeconds(2));
+        coordinator.GetOrSchedule("msg", 0, "# final", lifetime);
 
         Assert.Equal(1, renderer.StartCount);
-        var visibleIntermediate = coordinator.GetOrSchedule("msg", 0, "# final");
-        Assert.Equal("first", Assert.Single(visibleIntermediate.Blocks).Text);
+        var visibleFallback = coordinator.GetOrSchedule("msg", 0, "# final", lifetime);
+        Assert.Equal("# final", Assert.Single(visibleFallback.Blocks).Text);
 
-        continueRendering!();
+        completion!.Complete(true);
         var final = await renderer.WaitForStartAsync("# final");
 
         Assert.Equal(2, renderer.StartCount);
@@ -185,21 +192,22 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
     [Trait("Risk", "TranscriptRendering")]
     public async Task ClearDiscardsStaleInFlightResult()
     {
-        var renderer = new ControlledMarkdownRenderer();
+        using var renderer = new ControlledMarkdownRenderer();
         var completedMessages = new List<string>();
+        await using var lifetime = new OpenCodeControlPresentationLifetime(null);
         var coordinator = new OpenCodeStreamingMarkdownRenderCoordinator(
-            (messageId, continueRendering) =>
+            completion =>
             {
                 lock (completedMessages)
                 {
-                    completedMessages.Add(messageId);
+                    completedMessages.Add(completion.MessageId);
                 }
 
-                continueRendering();
+                completion.Complete(true);
             },
             renderer.Render);
 
-        coordinator.GetOrSchedule("msg", 0, "# stale");
+        coordinator.GetOrSchedule("msg", 0, "# stale", lifetime);
         var stale = await renderer.WaitForStartAsync("# stale");
 
         var drain = coordinator.ClearAsync();
@@ -207,10 +215,9 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
         stale.Complete();
         await drain;
 
-        await Task.Delay(50);
-
         Assert.Empty(Snapshot(completedMessages));
-        var freshFallback = coordinator.GetOrSchedule("msg", 0, "# fresh");
+        await using var freshLifetime = new OpenCodeControlPresentationLifetime(null);
+        var freshFallback = coordinator.GetOrSchedule("msg", 0, "# fresh", freshLifetime);
         var fresh = await renderer.WaitForStartAsync("# fresh");
 
         Assert.Equal("# fresh", Assert.Single(freshFallback.Blocks).Text);
@@ -223,31 +230,31 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
     [Trait("Risk", "TranscriptRendering")]
     public async Task ClearDiscardsStaleInFlightResultWhenSameKeyAndTextAreReused()
     {
-        var renderer = new ControlledMarkdownRenderer();
+        using var renderer = new ControlledMarkdownRenderer();
         var completedMessages = new List<string>();
+        await using var lifetime = new OpenCodeControlPresentationLifetime(null);
         var coordinator = new OpenCodeStreamingMarkdownRenderCoordinator(
-            (messageId, continueRendering) =>
+            completion =>
             {
                 lock (completedMessages)
                 {
-                    completedMessages.Add(messageId);
+                    completedMessages.Add(completion.MessageId);
                 }
 
-                continueRendering();
+                completion.Complete(true);
             },
             renderer.Render);
 
-        coordinator.GetOrSchedule("msg", 0, "# same");
+        coordinator.GetOrSchedule("msg", 0, "# same", lifetime);
         var stale = await renderer.WaitForStartAsync("# same", occurrence: 1);
 
         var drain = coordinator.ClearAsync();
         Assert.False(drain.IsCompleted);
         stale.Complete();
         await drain;
-        coordinator.GetOrSchedule("msg", 0, "# same");
+        await using var freshLifetime = new OpenCodeControlPresentationLifetime(null);
+        coordinator.GetOrSchedule("msg", 0, "# same", freshLifetime);
         var fresh = await renderer.WaitForStartAsync("# same", occurrence: 2);
-
-        await Task.Delay(50);
 
         Assert.Empty(Snapshot(completedMessages));
         fresh.Complete();
@@ -255,6 +262,161 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
             () => Snapshot(completedMessages).SequenceEqual(["msg"]),
             TimeSpan.FromSeconds(5));
         Assert.Equal(["msg"], Snapshot(completedMessages));
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task RemoveAndRecreateSameKeyRejectsTheOldSlotIncarnation()
+    {
+        using var renderer = new ControlledMarkdownRenderer();
+        var completions = new List<OpenCodeStreamingMarkdownRenderCompletion>();
+        var coordinator = new OpenCodeStreamingMarkdownRenderCoordinator(
+            completion =>
+            {
+                lock (completions)
+                {
+                    completions.Add(completion);
+                }
+
+                completion.Complete(true);
+            },
+            renderer.Render);
+        await using var oldLifetime = new OpenCodeControlPresentationLifetime(null);
+        await using var freshLifetime = new OpenCodeControlPresentationLifetime(null);
+
+        coordinator.GetOrSchedule("msg", 0, "# same", oldLifetime);
+        var old = await renderer.WaitForStartAsync("# same", occurrence: 1);
+        var oldDrain = coordinator.RemoveAsync("msg");
+        coordinator.GetOrSchedule("msg", 0, "# same", freshLifetime);
+        var fresh = await renderer.WaitForStartAsync("# same", occurrence: 2);
+
+        old.Complete();
+        await oldDrain;
+        Assert.Empty(Snapshot(completions));
+
+        fresh.Complete();
+        await WaitUntilAsync(() => Snapshot(completions).Length == 1, TimeSpan.FromSeconds(2));
+
+        var completion = Assert.Single(Snapshot(completions));
+        Assert.Same(freshLifetime, completion.Lifetime);
+        Assert.True(coordinator.TryAcceptCompletion(completion));
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task PendingPublicationSurvivesTrimPressureThenReturnsToNormalEviction()
+    {
+        OpenCodeStreamingMarkdownRenderCompletion? protectedCompletion = null;
+        var completedCount = 0;
+        await using var lifetime = new OpenCodeControlPresentationLifetime(null);
+        OpenCodeStreamingMarkdownRenderCoordinator? coordinator = null;
+        coordinator = new OpenCodeStreamingMarkdownRenderCoordinator(
+            completion =>
+            {
+                if (string.Equals(completion.MessageId, "protected", StringComparison.Ordinal))
+                {
+                    protectedCompletion = completion;
+                    return;
+                }
+
+                Interlocked.Increment(ref completedCount);
+                coordinator!.GetOrSchedule(
+                    completion.MessageId,
+                    completion.BlockOrdinal,
+                    completion.Markdown,
+                    lifetime);
+                completion.Complete(true);
+            });
+        coordinator.GetOrSchedule("protected", 0, "# protected", lifetime);
+        await WaitUntilAsync(() => protectedCompletion is not null, TimeSpan.FromSeconds(2));
+
+        for (var index = 0; index < 80; index++)
+        {
+            coordinator.GetOrSchedule($"pressure-a-{index}", 0, $"# pressure {index}", lifetime);
+        }
+
+        await WaitUntilAsync(() => Volatile.Read(ref completedCount) == 80, TimeSpan.FromSeconds(5));
+        var firstProtectedCompletion = protectedCompletion!;
+        Assert.True(coordinator.TryAcceptCompletion(firstProtectedCompletion));
+        firstProtectedCompletion.Complete(true);
+        var protectedResult = coordinator.GetOrSchedule("protected", 0, "# protected", lifetime);
+        Assert.Equal("protected", Assert.Single(protectedResult.Blocks).Text);
+
+        for (var index = 0; index < 80; index++)
+        {
+            coordinator.GetOrSchedule($"pressure-b-{index}", 0, $"# later {index}", lifetime);
+        }
+
+        await WaitUntilAsync(() => Volatile.Read(ref completedCount) == 160, TimeSpan.FromSeconds(5));
+        var evictedFallback = coordinator.GetOrSchedule("protected", 0, "# protected", lifetime);
+        Assert.Equal("# protected", Assert.Single(evictedFallback.Blocks).Text);
+        await WaitUntilAsync(
+            () => protectedCompletion is not null && !ReferenceEquals(protectedCompletion, firstProtectedCompletion),
+            TimeSpan.FromSeconds(2));
+        Assert.True(coordinator.TryAcceptCompletion(protectedCompletion!));
+        protectedCompletion!.Complete(true);
+        var rematerialized = coordinator.GetOrSchedule("protected", 0, "# protected", lifetime);
+        Assert.Equal("protected", Assert.Single(rematerialized.Blocks).Text);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task SameMessageDistinctBlockOrdinalsRetainIndependentRenderIdentity()
+    {
+        using var renderer = new ControlledMarkdownRenderer();
+        var completions = new List<OpenCodeStreamingMarkdownRenderCompletion>();
+        await using var lifetime = new OpenCodeControlPresentationLifetime(null);
+        var coordinator = new OpenCodeStreamingMarkdownRenderCoordinator(
+            completion =>
+            {
+                lock (completions)
+                {
+                    completions.Add(completion);
+                }
+
+                completion.Complete(true);
+            },
+            renderer.Render);
+
+        coordinator.GetOrSchedule("msg", 0, "# first block", lifetime);
+        coordinator.GetOrSchedule("msg", 1, "# second block", lifetime);
+        var first = await renderer.WaitForStartAsync("# first block");
+        var second = await renderer.WaitForStartAsync("# second block");
+        first.Complete();
+        second.Complete();
+        await WaitUntilAsync(() => Snapshot(completions).Length == 2, TimeSpan.FromSeconds(2));
+
+        var published = Snapshot(completions).OrderBy(static completion => completion.BlockOrdinal).ToArray();
+        Assert.Equal([0, 1], published.Select(static completion => completion.BlockOrdinal).ToArray());
+        Assert.Equal(["# first block", "# second block"], published.Select(static completion => completion.Markdown).ToArray());
+        Assert.All(published, completion => Assert.True(coordinator.TryAcceptCompletion(completion)));
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task RendererFailurePublishesExactPlainFallbackAndDoesNotLoseLatestRequest()
+    {
+        var completions = new List<OpenCodeStreamingMarkdownRenderCompletion>();
+        await using var lifetime = new OpenCodeControlPresentationLifetime(null);
+        var coordinator = new OpenCodeStreamingMarkdownRenderCoordinator(
+            completion =>
+            {
+                lock (completions)
+                {
+                    completions.Add(completion);
+                }
+
+                completion.Complete(true);
+            },
+            markdown => throw new InvalidOperationException(markdown));
+
+        coordinator.GetOrSchedule("msg", 0, "# latest", lifetime);
+        await WaitUntilAsync(() => Snapshot(completions).Length == 1, TimeSpan.FromSeconds(2));
+
+        var completion = Assert.Single(Snapshot(completions));
+        Assert.True(coordinator.TryAcceptCompletion(completion));
+        var result = coordinator.GetOrSchedule("msg", 0, "# latest", lifetime);
+        Assert.Equal("# latest", Assert.Single(result.Blocks).Text);
     }
 
     private static OpenCodeMessageRenderState InvokeGetOrCreateRenderState(
@@ -292,11 +454,12 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
         Assert.True(predicate(), "Timed out waiting for condition.");
     }
 
-    private sealed class ControlledMarkdownRenderer
+    private sealed class ControlledMarkdownRenderer : IDisposable
     {
         private readonly object _gate = new();
         private readonly List<RenderCall> _calls = new();
         private int _activeRenders;
+        private bool _disposed;
 
         public int StartCount
         {
@@ -327,6 +490,12 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
             var call = new RenderCall(markdown);
             lock (_gate)
             {
+                if (_disposed)
+                {
+                    call.Dispose();
+                    throw new ObjectDisposedException(nameof(ControlledMarkdownRenderer));
+                }
+
                 _calls.Add(call);
                 _activeRenders++;
                 MaxConcurrentRenders = Math.Max(MaxConcurrentRenders, _activeRenders);
@@ -400,9 +569,35 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
                 }
             });
         }
+
+        public void Dispose()
+        {
+            RenderCall[] calls;
+            lock (_gate)
+            {
+                if (_disposed)
+                {
+                    return;
+                }
+
+                _disposed = true;
+                calls = _calls.ToArray();
+            }
+
+            foreach (var call in calls)
+            {
+                call.Complete();
+            }
+
+            WaitForActiveRenderCountAsync(0).GetAwaiter().GetResult();
+            foreach (var call in calls)
+            {
+                call.Dispose();
+            }
+        }
     }
 
-    private sealed class RenderCall
+    private sealed class RenderCall : IDisposable
     {
         private readonly ManualResetEventSlim _complete = new();
 
@@ -425,5 +620,7 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
                 throw new TimeoutException($"Timed out waiting to complete render: {Markdown}");
             }
         }
+
+        public void Dispose() => _complete.Dispose();
     }
 }

@@ -738,6 +738,8 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     public void SyncFromSession(
         IOpenCodeSession session,
         OpenCodeControlSyncScope scope,
+        bool synchronizeTranscriptPresentation,
+        OpenCodeControlPresentationLifetime? presentationLifetime,
         IReadOnlyList<OpenCodeSessionBoundTask> sessionBoundTasks,
         OpenCodeFeatureToggles toggles,
         bool diagnosticsEnabled,
@@ -746,6 +748,9 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         bool allowMonitorChildSessionApprovalActions,
         string? fixedHeaderTitle)
     {
+        _streamingMarkdownPresentationLifetime = synchronizeTranscriptPresentation
+            ? presentationLifetime
+            : null;
         if (scope == OpenCodeControlSyncScope.None)
         {
             return;
@@ -796,11 +801,11 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             || scope.HasFlag(OpenCodeControlSyncScope.State)
             || scope.HasFlag(OpenCodeControlSyncScope.TaskProgress)
             || scope.HasFlag(OpenCodeControlSyncScope.Capabilities);
-        if (requiresFullMessageSync)
+        if (synchronizeTranscriptPresentation && requiresFullMessageSync)
         {
             SyncMessages(session, sessionBoundTasks, toggles, diagnosticsEnabled);
         }
-        else if (scope.HasFlag(OpenCodeControlSyncScope.ToolActivity))
+        else if (synchronizeTranscriptPresentation && scope.HasFlag(OpenCodeControlSyncScope.ToolActivity))
         {
             SyncTaskActivityTranscriptRows(session, sessionBoundTasks, toggles, diagnosticsEnabled);
         }
@@ -815,7 +820,11 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             || scope.HasFlag(OpenCodeControlSyncScope.Capabilities))
         {
             var showChildSessionNavigation = toggles.ShowChildSessions;
-            SyncToolChildSessionNavigationTargets(sessionBoundTasks, showChildSessionNavigation);
+            if (synchronizeTranscriptPresentation)
+            {
+                SyncToolChildSessionNavigationTargets(sessionBoundTasks, showChildSessionNavigation);
+            }
+
             SyncCollection(ActiveToolActivityChips, CreateActiveToolActivityChips(session, sessionBoundTasks, showChildSessionNavigation));
         }
 
@@ -830,12 +839,14 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             SyncTaskProgress(session, toggles);
         }
 
-        if (scope.HasFlag(OpenCodeControlSyncScope.Transcript) || scope.HasFlag(OpenCodeControlSyncScope.Capabilities))
+        if (synchronizeTranscriptPresentation
+            && (scope.HasFlag(OpenCodeControlSyncScope.Transcript) || scope.HasFlag(OpenCodeControlSyncScope.Capabilities)))
         {
             SyncMessageRuntimeSourceActions(session);
         }
 
-        if (scope.HasFlag(OpenCodeControlSyncScope.State) || scope.HasFlag(OpenCodeControlSyncScope.Transcript))
+        if (synchronizeTranscriptPresentation
+            && (scope.HasFlag(OpenCodeControlSyncScope.State) || scope.HasFlag(OpenCodeControlSyncScope.Transcript)))
         {
             SyncInlineThinkingIndicator(scope.HasFlag(OpenCodeControlSyncScope.Transcript));
         }
@@ -1546,9 +1557,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             ReplacementContext = OpenCodeTranscriptToolReplacementContext.Create(session, projected, CanShowTaskProgress(toggles, capabilities), sessionBoundTasks),
         };
         var suppressEmptyAssistantNoticeMessageId = ResolveLiveEmptyAssistantNoticeSuppressionMessageId(projected, sessionState);
-        var streamingMarkdownMessageId = session is IOpenCodeTranscriptHistorySession
-            ? null
-            : ResolveStreamingMarkdownMessageId(projected, sessionState, renderOptions);
+        var streamingMarkdownMessageId = ResolveStreamingMarkdownMessageId(projected, sessionState, renderOptions);
         var beforeTail = Messages.LastOrDefault();
         var beforeTailId = beforeTail?.Id;
         var beforeTailFingerprint = beforeTail?.HasRenderState == true ? (int?)beforeTail.RenderFingerprint : null;
@@ -1619,9 +1628,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             ReplacementContext = OpenCodeTranscriptToolReplacementContext.Create(session, projected, CanShowTaskProgress(toggles, capabilities), sessionBoundTasks),
         };
         var suppressEmptyAssistantNoticeMessageId = ResolveLiveEmptyAssistantNoticeSuppressionMessageId(projected, sessionState);
-        var streamingMarkdownMessageId = session is IOpenCodeTranscriptHistorySession
-            ? null
-            : ResolveStreamingMarkdownMessageId(projected, sessionState, renderOptions);
+        var streamingMarkdownMessageId = ResolveStreamingMarkdownMessageId(projected, sessionState, renderOptions);
         var beforeTail = Messages.LastOrDefault();
         var beforeTailId = beforeTail?.Id;
         var beforeTailFingerprint = beforeTail?.HasRenderState == true ? (int?)beforeTail.RenderFingerprint : null;

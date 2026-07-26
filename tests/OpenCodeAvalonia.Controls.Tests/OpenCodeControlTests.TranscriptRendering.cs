@@ -2224,8 +2224,9 @@ Safe paragraph.
             {
                 Session = fakeSession,
             };
+            await using var mount = MountControlForPresentation(control, fakeSession);
 
-            await Task.Delay(75);
+            await WaitUntilAsync(() => ReadViewModelMessages(control).Count() == 1, TimeSpan.FromSeconds(2));
 
             Assert.NotNull(control.DataContext);
             var messages = ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages").ToArray();
@@ -2237,7 +2238,6 @@ Safe paragraph.
             Assert.Contains("CodeBlock", blockKinds);
             Assert.DoesNotContain("# Markdown Test", ReadBlockDisplayText(message, 0), StringComparison.Ordinal);
 
-            await fakeSession.DisposeAsync();
             return true;
         }, CancellationToken.None);
     }
@@ -2248,27 +2248,39 @@ Safe paragraph.
         await _session.Dispatch(async () =>
         {
             var fakeSession = FakeSession.CreateMarkdownMessage();
-            var control = new OpenCodeControl
+            var viewModel = new OpenCodeControlViewModel();
+            await using var lifetime = new OpenCodeControlPresentationLifetime(fakeSession);
+            try
             {
-                Session = fakeSession,
-                FeatureToggles = new OpenCodeFeatureToggles
-                {
-                    ShowMarkdown = false,
-                },
-            };
+                viewModel.SyncFromSession(
+                    fakeSession,
+                    OpenCodeControlSyncScope.All,
+                    true,
+                    lifetime,
+                    Array.Empty<OpenCodeSessionBoundTask>(),
+                    new OpenCodeFeatureToggles
+                    {
+                        ShowMarkdown = false,
+                    },
+                    diagnosticsEnabled: false,
+                    allowUserInput: true,
+                    allowMutationAffordances: true,
+                    allowMonitorChildSessionApprovalActions: false,
+                    fixedHeaderTitle: null);
 
-            await Task.Delay(75);
+                var message = Assert.Single(viewModel.Messages);
+                var blockKinds = ReadBlockKinds(message);
 
-            Assert.NotNull(control.DataContext);
-            var messages = ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages").ToArray();
-            var message = Assert.Single(messages);
-            var blockKinds = ReadBlockKinds(message);
+                Assert.Single(blockKinds);
+                Assert.Equal("Paragraph", blockKinds[0]);
+                Assert.Contains("# Build Plan", ReadBlockDisplayText(message, 0), StringComparison.Ordinal);
+            }
+            finally
+            {
+                await viewModel.DetachAndRetireAllRenderStatesAsync();
+                await fakeSession.DisposeAsync();
+            }
 
-            Assert.Single(blockKinds);
-            Assert.Equal("Paragraph", blockKinds[0]);
-            Assert.Contains("# Build Plan", ReadBlockDisplayText(message, 0), StringComparison.Ordinal);
-
-            await fakeSession.DisposeAsync();
             return true;
         }, CancellationToken.None);
     }
@@ -2303,8 +2315,9 @@ Safe paragraph.
             {
                 Session = fakeSession,
             };
+            await using var mount = MountControlForPresentation(control, fakeSession);
 
-            await Task.Delay(75);
+            await WaitUntilAsync(() => ReadViewModelMessages(control).Count() == 1, TimeSpan.FromSeconds(2));
 
             var message = Assert.Single(ReadViewModelMessages(control));
             var transcriptBlock = Assert.Single(ReadTranscriptBlocks(message));
@@ -2323,7 +2336,6 @@ Safe paragraph.
             Assert.Equal(payload, ReadStringProperty(generatedContext, "FullText"));
             Assert.Equal(string.Empty, ReadStringProperty(generatedContext, "ExpandedText"));
 
-            await fakeSession.DisposeAsync();
             return true;
         }, CancellationToken.None);
     }
@@ -2418,8 +2430,9 @@ Safe paragraph.
                 SupportsMessageActions = true,
             };
             var control = new OpenCodeControl { Session = fakeSession };
+            await using var mount = MountControlForPresentation(control, fakeSession);
 
-            await Task.Delay(75);
+            await WaitUntilAsync(() => ReadViewModelMessages(control).Count() == 1, TimeSpan.FromSeconds(2));
 
             var message = Assert.Single(ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages"));
             var transcriptBlocks = ReadTranscriptBlocks(message);
@@ -2432,7 +2445,6 @@ Safe paragraph.
             Assert.True(ReadBoolProperty(message, "CanCopy"));
             Assert.False(ReadBoolProperty(message, "CanRetry"));
 
-            await fakeSession.DisposeAsync();
             return true;
         }, CancellationToken.None);
     }
@@ -2458,8 +2470,9 @@ Safe paragraph.
                     OpenCodeMessageActionAvailability.Copy),
             ];
             var control = new OpenCodeControl { Session = fakeSession };
+            await using var mount = MountControlForPresentation(control, fakeSession);
 
-            await Task.Delay(75);
+            await WaitUntilAsync(() => ReadViewModelMessages(control).Count() == 1, TimeSpan.FromSeconds(2));
 
             var message = Assert.Single(ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages"));
             var transcriptBlock = Assert.Single(ReadTranscriptBlocks(message));
@@ -2467,7 +2480,6 @@ Safe paragraph.
             Assert.Equal("Text", ReadEnumName(transcriptBlock, "Kind"));
             Assert.Equal("test" + Environment.NewLine + "test", ReadProperty<string>(transcriptBlock, "TextForCopy"));
 
-            await fakeSession.DisposeAsync();
             return true;
         }, CancellationToken.None);
     }
@@ -2843,8 +2855,9 @@ Safe paragraph.
             {
                 Session = fakeSession,
             };
+            await using var mount = MountControlForPresentation(control, fakeSession);
 
-            await Task.Delay(75);
+            await WaitUntilAsync(() => ReadViewModelMessages(control).Count() == 1, TimeSpan.FromSeconds(2));
 
             Assert.NotNull(control.DataContext);
             var message = Assert.Single(ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages"));
@@ -2879,7 +2892,6 @@ Safe paragraph.
                     Assert.Equal("+0/-0", ReadProperty<string>(file, "ChangeText"));
                 });
 
-            await fakeSession.DisposeAsync();
             return true;
         }, CancellationToken.None);
     }
@@ -2925,8 +2937,9 @@ Safe paragraph.
             {
                 Session = fakeSession,
             };
+            await using var mount = MountControlForPresentation(control, fakeSession);
 
-            await Task.Delay(75);
+            await WaitUntilAsync(() => ReadViewModelMessages(control).Count() == 1, TimeSpan.FromSeconds(2));
 
             Assert.NotNull(control.DataContext);
             var message = Assert.Single(ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages"));
@@ -2950,7 +2963,6 @@ Safe paragraph.
             Assert.Equal("Descriptor detail", ReadProperty<string>(detail, "Label"));
             Assert.Equal("safe display value", ReadProperty<string>(detail, "Value"));
 
-            await fakeSession.DisposeAsync();
             return true;
         }, CancellationToken.None);
     }
@@ -2982,8 +2994,9 @@ Safe paragraph.
             {
                 Session = fakeSession,
             };
+            await using var mount = MountControlForPresentation(control, fakeSession);
 
-            await Task.Delay(75);
+            await WaitUntilAsync(() => ReadViewModelMessages(control).Count() == 1, TimeSpan.FromSeconds(2));
 
             Assert.NotNull(control.DataContext);
             var message = Assert.Single(ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages"));
@@ -2993,7 +3006,6 @@ Safe paragraph.
             Assert.Equal("Applying patch", ReadProperty<string>(patchProgress, "PhaseText"));
             Assert.Equal("patch progress", ReadProperty<string>(patchProgress, "SummaryText"));
 
-            await fakeSession.DisposeAsync();
             return true;
         }, CancellationToken.None);
     }
@@ -4111,25 +4123,33 @@ Safe paragraph.
         await _session.Dispatch(async () =>
         {
             var fakeSession = FakeSession.CreateLongMarkdownTranscript(320);
-            var control = new OpenCodeControl
+            var viewModel = new OpenCodeControlViewModel();
+            await using var lifetime = new OpenCodeControlPresentationLifetime(fakeSession);
+            try
             {
-                Session = fakeSession,
-            };
+                viewModel.SyncFromSession(
+                    fakeSession,
+                    OpenCodeControlSyncScope.All,
+                    true,
+                    lifetime,
+                    Array.Empty<OpenCodeSessionBoundTask>(),
+                    OpenCodeFeatureToggles.Default,
+                    diagnosticsEnabled: false,
+                    allowUserInput: true,
+                    allowMutationAffordances: true,
+                    allowMonitorChildSessionApprovalActions: false,
+                    fixedHeaderTitle: null);
+                var messageCache = ReadPrivateDictionaryCount(viewModel, "_messageRenderCache");
+                var markdownCache = ReadPrivateDictionaryCount(viewModel, "_markdownRenderCache");
 
-            Assert.NotNull(control.DataContext);
-            var viewModel = control.DataContext!;
-            await WaitUntilAsync(
-                () => ReadPrivateDictionaryCount(viewModel, "_messageRenderCache") == 256
-                    && ReadPrivateDictionaryCount(viewModel, "_markdownRenderCache") == 128,
-                TimeSpan.FromSeconds(2));
-            var messageCache = ReadPrivateDictionaryCount(viewModel, "_messageRenderCache");
-            var markdownCache = ReadPrivateDictionaryCount(viewModel, "_markdownRenderCache");
-
-            Assert.Equal(256, messageCache);
-            Assert.Equal(128, markdownCache);
-
-            await control.ResetAsync();
-            await fakeSession.DisposeAsync();
+                Assert.Equal(256, messageCache);
+                Assert.Equal(128, markdownCache);
+            }
+            finally
+            {
+                await viewModel.DetachAndRetireAllRenderStatesAsync();
+                await fakeSession.DisposeAsync();
+            }
             return true;
         }, CancellationToken.None);
     }

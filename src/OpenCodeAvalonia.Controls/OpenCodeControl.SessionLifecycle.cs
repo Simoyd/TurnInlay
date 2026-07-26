@@ -16,6 +16,25 @@ public partial class OpenCodeControl
     private long _transcriptPresentationHandoffGeneration;
     private TranscriptPresentationHandoff? _activeTranscriptPresentationHandoff;
 
+    private bool IsCurrentTranscriptPresentationLifetime(OpenCodeControlPresentationLifetime? lifetime) =>
+        lifetime is not null
+        && ReferenceEquals(lifetime, _transcriptPresentationLifetime)
+        && ReferenceEquals(lifetime.Session, _activeSession)
+        && !_transcriptPresentationHandoffInProgress;
+
+    private void PostTranscriptPresentation(
+        OpenCodeControlPresentationLifetime lifetime,
+        Action action)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (IsCurrentTranscriptPresentationLifetime(lifetime))
+            {
+                action();
+            }
+        }, DispatcherPriority.Background);
+    }
+
     private void EnsureCanAssignSession(IOpenCodeSession? session)
     {
         if (_activeSession is null || ReferenceEquals(_activeSession, session))
@@ -36,10 +55,13 @@ public partial class OpenCodeControl
         if (ReferenceEquals(_activeSession, session))
         {
             _ownsSession = ownsSession;
+            UpdateTranscriptPresentationAvailability();
             AttachTranscriptPresentationIfNeeded();
             QueueSyncFromSession(OpenCodeControlSyncScope.All);
             return;
         }
+
+        _ = RetireTranscriptPresentationLifetime(markPending: false);
 
         if (_activeSession is not null)
         {
@@ -47,16 +69,12 @@ public partial class OpenCodeControl
             DetachTranscriptPresentationIfNeeded(_activeSession);
         }
 
-        var attachPresentation = _isAttachedToVisualTree
-                                 && session is IOpenCodeTranscriptHistorySession;
-        if (attachPresentation)
-        {
-            ((IOpenCodeTranscriptHistorySession)session!).AttachTranscriptPresentation(this);
-        }
-
         _activeSession = session;
         _ownsSession = ownsSession;
-        _transcriptPresentationAttached = attachPresentation;
+        _transcriptPresentationAttached = false;
+        _transcriptPresentationPendingScope = session is null
+            ? OpenCodeControlSyncScope.None
+            : GetTranscriptPresentationScope(OpenCodeControlSyncScope.All);
         _transcriptPresentationHandoffInProgress = false;
         _activeTranscriptPresentationHandoff = null;
         ResetPublishedEventState();
@@ -72,6 +90,7 @@ public partial class OpenCodeControl
             session.Changed += OnSessionChanged;
         }
 
+        UpdateTranscriptPresentationAvailability();
         QueueSyncFromSession(OpenCodeControlSyncScope.All);
         _ = LoadApprovalHistoryForSessionAsync(session, approvalHistoryLoadVersion);
     }
@@ -79,6 +98,7 @@ public partial class OpenCodeControl
     private (IOpenCodeSession? Session, bool OwnsSession) ResetBoundSession()
     {
         Interlocked.Increment(ref _lifecycleVersion);
+        _ = RetireTranscriptPresentationLifetime(markPending: false);
         InvalidateApprovalHistoryLoads();
         ResetHostBridgeAwaitState();
         var previous = _activeSession;
@@ -92,6 +112,7 @@ public partial class OpenCodeControl
 
         _activeSession = null;
         _ownsSession = false;
+        _transcriptPresentationPendingScope = OpenCodeControlSyncScope.None;
         _transcriptPresentationHandoffInProgress = false;
         _activeTranscriptPresentationHandoff = null;
         Interlocked.Increment(ref _transcriptPresentationHandoffGeneration);
@@ -121,7 +142,7 @@ public partial class OpenCodeControl
         _viewModel.CloseApprovalsManager();
         _viewModel.ImportTranscriptPresentationState(null);
         _viewModel.SetStartupInProgress(false);
-        _viewModel.SyncFromSession(EmptySessionInstance, OpenCodeControlSyncScope.All, Array.Empty<OpenCodeSessionBoundTask>(), EffectiveFeatureToggles(), DiagnosticsEnabled, AllowsOperatorInput, IsInteractive, AllowsMonitorChildSessionApprovalActions, HeaderTitle);
+        _viewModel.SyncFromSession(EmptySessionInstance, OpenCodeControlSyncScope.All, true, null, Array.Empty<OpenCodeSessionBoundTask>(), EffectiveFeatureToggles(), DiagnosticsEnabled, AllowsOperatorInput, IsInteractive, AllowsMonitorChildSessionApprovalActions, HeaderTitle);
         UpdateRecordedUserMessageState(EmptySessionInstance.Messages);
         PublishChildSessionsIfChanged(Array.Empty<OpenCodeSessionReference>(), force: true);
         ApplyPropertyState();
@@ -188,7 +209,7 @@ public partial class OpenCodeControl
 
     private void OnSessionChanged(object? sender, OpenCodeSessionChangedEventArgs e)
     {
-        if (_isAttachedToVisualTree
+        if (_transcriptPresentationLifetime is not null
             && !_transcriptPresentationHandoffInProgress
             && !_transcriptPresentationAttached
             && ReferenceEquals(sender, _activeSession)
@@ -226,31 +247,45 @@ public partial class OpenCodeControl
     private void OnAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
     {
         _isAttachedToVisualTree = true;
-        AttachTranscriptPresentationIfNeeded();
         TrackPresentationVisibilityAncestors();
-        EnsureTranscriptScrollViewer();
-        _transcriptFollowQueued = false;
-        QueueTranscriptAutoFollow();
-        Dispatcher.UIThread.Post(() => FollowTranscriptToBottomIfNeeded(), DispatcherPriority.Loaded);
-        DispatcherTimer.RunOnce(() =>
+        UpdateTranscriptPresentationAvailability();
+        if (_transcriptPresentationLifetime is not { } lifetime)
         {
-            if (_transcriptBottomLocked && !_transcriptUserScrollActive)
+            UpdateThinkingAnimation();
+            QueueStartupBackdropRefresh();
+            ScheduleAutomaticStartup();
+            return;
+        }
+
+        EnsureTranscriptScrollViewer();
+        if (_transcriptPresentationPendingScope == OpenCodeControlSyncScope.None)
+        {
+            _transcriptFollowQueued = false;
+            QueueTranscriptAutoFollow();
+            PostTranscriptPresentation(lifetime, () => FollowTranscriptToBottomIfNeeded());
+            DispatcherTimer.RunOnce(() =>
             {
-                FollowTranscriptToBottomIfNeeded();
-            }
-        }, TimeSpan.FromMilliseconds(100), DispatcherPriority.Background);
-        _ = QueueDelayedInitialTranscriptFollowAsync();
+                if (IsCurrentTranscriptPresentationLifetime(lifetime)
+                    && _transcriptBottomLocked
+                    && !_transcriptUserScrollActive)
+                {
+                    FollowTranscriptToBottomIfNeeded();
+                }
+            }, TimeSpan.FromMilliseconds(100), DispatcherPriority.Background);
+            _ = QueueDelayedInitialTranscriptFollowAsync(lifetime);
+        }
         UpdateThinkingAnimation();
         QueueStartupBackdropRefresh();
         ScheduleAutomaticStartup();
     }
 
-    private async Task QueueDelayedInitialTranscriptFollowAsync()
+    private async Task QueueDelayedInitialTranscriptFollowAsync(OpenCodeControlPresentationLifetime lifetime)
     {
         await Task.Delay(75).ConfigureAwait(false);
-        await Dispatcher.UIThread.InvokeAsync(() =>
+        PostTranscriptPresentation(lifetime, () =>
         {
-            if (_transcriptBottomLocked && !_transcriptUserScrollActive)
+            if (_transcriptBottomLocked
+                && !_transcriptUserScrollActive)
             {
                 _transcriptFollowQueued = false;
                 QueueTranscriptAutoFollow();
@@ -261,10 +296,8 @@ public partial class OpenCodeControl
     private void OnDetachedFromVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
     {
         _isAttachedToVisualTree = false;
-        DetachTranscriptPresentationIfNeeded(_activeSession);
+        UpdateTranscriptPresentationAvailability();
         UntrackPresentationVisibilityAncestors();
-        ResetSelectedCompactionPresentation();
-        RunUiAction(DrainPresentationAsync);
         _thinkingAnimationTimer.Stop();
         _startupOverlayHideTimer.Stop();
         CancelUnreadOperatorInputClearTimer();
@@ -273,7 +306,7 @@ public partial class OpenCodeControl
 
     private void AttachTranscriptPresentationIfNeeded()
     {
-        if (!_isAttachedToVisualTree
+        if (_transcriptPresentationLifetime is null
             || _transcriptPresentationHandoffInProgress
             || _transcriptPresentationAttached
             || _activeSession is not IOpenCodeTranscriptHistorySession history)
@@ -300,6 +333,81 @@ public partial class OpenCodeControl
         _transcriptPresentationAttached = false;
     }
 
+    private void UpdateTranscriptPresentationAvailability()
+    {
+        var shouldBeActive = _isAttachedToVisualTree
+                             && IsEffectivelyVisible
+                             && !_shutdownCts.IsCancellationRequested
+                             && !_transcriptPresentationHandoffInProgress;
+        if (!shouldBeActive)
+        {
+            if (_transcriptPresentationLifetime is not null)
+            {
+                _ = RetireTranscriptPresentationLifetime(markPending: true);
+            }
+
+            return;
+        }
+
+        if (_transcriptPresentationLifetime is not null)
+        {
+            AttachTranscriptPresentationIfNeeded();
+            return;
+        }
+
+        _transcriptPresentationLifetime = new OpenCodeControlPresentationLifetime(_activeSession);
+        UpdateThinkingAnimation();
+        AttachTranscriptPresentationIfNeeded();
+        QueueTranscriptPresentationCatchUpIfNeeded();
+    }
+
+    private void CancelQueuedTranscriptPresentationWork()
+    {
+        _transcriptFollowQueued = false;
+        _transcriptFollowGeneration++;
+        _transcriptAnchorRestoreQueued = false;
+        _transcriptAnchorGeneration++;
+        _pendingTranscriptDetailAnchor = null;
+        _hasPendingTranscriptDetailAnchorPoint = false;
+        _transcriptDetailAnchorGeneration++;
+        _transcriptUserScrollGeneration++;
+        _transcriptUserScrollActive = false;
+        _transcriptUserScrollPending = false;
+        _reasoningFocusRestoreGeneration++;
+        _toolFocusRestoreGeneration++;
+        _startupBackdropRefreshQueued = false;
+        ClearTranscriptSelectableTextFocusSuppression();
+    }
+
+    private Task RetireTranscriptPresentationLifetime(bool markPending)
+    {
+        if (_transcriptPresentationLifetime is null)
+        {
+            if (markPending && _activeSession is not null)
+            {
+                _transcriptPresentationPendingScope |= OpenCodeControlSyncScope.Transcript;
+            }
+
+            return Task.CompletedTask;
+        }
+
+        var retiredLifetime = _transcriptPresentationLifetime;
+        _transcriptPresentationLifetime = null;
+        var lifetimeDrain = retiredLifetime.RetireAsync();
+        _thinkingAnimationTimer.Stop();
+        CancelQueuedTranscriptPresentationWork();
+        _transcriptPresentationPendingScope = markPending && _activeSession is not null
+            ? OpenCodeControlSyncScope.Transcript
+            : OpenCodeControlSyncScope.None;
+        DetachTranscriptPresentationIfNeeded(_activeSession);
+        ResetSelectedCompactionPresentation();
+        UpdateThinkingAnimation();
+        return Task.WhenAll(lifetimeDrain, _viewModel.DetachAndRetireAllRenderStatesAsync());
+    }
+
+    private Task SuspendTranscriptPresentationForLifecycleReset() =>
+        RetireTranscriptPresentationLifetime(markPending: false);
+
     private TranscriptPresentationHandoff? BeginTranscriptPresentationHandoff(IOpenCodeSession session)
     {
         if (!ReferenceEquals(_activeSession, session)
@@ -313,6 +421,8 @@ public partial class OpenCodeControl
             throw new InvalidOperationException("Another transcript presentation lifecycle handoff is already active.");
         }
 
+        var wasPresentationAttached = _transcriptPresentationAttached;
+        var renderDrain = RetireTranscriptPresentationLifetime(markPending: true);
         var handoff = new TranscriptPresentationHandoff(
             Interlocked.Increment(ref _transcriptPresentationHandoffGeneration),
             session,
@@ -320,7 +430,8 @@ public partial class OpenCodeControl
             session.SessionId,
             session.State,
             Interlocked.Read(ref _lifecycleVersion),
-            _transcriptPresentationAttached);
+            wasPresentationAttached,
+            renderDrain);
         _activeTranscriptPresentationHandoff = handoff;
         _transcriptPresentationHandoffInProgress = true;
         return handoff;
@@ -341,17 +452,16 @@ public partial class OpenCodeControl
         _transcriptPresentationHandoffInProgress = false;
         if (restoreAttachment
             && handoff.WasPresentationAttached
-            && _isAttachedToVisualTree
-            && !_shutdownCts.IsCancellationRequested
             && ReferenceEquals(_activeSession, handoff.Session))
         {
-            handoff.History.AttachTranscriptPresentation(this);
-            _transcriptPresentationAttached = true;
+            UpdateTranscriptPresentationAvailability();
         }
         else
         {
             _transcriptPresentationAttached = false;
         }
+
+        QueueTranscriptPresentationCatchUpIfNeeded();
     }
 
     private bool IsCurrentTranscriptPresentationHandoff(TranscriptPresentationHandoff handoff) =>
@@ -362,7 +472,7 @@ public partial class OpenCodeControl
 
     private async Task DrainTranscriptPresentationHandoffAsync(TranscriptPresentationHandoff handoff)
     {
-        await handoff.History.DrainPresentationAsync().ConfigureAwait(false);
+        await Task.WhenAll(handoff.History.DrainPresentationAsync(), handoff.RenderDrain).ConfigureAwait(false);
         Task renderDrain = Task.CompletedTask;
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
@@ -453,7 +563,8 @@ public partial class OpenCodeControl
         string SessionId,
         OpenCodeSessionState State,
         long LifecycleVersion,
-        bool WasPresentationAttached);
+        bool WasPresentationAttached,
+        Task RenderDrain);
 
     private void TrackPresentationVisibilityAncestors()
     {
@@ -478,13 +589,12 @@ public partial class OpenCodeControl
 
     private void OnPresentationVisibilityPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
-        if (e.Property != Visual.IsVisibleProperty || IsEffectivelyVisible)
+        if (e.Property != Visual.IsVisibleProperty)
         {
             return;
         }
 
-        ResetSelectedCompactionPresentation();
-        RunUiAction(DrainPresentationAsync);
+        UpdateTranscriptPresentationAvailability();
     }
 
     private void OnChromeRootSizeChanged(object? sender, SizeChangedEventArgs e)
@@ -501,14 +611,20 @@ public partial class OpenCodeControl
             return;
         }
 
+        var postedLifetime = _transcriptPresentationLifetime;
         Dispatcher.UIThread.Post(
-            () => FlushQueuedSyncFromSession(foreground: false),
+            () => FlushQueuedSyncFromSession(foreground: false, postedLifetime),
             DispatcherPriority.Background);
     }
 
-    private void FlushQueuedSyncFromSession(bool foreground)
+    private void FlushQueuedSyncFromSession(
+        bool foreground,
+        OpenCodeControlPresentationLifetime? postedLifetime = null)
     {
         OpenCodeControlSyncScope scope;
+        var pendingTranscriptCatchUp = false;
+        var pendingTranscriptCatchUpScope = OpenCodeControlSyncScope.None;
+        OpenCodeControlPresentationLifetime? catchUpLifetime = null;
         lock (_syncGate)
         {
             if (foreground)
@@ -520,8 +636,33 @@ public partial class OpenCodeControl
                 _backgroundSyncQueued = false;
             }
 
-            scope = _queuedSyncScope;
-            _queuedSyncScope = OpenCodeControlSyncScope.None;
+            if (!foreground
+                && !ReferenceEquals(postedLifetime, _transcriptPresentationLifetime))
+            {
+                scope = OpenCodeControlSyncScope.None;
+            }
+            else if (!foreground && RequiresForegroundSyncPump(_queuedSyncScope))
+            {
+                scope = OpenCodeControlSyncScope.None;
+            }
+            else if (!foreground
+                     && _transcriptPresentationPendingScope != OpenCodeControlSyncScope.None
+                     && _transcriptPresentationLifetime is { } currentLifetime
+                     && !RequiresForegroundSyncPump(_queuedSyncScope))
+            {
+                pendingTranscriptCatchUpScope = _transcriptPresentationPendingScope;
+                scope = _queuedSyncScope | pendingTranscriptCatchUpScope;
+                _queuedSyncScope = OpenCodeControlSyncScope.None;
+                _transcriptPresentationPendingScope = OpenCodeControlSyncScope.None;
+                pendingTranscriptCatchUp = true;
+                catchUpLifetime = currentLifetime;
+            }
+            else
+            {
+                scope = _queuedSyncScope;
+                _queuedSyncScope = OpenCodeControlSyncScope.None;
+            }
+
             if (scope != OpenCodeControlSyncScope.None)
             {
                 _syncFlushInProgress = true;
@@ -530,9 +671,19 @@ public partial class OpenCodeControl
 
         if (scope == OpenCodeControlSyncScope.None)
         {
+            RepostQueuedSyncIfNeeded();
             return;
         }
 
+        var presentationLifetime = _transcriptPresentationLifetime;
+        var deferTranscriptPresentationToBackground = foreground
+                                                      && RequiresTranscriptPresentationSync(scope);
+        var synchronizeTranscriptPresentation = presentationLifetime is not null
+                                                 && !_transcriptPresentationHandoffInProgress
+                                                 && !deferTranscriptPresentationToBackground
+                                                 && !(foreground && _transcriptPresentationPendingScope != OpenCodeControlSyncScope.None)
+                                                 && (foreground || ReferenceEquals(postedLifetime, presentationLifetime));
+        var transcriptPresentationApplied = false;
         try
         {
             RecordControlSyncDiagnosticEvent(
@@ -541,21 +692,43 @@ public partial class OpenCodeControl
                 changeKind: null,
                 startedDispatcherQueue: null,
                 messageCount: _activeSession?.Messages.Count);
-            SyncFromSession(scope);
+            transcriptPresentationApplied = SyncFromSession(
+                scope,
+                synchronizeTranscriptPresentation,
+                presentationLifetime);
             RecordControlSyncDiagnosticEvent(
                 "sync-applied",
                 scope,
                 changeKind: null,
                 startedDispatcherQueue: null,
                 messageCount: _activeSession?.Messages.Count);
-            RecordControlPresentationDiagnosticEvent("sync-applied", scope);
-            QueueRenderPriorityPresentationDiagnostic(scope);
+            if (transcriptPresentationApplied)
+            {
+                RecordControlPresentationDiagnosticEvent("sync-applied", scope);
+                QueueRenderPriorityPresentationDiagnostic(scope, presentationLifetime!);
+            }
         }
         finally
         {
             lock (_syncGate)
             {
                 _syncFlushInProgress = false;
+            }
+        }
+
+        if (pendingTranscriptCatchUp)
+        {
+            if (transcriptPresentationApplied
+                && IsCurrentTranscriptPresentationLifetime(catchUpLifetime))
+            {
+                QueueTranscriptAutoFollow();
+            }
+            else
+            {
+                lock (_syncGate)
+                {
+                    _transcriptPresentationPendingScope |= pendingTranscriptCatchUpScope;
+                }
             }
         }
 
@@ -568,7 +741,10 @@ public partial class OpenCodeControl
         var shouldQueueForeground = false;
         lock (_syncGate)
         {
-            if (_queuedSyncScope == OpenCodeControlSyncScope.None)
+            var canQueueTranscriptCatchUp = _transcriptPresentationPendingScope != OpenCodeControlSyncScope.None
+                                            && _transcriptPresentationLifetime is not null
+                                            && !_transcriptPresentationHandoffInProgress;
+            if (_queuedSyncScope == OpenCodeControlSyncScope.None && !canQueueTranscriptCatchUp)
             {
                 return;
             }
@@ -598,15 +774,27 @@ public partial class OpenCodeControl
         }
     }
 
+    private void QueueTranscriptPresentationCatchUpIfNeeded()
+    {
+        RepostQueuedSyncIfNeeded();
+    }
+
     private static bool RequiresForegroundSyncPump(OpenCodeControlSyncScope scope)
     {
         return (scope & ~(OpenCodeControlSyncScope.Transcript | OpenCodeControlSyncScope.ToolActivity)) != OpenCodeControlSyncScope.None;
     }
 
-    private static bool IsTranscriptOnlyStreamingSync(OpenCodeControlSyncScope scope)
+    private static bool RequiresTranscriptPresentationSync(OpenCodeControlSyncScope scope)
     {
-        return scope == OpenCodeControlSyncScope.Transcript;
+        return GetTranscriptPresentationScope(scope) != OpenCodeControlSyncScope.None;
     }
+
+    private static OpenCodeControlSyncScope GetTranscriptPresentationScope(OpenCodeControlSyncScope scope) =>
+        scope & (OpenCodeControlSyncScope.State
+                 | OpenCodeControlSyncScope.Transcript
+                 | OpenCodeControlSyncScope.ToolActivity
+                 | OpenCodeControlSyncScope.Capabilities
+                 | OpenCodeControlSyncScope.TaskProgress);
 
     private void RecordControlSyncDiagnosticEvent(
         string phase,
@@ -651,56 +839,58 @@ public partial class OpenCodeControl
         }
     }
 
-    private void SyncFromSession(OpenCodeControlSyncScope scope)
+    private bool SyncFromSession(
+        OpenCodeControlSyncScope scope,
+        bool synchronizeTranscriptPresentation,
+        OpenCodeControlPresentationLifetime? presentationLifetime)
     {
-        var focusedSelectedMessageId = scope.HasFlag(OpenCodeControlSyncScope.Transcript)
+        if (synchronizeTranscriptPresentation
+            && presentationLifetime is not null
+            && RequiresSelectedCompactionRevalidation(scope))
+        {
+            ResetSelectedCompactionIfInvalid(presentationLifetime);
+        }
+
+        if (!synchronizeTranscriptPresentation && RequiresTranscriptPresentationSync(scope))
+        {
+            lock (_syncGate)
+            {
+                _transcriptPresentationPendingScope |= GetTranscriptPresentationScope(scope);
+            }
+        }
+
+        var focusedSelectedMessageId = synchronizeTranscriptPresentation && scope.HasFlag(OpenCodeControlSyncScope.Transcript)
             ? GetFocusedSelectedTranscriptMessageId()
             : null;
         ReasoningFocusRestoreRequest? reasoningFocusRequest = null;
         var reasoningFocusGeneration = 0L;
-        if (scope.HasFlag(OpenCodeControlSyncScope.Transcript))
+        if (synchronizeTranscriptPresentation && scope.HasFlag(OpenCodeControlSyncScope.Transcript))
         {
             reasoningFocusGeneration = ++_reasoningFocusRestoreGeneration;
             reasoningFocusRequest = GetFocusedReasoningRestoreRequest();
         }
-        var compactionFocusRequest = scope.HasFlag(OpenCodeControlSyncScope.Transcript)
+        var compactionFocusRequest = synchronizeTranscriptPresentation && scope.HasFlag(OpenCodeControlSyncScope.Transcript)
             ? GetFocusedCompactionRestoreRequest()
             : null;
 
         var toolFocusGeneration = ++_toolFocusRestoreGeneration;
-        var toolFocusRequest = scope.HasFlag(OpenCodeControlSyncScope.Transcript)
+        var toolFocusRequest = synchronizeTranscriptPresentation && (scope.HasFlag(OpenCodeControlSyncScope.Transcript)
             || scope.HasFlag(OpenCodeControlSyncScope.ToolActivity)
-            || scope.HasFlag(OpenCodeControlSyncScope.TaskProgress)
+            || scope.HasFlag(OpenCodeControlSyncScope.TaskProgress))
                 ? GetFocusedToolRestoreRequest()
                 : null;
 
         var activeSession = _activeSession;
         if (activeSession is null)
         {
-            _viewModel.SyncFromSession(EmptySessionInstance, scope, Array.Empty<OpenCodeSessionBoundTask>(), EffectiveFeatureToggles(), DiagnosticsEnabled, AllowsOperatorInput, IsInteractive, AllowsMonitorChildSessionApprovalActions, HeaderTitle);
+            _viewModel.SyncFromSession(EmptySessionInstance, scope, synchronizeTranscriptPresentation, presentationLifetime, Array.Empty<OpenCodeSessionBoundTask>(), EffectiveFeatureToggles(), DiagnosticsEnabled, AllowsOperatorInput, IsInteractive, AllowsMonitorChildSessionApprovalActions, HeaderTitle);
             UpdateRecordedUserMessageState(EmptySessionInstance.Messages);
             PublishPendingInteractionStateIfChanged(null, null, force: false);
             PublishChildSessionsIfChanged(Array.Empty<OpenCodeSessionReference>(), scope.HasFlag(OpenCodeControlSyncScope.Capabilities));
             PublishChildTaskLifecyclesIfChanged(Array.Empty<OpenCodeChildTaskLifecycle>(), force: true);
             PublishSessionBoundTasksIfChanged(Array.Empty<OpenCodeSessionBoundTask>(), force: true);
             ApplyPropertyState();
-            return;
-        }
-
-        if (scope.HasFlag(OpenCodeControlSyncScope.Transcript)
-            || scope.HasFlag(OpenCodeControlSyncScope.State)
-            || scope.HasFlag(OpenCodeControlSyncScope.Capabilities))
-        {
-            var presentationDrain = BeginPresentationDrainIfInvalid(out var startedPresentationDrain);
-            if (presentationDrain is not null)
-            {
-                if (startedPresentationDrain)
-                {
-                    _ = ResumeSyncAfterPresentationDrainAsync(presentationDrain, scope);
-                }
-
-                return;
-            }
+            return synchronizeTranscriptPresentation && RequiresTranscriptPresentationSync(scope);
         }
 
         IReadOnlyList<OpenCodeChildTaskLifecycle>? childTaskLifecycles = null;
@@ -713,12 +903,15 @@ public partial class OpenCodeControl
             normalizedSessionBoundTasks = NormalizeSessionBoundTasks(ProjectSessionBoundTasks(activeSession, childTaskLifecycles));
         }
 
-        _viewModel.SyncFromSession(activeSession, scope, normalizedSessionBoundTasks ?? _lastPublishedSessionBoundTasks, EffectiveFeatureToggles(), DiagnosticsEnabled, AllowsOperatorInput, IsInteractive, AllowsMonitorChildSessionApprovalActions, HeaderTitle);
-        ExpandWorkingPresentationContainingFocusedSelection(focusedSelectedMessageId);
-        RemapTranscriptViewportAnchorToWorkingPresentation();
-        RestoreReasoningFocus(reasoningFocusRequest, reasoningFocusGeneration);
-        RestoreToolFocus(toolFocusRequest, toolFocusGeneration);
-        RestoreCompactionFocus(compactionFocusRequest);
+        _viewModel.SyncFromSession(activeSession, scope, synchronizeTranscriptPresentation, presentationLifetime, normalizedSessionBoundTasks ?? _lastPublishedSessionBoundTasks, EffectiveFeatureToggles(), DiagnosticsEnabled, AllowsOperatorInput, IsInteractive, AllowsMonitorChildSessionApprovalActions, HeaderTitle);
+        if (synchronizeTranscriptPresentation)
+        {
+            ExpandWorkingPresentationContainingFocusedSelection(focusedSelectedMessageId);
+            RemapTranscriptViewportAnchorToWorkingPresentation();
+            RestoreReasoningFocus(reasoningFocusRequest, reasoningFocusGeneration);
+            RestoreToolFocus(toolFocusRequest, toolFocusGeneration);
+            RestoreCompactionFocus(compactionFocusRequest);
+        }
         _lastToolActivityPresentationFingerprint = CreateToolActivityPresentationFingerprint(activeSession);
         UpdateRecordedUserMessageState(activeSession.Messages);
         if (scope.HasFlag(OpenCodeControlSyncScope.Transcript)
@@ -742,9 +935,10 @@ public partial class OpenCodeControl
 
         ApplyPropertyState();
 
-        if (scope.HasFlag(OpenCodeControlSyncScope.Transcript)
+        if (synchronizeTranscriptPresentation
+            && (scope.HasFlag(OpenCodeControlSyncScope.Transcript)
             || scope.HasFlag(OpenCodeControlSyncScope.ToolActivity)
-            || scope.HasFlag(OpenCodeControlSyncScope.TaskProgress))
+            || scope.HasFlag(OpenCodeControlSyncScope.TaskProgress)))
         {
             QueueTranscriptAutoFollow();
         }
@@ -830,26 +1024,8 @@ public partial class OpenCodeControl
                 _ = HandleQuestionThroughHostBridgeAsync(activeSession, question);
             }
         }
-    }
 
-    private async Task ResumeSyncAfterPresentationDrainAsync(Task presentationDrain, OpenCodeControlSyncScope scope)
-    {
-        try
-        {
-            await presentationDrain.ConfigureAwait(false);
-        }
-        finally
-        {
-            await Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                if (ReferenceEquals(_presentationPreSyncDrainTask, presentationDrain))
-                {
-                    _presentationPreSyncDrainTask = null;
-                }
-
-                QueueSyncFromSession(scope);
-            });
-        }
+        return synchronizeTranscriptPresentation && RequiresTranscriptPresentationSync(scope);
     }
 
     private ToolFocusRestoreRequest? GetFocusedToolRestoreRequest()
@@ -871,7 +1047,12 @@ public partial class OpenCodeControl
             return;
         }
 
-        Dispatcher.UIThread.Post(() =>
+        if (_transcriptPresentationLifetime is not { } lifetime)
+        {
+            return;
+        }
+
+        PostTranscriptPresentation(lifetime, () =>
         {
             if (generation != _toolFocusRestoreGeneration)
             {
@@ -900,7 +1081,7 @@ public partial class OpenCodeControl
             }
 
             target.Focus();
-        }, DispatcherPriority.Loaded);
+        });
     }
 
     private sealed record ToolFocusRestoreRequest(
@@ -922,7 +1103,8 @@ public partial class OpenCodeControl
     private void RestoreCompactionFocus(CompactionFocusRestoreRequest? request)
     {
         if (request is null) return;
-        Dispatcher.UIThread.Post(() =>
+        if (_transcriptPresentationLifetime is not { } lifetime) return;
+        PostTranscriptPresentation(lifetime, () =>
         {
             var target = this.GetVisualDescendants()
                 .OfType<Button>()
@@ -936,7 +1118,7 @@ public partial class OpenCodeControl
             {
                 target.Focus();
             }
-        }, DispatcherPriority.Loaded);
+        });
     }
 
     private sealed record CompactionFocusRestoreRequest(
@@ -983,7 +1165,12 @@ public partial class OpenCodeControl
             return;
         }
 
-        Dispatcher.UIThread.Post(() =>
+        if (_transcriptPresentationLifetime is not { } lifetime)
+        {
+            return;
+        }
+
+        PostTranscriptPresentation(lifetime, () =>
         {
             if (generation != _reasoningFocusRestoreGeneration)
             {
@@ -1008,7 +1195,7 @@ public partial class OpenCodeControl
             }
 
             target.Focus();
-        }, DispatcherPriority.Loaded);
+        });
     }
 
     private Control? FindReasoningFocusTarget(ReasoningFocusRestoreRequest request)
@@ -1811,5 +1998,114 @@ public partial class OpenCodeControl
         }
 
         return _activeSession;
+    }
+}
+
+internal sealed class OpenCodeControlPresentationLifetime : IAsyncDisposable
+{
+    private readonly object _gate = new();
+    private readonly CancellationTokenSource _cancellation = new();
+    private Task _selectedCompactionOperationSettlement = Task.CompletedTask;
+    private Task? _retirement;
+    private bool _retired;
+
+    internal OpenCodeControlPresentationLifetime(IOpenCodeSession? session)
+    {
+        Session = session;
+    }
+
+    internal IOpenCodeSession? Session { get; }
+
+    internal Task RunSelectedCompactionOperationAsync(Func<CancellationToken, Task> operation)
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+
+        lock (_gate)
+        {
+            if (_retired)
+            {
+                return Task.CompletedTask;
+            }
+
+            Task runningOperation;
+            try
+            {
+                runningOperation = operation(_cancellation.Token);
+            }
+            catch (Exception ex)
+            {
+                runningOperation = Task.FromException(ex);
+            }
+
+            _selectedCompactionOperationSettlement = ObserveSettlementAsync(
+                _selectedCompactionOperationSettlement,
+                runningOperation);
+            return runningOperation;
+        }
+    }
+
+    internal Task DrainSelectedCompactionOperationAsync()
+    {
+        lock (_gate)
+        {
+            return _selectedCompactionOperationSettlement;
+        }
+    }
+
+    internal Task RetireAsync()
+    {
+        Task settlement;
+        TaskCompletionSource retirementCompletion;
+        lock (_gate)
+        {
+            if (_retirement is not null)
+            {
+                return _retirement;
+            }
+
+            _retired = true;
+            settlement = _selectedCompactionOperationSettlement;
+            retirementCompletion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _retirement = retirementCompletion.Task;
+        }
+
+        _ = CompleteRetirementAsync(settlement, retirementCompletion);
+        return retirementCompletion.Task;
+    }
+
+    public ValueTask DisposeAsync() => new(RetireAsync());
+
+    private async Task CompleteRetirementAsync(
+        Task settlement,
+        TaskCompletionSource retirementCompletion)
+    {
+        try
+        {
+            _cancellation.Cancel();
+            await settlement.ConfigureAwait(false);
+            retirementCompletion.TrySetResult();
+        }
+        catch (Exception ex)
+        {
+            retirementCompletion.TrySetException(ex);
+        }
+        finally
+        {
+            _cancellation.Dispose();
+        }
+    }
+
+    private static async Task ObserveSettlementAsync(Task previous, Task current)
+    {
+        await previous.ConfigureAwait(false);
+        try
+        {
+            await current.ConfigureAwait(false);
+        }
+        catch
+        {
+            // The operation reports current-owner failures itself. Retirement only
+            // needs a non-faulting signal that no owned operation still uses the CTS.
+        }
     }
 }

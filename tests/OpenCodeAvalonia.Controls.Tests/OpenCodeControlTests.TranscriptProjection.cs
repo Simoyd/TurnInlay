@@ -1441,6 +1441,7 @@ public sealed partial class OpenCodeControlTests
                 ("msg-nested-file", OpenCodeTranscriptSemanticRowKind.Working, "msg-start-file"),
                 ("msg-final-file", OpenCodeTranscriptSemanticRowKind.Final, "msg-start-file"));
             var control = new OpenCodeControl { Session = fakeSession };
+            await using var mount = MountControlForPresentation(control, fakeSession);
             await WaitUntilAsync(() => ReadViewModelMessages(control).Any(row => ReadProperty<string>(row, "Id").StartsWith("oca-working:", StringComparison.Ordinal)), TimeSpan.FromSeconds(2));
             var rows = ReadViewModelMessages(control).ToArray();
             var workingId = Assert.Single(rows.Select(row => ReadProperty<string>(row, "Id")), id => id.StartsWith("oca-working:", StringComparison.Ordinal));
@@ -1464,8 +1465,6 @@ public sealed partial class OpenCodeControlTests
                     && ReadRenderFingerprint(control, workingId) != nestedBefore,
                 TimeSpan.FromSeconds(2));
 
-            await control.ResetAsync();
-            await fakeSession.DisposeAsync();
             return true;
         }, CancellationToken.None);
     }
@@ -1509,7 +1508,9 @@ public sealed partial class OpenCodeControlTests
                 [new OpenCodeSessionBoundTaskKey("parent-session", "msg-task-two", "call-task-two")] = new("bash", OpenCodeToolStatus.Running, "initial two", now),
             };
             var control = new OpenCodeControl { Session = fakeSession };
+            await using var mount = MountControlForPresentation(control, fakeSession);
 
+            await WaitUntilAsync(() => ReadViewModelMessages(control).Count() == 3, TimeSpan.FromSeconds(2));
             await WaitUntilAsync(
                 () => string.Equals(ReadTaskActivitySummaryText(control, "msg-task-one"), "↳ Bash: initial one", StringComparison.Ordinal)
                     && string.Equals(ReadTaskActivitySummaryText(control, "msg-task-two"), "↳ Bash: initial two", StringComparison.Ordinal),
@@ -1536,8 +1537,6 @@ public sealed partial class OpenCodeControlTests
             Assert.NotEqual(firstBefore, ReadRenderFingerprint(control, "msg-task-one"));
             Assert.Equal(secondBefore, ReadRenderFingerprint(control, "msg-task-two"));
 
-            await control.ResetAsync();
-            await fakeSession.DisposeAsync();
             return true;
         }, CancellationToken.None);
     }
@@ -1582,6 +1581,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 360, Height = 700, Content = control };
             window.Show();
 
+            await WaitUntilAsync(() => ReadViewModelMessages(control).Any(), TimeSpan.FromSeconds(2));
             await WaitUntilAsync(
                 () => string.Equals(ReadWorkingNestedTaskActivitySummaryText(control, "msg-task"), "↳ Bash: initial hidden", StringComparison.Ordinal),
                 TimeSpan.FromSeconds(2));
@@ -1677,7 +1677,9 @@ public sealed partial class OpenCodeControlTests
                 [new OpenCodeSessionBoundTaskKey("parent-session", "msg-task", "call-task")] = new("bash", OpenCodeToolStatus.Running, "same visible text", now),
             };
             var control = new OpenCodeControl { Session = fakeSession };
+            await using var mount = MountControlForPresentation(control, fakeSession);
 
+            await WaitUntilAsync(() => ReadViewModelMessages(control).Count() == 1, TimeSpan.FromSeconds(2));
             await WaitUntilAsync(
                 () => string.Equals(ReadTaskActivitySummaryText(control, "msg-task"), "↳ Bash: same visible text", StringComparison.Ordinal),
                 TimeSpan.FromSeconds(2));
@@ -1703,8 +1705,6 @@ public sealed partial class OpenCodeControlTests
                 afterDiagnostics.SyncEvents,
                 entry => entry.Sequence > beforeSyncAppliedSequence && string.Equals(entry.Phase, "sync-applied", StringComparison.Ordinal));
 
-            await control.ResetAsync();
-            await fakeSession.DisposeAsync();
             return true;
         }, CancellationToken.None);
     }
@@ -3056,6 +3056,155 @@ public sealed partial class OpenCodeControlTests
 
             window.Close();
             await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task SelectedCompactionOperationRetiresWithOldOwnerAndFreshOwnerRemainsIsolated()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var descriptor = CreateCompactionRegionDescriptor(
+                "msg-archive-start",
+                "marker-owner-turnover",
+                1,
+                1,
+                "msg-summary-owner-turnover",
+                "Owner turnover summary");
+            var fakeSession = FakeSession.CreateReady();
+            fakeSession.Messages =
+            [
+                CreateTestMessage("msg-tail", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("current tail")]),
+            ];
+            fakeSession.TranscriptBaseline = new OpenCodeTranscriptBaseline([descriptor]);
+            fakeSession.Capabilities = fakeSession.Capabilities with { SupportsCompactionRecall = true };
+            var oldLoadStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var oldCancellationObserved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var releaseOldLoad = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var freshLoadStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var releaseFreshLoad = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            CancellationToken oldToken = default;
+            CancellationToken freshToken = default;
+            fakeSession.CompactionRegionHandler = async (_, cancellationToken) =>
+            {
+                if (fakeSession.CompactionRegionLoadCallCount == 1)
+                {
+                    oldToken = cancellationToken;
+                    oldLoadStarted.TrySetResult();
+                    try
+                    {
+                        await releaseOldLoad.Task.WaitAsync(cancellationToken);
+                    }
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                    {
+                        oldCancellationObserved.TrySetResult();
+                        throw;
+                    }
+                }
+                else
+                {
+                    freshToken = cancellationToken;
+                    freshLoadStarted.TrySetResult();
+                    await releaseFreshLoad.Task.WaitAsync(cancellationToken);
+                }
+
+                var recalled = CreateTestMessage(
+                    "msg-fresh-recalled",
+                    OpenCodeMessageRole.Assistant,
+                    [new OpenCodeTextMessagePart("fresh recalled body")]);
+                return new OpenCodeCompactionRegionBody(
+                    descriptor,
+                    OpenCodeCompactionRegionBodyStatus.Complete,
+                    [recalled]);
+            };
+            var control = new OpenCodeControl { Session = fakeSession };
+            var visibilityOwner = new Border { Child = control };
+            await using var mount = MountControlForPresentation(control, visibilityOwner, fakeSession);
+
+            try
+            {
+                await WaitUntilAsync(() => ReadViewModelMessages(control).Count() == 2, TimeSpan.FromSeconds(2));
+                var oldSummary = ReadProperty<object>(
+                    Assert.Single(ReadTranscriptBlocks(ReadViewModelMessages(control).First())),
+                    "CompactionSummary");
+                InvokeNonPublicHandler(
+                    control,
+                    "OnTranscriptDetailToggleClick",
+                    new Button { CommandParameter = oldSummary },
+                    new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                await oldLoadStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
+                var oldLifetime = ReadNonPublicField<OpenCodeControlPresentationLifetime>(
+                    control,
+                    "_transcriptPresentationLifetime");
+
+                visibilityOwner.IsVisible = false;
+                await WaitUntilAsync(
+                    () => ReadNonPublicField<OpenCodeControlPresentationLifetime?>(control, "_transcriptPresentationLifetime") is null,
+                    TimeSpan.FromSeconds(2));
+                await oldCancellationObserved.Task.WaitAsync(TimeSpan.FromSeconds(2));
+                await fakeSession.DrainPresentationAsync().WaitAsync(TimeSpan.FromSeconds(2));
+                await oldLifetime.DrainSelectedCompactionOperationAsync().WaitAsync(TimeSpan.FromSeconds(2));
+
+                Assert.True(oldToken.IsCancellationRequested);
+                Assert.Empty(ReadProperty<IEnumerable<object>>(oldSummary, "Messages"));
+
+                visibilityOwner.IsVisible = true;
+                await WaitUntilAsync(
+                    () => ReadNonPublicField<OpenCodeControlPresentationLifetime?>(control, "_transcriptPresentationLifetime") is not null,
+                    TimeSpan.FromSeconds(2));
+                var freshLifetime = ReadNonPublicField<OpenCodeControlPresentationLifetime>(
+                    control,
+                    "_transcriptPresentationLifetime");
+                Assert.NotSame(oldLifetime, freshLifetime);
+                var currentSummary = ReadProperty<object>(
+                    Assert.Single(ReadTranscriptBlocks(ReadViewModelMessages(control).First())),
+                    "CompactionSummary");
+                if (ReadProperty<bool>(currentSummary, "IsExpanded"))
+                {
+                    InvokeNonPublicHandler(
+                        control,
+                        "OnTranscriptDetailToggleClick",
+                        new Button { CommandParameter = currentSummary },
+                        new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                    await WaitUntilAsync(
+                        () => !ReadProperty<bool>(currentSummary, "IsExpanded"),
+                        TimeSpan.FromSeconds(2));
+                    await freshLifetime.DrainSelectedCompactionOperationAsync().WaitAsync(TimeSpan.FromSeconds(2));
+                }
+
+                InvokeNonPublicHandler(
+                    control,
+                    "OnTranscriptDetailToggleClick",
+                    new Button { CommandParameter = currentSummary },
+                    new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                await freshLoadStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
+
+                Assert.False(freshToken.IsCancellationRequested);
+                await oldLifetime.RetireAsync();
+                Assert.False(freshToken.IsCancellationRequested);
+
+                releaseFreshLoad.TrySetResult();
+                await fakeSession.DrainPresentationAsync().WaitAsync(TimeSpan.FromSeconds(2));
+                await freshLifetime.DrainSelectedCompactionOperationAsync().WaitAsync(TimeSpan.FromSeconds(2));
+                await WaitUntilAsync(
+                    () => ReadProperty<IEnumerable<object>>(currentSummary, "Messages").Count() == 1,
+                    TimeSpan.FromSeconds(2));
+
+                Assert.Equal(
+                    "fresh recalled body",
+                    ReadProperty<string>(
+                        Assert.Single(ReadProperty<IEnumerable<object>>(currentSummary, "Messages")),
+                        "PlainText"));
+                Assert.Equal(2, fakeSession.CompactionRegionLoadCallCount);
+            }
+            finally
+            {
+                releaseOldLoad.TrySetResult();
+                releaseFreshLoad.TrySetResult();
+            }
+
             return true;
         }, CancellationToken.None);
     }
@@ -4941,36 +5090,44 @@ public sealed partial class OpenCodeControlTests
             OpenCodeTranscriptProjectionKeys.CreateToolCallExpansionKey("msg-never-materialized", "call-unloaded"),
         };
         var viewModel = new OpenCodeControlViewModel();
-        viewModel.ImportTranscriptPresentationState(new OpenCodeTranscriptPresentationState(
-            retained.Concat(rejectedAliases)
-                .Select(key => new OpenCodeTranscriptDetailExpansionState(key, true, now))
-                .ToArray()));
-
-        SyncTranscript(viewModel, session);
-        Assert.Equal(retained.OrderBy(static key => key, StringComparer.Ordinal), ExportedKeys(viewModel));
-
-        await session.SelectCompactionRegionAsync(null);
-        SyncTranscript(viewModel, session);
-        var currentRetained = retained.Take(6).ToArray();
-        Assert.Equal(currentRetained.OrderBy(static key => key, StringComparer.Ordinal), ExportedKeys(viewModel));
-
-        session.PhysicallyRetiredTranscriptOwnerIds = new HashSet<string>(["msg-ordinary-rendered"], StringComparer.Ordinal);
-        SyncTranscript(viewModel, session);
-        Assert.Equal(currentRetained.Skip(1).OrderBy(static key => key, StringComparer.Ordinal), ExportedKeys(viewModel));
-
-        session.PhysicallyRetiredTranscriptOwnerIds = new HashSet<string>(StringComparer.Ordinal);
-        viewModel.ImportTranscriptPresentationState(new OpenCodeTranscriptPresentationState(
-            [new OpenCodeTranscriptDetailExpansionState(retained[0], true, now)]));
-        SyncTranscript(viewModel, session);
-        Assert.Equal([retained[0]], ExportedKeys(viewModel));
-
         var replacement = FakeSession.CreateReady("ses-owner-b");
         replacement.Messages = [ToolMessage("msg-replacement", "call-replacement", now.AddMinutes(1))];
-        SyncTranscript(viewModel, replacement);
-        Assert.Empty(ExportedKeys(viewModel));
+        await using var sessionLifetime = new OpenCodeControlPresentationLifetime(session);
+        await using var replacementLifetime = new OpenCodeControlPresentationLifetime(replacement);
+        try
+        {
+            viewModel.ImportTranscriptPresentationState(new OpenCodeTranscriptPresentationState(
+                retained.Concat(rejectedAliases)
+                    .Select(key => new OpenCodeTranscriptDetailExpansionState(key, true, now))
+                    .ToArray()));
 
-        await session.DisposeAsync();
-        await replacement.DisposeAsync();
+            SyncTranscript(viewModel, session, sessionLifetime);
+            Assert.Equal(retained.OrderBy(static key => key, StringComparer.Ordinal), ExportedKeys(viewModel));
+
+            await session.SelectCompactionRegionAsync(null);
+            SyncTranscript(viewModel, session, sessionLifetime);
+            var currentRetained = retained.Take(6).ToArray();
+            Assert.Equal(currentRetained.OrderBy(static key => key, StringComparer.Ordinal), ExportedKeys(viewModel));
+
+            session.PhysicallyRetiredTranscriptOwnerIds = new HashSet<string>(["msg-ordinary-rendered"], StringComparer.Ordinal);
+            SyncTranscript(viewModel, session, sessionLifetime);
+            Assert.Equal(currentRetained.Skip(1).OrderBy(static key => key, StringComparer.Ordinal), ExportedKeys(viewModel));
+
+            session.PhysicallyRetiredTranscriptOwnerIds = new HashSet<string>(StringComparer.Ordinal);
+            viewModel.ImportTranscriptPresentationState(new OpenCodeTranscriptPresentationState(
+                [new OpenCodeTranscriptDetailExpansionState(retained[0], true, now)]));
+            SyncTranscript(viewModel, session, sessionLifetime);
+            Assert.Equal([retained[0]], ExportedKeys(viewModel));
+
+            SyncTranscript(viewModel, replacement, replacementLifetime);
+            Assert.Empty(ExportedKeys(viewModel));
+        }
+        finally
+        {
+            await viewModel.DetachAndRetireAllRenderStatesAsync();
+            await session.DisposeAsync();
+            await replacement.DisposeAsync();
+        }
 
         static string[] ExportedKeys(OpenCodeControlViewModel viewModel) =>
             viewModel.ExportTranscriptPresentationState()?.DetailExpansionStates
@@ -4978,10 +5135,15 @@ public sealed partial class OpenCodeControlTests
                 .OrderBy(static key => key, StringComparer.Ordinal)
                 .ToArray() ?? [];
 
-        static void SyncTranscript(OpenCodeControlViewModel viewModel, IOpenCodeSession session) =>
+        static void SyncTranscript(
+            OpenCodeControlViewModel viewModel,
+            IOpenCodeSession session,
+            OpenCodeControlPresentationLifetime lifetime) =>
             viewModel.SyncFromSession(
                 session,
                 OpenCodeControlSyncScope.Transcript,
+                true,
+                lifetime,
                 Array.Empty<OpenCodeSessionBoundTask>(),
                 OpenCodeFeatureToggles.Default,
                 diagnosticsEnabled: false,

@@ -7,20 +7,24 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
     private const long MaxEstimatedSlotBytes = 32L * 1024 * 1024;
     private readonly object _gate = new();
     private readonly Dictionary<OpenCodeStreamingMarkdownRenderKey, RenderSlot> _slots = new();
-    private readonly Action<string, Action> _renderAvailable;
+    private readonly Action<OpenCodeStreamingMarkdownRenderCompletion> _renderAvailable;
     private readonly Func<string, OpenCodeMarkdownParseResult> _renderer;
     private long _accessCounter;
     private long _epoch;
 
     public OpenCodeStreamingMarkdownRenderCoordinator(
-        Action<string, Action> renderAvailable,
+        Action<OpenCodeStreamingMarkdownRenderCompletion> renderAvailable,
         Func<string, OpenCodeMarkdownParseResult>? renderer = null)
     {
         _renderAvailable = renderAvailable;
         _renderer = renderer ?? OpenCodeMarkdownRenderer.Render;
     }
 
-    public OpenCodeMarkdownParseResult GetOrSchedule(string messageId, int blockOrdinal, string markdown)
+    public OpenCodeMarkdownParseResult GetOrSchedule(
+        string messageId,
+        int blockOrdinal,
+        string markdown,
+        OpenCodeControlPresentationLifetime lifetime)
     {
         if (string.IsNullOrWhiteSpace(markdown))
         {
@@ -45,18 +49,22 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
 
             slot.LastAccess = ++_accessCounter;
 
-            if (!string.Equals(slot.LatestText, markdown, StringComparison.Ordinal))
+            if (!string.Equals(slot.LatestText, markdown, StringComparison.Ordinal)
+                || !ReferenceEquals(slot.LatestLifetime, lifetime))
             {
                 slot.LatestText = markdown;
+                slot.LatestLifetime = lifetime;
                 slot.LatestGeneration++;
             }
 
-            if (!slot.IsInFlight && !string.Equals(slot.CompletedText, slot.LatestText, StringComparison.Ordinal))
+            if (!slot.IsInFlight && HasUnrenderedLatest(slot))
             {
                 startRequest = CreateStartRequest(key, slot);
             }
 
-            completed = slot.CompletedResult;
+            completed = HasExactCompletedResult(slot, markdown, lifetime)
+                ? slot.CompletedResult
+                : null;
             if (completed is not null && slot.CompletedGeneration > slot.DisplayedGeneration)
             {
                 slot.DisplayedGeneration = slot.CompletedGeneration;
@@ -106,12 +114,23 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
         return operations.Length == 0 ? Task.CompletedTask : Task.WhenAll(operations);
     }
 
-    private StartRequest CreateStartRequest(OpenCodeStreamingMarkdownRenderKey key, RenderSlot slot)
+    private StartRequest? CreateStartRequest(OpenCodeStreamingMarkdownRenderKey key, RenderSlot slot)
     {
+        if (!_slots.TryGetValue(key, out var currentSlot) || !ReferenceEquals(currentSlot, slot))
+        {
+            return null;
+        }
+
         slot.IsInFlight = true;
         slot.InFlightGeneration = slot.LatestGeneration;
         slot.InFlightText = slot.LatestText ?? string.Empty;
-        return new StartRequest(key, slot.InFlightText, slot.InFlightGeneration, slot.Epoch);
+        return new StartRequest(
+            key,
+            slot.InFlightText,
+            slot.InFlightGeneration,
+            slot.Epoch,
+            slot.LatestLifetime!,
+            slot);
     }
 
     private void StartRenderIfNeeded(StartRequest? request)
@@ -124,6 +143,7 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
         lock (_gate)
         {
             if (_slots.TryGetValue(request.Value.Key, out var slot)
+                && ReferenceEquals(slot, request.Value.Slot)
                 && slot.IsInFlight
                 && slot.InFlightGeneration == request.Value.Generation
                 && slot.Epoch == request.Value.Epoch)
@@ -156,6 +176,7 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
         lock (_gate)
         {
             if (!_slots.TryGetValue(request.Key, out var slot)
+                || !ReferenceEquals(slot, request.Slot)
                 || slot.Epoch != request.Epoch
                 || !slot.IsInFlight
                 || slot.InFlightGeneration != request.Generation
@@ -169,10 +190,13 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
             slot.InFlightText = null;
             slot.InFlightGeneration = 0;
 
-            if (request.Generation > slot.CompletedGeneration)
+            if (slot.LatestGeneration == request.Generation
+                && string.Equals(slot.LatestText, request.Markdown, StringComparison.Ordinal)
+                && ReferenceEquals(slot.LatestLifetime, request.Lifetime))
             {
                 slot.CompletedGeneration = request.Generation;
                 slot.CompletedText = request.Markdown;
+                slot.CompletedLifetime = request.Lifetime;
                 slot.CompletedResult = result;
                 notify = request.Generation > slot.DisplayedGeneration;
             }
@@ -180,24 +204,34 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
 
         if (notify)
         {
-            _renderAvailable(request.Key.MessageId, () => StartNextRenderIfNeeded(request.Key));
+            _renderAvailable(new OpenCodeStreamingMarkdownRenderCompletion(
+                request.Key.MessageId,
+                request.Key.BlockOrdinal,
+                request.Markdown,
+                request.Generation,
+                request.Epoch,
+                request.Lifetime,
+                request.Slot,
+                result,
+                continueRendering => CompletePublication(request, continueRendering)));
             return;
         }
 
-        StartNextRenderIfNeeded(request.Key);
+        StartNextRenderIfNeeded(request);
     }
 
-    private void StartNextRenderIfNeeded(OpenCodeStreamingMarkdownRenderKey key)
+    private void StartNextRenderIfNeeded(StartRequest request)
     {
         StartRequest? nextRequest = null;
         lock (_gate)
         {
-            if (_slots.TryGetValue(key, out var slot)
+            if (_slots.TryGetValue(request.Key, out var slot)
+                && ReferenceEquals(slot, request.Slot)
                 && !slot.IsInFlight
-                && !string.Equals(slot.CompletedText, slot.LatestText, StringComparison.Ordinal))
+                && HasUnrenderedLatest(slot))
             {
                 slot.LastAccess = ++_accessCounter;
-                nextRequest = CreateStartRequest(key, slot);
+                nextRequest = CreateStartRequest(request.Key, slot);
             }
 
             TrimSlotsLocked();
@@ -205,6 +239,71 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
 
         StartRenderIfNeeded(nextRequest);
     }
+
+    private void CompletePublication(StartRequest request, bool continueRendering)
+    {
+        lock (_gate)
+        {
+            if (!_slots.TryGetValue(request.Key, out var slot)
+                || !ReferenceEquals(slot, request.Slot)
+                || slot.Epoch != request.Epoch)
+            {
+                return;
+            }
+
+            if (!continueRendering
+                && slot.CompletedGeneration == request.Generation
+                && string.Equals(slot.CompletedText, request.Markdown, StringComparison.Ordinal)
+                && ReferenceEquals(slot.CompletedLifetime, request.Lifetime))
+            {
+                slot.CompletedGeneration = 0;
+                slot.CompletedText = null;
+                slot.CompletedLifetime = null;
+                slot.CompletedResult = null;
+            }
+
+            if (!continueRendering
+                && !slot.IsInFlight
+                && slot.LatestGeneration == request.Generation
+                && string.Equals(slot.LatestText, request.Markdown, StringComparison.Ordinal)
+                && ReferenceEquals(slot.LatestLifetime, request.Lifetime))
+            {
+                _slots.Remove(request.Key);
+            }
+        }
+
+        StartNextRenderIfNeeded(request);
+    }
+
+    internal bool TryAcceptCompletion(OpenCodeStreamingMarkdownRenderCompletion completion)
+    {
+        lock (_gate)
+        {
+            var key = new OpenCodeStreamingMarkdownRenderKey(completion.MessageId, completion.BlockOrdinal);
+            return _slots.TryGetValue(key, out var slot)
+                && ReferenceEquals(slot, completion.SlotIdentity)
+                && slot.Epoch == completion.Epoch
+                && slot.LatestGeneration == completion.Generation
+                && slot.CompletedGeneration == completion.Generation
+                && string.Equals(slot.LatestText, completion.Markdown, StringComparison.Ordinal)
+                && string.Equals(slot.CompletedText, completion.Markdown, StringComparison.Ordinal)
+                && ReferenceEquals(slot.LatestLifetime, completion.Lifetime)
+                && ReferenceEquals(slot.CompletedLifetime, completion.Lifetime)
+                && slot.CompletedResult is not null;
+        }
+    }
+
+    private static bool HasUnrenderedLatest(RenderSlot slot) =>
+        !HasExactCompletedResult(slot, slot.LatestText ?? string.Empty, slot.LatestLifetime);
+
+    private static bool HasExactCompletedResult(
+        RenderSlot slot,
+        string markdown,
+        OpenCodeControlPresentationLifetime? lifetime) =>
+        lifetime is not null
+        && string.Equals(slot.CompletedText, markdown, StringComparison.Ordinal)
+        && ReferenceEquals(slot.CompletedLifetime, lifetime)
+        && slot.CompletedResult is not null;
 
     private void TrimSlotsLocked()
     {
@@ -214,7 +313,7 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
         }
 
         foreach (var key in _slots
-                     .Where(static pair => !pair.Value.IsInFlight)
+                     .Where(static pair => !pair.Value.IsInFlight && !HasPendingPublication(pair.Value))
                      .OrderBy(static pair => pair.Value.LastAccess)
                      .Select(static pair => pair.Key)
                      .ToArray())
@@ -237,7 +336,20 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
 
     private readonly record struct OpenCodeStreamingMarkdownRenderKey(string MessageId, int BlockOrdinal);
 
-    private readonly record struct StartRequest(OpenCodeStreamingMarkdownRenderKey Key, string Markdown, long Generation, long Epoch);
+    private readonly record struct StartRequest(
+        OpenCodeStreamingMarkdownRenderKey Key,
+        string Markdown,
+        long Generation,
+        long Epoch,
+        OpenCodeControlPresentationLifetime Lifetime,
+        RenderSlot Slot);
+
+    private static bool HasPendingPublication(RenderSlot slot) =>
+        slot.CompletedGeneration > slot.DisplayedGeneration
+        && HasExactCompletedResult(
+            slot,
+            slot.CompletedText ?? string.Empty,
+            slot.CompletedLifetime);
 
     private sealed class RenderSlot
     {
@@ -248,6 +360,8 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
 
         public string? LatestText { get; set; }
 
+        public OpenCodeControlPresentationLifetime? LatestLifetime { get; set; }
+
         public long LatestGeneration { get; set; }
 
         public bool IsInFlight { get; set; }
@@ -257,6 +371,8 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
         public long InFlightGeneration { get; set; }
 
         public string? CompletedText { get; set; }
+
+        public OpenCodeControlPresentationLifetime? CompletedLifetime { get; set; }
 
         public long CompletedGeneration { get; set; }
 
@@ -271,3 +387,14 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
         public Task? Operation { get; set; }
     }
 }
+
+internal sealed record OpenCodeStreamingMarkdownRenderCompletion(
+    string MessageId,
+    int BlockOrdinal,
+    string Markdown,
+    long Generation,
+    long Epoch,
+    OpenCodeControlPresentationLifetime Lifetime,
+    object SlotIdentity,
+    OpenCodeMarkdownParseResult Result,
+    Action<bool> Complete);

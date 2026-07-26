@@ -160,8 +160,11 @@ public partial class OpenCodeControl : UserControl
             (control, value) => control.WorkspacePath = value,
             ResolveDefaultWorkspacePath());
 
-    private readonly OpenCodeControlViewModel _viewModel = new();
-    private readonly DispatcherTimer _thinkingAnimationTimer = new() { Interval = TimeSpan.FromMilliseconds(450) };
+    private readonly OpenCodeControlViewModel _viewModel;
+    private DispatcherTimer _thinkingAnimationTimer = new(DispatcherPriority.Background)
+    {
+        Interval = TimeSpan.FromMilliseconds(450),
+    };
     private readonly DispatcherTimer _startupOverlayHideTimer = new() { Interval = TimeSpan.FromMilliseconds(140) };
     private readonly DispatcherTimer _unreadOperatorInputClearTimer = new() { Interval = TimeSpan.FromSeconds(3) };
     private readonly Grid _chromeRoot;
@@ -258,6 +261,8 @@ public partial class OpenCodeControl : UserControl
     private string? _workspaceMenuStatusText;
     private bool _workspaceMenuStatusIsError;
     private bool _isAttachedToVisualTree;
+    private OpenCodeControlPresentationLifetime? _transcriptPresentationLifetime;
+    private OpenCodeControlSyncScope _transcriptPresentationPendingScope;
     private OpenCodeControlSyncScope _queuedSyncScope = OpenCodeControlSyncScope.None;
     private bool _backgroundSyncQueued;
     private bool _foregroundSyncQueued;
@@ -375,7 +380,13 @@ public partial class OpenCodeControl : UserControl
     ];
 
     public OpenCodeControl()
+        : this(markdownRenderer: null)
     {
+    }
+
+    internal OpenCodeControl(Func<string, OpenCodeMarkdownParseResult>? markdownRenderer)
+    {
+        _viewModel = new OpenCodeControlViewModel(markdownRenderer);
         InitializeComponent();
         _chromeRoot = this.FindControl<Grid>("ChromeRoot") ?? throw new InvalidOperationException("ChromeRoot was not found.");
         _startupOverlay = this.FindControl<Grid>("StartupOverlay") ?? throw new InvalidOperationException("StartupOverlay was not found.");
@@ -455,7 +466,6 @@ public partial class OpenCodeControl : UserControl
         _transcriptItems.LayoutUpdated += OnTranscriptLayoutUpdated;
         _transcriptItems.SizeChanged += OnTranscriptSizeChanged;
         _chromeRoot.SizeChanged += OnChromeRootSizeChanged;
-        _thinkingAnimationTimer.Tick += OnThinkingAnimationTick;
         _startupOverlayHideTimer.Tick += OnStartupOverlayHideTimerTick;
         _unreadOperatorInputClearTimer.Tick += OnUnreadOperatorInputClearTimerTick;
         AttachedToVisualTree += OnAttachedToVisualTree;
@@ -464,10 +474,20 @@ public partial class OpenCodeControl : UserControl
         ApplyPropertyState();
     }
 
-    private void OnStreamingMarkdownRenderAvailable(object? sender, EventArgs e)
+    private void OnStreamingMarkdownRenderAvailable(object? sender, OpenCodeStreamingMarkdownRenderAvailableEventArgs e)
     {
-        // UI thread required: the queued sync mutates bound transcript collections and view-model properties.
+        // UI thread required: ownership is checked before render caches or bound message state can change.
+        if (!IsCurrentTranscriptPresentationLifetime(e.Lifetime)
+            || !_viewModel.ApplyStreamingMarkdownRenderAvailable(e))
+        {
+            e.Complete(continueRendering: false);
+            return;
+        }
+
         QueueSyncFromSession(OpenCodeControlSyncScope.Transcript);
+        Dispatcher.UIThread.Post(
+            () => e.Complete(IsCurrentTranscriptPresentationLifetime(e.Lifetime)),
+            DispatcherPriority.Background);
     }
 
     public event EventHandler<string>? PromptSubmitted;
@@ -832,7 +852,19 @@ public partial class OpenCodeControl : UserControl
             cancellationToken.ThrowIfCancellationRequested();
             CancelAutomaticStartup();
             _shutdownCts.Cancel();
-            await DrainPresentationAsync().ConfigureAwait(false);
+            Task renderDrain;
+            if (Dispatcher.UIThread.CheckAccess())
+            {
+                renderDrain = SuspendTranscriptPresentationForLifecycleReset();
+            }
+            else
+            {
+                Task? dispatchedRenderDrain = null;
+                await Dispatcher.UIThread.InvokeAsync(() => dispatchedRenderDrain = SuspendTranscriptPresentationForLifecycleReset());
+                renderDrain = dispatchedRenderDrain!;
+            }
+
+            await Task.WhenAll(DrainPresentationAsync(), renderDrain).ConfigureAwait(false);
 #if DEBUG
             timing.Mark("cancel-lifecycle");
 #endif
@@ -894,12 +926,12 @@ public partial class OpenCodeControl : UserControl
         Task renderDrain;
         if (Dispatcher.UIThread.CheckAccess())
         {
-            renderDrain = _viewModel.DetachAndRetireAllRenderStatesAsync();
+            renderDrain = SuspendTranscriptPresentationForLifecycleReset();
         }
         else
         {
             Task? dispatchedRenderDrain = null;
-            await Dispatcher.UIThread.InvokeAsync(() => dispatchedRenderDrain = _viewModel.DetachAndRetireAllRenderStatesAsync());
+            await Dispatcher.UIThread.InvokeAsync(() => dispatchedRenderDrain = SuspendTranscriptPresentationForLifecycleReset());
             renderDrain = dispatchedRenderDrain!;
         }
 
@@ -914,6 +946,8 @@ public partial class OpenCodeControl : UserControl
         {
             previous = await Dispatcher.UIThread.InvokeAsync(ResetBoundSession);
         }
+
+        await Dispatcher.UIThread.InvokeAsync(UpdateTranscriptPresentationAvailability);
 
         if (previous is { OwnsSession: true, Session: not null })
         {

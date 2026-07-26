@@ -83,7 +83,9 @@ public partial class OpenCodeControl
         }
     }
 
-    private void QueueRenderPriorityPresentationDiagnostic(OpenCodeControlSyncScope scope)
+    private void QueueRenderPriorityPresentationDiagnostic(
+        OpenCodeControlSyncScope scope,
+        OpenCodeControlPresentationLifetime lifetime)
     {
         var now = DateTimeOffset.UtcNow;
         lock (_presentationDiagnosticGate)
@@ -91,9 +93,9 @@ public partial class OpenCodeControl
             _lastPresentationQueuedDiagnosticUtc = now;
         }
 
-        Dispatcher.UIThread.Post(
-            () => RecordControlPresentationDiagnosticEvent("render-priority", scope),
-            IsTranscriptOnlyStreamingSync(scope) ? DispatcherPriority.Background : DispatcherPriority.Render);
+        PostTranscriptPresentation(
+            lifetime,
+            () => RecordControlPresentationDiagnosticEvent("render-priority", scope));
     }
 
     private void RecordControlPresentationDiagnosticEvent(string phase, OpenCodeControlSyncScope? scope = null)
