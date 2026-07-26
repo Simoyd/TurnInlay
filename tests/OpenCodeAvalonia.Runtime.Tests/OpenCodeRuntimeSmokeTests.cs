@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Reflection;
@@ -151,8 +152,15 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
             using var producerResponse = await producerPost.WaitAsync(_aggregateDeadline.Remaining(nameof(CustomSidecarArtifactSourceCutConvergesInSelectedEventTopology) + " stage", TimeSpan.FromSeconds(60)));
             producerResponse.EnsureSuccessStatusCode();
             await WaitUntilAsync(() => runtime.State == OpenCodeSessionState.Ready, _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactSourceCutConvergesInSelectedEventTopology) + " stage", TimeSpan.FromSeconds(30)));
-            Assert.Single(runtime.Messages.SelectMany(message => message.Parts).OfType<OpenCodeTextMessagePart>(), part =>
+            var finalReply = Assert.Single(runtime.Messages, message =>
+                message.Parts.OfType<OpenCodeTextMessagePart>().Any(part =>
+                    part.Text.Contains("provider proof reply", StringComparison.Ordinal)));
+            Assert.Single(finalReply.Parts.OfType<OpenCodeTextMessagePart>(), part =>
                 part.Text.Contains("provider proof reply", StringComparison.Ordinal));
+            Assert.Contains(finalReply.Diagnostics, diagnostic =>
+                (diagnostic.Key == "input" || diagnostic.Key == "total")
+                && long.TryParse(diagnostic.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var tokens)
+                && tokens > 0);
             Assert.Equal(managedTopology, GetPrivateField(runtime, "_globalEventSubscription") is not null);
         }
         finally
