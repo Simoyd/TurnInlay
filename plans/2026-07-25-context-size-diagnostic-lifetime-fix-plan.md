@@ -143,6 +143,8 @@ Completed 2026-07-26 from the assigned WSL task worktree:
 
 Selected artifact provenance: app-local `linux-x64` custom sidecar `1.16.2-avalonia.dev`, stamp identity `6B1729BEDB981753D0E67E481EC0CDA1B2817A0A285203DFD5C2D7178D218A50`, parent gitlink and initialized upstream commit both `fd6c4532ff4e4400ccf4aa2f2cd9a360cc095745`. Validation introduced no gitlink change.
 
+Artifact evidence manifest (ignored validation output, not intended for commit): the regular executable at `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net10.0/runtimes/linux-x64/native/opencode` was 150,489,216 bytes, mode `0755`, SHA-256 `8b5a4c3d9b1f5b12a8a056fe29461808f11707e56d6ecd948ab833d5e2447f7a`; its regular provenance stamp at `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net10.0/runtimes/linux-x64/native/opencode-dev-sidecar.stamp.json` was 6,850 bytes, mode `0600`, SHA-256 `a1c7679e971f280b5a2ba83e9a363a7d523ac5b65bd7b4f8a83a8536076fd08e`. The stamp records the selected version/RID/gitlink/upstream/identity above; this committed plan is the immutable manifest snapshot location. Any later byte or stamp change stales this artifact-dependent proof.
+
 ## Acceptance And Completion
 
 - The exact upstream-order Runtime regression fails before the fix and passes afterward.
