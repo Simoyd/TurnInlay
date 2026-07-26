@@ -3,7 +3,7 @@
 Date: 2026-07-24
 Last revised: 2026-07-25
 
-Status: **strategy-generation-2 proof-attribution correction complete locally; production/tests and prior validation receipts are preserved, but whole-unit completion remains reopened pending fresh targeted final review; publication not requested**
+Status: **QA complete locally for strategy generation 2 after supporting targeted final review; production/tests and prior validation receipts are preserved, publication is not requested, and coordinator whole-unit acceptance remains separate**
 
 Authority: the user's latest decision in this task supersedes the earlier run-root/D1, prospective-admission, inferred-recovery, and run-reconstruction designs in this plan. Current repository authority remains `AGENTS.md`, `docs/reference/transcript-projection.md`, `docs/reference/control-contract.md`, and `docs/architecture/current-state.md`.
 
@@ -263,7 +263,7 @@ No external provider or LLM-response evaluation is authorized or needed. Interac
 - Final Runtime review found that the original P8 wording incorrectly treated full visible presentation as identical across reattach even though the established Runtime adds a separate interruption supplement to preserve readiness.
 - The user resolved that conflict by keeping the existing supplement/readiness flow unchanged while locking terminal-bounded collapse to semantic `CurrentRows` only. No new recovery state, upstream requirement, or alternate flow is authorized.
 - Final Controls review found no production defect but rejected the helper-only viewport test as insufficient proof of the real sync/materialization/queued-restore/Y-position path.
-- The prior executable evidence remains historical evidence for commit `fe393249`; acceptance is reopened until the recovery wording is reconciled in current docs, the realistic viewport proof passes, affected validation is refreshed, and a fresh final review supports the follow-up candidate.
+- The prior executable evidence remained historical evidence for commit `fe393249`; acceptance was reopened at that point until the recovery wording was reconciled in current docs, the realistic viewport proof passed, affected validation was refreshed, and a fresh final review supported the follow-up candidate.
 
 ### Strategy Generation 2 First QA Completion Attempt Evidence — 2026-07-25
 
@@ -283,7 +283,12 @@ No external provider or LLM-response evaluation is authorized or needed. Interac
 - `docs/playbooks/test-selection.md` and the test traits establish that `Risk=RuntimeReconnect` selects only `UnexpectedEventStreamFailureDegradesWithoutFaulting`, which covers advanced external-endpoint SSE disconnect/reconnect and active-run continuity without polling, replay, or fallback. It does not exercise existing-session reattach, persisted unfinished semantic rows, interruption supplements, semantic `CurrentRows`, or Controls grouping.
 - Existing-session reattach semantics remain proven by the fast focused test `ReattachedIdleUnfinishedTurnKeepsNeutralSupplementOutsideRawSemanticBaselineAndUnblocksSubmission`, included in the 15-test focused Runtime set and canonical fast route. Its preserved 1/1 result proves the raw unfinished semantic baseline, supplement separation, readiness, and subsequent submission behavior.
 - This repair subtracts only the unsupported proof attribution. `src/`, `tests/`, P1-P11, product behavior, semantic ownership, and the prior command results remain unchanged from candidate `bcc6a42d0899f5330f257b202e708183ecf09def` (tree `00e2e55e08142417d58657d5d313655693d3bc7e`). Build, focused, fast, risk, and all-slow receipts above remain exact-tree evidence and were not rerun for this docs-only follow-up.
-- This is the next logical completion attempt in strategy generation 2. The writer correction and docs-only hygiene may complete locally, but whole-unit completion and coordinator acceptance remain reopened until a fresh targeted final review confirms the corrected attribution. No Reduction Check is triggered and no new strategy architecture is introduced.
+- This correction began the next logical completion attempt in strategy generation 2. At commit `1cf18877`, writer correction and docs-only hygiene were complete locally while whole-unit completion remained reopened until fresh targeted final review confirmed the corrected attribution. The review recorded below satisfied that gate without triggering a Reduction Check or introducing a new strategy architecture; coordinator acceptance remains separate.
+
+### Final Targeted Review Support — 2026-07-25
+
+- Fresh targeted final scout review supported the proof-attribution correction at clean commit `1cf18877` (tree `fd57bcbbf21e9f6f099a9164493981fe13e50226`), verified that only this active plan changed and that `src/` and `tests/` remained byte-identical to validated/reviewed candidate `bcc6a42d`, and found no actionable gap, unknown, blocker, packet miss, or expansion.
+- The review confirmed that every existing-session reattach attribution belongs to `ReattachedIdleUnfinishedTurnKeepsNeutralSupplementOutsideRawSemanticBaselineAndUnblocksSubmission`, every `RuntimeReconnect` attribution remains limited to advanced external-endpoint SSE reconnect/active-run continuity, current product docs and test-selection guidance agree, lifetime strategy history is intact, and the coordinator has complete evidence for a separate whole-unit acceptance decision.
 
 ## Flat Done Ledger
 
@@ -309,7 +314,7 @@ No external provider or LLM-response evaluation is authorized or needed. Interac
 - [x] Complete the first strategy-generation-2 QA-owner pass and create candidate commit `bcc6a42d`; subsequent final Runtime review found the proof-attribution defect recorded above.
 - [x] Inspect every current `RuntimeReconnect`/reattach-proof attribution and confirm the stale attribution is confined to this active plan; current product docs, the plans index, and `docs/playbooks/test-selection.md` remain accurate.
 - [x] Correct the validation route, evidence, and blocker ledger so the focused fast Runtime test owns existing-session semantic-row/supplement/readiness proof and `RuntimeReconnect` remains broad SSE reconnect regression evidence only.
-- [ ] Obtain a fresh targeted final review of this docs-only proof-attribution correction before restoring a whole-unit completion claim.
+- [x] Obtain a fresh targeted final review of this docs-only proof-attribution correction; it supported the correction with no actionable gap or unknown.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -324,7 +329,7 @@ No external provider or LLM-response evaluation is authorized or needed. Interac
 | Interactive/manual UI | Optional visual/accessibility confirmation | Separate Windows-native operator context | Automated headless/rendering/scroll proof | Not requested | Clear for local implementation | Report Windows manual proof as not run |
 | Publication | Remote integration | Explicit later push authorization | No push | Not requested | Clear | Keep validated work in a local task commit |
 
-Manual blocker/bypass ledger: clear. No manual decision, engineering proof gap, bypass, or hidden recovery fallback remains in the writer packet. Fresh targeted final review of the corrected attribution remains a completion gate, not a product-proof substitute or manual bypass.
+Manual blocker/bypass ledger: clear. No manual decision, engineering proof gap, bypass, hidden recovery fallback, or outstanding review gate remains in the writer packet. The completed targeted final review supports the corrected attribution but does not substitute for product proof or declare coordinator acceptance.
 
 ## Expansion Options
 
@@ -352,5 +357,6 @@ Promote one only through a new explicit human decision backed by a concrete curr
 7. Preserve the existing Runtime reattach interruption supplement/readiness behavior outside semantic `CurrentRows`; it must never become semantic Final or collapse authority.
 8. Preserve selected historical classification, child identities, existing terminal semantics, and current Controls interaction behavior.
 9. Preserve the realistic production-path viewport and focused fast reattach-boundary regressions, current docs, and recorded validation evidence in the follow-up local task commit; retain `RuntimeReconnect` only as broad SSE reconnect/active-run continuity regression evidence.
+10. Preserve the supporting targeted final review evidence and complete lifetime strategy history; coordinator whole-unit acceptance remains a separate decision.
 
-The docs-only writer packet is complete in this plan's containing follow-up local task commit on top of `bcc6a42d`. The terminal-bounded production mechanism, tests, recovery ownership, and exact prior validation receipts are unchanged. Whole-unit completion remains reopened pending fresh targeted final review, and publication was not requested.
+The strategy-generation-2 QA unit is complete locally in this plan's containing additive task commit on top of `1cf18877`. The terminal-bounded production mechanism, tests, recovery ownership, exact prior validation receipts, and proof attribution are unchanged from the supported candidate; the targeted final review found no actionable gap or unknown. Publication was not requested, and coordinator whole-unit acceptance is not declared here.
