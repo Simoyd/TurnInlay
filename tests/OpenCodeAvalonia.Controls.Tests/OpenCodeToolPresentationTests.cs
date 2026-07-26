@@ -177,6 +177,31 @@ public sealed class OpenCodeToolPresentationTests
 
         Assert.Equal("Code-Reviewer Task — review changes", presentation.BodyText);
         Assert.Equal(" — Running", presentation.StatusText);
+        Assert.True(presentation.IsSpecializedTask);
+        Assert.Equal("Code-Reviewer Task — review changes — Running; collapsed", presentation.AutomationName);
+        Assert.Equal("Code-Reviewer Task — review changes — Running", presentation.ToolTipText);
+    }
+
+    [Theory]
+    [InlineData(OpenCodeToolStatus.Pending, "Pending")]
+    [InlineData(OpenCodeToolStatus.Running, "Running")]
+    [InlineData(OpenCodeToolStatus.Completed, "Completed")]
+    [InlineData(OpenCodeToolStatus.Error, "Error")]
+    public void ExactForegroundTaskQualificationRetainsEveryLiteralStateForAssistiveSurfaces(
+        OpenCodeToolStatus status,
+        string expectedState)
+    {
+        var presentation = Create(
+            "task",
+            status,
+            facts: new() { Description = "review changes" },
+            task: CreateTask(OpenCodeTaskBindingAuthority.ExactLiveOrigin, "general", false));
+
+        Assert.True(presentation.IsSpecializedTask);
+        Assert.Equal("General Task — review changes", presentation.BodyText);
+        Assert.Equal($" — {expectedState}", presentation.StatusText);
+        Assert.Equal($"General Task — review changes — {expectedState}; collapsed", presentation.AutomationName);
+        Assert.Equal($"General Task — review changes — {expectedState}", presentation.ToolTipText);
     }
 
     [Fact]
@@ -200,6 +225,8 @@ public sealed class OpenCodeToolPresentationTests
 
         Assert.Equal("Tool — task: visible fallback", exactConflict.BodyText);
         Assert.Equal("Tool — task: visible fallback", inferred.BodyText);
+        Assert.False(exactConflict.IsSpecializedTask);
+        Assert.False(inferred.IsSpecializedTask);
         Assert.DoesNotContain("private description", exactConflict.BodyText, StringComparison.Ordinal);
     }
 

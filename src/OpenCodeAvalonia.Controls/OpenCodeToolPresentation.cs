@@ -22,6 +22,7 @@ internal readonly record struct OpenCodeToolKey(string MessageId, string CallId)
 internal sealed record OpenCodeToolPresentation(
     string BodyText,
     string StatusText,
+    bool IsSpecializedTask,
     string? SecondaryText,
     string AutomationName,
     string AutomationHelpText,
@@ -60,7 +61,7 @@ internal sealed record OpenCodeToolPresentation(
         var facts = ResolveFacts(part);
         var status = FormatStatus(part.Status);
         var statusText = $" — {status}";
-        var body = CreateBody(canonicalId, fallbackToolName, fallbackTitle, facts, task, todoDetails);
+        var body = CreateBody(canonicalId, fallbackToolName, fallbackTitle, facts, task, todoDetails, out var isSpecializedTask);
         body = BoundText(body, MaxBodyTextElements) ?? ResolveKnownDisplayName(canonicalId, fallbackToolName);
         var secondary = OpenCodeTaskActivitySummaryProjection.IsDisplayableActivitySummary(activitySummary)
             ? OpenCodeTaskActivitySummaryProjection.FormatSummaryLine(activitySummary)
@@ -78,6 +79,7 @@ internal sealed record OpenCodeToolPresentation(
         return new OpenCodeToolPresentation(
             body,
             statusText,
+            isSpecializedTask,
             secondary,
             automationName,
             BoundText(help, MaxBodyTextElements) ?? help,
@@ -97,13 +99,19 @@ internal sealed record OpenCodeToolPresentation(
         string? fallbackTitle,
         OpenCodeToolPresentationFacts facts,
         OpenCodeSessionBoundTask? task,
-        OpenCodeTranscriptTodoBlockViewItem? todoDetails)
+        OpenCodeTranscriptTodoBlockViewItem? todoDetails,
+        out bool isSpecializedTask)
     {
+        isSpecializedTask = false;
         if (canonicalId == "task")
         {
-            return TryCreateTaskBody(facts, task, out var taskBody)
-                ? taskBody
-                : CreateGenericBody(fallbackToolName, fallbackTitle);
+            if (TryCreateTaskBody(facts, task, out var taskBody))
+            {
+                isSpecializedTask = true;
+                return taskBody;
+            }
+
+            return CreateGenericBody(fallbackToolName, fallbackTitle);
         }
 
         return canonicalId switch

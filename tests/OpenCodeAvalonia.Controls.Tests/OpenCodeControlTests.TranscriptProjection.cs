@@ -1600,13 +1600,13 @@ public sealed partial class OpenCodeControlTests
             var nestedToggle = Assert.Single(control.GetVisualDescendants().OfType<Button>(), button =>
                 button.Name == "ToolDetailToggleButton" && IsEffectivelyVisible(button));
             var nestedGrid = Assert.IsType<Grid>(nestedToggle.Content);
-            var nestedStatus = Assert.Single(nestedGrid.Children.OfType<TextBlock>(), block =>
-                Grid.GetRow(block) == 0 && Grid.GetColumn(block) == 2);
-            var nestedActivity = Assert.Single(nestedGrid.Children.OfType<TextBlock>(), block =>
-                Grid.GetRow(block) == 1 && Grid.GetColumn(block) == 1);
-            Assert.Equal(" — Running", ReadRenderedText(nestedStatus));
-            Assert.False(Assert.Single(nestedStatus.TextLayout.TextLines).HasCollapsed);
-            Assert.Equal(2, Grid.GetColumnSpan(nestedActivity));
+            var nestedHeader = Assert.Single(nestedGrid.Children.OfType<DockPanel>(), panel => Grid.GetRow(panel) == 0);
+            var nestedActivityRow = Assert.Single(nestedGrid.Children.OfType<DockPanel>(), panel => Grid.GetRow(panel) == 1);
+            var nestedStatus = Assert.Single(nestedHeader.Children.OfType<TextBlock>(), block => !block.Classes.Contains("toolHeaderText"));
+            var nestedActivity = Assert.Single(nestedActivityRow.Children.OfType<TextBlock>(), block => block.Classes.Contains("toolActivityText"));
+            var nestedIndicator = Assert.Single(nestedHeader.Children.OfType<Grid>());
+            Assert.False(nestedStatus.IsVisible);
+            Assert.Contains("taskRunningIndicator", Assert.Single(nestedIndicator.Children.OfType<Grid>()).Classes);
             Assert.Same(BalancedMiddleTextTrimming.Instance, nestedActivity.TextTrimming);
             var workingBefore = ReadRenderFingerprint(control, workingRowId);
             var tailBefore = ReadRenderFingerprint(control, "msg-final");
@@ -1827,6 +1827,7 @@ public sealed partial class OpenCodeControlTests
                 CreateTestMessage("msg-task", OpenCodeMessageRole.Assistant, [new OpenCodeToolMessagePart("call-task", "task", OpenCodeToolStatus.Running, "Review implementation", "review src", null)
                 {
                     Input = "review src",
+                    DisplayDescriptor = new OpenCodeToolDisplayDescriptor(null, null, "Decorated task status"),
                 }]),
             ];
             fakeSession.SetToolActivitiesForTest([new OpenCodeToolActivity("call-task", "task", OpenCodeToolStatus.Running, "Review implementation", "review src", now)]);
@@ -1849,6 +1850,8 @@ public sealed partial class OpenCodeControlTests
             var taskMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "msg-task");
             var taskTool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(taskMessage)), "Tool");
             Assert.Equal("General Task — Review implementation — Running", ReadProperty<string>(taskTool, "Header"));
+            Assert.Equal("Running", ReadProperty<string>(taskTool, "ExpandedStatusText"));
+            Assert.True(ReadProperty<bool>(taskTool, "IsSpecializedTask"));
             Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-activity:task:", StringComparison.Ordinal));
 
             fakeSession.ChildTaskLifecycles =
@@ -1860,7 +1863,21 @@ public sealed partial class OpenCodeControlTests
             taskMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "msg-task");
             taskTool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(taskMessage)), "Tool");
             Assert.Equal("Tool — task: Review implementation — Running", ReadProperty<string>(taskTool, "Header"));
+            Assert.Equal("Decorated task status", ReadProperty<string>(taskTool, "ExpandedStatusText"));
+            Assert.False(ReadProperty<bool>(taskTool, "IsSpecializedTask"));
             Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-activity:task:", StringComparison.Ordinal));
+
+            var genericToggle = Assert.Single(control.GetVisualDescendants().OfType<Button>().Where(button => button.Name == "ToolDetailToggleButton" && IsEffectivelyVisible(button)));
+            var genericGrid = Assert.IsType<Grid>(genericToggle.Content);
+            Assert.Equal(2, genericGrid.ColumnDefinitions.Count);
+            Assert.True(genericGrid.ColumnDefinitions[0].Width.IsAuto);
+            Assert.True(genericGrid.ColumnDefinitions[1].Width.IsStar);
+            var genericHeader = Assert.Single(genericGrid.Children.OfType<DockPanel>(), panel => Grid.GetRow(panel) == 0);
+            var genericIndicator = Assert.Single(genericHeader.Children.OfType<Grid>());
+            Assert.False(genericIndicator.IsVisible);
+            var genericStatus = Assert.Single(genericHeader.Children.OfType<TextBlock>(), block => !block.Classes.Contains("toolHeaderText"));
+            Assert.True(genericStatus.IsVisible);
+            Assert.Equal(" — Running", ReadRenderedText(genericStatus));
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -1869,7 +1886,7 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
-    public async Task ToolRowUsesInlineHeaderAndResponsiveMiddleEllipsisWithoutChangingExpansionSemantics()
+    public async Task SpecializedTaskRowUsesIndicatorTitleLayoutAndResponsiveActivityWithoutChangingExpansionSemantics()
     {
         await _session.Dispatch(async () =>
         {
@@ -1905,25 +1922,35 @@ public sealed partial class OpenCodeControlTests
 
             var toolToggle = Assert.Single(control.GetVisualDescendants().OfType<Button>().Where(button => button.Name == "ToolDetailToggleButton" && IsEffectivelyVisible(button)));
             var grid = Assert.IsType<Grid>(toolToggle.Content);
-            Assert.Equal(3, grid.ColumnDefinitions.Count);
+            Assert.Equal(2, grid.ColumnDefinitions.Count);
             Assert.True(grid.ColumnDefinitions[0].Width.IsAuto);
             Assert.True(grid.ColumnDefinitions[1].Width.IsStar);
-            Assert.True(grid.ColumnDefinitions[2].Width.IsAuto);
             Assert.Equal(2, grid.RowDefinitions.Count);
 
-            var rowText = grid.Children.OfType<TextBlock>().ToArray();
-            Assert.Equal(4, rowText.Length);
-            var body = Assert.Single(rowText, block => Grid.GetRow(block) == 0 && Grid.GetColumn(block) == 1);
-            var status = Assert.Single(rowText, block => Grid.GetRow(block) == 0 && Grid.GetColumn(block) == 2);
-            var activity = Assert.Single(rowText, block => Grid.GetRow(block) == 1 && Grid.GetColumn(block) == 1);
+            var header = Assert.Single(grid.Children.OfType<DockPanel>(), panel => Grid.GetRow(panel) == 0);
+            var activityRow = Assert.Single(grid.Children.OfType<DockPanel>(), panel => Grid.GetRow(panel) == 1);
+            var body = Assert.Single(header.Children.OfType<TextBlock>(), block => block.Classes.Contains("toolHeaderText"));
+            var status = Assert.Single(header.Children.OfType<TextBlock>(), block => !block.Classes.Contains("toolHeaderText"));
+            var activity = Assert.Single(activityRow.Children.OfType<TextBlock>(), block => block.Classes.Contains("toolActivityText"));
+            var indicator = Assert.Single(header.Children.OfType<Grid>());
+            var runningIndicator = Assert.Single(indicator.Children.OfType<Grid>());
+            var staticGlyph = Assert.Single(indicator.Children.OfType<TextBlock>());
             Assert.Equal("General Task — Review implementation", body.Text);
             Assert.Equal(TextTrimming.CharacterEllipsis, body.TextTrimming);
             Assert.Equal(TextWrapping.NoWrap, body.TextWrapping);
             Assert.Equal(" — Running", status.Text);
+            Assert.False(status.IsVisible);
             Assert.Equal(TextTrimming.None, status.TextTrimming);
             Assert.Equal(TextWrapping.NoWrap, status.TextWrapping);
+            Assert.False(indicator.Focusable);
+            Assert.False(indicator.IsHitTestVisible);
+            Assert.Equal(AccessibilityView.Raw, AutomationProperties.GetAccessibilityView(indicator));
+            Assert.True(runningIndicator.IsVisible);
+            Assert.Contains("taskRunningIndicator", runningIndicator.Classes);
+            Assert.IsType<RotateTransform>(runningIndicator.RenderTransform);
+            Assert.False(staticGlyph.IsVisible);
+            Assert.Equal(string.Empty, staticGlyph.Text);
             Assert.Equal(expectedActivity, activity.Text);
-            Assert.Equal(2, Grid.GetColumnSpan(activity));
             Assert.Same(BalancedMiddleTextTrimming.Instance, activity.TextTrimming);
             Assert.Equal(TextWrapping.NoWrap, activity.TextWrapping);
             Assert.Equal(expectedActivity, ToolTip.GetTip(activity));
@@ -1934,8 +1961,7 @@ public sealed partial class OpenCodeControlTests
             window.Width = 500;
             await WaitForLayoutAsync(4);
             Assert.True(Assert.Single(body.TextLayout.TextLines).HasCollapsed);
-            Assert.Equal(" — Running", ReadRenderedText(status));
-            Assert.False(Assert.Single(status.TextLayout.TextLines).HasCollapsed);
+            Assert.DoesNotContain("Running", VisibleText(window).Where(static text => text is not null), StringComparer.Ordinal);
             var narrowText = ReadRenderedText(activity);
             Assert.True(Assert.Single(activity.TextLayout.TextLines).HasCollapsed);
             Assert.Contains('…', narrowText);
@@ -1952,7 +1978,6 @@ public sealed partial class OpenCodeControlTests
             window.Width = 1400;
             await WaitForLayoutAsync(4);
             Assert.Equal("General Task — Review implementation", ReadRenderedText(body));
-            Assert.Equal(" — Running", ReadRenderedText(status));
             Assert.Equal(expectedActivity, ReadRenderedText(activity));
 
             var toolDetail = ReadProperty<object>(toolToggle.DataContext!, "Tool");
@@ -1972,18 +1997,149 @@ public sealed partial class OpenCodeControlTests
             Assert.False(ReadProperty<bool>(toolDetail, "IsExpanded"));
             Assert.Equal("General Task — Review implementation — Running; collapsed", AutomationProperties.GetName(toolToggle));
 
-            toolToggle.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Space, PhysicalKey = PhysicalKey.Space });
-            toolToggle.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.Space, PhysicalKey = PhysicalKey.Space });
-            await WaitForLayoutAsync(2);
-            Assert.True(ReadProperty<bool>(toolDetail, "IsExpanded"));
-            Assert.True(toolToggle.IsFocused);
-
             toolToggle.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
             await WaitForLayoutAsync(2);
-            Assert.False(ReadProperty<bool>(toolDetail, "IsExpanded"));
+            Assert.True(ReadProperty<bool>(toolDetail, "IsExpanded"));
+
+            var runningPart = Assert.IsType<OpenCodeToolMessagePart>(fakeSession.Messages.Single().Parts.Single());
+            fakeSession.Messages =
+            [
+                fakeSession.Messages.Single() with
+                {
+                    Parts = [runningPart with { Status = OpenCodeToolStatus.Completed }],
+                },
+            ];
+            fakeSession.ChildTaskLifecycles =
+            [
+                fakeSession.ChildTaskLifecycles.Single() with { Status = OpenCodeToolStatus.Completed },
+            ];
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
+            await WaitForLayoutAsync(4);
+
+            var terminalToggle = Assert.Single(control.GetVisualDescendants().OfType<Button>().Where(button => button.Name == "ToolDetailToggleButton" && IsEffectivelyVisible(button)));
+            var terminalTool = terminalToggle.CommandParameter!;
+            var terminalGrid = Assert.IsType<Grid>(terminalToggle.Content);
+            var terminalHeader = Assert.Single(terminalGrid.Children.OfType<DockPanel>(), panel => Grid.GetRow(panel) == 0);
+            var terminalIndicator = Assert.Single(terminalHeader.Children.OfType<Grid>());
+            var terminalRunning = Assert.Single(terminalIndicator.Children.OfType<Grid>());
+            var terminalGlyph = Assert.Single(terminalIndicator.Children.OfType<TextBlock>());
+            Assert.True(ReadProperty<bool>(terminalTool, "IsExpanded"));
+            Assert.True(terminalToggle.IsFocused);
+            Assert.False(terminalRunning.IsVisible);
+            Assert.DoesNotContain("taskRunningIndicator", terminalRunning.Classes);
+            Assert.True(terminalGlyph.IsVisible);
+            Assert.Equal("✓", terminalGlyph.Text);
+            Assert.Equal("General Task — Review implementation — Completed; expanded", AutomationProperties.GetName(terminalToggle));
+
+            terminalToggle.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Space, PhysicalKey = PhysicalKey.Space });
+            terminalToggle.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.Space, PhysicalKey = PhysicalKey.Space });
+            await WaitForLayoutAsync(2);
+            Assert.False(ReadProperty<bool>(terminalTool, "IsExpanded"));
+            Assert.True(terminalToggle.IsFocused);
+
+            terminalToggle.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            await WaitForLayoutAsync(2);
+            Assert.True(ReadProperty<bool>(terminalTool, "IsExpanded"));
 
             window.Close();
             await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SpecializedTaskRowsRenderAllFourPassiveIndicatorsWithoutLiteralHeaderStatuses()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            var statuses = new[]
+            {
+                OpenCodeToolStatus.Pending,
+                OpenCodeToolStatus.Running,
+                OpenCodeToolStatus.Completed,
+                OpenCodeToolStatus.Error,
+            };
+            var fakeSession = FakeSession.CreateReady("task-state-session");
+            fakeSession.SetStateForTest(OpenCodeSessionState.WaitingForTool, "Using tasks");
+            fakeSession.Messages =
+            [
+                CreateTestMessage(
+                    "msg-task-states",
+                    OpenCodeMessageRole.Assistant,
+                    statuses.Select((status, index) => (OpenCodeMessagePart)new OpenCodeToolMessagePart(
+                        $"call-task-state-{index}",
+                        "task",
+                        status,
+                        $"State {index} " + new string('W', 180),
+                        null,
+                        status == OpenCodeToolStatus.Error ? "Synthetic state error" : null)).ToArray()),
+            ];
+            fakeSession.ChildTaskLifecycles = statuses.Select((status, index) =>
+                CreateExactTaskLifecycle(
+                    new OpenCodeSessionReference(
+                        $"child-task-state-{index}",
+                        "task-state-session",
+                        $"State {index} " + new string('W', 180),
+                        "general",
+                        null,
+                        null,
+                        "msg-task-states",
+                        $"call-task-state-{index}"),
+                    "task-state-session",
+                    "msg-task-states",
+                    $"call-task-state-{index}",
+                    status,
+                    now.AddMilliseconds(index))).ToArray();
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 360, Height = 700, Content = control };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var buttons = control.GetVisualDescendants()
+                .OfType<Button>()
+                .Where(button => button.Name == "ToolDetailToggleButton" && IsEffectivelyVisible(button))
+                .OrderBy(button => ReadProperty<string>(button.CommandParameter!, "CallId"), StringComparer.Ordinal)
+                .ToArray();
+            Assert.Equal(4, buttons.Length);
+            var expectedGlyphs = new[] { "⋯", string.Empty, "✓", "✕" };
+            var expectedStates = new[] { "Pending", "Running", "Completed", "Error" };
+
+            for (var index = 0; index < buttons.Length; index++)
+            {
+                var button = buttons[index];
+                var tool = button.CommandParameter!;
+                var grid = Assert.IsType<Grid>(button.Content);
+                Assert.True(ReadProperty<bool>(tool, "IsSpecializedTask"));
+                Assert.False(ReadProperty<bool>(tool, "ShowsLiteralStatus"));
+                Assert.Equal(2, grid.ColumnDefinitions.Count);
+                Assert.True(grid.ColumnDefinitions[0].Width.IsAuto);
+                Assert.True(grid.ColumnDefinitions[1].Width.IsStar);
+
+                var header = Assert.Single(grid.Children.OfType<DockPanel>(), panel => Grid.GetRow(panel) == 0);
+                var body = Assert.Single(header.Children.OfType<TextBlock>(), block => block.Classes.Contains("toolHeaderText"));
+                var literalStatus = Assert.Single(header.Children.OfType<TextBlock>(), block => !block.Classes.Contains("toolHeaderText"));
+                var indicator = Assert.Single(header.Children.OfType<Grid>());
+                var running = Assert.Single(indicator.Children.OfType<Grid>());
+                var glyph = Assert.Single(indicator.Children.OfType<TextBlock>());
+
+                Assert.Equal(TextTrimming.CharacterEllipsis, body.TextTrimming);
+                Assert.True(Assert.Single(body.TextLayout.TextLines).HasCollapsed);
+                Assert.False(literalStatus.IsVisible);
+                Assert.Equal($" — {expectedStates[index]}", literalStatus.Text);
+                Assert.Equal(index == 1, running.IsVisible);
+                Assert.Equal(index == 1, running.Classes.Contains("taskRunningIndicator"));
+                Assert.Equal(index != 1, glyph.IsVisible);
+                Assert.Equal(expectedGlyphs[index], glyph.Text);
+                Assert.Equal(index == 3, glyph.Classes.Contains("error"));
+                Assert.Contains($" — {expectedStates[index]}; collapsed", AutomationProperties.GetName(button), StringComparison.Ordinal);
+                Assert.Contains($" — {expectedStates[index]}", ToolTip.GetTip(button)?.ToString(), StringComparison.Ordinal);
+                Assert.Empty(indicator.GetVisualDescendants().OfType<Button>());
+            }
+
+            window.Close();
             await fakeSession.DisposeAsync();
             return true;
         }, CancellationToken.None);
@@ -2037,15 +2193,16 @@ public sealed partial class OpenCodeControlTests
             {
                 var button = buttons[index];
                 var grid = Assert.IsType<Grid>(button.Content);
-                Assert.Equal(3, grid.ColumnDefinitions.Count);
+                Assert.Equal(2, grid.ColumnDefinitions.Count);
                 Assert.True(grid.ColumnDefinitions[0].Width.IsAuto);
                 Assert.True(grid.ColumnDefinitions[1].Width.IsStar);
-                Assert.True(grid.ColumnDefinitions[2].Width.IsAuto);
                 Assert.Equal(2, grid.RowDefinitions.Count);
-                var text = grid.Children.OfType<TextBlock>().ToArray();
-                var body = Assert.Single(text, block => Grid.GetRow(block) == 0 && Grid.GetColumn(block) == 1);
-                var status = Assert.Single(text, block => Grid.GetRow(block) == 0 && Grid.GetColumn(block) == 2);
-                var activity = Assert.Single(text, block => Grid.GetRow(block) == 1 && Grid.GetColumn(block) == 1);
+                var header = Assert.Single(grid.Children.OfType<DockPanel>(), panel => Grid.GetRow(panel) == 0);
+                var activityRow = Assert.Single(grid.Children.OfType<DockPanel>(), panel => Grid.GetRow(panel) == 1);
+                var body = Assert.Single(header.Children.OfType<TextBlock>(), block => block.Classes.Contains("toolHeaderText"));
+                var status = Assert.Single(header.Children.OfType<TextBlock>(), block => !block.Classes.Contains("toolHeaderText"));
+                var activity = Assert.Single(activityRow.Children.OfType<TextBlock>(), block => block.Classes.Contains("toolActivityText"));
+                var indicator = Assert.Single(header.Children.OfType<Grid>());
 
                 Assert.True(Assert.Single(body.TextLayout.TextLines).HasCollapsed);
                 Assert.Equal(TextTrimming.CharacterEllipsis, body.TextTrimming);
@@ -2054,8 +2211,8 @@ public sealed partial class OpenCodeControlTests
                 Assert.Equal(TextTrimming.None, status.TextTrimming);
                 Assert.Equal(TextWrapping.NoWrap, status.TextWrapping);
                 Assert.False(Assert.Single(status.TextLayout.TextLines).HasCollapsed);
+                Assert.False(indicator.IsVisible);
                 Assert.False(activity.IsVisible);
-                Assert.Equal(2, Grid.GetColumnSpan(activity));
                 Assert.True(
                     grid.RowDefinitions[1].ActualHeight < grid.RowDefinitions[0].ActualHeight,
                     $"Hidden activity row height {grid.RowDefinitions[1].ActualHeight} must stay below visible header height {grid.RowDefinitions[0].ActualHeight}.");
@@ -2799,26 +2956,28 @@ public sealed partial class OpenCodeControlTests
             var recalledToggle = Assert.Single(archiveRegion.GetVisualDescendants().OfType<Button>(), button =>
                 button.Name == "ToolDetailToggleButton" && IsEffectivelyVisible(button));
             var recalledGrid = Assert.IsType<Grid>(recalledToggle.Content);
-            Assert.Equal(3, recalledGrid.ColumnDefinitions.Count);
-            var recalledBody = Assert.Single(recalledGrid.Children.OfType<TextBlock>(), block =>
-                Grid.GetRow(block) == 0 && Grid.GetColumn(block) == 1);
-            var recalledStatus = Assert.Single(recalledGrid.Children.OfType<TextBlock>(), block =>
-                Grid.GetRow(block) == 0 && Grid.GetColumn(block) == 2);
-            var recalledActivity = Assert.Single(recalledGrid.Children.OfType<TextBlock>(), block =>
-                Grid.GetRow(block) == 1 && Grid.GetColumn(block) == 1);
+            Assert.Equal(2, recalledGrid.ColumnDefinitions.Count);
+            Assert.True(recalledGrid.ColumnDefinitions[0].Width.IsAuto);
+            Assert.True(recalledGrid.ColumnDefinitions[1].Width.IsStar);
+            var recalledHeader = Assert.Single(recalledGrid.Children.OfType<DockPanel>(), panel => Grid.GetRow(panel) == 0);
+            var recalledActivityRow = Assert.Single(recalledGrid.Children.OfType<DockPanel>(), panel => Grid.GetRow(panel) == 1);
+            var recalledBody = Assert.Single(recalledHeader.Children.OfType<TextBlock>(), block => block.Classes.Contains("toolHeaderText"));
+            var recalledStatus = Assert.Single(recalledHeader.Children.OfType<TextBlock>(), block => !block.Classes.Contains("toolHeaderText"));
+            var recalledActivity = Assert.Single(recalledActivityRow.Children.OfType<TextBlock>(), block => block.Classes.Contains("toolActivityText"));
+            var recalledIndicator = Assert.Single(recalledHeader.Children.OfType<Grid>());
             var topLevelToggle = Assert.Single(control.GetVisualDescendants().OfType<Button>(), button =>
                 button.Name == "ToolDetailToggleButton"
                 && IsEffectivelyVisible(button)
                 && !archiveRegion.GetVisualDescendants().Contains(button));
-            var topLevelActivity = Assert.Single(Assert.IsType<Grid>(topLevelToggle.Content).Children.OfType<TextBlock>(), block =>
-                Grid.GetRow(block) == 1 && Grid.GetColumn(block) == 1);
+            var topLevelGrid = Assert.IsType<Grid>(topLevelToggle.Content);
+            var topLevelActivityRow = Assert.Single(topLevelGrid.Children.OfType<DockPanel>(), panel => Grid.GetRow(panel) == 1);
+            var topLevelActivity = Assert.Single(topLevelActivityRow.Children.OfType<TextBlock>(), block => block.Classes.Contains("toolActivityText"));
 
             Assert.Equal("General Task — Inspect recalled activity", recalledBody.Text);
             Assert.Equal(" — Running", recalledStatus.Text);
-            Assert.Equal(" — Running", ReadRenderedText(recalledStatus));
-            Assert.False(Assert.Single(recalledStatus.TextLayout.TextLines).HasCollapsed);
+            Assert.False(recalledStatus.IsVisible);
+            Assert.Contains("taskRunningIndicator", Assert.Single(recalledIndicator.Children.OfType<Grid>()).Classes);
             Assert.Equal(expectedActivity, recalledActivity.Text);
-            Assert.Equal(2, Grid.GetColumnSpan(recalledActivity));
             Assert.Same(BalancedMiddleTextTrimming.Instance, recalledActivity.TextTrimming);
             Assert.Same(topLevelActivity.TextTrimming, recalledActivity.TextTrimming);
             Assert.Equal(expectedActivity, ToolTip.GetTip(recalledActivity));
@@ -2827,7 +2986,7 @@ public sealed partial class OpenCodeControlTests
             Assert.True(Assert.Single(recalledActivity.TextLayout.TextLines).HasCollapsed);
             AssertBalancedCollapsedText(expectedActivity, nativeCollapsed);
             Assert.StartsWith("↳ Read: ", nativeCollapsed, StringComparison.Ordinal);
-            Assert.EndsWith("CompactionActivity.cs", nativeCollapsed, StringComparison.Ordinal);
+            Assert.EndsWith("Activity.cs", nativeCollapsed, StringComparison.Ordinal);
 
             await control.DrainPresentationAsync();
             window.Close();

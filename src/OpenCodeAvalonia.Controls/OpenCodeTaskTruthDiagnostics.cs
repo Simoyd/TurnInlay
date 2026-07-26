@@ -832,6 +832,18 @@ internal static class OpenCodeTaskTruthDiagnosticSnapshotBuilder
         };
     }
 
+    internal static string NormalizeToolStatus(OpenCodeToolStatus status)
+    {
+        return status switch
+        {
+            OpenCodeToolStatus.Pending => nameof(OpenCodeToolStatus.Pending),
+            OpenCodeToolStatus.Running => nameof(OpenCodeToolStatus.Running),
+            OpenCodeToolStatus.Completed => nameof(OpenCodeToolStatus.Completed),
+            OpenCodeToolStatus.Error => nameof(OpenCodeToolStatus.Error),
+            _ => "unknown",
+        };
+    }
+
     private static bool IsActive(OpenCodeToolStatus status)
     {
         return status is OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running;

@@ -167,6 +167,7 @@ public sealed class DebugHostTaskTruthDiagnosticsTests
             Assert.Contains(first.ViewProjection.ActiveChips, chip => chip.Origin == "transcript-tool" && chip.CanOpenChildSession && chip.TerminalReason == "chip.target-found");
             Assert.Contains(first.ViewProjection.ActiveChips, chip => chip.Origin == "tool-activities-fallback" && chip.TerminalReason == "chip.fallback-no-source-message");
             Assert.Contains(first.ViewProjection.TranscriptTaskDetails, detail => detail.CanOpenChildSession && detail.TerminalReason == "decoration.target-set");
+            Assert.Contains(first.ViewProjection.TranscriptTaskDetails, detail => detail.Status == nameof(OpenCodeToolStatus.Running));
             Assert.Empty(first.TransitionLog);
             var acceptedTool = first.RuntimeSources.TaskToolParts.Single(row => row.TerminalReason == "raw.accepted-task-tool" && row.IsActive && first.RuntimeSources.ToolActivities.Any(activity => activity.ToolCallToken == row.ToolCallToken));
             var acceptedJoin = first.JoinMatrix.Single(row => row.SourceMessageToken == acceptedTool.MessageToken && row.SourceToolCallToken == acceptedTool.ToolCallToken);
@@ -183,6 +184,16 @@ public sealed class DebugHostTaskTruthDiagnosticsTests
             window.Close();
             return true;
         }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(OpenCodeToolStatus.Pending, "Pending")]
+    [InlineData(OpenCodeToolStatus.Running, "Running")]
+    [InlineData(OpenCodeToolStatus.Completed, "Completed")]
+    [InlineData(OpenCodeToolStatus.Error, "Error")]
+    public void TaskTruthDiagnosticsNormalizeAuthoritativeToolStatusEnum(OpenCodeToolStatus status, string expected)
+    {
+        Assert.Equal(expected, OpenCodeTaskTruthDiagnosticSnapshotBuilder.NormalizeToolStatus(status));
     }
 
     [Fact]

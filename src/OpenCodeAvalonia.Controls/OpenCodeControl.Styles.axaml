@@ -333,6 +333,24 @@
   <Style Selector="CheckBox.ocaChrome">
     <Setter Property="Foreground" Value="{DynamicResource OpenCodeControlTextBrush}" />
   </Style>
+  <Style Selector="TextBlock.ocaChrome.taskStatusGlyph">
+    <Setter Property="Foreground" Value="{DynamicResource OpenCodeControlTextMutedBrush}" />
+  </Style>
+  <Style Selector="TextBlock.ocaChrome.taskStatusGlyph.error">
+    <Setter Property="Foreground" Value="{DynamicResource OpenCodeControlErrorTextBrush}" />
+  </Style>
+  <Style Selector="Grid.ocaChrome.taskRunningIndicator">
+    <Style.Animations>
+      <Animation Duration="0:0:0.9" IterationCount="INFINITE" Easing="LinearEasing">
+        <KeyFrame Cue="0%">
+          <Setter Property="RotateTransform.Angle" Value="0" />
+        </KeyFrame>
+        <KeyFrame Cue="100%">
+          <Setter Property="RotateTransform.Angle" Value="360" />
+        </KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
   <Style Selector="Grid.ocaChrome.startupSpinner">
     <Style.Animations>
       <Animation Duration="0:0:0.9" IterationCount="INFINITE" Easing="LinearEasing">

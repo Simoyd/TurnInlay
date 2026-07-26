@@ -14,8 +14,8 @@ Current policy: accessibility remains a repo value, and obvious accessibility af
 - Keyboard-only operation can reach and use composer submit, cancellation, approvals/questions, command palette, suggestion navigation, the task-progress disclosure panel, transcript disclosure toggles, and message/tool copy/open affordances without relying on hover-only UI.
 - Pending approval and question states make normal composer entry unavailable and expose named decision actions.
 - Transcript disclosure controls preserve focusable/toggleable behavior for reasoning, tool details, `Working`, generated-context rows, and expandable `Compacted - <summary preview>` region rows.
-- Known-tool and exact Task rows retain exactly one disclosure Button. Their automation name joins the bounded body with the complete literal status and expanded/collapsed state; help text describes the existing Enter/Space toggle and optional bounded Task secondary line without exposing raw child content.
-- Tool row layout reserves a non-trimming status column so `Pending`, `Running`, `Completed`, and `Error` remain visible at narrow width while the body trims. Same-key row replacement restores focus only when the original disclosure still owned focus; newer refresh, row removal/key change, or operator focus movement aborts restoration.
+- Known-tool and exact Task rows retain exactly one disclosure Button. Its automation name joins the bounded body with the complete literal status and expanded/collapsed state; help text describes the existing Enter/Space toggle and optional bounded Task secondary line without exposing raw child content. The specialized Task indicator is passive, raw-automation-only, nonfocusable, and not a second action or assistive owner.
+- Generic, ambiguous, and presentation-rejected Task rows retain a complete non-trimming literal status while the body trims. Successfully qualified exact Task rows use distinct `⋯`, rotating arc, `✓`, and error-colored `✕` visuals while their title alone trims; the parent Button's automation, tooltip/help, and expanded details retain literal `Pending`, `Running`, `Completed`, or `Error`. Same-key row replacement restores focus only when the original disclosure still owned focus; newer refresh, row removal/key change, or operator focus movement aborts restoration.
 - Diagnostics remain reachable by keyboard/focus and do not become the only way to access required operator actions.
 
 ## Manual Checklist
@@ -26,7 +26,7 @@ Current policy: accessibility remains a repo value, and obvious accessibility af
 - No required action is hover-only; pointer hover can reveal convenience UI, but keyboard/touch alternatives must remain present.
 
 ## Current Status
-- Deterministic Controls tests cover bounded tool automation/status presentation, keyboard-compatible disclosure retention, expansion refresh focus restoration, and no-steal behavior. The sanitized `control-tool-projection` headless target covers normal/narrow status reservation, but it is not assistive-technology certification.
+- Deterministic Controls tests cover bounded generic/specialized tool automation and status presentation, keyboard-compatible disclosure retention, Running-to-terminal animation-state teardown, expansion refresh focus restoration, and no-steal behavior. The sanitized `control-tool-projection` headless target covers normal/narrow generic literal status and specialized Task indicator geometry, but it does not prove animation smoothness or provide assistive-technology certification.
 - The control already includes many automation names and keyboard affordances, but this acceptance matrix is new and not yet fully automated.
 - Screen-reader announcement quality remains a manual validation gap.
 - Formal Windows accessibility validation is intentionally post-RC work, not a blocker for the current post-route/reduction plan.

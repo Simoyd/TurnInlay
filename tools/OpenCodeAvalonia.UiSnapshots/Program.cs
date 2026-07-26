@@ -490,40 +490,88 @@ internal sealed class ControlSnapshotScene : ISnapshotScene
             .Select(button => button.CommandParameter?.GetType().GetProperty("StatusText")?.GetValue(button.CommandParameter) as string)
             .Where(static status => status is not null)
             .ToHashSet(StringComparer.Ordinal);
-        if (toolButtons.Length < 13 || expectedStatuses.Any(status => !observedStatuses.Contains(status)))
+        if (toolButtons.Length < 16 || expectedStatuses.Any(status => !observedStatuses.Contains(status)))
         {
-            return PopupProof.Failed($"Expected at least 13 realized tool rows and all literal statuses; saw {toolButtons.Length} rows and {string.Join(",", observedStatuses)}.");
+            return PopupProof.Failed($"Expected at least 16 realized tool rows and all normalized statuses; saw {toolButtons.Length} rows and {string.Join(",", observedStatuses)}.");
         }
 
         var rowGrids = toolButtons.Select(static button => button.Content as Grid).ToArray();
-        if (rowGrids.Any(static grid => grid is null || grid.ColumnDefinitions.Count != 3))
+        if (rowGrids.Any(static grid => grid is null
+                || grid.ColumnDefinitions.Count != 2
+                || !grid.ColumnDefinitions[0].Width.IsAuto
+                || !grid.ColumnDefinitions[1].Width.IsStar))
         {
-            return PopupProof.Failed("Every tool row must use the shared three-column marker/body/status template.");
+            return PopupProof.Failed("Every tool row must use the shared marker/content template.");
         }
 
-        var statusBlocks = rowGrids
-            .SelectMany(static grid => grid!.Children.OfType<TextBlock>())
-            .Where(static block => Grid.GetRow(block) == 0 && Grid.GetColumn(block) == 2)
+        var headers = rowGrids
+            .Select(static grid => grid!.Children.OfType<DockPanel>().SingleOrDefault(panel => Grid.GetRow(panel) == 0))
             .ToArray();
-        var renderedStatuses = statusBlocks
+        if (headers.Any(static header => header is null))
+        {
+            return PopupProof.Failed("Every tool row must realize one shared adaptive header.");
+        }
+
+        var genericButtons = toolButtons
+            .Where(static button => button.CommandParameter?.GetType().GetProperty("IsSpecializedTask")?.GetValue(button.CommandParameter) as bool? != true)
+            .ToArray();
+        var specializedButtons = toolButtons
+            .Where(static button => button.CommandParameter?.GetType().GetProperty("IsSpecializedTask")?.GetValue(button.CommandParameter) as bool? == true)
+            .ToArray();
+        var genericStatusBlocks = genericButtons
+            .Select(static button => ((Grid)button.Content!).Children.OfType<DockPanel>().Single(panel => Grid.GetRow(panel) == 0))
+            .SelectMany(static header => header.Children.OfType<TextBlock>())
+            .Where(static block => !block.Classes.Contains("toolHeaderText"))
+            .ToArray();
+        var renderedStatuses = genericStatusBlocks
             .Select(static block => string.Concat(block.TextLayout.TextLines.SelectMany(static line => line.TextRuns).Select(static run => run.Text.ToString())))
             .ToArray();
         if (expectedStatuses.Any(expected => !renderedStatuses.Contains(expected, StringComparer.Ordinal))
-            || statusBlocks.Any(static block => block.TextTrimming != TextTrimming.None
+            || genericStatusBlocks.Any(static block => !block.IsVisible
+                || block.TextTrimming != TextTrimming.None
                 || block.TextLayout.TextLines.Count != 1
                 || block.TextLayout.TextLines[0].HasCollapsed))
         {
-            return PopupProof.Failed($"Reserved status slots did not render every complete literal status: {string.Join(",", renderedStatuses)}.");
+            return PopupProof.Failed($"Generic status owners did not render every complete literal status: {string.Join(",", renderedStatuses)}.");
         }
 
-        var bodyBlocks = rowGrids
-            .SelectMany(static grid => grid!.Children.OfType<TextBlock>())
-            .Where(static block => Grid.GetRow(block) == 0 && Grid.GetColumn(block) == 1)
-            .ToArray();
         if (_control.Bounds.Width <= 400
-            && !bodyBlocks.Any(static block => block.TextLayout.TextLines.Count == 1 && block.TextLayout.TextLines[0].HasCollapsed))
+            && !specializedButtons
+                .Select(static button => ((Grid)button.Content!).Children.OfType<DockPanel>().Single(panel => Grid.GetRow(panel) == 0))
+                .SelectMany(static header => header.Children.OfType<TextBlock>())
+                .Where(static block => block.Classes.Contains("toolHeaderText"))
+                .Any(static block => block.TextLayout.TextLines.Count == 1 && block.TextLayout.TextLines[0].HasCollapsed))
         {
-            return PopupProof.Failed("Narrow tool projection must trim a body before any reserved literal status.");
+            return PopupProof.Failed("Narrow tool projection must trim a specialized Task title while preserving its leading state owner.");
+        }
+
+        var expectedTaskIndicators = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [" — Pending"] = "⋯",
+            [" — Running"] = string.Empty,
+            [" — Completed"] = "✓",
+            [" — Error"] = "✕",
+        };
+        foreach (var button in specializedButtons)
+        {
+            var tool = button.CommandParameter!;
+            var status = tool.GetType().GetProperty("StatusText")?.GetValue(tool)?.ToString();
+            var header = ((Grid)button.Content!).Children.OfType<DockPanel>().Single(panel => Grid.GetRow(panel) == 0);
+            var literalStatus = header.Children.OfType<TextBlock>().Single(block => !block.Classes.Contains("toolHeaderText"));
+            var indicator = header.Children.OfType<Grid>().Single();
+            var running = indicator.Children.OfType<Grid>().Single();
+            var glyph = indicator.Children.OfType<TextBlock>().Single();
+            if (status is null
+                || !expectedTaskIndicators.TryGetValue(status, out var expectedGlyph)
+                || literalStatus.IsVisible
+                || !indicator.IsVisible
+                || running.IsVisible != string.Equals(status, " — Running", StringComparison.Ordinal)
+                || running.Classes.Contains("taskRunningIndicator") != string.Equals(status, " — Running", StringComparison.Ordinal)
+                || glyph.IsVisible != !string.Equals(status, " — Running", StringComparison.Ordinal)
+                || !string.Equals(glyph.Text, expectedGlyph, StringComparison.Ordinal))
+            {
+                return PopupProof.Failed($"Specialized Task indicator projection was incomplete for {status ?? "unknown"}.");
+            }
         }
 
         var bodies = toolButtons
@@ -549,9 +597,11 @@ internal sealed class ControlSnapshotScene : ISnapshotScene
                 StringComparer.Ordinal);
         if (!HasActivitySummary(toolsByCallId, "task-active", $"↳ Glob: {SnapshotFakeSession.ToolProjectionActiveActivityTitle}")
             || !HasActivitySummary(toolsByCallId, "task-completed", "↳ 12 toolcalls · 1m 5s")
-            || !HasNoActivitySummary(toolsByCallId, "task-resumed"))
+            || !HasNoActivitySummary(toolsByCallId, "task-resumed")
+            || !toolsByCallId.TryGetValue("task-generic", out var genericTask)
+            || genericTask.GetType().GetProperty("IsSpecializedTask")?.GetValue(genericTask) as bool? == true)
         {
-            return PopupProof.Failed("Task fixture summaries were not semantically valid before capture: active and completed lines are required, while the inexact resumed line must remain absent.");
+            return PopupProof.Failed("Task fixture semantics were invalid: active/completed summaries, resumed omission, and unqualified generic fallback are required.");
         }
 
         var bash = toolButtons.FirstOrDefault(button =>
@@ -562,11 +612,14 @@ internal sealed class ControlSnapshotScene : ISnapshotScene
             return PopupProof.Failed("Bash fixture disclosure was not found.");
         }
 
-        bash.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-        await Program.PumpRenderedFrameAsync(2);
-        if (bash.CommandParameter?.GetType().GetProperty("IsExpanded")?.GetValue(bash.CommandParameter) is not true)
+        if (_control.Bounds.Width > 400)
         {
-            return PopupProof.Failed("Bash fixture did not expand through the existing disclosure path.");
+            bash.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Program.PumpRenderedFrameAsync(2);
+            if (bash.CommandParameter?.GetType().GetProperty("IsExpanded")?.GetValue(bash.CommandParameter) is not true)
+            {
+                return PopupProof.Failed("Bash fixture did not expand through the existing disclosure path.");
+            }
         }
 
         if (_control.FindControl<ScrollViewer>("TranscriptScrollViewer") is { } scroller)
@@ -575,7 +628,9 @@ internal sealed class ControlSnapshotScene : ISnapshotScene
         }
 
         await Program.PumpRenderedFrameAsync(2);
-        return PopupProof.Open("Sanitized known-tool and exact Task rows realized with all four literal statuses; Bash raw details expanded and transcript positioned at the first row.");
+        return PopupProof.Open(_control.Bounds.Width > 400
+            ? "Sanitized generic rows retained all literal statuses; specialized Tasks realized all four passive indicators without visible status suffixes; unqualified Task stayed generic; Bash raw details expanded."
+            : "Sanitized generic rows retained all literal statuses; specialized Tasks realized all four passive indicators without visible status suffixes; unqualified Task stayed generic; narrow titles trimmed without an extra status slot.");
     }
 
     private static bool HasActivitySummary(
@@ -1051,16 +1106,17 @@ internal sealed class SnapshotFakeSession : IOpenCodeSession, IOpenCodeAgentSess
         var longPath = "fixture/" + new string('x', 190) + "/result.txt";
         return
         [
-            Message("fixture-user-tools", OpenCodeMessageRole.User, "Inspect sanitized known-tool and exact foreground Task projection."),
             new OpenCodeMessage(
                 "fixture-assistant-tools",
                 OpenCodeMessageRole.Assistant,
                 FixtureTime.AddMinutes(1),
                 [
                     Tool("task-active", "task", OpenCodeToolStatus.Running, "Active task", facts: new() { Description = "inspect projection", SubagentType = "explore", Background = false, TaskInputClassification = OpenCodeTaskInputClassification.Fresh }),
+                    Tool("task-pending", "task", OpenCodeToolStatus.Pending, "Pending task", facts: new() { Description = "await projection " + new string('W', 90) + " ending", SubagentType = "general", Background = false, TaskInputClassification = OpenCodeTaskInputClassification.Fresh }),
                     Tool("task-completed", "task", OpenCodeToolStatus.Completed, "Completed task", facts: new() { Description = "mutable description", SubagentType = "general", Background = false, TaskInputClassification = OpenCodeTaskInputClassification.Fresh }),
                     Tool("task-error", "task", OpenCodeToolStatus.Error, "Error task", error: "Synthetic fixture error", facts: new() { Description = "check error path", SubagentType = "reviewer", Background = false, TaskInputClassification = OpenCodeTaskInputClassification.Fresh }),
                     Tool("task-resumed", "task", OpenCodeToolStatus.Completed, "Resumed task", facts: new() { Description = "resume prior child", SubagentType = "general", Background = false, TaskInputClassification = OpenCodeTaskInputClassification.Supplied }),
+                    Tool("task-generic", "task", OpenCodeToolStatus.Completed, "Generic task", facts: new() { Description = "must remain generic", SubagentType = "general", Background = false, TaskInputClassification = OpenCodeTaskInputClassification.Fresh }),
                     Tool("tool-bash", "bash", OpenCodeToolStatus.Running, "Compile fixture", input: "{\"command\":\"dotnet build Fixture.sln\"}", output: "Synthetic build output", facts: new() { Description = "compile fixture", Command = "dotnet build Fixture.sln" }),
                     Tool("tool-glob-zero", "glob", OpenCodeToolStatus.Completed, facts: new() { Pattern = "**/*.axaml", Path = "fixture", MatchCount = 0 }),
                     Tool("tool-glob-one", "glob", OpenCodeToolStatus.Completed, facts: new() { Pattern = "*.cs", Path = "fixture", MatchCount = 1 }),
@@ -1070,11 +1126,8 @@ internal sealed class SnapshotFakeSession : IOpenCodeSession, IOpenCodeAgentSess
                     Tool("tool-websearch", "websearch", OpenCodeToolStatus.Completed, facts: new() { Query = "sanitized fixture query", SearchProvider = "Parallel Web Search" }),
                     Tool("tool-write", "write", OpenCodeToolStatus.Completed, facts: new() { FilePath = "fixture/generated-output.txt" }),
                     Tool("tool-edit", "edit", OpenCodeToolStatus.Completed, facts: new() { FilePath = longPath, ReplaceAll = false }),
-                    Tool("tool-patch", "apply_patch", OpenCodeToolStatus.Completed),
-                    Tool("tool-todos", "todowrite", OpenCodeToolStatus.Running),
-                    Tool("tool-question", "question", OpenCodeToolStatus.Completed, facts: new() { QuestionCount = 3 }),
-                    Tool("tool-skill", "skill", OpenCodeToolStatus.Completed, facts: new() { Name = "fixture-skill" }),
                     Tool("tool-generic", "plugin.fixture", OpenCodeToolStatus.Completed, "Safe fixture title", input: "{\"secret\":\"must-not-project\"}"),
+                    Tool("tool-generic-error", "plugin.fixture-error", OpenCodeToolStatus.Error, "Safe error fixture", error: "Synthetic generic error"),
                 ],
                 new OpenCodeMessageMetadata(new OpenCodeModelSelection("fixture-alpha", "model-north", "low"), "VISION_AGENT_ALPHA") { FinishReason = "tool-calls" },
                 Array.Empty<OpenCodeDiagnosticItem>(),
@@ -1104,6 +1157,7 @@ internal sealed class SnapshotFakeSession : IOpenCodeSession, IOpenCodeAgentSess
         return
         [
             TaskLifecycle("task-active", "child-active", OpenCodeToolStatus.Running, OpenCodeTaskBindingAuthority.ExactLiveOrigin, "explore", OpenCodeTaskInputClassification.Fresh),
+            TaskLifecycle("task-pending", "child-pending", OpenCodeToolStatus.Pending, OpenCodeTaskBindingAuthority.ExactLiveOrigin, "general", OpenCodeTaskInputClassification.Fresh),
             TaskLifecycle("task-completed", string.Empty, OpenCodeToolStatus.Completed, OpenCodeTaskBindingAuthority.VerifiedCompletedReceipt, "general", OpenCodeTaskInputClassification.Fresh, "verify fixture"),
             TaskLifecycle("task-error", "child-error", OpenCodeToolStatus.Error, OpenCodeTaskBindingAuthority.ExactLiveOrigin, "reviewer", OpenCodeTaskInputClassification.Fresh),
             TaskLifecycle("task-resumed", "child-resumed", OpenCodeToolStatus.Completed, OpenCodeTaskBindingAuthority.ExactLiveOrigin, "general", OpenCodeTaskInputClassification.Supplied),
