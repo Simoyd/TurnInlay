@@ -1,7 +1,7 @@
 # Runtime Action Composer Clear Consistency Plan
 
 Date: 2026-07-25
-Status: complete
+Status: complete after QA follow-up repair (strategy generation 1, logical attempt 2)
 Mode: control-layer behavior repair
 
 ## Decisions for Review
@@ -106,15 +106,29 @@ Validation results must be recorded as `passed`, `failed`, `timed out`, `not run
 - The exact-action retention classifier and both late-success clear branches were removed. Direct composer submission and runtime-action suggestion application now use capture -> immediate clear -> post-clear draft version -> one dispatch -> version-guarded failure restoration.
 - Focused proof covers exact `/compact` while the fake action is blocked, direct Send, Enter/Tab/click suggestion application, partial matching, the `/summarize` alias, text/attachment/suggestion clearing, unchanged failure restoration, newer-draft/newer-attachment preservation, startup/history behavior, and fallback classifications.
 - `docs/reference/control-contract.md` now states that owned consumed composer state is released before remote completion and restored after failure only when no newer draft mutation owns the editor. `docs/architecture/current-state.md` had no stale transaction-timing claim and did not require change.
-- Earliest falsifying proof: **passed**, 1/1 (`ComposerClearsExactRuntimeActionBeforeCompletionAndPreservesNewerDraft`) through `bash scripts/run-fast-tests.sh --filter ...`; the blocked exact action cleared before release and the newer draft survived completion.
-- Final focused selection: **passed**, 8/8 through `bash scripts/run-fast-tests.sh --filter ...`; 0 failed, 0 skipped.
+- Logical attempt 1 earliest proof: **passed**, 1/1 (`ComposerClearsExactRuntimeActionBeforeCompletionAndPreservesNewerDraft`), but the follow-up QA review classified its success-completion edge **partial/vacuous-risk** because it released a `RunContinuationsAsynchronously` gate and awaited only one Avalonia layout drain rather than the transaction task.
+- Logical attempt 1 focused selection: **passed**, 8/8, but the same review classified the two success-completion cases partial; the remaining handler, failure, startup/history, and fallback assertions retained their narrower evidence value.
 - Initial canonical fast suite: **failed**, 2,440 passed, 8 skipped, 1 failed. The only failure was the unrelated Runtime process-disposal test `StartupHealthServerDisposalCancelsHeldHeaderReadAndDrainsHandler` (expected active count 0, observed 1); all 565 Controls tests passed.
 - Required exact failure rerun: **passed**, 1/1 through the fast helper. The touched control-only composer mechanism does not overlap Runtime process disposal, so no source repair or slow-risk expansion was admitted.
-- Final canonical `bash scripts/run-fast-tests.sh`: **passed**, 2,441 passed, 8 skipped, 0 failed.
+- Logical attempt 1 final canonical `bash scripts/run-fast-tests.sh`: **passed**, 2,441 passed, 8 skipped, 0 failed. This broad result did not repair the success-completion proof gap.
 - Matching slow-risk suite: **not applicable**. The change is limited to control-owned composer state ordering and does not touch any `Risk=<area>` surface in `docs/playbooks/test-selection.md`.
 - Runtime-sidecar/provider/Windows-native/interactive application proof: **not applicable** for the same control-only boundary; no runtime route, protocol, host, layout, or platform lifecycle changed.
-- Final hygiene and scope review: **passed**. `git diff --check` was clean; unresolved-conflict, conflict-marker, removed-helper/test-name, and stale contract-wording scans found no actionable matches; the full source/test/docs diff and this complete plan were reviewed against A1-A9.
-- Commit preflight: **passed**. The candidate contains only the five intended source/test/docs/plan files, no unresolved conflicts, unrelated changes, generated artifacts, credentials, private data, changed gitlinks, or staged residue; the required task-scoped local handoff commit is the final operation for this completed tree.
+- Logical attempt 1 final hygiene and commit preflight were valid for commit `b85aa49aa5babc4d029df36525e90d763da483be`, but the later review disproved the completion claim for A8/A9 proof completeness.
+
+## QA Follow-Up After Counted Completion-Claim Failure
+
+- A fresh complete QA review directly disproved the logical-attempt-1 A9 proof claim and partially disproved A8. Both success tests released `RuntimeActionRelease` and then awaited only `WaitForLayoutAsync(1)`. Because the gate uses `TaskCreationOptions.RunContinuationsAsynchronously`, draining Avalonia queues did not await the thread-pool continuation or its owning composer transaction, so the tests could assert and dispose while success completion was still in flight.
+- Classification: direct disproof of a canonical completion claim; material counted failure 1 in strategy generation 1. Logical attempt 1 is closed. Logical attempt 2 uses the coordinator-selected corrected proof route; no root-cause investigation barrier applies.
+- Corrected proof route: `InvokeNonPublicTaskHandlerAsync(...)` now returns the actual reflected private `Task`. `ComposerClearsExactRuntimeActionBeforeCompletionAndPreservesNewerDraft` directly invokes `ExecuteSelectedRuntimeActionTransactionAsync(...)`; `ComposerDirectSubmitClearsExactRuntimeActionBeforeCompletion` directly invokes `SubmitComposerDraftAsync()`. Each test retains that task, proves it is incomplete while the fake action is blocked, verifies immediate text/attachment/suggestion clearing, creates newer text and attachment state, releases the fake, awaits the retained transaction task with a bounded `WaitAsync(...)`, and only then verifies the newer state survives.
+- Handler proof remains separate: existing Enter, Tab, click, and Send tests continue to prove input wiring and immediate clear without treating their fire-and-forget handlers as completion barriers.
+- Causal falsifier: under the removed exact-action retention branch, the blocked-action immediate-clear assertions deterministically fail because exact text/attachments remain owned by the old transaction until completion. Awaiting the actual transaction task also guarantees any removed late-success branch would finish before the post-success assertions or disposal; no transaction remains in flight. The old version guard would preserve a genuinely newer draft, so the decisive old-code failure is the pre-release immediate-clear assertion rather than an invented unguarded overwrite.
+- Production source was preserved unchanged in logical attempt 2; deterministic proof exposed no production defect.
+- Logical attempt 2 earliest proof: **passed**, 1/1, through `bash scripts/run-fast-tests.sh --filter "FullyQualifiedName~ComposerClearsExactRuntimeActionBeforeCompletionAndPreservesNewerDraft"`; 0 failed, 0 skipped.
+- Logical attempt 2 focused selection: **passed**, 8/8, through the canonical fast helper with exact OR filters for `ComposerShowsRuntimeActionsAsBuiltinSlashCommands`, both repaired success tests, `ComposerAppliesRuntimeActionSuggestionsThroughTabAndClick`, `ComposerExactRuntimeActionSlashFailurePreservesDraftAndAttachments`, `FirstComposerSubmitPreservesNewerDraftTypedWhileAutomaticStartupIsPending`, `ComposerFallsBackToPromptForUnknownDisabledOrHiddenSlashAndShellText`, and `FirstAutomaticComposerRuntimeActionDoesNotEnterPromptHistory`; 0 failed, 0 skipped.
+- Logical attempt 2 canonical `bash scripts/run-fast-tests.sh`: **passed**, 2,441 passed, 8 skipped, 0 failed. Controls passed 565/565. No failure required an exact rerun.
+- Logical attempt 2 matching slow-risk/runtime-sidecar/provider/Windows-native/interactive proof: **not applicable**. The follow-up is test-only transaction synchronization plus this execution record; production/runtime/protocol/layout/platform boundaries did not change.
+- Reduction Check: **not triggered**. The correction is a test-only direct completion barrier using the existing reflection pattern and adds no production owner, lifecycle, synchronization, fallback, retry, alternate path, or public API.
+- Current status at this plan update: A1-A9 production, contract documentation, deterministic focused proof, canonical fast proof, and final Git hygiene are complete for logical attempt 2; the additive local handoff commit is the immediate next operation.
 
 ## Flat Done Ledger
 
@@ -129,7 +143,11 @@ Validation results must be recorded as `passed`, `failed`, `timed out`, `not run
 - [x] Update focused deterministic control tests.
 - [x] Reconcile affected control-contract documentation.
 - [x] Run focused proof and canonical fast validation.
-- [x] Complete final hygiene/scope/commit preflight and create the required local task-branch handoff commit as the final operation for this tree.
+- [x] Complete logical-attempt-1 hygiene/scope/commit preflight and create its required local task-branch handoff commit.
+- [x] Record the follow-up QA direct disproof, counted-failure classification, and logical-attempt-1 closure without erasing prior evidence.
+- [x] Repair both success tests to await the actual selected/direct transaction tasks before post-success assertions and disposal.
+- [x] Rerun the repaired earliest falsifier, full eight-test focused selection, and canonical fast suite for logical attempt 2.
+- [x] Complete logical-attempt-2 final hygiene/scope/commit preflight and prepare the additive local handoff commit.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -138,7 +156,7 @@ Validation results must be recorded as `passed`, `failed`, `timed out`, `not run
 - Credentials, provider accounts, external mutations, or custom sidecar artifacts: not required.
 - Runtime/artifact proof: not applicable to this control-only ordering repair; existing fake-session proof is sufficient for the composer state mechanism and does not claim sidecar behavior.
 - Windows-native or interactive UI validation: not required for acceptance; an optional operator smoke may confirm exact `/compact` clears while compaction is visibly in progress, but it is not a completion gate.
-- Bypasses or fallbacks: none. The initial unrelated Runtime test failure passed its required exact rerun and the final canonical suite passed; no validation failure remains unresolved.
+- Bypasses or fallbacks: none. The logical-attempt-1 unrelated Runtime test failure passed its required exact rerun; logical attempt 2 had no test failure, and its canonical suite passed. No validation failure remains unresolved.
 
 ## Expansion Options
 

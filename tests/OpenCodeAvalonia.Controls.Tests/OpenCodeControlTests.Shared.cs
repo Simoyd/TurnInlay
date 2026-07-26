@@ -2190,12 +2190,11 @@ var value = {index};
         method!.Invoke(target, arguments);
     }
 
-    private static async Task InvokeNonPublicTaskHandlerAsync(object target, string methodName, params object?[] arguments)
+    private static Task InvokeNonPublicTaskHandlerAsync(object target, string methodName, params object?[] arguments)
     {
         var method = target.GetType().GetMethod(methodName, BindingFlags.Instance | BindingFlags.NonPublic);
         Assert.NotNull(method);
-        var task = Assert.IsAssignableFrom<Task>(method!.Invoke(target, arguments));
-        await task;
+        return Assert.IsAssignableFrom<Task>(method!.Invoke(target, arguments));
     }
 
     private static List<OpenCodeExternalOpenRequest> CaptureDefaultExternalOpens(OpenCodeControl control)

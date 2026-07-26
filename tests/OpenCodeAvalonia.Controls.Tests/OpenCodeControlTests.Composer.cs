@@ -1679,9 +1679,13 @@ public sealed partial class OpenCodeControlTests
             AddComposerAttachmentsForTest(control, [new OpenCodePromptAttachment("file:///C:/repo/runtime-action.md", "text/markdown", "runtime-action.md")]);
             await WaitUntilAsync(() => suggestionCard!.IsVisible && attachments!.IsVisible, TimeSpan.FromSeconds(2));
 
-            InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
-            await WaitUntilAsync(() => fakeSession.LastRuntimeAction == OpenCodeRuntimeActionKind.Compact, TimeSpan.FromSeconds(2));
+            var transactionTask = InvokeNonPublicTaskHandlerAsync(
+                control,
+                "ExecuteSelectedRuntimeActionTransactionAsync",
+                OpenCodeRuntimeActionKind.Compact);
+            await WaitUntilAsync(() => fakeSession.RuntimeActionCallCount == 1, TimeSpan.FromSeconds(2));
 
+            Assert.False(transactionTask.IsCompleted);
             Assert.Equal(string.Empty, composer.Text);
             Assert.Equal(string.Empty, control.GetDraftText());
             Assert.False(attachments!.IsVisible);
@@ -1689,12 +1693,15 @@ public sealed partial class OpenCodeControlTests
 
             composer.Text = "keep this newer draft";
             composer.CaretIndex = composer.Text.Length;
+            AddComposerAttachmentsForTest(control, [new OpenCodePromptAttachment("file:///C:/repo/newer-runtime-action.md", "text/markdown", "newer-runtime-action.md")]);
 
             fakeSession.RuntimeActionRelease.SetResult(true);
-            await WaitForLayoutAsync(1);
+            await transactionTask.WaitAsync(TimeSpan.FromSeconds(2));
 
             Assert.Equal("keep this newer draft", composer.Text);
             Assert.Equal("keep this newer draft", control.GetDraftText());
+            var remainingAttachment = Assert.Single((IEnumerable<object>)attachments.ItemsSource!);
+            Assert.Equal("newer-runtime-action.md", ReadStringProperty(remainingAttachment, "DisplayName"));
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -1717,7 +1724,6 @@ public sealed partial class OpenCodeControlTests
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window { Width = 900, Height = 700, Content = control };
             var composer = control.FindControl<TextBox>("ComposerTextBox");
-            var submitButton = control.FindControl<Button>("SubmitButton");
             var attachments = control.FindControl<ItemsControl>("ComposerAttachmentItems");
             var suggestionCard = control.FindControl<Border>("ComposerSuggestionCard");
 
@@ -1728,9 +1734,10 @@ public sealed partial class OpenCodeControlTests
             AddComposerAttachmentsForTest(control, [new OpenCodePromptAttachment("file:///C:/repo/submitted.md", "text/markdown", "submitted.md")]);
             await WaitUntilAsync(() => suggestionCard!.IsVisible && attachments!.IsVisible, TimeSpan.FromSeconds(2));
 
-            InvokeNonPublicHandler(control, "OnSubmitClick", submitButton, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            var transactionTask = InvokeNonPublicTaskHandlerAsync(control, "SubmitComposerDraftAsync");
             await WaitUntilAsync(() => fakeSession.RuntimeActionCallCount == 1, TimeSpan.FromSeconds(2));
 
+            Assert.False(transactionTask.IsCompleted);
             Assert.Equal(string.Empty, composer.Text);
             Assert.False(attachments!.IsVisible);
             Assert.False(suggestionCard!.IsVisible);
@@ -1739,7 +1746,7 @@ public sealed partial class OpenCodeControlTests
             composer.CaretIndex = composer.Text.Length;
             AddComposerAttachmentsForTest(control, [new OpenCodePromptAttachment("file:///C:/repo/next.md", "text/markdown", "next.md")]);
             fakeSession.RuntimeActionRelease.SetResult(true);
-            await WaitForLayoutAsync(1);
+            await transactionTask.WaitAsync(TimeSpan.FromSeconds(2));
 
             Assert.Equal("next draft", composer.Text);
             var remainingAttachment = Assert.Single((IEnumerable<object>)attachments.ItemsSource!);
