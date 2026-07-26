@@ -1,8 +1,8 @@
 # Runtime Action Composer Clear Consistency Plan
 
 Date: 2026-07-25
-Status: complete after QA follow-up repair (strategy generation 1, logical attempt 2)
-Mode: control-layer behavior repair
+Status: complete after deterministic-proof and targeted plan-truthfulness QA repairs
+Mode: control-layer behavior repair with plan-only QA completion
 
 ## Decisions for Review
 
@@ -20,16 +20,16 @@ Mode: control-layer behavior repair
 
 When the composer consumes an enabled runtime-action slash command, it clears the submitted text, attachments, and suggestions consistently whether the operator typed the exact command or selected the action from a partial autocomplete match. Runtime completion may remain asynchronous, but it must not leave consumed command text in the input box.
 
-## Baseline And Root Cause
+## Historical Stable Baseline And Root Cause
 
-- `OpenCodeControl.Composer.cs` currently applies two independent decisions to a runtime-action suggestion:
-  - the selected suggestion determines which action executes;
-  - `TryGetExactEnabledRuntimeActionSlashCommand(...)` separately determines whether the draft remains visible until that action finishes.
-- A partial token such as `/compac` selects Compact but is not an exact descriptor match, so `ExecuteSelectedRuntimeActionTransactionAsync(...)` clears immediately.
-- Exact `/compact` and alias `/summarize` match the special classifier, so both `SubmitComposerDraftAsync(...)` and `ExecuteSelectedRuntimeActionTransactionAsync(...)` retain the draft until `ExecuteRuntimeActionAsync(...)` returns.
-- The built-in Runtime awaits the action HTTP response. Compact can therefore visibly begin while the composer still shows `/compact`.
-- The special case reaches every enabled no-argument runtime action declared by the control: Compact (`/compact`, `/summarize`), Undo, Redo, Fork, Share, and Unshare. Case variants and surrounding whitespace that parse to an exact command are included.
-- The current `ComposerKeepsExactRuntimeActionSlashCommandUntilActionCompletes` test codifies the delayed behavior. Historical implementation evidence shows that immediate clearing existed previously and was later reintroduced as a special exception while composer failure restoration was being reconciled.
+- At original stable baseline `299cfffcc68fc39d6e24ec5737b02099515682d8`, `OpenCodeControl.Composer.cs` applied two independent decisions to a runtime-action suggestion:
+  - the selected suggestion determined which action executed;
+  - `TryGetExactEnabledRuntimeActionSlashCommand(...)` separately determined whether the draft remained visible until that action finished.
+- At that baseline, a partial token such as `/compac` selected Compact but was not an exact descriptor match, so `ExecuteSelectedRuntimeActionTransactionAsync(...)` cleared immediately.
+- At that baseline, exact `/compact` and alias `/summarize` matched the special classifier, so both `SubmitComposerDraftAsync(...)` and `ExecuteSelectedRuntimeActionTransactionAsync(...)` retained the draft until `ExecuteRuntimeActionAsync(...)` returned.
+- Because the built-in Runtime awaited the action HTTP response, Compact could visibly begin while the composer still showed `/compact`.
+- The baseline special case reached every enabled no-argument runtime action declared by the control: Compact (`/compact`, `/summarize`), Undo, Redo, Fork, Share, and Unshare. It also included case variants and surrounding whitespace that parsed to an exact command.
+- The baseline test `ComposerKeepsExactRuntimeActionSlashCommandUntilActionCompletes` codified that delayed behavior. Historical implementation evidence showed that immediate clearing had existed previously and was later reintroduced as a special exception while composer failure restoration was being reconciled. The classifier and that delayed-behavior test are absent from the repaired implementation.
 - Read-only comprehensive root-cause review `session-id-0035` confirmed the mechanism, sibling scope, and deletion route against repository commit `299cfffcc68fc39d6e24ec5737b02099515682d8`.
 
 ## Acceptance Criteria
@@ -128,7 +128,17 @@ Validation results must be recorded as `passed`, `failed`, `timed out`, `not run
 - Logical attempt 2 canonical `bash scripts/run-fast-tests.sh`: **passed**, 2,441 passed, 8 skipped, 0 failed. Controls passed 565/565. No failure required an exact rerun.
 - Logical attempt 2 matching slow-risk/runtime-sidecar/provider/Windows-native/interactive proof: **not applicable**. The follow-up is test-only transaction synchronization plus this execution record; production/runtime/protocol/layout/platform boundaries did not change.
 - Reduction Check: **not triggered**. The correction is a test-only direct completion barrier using the existing reflection pattern and adds no production owner, lifecycle, synchronization, fallback, retry, alternate path, or public API.
-- Current status at this plan update: A1-A9 production, contract documentation, deterministic focused proof, canonical fast proof, and final Git hygiene are complete for logical attempt 2; the additive local handoff commit is the immediate next operation.
+- Product/test candidate `8fa30f781a1b6ceeea435fa94342ce2d384c7580` completed A1-A7 and A9 with deterministic focused proof, canonical fast proof, and final Git hygiene. Its parent `b85aa49aa5babc4d029df36525e90d763da483be` records the product, contract, and initial test repair; `8fa30f78` records the deterministic transaction-task proof follow-up. Both local handoff commits already exist.
+
+## Targeted Plan Truthfulness QA
+
+- A fresh complete QA review accepted A1-A7 and A9 at `8fa30f78` but directly disproved its new canonical A8 completion claim: this plan still labeled the removed exact-action classifier and delayed-behavior test as current, described the already-created deterministic-proof commit as the immediate next operation, and understated that completed commit in the flat ledger.
+- Active-plan truthfulness logical attempt 1 is therefore closed as counted failure 1 for this separate documentation mechanism. Direct documentation logical attempt 2 repaired only those historical/current-state and handoff-state claims; the causal fact was already resolved, no investigator barrier applied, and no product source, tests, contract, current-state document, or other historical plan changed.
+- A8 is **present** after the targeted plan-only repair: baseline behavior is explicitly historical, completed handoff state is recorded without a recursive exact-HEAD reference, the flat ledger records all completed work, and both semantic-mechanism failure histories remain visible.
+- Docs-only validation for this repair is the final plan diff, `git diff --check`, targeted stale-wording and conflict-marker scans, unresolved-index and path-scope checks, and commit/status/history inspection. Product build/tests and slow/runtime/provider/Windows/interactive proof are **not applicable** because this repair changes only this execution record; the accepted product/test evidence at `8fa30f78` remains current.
+- Reduction Check: **not triggered**. This is a direct wording repair with no new owner, machinery, lifecycle, synchronization, fallback, limit, alternate path, public contract, or product behavior.
+- Composer/proof mechanism history remains strategy generation 1: logical attempt 1 at `b85aa49a` was directly disproved by vacuous success synchronization and counted as failure 1; logical attempt 2 at `8fa30f78` repaired both success tests and completed A1-A7/A9. This plan-only repair does not increment that mechanism's counter.
+- The task-branch history includes the product, deterministic-proof, and targeted plan-truthfulness handoff commits. No push, merge, protected-root sync, or cleanup is part of this plan completion.
 
 ## Flat Done Ledger
 
@@ -147,7 +157,10 @@ Validation results must be recorded as `passed`, `failed`, `timed out`, `not run
 - [x] Record the follow-up QA direct disproof, counted-failure classification, and logical-attempt-1 closure without erasing prior evidence.
 - [x] Repair both success tests to await the actual selected/direct transaction tasks before post-success assertions and disposal.
 - [x] Rerun the repaired earliest falsifier, full eight-test focused selection, and canonical fast suite for logical attempt 2.
-- [x] Complete logical-attempt-2 final hygiene/scope/commit preflight and prepare the additive local handoff commit.
+- [x] Complete composer/proof logical-attempt-2 final hygiene/scope/commit preflight and create deterministic-proof commit `8fa30f781a1b6ceeea435fa94342ce2d384c7580`.
+- [x] Record the fresh A8 plan-truthfulness direct disproof as counted failure 1 for that separate documentation mechanism without changing composer/proof failure accounting.
+- [x] Repair the designated plan's historical baseline wording, finalized handoff state, status, outcome, and ledger in direct documentation logical attempt 2.
+- [x] Complete docs-only validation and record the targeted plan-truthfulness repair in additive task-branch history.
 
 ## Manual Blocker And Bypass Ledger
 
