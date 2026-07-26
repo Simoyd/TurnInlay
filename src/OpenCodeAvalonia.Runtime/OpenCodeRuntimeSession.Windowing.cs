@@ -405,7 +405,8 @@ public sealed partial class OpenCodeRuntimeSession
                         visibilityRevertMessageId,
                         visibilityRevertPartId,
                         existingReplaySourceIds,
-                        requireTopLevelSummary: visibleRegions.Count > 0)),
+                        requireTopLevelSummary: visibleRegions.Count > 0,
+                        admitLiveCompaction: true)),
             };
         }
         foreach (var message in ordered)
@@ -685,7 +686,8 @@ public sealed partial class OpenCodeRuntimeSession
                     _revertPartId,
                     _knownExistingReplaySourceMessageIds
                         .Where(id => !_removedLiveMessageRevisions.ContainsKey(id))
-                        .ToHashSet(StringComparer.Ordinal))),
+                        .ToHashSet(StringComparer.Ordinal),
+                    admitLiveCompaction: true)),
         };
     }
 
@@ -898,7 +900,8 @@ public sealed partial class OpenCodeRuntimeSession
                     revertMessageId,
                     revertPartId,
                     replaySourceExistence.ExistingIds,
-                    requireTopLevelSummary: visibleRegions.Count > 0)),
+                    requireTopLevelSummary: visibleRegions.Count > 0,
+                    admitLiveCompaction: true)),
         };
         return new LiveMessageSnapshot(
             currentMessages,

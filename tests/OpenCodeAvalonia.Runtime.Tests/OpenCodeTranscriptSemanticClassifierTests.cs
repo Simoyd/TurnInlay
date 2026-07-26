@@ -177,6 +177,165 @@ public sealed class OpenCodeTranscriptSemanticClassifierTests
         Assert.Empty(selectedRows);
     }
 
+    [Fact]
+    public void CurrentSeamAdmitsVisibleCompactionMarkerAndItsGrowingPhysicalSummaryBeforeCatalogAuthority()
+    {
+        var ordinary = Message("msg-user", OpenCodeMessageRole.User, parts: [Text("before compaction")]);
+        var marker = Message(
+            "msg-marker",
+            OpenCodeMessageRole.User,
+            parts: [new OpenCodeCompactionMessagePart(false, false)]);
+        var reasoningOnly = Message(
+            "msg-summary",
+            OpenCodeMessageRole.Assistant,
+            summary: true,
+            parent: marker.Id,
+            parts: [new OpenCodeReasoningMessagePart("condensing")]);
+        var growingSummary = reasoningOnly with
+        {
+            Parts =
+            [
+                new OpenCodeReasoningMessagePart("condensing complete"),
+                Text("partial summary"),
+            ],
+        };
+
+        var initialRows = OpenCodeTranscriptSemanticClassifier.Classify(
+            [ordinary, marker, reasoningOnly],
+            PartIds([ordinary, marker, reasoningOnly]),
+            null,
+            null,
+            null,
+            null,
+            admitLiveCompaction: true);
+        var grownRows = OpenCodeTranscriptSemanticClassifier.Classify(
+            [ordinary, marker, growingSummary],
+            PartIds([ordinary, marker, growingSummary]),
+            null,
+            null,
+            null,
+            null,
+            admitLiveCompaction: true);
+
+        Assert.Equal([ordinary.Id, marker.Id, reasoningOnly.Id], initialRows.Select(static row => row.StableId));
+        Assert.Equal([ordinary.Id, marker.Id, growingSummary.Id], grownRows.Select(static row => row.StableId));
+        Assert.IsType<OpenCodeCompactionMessagePart>(Assert.Single(initialRows[1].Message.Parts));
+        Assert.IsType<OpenCodeReasoningMessagePart>(Assert.Single(initialRows[2].Message.Parts));
+        Assert.Equal(2, grownRows[2].Message.Parts.Count);
+        Assert.Equal("partial summary", Assert.IsType<OpenCodeTextMessagePart>(grownRows[2].Message.Parts[1]).Text);
+        Assert.All(initialRows, static row => Assert.NotEqual(OpenCodeTranscriptSemanticRowKind.PrecedingSummary, row.Kind));
+    }
+
+    [Fact]
+    public void LiveCompactionAdmissionSuppressesUnrelatedAndSelectedHistoryProtocolRows()
+    {
+        var marker = Message(
+            "msg-marker",
+            OpenCodeMessageRole.User,
+            parts: [new OpenCodeCompactionMessagePart(false, false)]);
+        var ownedSummary = Message(
+            "msg-owned-summary",
+            OpenCodeMessageRole.Assistant,
+            summary: true,
+            parent: marker.Id,
+            parts: [Text("owned")]);
+        var unrelatedSummary = Message(
+            "msg-unrelated-summary",
+            OpenCodeMessageRole.Assistant,
+            summary: true,
+            parent: "different-parent",
+            parts: [Text("unrelated")]);
+        var messages = new[] { marker, ownedSummary, unrelatedSummary };
+
+        var liveRows = OpenCodeTranscriptSemanticClassifier.Classify(
+            messages,
+            PartIds(messages),
+            null,
+            null,
+            null,
+            null,
+            admitLiveCompaction: true);
+        var selectedHistoryRows = OpenCodeTranscriptSemanticClassifier.Classify(
+            messages,
+            PartIds(messages),
+            marker.Id,
+            null,
+            null,
+            null);
+
+        Assert.Equal([marker.Id, ownedSummary.Id], liveRows.Select(static row => row.StableId));
+        Assert.DoesNotContain(liveRows, row => row.Message.Id == unrelatedSummary.Id);
+        Assert.Empty(selectedHistoryRows);
+    }
+
+    [Fact]
+    public void TerminalLiveSummaryRemainsOrdinaryCurrentSeamUntilCatalogAuthorizesItExactlyOnce()
+    {
+        var marker = Message(
+            "msg-marker",
+            OpenCodeMessageRole.User,
+            parts: [new OpenCodeCompactionMessagePart(false, false)]);
+        var summary = Message(
+            "msg-summary",
+            OpenCodeMessageRole.Assistant,
+            finish: "stop",
+            summary: true,
+            parent: marker.Id,
+            parts: [Text("terminal summary")]);
+        var messages = new[] { marker, summary };
+
+        var preCatalogRows = OpenCodeTranscriptSemanticClassifier.Classify(
+            messages,
+            PartIds(messages),
+            null,
+            null,
+            null,
+            null,
+            admitLiveCompaction: true);
+        var catalogRows = OpenCodeTranscriptSemanticClassifier.Classify(
+            messages,
+            PartIds(messages),
+            marker.Id,
+            summary.Id,
+            null,
+            null,
+            requireTopLevelSummary: true,
+            admitLiveCompaction: true);
+
+        Assert.Equal([marker.Id, summary.Id], preCatalogRows.Select(static row => row.StableId));
+        Assert.Equal(OpenCodeTranscriptSemanticRowKind.Final, preCatalogRows[1].Kind);
+        Assert.Equal(2, catalogRows.Count);
+        Assert.Single(catalogRows, row => row.StableId == summary.Id);
+    }
+
+    [Fact]
+    public void RevertVisibilityRemovesLiveMarkerAndSummaryTogether()
+    {
+        var ordinary = Message("msg-user", OpenCodeMessageRole.User, parts: [Text("before compaction")]);
+        var marker = Message(
+            "msg-marker",
+            OpenCodeMessageRole.User,
+            parts: [new OpenCodeCompactionMessagePart(false, false)]);
+        var summary = Message(
+            "msg-summary",
+            OpenCodeMessageRole.Assistant,
+            summary: true,
+            parent: marker.Id,
+            parts: [Text("hidden after revert")]);
+        var messages = new[] { ordinary, marker, summary };
+
+        var rows = OpenCodeTranscriptSemanticClassifier.Classify(
+            messages,
+            PartIds(messages),
+            null,
+            null,
+            marker.Id,
+            null,
+            admitLiveCompaction: true);
+
+        Assert.Equal(ordinary.Id, Assert.Single(rows).StableId);
+    }
+
     [Theory]
     [InlineData("missing")]
     [InlineData("nonterminal")]

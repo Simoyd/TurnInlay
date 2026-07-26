@@ -9,6 +9,7 @@ Upstream publication-first wording in older plans is superseded. Current upstrea
 | --- | --- |
 | Test-suite speed, bounded completion, and reliability | `plans/2026-07-24-test-suite-speed-timeout-reliability-plan.md` is the active QA Plan v1 execution, timing, reclassification, timeout-decision, validation, and WSL/Windows proof ledger. |
 | Context-size diagnostic lifetime repair | `plans/2026-07-25-context-size-diagnostic-lifetime-fix-plan.md` is the completed implementation/QA ledger for preserving terminal step-finish usage through the canonical following info-only message update. The May context-header refresh and runtime-correctness plans remain historical evidence for earlier key-recognition and refresh-merge defects. |
+| Live compaction marker and summary streaming parity | `plans/2026-07-26-live-compaction-marker-streaming-parity-plan.md` is the current implementation/QA ledger for immediate current-seam physical marker projection, ordinary directly parented summary streaming, unchanged coherent descriptor completion, and failure-without-collapse behavior. |
 | Post-route gap ledger | `plans/2026-04-28-post-route-boundary-gap-check-plan.md` |
 | Overflow compaction raw-rendering fix | `plans/2026-04-28-compaction-overflow-raw-rendering-plan.md` |
 | Minimal live compaction original-prompt trigger | `plans/2026-04-30-minimal-compaction-trigger-plan.md` |

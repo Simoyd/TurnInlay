@@ -4344,6 +4344,249 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task LiveCompactionMarkerAndPhysicalSummaryStreamThroughExistingControlBeforeCatalogReplacement()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            var ordinary = new OpenCodeMessage(
+                "msg-live-source",
+                OpenCodeMessageRole.User,
+                now.AddMinutes(-2),
+                [new OpenCodeTextMessagePart("Earlier visible row")],
+                new OpenCodeMessageMetadata(null, null),
+                Array.Empty<OpenCodeDiagnosticItem>(),
+                OpenCodeMessageActionAvailability.None);
+            var marker = new OpenCodeMessage(
+                "msg-live-marker",
+                OpenCodeMessageRole.User,
+                now.AddMinutes(-1),
+                [new OpenCodeCompactionMessagePart(true, false)],
+                new OpenCodeMessageMetadata(null, null),
+                Array.Empty<OpenCodeDiagnosticItem>(),
+                OpenCodeMessageActionAvailability.None);
+            var summary = new OpenCodeMessage(
+                "msg-live-summary",
+                OpenCodeMessageRole.Assistant,
+                now,
+                [
+                    new OpenCodeReasoningMessagePart("reasoning one"),
+                    new OpenCodeTextMessagePart("# Partial", OpenCodeTextFormat.Markdown),
+                ],
+                new OpenCodeMessageMetadata(null, null)
+                {
+                    ParentMessageId = marker.Id,
+                    IsSummaryMessage = true,
+                },
+                Array.Empty<OpenCodeDiagnosticItem>(),
+                OpenCodeMessageActionAvailability.Copy);
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Running, "Compacting context");
+            fakeSession.Messages = [ordinary, marker, summary];
+            fakeSession.TranscriptBaseline = new OpenCodeTranscriptBaseline([])
+            {
+                CurrentRows =
+                [
+                    new OpenCodeTranscriptSemanticRow(ordinary.Id, OpenCodeTranscriptSemanticRowKind.Ordinary, ordinary),
+                    new OpenCodeTranscriptSemanticRow(marker.Id, OpenCodeTranscriptSemanticRowKind.Ordinary, marker),
+                    new OpenCodeTranscriptSemanticRow(summary.Id, OpenCodeTranscriptSemanticRowKind.Ordinary, summary),
+                ],
+            };
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsCompactionMarkers = true,
+                SupportsCompactionRecall = true,
+                SupportsMarkdown = true,
+                SupportsReasoning = true,
+                SupportsMessageActions = true,
+            };
+            var control = new OpenCodeControl { Session = fakeSession };
+            var externalFocus = new Button { Content = "External focus target" };
+            var host = new DockPanel();
+            DockPanel.SetDock(externalFocus, Dock.Bottom);
+            host.Children.Add(externalFocus);
+            host.Children.Add(control);
+            var window = new Window { Width = 720, Height = 560, Content = host };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            var initialRows = ReadViewModelMessages(control).ToArray();
+            Assert.Equal([ordinary.Id, marker.Id, summary.Id], initialRows.Select(row => ReadProperty<string>(row, "Id")));
+            var liveSummaryRow = initialRows[^1];
+            var markerBlock = Assert.Single(control.GetVisualDescendants().OfType<Border>(), border =>
+                border.Name == "CompactionMarkerBlock" && IsEffectivelyVisible(border));
+            Assert.False(markerBlock.Focusable);
+            Assert.Empty(markerBlock.GetVisualDescendants().OfType<Button>());
+            Assert.Equal(
+                "Compacted - earlier transcript content summarized",
+                Assert.Single(markerBlock.GetVisualDescendants().OfType<SelectableTextBlock>()).Text);
+            Assert.Contains("Earlier visible row", VisibleText(window));
+            Assert.Contains("Partial", VisibleText(window));
+            Assert.NotNull(control.FindControl<ScrollViewer>("TranscriptScrollViewer"));
+            Assert.DoesNotContain(control.GetVisualDescendants().OfType<Button>(), button =>
+                button.Name == "CompactionSummaryToggleButton" && IsEffectivelyVisible(button));
+            Assert.True(externalFocus.Focus());
+
+            var grownSummary = summary with
+            {
+                Parts =
+                [
+                    new OpenCodeReasoningMessagePart("reasoning one and two"),
+                    new OpenCodeTextMessagePart("# Partial summary", OpenCodeTextFormat.Markdown),
+                ],
+            };
+            fakeSession.Messages = [ordinary, marker, grownSummary];
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+            await WaitUntilAsync(
+                () => VisibleText(window).Contains("Partial summary", StringComparer.Ordinal),
+                TimeSpan.FromSeconds(3));
+
+            var grownRows = ReadViewModelMessages(control).ToArray();
+            Assert.Same(liveSummaryRow, grownRows[^1]);
+            var reasoningBlock = Assert.Single(ReadTranscriptBlocks(grownRows[^1]), block =>
+                ReadEnumName(block, "Kind") == "Reasoning");
+            var reasoning = ReadProperty<OpenCodeReasoningViewItem>(reasoningBlock, "Reasoning");
+            Assert.Equal("reasoning one and two", reasoning.BodyText);
+            Assert.True(externalFocus.IsFocused);
+            Assert.Equal(3, grownRows.Length);
+
+            var completedSummary = grownSummary with
+            {
+                Metadata = grownSummary.Metadata with { FinishReason = "stop" },
+            };
+            var descriptor = CreateCompactionRegionDescriptor(
+                ordinary.Id,
+                marker.Id,
+                1,
+                1,
+                completedSummary.Id,
+                "Partial summary");
+            fakeSession.Messages = [completedSummary];
+            fakeSession.TranscriptBaseline = new OpenCodeTranscriptBaseline([descriptor])
+            {
+                CurrentRows =
+                [
+                    new OpenCodeTranscriptSemanticRow(
+                        completedSummary.Id,
+                        OpenCodeTranscriptSemanticRowKind.Final,
+                        completedSummary),
+                ],
+            };
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+            await WaitUntilAsync(
+                () => ReadViewModelMessages(control).Count() == 2
+                      && control.GetVisualDescendants().OfType<Button>().Count(button =>
+                          button.Name == "CompactionSummaryToggleButton" && IsEffectivelyVisible(button)) == 1,
+                TimeSpan.FromSeconds(3));
+
+            var completedRows = ReadViewModelMessages(control).ToArray();
+            Assert.StartsWith("oca-compacted:", ReadProperty<string>(completedRows[0], "Id"), StringComparison.Ordinal);
+            Assert.Same(liveSummaryRow, completedRows[1]);
+            Assert.Equal(completedSummary.Id, ReadProperty<string>(completedRows[1], "Id"));
+            Assert.DoesNotContain("Earlier visible row", VisibleText(window));
+            Assert.DoesNotContain(control.GetVisualDescendants().OfType<Border>(), border =>
+                border.Name == "CompactionMarkerBlock" && IsEffectivelyVisible(border));
+            Assert.Single(control.GetVisualDescendants().OfType<Button>(), button =>
+                button.Name == "CompactionSummaryToggleButton" && IsEffectivelyVisible(button));
+            Assert.True(externalFocus.IsFocused);
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task FailedLiveCompactionKeepsEarlierRowsMarkerPartialSummaryAndExistingErrorSupplementVisible()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            var ordinary = CreateTestMessage(
+                "msg-failed-source",
+                OpenCodeMessageRole.User,
+                [new OpenCodeTextMessagePart("Earlier failed-compaction row")]);
+            var marker = new OpenCodeMessage(
+                "msg-failed-marker",
+                OpenCodeMessageRole.User,
+                now,
+                [new OpenCodeCompactionMessagePart(false, false)],
+                new OpenCodeMessageMetadata(null, null),
+                Array.Empty<OpenCodeDiagnosticItem>(),
+                OpenCodeMessageActionAvailability.None);
+            var summary = new OpenCodeMessage(
+                "msg-failed-summary",
+                OpenCodeMessageRole.Assistant,
+                now.AddSeconds(1),
+                [new OpenCodeTextMessagePart("Partial summary retained")],
+                new OpenCodeMessageMetadata(null, null)
+                {
+                    ParentMessageId = marker.Id,
+                    IsSummaryMessage = true,
+                },
+                Array.Empty<OpenCodeDiagnosticItem>(),
+                OpenCodeMessageActionAvailability.Copy);
+            var errorPart = new OpenCodeTextMessagePart("Compaction failed")
+            {
+                Metadata = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["source"] = "opencodeavalonia_runtime_prompt_error",
+                },
+            };
+            var errorSupplement = new OpenCodeMessage(
+                "msg-failed-supplement",
+                OpenCodeMessageRole.Assistant,
+                now.AddSeconds(2),
+                [errorPart],
+                new OpenCodeMessageMetadata(null, null) { FinishReason = "error" },
+                Array.Empty<OpenCodeDiagnosticItem>(),
+                OpenCodeMessageActionAvailability.None);
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Ready, "Ready");
+            fakeSession.Messages = [ordinary, marker, summary, errorSupplement];
+            fakeSession.TranscriptBaseline = new OpenCodeTranscriptBaseline([])
+            {
+                CurrentRows =
+                [
+                    new OpenCodeTranscriptSemanticRow(ordinary.Id, OpenCodeTranscriptSemanticRowKind.Ordinary, ordinary),
+                    new OpenCodeTranscriptSemanticRow(marker.Id, OpenCodeTranscriptSemanticRowKind.Ordinary, marker),
+                    new OpenCodeTranscriptSemanticRow(summary.Id, OpenCodeTranscriptSemanticRowKind.Ordinary, summary),
+                ],
+            };
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsCompactionMarkers = true,
+                SupportsCompactionRecall = true,
+                SupportsMessageActions = true,
+            };
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 620, Height = 480, Content = control };
+
+            window.Show();
+            await WaitForLayoutAsync(4);
+
+            Assert.Empty(fakeSession.TranscriptBaseline.Regions);
+            Assert.Equal(4, ReadViewModelMessages(control).Count());
+            Assert.Contains("Earlier failed-compaction row", VisibleText(window));
+            var markerBlock = Assert.Single(control.GetVisualDescendants().OfType<Border>(), border =>
+                border.Name == "CompactionMarkerBlock" && IsEffectivelyVisible(border));
+            Assert.Equal(
+                "Compacted - earlier transcript content summarized",
+                Assert.Single(markerBlock.GetVisualDescendants().OfType<SelectableTextBlock>()).Text);
+            Assert.Contains("Partial summary retained", VisibleText(window));
+            Assert.Contains("Compaction failed", VisibleText(window));
+            Assert.DoesNotContain(control.GetVisualDescendants().OfType<Button>(), button =>
+                button.Name == "CompactionSummaryToggleButton" && IsEffectivelyVisible(button));
+            Assert.NotNull(control.FindControl<ScrollViewer>("TranscriptScrollViewer"));
+
+            window.Close();
+            await control.ResetAsync();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task LegacyWaitingForFinalResponseStatusIsNormalizedBeforeDisplay()
     {
         await _session.Dispatch(async () =>

@@ -7780,6 +7780,204 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    [Trait("Parity", "DesktopSynchronization")]
+    public async Task LiveCompactionStreamsPhysicalSummaryBeforeCoherentCatalogReplacementWithoutHttpRepair()
+    {
+        using var server = new FakeOpenCodeServer();
+        var ordinary = server.CreateUserMessage("msg-live-source", "before compaction");
+        const string markerId = "msg-live-marker";
+        var marker = server.CreateCompactionMessage(markerId, "part-live-marker");
+        var descriptor = server.CreateArchiveDescriptor(
+            "live-region",
+            "live-revision",
+            markerId,
+            null,
+            "msg-live-source",
+            [ordinary]);
+        var startingSummary = server.CreateReasoningSummaryMessage(
+            descriptor.SummaryMessageId,
+            markerId,
+            string.Empty,
+            string.Empty,
+            finishReason: null);
+        server.SetMessages(server.SessionId, [ordinary]);
+        await using var session = await server.CreateSessionAsync();
+        var history = (IOpenCodeTranscriptHistorySession)session;
+        var observedSummaryStates = new ConcurrentQueue<(string Id, string Reasoning, string Text)>();
+        session.Changed += (_, args) =>
+        {
+            if (!args.HasChange(OpenCodeSessionChangeKind.Transcript))
+            {
+                return;
+            }
+
+            var summary = history.TranscriptBaseline.CurrentRows.FirstOrDefault(row =>
+                string.Equals(row.Message.Id, descriptor.SummaryMessageId, StringComparison.Ordinal));
+            if (summary is not null)
+            {
+                observedSummaryStates.Enqueue((
+                    summary.Message.Id,
+                    summary.Message.Parts.OfType<OpenCodeReasoningMessagePart>().SingleOrDefault()?.Text ?? string.Empty,
+                    summary.Message.Parts.OfType<OpenCodeTextMessagePart>().SingleOrDefault()?.Text ?? string.Empty));
+            }
+        };
+
+        server.SetMessages(session.SessionId, [ordinary, marker]);
+        server.PushConfiguredTranscriptEvents(session.SessionId);
+        await WaitUntilAsync(
+            () => history.TranscriptBaseline.Regions.Count == 0
+                  && history.TranscriptBaseline.CurrentRows.Select(static row => row.Message.Id)
+                      .SequenceEqual(["msg-live-source", markerId]),
+            TimeSpan.FromSeconds(3));
+
+        server.SetMessages(session.SessionId, [ordinary, marker, startingSummary]);
+        server.PushConfiguredTranscriptEvents(session.SessionId);
+        await WaitUntilAsync(
+            () => history.TranscriptBaseline.Regions.Count == 0
+                  && history.TranscriptBaseline.CurrentRows.Count == 3
+                  && history.TranscriptBaseline.CurrentRows[^1].Message.Id == descriptor.SummaryMessageId,
+            TimeSpan.FromSeconds(3));
+
+        var messageRequests = server.CountRequests($"/session/{session.SessionId}/message");
+        var catalogRequests = server.CountRequests($"/session/{session.SessionId}/compaction");
+        var statusRequests = server.CountRequests("/session/status");
+        var childrenRequests = server.CountRequests($"/session/{session.SessionId}/children");
+        var sessionInfoRequests = server.CountRequests($"/session/{session.SessionId}");
+        var todoRequests = server.CountRequests($"/session/{session.SessionId}/todo");
+
+        server.PushEvent("message.part.delta", new
+        {
+            sessionID = session.SessionId,
+            messageID = descriptor.SummaryMessageId,
+            partID = "0",
+            field = "text",
+            delta = "reasoning one",
+        });
+        await WaitUntilAsync(
+            () => history.TranscriptBaseline.CurrentRows[^1].Message.Parts
+                .OfType<OpenCodeReasoningMessagePart>().Single().Text == "reasoning one",
+            TimeSpan.FromSeconds(3));
+
+        server.PushEvent("message.part.delta", new
+        {
+            sessionID = session.SessionId,
+            messageID = descriptor.SummaryMessageId,
+            partID = "1",
+            field = "text",
+            delta = "partial ",
+        });
+        await WaitUntilAsync(
+            () => history.TranscriptBaseline.CurrentRows[^1].Message.Parts
+                .OfType<OpenCodeTextMessagePart>().Single().Text == "partial ",
+            TimeSpan.FromSeconds(3));
+
+        server.PushEvent("message.part.delta", new
+        {
+            sessionID = session.SessionId,
+            messageID = descriptor.SummaryMessageId,
+            partID = "1",
+            field = "text",
+            delta = "summary",
+        });
+        await WaitUntilAsync(
+            () => history.TranscriptBaseline.CurrentRows[^1].Message.Parts
+                .OfType<OpenCodeTextMessagePart>().Single().Text == "partial summary",
+            TimeSpan.FromSeconds(3));
+        await WaitUntilAsync(
+            () => observedSummaryStates.Any(static state => state.Text == "partial summary"),
+            TimeSpan.FromSeconds(3));
+
+        var observedStates = observedSummaryStates.ToArray();
+        Assert.All(observedStates, state => Assert.Equal(descriptor.SummaryMessageId, state.Id));
+        Assert.Contains(observedStates, static state => state.Text == "partial summary");
+        for (var index = 1; index < observedStates.Length; index++)
+        {
+            Assert.StartsWith(observedStates[index - 1].Reasoning, observedStates[index].Reasoning, StringComparison.Ordinal);
+            Assert.StartsWith(observedStates[index - 1].Text, observedStates[index].Text, StringComparison.Ordinal);
+        }
+        Assert.Equal(messageRequests, server.CountRequests($"/session/{session.SessionId}/message"));
+        Assert.Equal(catalogRequests, server.CountRequests($"/session/{session.SessionId}/compaction"));
+        Assert.Equal(statusRequests, server.CountRequests("/session/status"));
+        Assert.Equal(childrenRequests, server.CountRequests($"/session/{session.SessionId}/children"));
+        Assert.Equal(sessionInfoRequests, server.CountRequests($"/session/{session.SessionId}"));
+        Assert.Equal(todoRequests, server.CountRequests($"/session/{session.SessionId}/todo"));
+
+        var completedSummary = server.CreateReasoningSummaryMessage(
+            descriptor.SummaryMessageId,
+            markerId,
+            "partial summary",
+            "reasoning one");
+        server.SetMessages(session.SessionId, [ordinary, marker, completedSummary]);
+        server.PushEvent("message.updated", new
+        {
+            sessionID = session.SessionId,
+            info = new { id = descriptor.SummaryMessageId, sessionID = session.SessionId },
+        });
+        await WaitUntilAsync(
+            () => history.TranscriptBaseline.Regions.Count == 0
+                  && history.TranscriptBaseline.CurrentRows.Count == 3
+                  && history.TranscriptBaseline.CurrentRows[^1].Kind == OpenCodeTranscriptSemanticRowKind.Final,
+            TimeSpan.FromSeconds(3));
+
+        server.SetCompactionCatalogDescriptors(descriptor);
+        server.PushEvent("compaction.catalog.changed", new { sessionID = session.SessionId });
+        await WaitUntilAsync(
+            () => history.TranscriptBaseline.Regions.Count == 1
+                  && history.TranscriptBaseline.CurrentRows.Count == 1
+                  && history.TranscriptBaseline.CurrentRows[0].Message.Id == descriptor.SummaryMessageId,
+            TimeSpan.FromSeconds(3));
+
+        Assert.Equal(descriptor.MarkerId, Assert.Single(history.TranscriptBaseline.Regions).MarkerId);
+        Assert.Single(history.TranscriptBaseline.CurrentRows, row => row.Message.Id == descriptor.SummaryMessageId);
+        Assert.DoesNotContain(history.TranscriptBaseline.CurrentRows, row => row.Message.Id is "msg-live-source" or markerId);
+    }
+
+    [Fact]
+    public async Task HydratedFailedLiveCompactionRetainsChronologyAndRuntimeErrorWithoutRecall()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        await session.SubmitAsync("before failed compaction");
+        Assert.NotNull(server.LastPromptBodyJson);
+        using var submittedPrompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+        var promptId = submittedPrompt.RootElement.GetProperty("messageID").GetString();
+        Assert.False(string.IsNullOrWhiteSpace(promptId));
+        var prompt = server.CreateUserMessage(promptId!, "before failed compaction");
+        var marker = server.CreateCompactionMessage("msg-failed-marker", "part-failed-marker");
+        var summary = server.CreateSummaryMessage(
+            "msg-failed-summary",
+            "partial failed summary",
+            "msg-failed-marker",
+            finishReason: null);
+        server.SetMessages(server.SessionId, [prompt, marker, summary]);
+        await InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.Transcript, CancellationToken.None);
+        var history = (IOpenCodeTranscriptHistorySession)session;
+
+        Assert.Empty(history.TranscriptBaseline.Regions);
+        Assert.Equal(
+            [promptId, "msg-failed-marker", "msg-failed-summary"],
+            history.TranscriptBaseline.CurrentRows.Select(static row => row.Message.Id));
+        Assert.Equal("partial failed summary", history.TranscriptBaseline.CurrentRows[^1].Message.Parts
+            .OfType<OpenCodeTextMessagePart>().Single().Text);
+
+        server.PushEvent("session.error", new
+        {
+            sessionID = session.SessionId,
+            error = "Compaction failed",
+            detail = "The summary could not complete.",
+        });
+        await WaitUntilAsync(
+            () => session.LastError?.Contains("Compaction failed", StringComparison.Ordinal) == true,
+            TimeSpan.FromSeconds(3));
+
+        Assert.Empty(history.TranscriptBaseline.Regions);
+        Assert.Equal(
+            [promptId, "msg-failed-marker", "msg-failed-summary"],
+            history.TranscriptBaseline.CurrentRows.Select(static row => row.Message.Id));
+        Assert.Contains("Compaction failed", session.LastError, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task CompletedCompactionsProjectNewestSummaryTopLevelAndPredecessorOnceInSelectedRegion()
     {
         using var server = new FakeOpenCodeServer();
@@ -7950,12 +8148,16 @@ public sealed class OpenCodeRuntimeSessionTests
         server.PushConfiguredTranscriptEvents(session.SessionId);
 
         await WaitUntilAsync(
-            () => session.TranscriptBaseline.CurrentRows.Count == 1
-                  && session.TranscriptBaseline.CurrentRows[0].Kind == OpenCodeTranscriptSemanticRowKind.Replay,
+            () => session.TranscriptBaseline.CurrentRows.Count == 2
+                  && session.TranscriptBaseline.CurrentRows[0].Message.Id == markerMessageId
+                  && session.TranscriptBaseline.CurrentRows[1].Kind == OpenCodeTranscriptSemanticRowKind.Replay,
             TimeSpan.FromSeconds(3));
 
         Assert.Empty(session.TranscriptBaseline.Regions);
-        var replay = Assert.Single(session.TranscriptBaseline.CurrentRows);
+        var liveMarker = session.TranscriptBaseline.CurrentRows[0];
+        Assert.Equal(markerMessageId, liveMarker.StableId);
+        Assert.IsType<OpenCodeCompactionMessagePart>(Assert.Single(liveMarker.Message.Parts));
+        var replay = session.TranscriptBaseline.CurrentRows[1];
         Assert.Equal(sourceMessageId, replay.StableId);
         Assert.Equal(sourceMessageId, replay.SourceMessageId);
         Assert.Equal(markerMessageId, replay.OwnerMarkerId);
@@ -14445,7 +14647,12 @@ public sealed class OpenCodeRuntimeSessionTests
             };
         }
 
-        public object CreateReasoningSummaryMessage(string id, string parentId, string text, string reasoning)
+        public object CreateReasoningSummaryMessage(
+            string id,
+            string parentId,
+            string text,
+            string reasoning,
+            string? finishReason = "stop")
         {
             var now = DateTimeOffset.FromUnixTimeMilliseconds(ResolveMessageCreatedAtMilliseconds(id));
             return new
@@ -14457,7 +14664,7 @@ public sealed class OpenCodeRuntimeSessionTests
                     role = "assistant",
                     parentID = parentId,
                     summary = true,
-                    finish = "stop",
+                    finish = finishReason,
                     agent = "assistant",
                     time = new { created = now.ToUnixTimeMilliseconds(), completed = now.ToUnixTimeMilliseconds() },
                     model = new { providerID = "opencode", modelID = "gpt-5-nano" },

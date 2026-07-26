@@ -14,7 +14,8 @@ internal static class OpenCodeTranscriptSemanticClassifier
         string? revertPartId,
         IReadOnlySet<string>? knownExistingMessageIds = null,
         bool missingRevertBoundaryHidesAll = true,
-        bool requireTopLevelSummary = false)
+        bool requireTopLevelSummary = false,
+        bool admitLiveCompaction = false)
     {
         var visible = ApplyRevertRows(
             messages,
@@ -25,6 +26,12 @@ internal static class OpenCodeTranscriptSemanticClassifier
         var visibleMessageIds = visible
             .Select(static item => item.Message.Id)
             .ToHashSet(StringComparer.Ordinal);
+        var liveCompactionMarkerIds = admitLiveCompaction
+            ? visible
+                .Where(static item => item.Message.Parts.OfType<OpenCodeCompactionMessagePart>().Any())
+                .Select(static item => item.Message.Id)
+                .ToHashSet(StringComparer.Ordinal)
+            : new HashSet<string>(StringComparer.Ordinal);
         if (topLevelSummaryMessageId is { Length: > 0 } requestedSummaryId && requireTopLevelSummary)
         {
             var requested = visible
@@ -95,13 +102,24 @@ internal static class OpenCodeTranscriptSemanticClassifier
         foreach (var source in visible)
         {
             var message = source.Message;
+            var hasCompactionMarker = message.Parts.OfType<OpenCodeCompactionMessagePart>().Any();
+            var isLiveCompactionMarker = admitLiveCompaction
+                && liveCompactionMarkerIds.Contains(message.Id);
             var isTopLevelSummary = string.Equals(message.Id, topLevelSummaryMessageId, StringComparison.Ordinal)
                 && IsValidTerminalSummary(message, ownerMarkerId);
-            if (!isTopLevelSummary && message.Metadata.IsSummaryMessage)
+            var isLiveCompactionSummary = admitLiveCompaction
+                && message.Role == OpenCodeMessageRole.Assistant
+                && message.Metadata.IsSummaryMessage
+                && message.Metadata.ParentMessageId is { Length: > 0 } parentMessageId
+                && liveCompactionMarkerIds.Contains(parentMessageId);
+            if (!isLiveCompactionMarker
+                && !isTopLevelSummary
+                && !isLiveCompactionSummary
+                && message.Metadata.IsSummaryMessage)
             {
                 continue;
             }
-            else if (message.Parts.OfType<OpenCodeCompactionMessagePart>().Any())
+            else if (!isLiveCompactionMarker && hasCompactionMarker)
             {
                 continue;
             }
