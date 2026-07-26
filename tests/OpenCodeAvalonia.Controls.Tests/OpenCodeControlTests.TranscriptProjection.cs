@@ -1955,7 +1955,7 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal(TextWrapping.NoWrap, activity.TextWrapping);
             Assert.Equal(expectedActivity, ToolTip.GetTip(activity));
             Assert.Equal("General Task — Review implementation — Running; collapsed", AutomationProperties.GetName(toolToggle));
-            Assert.StartsWith("Press Enter or Space to show or hide original tool details. Current child activity:", AutomationProperties.GetHelpText(toolToggle), StringComparison.Ordinal);
+            Assert.StartsWith("Press Enter or Space to show or hide original tool details. Current task status: Running. Current child activity:", AutomationProperties.GetHelpText(toolToggle), StringComparison.Ordinal);
             Assert.Equal(expectedActivity, ReadRenderedText(activity));
 
             window.Width = 500;
@@ -2144,6 +2144,7 @@ public sealed partial class OpenCodeControlTests
                 Assert.Equal(index == 3, glyph.Classes.Contains("error"));
                 Assert.Contains($" — {expectedStates[index]}; collapsed", AutomationProperties.GetName(button), StringComparison.Ordinal);
                 Assert.Contains($" — {expectedStates[index]}", ToolTip.GetTip(button)?.ToString(), StringComparison.Ordinal);
+                Assert.Contains($"Current task status: {expectedStates[index]}.", AutomationProperties.GetHelpText(button), StringComparison.Ordinal);
                 Assert.Empty(indicator.GetVisualDescendants().OfType<Button>());
             }
 
@@ -2215,6 +2216,9 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal(" — Pending", literalStatus.Text);
             Assert.Equal("Delegating… — Pending; collapsed", AutomationProperties.GetName(button));
             Assert.Equal("Delegating… — Pending", ToolTip.GetTip(button));
+            Assert.Equal(
+                "Press Enter or Space to show or hide original tool details. Current task status: Pending.",
+                AutomationProperties.GetHelpText(button));
             Assert.Equal("Pending", ReadProperty<string>(tool, "ExpandedStatusText"));
             Assert.False(ReadProperty<bool>(tool, "HasActivitySummary"));
             Assert.DoesNotContain("untrusted", VisibleText(window).Where(static text => text is not null), StringComparer.OrdinalIgnoreCase);
@@ -2495,7 +2499,7 @@ public sealed partial class OpenCodeControlTests
             toolToggle = Assert.Single(control.GetVisualDescendants().OfType<Button>().Where(button => button.Name == "ToolDetailToggleButton" && IsEffectivelyVisible(button)));
             Assert.Equal("General Task — Review implementation — Running; expanded", AutomationProperties.GetName(toolToggle));
             var automationHelp = AutomationProperties.GetHelpText(toolToggle);
-            Assert.StartsWith("Press Enter or Space to show or hide original tool details. Current child activity:", automationHelp, StringComparison.Ordinal);
+            Assert.StartsWith("Press Enter or Space to show or hide original tool details. Current task status: Running. Current child activity:", automationHelp, StringComparison.Ordinal);
             Assert.EndsWith("…", automationHelp, StringComparison.Ordinal);
             Assert.Equal($"General Task — Review implementation — Running\n{activitySummaryText}", ToolTip.GetTip(toolToggle));
 

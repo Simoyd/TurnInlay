@@ -82,6 +82,11 @@ internal sealed record OpenCodeToolPresentation(
         var help = todoDetails is not null
             ? "Read-only todo list is visible. Press Enter or Space to show or hide original tool details."
             : "Press Enter or Space to show or hide original tool details.";
+        if (isSpecializedTask || isPendingTaskPlaceholder)
+        {
+            help = $"{help} Current task status: {status}.";
+        }
+
         if (!string.IsNullOrEmpty(secondary))
         {
             help = $"{help} Current child activity: {secondary}.";

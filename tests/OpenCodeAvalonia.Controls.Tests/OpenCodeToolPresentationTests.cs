@@ -49,6 +49,7 @@ public sealed class OpenCodeToolPresentationTests
 
         Assert.Equal(expected, presentation.StatusText);
         Assert.DoesNotContain(expected.Trim(), presentation.BodyText, StringComparison.Ordinal);
+        Assert.Equal("Press Enter or Space to show or hide original tool details.", presentation.AutomationHelpText);
     }
 
     [Fact]
@@ -202,6 +203,7 @@ public sealed class OpenCodeToolPresentationTests
         Assert.Equal($" — {expectedState}", presentation.StatusText);
         Assert.Equal($"General Task — review changes — {expectedState}; collapsed", presentation.AutomationName);
         Assert.Equal($"General Task — review changes — {expectedState}", presentation.ToolTipText);
+        Assert.Contains($"Current task status: {expectedState}.", presentation.AutomationHelpText, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -228,6 +230,9 @@ public sealed class OpenCodeToolPresentationTests
         Assert.Null(presentation.SecondaryText);
         Assert.Equal("Delegating… — Pending; collapsed", presentation.AutomationName);
         Assert.Equal("Delegating… — Pending", presentation.ToolTipText);
+        Assert.Equal(
+            "Press Enter or Space to show or hide original tool details. Current task status: Pending.",
+            presentation.AutomationHelpText);
         Assert.DoesNotContain("untrusted", presentation.AutomationHelpText, StringComparison.OrdinalIgnoreCase);
     }
 
