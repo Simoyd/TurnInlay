@@ -87,6 +87,8 @@ Current public control outputs on `OpenCodeControl`:
 
 Completed-turn and pending identities coexist independently only for pending-first ordering: when a new completion is first observed from a `Transcript` change while an approval/question remains actionable, the completion stays latent and becomes the visible unread identity after that pending request resolves. A completion already observed before that pending identity appeared is suppressed rather than retained and does not reappear after pending acknowledgement/resolution; initial/restored completion baselines and previously acknowledged completion identities likewise do not resurrect.
 
+For `IOpenCodeTranscriptHistorySession`, completed-turn unread follows the latest authoritative non-summary semantic `Final` identity rather than requiring the original operator prompt to remain in the current physical message seam. That identity stays stable through live-to-catalog automatic-compaction replacement and later semantic enrichment, so acknowledgement remains effective. A terminal compaction summary alone, including a manual-compaction summary, creates no completed-turn unread; a history baseline with no qualifying non-summary `Final` does not fall back to physical prompt scanning.
+
 Question submit and dismiss actions capture the rendered question's exact `(SessionId, RequestId)` and compare it with the current actionable snapshot before responding. A stale action for a replaced same-kind question is a no-op plus resynchronization and cannot submit or reject the replacement request.
 
 Current public control methods:

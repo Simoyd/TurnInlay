@@ -835,6 +835,160 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public async Task AutoCompactionReplacementUsesOrdinaryFinalForUnreadAndSuppressesRestoredBaseline()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var working = CreateTestMessage("assistant-working", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("working")]);
+            var final = CreateCompletedAssistantMessage("assistant-final", "done");
+            var summary = CreateCompletedSummaryMessage("assistant-summary", "summary");
+            var session = FakeSession.CreateReady();
+            session.Messages = [working];
+            session.SetSemanticRows((working.Id, OpenCodeTranscriptSemanticRowKind.Ordinary, "archived-user"));
+            var events = new List<bool>();
+            var control = new OpenCodeControl { StartupMode = OpenCodeControlStartupMode.HostManaged, Session = session };
+            control.UnreadOperatorInputStateChanged += (_, args) => events.Add(args.HasUnreadOperatorInput);
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await WaitForLayoutAsync(2);
+
+            session.Messages = [final, summary];
+            session.SetSemanticRows(
+                (final.Id, OpenCodeTranscriptSemanticRowKind.Final, "archived-user"),
+                (summary.Id, OpenCodeTranscriptSemanticRowKind.Final, "compaction-marker"));
+            session.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+            await WaitUntilAsync(() => control.HasUnreadOperatorInput, TimeSpan.FromSeconds(2));
+
+            Assert.True(control.FindControl<Border>("HeaderStatusDot")!.IsVisible);
+            Assert.Equal([true], events);
+            window.Close();
+
+            var restoredEvents = new List<bool>();
+            var restoredControl = new OpenCodeControl { StartupMode = OpenCodeControlStartupMode.HostManaged, Session = session };
+            restoredControl.UnreadOperatorInputStateChanged += (_, args) => restoredEvents.Add(args.HasUnreadOperatorInput);
+            var restoredWindow = new Window { Width = 900, Height = 700, Content = restoredControl };
+            restoredWindow.Show();
+            await WaitForLayoutAsync(2);
+
+            Assert.False(restoredControl.HasUnreadOperatorInput);
+            Assert.False(restoredControl.FindControl<Border>("HeaderStatusDot")!.IsVisible);
+            Assert.Empty(restoredEvents);
+            restoredWindow.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SummaryOnlyCompactionDoesNotSetUnreadOperatorInput()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var session = FakeSession.CreateReady();
+            var events = new List<bool>();
+            var control = new OpenCodeControl { StartupMode = OpenCodeControlStartupMode.HostManaged, Session = session };
+            control.UnreadOperatorInputStateChanged += (_, args) => events.Add(args.HasUnreadOperatorInput);
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            window.Show();
+            await WaitForLayoutAsync(2);
+
+            var summary = CreateCompletedSummaryMessage("assistant-summary", "summary");
+            session.Messages = [summary];
+            session.SetSemanticRows((summary.Id, OpenCodeTranscriptSemanticRowKind.Final, "compaction-marker"));
+            session.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+            await WaitForLayoutAsync(2);
+
+            Assert.False(control.HasUnreadOperatorInput);
+            Assert.False(control.FindControl<Border>("HeaderStatusDot")!.IsVisible);
+            Assert.Empty(events);
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task HistorySessionWithoutSemanticFinalDoesNotUsePhysicalCompletionFallback()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var user = CreateTestMessage("user-1", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("hello")]);
+            var assistant = CreateCompletedAssistantMessage("assistant-1", "done");
+            var session = FakeSession.CreateReady();
+            session.Messages = [user];
+            var control = new OpenCodeControl { StartupMode = OpenCodeControlStartupMode.HostManaged, Session = session };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            window.Show();
+            await WaitForLayoutAsync(2);
+
+            session.Messages = [user, assistant];
+            session.SetSemanticRows((assistant.Id, OpenCodeTranscriptSemanticRowKind.Ordinary, user.Id));
+            session.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+            await WaitForLayoutAsync(2);
+
+            Assert.False(control.HasUnreadOperatorInput);
+            Assert.False(control.FindControl<Border>("HeaderStatusDot")!.IsVisible);
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StaleFinalBeforeNewerUnfinishedTurnDoesNotSetUnreadWhenSessionBecomesReady()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var priorFinal = CreateCompletedAssistantMessage("assistant-prior-final", "done");
+            var currentUser = CreateTestMessage("user-current", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("continue")]);
+            var currentAssistant = CreateTestMessage("assistant-current", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("working")]);
+            var session = FakeSession.CreateReady();
+            var control = new OpenCodeControl { StartupMode = OpenCodeControlStartupMode.HostManaged, Session = session };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            window.Show();
+            await WaitForLayoutAsync(2);
+
+            session.SetStateForTest(OpenCodeSessionState.Running, "Working");
+            session.Messages = [priorFinal, currentUser, currentAssistant];
+            session.SetSemanticRows(
+                (priorFinal.Id, OpenCodeTranscriptSemanticRowKind.Final, "user-prior"),
+                (currentUser.Id, OpenCodeTranscriptSemanticRowKind.Ordinary, null),
+                (currentAssistant.Id, OpenCodeTranscriptSemanticRowKind.Ordinary, currentUser.Id));
+            session.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+            await WaitForLayoutAsync(2);
+            Assert.False(control.HasUnreadOperatorInput);
+
+            session.SetStateForTest(OpenCodeSessionState.Ready, "Ready");
+            await WaitForLayoutAsync(2);
+
+            Assert.False(control.HasUnreadOperatorInput);
+            Assert.False(control.FindControl<Border>("HeaderStatusDot")!.IsVisible);
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task NonHistorySessionRetainsPhysicalCompletedTurnUnreadBehavior()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var user = CreateTestMessage("user-1", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("hello")]);
+            var session = new NonHistorySession { Messages = [user] };
+            var control = new OpenCodeControl { StartupMode = OpenCodeControlStartupMode.HostManaged, Session = session };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            window.Show();
+            await WaitForLayoutAsync(2);
+
+            session.Messages = [user, CreateCompletedAssistantMessage("assistant-1", "done")];
+            session.RaiseTranscriptChanged();
+            await WaitUntilAsync(() => control.HasUnreadOperatorInput, TimeSpan.FromSeconds(2));
+
+            Assert.True(control.FindControl<Border>("HeaderStatusDot")!.IsVisible);
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task CompletedTurnObservedBeforeReadySetsUnreadWhenReady()
     {
         await _session.Dispatch(async () =>
@@ -977,7 +1131,11 @@ public sealed partial class OpenCodeControlTests
             await WaitUntilAsync(() => composer.IsFocused, TimeSpan.FromSeconds(2));
             await WaitUntilAsync(() => !control.HasUnreadOperatorInput, TimeSpan.FromSeconds(2));
 
-            session.SetSemanticRows((assistant.Id, OpenCodeTranscriptSemanticRowKind.Final, user.Id));
+            var summary = CreateCompletedSummaryMessage("assistant-summary", "summary");
+            session.Messages = [assistant, summary];
+            session.SetSemanticRows(
+                (assistant.Id, OpenCodeTranscriptSemanticRowKind.Final, user.Id),
+                (summary.Id, OpenCodeTranscriptSemanticRowKind.Final, "compaction-marker"));
             session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Capabilities);
             await WaitForLayoutAsync(2);
 
@@ -1029,5 +1187,69 @@ public sealed partial class OpenCodeControlTests
             OpenCodeMessageRole.Assistant,
             [new OpenCodeTextMessagePart(text)],
             new OpenCodeMessageMetadata(null, null) { CompletedAt = DateTimeOffset.UtcNow });
+    }
+
+    private static OpenCodeMessage CreateCompletedSummaryMessage(string id, string text)
+    {
+        return CreateTestMessage(
+            id,
+            OpenCodeMessageRole.Assistant,
+            [new OpenCodeTextMessagePart(text)],
+            new OpenCodeMessageMetadata(null, null)
+            {
+                CompletedAt = DateTimeOffset.UtcNow,
+                IsSummaryMessage = true,
+            });
+    }
+
+    private sealed class NonHistorySession : IOpenCodeSession
+    {
+        public string SessionId { get; } = "non-history-session";
+
+        public string? Title => null;
+
+        public OpenCodeSessionState State => OpenCodeSessionState.Ready;
+
+        public string StatusText => "Ready";
+
+        public bool IsBusy => false;
+
+        public bool CanCancel => false;
+
+        public string? LastError => null;
+
+        public IReadOnlyList<OpenCodeMessage> Messages { get; set; } = Array.Empty<OpenCodeMessage>();
+
+        public IReadOnlyList<OpenCodeToolActivity> ToolActivities => Array.Empty<OpenCodeToolActivity>();
+
+        public OpenCodeApprovalRequest? PendingApproval => null;
+
+        public OpenCodeQuestionRequest? PendingQuestion => null;
+
+        public OpenCodeSessionCapabilities Capabilities => OpenCodeSessionCapabilities.Empty;
+
+        public event EventHandler<OpenCodeSessionChangedEventArgs>? Changed;
+
+        public void RaiseTranscriptChanged() => Changed?.Invoke(this, new OpenCodeSessionChangedEventArgs(OpenCodeSessionChangeKind.Transcript));
+
+        public Task InitializeAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task SubmitAsync(string text, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task CancelAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task RetryLastTurnAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task SetModelAsync(OpenCodeModelSelection selection, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task SetVariantAsync(string? variant, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task RespondToApprovalAsync(OpenCodeApprovalDecision decision, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task RespondToQuestionAsync(OpenCodeQuestionResponse response, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task RejectQuestionAsync(string requestId, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 }

@@ -324,26 +324,40 @@ public partial class OpenCodeControl
 
     private static string? ResolveLatestCompletedTurnKey(IOpenCodeSession session)
     {
+        if (session is IOpenCodeTranscriptHistorySession historySession)
+        {
+            var rows = historySession.TranscriptBaseline.CurrentRows;
+            for (var index = rows.Count - 1; index >= 0; index--)
+            {
+                var row = rows[index];
+                if (row.Message.Metadata.IsSummaryMessage)
+                {
+                    continue;
+                }
+
+                if (row.Kind == OpenCodeTranscriptSemanticRowKind.Final
+                    && row.Message.Role == OpenCodeMessageRole.Assistant)
+                {
+                    return CreateCompletedTurnKey(row.StableId, row.Message.Id);
+                }
+
+                if (IsUserAuthoredPromptMessage(row.Message)
+                    || (row.Message.Role == OpenCodeMessageRole.Assistant
+                        && row.Kind is OpenCodeTranscriptSemanticRowKind.Ordinary
+                            or OpenCodeTranscriptSemanticRowKind.Working))
+                {
+                    return null;
+                }
+            }
+
+            return null;
+        }
+
         var messages = session.Messages;
         var latestPromptIndex = FindLatestUserAuthoredPromptIndex(messages);
         if (latestPromptIndex < 0)
         {
             return null;
-        }
-
-        if (session is IOpenCodeTranscriptHistorySession historySession)
-        {
-            var finalIds = historySession.TranscriptBaseline.CurrentRows
-                .Where(static row => row.Kind == OpenCodeTranscriptSemanticRowKind.Final)
-                .Select(static row => row.Message.Id)
-                .ToHashSet(StringComparer.Ordinal);
-            for (var index = messages.Count - 1; index > latestPromptIndex; index--)
-            {
-                if (finalIds.Contains(messages[index].Id))
-                {
-                    return CreateCompletedTurnKey(messages[latestPromptIndex].Id, messages[index].Id);
-                }
-            }
         }
 
         for (var index = messages.Count - 1; index > latestPromptIndex; index--)
