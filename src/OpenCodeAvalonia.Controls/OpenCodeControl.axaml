@@ -539,7 +539,7 @@
                                 <Border DockPanel.Dock="Right"
                                         Width="{DynamicResource OpenCodeControlTranscriptToggleContentGap}"
                                         IsVisible="{Binding Tool.ShowsLiteralStatus}" />
-                                <TextBlock Classes="ocaChrome toolHeaderText" HorizontalAlignment="Stretch" TextAlignment="Left" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Tool.BodyText}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" VerticalAlignment="Center" />
+                                <TextBlock Classes="toolHeaderText" HorizontalAlignment="Stretch" TextAlignment="Left" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Tool.BodyText}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" VerticalAlignment="Center" />
                               </DockPanel>
                               <DockPanel Grid.Column="1" Grid.Row="1" LastChildFill="True">
                                 <Border DockPanel.Dock="Left"
@@ -548,7 +548,7 @@
                                 <Border DockPanel.Dock="Left"
                                         Width="{DynamicResource OpenCodeControlTranscriptToggleContentGap}"
                                         IsVisible="{Binding Tool.ShowsTaskStatusIndicator}" />
-                                <TextBlock Classes="ocaChrome toolActivityText" IsVisible="{Binding Tool.HasActivitySummary}" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding Tool.ActivitySummaryText}" TextTrimming="{x:Static controls:BalancedMiddleTextTrimming.Instance}" TextWrapping="NoWrap" ToolTip.Tip="{Binding Tool.ActivitySummaryText}" />
+                                <TextBlock Classes="toolActivityText" IsVisible="{Binding Tool.HasActivitySummary}" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding Tool.ActivitySummaryText}" TextTrimming="{x:Static controls:BalancedMiddleTextTrimming.Instance}" TextWrapping="NoWrap" ToolTip.Tip="{Binding Tool.ActivitySummaryText}" />
                               </DockPanel>
                             </Grid>
                           </Button>

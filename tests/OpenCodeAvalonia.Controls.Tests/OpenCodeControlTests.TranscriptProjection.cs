@@ -1602,11 +1602,18 @@ public sealed partial class OpenCodeControlTests
             var nestedGrid = Assert.IsType<Grid>(nestedToggle.Content);
             var nestedHeader = Assert.Single(nestedGrid.Children.OfType<DockPanel>(), panel => Grid.GetRow(panel) == 0);
             var nestedActivityRow = Assert.Single(nestedGrid.Children.OfType<DockPanel>(), panel => Grid.GetRow(panel) == 1);
+            var nestedBody = Assert.Single(nestedHeader.Children.OfType<TextBlock>(), block => block.Classes.Contains("toolHeaderText"));
             var nestedStatus = Assert.Single(nestedHeader.Children.OfType<TextBlock>(), block => !block.Classes.Contains("toolHeaderText"));
             var nestedActivity = Assert.Single(nestedActivityRow.Children.OfType<TextBlock>(), block => block.Classes.Contains("toolActivityText"));
             var nestedIndicator = Assert.Single(nestedHeader.Children.OfType<Grid>());
+            var nestedRunning = Assert.Single(nestedIndicator.Children.OfType<Grid>());
+            var nestedRunningArc = Assert.Single(nestedRunning.Children.OfType<ShapePath>());
+            AssertBrushColor(nestedBody.Foreground, "#9AA6B4", "Nested Working Task title foreground");
+            AssertBrushColor(nestedStatus.Foreground, "#9AA6B4", "Nested Working Task literal status foreground");
+            AssertBrushColor(nestedActivity.Foreground, "#6F7B89", "Nested Working Task activity foreground");
+            AssertBrushColor(nestedRunningArc.Stroke, "#9AA6B4", "Nested Working Task running indicator foreground");
             Assert.False(nestedStatus.IsVisible);
-            Assert.Contains("taskRunningIndicator", Assert.Single(nestedIndicator.Children.OfType<Grid>()).Classes);
+            Assert.Contains("taskRunningIndicator", nestedRunning.Classes);
             Assert.Same(BalancedMiddleTextTrimming.Instance, nestedActivity.TextTrimming);
             var workingBefore = ReadRenderFingerprint(control, workingRowId);
             var tailBefore = ReadRenderFingerprint(control, "msg-final");
@@ -1875,7 +1882,10 @@ public sealed partial class OpenCodeControlTests
             var genericHeader = Assert.Single(genericGrid.Children.OfType<DockPanel>(), panel => Grid.GetRow(panel) == 0);
             var genericIndicator = Assert.Single(genericHeader.Children.OfType<Grid>());
             Assert.False(genericIndicator.IsVisible);
+            var genericBody = Assert.Single(genericHeader.Children.OfType<TextBlock>(), block => block.Classes.Contains("toolHeaderText"));
             var genericStatus = Assert.Single(genericHeader.Children.OfType<TextBlock>(), block => !block.Classes.Contains("toolHeaderText"));
+            AssertBrushColor(genericBody.Foreground, "#9AA6B4", "Generic Task title foreground");
+            AssertBrushColor(genericStatus.Foreground, "#9AA6B4", "Generic Task literal status foreground");
             Assert.True(genericStatus.IsVisible);
             Assert.Equal(" — Running", ReadRenderedText(genericStatus));
 
@@ -1936,9 +1946,12 @@ public sealed partial class OpenCodeControlTests
             var runningIndicator = Assert.Single(indicator.Children.OfType<Grid>());
             var staticGlyph = Assert.Single(indicator.Children.OfType<TextBlock>());
             Assert.Equal("General Task — Review implementation", body.Text);
+            AssertBrushColor(body.Foreground, "#9AA6B4", "Qualified Task title foreground");
+            Assert.Equal(status.FontFamily, body.FontFamily);
             Assert.Equal(TextTrimming.CharacterEllipsis, body.TextTrimming);
             Assert.Equal(TextWrapping.NoWrap, body.TextWrapping);
             Assert.Equal(" — Running", status.Text);
+            AssertBrushColor(status.Foreground, "#9AA6B4", "Qualified Task literal status foreground");
             Assert.False(status.IsVisible);
             Assert.Equal(TextTrimming.None, status.TextTrimming);
             Assert.Equal(TextWrapping.NoWrap, status.TextWrapping);
@@ -1951,12 +1964,22 @@ public sealed partial class OpenCodeControlTests
             Assert.False(staticGlyph.IsVisible);
             Assert.Equal(string.Empty, staticGlyph.Text);
             Assert.Equal(expectedActivity, activity.Text);
+            AssertBrushColor(activity.Foreground, "#6F7B89", "Qualified Task activity foreground");
+            Assert.Equal(body.FontFamily, activity.FontFamily);
             Assert.Same(BalancedMiddleTextTrimming.Instance, activity.TextTrimming);
             Assert.Equal(TextWrapping.NoWrap, activity.TextWrapping);
             Assert.Equal(expectedActivity, ToolTip.GetTip(activity));
             Assert.Equal("General Task — Review implementation — Running; collapsed", AutomationProperties.GetName(toolToggle));
             Assert.StartsWith("Press Enter or Space to show or hide original tool details. Current task status: Running. Current child activity:", AutomationProperties.GetHelpText(toolToggle), StringComparison.Ordinal);
             Assert.Equal(expectedActivity, ReadRenderedText(activity));
+
+            control.Resources["OpenCodeControlTextMutedBrush"] = new SolidColorBrush(Color.Parse("#557799"));
+            control.Resources["OpenCodeControlTextFaintBrush"] = new SolidColorBrush(Color.Parse("#334455"));
+            await WaitForLayoutAsync(1);
+            AssertBrushColor(body.Foreground, "#557799", "Qualified Task overridden title foreground");
+            AssertBrushColor(status.Foreground, "#557799", "Qualified Task overridden literal status foreground");
+            AssertBrushColor(Assert.Single(runningIndicator.Children.OfType<ShapePath>()).Stroke, "#557799", "Qualified Task overridden running indicator foreground");
+            AssertBrushColor(activity.Foreground, "#334455", "Qualified Task overridden activity foreground");
 
             window.Width = 500;
             await WaitForLayoutAsync(4);
@@ -2126,6 +2149,10 @@ public sealed partial class OpenCodeControlTests
                 var glyph = Assert.Single(indicator.Children.OfType<TextBlock>());
                 var runningArc = Assert.Single(running.Children.OfType<ShapePath>());
 
+                AssertBrushColor(body.Foreground, "#9AA6B4", $"Qualified {expectedStates[index]} Task title foreground");
+                AssertBrushColor(literalStatus.Foreground, "#9AA6B4", $"Qualified {expectedStates[index]} Task literal status foreground");
+                AssertBrushColor(glyph.Foreground, index == 3 ? "#FFB7C8" : "#9AA6B4", $"Qualified {expectedStates[index]} Task glyph foreground");
+                AssertBrushColor(runningArc.Stroke, "#9AA6B4", $"Qualified {expectedStates[index]} Task running arc foreground");
                 Assert.Equal(TextTrimming.CharacterEllipsis, body.TextTrimming);
                 Assert.True(Assert.Single(body.TextLayout.TextLines).HasCollapsed);
                 Assert.False(literalStatus.IsVisible);
@@ -2204,6 +2231,9 @@ public sealed partial class OpenCodeControlTests
             Assert.True(ReadProperty<bool>(tool, "ShowsTaskStatusIndicator"));
             Assert.False(ReadProperty<bool>(tool, "ShowsLiteralStatus"));
             Assert.Equal("Delegating…", body.Text);
+            AssertBrushColor(body.Foreground, "#9AA6B4", "Safe Pending Task title foreground");
+            AssertBrushColor(literalStatus.Foreground, "#9AA6B4", "Safe Pending Task literal status foreground");
+            AssertBrushColor(glyph.Foreground, "#9AA6B4", "Safe Pending Task glyph foreground");
             Assert.True(indicator.IsVisible);
             Assert.False(indicator.Focusable);
             Assert.False(indicator.IsHitTestVisible);
@@ -2405,8 +2435,10 @@ public sealed partial class OpenCodeControlTests
                 var indicator = Assert.Single(header.Children.OfType<Grid>());
 
                 Assert.True(Assert.Single(body.TextLayout.TextLines).HasCollapsed);
+                AssertBrushColor(body.Foreground, "#9AA6B4", $"Ordinary {statuses[index]} tool title foreground");
                 Assert.Equal(TextTrimming.CharacterEllipsis, body.TextTrimming);
                 Assert.Equal(expectedStatuses[index], status.Text);
+                AssertBrushColor(status.Foreground, "#9AA6B4", $"Ordinary {statuses[index]} tool literal status foreground");
                 Assert.Equal(expectedStatuses[index], ReadRenderedText(status));
                 Assert.Equal(TextTrimming.None, status.TextTrimming);
                 Assert.Equal(TextWrapping.NoWrap, status.TextWrapping);
@@ -3174,10 +3206,15 @@ public sealed partial class OpenCodeControlTests
             var topLevelActivity = Assert.Single(topLevelActivityRow.Children.OfType<TextBlock>(), block => block.Classes.Contains("toolActivityText"));
 
             Assert.Equal("General Task — Inspect recalled activity", recalledBody.Text);
+            AssertBrushColor(recalledBody.Foreground, "#9AA6B4", "Recalled Task title foreground");
             Assert.Equal(" — Running", recalledStatus.Text);
+            AssertBrushColor(recalledStatus.Foreground, "#9AA6B4", "Recalled Task literal status foreground");
             Assert.False(recalledStatus.IsVisible);
-            Assert.Contains("taskRunningIndicator", Assert.Single(recalledIndicator.Children.OfType<Grid>()).Classes);
+            var recalledRunning = Assert.Single(recalledIndicator.Children.OfType<Grid>());
+            Assert.Contains("taskRunningIndicator", recalledRunning.Classes);
+            AssertBrushColor(Assert.Single(recalledRunning.Children.OfType<ShapePath>()).Stroke, "#9AA6B4", "Recalled Task running indicator foreground");
             Assert.Equal(expectedActivity, recalledActivity.Text);
+            AssertBrushColor(recalledActivity.Foreground, "#6F7B89", "Recalled Task activity foreground");
             Assert.Same(BalancedMiddleTextTrimming.Instance, recalledActivity.TextTrimming);
             Assert.Same(topLevelActivity.TextTrimming, recalledActivity.TextTrimming);
             Assert.Equal(expectedActivity, ToolTip.GetTip(recalledActivity));
