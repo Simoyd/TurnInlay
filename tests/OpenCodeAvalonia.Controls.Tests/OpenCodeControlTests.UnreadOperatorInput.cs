@@ -842,6 +842,10 @@ public sealed partial class OpenCodeControlTests
             var working = CreateTestMessage("assistant-working", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("working")]);
             var final = CreateCompletedAssistantMessage("assistant-final", "done");
             var summary = CreateCompletedSummaryMessage("assistant-summary", "summary");
+            var marker = CreateTestMessage(
+                "automatic-compaction-marker",
+                OpenCodeMessageRole.User,
+                [new OpenCodeCompactionMessagePart(true, true)]);
             var session = FakeSession.CreateReady();
             session.Messages = [working];
             session.SetSemanticRows((working.Id, OpenCodeTranscriptSemanticRowKind.Ordinary, "archived-user"));
@@ -853,11 +857,25 @@ public sealed partial class OpenCodeControlTests
             window.Show();
             await WaitForLayoutAsync(2);
 
-            session.Messages = [final, summary];
+            session.SetStateForTest(OpenCodeSessionState.Running, "Compacting context");
+            session.Messages = [marker, summary];
             session.SetSemanticRows(
-                (final.Id, OpenCodeTranscriptSemanticRowKind.Final, "archived-user"),
-                (summary.Id, OpenCodeTranscriptSemanticRowKind.Final, "compaction-marker"));
+                (marker.Id, OpenCodeTranscriptSemanticRowKind.Ordinary, null),
+                (summary.Id, OpenCodeTranscriptSemanticRowKind.Final, marker.Id));
             session.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+            await WaitForLayoutAsync(2);
+            Assert.False(control.HasUnreadOperatorInput);
+
+            session.Messages = [marker, summary, final];
+            session.SetSemanticRows(
+                (marker.Id, OpenCodeTranscriptSemanticRowKind.Ordinary, null),
+                (summary.Id, OpenCodeTranscriptSemanticRowKind.Final, marker.Id),
+                (final.Id, OpenCodeTranscriptSemanticRowKind.Final, "archived-user"));
+            session.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+            await WaitForLayoutAsync(2);
+            Assert.False(control.HasUnreadOperatorInput);
+
+            session.SetStateForTest(OpenCodeSessionState.Ready, "Ready");
             await WaitUntilAsync(() => control.HasUnreadOperatorInput, TimeSpan.FromSeconds(2));
 
             Assert.True(control.FindControl<Border>("HeaderStatusDot")!.IsVisible);
@@ -880,22 +898,87 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
-    public async Task SummaryOnlyCompactionDoesNotSetUnreadOperatorInput()
+    public async Task ManualCompactionSummarySetsUnreadOperatorInputOnlyWhenReady()
     {
         await _session.Dispatch(async () =>
         {
+            var priorFinal = CreateCompletedAssistantMessage("assistant-prior-final", "prior done");
             var session = FakeSession.CreateReady();
+            session.Messages = [priorFinal];
+            session.SetSemanticRows((priorFinal.Id, OpenCodeTranscriptSemanticRowKind.Final, "user-prior"));
             var events = new List<bool>();
             var control = new OpenCodeControl { StartupMode = OpenCodeControlStartupMode.HostManaged, Session = session };
             control.UnreadOperatorInputStateChanged += (_, args) => events.Add(args.HasUnreadOperatorInput);
+            ReadNonPublicField<DispatcherTimer>(control, "_unreadOperatorInputClearTimer").Interval = TimeSpan.FromMilliseconds(80);
             var window = new Window { Width = 900, Height = 700, Content = control };
             window.Show();
             await WaitForLayoutAsync(2);
 
+            Assert.False(control.HasUnreadOperatorInput);
+
+            session.SetStateForTest(OpenCodeSessionState.Running, "Compacting context");
+            var marker = CreateTestMessage(
+                "manual-compaction-marker",
+                OpenCodeMessageRole.User,
+                [new OpenCodeCompactionMessagePart(true, false)]);
             var summary = CreateCompletedSummaryMessage("assistant-summary", "summary");
-            session.Messages = [summary];
-            session.SetSemanticRows((summary.Id, OpenCodeTranscriptSemanticRowKind.Final, "compaction-marker"));
+            session.Messages = [priorFinal, marker, summary];
+            session.SetSemanticRows(
+                (priorFinal.Id, OpenCodeTranscriptSemanticRowKind.Final, "user-prior"),
+                (marker.Id, OpenCodeTranscriptSemanticRowKind.Ordinary, null),
+                (summary.Id, OpenCodeTranscriptSemanticRowKind.Final, marker.Id));
             session.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+            await WaitForLayoutAsync(2);
+
+            Assert.False(control.HasUnreadOperatorInput);
+            Assert.False(control.FindControl<Border>("HeaderStatusDot")!.IsVisible);
+            Assert.Empty(events);
+
+            session.SetStateForTest(OpenCodeSessionState.Ready, "Ready");
+            await WaitUntilAsync(() => control.HasUnreadOperatorInput, TimeSpan.FromSeconds(2));
+
+            Assert.True(control.FindControl<Border>("HeaderStatusDot")!.IsVisible);
+            Assert.Equal([true], events);
+
+            var composer = control.FindControl<TextBox>("ComposerTextBox")!;
+            composer.Focus();
+            await WaitUntilAsync(() => composer.IsFocused, TimeSpan.FromSeconds(2));
+            await WaitUntilAsync(() => !control.HasUnreadOperatorInput, TimeSpan.FromSeconds(2));
+
+            session.Messages = [summary];
+            session.SetSemanticRows((summary.Id, OpenCodeTranscriptSemanticRowKind.Final, null));
+            session.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+            await WaitForLayoutAsync(2);
+
+            session.SetSemanticRows((summary.Id, OpenCodeTranscriptSemanticRowKind.Final, "catalog-compaction-marker"));
+            session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Capabilities);
+            await WaitForLayoutAsync(2);
+
+            Assert.False(control.HasUnreadOperatorInput);
+            Assert.False(control.FindControl<Border>("HeaderStatusDot")!.IsVisible);
+            Assert.Equal([true, false], events);
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task RestoredSummaryFinalBaselineDoesNotSetUnreadOperatorInput()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var summary = CreateCompletedSummaryMessage("restored-assistant-summary", "restored summary");
+            var session = FakeSession.CreateReady();
+            session.Messages = [summary];
+            session.SetSemanticRows((summary.Id, OpenCodeTranscriptSemanticRowKind.Final, "restored-compaction-marker"));
+            var events = new List<bool>();
+            var control = new OpenCodeControl { StartupMode = OpenCodeControlStartupMode.HostManaged, Session = session };
+            control.UnreadOperatorInputStateChanged += (_, args) => events.Add(args.HasUnreadOperatorInput);
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await WaitForLayoutAsync(2);
+            session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Capabilities);
             await WaitForLayoutAsync(2);
 
             Assert.False(control.HasUnreadOperatorInput);
@@ -932,14 +1015,22 @@ public sealed partial class OpenCodeControlTests
         }, CancellationToken.None);
     }
 
-    [Fact]
-    public async Task StaleFinalBeforeNewerUnfinishedTurnDoesNotSetUnreadWhenSessionBecomesReady()
+    [Theory]
+    [InlineData(true, OpenCodeTranscriptSemanticRowKind.Ordinary)]
+    [InlineData(false, OpenCodeTranscriptSemanticRowKind.Ordinary)]
+    [InlineData(false, OpenCodeTranscriptSemanticRowKind.Working)]
+    public async Task NewerUnfinishedSemanticBoundaryBlocksStaleSummaryAndFinalWhenSessionBecomesReady(
+        bool useUserPrompt,
+        OpenCodeTranscriptSemanticRowKind assistantKind)
     {
         await _session.Dispatch(async () =>
         {
             var priorFinal = CreateCompletedAssistantMessage("assistant-prior-final", "done");
-            var currentUser = CreateTestMessage("user-current", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("continue")]);
-            var currentAssistant = CreateTestMessage("assistant-current", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("working")]);
+            var summary = CreateCompletedSummaryMessage("assistant-prior-summary", "summary");
+            var unfinished = CreateTestMessage(
+                useUserPrompt ? "user-current" : "assistant-current",
+                useUserPrompt ? OpenCodeMessageRole.User : OpenCodeMessageRole.Assistant,
+                [new OpenCodeTextMessagePart(useUserPrompt ? "continue" : "working")]);
             var session = FakeSession.CreateReady();
             var control = new OpenCodeControl { StartupMode = OpenCodeControlStartupMode.HostManaged, Session = session };
             var window = new Window { Width = 900, Height = 700, Content = control };
@@ -947,11 +1038,11 @@ public sealed partial class OpenCodeControlTests
             await WaitForLayoutAsync(2);
 
             session.SetStateForTest(OpenCodeSessionState.Running, "Working");
-            session.Messages = [priorFinal, currentUser, currentAssistant];
+            session.Messages = [priorFinal, summary, unfinished];
             session.SetSemanticRows(
                 (priorFinal.Id, OpenCodeTranscriptSemanticRowKind.Final, "user-prior"),
-                (currentUser.Id, OpenCodeTranscriptSemanticRowKind.Ordinary, null),
-                (currentAssistant.Id, OpenCodeTranscriptSemanticRowKind.Ordinary, currentUser.Id));
+                (summary.Id, OpenCodeTranscriptSemanticRowKind.Final, "prior-compaction-marker"),
+                (unfinished.Id, useUserPrompt ? OpenCodeTranscriptSemanticRowKind.Ordinary : assistantKind, null));
             session.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
             await WaitForLayoutAsync(2);
             Assert.False(control.HasUnreadOperatorInput);

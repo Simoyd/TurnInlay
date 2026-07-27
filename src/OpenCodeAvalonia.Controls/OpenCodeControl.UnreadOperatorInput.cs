@@ -327,30 +327,34 @@ public partial class OpenCodeControl
         if (session is IOpenCodeTranscriptHistorySession historySession)
         {
             var rows = historySession.TranscriptBaseline.CurrentRows;
+            string? summaryKey = null;
             for (var index = rows.Count - 1; index >= 0; index--)
             {
                 var row = rows[index];
-                if (row.Message.Metadata.IsSummaryMessage)
-                {
-                    continue;
-                }
-
                 if (row.Kind == OpenCodeTranscriptSemanticRowKind.Final
                     && row.Message.Role == OpenCodeMessageRole.Assistant)
                 {
-                    return CreateCompletedTurnKey(row.StableId, row.Message.Id);
+                    var completedTurnKey = CreateCompletedTurnKey(row.StableId, row.Message.Id);
+                    if (!row.Message.Metadata.IsSummaryMessage)
+                    {
+                        return completedTurnKey;
+                    }
+
+                    summaryKey ??= completedTurnKey;
+                    continue;
                 }
 
-                if (IsUserAuthoredPromptMessage(row.Message)
+                if (row.Message.Parts.OfType<OpenCodeCompactionMessagePart>().Any()
+                    || IsUserAuthoredPromptMessage(row.Message)
                     || (row.Message.Role == OpenCodeMessageRole.Assistant
                         && row.Kind is OpenCodeTranscriptSemanticRowKind.Ordinary
                             or OpenCodeTranscriptSemanticRowKind.Working))
                 {
-                    return null;
+                    return summaryKey;
                 }
             }
 
-            return null;
+            return summaryKey;
         }
 
         var messages = session.Messages;
@@ -372,9 +376,9 @@ public partial class OpenCodeControl
         return null;
     }
 
-    private static string CreateCompletedTurnKey(string promptMessageId, string assistantMessageId)
+    private static string CreateCompletedTurnKey(string completionOwnerId, string assistantMessageId)
     {
-        return $"turn:{promptMessageId}:{assistantMessageId}";
+        return $"turn:{completionOwnerId}:{assistantMessageId}";
     }
 
     private static int FindLatestUserAuthoredPromptIndex(IReadOnlyList<OpenCodeMessage> messages)
