@@ -2448,8 +2448,6 @@ var value = {index};
             bounds.Left + Math.Max(12, Math.Min(bounds.Width - 4, 220)),
             bounds.Top + Math.Max(lineHeight + 2, bounds.Height - (lineHeight / 2)));
 
-        start = ResolveSelectableHitPoint(window, block, bounds, start, lineHeight);
-        AssertSelectableHitTarget(window, block, start);
         window.MouseMove(start, RawInputModifiers.None);
         await WaitForLayoutAsync(1);
         window.MouseDown(start, MouseButton.Left, RawInputModifiers.LeftMouseButton);
@@ -2470,14 +2468,6 @@ var value = {index};
         window.KeyPressQwerty(PhysicalKey.C, RawInputModifiers.Control);
         await WaitForLayoutAsync(2);
         return NormalizeNewlines(await window.Clipboard.TryGetTextAsync());
-    }
-
-    private static void AssertSelectableHitTarget(Window window, SelectableTextBlock block, Point point)
-    {
-        var hit = window.InputHitTest(point);
-        Assert.True(
-            hit is Visual visual && (ReferenceEquals(visual, block) || visual.GetVisualAncestors().Contains(block)),
-            $"Expected drag start to hit selectable text owner '{block.Name ?? block.GetType().Name}', but hit '{hit?.GetType().Name ?? "<null>"}'.");
     }
 
     private static void RightClickSelectableText(Window window, SelectableTextBlock block)

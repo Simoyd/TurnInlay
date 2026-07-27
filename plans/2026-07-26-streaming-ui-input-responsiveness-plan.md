@@ -4,10 +4,10 @@ Date: 2026-07-26
 
 ## Status
 
-- Phase: the implementation/test candidate and its automated proof are committed and were accepted by the complete fresh review; this plan-ledger repair evidence-classifies the remaining history. External post-commit QA acceptance is not self-certified by this plan. No push, merge, or cleanup was authorized or performed.
+- Phase: the implementation/test candidate and its automated proof were accepted by the complete fresh review. Closeout was later authorized; current `origin/dev` at `97cfa251c10b119e432ec467a13e7ceef8c363d0` was integrated by merge commit `c6f62d36d7f04ef0768d335e6c4919296f06cf70`, two reached proof-fixture defects were repaired, and final integrated validation passed. The final closeout commit, push, root sync, and cleanup outcome belong to the external handoff rather than being self-certified here.
 - Production/test assessment: the complete fresh review accepted requirements 1-14, including deterministic history-Markdown, inter-batch input ordering, multi-control fairness, hidden-presentation, exact render identity, terminal-cache behavior, selected-compaction retirement settlement, and test-resource cleanup. It failed requirement 15 only for `QA-LEDGER-01` before this repair. Windows-native perceptual proof remains separately operator-owned.
 - Current plan path: `plans/2026-07-26-streaming-ui-input-responsiveness-plan.md`.
-- Handoff state: post-commit review and acceptance of this plan-only repair belong to the external QA handoff rather than this plan record. Operator-owned Windows perceptual validation and normal closeout remain separate later actions; closeout requires authorization.
+- Handoff state: closeout is authorized and the integrated candidate is validated. Final commit identity, push containment, protected-root sync, and cleanup belong to the external closeout handoff. Operator-owned Windows perceptual validation remains a separate later action.
 
 ## Decisions for Review
 
@@ -246,6 +246,8 @@ With a control detached or effectively invisible, issue repeated transcript-only
 7. The fresh final owner’s first exact selected-compaction ownership run compiled but failed 0/1 by timing out at the fresh selection checkpoint. The restored projection had legitimately retained expanded disclosure state, so the test clicked it closed instead of starting a fresh load. The fixture now explicitly converges to collapsed before requesting the fresh selection.
 8. The second exact run reached and settled the fresh operation but failed 0/1 because it asserted that the old summary object stayed empty after the current projection legitimately reused that object for fresh-owner content. The test already proved emptiness after old-owner settlement and before fresh work; the vacuous post-fresh identity assertion was removed. The third exact run passed 1/1.
 9. No repository watchdog timed out during the fresh final-repair run. Current evidence does not establish a separate older timed-out command or test; any disputed older timeout identity remains `UNKNOWN`, so none is invented here.
+10. After integrating current `origin/dev`, the first canonical fast run failed the code-block pointer-selection test because its helper aborted on a direct one-tick compositor `InputHitTest`; the exact test and one later fast rerun passed, but the rendering group reproduced the failure. Two preparation-only experiments were removed after they failed the group falsifier. Root-cause review established that Avalonia Headless's supported mouse path pumps compositor work and the direct precondition was redundant beside focus, multiline selection, and keyboard-copy assertions. Removing only that precondition passed the exact test and `Risk=TranscriptRendering` 121/121.
+11. The first integrated all-slow run and exact rerun failed the current-sidecar Task parity smoke even though Runtime and ViewModel projection were current. A render-pump experiment was removed after it failed. Root-cause review found the smoke queried `Grid.Row=1` on the child activity `TextBlock`, while the current shared template assigns row 1 to its parent `DockPanel`. Selecting the matching semantic `toolActivityText` passed the exact sidecar test 1/1, `Risk=RuntimeSidecar` 66/66, and the complete slow suite.
 
 ### Evidence Classification And Strategy History
 
@@ -284,6 +286,20 @@ The current documentation accounting is separate and exact:
 - Complete fresh review of the implementation/test candidate: requirements 1-14 `passed`; requirement 15 `failed` only for `QA-LEDGER-01` before this repair. This record does not claim external post-commit acceptance of the plan-only repair.
 - Product build/tests for this plan-only ledger repair: `not applicable`; no production, test, contract, build, Runtime, sample, or configuration content changed, and the unchanged implementation tree retains the receipts above.
 - Windows multi-pane interaction/perception: `not run`, operator-owned Windows-native route; nonblocking for deterministic local handoff but still blocks wording that the original perceptual desktop symptom is resolved.
+
+Post-integration closeout validation on the final production and proof-fixture tree:
+
+- Current `origin/dev` integration: `passed`, merge commit `c6f62d36d7f04ef0768d335e6c4919296f06cf70`; the five overlapping paths merged automatically and retained both task-row and streaming-responsiveness behavior.
+- Initial combined streaming/task-state overlap group: `passed`, 12/12.
+- Final task-row integration sibling group: `passed`, 3/3.
+- Corrected code-block pointer-selection exact proof: `passed`, 1/1.
+- Corrected current-sidecar Task parity exact proof: `passed`, 1/1.
+- `dotnet build OpenCodeAvalonia.sln`: `passed`, 0 warnings and 0 errors.
+- `bash scripts/run-fast-tests.sh`: `passed`, 2,478 passed and 8 skipped. Project counts: Core 36/36; Runtime 1,394 passed with 8 skipped; Controls 590/590; DebugHost 89/89; Zellij 327/327; LSP Broker 13/13; deterministic LiveSmoke 24/24; Controls Shaping 5/5.
+- `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=TranscriptRendering"`: `passed`, Controls 121/121.
+- `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=TranscriptScroll"`: `passed`, Controls 19/19.
+- `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=RuntimeSidecar"`: `passed`, Runtime 66/66 against the repo-selected current-RID sidecar.
+- `bash scripts/run-slow-tests-with-sidecar.sh`: `passed`, Runtime 19/19 and Controls 21/21.
 
 Fresh focused commands, in execution order:
 
@@ -369,6 +385,10 @@ Not current scope unless the gates above produce evidence:
 - [x] Evidence-classify the plan ledger, preserve the accepted implementation/proof record, remove unsupported older production generation/count/barrier assertions, and record disputed older chronology as `UNKNOWN`.
 - [x] Record the two evidenced documentation completion-claim failures, ROOT-CAUSE Barrier 1, and documentation strategy generation 2 logical attempt 1 without self-certifying external post-commit acceptance.
 - [x] Run focused stale-wording/falsifier scans and docs-only hygiene for the plan-ledger repair; product build/tests remain not applicable.
+- [x] Integrate current `origin/dev` inside the task branch after explicit closeout authorization and inspect all overlapping paths.
+- [x] Remove the suite-order-sensitive direct compositor hit-test precondition while preserving observable native pointer focus, multiline selection, and keyboard-copy proof.
+- [x] Repair the current-sidecar Task parity smoke to select the semantic activity `TextBlock` rather than applying its parent panel's row ownership to the child.
+- [x] Run final integrated focused, build, fast, TranscriptRendering, TranscriptScroll, RuntimeSidecar, and complete slow validation.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -384,17 +404,20 @@ Not current scope unless the gates above produce evidence:
 
 ## Handoff
 
-The implementation/test candidate accepted by the complete fresh review remains locally committed in the retained task worktree. The first documentation reconciliation failed `QA-LEDGER-01`; this evidence-classified plan-only repair supersedes that reconciliation without claiming its own external post-commit acceptance. No push, merge, or cleanup was authorized or performed:
+The implementation/test candidate accepted by the complete fresh review remains in the retained task worktree. The first documentation reconciliation failed `QA-LEDGER-01`; the evidence-classified repair superseded it. Closeout was subsequently authorized, current `origin/dev` was integrated, two reached proof-fixture defects were repaired, and final integrated validation passed. The final closeout commit, push, root sync, and cleanup are reported externally:
 
 - Worktree: `/home/operator/source/repos/worktrees/streaming-ui-yield-plan`
 - Branch: `ai/streaming-ui-yield-plan`
 - Base: `7baa8ba5e9623cd5b984e2a0ac9bf365d937679e`
 - Accepted implementation/test commit: `a9fb7bb9035d4d93d555cfc528b87dfadb229c11` (`fix: keep streaming transcript presentation responsive`).
 - Failed first documentation reconciliation: `40a457e70420053ea5351bb5eb0401bd83671905` (`docs: reconcile streaming responsiveness handoff`); it corrected pending-commit wording but retained unsupported definitive history claims.
-- Current plan-ledger repair commit: this evidence-classification repair. Its SHA and message are reported by the external QA handoff rather than guessed inside its own content.
-- Base-to-final scope remains the same 20 files: nine Controls production files; seven Controls test files; this plan; `plans/README.md`; `docs/reference/control-contract.md`; and `docs/architecture/current-state.md`. The Zellij test file is intentionally absent, and no production/test file changed after `a9fb7bb9`.
+- Accepted plan-ledger repair: `01e11dd06f4565f24ce06e10f9d409d52f510abf` (`docs: classify streaming responsiveness QA history`).
+- Integrated `origin/dev`: `c6f62d36d7f04ef0768d335e6c4919296f06cf70` (`Merge remote-tracking branch 'origin/dev' into ai/streaming-ui-yield-plan`).
+- Final closeout proof/ledger commit: its SHA and message are reported by the external closeout handoff rather than guessed inside its own content.
+- Task delta relative to integrated `origin/dev` is 21 files: nine Controls production files; seven Controls test files; one Runtime smoke test file; this plan; `plans/README.md`; `docs/reference/control-contract.md`; and `docs/architecture/current-state.md`. The Zellij test file remains intentionally absent, and no production file changed after `a9fb7bb9`.
 - Production files: `OpenCodeControl.Diagnostics.cs`, `OpenCodeControl.SelectedCompactionRegion.cs`, `OpenCodeControl.SessionLifecycle.cs`, `OpenCodeControl.StartupOverlay.cs`, `OpenCodeControl.Transcript.cs`, `OpenCodeControl.axaml.cs`, `OpenCodeControlViewModel.Rendering.cs`, `OpenCodeControlViewModel.cs`, and `OpenCodeStreamingMarkdownRenderCoordinator.cs` under `src/OpenCodeAvalonia.Controls/`.
 - Controls test files: `OpenCodeControlTests.Api.cs`, `OpenCodeControlTests.Lifecycle.cs`, `OpenCodeControlTests.Shared.cs`, `OpenCodeControlTests.TranscriptProjection.cs`, `OpenCodeControlTests.TranscriptRendering.cs`, `OpenCodeControlTests.TranscriptScroll.cs`, and `OpenCodeStreamingMarkdownRenderCoordinatorTests.cs` under `tests/OpenCodeAvalonia.Controls.Tests/`.
-- Push/merge/cleanup: not authorized and not performed
+- Runtime smoke test file: `tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeRuntimeSmokeTests.cs`.
+- Push/root sync/cleanup: authorized closeout in progress; final outcome belongs to the external handoff.
 
-External post-commit QA review/acceptance of this plan-only candidate belongs to the final QA handoff and is not self-certified in this plan record.
+Final commit identity, remote containment, root sync, and cleanup belong to the external closeout handoff and are not self-certified in this plan record.

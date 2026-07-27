@@ -700,7 +700,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
             var projectedActivity = projectedTool?.GetType().GetProperty("ActivitySummary")?.GetValue(projectedTool) as OpenCodeTaskActivitySummary;
             var secondary = Control.GetVisualDescendants()
                 .OfType<TextBlock>()
-                .Where(block => Grid.GetRow(block) == 1 && VisualBelongsToTask(block, key))
+                .Where(block => block.Classes.Contains("toolActivityText") && VisualBelongsToTask(block, key))
                 .SingleOrDefault();
             var visualTool = secondary?.DataContext?.GetType().GetProperty("Tool")?.GetValue(secondary.DataContext);
             var visualActivity = visualTool?.GetType().GetProperty("ActivitySummary")?.GetValue(visualTool) as OpenCodeTaskActivitySummary;
