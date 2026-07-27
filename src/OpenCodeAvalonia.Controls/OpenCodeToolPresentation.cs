@@ -22,6 +22,8 @@ internal readonly record struct OpenCodeToolKey(string MessageId, string CallId)
 internal sealed record OpenCodeToolPresentation(
     string BodyText,
     string StatusText,
+    bool IsSpecializedTask,
+    bool IsPendingTaskPlaceholder,
     string? SecondaryText,
     string AutomationName,
     string AutomationHelpText,
@@ -60,9 +62,19 @@ internal sealed record OpenCodeToolPresentation(
         var facts = ResolveFacts(part);
         var status = FormatStatus(part.Status);
         var statusText = $" — {status}";
-        var body = CreateBody(canonicalId, fallbackToolName, fallbackTitle, facts, task, todoDetails);
+        var body = CreateBody(
+            canonicalId,
+            part.Status,
+            fallbackToolName,
+            fallbackTitle,
+            facts,
+            task,
+            todoDetails,
+            out var isSpecializedTask,
+            out var isPendingTaskPlaceholder);
         body = BoundText(body, MaxBodyTextElements) ?? ResolveKnownDisplayName(canonicalId, fallbackToolName);
-        var secondary = OpenCodeTaskActivitySummaryProjection.IsDisplayableActivitySummary(activitySummary)
+        var secondary = !isPendingTaskPlaceholder
+            && OpenCodeTaskActivitySummaryProjection.IsDisplayableActivitySummary(activitySummary)
             ? OpenCodeTaskActivitySummaryProjection.FormatSummaryLine(activitySummary)
             : null;
         var visibleText = body + statusText;
@@ -70,6 +82,11 @@ internal sealed record OpenCodeToolPresentation(
         var help = todoDetails is not null
             ? "Read-only todo list is visible. Press Enter or Space to show or hide original tool details."
             : "Press Enter or Space to show or hide original tool details.";
+        if (isSpecializedTask || isPendingTaskPlaceholder)
+        {
+            help = $"{help} Current task status: {status}.";
+        }
+
         if (!string.IsNullOrEmpty(secondary))
         {
             help = $"{help} Current child activity: {secondary}.";
@@ -78,6 +95,8 @@ internal sealed record OpenCodeToolPresentation(
         return new OpenCodeToolPresentation(
             body,
             statusText,
+            isSpecializedTask,
+            isPendingTaskPlaceholder,
             secondary,
             automationName,
             BoundText(help, MaxBodyTextElements) ?? help,
@@ -93,17 +112,32 @@ internal sealed record OpenCodeToolPresentation(
 
     private static string CreateBody(
         string canonicalId,
+        OpenCodeToolStatus status,
         string fallbackToolName,
         string? fallbackTitle,
         OpenCodeToolPresentationFacts facts,
         OpenCodeSessionBoundTask? task,
-        OpenCodeTranscriptTodoBlockViewItem? todoDetails)
+        OpenCodeTranscriptTodoBlockViewItem? todoDetails,
+        out bool isSpecializedTask,
+        out bool isPendingTaskPlaceholder)
     {
+        isSpecializedTask = false;
+        isPendingTaskPlaceholder = false;
         if (canonicalId == "task")
         {
-            return TryCreateTaskBody(facts, task, out var taskBody)
-                ? taskBody
-                : CreateGenericBody(fallbackToolName, fallbackTitle);
+            if (TryCreateTaskBody(facts, task, out var taskBody))
+            {
+                isSpecializedTask = true;
+                return taskBody;
+            }
+
+            if (status == OpenCodeToolStatus.Pending)
+            {
+                isPendingTaskPlaceholder = true;
+                return "Delegating…";
+            }
+
+            return CreateGenericBody(fallbackToolName, fallbackTitle);
         }
 
         return canonicalId switch

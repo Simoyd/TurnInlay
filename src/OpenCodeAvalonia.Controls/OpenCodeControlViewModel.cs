@@ -2403,7 +2403,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
                 tokens.Get("message", detail.MessageId),
                 tokens.Get("toolCall", detail.CallId),
                 OpenCodeTaskTruthDiagnosticSnapshotBuilder.ClassifyToolName(detail.ToolName),
-                OpenCodeTaskTruthDiagnosticSnapshotBuilder.NormalizeToolStatusText(detail.StatusText),
+                OpenCodeTaskTruthDiagnosticSnapshotBuilder.NormalizeToolStatus(detail.Status),
                 detail.IsExpanded,
                 detail.CanOpenChildSession,
                 tokens.Get("childSession", detail.ChildSessionNavigationTarget?.SessionId),

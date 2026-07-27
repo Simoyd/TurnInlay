@@ -428,6 +428,7 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged, IOpen
         string expansionKey,
         string callId,
         string toolName,
+        OpenCodeToolStatus status,
         string expandedStatusText,
         OpenCodeToolPresentation presentation,
         string? title,
@@ -447,9 +448,12 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged, IOpen
         ExpansionKey = expansionKey;
         CallId = callId;
         ToolName = toolName;
+        Status = status;
         ExpandedStatusText = expandedStatusText;
         BodyText = presentation.BodyText;
         StatusText = presentation.StatusText;
+        IsSpecializedTask = presentation.IsSpecializedTask;
+        IsPendingTaskPlaceholder = presentation.IsPendingTaskPlaceholder;
         SecondaryText = presentation.SecondaryText;
         AutomationHelpText = presentation.AutomationHelpText;
         ToolTipText = presentation.ToolTipText;
@@ -481,6 +485,8 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged, IOpen
 
     public string ToolName { get; }
 
+    internal OpenCodeToolStatus Status { get; }
+
     public string BodyText { get; }
 
     public string StatusText { get; }
@@ -504,6 +510,31 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged, IOpen
     public OpenCodePatchProgressViewItem? PatchProgress { get; }
 
     public OpenCodeTranscriptToolReplacementKind ReplacementKind { get; }
+
+    public bool IsSpecializedTask { get; }
+
+    public bool IsPendingTaskPlaceholder { get; }
+
+    public bool ShowsTaskStatusIndicator => IsSpecializedTask || IsPendingTaskPlaceholder;
+
+    public bool ShowsLiteralStatus => !ShowsTaskStatusIndicator;
+
+    public bool IsTaskRunning => IsSpecializedTask && Status == OpenCodeToolStatus.Running;
+
+    public bool IsTaskStaticStatusIndicator => ShowsTaskStatusIndicator && !IsTaskRunning;
+
+    public bool IsTaskError => ShowsTaskStatusIndicator && Status == OpenCodeToolStatus.Error;
+
+    public string TaskStatusIndicatorText => !ShowsTaskStatusIndicator
+        ? string.Empty
+        : Status switch
+        {
+            OpenCodeToolStatus.Pending => "~",
+            OpenCodeToolStatus.Running => string.Empty,
+            OpenCodeToolStatus.Completed => "✓",
+            OpenCodeToolStatus.Error => "✕",
+            _ => "✕",
+        };
 
     public OpenCodeTaskActivitySummary? ActivitySummary { get; }
 
@@ -613,9 +644,8 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged, IOpen
         var descriptor = part.DisplayDescriptor;
         var title = string.IsNullOrWhiteSpace(descriptor?.Title) ? part.Title : descriptor!.Title;
         var literalStatusText = OpenCodeToolPresentation.FormatStatus(part.Status);
-        var expandedStatusText = string.IsNullOrWhiteSpace(descriptor?.StatusText) ? literalStatusText : descriptor!.StatusText!;
-        var patchProgress = OpenCodePatchProgressViewItem.TryCreate(part);
         var replacement = CreateReplacement(part, messageId, toolName, replacementContext);
+        var patchProgress = OpenCodePatchProgressViewItem.TryCreate(part);
         var presentation = OpenCodeToolPresentation.Create(
             part,
             toolName,
@@ -623,6 +653,11 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged, IOpen
             replacement.Task,
             replacement.ActivitySummary,
             replacement.TodoDetails);
+        var expandedStatusText = presentation.IsSpecializedTask
+            || presentation.IsPendingTaskPlaceholder
+            || string.IsNullOrWhiteSpace(descriptor?.StatusText)
+                ? literalStatusText
+                : descriptor!.StatusText!;
         var details = CreateDetails(part, out var detailsAreDisplayDescriptors);
 
         return new OpenCodeToolDetailViewItem(
@@ -630,6 +665,7 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged, IOpen
             CreateExpansionKey(part, messageId, toolPartOrdinal, toolName),
             part.CallId,
             toolName,
+            part.Status,
             expandedStatusText,
             presentation,
             title,

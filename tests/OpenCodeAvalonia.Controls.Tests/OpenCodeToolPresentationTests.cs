@@ -49,6 +49,7 @@ public sealed class OpenCodeToolPresentationTests
 
         Assert.Equal(expected, presentation.StatusText);
         Assert.DoesNotContain(expected.Trim(), presentation.BodyText, StringComparison.Ordinal);
+        Assert.Equal("Press Enter or Space to show or hide original tool details.", presentation.AutomationHelpText);
     }
 
     [Fact]
@@ -177,6 +178,62 @@ public sealed class OpenCodeToolPresentationTests
 
         Assert.Equal("Code-Reviewer Task — review changes", presentation.BodyText);
         Assert.Equal(" — Running", presentation.StatusText);
+        Assert.True(presentation.IsSpecializedTask);
+        Assert.Equal("Code-Reviewer Task — review changes — Running; collapsed", presentation.AutomationName);
+        Assert.Equal("Code-Reviewer Task — review changes — Running", presentation.ToolTipText);
+    }
+
+    [Theory]
+    [InlineData(OpenCodeToolStatus.Pending, "Pending")]
+    [InlineData(OpenCodeToolStatus.Running, "Running")]
+    [InlineData(OpenCodeToolStatus.Completed, "Completed")]
+    [InlineData(OpenCodeToolStatus.Error, "Error")]
+    public void ExactForegroundTaskQualificationRetainsEveryLiteralStateForAssistiveSurfaces(
+        OpenCodeToolStatus status,
+        string expectedState)
+    {
+        var presentation = Create(
+            "task",
+            status,
+            facts: new() { Description = "review changes" },
+            task: CreateTask(OpenCodeTaskBindingAuthority.ExactLiveOrigin, "general", false));
+
+        Assert.True(presentation.IsSpecializedTask);
+        Assert.Equal("General Task — review changes", presentation.BodyText);
+        Assert.Equal($" — {expectedState}", presentation.StatusText);
+        Assert.Equal($"General Task — review changes — {expectedState}; collapsed", presentation.AutomationName);
+        Assert.Equal($"General Task — review changes — {expectedState}", presentation.ToolTipText);
+        Assert.Contains($"Current task status: {expectedState}.", presentation.AutomationHelpText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void UnqualifiedPendingTaskUsesSafeDelegatingPlaceholderWithoutUntrustedActivity()
+    {
+        var activity = new OpenCodeTaskActivitySummary(
+            "bash",
+            OpenCodeToolStatus.Running,
+            "untrusted child activity",
+            DateTimeOffset.UnixEpoch);
+
+        var presentation = Create(
+            "  TaSk  ",
+            OpenCodeToolStatus.Pending,
+            fallbackTitle: "untrusted title",
+            facts: new() { Description = "untrusted description", SubagentType = "untrusted-agent" },
+            task: CreateTask(OpenCodeTaskBindingAuthority.Inferred, "untrusted-agent", false),
+            activity: activity);
+
+        Assert.Equal("Delegating…", presentation.BodyText);
+        Assert.Equal(" — Pending", presentation.StatusText);
+        Assert.False(presentation.IsSpecializedTask);
+        Assert.True(presentation.IsPendingTaskPlaceholder);
+        Assert.Null(presentation.SecondaryText);
+        Assert.Equal("Delegating… — Pending; collapsed", presentation.AutomationName);
+        Assert.Equal("Delegating… — Pending", presentation.ToolTipText);
+        Assert.Equal(
+            "Press Enter or Space to show or hide original tool details. Current task status: Pending.",
+            presentation.AutomationHelpText);
+        Assert.DoesNotContain("untrusted", presentation.AutomationHelpText, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -200,6 +257,8 @@ public sealed class OpenCodeToolPresentationTests
 
         Assert.Equal("Tool — task: visible fallback", exactConflict.BodyText);
         Assert.Equal("Tool — task: visible fallback", inferred.BodyText);
+        Assert.False(exactConflict.IsSpecializedTask);
+        Assert.False(inferred.IsSpecializedTask);
         Assert.DoesNotContain("private description", exactConflict.BodyText, StringComparison.Ordinal);
     }
 
