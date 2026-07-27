@@ -920,7 +920,7 @@ public sealed partial class OpenCodeControlTests
             var marker = CreateTestMessage(
                 "manual-compaction-marker",
                 OpenCodeMessageRole.User,
-                [new OpenCodeCompactionMessagePart(true, false)]);
+                [new OpenCodeCompactionMessagePart(false, false)]);
             var summary = CreateCompletedSummaryMessage("assistant-summary", "summary");
             session.Messages = [priorFinal, marker, summary];
             session.SetSemanticRows(
