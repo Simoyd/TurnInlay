@@ -4,10 +4,10 @@ Date: 2026-07-26
 
 ## Status
 
-- Phase: implementation, final repair, deterministic validation, documentation, hygiene, and local implementation handoff commit complete; no push, merge, or cleanup was authorized or performed.
-- QA confidence: high for deterministic history-Markdown, inter-batch input ordering, multi-control fairness, hidden-presentation, exact render identity, terminal-cache behavior, selected-compaction retirement settlement, and test-resource cleanup. Windows-native perceptual proof remains separately operator-owned.
+- Phase: the implementation/test candidate and its automated proof are committed and were accepted by the complete fresh review; this plan-ledger repair evidence-classifies the remaining history. External post-commit QA acceptance is not self-certified by this plan. No push, merge, or cleanup was authorized or performed.
+- Production/test assessment: the complete fresh review accepted requirements 1-14, including deterministic history-Markdown, inter-batch input ordering, multi-control fairness, hidden-presentation, exact render identity, terminal-cache behavior, selected-compaction retirement settlement, and test-resource cleanup. It failed requirement 15 only for `QA-LEDGER-01` before this repair. Windows-native perceptual proof remains separately operator-owned.
 - Current plan path: `plans/2026-07-26-streaming-ui-input-responsiveness-plan.md`.
-- Next action: optionally run the operator-owned Windows perceptual validation and/or perform normal closeout only after later authorization; neither action implies current push authorization.
+- Handoff state: post-commit review and acceptance of this plan-only repair belong to the external QA handoff rather than this plan record. Operator-owned Windows perceptual validation and normal closeout remain separate later actions; closeout requires authorization.
 
 ## Decisions for Review
 
@@ -18,6 +18,7 @@ Date: 2026-07-26
 ## Blockers
 
 - None for implementation or automated validation.
+- None for this plan-ledger repair; `QA-LEDGER-01` is repaired by evidence classification and is not a manual/operator blocker.
 - Operator-owned Windows interaction proof is not yet available. It is required before claiming the original desktop typing/scrolling symptom is perceptually resolved, but it does not block the local implementation and deterministic proof unit.
 
 ## Outcome
@@ -241,17 +242,28 @@ With a control detached or effectively invisible, issue repeated transcript-only
 3. The first focused group passed 11 and failed 4: three test-observation/fixture assumptions and one trim fixture that never marked pressure results displayed. Exact reruns passed after making those fixtures exercise semantic revisions and the actual task/todo replacement seam.
 4. The task-row test failed twice while its generic activity fixture remained outside the task/todo replacement route; it passed after using the real `todowrite` replacement facts. No production strategy changed.
 5. The first consolidated group passed 20 and failed 3 because preexisting fairness tests used detached controls; mounting them made their visible-presentation precondition explicit. Their exact rerun passed 3/3, and the consolidated rerun passed 23/23.
-6. The prior QA owner first ran the mixed urgent falsifier against a candidate that still published transcript presentation too early; it failed, was repaired without changing the selected pump strategy, and then passed. That owner also produced passing focused, build, fast, targeted-slow, all-slow, and project rerun evidence, but later final-review findings required production/test cleanup, so those receipts remained partial and non-accepting for the final tree.
+6. The prior QA owner first ran the mixed urgent falsifier against a candidate that still published transcript presentation too early; it failed, was repaired without changing the selected pump strategy, and then passed. That specifically scoped owner also produced passing focused, build, fast, targeted-slow, all-slow, and project rerun evidence, but later final-review findings required production/test cleanup, so that owner's receipts remained partial and non-accepting for the final tree. This statement does not classify other older production-history receipts.
 7. The fresh final owner’s first exact selected-compaction ownership run compiled but failed 0/1 by timing out at the fresh selection checkpoint. The restored projection had legitimately retained expanded disclosure state, so the test clicked it closed instead of starting a fresh load. The fixture now explicitly converges to collapsed before requesting the fresh selection.
 8. The second exact run reached and settled the fresh operation but failed 0/1 because it asserted that the old summary object stayed empty after the current projection legitimately reused that object for fresh-owner content. The test already proved emptiness after old-owner settlement and before fresh work; the vacuous post-fresh identity assertion was removed. The third exact run passed 1/1.
-9. No repository watchdog timed out during the fresh final-repair run. Earlier owner returns were partial/non-counting; the supplied transfer packet did not identify a separate timed-out command or test, so no timeout identity or repair is invented here.
+9. No repository watchdog timed out during the fresh final-repair run. Current evidence does not establish a separate older timed-out command or test; any disputed older timeout identity remains `UNKNOWN`, so none is invented here.
 
-### Implementation Strategy History
+### Evidence Classification And Strategy History
 
-- Generation 1 reached the QA barrier without a canonical completion claim: core responsiveness work existed, but partial QA/review left mixed-urgent ordering, selected-compaction lifetime settlement, fake drain observability, and synchronization-resource cleanup unresolved. Those partial returns do not increment the counted QA-completion failure total.
-- Generation 2 retained the admitted patch-the-current-mechanism strategy. Two terminal final source reviews accepted the existing per-control pump, mixed urgent split, scope-valued pending presentation, hidden/ancestor catch-up, exact Markdown identity/cache, empty-session convergence, stale-publication cancellation, scroll/focus/diagnostic/thinking behavior, reset/rebind, and two-control fairness. Their consolidated final packet admitted only selected-compaction operation ownership/settlement, non-vacuous proof, resource cleanup, noise removal, final validation, and ledger reconciliation.
-- The final repair did not add a scheduler, lifecycle state machine, retry, timer, threshold, Runtime seam, cadence/protocol change, public API, layout change, or virtualization mechanism.
-- The first canonical QA-completion claim was disproved only because this committed plan retained pre-commit handoff wording. This documentation-only reconciliation is logical completion attempt 2 under the same direct documentation strategy; one prior documentation completion failure is counted, and no Reduction Check or root-cause barrier was triggered.
+Evidence classes used for this accounting:
+
+- **Durable repository evidence:** base `7baa8ba5e9623cd5b984e2a0ac9bf365d937679e`, implementation commit `a9fb7bb9035d4d93d555cfc528b87dfadb229c11`, and first documentation reconciliation `40a457e70420053ea5351bb5eb0401bd83671905`. The latter changes only this plan after the implementation commit.
+- **Current QA transfer/review evidence:** the complete fresh review accepted requirements 1-14 for the implementation/test candidate and identified only `QA-LEDGER-01` under requirement 15. It also establishes the two documentation completion-claim failures and ROOT-CAUSE Barrier 1 described below.
+- **Unresolved retained history:** exact older production/source strategy-generation numbering, canonical completion-failure count, barrier chronology, owner-return classification beyond the specifically scoped receipt above, and any separate older watchdog timeout are `UNKNOWN` because retained accounts conflict and no durable noncontradictory receipt establishes one account. This plan selects neither account.
+
+The accepted direct production strategy reused the existing per-control pump and Markdown coordinator, preserved urgent foreground facts, made hidden/ancestor catch-up and exact publication/cache ownership explicit, and proved empty-session convergence, stale-publication cancellation, reset/rebind, scroll/focus/diagnostic/thinking behavior, selected-compaction settlement, and two-control fairness. The repair did not add a scheduler, lifecycle state machine, retry, timer, threshold, Runtime seam, cadence/protocol change, public API, layout change, or virtualization mechanism. No disputed older production generation or failure count is assigned to that strategy.
+
+The current documentation accounting is separate and exact:
+
+1. Documentation strategy generation 1 completion claim 1 was disproved because the plan in implementation commit `a9fb7bb9` still described a pending local commit/handoff state.
+2. Documentation strategy generation 1 completion claim 2 for reconciliation commit `40a457e7` was disproved by the complete fresh review because unsupported definitive older-history assertions remained.
+3. Those are two counted failures in the prior documentation strategy generation. Specifically scoped partial/non-accepting owner returns and ordinary compile/test reruns are not counted as documentation completion failures.
+4. ROOT-CAUSE Barrier 1 identified provenance-blind narrative synthesis: the prior strategy patched the latest sentence while retaining neighboring assertions that did not distinguish durable repository facts, current retained review evidence, and unresolved history.
+5. Documentation strategy generation 2, logical attempt 1, uses the selected subtractive evidence-classification strategy: preserve accepted production/test and current commit/proof facts, remove unsupported older production chronology, and classify conflicts as `UNKNOWN`. Its focused falsifier rejects any definitive strategy-generation, count, or barrier assertion that lacks one of the named evidence classes above.
 
 ### Validation Results
 
@@ -268,7 +280,9 @@ With a control detached or effectively invisible, issue repeated transcript-only
 - `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=TranscriptRendering"`: `passed`, Controls 121/121.
 - `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=TranscriptScroll"`: `passed`, Controls 19/19.
 - `bash scripts/run-slow-tests-with-sidecar.sh`: `passed`, Runtime 19/19 and Controls 21/21.
-- Final hygiene and committed review: `passed` (`git diff --check`, staged `--check`, unresolved-path check, conflict/stale/perceptual-wording scans, status/name/stat/full-delta review, Zellij absence, and generated/temp artifact review). The exact documented 20-file implementation/test/docs unit is committed locally as `a9fb7bb9035d4d93d555cfc528b87dfadb229c11` (`fix: keep streaming transcript presentation responsive`), with no subsequent product or test change.
+- Implementation-candidate hygiene and committed review: `passed` (`git diff --check`, staged `--check`, unresolved-path check, conflict/stale/perceptual-wording scans, status/name/stat/full-delta review, Zellij absence, and generated/temp artifact review). The exact documented 20-file implementation/test/docs unit is committed locally as `a9fb7bb9035d4d93d555cfc528b87dfadb229c11` (`fix: keep streaming transcript presentation responsive`), with no subsequent product or test change.
+- Complete fresh review of the implementation/test candidate: requirements 1-14 `passed`; requirement 15 `failed` only for `QA-LEDGER-01` before this repair. This record does not claim external post-commit acceptance of the plan-only repair.
+- Product build/tests for this plan-only ledger repair: `not applicable`; no production, test, contract, build, Runtime, sample, or configuration content changed, and the unchanged implementation tree retains the receipts above.
 - Windows multi-pane interaction/perception: `not run`, operator-owned Windows-native route; nonblocking for deterministic local handoff but still blocks wording that the original perceptual desktop symptom is resolved.
 
 Fresh focused commands, in execution order:
@@ -352,6 +366,9 @@ Not current scope unless the gates above produce evidence:
 - [x] Review final unstaged diff/status, remove task-owned temporary results, and verify the intended 20-file inventory with the Zellij test absent.
 - [x] Stage and inspect only the complete 20-file unit with no unstaged task change.
 - [x] Create the local task-branch handoff commit and preserve the worktree until normal closeout authority exists.
+- [x] Evidence-classify the plan ledger, preserve the accepted implementation/proof record, remove unsupported older production generation/count/barrier assertions, and record disputed older chronology as `UNKNOWN`.
+- [x] Record the two evidenced documentation completion-claim failures, ROOT-CAUSE Barrier 1, and documentation strategy generation 2 logical attempt 1 without self-certifying external post-commit acceptance.
+- [x] Run focused stale-wording/falsifier scans and docs-only hygiene for the plan-ledger repair; product build/tests remain not applicable.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -367,15 +384,17 @@ Not current scope unless the gates above produce evidence:
 
 ## Handoff
 
-The validated implementation and QA unit remains locally committed in the retained clean task worktree; no push, merge, or cleanup was authorized or performed:
+The implementation/test candidate accepted by the complete fresh review remains locally committed in the retained task worktree. The first documentation reconciliation failed `QA-LEDGER-01`; this evidence-classified plan-only repair supersedes that reconciliation without claiming its own external post-commit acceptance. No push, merge, or cleanup was authorized or performed:
 
 - Worktree: `/home/operator/source/repos/worktrees/streaming-ui-yield-plan`
 - Branch: `ai/streaming-ui-yield-plan`
 - Base: `7baa8ba5e9623cd5b984e2a0ac9bf365d937679e`
-- Implementation commit: `a9fb7bb9035d4d93d555cfc528b87dfadb229c11` (`fix: keep streaming transcript presentation responsive`).
-- Committed scope: 20 files: nine Controls production files; seven Controls test files; this plan; `plans/README.md`; `docs/reference/control-contract.md`; and `docs/architecture/current-state.md`. The Zellij test file is intentionally absent.
+- Accepted implementation/test commit: `a9fb7bb9035d4d93d555cfc528b87dfadb229c11` (`fix: keep streaming transcript presentation responsive`).
+- Failed first documentation reconciliation: `40a457e70420053ea5351bb5eb0401bd83671905` (`docs: reconcile streaming responsiveness handoff`); it corrected pending-commit wording but retained unsupported definitive history claims.
+- Current plan-ledger repair commit: this evidence-classification repair. Its SHA and message are reported by the external QA handoff rather than guessed inside its own content.
+- Base-to-final scope remains the same 20 files: nine Controls production files; seven Controls test files; this plan; `plans/README.md`; `docs/reference/control-contract.md`; and `docs/architecture/current-state.md`. The Zellij test file is intentionally absent, and no production/test file changed after `a9fb7bb9`.
 - Production files: `OpenCodeControl.Diagnostics.cs`, `OpenCodeControl.SelectedCompactionRegion.cs`, `OpenCodeControl.SessionLifecycle.cs`, `OpenCodeControl.StartupOverlay.cs`, `OpenCodeControl.Transcript.cs`, `OpenCodeControl.axaml.cs`, `OpenCodeControlViewModel.Rendering.cs`, `OpenCodeControlViewModel.cs`, and `OpenCodeStreamingMarkdownRenderCoordinator.cs` under `src/OpenCodeAvalonia.Controls/`.
 - Controls test files: `OpenCodeControlTests.Api.cs`, `OpenCodeControlTests.Lifecycle.cs`, `OpenCodeControlTests.Shared.cs`, `OpenCodeControlTests.TranscriptProjection.cs`, `OpenCodeControlTests.TranscriptRendering.cs`, `OpenCodeControlTests.TranscriptScroll.cs`, and `OpenCodeStreamingMarkdownRenderCoordinatorTests.cs` under `tests/OpenCodeAvalonia.Controls.Tests/`.
 - Push/merge/cleanup: not authorized and not performed
 
-This plan reconciliation is committed in its containing documentation-only follow-up commit. Its SHA and message are reported by the final QA handoff rather than guessed inside the commit's own content.
+External post-commit QA review/acceptance of this plan-only candidate belongs to the final QA handoff and is not self-certified in this plan record.
