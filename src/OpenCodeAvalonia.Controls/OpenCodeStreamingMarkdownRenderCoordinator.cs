@@ -28,16 +28,12 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
     {
         if (string.IsNullOrWhiteSpace(markdown))
         {
-            return OpenCodeMarkdownRenderer.CreatePlainStreamingFallback(markdown);
+            return OpenCodeMarkdownRenderer.EmptyResult;
         }
 
-        if (markdown.Length > MaxMarkdownCodeUnitsPerSlot)
-        {
-            return OpenCodeMarkdownRenderer.CreatePlainStreamingFallback(markdown[..MaxMarkdownCodeUnitsPerSlot]);
-        }
-
+        var isOverBudget = markdown.Length > MaxMarkdownCodeUnitsPerSlot;
         StartRequest? startRequest = null;
-        OpenCodeMarkdownParseResult? completed;
+        OpenCodeMarkdownParseResult? accepted;
         lock (_gate)
         {
             var key = new OpenCodeStreamingMarkdownRenderKey(messageId, blockOrdinal);
@@ -52,29 +48,42 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
             if (!string.Equals(slot.LatestText, markdown, StringComparison.Ordinal)
                 || !ReferenceEquals(slot.LatestLifetime, lifetime))
             {
+                if (slot.LatestLifetime is not null && !ReferenceEquals(slot.LatestLifetime, lifetime))
+                {
+                    slot.AcceptedPresentation = null;
+                }
+
                 slot.LatestText = markdown;
                 slot.LatestLifetime = lifetime;
                 slot.LatestGeneration++;
             }
 
-            if (!slot.IsInFlight && HasUnrenderedLatest(slot))
+            if (!isOverBudget && !slot.IsInFlight && HasUnrenderedLatest(slot))
             {
                 startRequest = CreateStartRequest(key, slot);
             }
 
-            completed = HasExactCompletedResult(slot, markdown, lifetime)
-                ? slot.CompletedResult
+            accepted = HasAcceptedPresentation(slot, lifetime)
+                ? slot.AcceptedPresentation!.Result
                 : null;
-            if (completed is not null && slot.CompletedGeneration > slot.DisplayedGeneration)
-            {
-                slot.DisplayedGeneration = slot.CompletedGeneration;
-            }
 
-            TrimSlotsLocked();
+            if (isOverBudget && !slot.IsInFlight && !HasPendingPublication(slot))
+            {
+                _slots.Remove(key);
+            }
+            else
+            {
+                TrimSlotsLocked(isOverBudget ? null : key);
+            }
         }
 
         StartRenderIfNeeded(startRequest);
-        return completed ?? OpenCodeMarkdownRenderer.CreatePlainStreamingFallback(markdown);
+        if (isOverBudget)
+        {
+            return OpenCodeMarkdownRenderer.CreatePlainStreamingFallback(markdown[..MaxMarkdownCodeUnitsPerSlot]);
+        }
+
+        return accepted ?? OpenCodeMarkdownRenderer.EmptyResult;
     }
 
     public Task ClearAsync()
@@ -198,7 +207,7 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
                 slot.CompletedText = request.Markdown;
                 slot.CompletedLifetime = request.Lifetime;
                 slot.CompletedResult = result;
-                notify = request.Generation > slot.DisplayedGeneration;
+                notify = true;
             }
         }
 
@@ -223,18 +232,28 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
     private void StartNextRenderIfNeeded(StartRequest request)
     {
         StartRequest? nextRequest = null;
+        OpenCodeStreamingMarkdownRenderKey? protectedKey = null;
         lock (_gate)
         {
             if (_slots.TryGetValue(request.Key, out var slot)
-                && ReferenceEquals(slot, request.Slot)
-                && !slot.IsInFlight
-                && HasUnrenderedLatest(slot))
+                && ReferenceEquals(slot, request.Slot))
             {
-                slot.LastAccess = ++_accessCounter;
-                nextRequest = CreateStartRequest(request.Key, slot);
+                if (!slot.IsInFlight && IsLatestOverBudget(slot) && !HasPendingPublication(slot))
+                {
+                    _slots.Remove(request.Key);
+                }
+                else if (!slot.IsInFlight && HasUnrenderedLatest(slot))
+                {
+                    slot.LastAccess = ++_accessCounter;
+                    nextRequest = CreateStartRequest(request.Key, slot);
+                }
+                else if (slot.LatestLifetime is { } lifetime && HasAcceptedPresentation(slot, lifetime))
+                {
+                    protectedKey = request.Key;
+                }
             }
 
-            TrimSlotsLocked();
+            TrimSlotsLocked(protectedKey);
         }
 
         StartRenderIfNeeded(nextRequest);
@@ -263,6 +282,15 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
             }
 
             if (!continueRendering
+                && slot.AcceptedPresentation is { } accepted
+                && accepted.Generation == request.Generation
+                && string.Equals(accepted.Markdown, request.Markdown, StringComparison.Ordinal)
+                && ReferenceEquals(accepted.Lifetime, request.Lifetime))
+            {
+                slot.AcceptedPresentation = null;
+            }
+
+            if (!continueRendering
                 && !slot.IsInFlight
                 && slot.LatestGeneration == request.Generation
                 && string.Equals(slot.LatestText, request.Markdown, StringComparison.Ordinal)
@@ -280,21 +308,43 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
         lock (_gate)
         {
             var key = new OpenCodeStreamingMarkdownRenderKey(completion.MessageId, completion.BlockOrdinal);
-            return _slots.TryGetValue(key, out var slot)
-                && ReferenceEquals(slot, completion.SlotIdentity)
-                && slot.Epoch == completion.Epoch
-                && slot.LatestGeneration == completion.Generation
-                && slot.CompletedGeneration == completion.Generation
-                && string.Equals(slot.LatestText, completion.Markdown, StringComparison.Ordinal)
-                && string.Equals(slot.CompletedText, completion.Markdown, StringComparison.Ordinal)
-                && ReferenceEquals(slot.LatestLifetime, completion.Lifetime)
-                && ReferenceEquals(slot.CompletedLifetime, completion.Lifetime)
-                && slot.CompletedResult is not null;
+            if (!_slots.TryGetValue(key, out var slot)
+                || !ReferenceEquals(slot, completion.SlotIdentity)
+                || slot.Epoch != completion.Epoch
+                || slot.LatestGeneration != completion.Generation
+                || slot.CompletedGeneration != completion.Generation
+                || !string.Equals(slot.LatestText, completion.Markdown, StringComparison.Ordinal)
+                || !string.Equals(slot.CompletedText, completion.Markdown, StringComparison.Ordinal)
+                || !ReferenceEquals(slot.LatestLifetime, completion.Lifetime)
+                || !ReferenceEquals(slot.CompletedLifetime, completion.Lifetime)
+                || !ReferenceEquals(slot.CompletedResult, completion.Result))
+            {
+                return false;
+            }
+
+            slot.AcceptedPresentation = new AcceptedPresentation(
+                completion.Markdown,
+                completion.Generation,
+                completion.Lifetime,
+                completion.Result);
+            slot.CompletedGeneration = 0;
+            slot.CompletedText = null;
+            slot.CompletedLifetime = null;
+            slot.CompletedResult = null;
+            return true;
         }
     }
 
-    private static bool HasUnrenderedLatest(RenderSlot slot) =>
-        !HasExactCompletedResult(slot, slot.LatestText ?? string.Empty, slot.LatestLifetime);
+    private static bool HasUnrenderedLatest(RenderSlot slot)
+    {
+        var latest = slot.LatestText ?? string.Empty;
+        return !IsLatestOverBudget(slot)
+            && !HasExactCompletedResult(slot, latest, slot.LatestLifetime)
+            && !HasExactAcceptedResult(slot, latest, slot.LatestLifetime);
+    }
+
+    private static bool IsLatestOverBudget(RenderSlot slot) =>
+        (slot.LatestText?.Length ?? 0) > MaxMarkdownCodeUnitsPerSlot;
 
     private static bool HasExactCompletedResult(
         RenderSlot slot,
@@ -305,7 +355,22 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
         && ReferenceEquals(slot.CompletedLifetime, lifetime)
         && slot.CompletedResult is not null;
 
-    private void TrimSlotsLocked()
+    private static bool HasAcceptedPresentation(
+        RenderSlot slot,
+        OpenCodeControlPresentationLifetime lifetime) =>
+        slot.AcceptedPresentation is { } accepted
+        && ReferenceEquals(accepted.Lifetime, lifetime);
+
+    private static bool HasExactAcceptedResult(
+        RenderSlot slot,
+        string markdown,
+        OpenCodeControlPresentationLifetime? lifetime) =>
+        lifetime is not null
+        && slot.AcceptedPresentation is { } accepted
+        && string.Equals(accepted.Markdown, markdown, StringComparison.Ordinal)
+        && ReferenceEquals(accepted.Lifetime, lifetime);
+
+    private void TrimSlotsLocked(OpenCodeStreamingMarkdownRenderKey? protectedKey = null)
     {
         if (_slots.Count <= MaxSlots && EstimateSlotBytesLocked() <= MaxEstimatedSlotBytes)
         {
@@ -313,8 +378,11 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
         }
 
         foreach (var key in _slots
-                     .Where(static pair => !pair.Value.IsInFlight && !HasPendingPublication(pair.Value))
-                     .OrderBy(static pair => pair.Value.LastAccess)
+                     .Where(pair => (!protectedKey.HasValue || pair.Key != protectedKey.Value)
+                                    && !pair.Value.IsInFlight
+                                    && !HasPendingPublication(pair.Value))
+                     .OrderBy(static pair => pair.Value.AcceptedPresentation is null ? 0 : 1)
+                     .ThenBy(static pair => pair.Value.LastAccess)
                      .Select(static pair => pair.Key)
                      .ToArray())
         {
@@ -330,7 +398,10 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
     private long EstimateSlotBytesLocked()
     {
         return _slots.Values.Sum(static slot =>
-            ((slot.LatestText?.Length ?? 0L) + (slot.InFlightText?.Length ?? 0L) + (slot.CompletedText?.Length ?? 0L)) * 2L
+            ((slot.LatestText?.Length ?? 0L)
+             + (slot.InFlightText?.Length ?? 0L)
+             + (slot.CompletedText?.Length ?? 0L)
+             + (slot.AcceptedPresentation?.Markdown.Length ?? 0L)) * 2L
             + 1_024L);
     }
 
@@ -344,9 +415,14 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
         OpenCodeControlPresentationLifetime Lifetime,
         RenderSlot Slot);
 
+    private sealed record AcceptedPresentation(
+        string Markdown,
+        long Generation,
+        OpenCodeControlPresentationLifetime Lifetime,
+        OpenCodeMarkdownParseResult Result);
+
     private static bool HasPendingPublication(RenderSlot slot) =>
-        slot.CompletedGeneration > slot.DisplayedGeneration
-        && HasExactCompletedResult(
+        HasExactCompletedResult(
             slot,
             slot.CompletedText ?? string.Empty,
             slot.CompletedLifetime);
@@ -376,13 +452,13 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
 
         public long CompletedGeneration { get; set; }
 
-        public long DisplayedGeneration { get; set; }
-
         public long Epoch { get; }
 
         public long LastAccess { get; set; }
 
         public OpenCodeMarkdownParseResult? CompletedResult { get; set; }
+
+        public AcceptedPresentation? AcceptedPresentation { get; set; }
 
         public Task? Operation { get; set; }
     }

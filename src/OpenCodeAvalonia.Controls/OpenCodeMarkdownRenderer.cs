@@ -199,6 +199,8 @@ internal static class OpenCodeMarkdownRenderer
     private const int MaxTableColumns = 16;
     private const int MaxTableCells = 1_024;
 
+    internal static OpenCodeMarkdownParseResult EmptyResult { get; } = new(Array.Empty<OpenCodeMarkdownBlockSpec>());
+
     private static readonly MarkdownPipeline Pipeline = new MarkdownPipelineBuilder()
         .DisableHtml()
         .UsePipeTables()
@@ -211,7 +213,7 @@ internal static class OpenCodeMarkdownRenderer
     {
         if (string.IsNullOrWhiteSpace(markdown))
         {
-            return new OpenCodeMarkdownParseResult(Array.Empty<OpenCodeMarkdownBlockSpec>());
+            return EmptyResult;
         }
 
         var normalized = NormalizeNewlines(markdown);
@@ -255,7 +257,7 @@ internal static class OpenCodeMarkdownRenderer
     {
         if (string.IsNullOrWhiteSpace(text))
         {
-            return new OpenCodeMarkdownParseResult(Array.Empty<OpenCodeMarkdownBlockSpec>());
+            return EmptyResult;
         }
 
         return new OpenCodeMarkdownParseResult([

@@ -26,6 +26,87 @@ public sealed partial class OpenCodeControlTests
 {
     [Fact]
     [Trait("Risk", "TranscriptRendering")]
+    public async Task StreamingMarkdownPendingRevisionKeepsLastAcceptedStructuredRenderingUntilLatestCompletes()
+    {
+        await _session.Dispatch(async () =>
+        {
+            const string markdownA = "# A heading\n\n- A item with **strong text**";
+            const string markdownB = "# B heading\n\n- B item with **strong text**";
+            const string markdownC = "# C heading\n\n- C item with **strong text**";
+            var renderer = new ControlledControlMarkdownRenderer();
+            var fakeSession = FakeSession.CreateWithState(OpenCodeSessionState.Running, "Streaming");
+            fakeSession.Capabilities = fakeSession.Capabilities with { SupportsMarkdown = true };
+            fakeSession.Messages =
+            [
+                CreateTestMessage("msg-sibling", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("stable sibling")]),
+                CreateTestMessage("msg-stream", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart(markdownA, OpenCodeTextFormat.Markdown)]),
+            ];
+            var control = new OpenCodeControl(renderer.Render) { Session = fakeSession };
+            await using var mount = MountControlForPresentation(control, fakeSession);
+
+            try
+            {
+                var first = await renderer.WaitForStartAsync(markdownA);
+                Assert.False(first.StartedOnUiThread);
+                var sibling = ReadViewModelMessages(control).Single(message => ReadStringProperty(message, "Id") == "msg-sibling");
+                var streaming = ReadViewModelMessages(control).Single(message => ReadStringProperty(message, "Id") == "msg-stream");
+                Assert.Empty(ReadBlocks(streaming));
+                Assert.Equal(markdownA, ReadMessagePlainText(control, "msg-stream"));
+                Assert.Equal("stable sibling", ReadMessagePlainText(control, "msg-sibling"));
+
+                first.Complete();
+                await WaitUntilAsync(
+                    () => ReadBlocks(streaming).Any(block => ReadStringProperty(block, "DisplayText") == "A heading"),
+                    TimeSpan.FromSeconds(2));
+                var acceptedA = ReadBlocks(streaming).Select(block => ReadStringProperty(block, "DisplayText")).ToArray();
+                Assert.Contains("A heading", acceptedA);
+                Assert.DoesNotContain(acceptedA, text => text.Contains(markdownA, StringComparison.Ordinal));
+
+                fakeSession.UpdateTailMarkdownText(markdownB);
+                var superseded = await renderer.WaitForStartAsync(markdownB);
+                fakeSession.UpdateTailMarkdownText(markdownC);
+                await WaitUntilAsync(
+                    () => ReadMessagePlainText(control, "msg-stream") == markdownC,
+                    TimeSpan.FromSeconds(2));
+
+                var inputCheckpoint = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                Dispatcher.UIThread.Post(() => inputCheckpoint.TrySetResult(), DispatcherPriority.Input);
+                await inputCheckpoint.Task.WaitAsync(TimeSpan.FromSeconds(2));
+
+                Assert.Equal(acceptedA, ReadBlocks(streaming).Select(block => ReadStringProperty(block, "DisplayText")).ToArray());
+                Assert.DoesNotContain(ReadBlocks(streaming), block => ReadStringProperty(block, "DisplayText") is "# B heading" or "# C heading");
+                Assert.Same(sibling, ReadViewModelMessages(control).Single(message => ReadStringProperty(message, "Id") == "msg-sibling"));
+                Assert.Equal("stable sibling", ReadMessagePlainText(control, "msg-sibling"));
+
+                superseded.Complete();
+                var latest = await renderer.WaitForStartAsync(markdownC);
+                Assert.Equal(acceptedA, ReadBlocks(streaming).Select(block => ReadStringProperty(block, "DisplayText")).ToArray());
+                Assert.DoesNotContain(ReadBlocks(streaming), block => ReadStringProperty(block, "DisplayText") == "B heading");
+
+                latest.Complete();
+                await WaitUntilAsync(
+                    () => ReadBlocks(streaming).Any(block => ReadStringProperty(block, "DisplayText") == "C heading"),
+                    TimeSpan.FromSeconds(2));
+
+                var acceptedC = ReadBlocks(streaming).Select(block => ReadStringProperty(block, "DisplayText")).ToArray();
+                Assert.Contains("C heading", acceptedC);
+                Assert.DoesNotContain(acceptedC, text => text.Contains(markdownC, StringComparison.Ordinal));
+                Assert.DoesNotContain(acceptedC, text => text == "B heading");
+                Assert.Equal(markdownC, ReadMessagePlainText(control, "msg-stream"));
+                Assert.Equal([markdownA, markdownB, markdownC], renderer.StartedMarkdown);
+                Assert.Same(sibling, ReadViewModelMessages(control).Single(message => ReadStringProperty(message, "Id") == "msg-sibling"));
+            }
+            finally
+            {
+                await renderer.ReleaseAllAndDrainAsync();
+            }
+
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
     public async Task VisibleMixedUrgentChangePublishesOperatorFactsBeforeTranscriptPresentation()
     {
         await _session.Dispatch(async () =>
@@ -237,8 +318,10 @@ public sealed partial class OpenCodeControlTests
 
             Assert.False(await renderAttempted.Task.WaitAsync(TimeSpan.FromSeconds(2)));
             await WaitUntilAsync(
-                () => ReadMessagePlainText(control, "msg-live") == "# exact fallback",
+                () => ReadBlocks(ReadViewModelMessages(control).Single())
+                    .Any(block => string.Equals(ReadStringProperty(block, "DisplayText"), "# exact fallback", StringComparison.Ordinal)),
                 TimeSpan.FromSeconds(2));
+            Assert.Equal("# exact fallback", ReadMessagePlainText(control, "msg-live"));
             Assert.Contains(
                 ReadBlocks(ReadViewModelMessages(control).Single()),
                 block => string.Equals(ReadStringProperty(block, "DisplayText"), "# exact fallback", StringComparison.Ordinal));
@@ -310,9 +393,7 @@ public sealed partial class OpenCodeControlTests
                 var staleA = await renderer.WaitForStartAsync("# A");
                 Assert.False(staleA.StartedOnUiThread);
                 await WaitUntilAsync(() => ReadMessagePlainText(control, "msg-stream") == "# A", TimeSpan.FromSeconds(2));
-                Assert.Contains(
-                    ReadBlocks(ReadViewModelMessages(control).Single()),
-                    block => string.Equals(ReadStringProperty(block, "DisplayText"), "# A", StringComparison.Ordinal));
+                Assert.Empty(ReadBlocks(ReadViewModelMessages(control).Single()));
                 var initialPresentationSequence = ReadNonPublicField<long>(control, "_presentationDiagnosticSequence");
 
                 control.IsVisible = false;
@@ -417,9 +498,7 @@ public sealed partial class OpenCodeControlTests
             {
                 var first = await renderer.WaitForStartAsync("# A");
             Assert.False(first.StartedOnUiThread);
-            Assert.Contains(
-                ReadBlocks(ReadViewModelMessages(control).Single()),
-                block => string.Equals(ReadStringProperty(block, "DisplayText"), "# A", StringComparison.Ordinal));
+            Assert.Empty(ReadBlocks(ReadViewModelMessages(control).Single()));
             first.Complete();
             await WaitUntilAsync(
                 () => ReadBlocks(ReadViewModelMessages(control).Single())
@@ -449,6 +528,12 @@ public sealed partial class OpenCodeControlTests
 
             var second = await renderer.WaitForStartAsync("# B");
             Assert.False(second.StartedOnUiThread);
+            Assert.Contains(
+                ReadBlocks(ReadViewModelMessages(control).Single()),
+                block => string.Equals(ReadStringProperty(block, "DisplayText"), "A", StringComparison.Ordinal));
+            Assert.DoesNotContain(
+                ReadBlocks(ReadViewModelMessages(control).Single()),
+                block => string.Equals(ReadStringProperty(block, "DisplayText"), "# B", StringComparison.Ordinal));
             second.Complete();
             await WaitUntilAsync(
                 () => ReadBlocks(ReadViewModelMessages(control).Single())

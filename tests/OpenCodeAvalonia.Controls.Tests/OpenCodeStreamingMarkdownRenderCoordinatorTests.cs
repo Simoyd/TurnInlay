@@ -24,7 +24,7 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
             },
             renderer.Render);
 
-        var firstFallback = coordinator.GetOrSchedule("msg", 0, "# first", lifetime);
+        var firstPending = coordinator.GetOrSchedule("msg", 0, "# first", lifetime);
         coordinator.GetOrSchedule("msg", 0, "# second", lifetime);
         coordinator.GetOrSchedule("msg", 0, "# third", lifetime);
 
@@ -32,7 +32,7 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
         Assert.Equal("# first", first.Markdown);
         Assert.Equal(1, renderer.StartCount);
         Assert.Equal(1, renderer.MaxConcurrentRenders);
-        Assert.Equal("# first", Assert.Single(firstFallback.Blocks).Text);
+        Assert.Empty(firstPending.Blocks);
 
         first.Complete();
         var third = await renderer.WaitForStartAsync("# third");
@@ -82,7 +82,7 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
 
     [Fact]
     [Trait("Risk", "TranscriptRendering")]
-    public void MessageRenderCacheSeparatesStreamingFallbackFromNonStreamingFullMarkdown()
+    public void MessageRenderCacheSeparatesFirstPendingStreamingMarkdownFromNonStreamingFullMarkdown()
     {
         var viewModel = new OpenCodeControlViewModel();
         var message = new OpenCodeMessage(
@@ -102,13 +102,13 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
         var streaming = InvokeGetOrCreateRenderState(viewModel, message, options, useStreamingMarkdown: true);
         var nonStreaming = InvokeGetOrCreateRenderState(viewModel, message, options, useStreamingMarkdown: false);
 
-        Assert.Equal("# Heading", Assert.Single(streaming.TextBlocks).Text);
+        Assert.Empty(streaming.TextBlocks);
         Assert.Equal("Heading", Assert.Single(nonStreaming.TextBlocks).Text);
     }
 
     [Fact]
     [Trait("Risk", "TranscriptRendering")]
-    public void MessageViewItemApplyUpdatesWhenStreamingFallbackSwitchesToNonStreamingMarkdown()
+    public void MessageViewItemApplyUpdatesWhenFirstPendingStreamingMarkdownSwitchesToNonStreamingMarkdown()
     {
         var viewModel = new OpenCodeControlViewModel();
         var message = new OpenCodeMessage(
@@ -131,7 +131,7 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
 
         Assert.NotEqual(streaming.Fingerprint, nonStreaming.Fingerprint);
         Assert.True(item.Apply(streaming));
-        Assert.Equal("# Heading", Assert.Single(item.TextBlocks).Text);
+        Assert.Empty(item.TextBlocks);
         Assert.True(item.Apply(nonStreaming));
         Assert.Equal("Heading", Assert.Single(item.TextBlocks).Text);
     }
@@ -151,12 +151,60 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
         first.Complete();
         var final = await renderer.WaitForStartAsync("# final");
 
-        var visibleFallback = coordinator.GetOrSchedule("msg", 0, "# final", lifetime);
+        var visiblePending = coordinator.GetOrSchedule("msg", 0, "# final", lifetime);
 
-        Assert.Equal("# final", Assert.Single(visibleFallback.Blocks).Text);
+        Assert.Empty(visiblePending.Blocks);
         Assert.Equal(2, renderer.StartCount);
         Assert.Equal(1, renderer.MaxConcurrentRenders);
         final.Complete();
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task LastAcceptedStructuredResultRemainsVisibleUntilExactLatestCompletionIsAccepted()
+    {
+        using var renderer = new ControlledMarkdownRenderer();
+        var completions = new List<OpenCodeStreamingMarkdownRenderCompletion>();
+        await using var lifetime = new OpenCodeControlPresentationLifetime(null);
+        var coordinator = new OpenCodeStreamingMarkdownRenderCoordinator(
+            completion =>
+            {
+                lock (completions)
+                {
+                    completions.Add(completion);
+                }
+            },
+            renderer.Render);
+
+        Assert.Empty(coordinator.GetOrSchedule("msg", 0, "# accepted", lifetime).Blocks);
+        var acceptedRender = await renderer.WaitForStartAsync("# accepted");
+        acceptedRender.Complete();
+        await WaitUntilAsync(() => Snapshot(completions).Length == 1, TimeSpan.FromSeconds(2));
+        var acceptedCompletion = Assert.Single(Snapshot(completions));
+        Assert.True(coordinator.TryAcceptCompletion(acceptedCompletion));
+        acceptedCompletion.Complete(true);
+        Assert.Equal("accepted", Assert.Single(coordinator.GetOrSchedule("msg", 0, "# accepted", lifetime).Blocks).Text);
+
+        var pendingB = coordinator.GetOrSchedule("msg", 0, "# superseded", lifetime);
+        var supersededRender = await renderer.WaitForStartAsync("# superseded");
+        var pendingC = coordinator.GetOrSchedule("msg", 0, "# latest", lifetime);
+        Assert.Equal("accepted", Assert.Single(pendingB.Blocks).Text);
+        Assert.Equal("accepted", Assert.Single(pendingC.Blocks).Text);
+
+        supersededRender.Complete();
+        var latestRender = await renderer.WaitForStartAsync("# latest");
+        Assert.Single(Snapshot(completions));
+        Assert.Equal("accepted", Assert.Single(coordinator.GetOrSchedule("msg", 0, "# latest", lifetime).Blocks).Text);
+
+        latestRender.Complete();
+        await WaitUntilAsync(() => Snapshot(completions).Length == 2, TimeSpan.FromSeconds(2));
+        var latestCompletion = Snapshot(completions)[1];
+        Assert.Equal("# latest", latestCompletion.Markdown);
+        Assert.Equal("accepted", Assert.Single(coordinator.GetOrSchedule("msg", 0, "# latest", lifetime).Blocks).Text);
+        Assert.True(coordinator.TryAcceptCompletion(latestCompletion));
+        latestCompletion.Complete(true);
+        Assert.Equal("latest", Assert.Single(coordinator.GetOrSchedule("msg", 0, "# latest", lifetime).Blocks).Text);
+        Assert.Equal(["# accepted", "# superseded", "# latest"], renderer.StartedMarkdown);
     }
 
     [Fact]
@@ -178,8 +226,8 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
         coordinator.GetOrSchedule("msg", 0, "# final", lifetime);
 
         Assert.Equal(1, renderer.StartCount);
-        var visibleFallback = coordinator.GetOrSchedule("msg", 0, "# final", lifetime);
-        Assert.Equal("# final", Assert.Single(visibleFallback.Blocks).Text);
+        var visiblePending = coordinator.GetOrSchedule("msg", 0, "# final", lifetime);
+        Assert.Empty(visiblePending.Blocks);
 
         completion!.Complete(true);
         var final = await renderer.WaitForStartAsync("# final");
@@ -217,10 +265,10 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
 
         Assert.Empty(Snapshot(completedMessages));
         await using var freshLifetime = new OpenCodeControlPresentationLifetime(null);
-        var freshFallback = coordinator.GetOrSchedule("msg", 0, "# fresh", freshLifetime);
+        var freshPending = coordinator.GetOrSchedule("msg", 0, "# fresh", freshLifetime);
         var fresh = await renderer.WaitForStartAsync("# fresh");
 
-        Assert.Equal("# fresh", Assert.Single(freshFallback.Blocks).Text);
+        Assert.Empty(freshPending.Blocks);
         Assert.Equal(2, renderer.StartCount);
         Assert.Equal(1, renderer.MaxConcurrentRenders);
         fresh.Complete();
@@ -319,12 +367,8 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
                     return;
                 }
 
+                Assert.True(coordinator!.TryAcceptCompletion(completion));
                 Interlocked.Increment(ref completedCount);
-                coordinator!.GetOrSchedule(
-                    completion.MessageId,
-                    completion.BlockOrdinal,
-                    completion.Markdown,
-                    lifetime);
                 completion.Complete(true);
             });
         coordinator.GetOrSchedule("protected", 0, "# protected", lifetime);
@@ -348,8 +392,8 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
         }
 
         await WaitUntilAsync(() => Volatile.Read(ref completedCount) == 160, TimeSpan.FromSeconds(5));
-        var evictedFallback = coordinator.GetOrSchedule("protected", 0, "# protected", lifetime);
-        Assert.Equal("# protected", Assert.Single(evictedFallback.Blocks).Text);
+        var evictedPending = coordinator.GetOrSchedule("protected", 0, "# protected", lifetime);
+        Assert.Empty(evictedPending.Blocks);
         await WaitUntilAsync(
             () => protectedCompletion is not null && !ReferenceEquals(protectedCompletion, firstProtectedCompletion),
             TimeSpan.FromSeconds(2));
@@ -417,6 +461,28 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
         Assert.True(coordinator.TryAcceptCompletion(completion));
         var result = coordinator.GetOrSchedule("msg", 0, "# latest", lifetime);
         Assert.Equal("# latest", Assert.Single(result.Blocks).Text);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task OversizeStreamingMarkdownKeepsExactTruncatedPlainFallbackWithoutStartingRenderer()
+    {
+        var rendererCalls = 0;
+        await using var lifetime = new OpenCodeControlPresentationLifetime(null);
+        var coordinator = new OpenCodeStreamingMarkdownRenderCoordinator(
+            completion => completion.Complete(true),
+            markdown =>
+            {
+                rendererCalls++;
+                return OpenCodeMarkdownRenderer.Render(markdown);
+            });
+        var markdown = "#" + new string('x', 1_000_000);
+
+        var result = coordinator.GetOrSchedule("msg", 0, markdown, lifetime);
+
+        Assert.Equal(1_000_000, Assert.Single(result.Blocks).Text.Length);
+        Assert.Equal(markdown[..1_000_000], Assert.Single(result.Blocks).Text);
+        Assert.Equal(0, rendererCalls);
     }
 
     private static OpenCodeMessageRenderState InvokeGetOrCreateRenderState(

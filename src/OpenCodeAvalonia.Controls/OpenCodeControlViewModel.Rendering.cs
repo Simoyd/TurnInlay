@@ -131,7 +131,7 @@ internal sealed partial class OpenCodeControlViewModel
     {
         return _streamingMarkdownPresentationLifetime is { } lifetime
             ? _streamingMarkdownRenderCoordinator.GetOrSchedule(request.MessageId, request.BlockOrdinal, request.Markdown, lifetime)
-            : OpenCodeMarkdownRenderer.CreatePlainStreamingFallback(request.Markdown);
+            : OpenCodeMarkdownRenderer.EmptyResult;
     }
 
     private void OnStreamingMarkdownRenderAvailable(OpenCodeStreamingMarkdownRenderCompletion completion)
@@ -151,8 +151,9 @@ internal sealed partial class OpenCodeControlViewModel
 
     internal bool ApplyStreamingMarkdownRenderAvailable(OpenCodeStreamingMarkdownRenderAvailableEventArgs args)
     {
-        if (!_streamingMarkdownRenderCoordinator.TryAcceptCompletion(args.Completion)
-            || !_messagesById.TryGetValue(args.MessageId, out var message))
+        if (!_messagesById.TryGetValue(args.MessageId, out var message)
+            || !IsCurrentStreamingMarkdownOwner(message, args)
+            || !_streamingMarkdownRenderCoordinator.TryAcceptCompletion(args.Completion))
         {
             return false;
         }
@@ -166,6 +167,17 @@ internal sealed partial class OpenCodeControlViewModel
 
         message.InvalidateRenderState();
         return true;
+    }
+
+    private static bool IsCurrentStreamingMarkdownOwner(
+        OpenCodeMessageViewItem message,
+        OpenCodeStreamingMarkdownRenderAvailableEventArgs args)
+    {
+        var blockKey = OpenCodeTranscriptProjectionKeys.CreateTextBlockKey(args.MessageId, args.BlockOrdinal);
+        return message.Blocks.Any(block =>
+            block.IsText
+            && string.Equals(block.Key, blockKey, StringComparison.Ordinal)
+            && string.Equals(block.TextForCopy, args.Markdown, StringComparison.Ordinal));
     }
 
     private void TouchRenderCache(string messageId)
@@ -294,6 +306,8 @@ internal sealed class OpenCodeStreamingMarkdownRenderAvailableEventArgs : EventA
     }
 
     internal string MessageId => _completion.MessageId;
+
+    internal int BlockOrdinal => _completion.BlockOrdinal;
 
     internal OpenCodeControlPresentationLifetime Lifetime => _completion.Lifetime;
 
