@@ -2,26 +2,27 @@
 
 Date: 2026-08-03
 
-Status: **Plan v1 — implementation and QA complete; local task-branch handoff is the commit containing this plan**
+Status: **Plan v1 — implementation and QA attempt 2 complete; follow-up local task-branch handoff is the commit containing this plan**
 
-Planning confidence: high. Implementation, admitted QA gap closure, focused deterministic proof, selected-artifact proof, retained-boundary proof, documentation closure, canonical validation, and local handoff are complete.
+Planning confidence: high. Implementation, admitted QA gap closure, focused deterministic proof including every exact consumer above 80 MiB, selected-artifact proof, reconstructable retained-boundary proof, documentation closure, canonical validation, and follow-up local handoff are complete.
 
 ## Final QA Outcome
 
 - Exact `BuiltInCurrentRid` ordinary-page and exact-message operations now select one complete-document reader while compaction catalogs and every other acquisition/operation matrix cell retain `Facts8M` or their existing independent profile.
 - The complete reader retains JSON media-type validation, strict validation of every UTF-8 byte (including ignored string values), comments/trailing-comma rejection, ordinal duplicate-property rejection, typed ownership/identity/page/cursor validation, cancellation/deadline/retry/disposal behavior, revision/generation/tombstone fencing, and publication only after complete convergence.
 - Earliest focused proof **passed**: `BuiltInCurrentRidAbove80MiBOrdinaryPageInstallsOnlyAfterCompleteValidationAndOtherAcquisitionsRemainBounded` accepted and exactly installed a declared-length ordinary page above 80 MiB, observed no transcript publication while body serialization was incomplete, and retained `ManagedWsl`/`ExternalEndpoint` rejection.
-- Focused fake-transport group **passed 10/10** in 30 seconds. It covers declared/no-length delivery, page/exact size parity, all exact consumers, independently counted depth, token, and 250,021-property/container predicates, actual fixed-50 requests, repeated cursors, strict malformed UTF-8 in ignored values, malformed JSON/content type, duplicates, historical nested ownership, page shape, cancellation/no partial publication, redirect rejection, the aggregate 30-second timeout, catalog retention, and acquisition selection.
-- Selected-artifact proof **passed**: `CustomSidecarArtifactLoadsProviderFreePersistedTranscriptAbove80MiB` persisted a no-reply complete message before Runtime subscription without a provider process/call, attached through exact `BuiltInCurrentRid`, and verified exact text identity from the app-local `linux-x64` resolver-authorized custom sidecar path. An initial solution-wide exact route passed this Runtime test but an unrelated no-match Controls host hit its 90-second fuse; the unchanged helper rerun passed terminally. Full `Risk=RuntimeSidecar` passed 67/67 in 1 minute 2 seconds.
+- Focused fake-transport group **passed 10/10** in 30 seconds (42.32 seconds for the helper route). It covers declared/no-length delivery, page/exact size parity, all exact consumers above 80 MiB, independently counted depth, token, and 250,021-property/container predicates, actual fixed-50 requests, repeated cursors, strict malformed UTF-8 in ignored values, malformed JSON/content type, duplicates, historical nested ownership, page shape, cancellation/no partial publication, redirect rejection, the aggregate 30-second timeout, catalog retention, and acquisition selection.
+- Selected-artifact proof **passed**: `CustomSidecarArtifactLoadsProviderFreePersistedTranscriptAbove80MiB` persisted a no-reply complete message before Runtime subscription without a provider process/call, attached through exact `BuiltInCurrentRid`, and verified exact text identity from the app-local `linux-x64` resolver-authorized custom sidecar path. An initial solution-wide exact route passed this Runtime test but an unrelated no-match Controls host hit its 90-second fuse; the unchanged helper rerun passed terminally. QA attempt 2 refreshed the final-tree `Risk=RuntimeSidecar` route at 67/67 in 59 seconds (67.60 seconds for the helper route).
 - Canonical fast validation initially exposed unrelated existing test-harness races. Exact reruns preserved each failure. The Todo collapsed-detail test now uses its existing layout-settlement helper before visual-tree sampling; the startup-health test server now clears already-awaited handler/client bookkeeping before disposal returns. Final canonical fast passed 2,493 tests with 8 expected platform skips; exact repair checks and all 16 `SharedGlobalChildActivity` tests passed.
 - No upstream source, gitlink/pin, public API, persistence/snapshot shape, UI, `noReply`, SSE, `ManagedWsl`, `ExternalEndpoint`, or protocol change was made. Windows original-session/UI proof remains optional operator-owned and was **not run**.
+- QA generation 1 attempt 1 made a canonical completion claim at `5bb1e25d6284d0bbaf03f9eed1789990675307e5`; complete final scout review directly disproved only `TS-PARITY-02` proof because the exact-consumer fixture used the former 8 MiB predicate rather than Plan v1's required over-80-MiB predicate. That counted completion-claim/review-disproof failure remains recorded as 1. Sequential attempt 2 renamed and repaired the exact test, proved all three exact consumers above 80 MiB, and replaced an unreconstructable retained 10/10 statement with the nine authoritative named tests rather than inventing a tenth.
 
 ### Closed acceptance disposition
 
 | ID | Final status | Evidence |
 | --- | --- | --- |
 | `TS-PARITY-01` | passed | Declared >80 MiB, no-length >8 MiB, and selected-artifact >80 MiB ordinary-page proofs installed exact content. |
-| `TS-PARITY-02` | passed | Revert-boundary, predecessor-summary, and replay-source exact consumers accepted responses above the former 8 MiB facts profile. |
+| `TS-PARITY-02` | passed | `BuiltInCurrentRidExactMessageConsumersAcceptResponsesAboveFormer80MiBLimit` passed with separate revert-boundary, predecessor-summary, and replay-source exact responses, each containing `FormerLargeBodyLimitBytes + 4096` repeated ASCII characters plus JSON framing. Consumer-specific identity/ownership outcomes and one-request counts passed. |
 | `TS-PARITY-03` | passed | Independent depth 40, >1,000,000-token, and exactly 250,021-property/container fixtures passed below unrelated former limits. |
 | `TS-PARITY-04` | passed | Focused no-partial/cancellation/deadline tests plus six reached lifecycle/convergence tests passed. |
 | `TS-PARITY-05` | passed | Actual requests remained `?limit=50` and `?limit=50&before=<opaque>`; repeated cursor failed before publication. |
@@ -34,19 +35,22 @@ Planning confidence: high. Implementation, admitted QA gap closure, focused dete
 
 | Proof | Outcome |
 | --- | --- |
-| Earliest owner-reported >80-MiB focused test | passed 1/1; current final tree included in focused matrix |
+| Earliest owner-reported >80-MiB ordinary-page focused test | passed 1/1; current final tree included in focused matrix |
+| Renamed all-exact-consumer >80-MiB test | `BuiltInCurrentRidExactMessageConsumersAcceptResponsesAboveFormer80MiBLimit` passed 1/1 in 579 ms; 39.66 seconds for the sidecar-aware solution route; revert, predecessor, and replay exact responses each used `80 MiB + 4,096` repeated characters plus framing |
 | Exact independent property/container test | passed 1/1 in 368 ms; 250,021 nodes, 500,038 tokens, below 8 MiB |
-| Full focused transcript parity filter | passed 10/10 in 30 seconds |
+| Full focused transcript parity filter | `FullyQualifiedName~BuiltInCurrentRid|FullyQualifiedName~SelectedTranscript` passed 10/10 in 30 seconds; 42.32 seconds for the sidecar-aware solution route; the renamed exact test was included |
 | Reached retry/baseline/stale/selected/catalog siblings | passed 6/6 in 1 second |
 | Exact selected-artifact test | Runtime assertion passed 1/1 in 5 seconds on both attempts; initial solution route failed on unrelated no-match Controls-host fuse, unchanged terminal rerun passed |
-| `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=RuntimeSidecar"` | passed 67/67 in 1 minute 2 seconds |
-| `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=RuntimeLifecycle"` | passed 7/7 in 31 seconds |
-| Exact retained-boundary and harness group | passed 10/10: Core 1, Runtime 7, Controls 2 |
+| `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=RuntimeSidecar"` | final attempt-2 refresh passed 67/67 in 59 seconds; 67.60 seconds for the helper route |
+| `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=RuntimeLifecycle"` | final attempt-2 route passed 7/7 in 30 seconds; 42.63 seconds for the helper route |
+| Exact retained-boundary and harness group | passed 9/9 through project-specific exact filters: Core 1 in 51 ms (2.23-second route), Runtime 6 in 428 ms (3.19-second route), Controls 2 in 1 second (3.42-second route); full mapping below |
 | Complete `SharedGlobalChildActivity` family | passed 16/16 in 2 seconds; inherited packet omitted the original failure FQN |
 | Exact Todo collapsed-detail repair | `TranscriptTodoWriteParsesOwnInputPayloadBeforeLiveFallbackAndShowsCollapsedList` passed |
 | Exact startup-health cleanup repair | `StartupHealthServerDisposalCancelsHeldHeaderReadAndDrainsHandler` passed |
-| `dotnet build OpenCodeAvalonia.sln -m:1` | passed in 5.27 seconds; 0 warnings, 0 errors |
-| Final `bash scripts/run-fast-tests.sh` | passed 2,493; 8 expected platform skips; 0 failed |
+| `dotnet build OpenCodeAvalonia.sln -m:1` | attempt-2 final-tree build passed in 5.14 seconds (5.31 seconds wall); 0 warnings, 0 errors |
+| Attempt-2 initial `bash scripts/run-fast-tests.sh` | failed after 169.27 seconds with 2 unrelated Avalonia.Headless dispatcher-ownership races after 2,491 passes and 8 expected skips: `DebugLogHeaderContainsTaskTruthCopyActionWithRequiredAccessibilityText` and `PaneRenameMenuActionDismissesSessionFlyoutBeforeDialogOpens` |
+| Exact reruns of attempt-2 fast failures | both passed 1/1 without source changes: DebugHost in 822 ms (9.34-second route), Zellij SampleHost in 1 second (12.65-second route) |
+| Final `bash scripts/run-fast-tests.sh` | owning-route rerun passed 2,493; 8 expected platform skips; 0 failed; 184.17 seconds wall |
 | Windows original-session/UI/operator proof | not run; optional and outside WSL agent authority |
 | Provider/LLM output proof | not applicable; deterministic provider-free artifact seed was used |
 
@@ -58,6 +62,12 @@ Planning confidence: high. Implementation, admitted QA gap closure, focused dete
 - Metadata and child-task bounds: `ManagedBootstrapRejectsCompactProviderBodyOverRouteLimit` and `CompleteAggregateEnforcesByteCapForUnknownLengthStream` retained their independent caps.
 - Snapshot, error, `noReply`, SSE, and Controls boundaries: `BodyFreeSessionSnapshotRoundTripsThroughJson`, `HttpStatusFailureDoesNotRetryTranscriptGet`, `NoReplyReturnedMessageSurvivesOverlappingStaleBaseline`, `ManagedRawGlobalEventDataFailsClosedWithoutPerSessionFallback`, and `OversizeStreamingMarkdownKeepsExactTruncatedPlainFallbackWithoutStartingRenderer` passed. No directly reached numeric one-over test exists for snapshot/error/`noReply`/SSE, and the typed historical GET selector does not enter those mechanisms; no unrelated compatibility expansion was added.
 - Same-mechanism lifecycle/convergence: `SuccessfulRetryUsesItsOwnAttemptFrontierAfterFailedAttemptEvent`, `MessagePartDeltaAppliesWhileRefreshMessageFetchIsStalled`, `MultiplePartDeltasSurviveStaleShortRefreshAfterMessageFetchIsStalled`, `StaleRefreshDoesNotReintroduceLiveMessageOrPartRemovals`, `CatalogInvalidationRetiresSelectedRegionAcquisition`, and `SelectedRegionAcquisitionPreservesPartEventsForFetchedParents` passed.
+
+The attempt-2 retained-boundary/harness group is exactly reconstructable as nine tests; there is no claimed tenth test:
+
+- Core 1: `BodyFreeSessionSnapshotRoundTripsThroughJson`.
+- Runtime 6: `ManagedBootstrapRejectsCompactProviderBodyOverRouteLimit`, `CompleteAggregateEnforcesByteCapForUnknownLengthStream`, `HttpStatusFailureDoesNotRetryTranscriptGet`, `NoReplyReturnedMessageSurvivesOverlappingStaleBaseline`, `ManagedRawGlobalEventDataFailsClosedWithoutPerSessionFallback`, and `StartupHealthServerDisposalCancelsHeldHeaderReadAndDrainsHandler`.
+- Controls 2: `OversizeStreamingMarkdownKeepsExactTruncatedPlainFallbackWithoutStartingRenderer` and `TranscriptTodoWriteParsesOwnInputPayloadBeforeLiveFallbackAndShowsCollapsedList`.
 
 ## Decisions for Review
 
@@ -100,6 +110,8 @@ Targeted re-review `session-id-0014` verified F1–F3 resolved, found no remedia
 - **Reimplement the whole mechanism:** a new body/event protocol or chunking design is explicitly rejected by the user and unnecessary for historical page/exact reads.
 
 Selected direction: subtract `noReply` from current scope. This is a real causal reduction, not a deferred hidden fallback; visible-context size parity remains unclaimed.
+
+QA attempt 2 did not trigger another Reduction Check. The product mechanism, state owner, lifecycle, synchronization, protocol, and focused falsifier remained unchanged; the direct correction changed only the exact-consumer test predicate/assertions and evidence ledger.
 
 ## Root Cause and Precedent
 
@@ -285,6 +297,11 @@ Promote one only through a new current requirement with its own producer-to-cons
 - [x] QA: retained the two minimal deterministic test-harness repairs after exact and owning broad routes passed on the final tree.
 - [x] QA: completed final scope, stale-wording, secret/private-data, gitlink, artifact, diff, staged, and commit preflight.
 - [x] QA: created and verified the local task-branch handoff commit containing this plan.
+- [x] QA attempt 1: preserved the canonical completion claim at `5bb1e25d6284d0bbaf03f9eed1789990675307e5` and the final-review disproof of missing exact-consumer over-80-MiB proof; counted generation-1 failure remains 1.
+- [x] QA attempt 2: renamed the exact-consumer test, raised every revert/predecessor/replay exact body to `FormerLargeBodyLimitBytes + 4096`, and strengthened consumer identity/ownership/outcome/request-count assertions.
+- [x] QA attempt 2: passed the renamed exact test first, the reconstructable 10-test focused matrix, and the explicit nine-test retained-boundary/harness group.
+- [x] QA attempt 2: passed build, exact fast-failure reruns, owning canonical fast rerun, `RuntimeLifecycle`, and refreshed final-tree `RuntimeSidecar` proof while retaining initial failure history.
+- [x] QA attempt 2: completed follow-up scope, stale-name, secret/private-data, gitlink, artifact, diff, staged, commit, ancestry, and clean-status verification.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -299,4 +316,4 @@ No bypass satisfies selected-artifact proof.
 
 ## Implementation Handoff
 
-Plan v1 is complete. The local task-branch commit containing this plan is the durable QA handoff for the entire production/tests/docs/plans unit in retained worktree `/home/operator/source/repos/worktrees/transcript-size-parity` on `ai/transcript-size-parity`. No upstream source/gitlink changed, and no push, merge, publication, protected-root mutation, cleanup, Windows interop, provider call, or UI launch occurred. The separate custom-code-limit investigation remains a closed unpromoted evidence record and creates no follow-up obligation.
+Plan v1 is complete through QA generation 1 attempt 2. Commit `5bb1e25d6284d0bbaf03f9eed1789990675307e5` remains the attempt-1 implementation/QA candidate; the follow-up local task-branch commit containing this plan is the durable attempt-2 repair handoff for the targeted test/ledger correction in retained worktree `/home/operator/source/repos/worktrees/transcript-size-parity` on `ai/transcript-size-parity`. No upstream source/gitlink changed, and no push, merge, publication, protected-root mutation, cleanup, Windows interop, provider call, or UI launch occurred. The separate custom-code-limit investigation remains a closed unpromoted evidence record and creates no follow-up obligation.

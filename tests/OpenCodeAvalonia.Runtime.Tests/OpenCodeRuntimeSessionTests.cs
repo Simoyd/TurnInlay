@@ -6949,9 +6949,9 @@ public sealed class OpenCodeRuntimeSessionTests
     [Fact]
     [Trait("Speed", "Slow")]
     [Trait("Risk", "RuntimeLifecycle")]
-    public async Task BuiltInCurrentRidExactMessageConsumersAcceptResponsesAboveFormerFactsProfile()
+    public async Task BuiltInCurrentRidExactMessageConsumersAcceptResponsesAboveFormer80MiBLimit()
     {
-        const int repeatedCharacters = TranscriptSizeParityTestContent.FormerFactsLimitBytes + 4096;
+        const int repeatedCharacters = TranscriptSizeParityTestContent.FormerLargeBodyLimitBytes + 4096;
 
         using (var revertServer = new FakeOpenCodeServer())
         {
@@ -6970,6 +6970,7 @@ public sealed class OpenCodeRuntimeSessionTests
             await using var revertSession = await revertServer.CreateSessionAsync();
 
             Assert.Null(revertSession.LastError);
+            Assert.Empty(revertSession.Messages);
             Assert.Equal(1, revertServer.CountRequests($"/session/{revertServer.SessionId}/message/{revertMessageId}"));
         }
 
@@ -7038,10 +7039,19 @@ public sealed class OpenCodeRuntimeSessionTests
 
         Assert.Equal(OpenCodeCompactionRegionBodyStatus.Complete, history.SelectedCompactionRegion.Status);
         var predecessor = Assert.IsType<OpenCodeTranscriptSemanticRow>(history.SelectedCompactionRegion.PrecedingSummaryRow);
+        Assert.Equal(first.SummaryMessageId, predecessor.StableId);
+        Assert.Equal(first.SummaryMessageId, predecessor.Message.Id);
+        Assert.Equal(OpenCodeMessageRole.Assistant, predecessor.Message.Role);
+        Assert.True(predecessor.Message.Metadata.IsSummaryMessage);
         TranscriptSizeParityTestContent.AssertPayload(
             Assert.Single(predecessor.Message.Parts.OfType<OpenCodeTextMessagePart>()).Text,
             repeatedCharacters);
-        Assert.Equal(sourceMessageId, Assert.Single(history.SelectedCompactionRegion.Rows).StableId);
+        var replayRow = Assert.Single(history.SelectedCompactionRegion.Rows);
+        Assert.Equal(OpenCodeTranscriptSemanticRowKind.Replay, replayRow.Kind);
+        Assert.Equal(sourceMessageId, replayRow.StableId);
+        Assert.Equal(sourceMessageId, replayRow.SourceMessageId);
+        Assert.Equal(firstMarkerId, replayRow.OwnerMarkerId);
+        Assert.Equal("msg-large-replay", replayRow.Message.Id);
         Assert.Equal(1, server.CountRequests($"/session/{session.SessionId}/message/{first.SummaryMessageId}"));
         Assert.Equal(1, server.CountRequests($"/session/{session.SessionId}/message/{sourceMessageId}"));
     }
