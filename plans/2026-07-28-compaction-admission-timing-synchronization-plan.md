@@ -1,9 +1,9 @@
 # Compaction Command Lifecycle Parity And Ordering Plan
 
 Date: 2026-07-28; updated 2026-08-03
-Phase: Plan v8 final trust-boundary follow-up committed upstream; exact selected-artifact and full parent reruns are pending
-Planning confidence: the narrow in-place plugin mutation defect is repaired and source-focused proof is current; exact-artifact, parent focused, broad, slow, and final hygiene proof must be rerun before terminal closure
-Next action: commit the advanced parent gitlink/pins/docs candidate, then run exact selected-source artifact provisioning and the full required validation sequence
+Phase: Plan v8 final trust-boundary follow-up and exact selected-artifact/full QA closure complete; final evidence-only parent handoff commit contains this record
+Planning confidence: the locked typed-provenance trust boundary, exact selected artifact, parent focused/broad/slow proof, documentation, and local handoff obligations are complete with no blocker or bypass
+Next action: retain the assigned task worktree and local-only upstream gitlink; publication remains not requested and requires a separately authorized closeout
 Parent baseline: `c18e80b6bb413d243e25c654f3646c847e16d386`
 Selected upstream baseline/gitlink: `fd6c4532ff4e4400ccf4aa2f2cd9a360cc095745`
 Current selected upstream commit/gitlink: `81e6b3591d3bb3c28c925a824d75b1e84e9cb1e9` on local branch `avalonia/compaction-lifecycle-ordering`
@@ -11,7 +11,8 @@ Final upstream proof commits: `93c1dcb654134327ca198f35a1e74440d5bd69c7`, `9d6d2
 Plan v8 SHA-256 before final trust-boundary follow-up: `e67c736ef9556e7df65fc36cda2743126e750a6f8e813c29fad712f923dc53ce`
 Parent prevalidation candidate: `302a57c7ad380d7a74a64fd2568cd0969979b1ed`
 Validated parent product/evidence commit: `646b8d2ebcbcfd5f3011114603a27bc8bd0e6ea3` (after lifecycle/test repair `391723f797a823882216c044947db3052eb0afe5`)
-Final parent handoff: pending exact-artifact/full validation and final evidence commit; its exact SHA will be reported by the canonical QA receipt because a commit cannot embed its own identity
+Parent selected-identity validation candidate: `ed90e7c52a2d61ae4529fd3707baeb35fe19b19a`
+Final parent handoff: the evidence-only commit containing this record; its exact SHA and the final Plan v8 SHA-256 are reported by the canonical QA receipt because neither artifact can embed its own final identity
 Reviewed Plan v5: SHA-256 `925cec2499c605c6ae3f53a702b4c14ad25f1df66fa517779c2ce2d9223d0ca8`
 Reviewed Plan v7 semantic candidate: SHA-256 `239a7170b03f69fbcda64a74e54389505da40455d2bdd4a2fadee77a4b588294`
 Plan v8 decision lock: continuity ownership is typed server-owned provenance, never caller-writable arbitrary metadata
@@ -307,8 +308,10 @@ The user-locked execution shape is one implementation phase followed by one QA p
 - Final hygiene then found parent Runtime/Core still reading legacy `compaction_*` ownership from ordinary metadata and not parsing upstream `serverProvenance`. The directly reached gap was repaired with explicit typed normalized provenance, strict validation of all four variants, zero legacy owner-key reads, and a forged-metadata negative. Focused `40/40`, rebuild, canonical fast, `RuntimeSidecar 67/67`, and all-slow Runtime `20/20` plus Controls `21/21` passed again.
 - No current failure changed the selected causal signature or required new production machinery. Reduction Check remains not-triggered.
 - Final trust-boundary follow-up failures: the first five-package typecheck sequence stopped at opencode on two test-only narrowing errors; after narrowing the restored TextPart and preventing stale global-flow inference, exact plugin and opencode typecheck passed, followed by app/plugin/SDK typechecks. The first Prettier check found the strengthened test unformatted; write plus check passed. The first generator invocation could not resolve Bun from the noninteractive shebang PATH; the documented existing-Bun PATH rerun executed the canonical generator twice with no SDK delta. No production mechanism changed in these corrections.
+- A parent typed-provenance exploration used an overbroad `Compaction` name filter through the fast helper. It passed Core `1/1`, Runtime `34`, Controls `22/22`, and LiveSmoke `7/7`, but also selected the slow live-artifact Compact/Stop test without the helper-owned asset environment; that test failed its explicit `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` precondition. The exact sidecar-aware rerun passed `1/1`, the intended typed-provenance classifier passed `21/21`, and the later complete `RuntimeSidecar 67/67` passed. This was a selection/harness failure, not a product defect.
+- The first final canonical fast run failed `StartupHealthServerDisposalCancelsHeldHeaderReadAndDrainsHandler` once (`Expected 0`, `Actual 1`). Its exact supervised rerun passed `1/1` in milliseconds with no source mutation, and the required complete canonical fast rerun passed all projects. The intermittent result is retained as failure/rerun evidence; no timeout, retry, fallback, or production path changed.
 
-## Prior QA Validation Record And Pending Final Rerun
+## Final QA Validation Record
 
 - The following parent/artifact results are historical at upstream `8eebef0d4195fc50afe6a1a0c25f31cd226cb74f` and are not final proof for the currently selected `81e6b3591d3bb3c28c925a824d75b1e84e9cb1e9` identity.
 - Parent prevalidation candidate `302a57c7ad380d7a74a64fd2568cd0969979b1ed`: focused Runtime `16/16`, Controls Composer `74/74`, deterministic LiveSmoke `30/30`, Runtime-test compile `0` warnings/errors, and all precommit hygiene passed.
@@ -322,7 +325,16 @@ The user-locked execution shape is one implementation phase followed by one QA p
 - Final all-slow: Runtime `20/20`; Controls `21/21`; all other projects had no matching slow tests.
 - Upstream historical proof: OpenCode `323` passed, `2` skipped, `0` failed across 11 changed files; core `4/4`; core/opencode/app/plugin/SDK typechecks passed; canonical generator passed twice with no second-run delta; Prettier passed.
 - Windows-native UI/managed-WSL lifecycle: `not run` from WSL. Publication/push/merge/root sync/cleanup: `not requested` and not performed.
-- Final trust-boundary source proof at `81e6b3591d3bb3c28c925a824d75b1e84e9cb1e9` passed as recorded above. Focused SidecarEnsure, forced exact selected-source build, parent typed-provenance proof, zero-warning rebuild, canonical fast, `RuntimeSidecar`, `RuntimeLifecycle`, all-slow, docs validation, and final hygiene are pending.
+- Final trust-boundary source proof at `81e6b3591d3bb3c28c925a824d75b1e84e9cb1e9`: exact plugin `1/1` with `12` assertions; full prompt plus plugin-trigger suites `64` passed, `1` skipped; core/opencode/app/plugin/SDK typechecks passed; Prettier passed; canonical SDK generator passed twice with no generated delta.
+- Parent selected-identity candidate `ed90e7c52a2d61ae4529fd3707baeb35fe19b19a`: focused SidecarEnsure `345` passed, `1` Windows-only skip; typed-provenance classifier `21/21` passed.
+- Forced selected-source `linux-x64` build: passed with Bun `1.3.14`; source-workspace-cold only. Sanitized artifact path is `artifacts/sidecar-ensure-cumulative/app/runtimes/linux-x64/native/opencode`; detached authority receipt is the sibling app-root `opencode-dev-sidecar.linux-x64.authority.json`; version `1.16.2-avalonia.dev`; source/gitlink `81e6b3591d3bb3c28c925a824d75b1e84e9cb1e9`; identity hash `F67E3C4DAC86ECAD838964CBF153D5A503F6CCA1F69926DAB6846B5F034DC4F7`; executable SHA-256 `06104E5EF27DEE0BBC17512C87F00F5D7CC66352988273BA33C510895C346AAD`. The ignored executable snapshot is `150714496` bytes, mode `755`; the ignored authority snapshot is `230` bytes, mode `600`, SHA-256 `14F2CCB1CD608FAA8B911ECC7467D5EAFA7B2F1D534052C90AFB7952461AE4B7`. These are ephemeral proof artifacts, not intended Git content. Dependency-cache-cold is not claimed.
+- Final solution `dotnet build OpenCodeAvalonia.sln -t:Rebuild -m:1`: passed with `0` warnings and `0` errors.
+- Final canonical fast after the recorded exact rerun: Core `36/36`; Runtime `1407` passed with `8` expected platform/fixture skips; Controls `602/602`; DebugHost `89/89`; Zellij SampleHost `327/327`; LSP Broker `13/13`; deterministic LiveSmoke `30/30`; Controls Shaping `5/5`.
+- Final `Risk=RuntimeSidecar`: `67/67`, including `CustomSidecarArtifactCompactionReleasesStopAndConvergesAuthoritativeHandoff` Compact/Stop/provider-gate proof.
+- Final `Risk=RuntimeLifecycle`: `1/1`.
+- Final all-slow: Runtime `20/20`; Controls `21/21`; all other projects had no matching slow tests.
+- Docs validation, stale current-pin/metadata wording scans, conflict/unresolved-index checks, generator cleanliness, exact gitlink/pin equality, secret review, and parent/upstream cleanliness passed before the evidence-only handoff commit.
+- Windows-native UI/managed-WSL lifecycle: `not run` from WSL. Publication/push/merge/root sync/cleanup: `not requested` and not performed.
 
 ## Validation Strategy
 
@@ -395,7 +407,7 @@ All executable tests, artifact builds, documentation validation, cleanup verific
 | Typed provenance authority | persisted/read schema, prompt/create input, public part update, internal update, compaction/Subtask producers, projection consumers, fork, CLI export, ShareNext sync, import, legacy absence | implementation, interchange, plugin, fork/export/import, and legacy source proof passed |
 | Candidate B/catalog coherence | current persisted/event projection | source, parent, exact-artifact, and broad non-regression passed |
 | Controlled Compact callers | Controls, Runtime tests, three LiveSmoke paths | focused and broad final-tree proof passed |
-| Selected artifact/provenance/handoff | resolver pin, SidecarEnsure pin, current docs/decisions, gitlink/workflow | exact identity `81e6b359`; source repair/proof complete; parent candidate commit, forced artifact, runtime proof, final docs, and final local commit pending |
+| Selected artifact/provenance/handoff | resolver pin, SidecarEnsure pin, current docs/decisions, gitlink/workflow | exact identity `81e6b359`, forced artifact, runtime proof, docs, and local handoff commits complete |
 
 ## Flat Done Ledger
 
@@ -433,17 +445,17 @@ All executable tests, artifact builds, documentation validation, cleanup verific
 - [x] Admit the final in-place plugin mutation trust-boundary finding and repair it by value-snapshotting every trusted discriminated provenance variant in additive upstream commit `81e6b3591d3bb3c28c925a824d75b1e84e9cb1e9`.
 - [x] Pass the strengthened exact malicious plugin proof, full prompt/plugin-trigger focused suites, five package typechecks, Prettier, and two-pass generator cleanliness for the final upstream repair.
 - [x] Commit the parent gitlink/pins/current-docs candidate for `81e6b3591d3bb3c28c925a824d75b1e84e9cb1e9` before artifact provisioning; its exact SHA is recorded by the final evidence reconciliation.
-- [ ] Run focused SidecarEnsure, forced exact selected-source `linux-x64` build, parent typed-provenance proof, rebuild, fast, matching risk groups, all-slow, docs/hygiene, and final evidence reconciliation.
-- [ ] Create the final clean parent evidence commit and canonical terminal receipt.
+- [x] Run focused SidecarEnsure, forced exact selected-source `linux-x64` build, parent typed-provenance proof, rebuild, fast, matching risk groups, all-slow, docs/hygiene, and final evidence reconciliation.
+- [x] Create the final clean parent evidence commit and canonical terminal receipt; the commit/Plan identities are reported externally because they cannot self-embed.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Status | Bypass | Required later disposition |
 | --- | --- | --- | --- |
 | TUI/Desktop parity investigation | exact selected-source paths traced; no app launch; Plan v4 findings repaired, Plan v5 targeted-verified, and implementation source non-regression passed | none | complete |
-| Product implementation | final trust-boundary source complete at upstream `81e6b3591d3bb3c28c925a824d75b1e84e9cb1e9`; prior validated parent `646b8d2ebcbcfd5f3011114603a27bc8bd0e6ea3` remains historical for `8eebef0d4195fc50afe6a1a0c25f31cd226cb74f` | none | parent exact-artifact/full rerun pending |
-| Upstream/parent executable proofs | final source-focused proof passed; exact selected-artifact and full parent proof pending after committed pin advance | none | run required parent sequence |
-| Current-RID selected sidecar | new `81e6b3591d3bb3c28c925a824d75b1e84e9cb1e9` `linux-x64` artifact not yet provisioned | none | force exact selected-source build and prove runtime routes |
+| Product implementation | complete at upstream `81e6b3591d3bb3c28c925a824d75b1e84e9cb1e9`; prior validated parent `646b8d2ebcbcfd5f3011114603a27bc8bd0e6ea3` remains historical for `8eebef0d4195fc50afe6a1a0c25f31cd226cb74f` | none | complete |
+| Upstream/parent executable proofs | all required focused, typecheck, generator, format, build, fast, matching risk, exact-artifact, all-slow, docs, and hygiene proof passed after recorded reruns | none | complete |
+| Current-RID selected sidecar | forced and helper-provisioned exact `linux-x64` artifact for `81e6b3591d3bb3c28c925a824d75b1e84e9cb1e9` passed provenance and runtime proof | none | complete |
 | Provider/LLM judgment | not required | none | deterministic gated fake provider only; never judge prose |
 | Windows UI/ManagedWsl lifecycle | operator-owned and `not run` from WSL | none | report `not run`; no visual claim |
 | Upstream publication | `not requested`; final selected commit is local-only | none | finish local upstream-plus-parent unit first; publish only on authorized closeout |
