@@ -4904,6 +4904,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         try
         {
             _mutationAdmissionCts.Cancel();
+            _disposeCts.Cancel();
             await _sessionMutationLock.WaitAsync().ConfigureAwait(false);
             CompactRequestObserverRetirement compactRequestObserverRetirement;
             try
@@ -4927,7 +4928,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             var transcriptAcquisitionDrain = CaptureTranscriptAcquisitionDrain();
             RetireTranscriptAcquisitionsForSessionChange();
             RetireTranscriptPresentationForSessionChange();
-            _disposeCts.Cancel();
             var productSubscription = DetachEventLoopForSessionChange();
             if (productSubscription is not null)
             {

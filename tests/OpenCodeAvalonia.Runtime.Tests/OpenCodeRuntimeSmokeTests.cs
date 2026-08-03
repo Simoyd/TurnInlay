@@ -1120,9 +1120,6 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
                 .Where(static message => message.Parts.OfType<OpenCodeCompactionMessagePart>().Any())
                 .Select(static message => message.Id)
                 .ToHashSet(StringComparer.Ordinal);
-            var baselineRegions = history.TranscriptBaseline.Regions
-                .Select(static region => region.MarkerId)
-                .ToHashSet(StringComparer.Ordinal);
             var held = provider.HoldResponses();
 
             var compact = await ((IOpenCodeRuntimeActionSession)session)
@@ -1141,16 +1138,35 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
                 _aggregateDeadline.Remaining(testName + " compact settle", TimeSpan.FromSeconds(60)),
                 () => DescribeSession(session));
             await WaitUntilAsync(
-                () => history.TranscriptBaseline.Regions.Any(region => !baselineRegions.Contains(region.MarkerId)),
+                () => session.Messages.Any(message =>
+                    !baselineMarkers.Contains(message.Id)
+                    && message.Parts.OfType<OpenCodeCompactionMessagePart>().Any()),
+                _aggregateDeadline.Remaining(testName + " stopped marker", TimeSpan.FromSeconds(30)),
+                () => DescribeSession(session));
+            var stoppedMarkers = session.Messages
+                .Where(static message => message.Parts.OfType<OpenCodeCompactionMessagePart>().Any())
+                .Select(static message => message.Id)
+                .ToHashSet(StringComparer.Ordinal);
+            var stoppedRegions = history.TranscriptBaseline.Regions
+                .Select(static region => region.MarkerId)
+                .ToHashSet(StringComparer.Ordinal);
+
+            var completedCompact = await ((IOpenCodeRuntimeActionSession)session)
+                .ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Compact, AggregateToken)
+                .WaitAsync(_aggregateDeadline.Remaining(testName + " completion start", TimeSpan.FromSeconds(30)));
+            Assert.Equal("Compaction requested.", completedCompact.StatusText);
+            await WaitUntilAsync(
+                () => session.State == OpenCodeSessionState.Ready,
+                _aggregateDeadline.Remaining(testName + " completion settle", TimeSpan.FromSeconds(60)),
+                () => DescribeSession(session));
+            await WaitUntilAsync(
+                () => history.TranscriptBaseline.Regions.Any(region => !stoppedRegions.Contains(region.MarkerId)),
                 _aggregateDeadline.Remaining(testName + " region", TimeSpan.FromSeconds(60)),
                 () => DescribeSession(session));
             var region = Assert.Single(
                 history.TranscriptBaseline.Regions,
-                candidate => !baselineRegions.Contains(candidate.MarkerId));
-            Assert.DoesNotContain(region.MarkerId, baselineMarkers);
-            Assert.Contains(session.Messages, message =>
-                message.Id == region.MarkerId
-                && message.Parts.OfType<OpenCodeCompactionMessagePart>().Any());
+                candidate => !stoppedRegions.Contains(candidate.MarkerId));
+            Assert.DoesNotContain(region.MarkerId, stoppedMarkers);
             Assert.Contains(session.Messages, message =>
                 message.Id == region.SummaryMessageId
                 && message.Role == OpenCodeMessageRole.Assistant
