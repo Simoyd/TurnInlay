@@ -109,6 +109,242 @@ public sealed partial class OpenCodeRuntimeSession
         }).ConfigureAwait(false);
     }
 
+    private void StartCompactRequest(
+        HttpMethod method,
+        string path,
+        object? body,
+        RuntimeEventWriteAdmission writeAdmission,
+        CancellationToken callerCancellation)
+    {
+        CancellationToken observerAdmission;
+        lock (_compactRequestObserverSync)
+        {
+            if (_compactRequestObserverAdmissionClosed)
+            {
+                throw new InvalidOperationException("The OpenCode Runtime is retiring Compact request observation.");
+            }
+
+            observerAdmission = _compactRequestObserverAdmissionCts.Token;
+        }
+
+        var deadline = new CancellationTokenSource(TransportDeadline, _timeProvider);
+        CancellationTokenSource? lifetime = null;
+        HttpRequestMessage? request = null;
+        try
+        {
+            lifetime = CancellationTokenSource.CreateLinkedTokenSource(
+                callerCancellation,
+                _disposeCts.Token,
+                _mutationAdmissionCts.Token,
+                observerAdmission,
+                deadline.Token);
+            EnsureServerLeaseRunning();
+            request = new HttpRequestMessage(method, path)
+            {
+                Content = body is null ? null : JsonContent.Create(body),
+            };
+
+            Task<HttpResponseMessage> responseTask;
+            lock (_eventLoopSync)
+            {
+                EnsureCurrentEventWritePermitLocked(writeAdmission.SessionId, writeAdmission.ConnectionOwnership);
+                responseTask = _httpClient!.SendAsync(
+                    request,
+                    HttpCompletionOption.ResponseHeadersRead,
+                    lifetime.Token);
+            }
+
+            var observer = ObserveCompactRequestAsync(
+                responseTask,
+                request,
+                deadline,
+                lifetime,
+                observerAdmission,
+                writeAdmission);
+            request = null;
+            lifetime = null;
+            RegisterCompactRequestObserver(observer);
+        }
+        finally
+        {
+            request?.Dispose();
+            lifetime?.Dispose();
+            if (request is not null || lifetime is not null)
+            {
+                deadline.Dispose();
+            }
+        }
+    }
+
+    private async Task ObserveCompactRequestAsync(
+        Task<HttpResponseMessage> responseTask,
+        HttpRequestMessage request,
+        CancellationTokenSource deadline,
+        CancellationTokenSource lifetime,
+        CancellationToken observerAdmission,
+        RuntimeEventWriteAdmission writeAdmission)
+    {
+        HttpResponseMessage? response = null;
+        try
+        {
+            response = await responseTask.ConfigureAwait(false);
+            var statusCode = response.StatusCode;
+            if ((int)statusCode is >= 200 and <= 299)
+            {
+                return;
+            }
+
+            string? body = null;
+            try
+            {
+                body = await ReadBoundedTextAsync(
+                    response.Content,
+                    TransportErrorBodyLimitBytes,
+                    lifetime.Token).ConfigureAwait(false);
+            }
+            catch
+            {
+                // The status is authoritative even when the optional error body is lost.
+            }
+
+            var errorText = CreateCompactRequestErrorText(statusCode, body);
+            await PublishCompactRequestErrorAsync(
+                errorText,
+                writeAdmission,
+                observerAdmission).ConfigureAwait(false);
+        }
+        catch
+        {
+            // No response status is outcome-unknown. Persisted facts and SSE remain authoritative.
+        }
+        finally
+        {
+            response?.Dispose();
+            request.Dispose();
+            lifetime.Dispose();
+            deadline.Dispose();
+        }
+    }
+
+    private string CreateCompactRequestErrorText(HttpStatusCode statusCode, string? body)
+    {
+        var sanitizedBody = OpenCodeSidecarConnectionSecurity.RedactSensitiveText(body, _sidecarCredentials)?.Trim();
+        if (!string.IsNullOrEmpty(sanitizedBody) && sanitizedBody.Length > TransportPublicErrorLimitCharacters)
+        {
+            sanitizedBody = sanitizedBody[..TransportPublicErrorLimitCharacters];
+        }
+
+        return string.IsNullOrEmpty(sanitizedBody)
+            ? string.Format(
+                CultureInfo.InvariantCulture,
+                "OpenCode request failed with status {0}.",
+                (int)statusCode)
+            : string.Format(
+                CultureInfo.InvariantCulture,
+                "OpenCode request failed with status {0}: {1}",
+                (int)statusCode,
+                sanitizedBody);
+    }
+
+    private async Task PublishCompactRequestErrorAsync(
+        string errorText,
+        RuntimeEventWriteAdmission writeAdmission,
+        CancellationToken observerAdmission)
+    {
+        await _eventApplicationLock.WaitAsync(observerAdmission).ConfigureAwait(false);
+        try
+        {
+            await _stateLock.WaitAsync(observerAdmission).ConfigureAwait(false);
+            try
+            {
+                lock (_eventLoopSync)
+                {
+                    EnsureCurrentEventWritePermitLocked(writeAdmission.SessionId, writeAdmission.ConnectionOwnership);
+                    LastError = NormalizeRuntimeOwnedErrorText(errorText);
+                }
+            }
+            finally
+            {
+                _stateLock.Release();
+            }
+
+            NotifyChanged(
+                OpenCodeSessionChangeKind.Error,
+                writeAdmission.SessionId,
+                writeAdmission.ConnectionOwnership);
+        }
+        finally
+        {
+            _eventApplicationLock.Release();
+        }
+    }
+
+    private void RegisterCompactRequestObserver(Task observer)
+    {
+        lock (_compactRequestObserverSync)
+        {
+            _compactRequestObserverDrain = Task.WhenAll(_compactRequestObserverDrain, observer);
+        }
+    }
+
+    // The caller owns _eventApplicationLock so request-error mutation plus notification
+    // either completes before retirement or observes the closed admission.
+    private CompactRequestObserverRetirement RetireCompactRequestObservers()
+    {
+        CancellationTokenSource admission;
+        Task drain;
+        lock (_compactRequestObserverSync)
+        {
+            _compactRequestObserverAdmissionClosed = true;
+            admission = _compactRequestObserverAdmissionCts;
+            drain = _compactRequestObserverDrain;
+        }
+
+        try
+        {
+            admission.Cancel();
+        }
+        catch
+        {
+        }
+        return new CompactRequestObserverRetirement(admission, drain);
+    }
+
+    private void ReplaceCompactRequestObservers(CompactRequestObserverRetirement retirement)
+    {
+        lock (_compactRequestObserverSync)
+        {
+            if (!ReferenceEquals(_compactRequestObserverAdmissionCts, retirement.Admission))
+            {
+                throw new InvalidOperationException("Compact request observer ownership changed during a session transition.");
+            }
+
+            // Keep retired observers in the aggregate drain so a concurrent disposal
+            // cannot tear down transport while an earlier generation is still settling.
+            // New observers still receive only the replacement generation token.
+            _compactRequestObserverDrain = retirement.Drain;
+            _compactRequestObserverAdmissionCts = new CancellationTokenSource();
+            _compactRequestObserverAdmissionClosed = Volatile.Read(ref _disposeStarted) != 0;
+        }
+    }
+
+    private static async Task DrainCompactRequestObserversAsync(CompactRequestObserverRetirement retirement)
+    {
+        try
+        {
+            await retirement.Drain.ConfigureAwait(false);
+        }
+        catch
+        {
+        }
+        finally
+        {
+            retirement.Admission.Dispose();
+        }
+    }
+
+    private sealed record CompactRequestObserverRetirement(CancellationTokenSource Admission, Task Drain);
+
     private async Task<HttpStatusCode> SendAndReturnStatusAsync(
         HttpMethod method,
         string path,

@@ -1655,7 +1655,7 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
-    public async Task ComposerClearsExactRuntimeActionBeforeCompletionAndPreservesNewerDraft()
+    public async Task ComposerCompactClearsOnlyCommandTextAndPreservesAttachmentsAndNewerDraft()
     {
         await _session.Dispatch(async () =>
         {
@@ -1688,7 +1688,8 @@ public sealed partial class OpenCodeControlTests
             Assert.False(transactionTask.IsCompleted);
             Assert.Equal(string.Empty, composer.Text);
             Assert.Equal(string.Empty, control.GetDraftText());
-            Assert.False(attachments!.IsVisible);
+            Assert.True(attachments!.IsVisible);
+            Assert.Equal("runtime-action.md", ReadStringProperty(Assert.Single((IEnumerable<object>)attachments.ItemsSource!), "DisplayName"));
             Assert.False(suggestionCard!.IsVisible);
 
             composer.Text = "keep this newer draft";
@@ -1700,8 +1701,9 @@ public sealed partial class OpenCodeControlTests
 
             Assert.Equal("keep this newer draft", composer.Text);
             Assert.Equal("keep this newer draft", control.GetDraftText());
-            var remainingAttachment = Assert.Single((IEnumerable<object>)attachments.ItemsSource!);
-            Assert.Equal("newer-runtime-action.md", ReadStringProperty(remainingAttachment, "DisplayName"));
+            Assert.Equal(
+                ["runtime-action.md", "newer-runtime-action.md"],
+                ((IEnumerable<object>)attachments.ItemsSource!).Select(item => ReadStringProperty(item, "DisplayName")));
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -1710,7 +1712,7 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
-    public async Task ComposerDirectSubmitClearsExactRuntimeActionBeforeCompletion()
+    public async Task ComposerDirectCompactSubmitClearsOnlyCommandTextBeforeCompletion()
     {
         await _session.Dispatch(async () =>
         {
@@ -1739,7 +1741,8 @@ public sealed partial class OpenCodeControlTests
 
             Assert.False(transactionTask.IsCompleted);
             Assert.Equal(string.Empty, composer.Text);
-            Assert.False(attachments!.IsVisible);
+            Assert.True(attachments!.IsVisible);
+            Assert.Equal("submitted.md", ReadStringProperty(Assert.Single((IEnumerable<object>)attachments.ItemsSource!), "DisplayName"));
             Assert.False(suggestionCard!.IsVisible);
 
             composer.Text = "next draft";
@@ -1749,8 +1752,9 @@ public sealed partial class OpenCodeControlTests
             await transactionTask.WaitAsync(TimeSpan.FromSeconds(2));
 
             Assert.Equal("next draft", composer.Text);
-            var remainingAttachment = Assert.Single((IEnumerable<object>)attachments.ItemsSource!);
-            Assert.Equal("next.md", ReadStringProperty(remainingAttachment, "DisplayName"));
+            Assert.Equal(
+                ["submitted.md", "next.md"],
+                ((IEnumerable<object>)attachments.ItemsSource!).Select(item => ReadStringProperty(item, "DisplayName")));
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -1773,11 +1777,13 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
             var composer = control.FindControl<TextBox>("ComposerTextBox");
             var suggestions = control.FindControl<ItemsControl>("ComposerSuggestionItems")!;
+            var attachments = control.FindControl<ItemsControl>("ComposerAttachmentItems")!;
 
             window.Show();
             await Task.Delay(75);
             composer!.Text = "/compac";
             composer.CaretIndex = composer.Text.Length;
+            AddComposerAttachmentsForTest(control, [new OpenCodePromptAttachment("file:///C:/repo/tab.md", "text/markdown", "tab.md")]);
             await WaitUntilAsync(() => ((IEnumerable<object>)suggestions!.ItemsSource!).Count() == 1, TimeSpan.FromSeconds(2));
 
             var tab = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Tab };
@@ -1786,6 +1792,7 @@ public sealed partial class OpenCodeControlTests
 
             Assert.True(tab.Handled);
             Assert.Equal(string.Empty, composer.Text);
+            Assert.Equal("tab.md", ReadStringProperty(Assert.Single((IEnumerable<object>)attachments.ItemsSource!), "DisplayName"));
 
             composer.Text = "/summarize";
             composer.CaretIndex = composer.Text.Length;
@@ -1800,6 +1807,7 @@ public sealed partial class OpenCodeControlTests
 
             Assert.Equal(OpenCodeRuntimeActionKind.Compact, fakeSession.LastRuntimeAction);
             Assert.Equal(string.Empty, composer.Text);
+            Assert.Equal("tab.md", ReadStringProperty(Assert.Single((IEnumerable<object>)attachments.ItemsSource!), "DisplayName"));
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -1808,7 +1816,48 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
-    public async Task ComposerExactRuntimeActionSlashFailurePreservesDraftAndAttachments()
+    public async Task ComposerDelayedNonCompactRuntimeActionKeepsFullDraftConsumptionSemantics()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsRuntimeActions = true,
+                RuntimeActions = [new OpenCodeRuntimeActionOption(OpenCodeRuntimeActionKind.Unshare, "Unshare")],
+            };
+            fakeSession.RuntimeActionRelease = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            var composer = control.FindControl<TextBox>("ComposerTextBox")!;
+            var attachments = control.FindControl<ItemsControl>("ComposerAttachmentItems")!;
+
+            window.Show();
+            composer.Text = "/unshare";
+            AddComposerAttachmentsForTest(control, [new OpenCodePromptAttachment("file:///C:/repo/unshare.md", "text/markdown", "unshare.md")]);
+            var transaction = InvokeNonPublicTaskHandlerAsync(
+                control,
+                "ExecuteSelectedRuntimeActionTransactionAsync",
+                OpenCodeRuntimeActionKind.Unshare);
+            await WaitUntilAsync(() => fakeSession.RuntimeActionCallCount == 1, TimeSpan.FromSeconds(2));
+
+            Assert.False(transaction.IsCompleted);
+            Assert.Equal(string.Empty, composer.Text);
+            Assert.False(attachments.IsVisible);
+
+            fakeSession.RuntimeActionRelease.SetResult(true);
+            await transaction.WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.Equal(string.Empty, composer.Text);
+            Assert.False(attachments.IsVisible);
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ComposerCompactPreStartFailureRestoresOnlyOwnedTextAndKeepsAttachments()
     {
         await _session.Dispatch(async () =>
         {
@@ -1838,7 +1887,7 @@ public sealed partial class OpenCodeControlTests
 
             Assert.Equal(OpenCodeRuntimeActionKind.Compact, fakeSession.LastRuntimeAction);
             Assert.Equal(string.Empty, composer.Text);
-            Assert.False(attachments!.IsVisible);
+            Assert.True(attachments!.IsVisible);
 
             fakeSession.RuntimeActionRelease.SetResult(true);
             await WaitUntilAsync(() => errors.Count == 1, TimeSpan.FromSeconds(2));
@@ -1854,7 +1903,7 @@ public sealed partial class OpenCodeControlTests
             await WaitUntilAsync(() => fakeSession.RuntimeActionCallCount == 2, TimeSpan.FromSeconds(2));
 
             Assert.Equal(string.Empty, composer.Text);
-            Assert.False(attachments.IsVisible);
+            Assert.True(attachments.IsVisible);
 
             composer.Text = "newer draft";
             composer.CaretIndex = composer.Text.Length;
@@ -1863,7 +1912,9 @@ public sealed partial class OpenCodeControlTests
             await WaitUntilAsync(() => errors.Count == 1, TimeSpan.FromSeconds(2));
 
             Assert.Equal("newer draft", composer.Text);
-            Assert.Equal("newer.md", ReadStringProperty(Assert.Single((IEnumerable<object>)attachments.ItemsSource!), "DisplayName"));
+            Assert.Equal(
+                ["runtime-action.md", "newer.md"],
+                ((IEnumerable<object>)attachments.ItemsSource!).Select(item => ReadStringProperty(item, "DisplayName")));
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -1942,6 +1993,7 @@ public sealed partial class OpenCodeControlTests
                 }));
             var window = new Window { Width = 900, Height = 700, Content = control };
             var composer = control.FindControl<TextBox>("ComposerTextBox");
+            var attachments = control.FindControl<ItemsControl>("ComposerAttachmentItems")!;
 
             window.Show();
             await startupEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
@@ -2290,10 +2342,13 @@ public sealed partial class OpenCodeControlTests
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window { Width = 900, Height = 700, Content = control };
             var composer = control.FindControl<TextBox>("ComposerTextBox");
+            var attachments = control.FindControl<ItemsControl>("ComposerAttachmentItems")!;
 
             window.Show();
             await Task.Delay(75);
             composer!.Focus();
+            composer.Text = "keep populated draft";
+            AddComposerAttachmentsForTest(control, [new OpenCodePromptAttachment("file:///C:/repo/palette.md", "text/markdown", "palette.md")]);
 
             var paletteKey = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.P, KeyModifiers = KeyModifiers.Control };
             InvokeNonPublicHandler(control, "OnControlKeyDown", control, paletteKey);
@@ -2314,6 +2369,12 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal(OpenCodeRuntimeActionKind.Compact, fakeSession.LastRuntimeAction);
             Assert.Null(fakeSession.LastCommandInvocation);
             Assert.False(palette.IsVisible);
+            Assert.Equal("keep populated draft", composer.Text);
+            Assert.Equal("palette.md", ReadStringProperty(Assert.Single((IEnumerable<object>)attachments.ItemsSource!), "DisplayName"));
+
+            await control.ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Compact);
+            Assert.Equal("keep populated draft", composer.Text);
+            Assert.Equal("palette.md", ReadStringProperty(Assert.Single((IEnumerable<object>)attachments.ItemsSource!), "DisplayName"));
 
             await Assert.ThrowsAsync<NotSupportedException>(() => control.ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Fork));
             Assert.Equal(OpenCodeRuntimeActionKind.Compact, fakeSession.LastRuntimeAction);
@@ -3121,7 +3182,8 @@ public sealed partial class OpenCodeControlTests
             InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
             await WaitForLayoutAsync(1);
             Assert.Equal(string.Empty, composer.Text);
-            Assert.False(attachmentItems.IsVisible);
+            Assert.True(attachmentItems.IsVisible);
+            Assert.Equal("d.txt", ReadStringProperty(Assert.Single((IEnumerable<object>)attachmentItems.ItemsSource!), "DisplayName"));
 
             window.Close();
             await fakeSession.DisposeAsync();

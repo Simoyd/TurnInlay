@@ -15,7 +15,7 @@ namespace OpenCodeAvalonia.SidecarEnsure;
 internal static class Program
 {
     private const string DefaultDevVersion = "1.16.2-avalonia.dev";
-    private const string ExpectedForkSourceCommit = "fd6c4532ff4e4400ccf4aa2f2cd9a360cc095745";
+    private const string ExpectedForkSourceCommit = "8eebef0d4195fc50afe6a1a0c25f31cd226cb74f";
     private const string StampFileName = "opencode-dev-sidecar.stamp.json";
     private const string AuthorityFilePrefix = "opencode-dev-sidecar.";
     private const string AuthorityFileSuffix = ".authority.json";

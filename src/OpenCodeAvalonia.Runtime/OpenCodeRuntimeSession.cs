@@ -108,6 +108,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private readonly object _stagedContextSync = new();
     private readonly object _diagnosticSync = new();
     private readonly object _approvalHistorySync = new();
+    private readonly object _compactRequestObserverSync = new();
     private readonly SemaphoreSlim _approvalHistoryOperationLock = new(1, 1);
     private readonly TaskCompletionSource _disposeCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Queue<OpenCodeRuntimeDiagnosticEvent> _diagnosticEvents = new();
@@ -153,6 +154,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private Task _eventPersistenceTask = Task.CompletedTask;
     private Task _terminalSubscriptionDisposalTask = Task.CompletedTask;
     private Task _terminalTransitionTask = Task.CompletedTask;
+    private Task _compactRequestObserverDrain = Task.CompletedTask;
+    private CancellationTokenSource _compactRequestObserverAdmissionCts = new();
+    private bool _compactRequestObserverAdmissionClosed;
     private bool _eventPersistenceClosed;
     private bool _terminalSubscriptionDisposalClosed;
     private CancellationTokenSource? _streamingDeltaFlushCts;
@@ -1544,6 +1548,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         var resetChangeKind = OpenCodeSessionChangeKind.None;
         var transitionCommitted = false;
         var transitionCancellationToken = _disposeCts.Token;
+        CompactRequestObserverRetirement? compactRequestObserverRetirement = null;
         try
         {
             if (State is OpenCodeSessionState.Running
@@ -1564,6 +1569,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 await _eventApplicationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
                 try
                 {
+                    compactRequestObserverRetirement = RetireCompactRequestObservers();
                     await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
                     try
                     {
@@ -1613,7 +1619,22 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
         finally
         {
-            _sessionLifecycleLock.Release();
+            try
+            {
+                if (compactRequestObserverRetirement is not null)
+                {
+                    ReplaceCompactRequestObservers(compactRequestObserverRetirement);
+                }
+            }
+            finally
+            {
+                _sessionLifecycleLock.Release();
+                mutation.Dispose();
+                if (compactRequestObserverRetirement is not null)
+                {
+                    await DrainCompactRequestObserversAsync(compactRequestObserverRetirement).ConfigureAwait(false);
+                }
+            }
         }
     }
 
@@ -3472,6 +3493,18 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         };
         try
         {
+            if (action == OpenCodeRuntimeActionKind.Compact)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                StartCompactRequest(
+                    request.Item1,
+                    request.Item2,
+                    request.Item3,
+                    writeAdmission,
+                    cancellationToken);
+                return new OpenCodeRuntimeActionResult(action, "Compaction requested.");
+            }
+
             var forkParentSessionId = action == OpenCodeRuntimeActionKind.Fork ? writeAdmission.SessionId : null;
             cancellationToken.ThrowIfCancellationRequested();
             using var document = await SendAndReadDocumentAsync(
@@ -4871,6 +4904,25 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         try
         {
             _mutationAdmissionCts.Cancel();
+            await _sessionMutationLock.WaitAsync().ConfigureAwait(false);
+            CompactRequestObserverRetirement compactRequestObserverRetirement;
+            try
+            {
+                await _eventApplicationLock.WaitAsync().ConfigureAwait(false);
+                try
+                {
+                    compactRequestObserverRetirement = RetireCompactRequestObservers();
+                }
+                finally
+                {
+                    _eventApplicationLock.Release();
+                }
+            }
+            finally
+            {
+                _sessionMutationLock.Release();
+            }
+            await DrainCompactRequestObserversAsync(compactRequestObserverRetirement).ConfigureAwait(false);
             StopObservers();
             var transcriptAcquisitionDrain = CaptureTranscriptAcquisitionDrain();
             RetireTranscriptAcquisitionsForSessionChange();
@@ -4905,7 +4957,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             catch
             {
             }
-            await _sessionMutationLock.WaitAsync().ConfigureAwait(false);
             await DrainScheduledStreamingDeltaFlushAsync().ConfigureAwait(false);
             var refreshTask = _refreshTask;
             if (refreshTask is not null)
@@ -6479,22 +6530,24 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private void CloseEventWritePermit(string sessionId, long generation, long connectionEpoch)
     {
-        var retired = TryBeginEventConnectionRetirement(
-            sessionId,
-            generation,
-            connectionEpoch,
-            out var ownership);
-        if (!retired)
-        {
-            return;
-        }
-
-        CancelGlobalConnectionBaselineOwner(ownership);
+        var retired = false;
+        var ownership = default(RuntimeEventConnectionOwnership);
         var receiptMutation = default(VerifiedCompletedTaskReceiptMutationResult);
         ITimer? retiredPendingActivityTimer = null;
         _eventApplicationLock.Wait();
         try
         {
+            retired = TryBeginEventConnectionRetirement(
+                sessionId,
+                generation,
+                connectionEpoch,
+                out ownership);
+            if (!retired)
+            {
+                return;
+            }
+
+            CancelGlobalConnectionBaselineOwner(ownership);
             _stateLock.Wait();
             try
             {
@@ -6540,22 +6593,24 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private void RetireEventConnection(string sessionId, long generation, long? expectedConnectionEpoch = null)
     {
-        var retired = TryBeginEventConnectionRetirement(
-            sessionId,
-            generation,
-            expectedConnectionEpoch,
-            out var ownership);
-        if (!retired)
-        {
-            return;
-        }
-
-        CancelGlobalConnectionBaselineOwner(ownership);
+        var retired = false;
+        var ownership = default(RuntimeEventConnectionOwnership);
         var receiptMutation = default(VerifiedCompletedTaskReceiptMutationResult);
         ITimer? retiredPendingActivityTimer = null;
         _eventApplicationLock.Wait();
         try
         {
+            retired = TryBeginEventConnectionRetirement(
+                sessionId,
+                generation,
+                expectedConnectionEpoch,
+                out ownership);
+            if (!retired)
+            {
+                return;
+            }
+
+            CancelGlobalConnectionBaselineOwner(ownership);
             _stateLock.Wait();
             try
             {

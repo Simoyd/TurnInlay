@@ -1063,6 +1063,142 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
     [Fact]
     [Trait("Speed", "Slow")]
     [Trait("Risk", "RuntimeSidecar")]
+    public async Task CustomSidecarArtifactCompactionReleasesStopAndConvergesAuthoritativeHandoff()
+    {
+        const string testName = nameof(CustomSidecarArtifactCompactionReleasesStopAndConvergesAuthoritativeHandoff);
+        _aggregateDeadline.Remaining(testName, AggregateSmokeDeadline);
+        var artifactRoot = GetRequiredArtifactRoot(testName);
+        var workspace = CreateTemporaryWorkspace(testName);
+        var poisonedPathDirectory = CreatePoisonedOpencodeDirectory();
+        var environmentRoot = CreateTemporaryEnvironmentRoot(testName);
+        await using var provider = await OpenAICompatibleCaptureServer.StartAsync();
+        var originalPath = Environment.GetEnvironmentVariable("PATH");
+        var originalDevLaunch = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH");
+        var originalAssetRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT");
+        var originalUpstreamRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT");
+        var originalConfigContent = Environment.GetEnvironmentVariable("OPENCODE_CONFIG_CONTENT");
+        var originalConfig = Environment.GetEnvironmentVariable("OPENCODE_CONFIG");
+        var originalDisableProjectConfig = Environment.GetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG");
+        var originalEnvironmentRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT");
+
+        try
+        {
+            Environment.SetEnvironmentVariable("PATH", poisonedPathDirectory + Path.PathSeparator + RemoveGlobalNpmBin(originalPath));
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", "0");
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", artifactRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", GetSidecarEnvironmentRoot(environmentRoot));
+            WriteOpenAICompatibleConfig(GetSidecarEnvironmentRoot(environmentRoot), provider.BaseUri);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", null);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", null);
+            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
+
+            _ = await AssertResolvedCustomOverrideSidecarAsync(
+                artifactRoot,
+                poisonedPathDirectory,
+                environmentRoot,
+                testName,
+                AggregateToken);
+            await using var session = await OpenCodeRuntime.StartSessionAsync(
+                new OpenCodeRuntimeConfiguration
+                {
+                    WorkspacePath = workspace,
+                    RestoreLatestAutosaveOnStart = false,
+                    PreferredModel = new OpenCodeModelSelection("test", "test-model"),
+                },
+                GetRuntimeStorageRoot(environmentRoot),
+                cancellationToken: AggregateToken);
+            var history = Assert.IsAssignableFrom<IOpenCodeTranscriptHistorySession>(session);
+            var catalog = Assert.IsAssignableFrom<IOpenCodeSessionCatalogSession>(session);
+            var a = $"OCA compact held A {Guid.NewGuid():N}";
+            await session.SubmitAsync(a, AggregateToken);
+            await WaitUntilAsync(
+                () => session.State == OpenCodeSessionState.Ready,
+                _aggregateDeadline.Remaining(testName + " initial", TimeSpan.FromSeconds(60)),
+                () => DescribeSession(session));
+            var baselineMarkers = session.Messages
+                .Where(static message => message.Parts.OfType<OpenCodeCompactionMessagePart>().Any())
+                .Select(static message => message.Id)
+                .ToHashSet(StringComparer.Ordinal);
+            var baselineRegions = history.TranscriptBaseline.Regions
+                .Select(static region => region.MarkerId)
+                .ToHashSet(StringComparer.Ordinal);
+            var held = provider.HoldResponses();
+
+            var compact = await ((IOpenCodeRuntimeActionSession)session)
+                .ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Compact, AggregateToken)
+                .WaitAsync(_aggregateDeadline.Remaining(testName + " local start", TimeSpan.FromSeconds(30)));
+            Assert.Equal("Compaction requested.", compact.StatusText);
+            await held.Entered.WaitAsync(_aggregateDeadline.Remaining(testName + " provider entry", TimeSpan.FromSeconds(30)));
+
+            await session.CancelAsync(AggregateToken)
+                .WaitAsync(_aggregateDeadline.Remaining(testName + " abort", TimeSpan.FromSeconds(30)));
+            Assert.False(held.Release.Task.IsCompleted, "Stop must reach /abort while provider completion remains held.");
+            held.Release.TrySetResult();
+
+            await WaitUntilAsync(
+                () => session.State == OpenCodeSessionState.Ready,
+                _aggregateDeadline.Remaining(testName + " compact settle", TimeSpan.FromSeconds(60)),
+                () => DescribeSession(session));
+            await WaitUntilAsync(
+                () => history.TranscriptBaseline.Regions.Any(region => !baselineRegions.Contains(region.MarkerId)),
+                _aggregateDeadline.Remaining(testName + " region", TimeSpan.FromSeconds(60)),
+                () => DescribeSession(session));
+            var region = Assert.Single(
+                history.TranscriptBaseline.Regions,
+                candidate => !baselineRegions.Contains(candidate.MarkerId));
+            Assert.DoesNotContain(region.MarkerId, baselineMarkers);
+            Assert.Contains(session.Messages, message =>
+                message.Id == region.MarkerId
+                && message.Parts.OfType<OpenCodeCompactionMessagePart>().Any());
+            Assert.Contains(session.Messages, message =>
+                message.Id == region.SummaryMessageId
+                && message.Role == OpenCodeMessageRole.Assistant
+                && message.Metadata.IsSummaryMessage
+                && message.Metadata.ParentMessageId == region.MarkerId);
+
+            var b = $"OCA compact later B {Guid.NewGuid():N}";
+            await session.SubmitAsync(b, AggregateToken);
+            await WaitUntilAsync(
+                () => session.Messages.Any(message =>
+                    message.Role == OpenCodeMessageRole.User
+                    && MessageContainsText(message, b)),
+                _aggregateDeadline.Remaining(testName + " B admission", TimeSpan.FromSeconds(30)),
+                () => DescribeSession(session));
+            var bMessage = session.Messages.Single(message =>
+                message.Role == OpenCodeMessageRole.User
+                && MessageContainsText(message, b));
+            await WaitUntilAsync(
+                () => session.Messages.Any(message =>
+                    message.Role == OpenCodeMessageRole.Assistant
+                    && message.Metadata.ParentMessageId == bMessage.Id),
+                _aggregateDeadline.Remaining(testName + " B response", TimeSpan.FromSeconds(60)),
+                () => DescribeSession(session));
+            Assert.Equal(OpenCodeSessionState.Ready, session.State);
+            Assert.Contains(
+                await catalog.ListSessionsAsync(cancellationToken: AggregateToken),
+                item => item.Reference.SessionId == session.SessionId);
+            Assert.Equal(region.MarkerId, Assert.Single(history.TranscriptBaseline.Regions, item => item.MarkerId == region.MarkerId).MarkerId);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("PATH", originalPath);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", originalDevLaunch);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", originalAssetRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", originalUpstreamRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", originalConfigContent);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", originalConfig);
+            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", originalDisableProjectConfig);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", originalEnvironmentRoot);
+            TryDeleteDirectory(poisonedPathDirectory);
+            TryDeleteDirectory(workspace);
+            TryDeleteDirectory(environmentRoot);
+        }
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "RuntimeSidecar")]
     public async Task CustomSidecarArtifactSessionRunnerStartsSubmitsStreamsAndDisposesWithFakeProvider()
     {
         _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactSessionRunnerStartsSubmitsStreamsAndDisposesWithFakeProvider), AggregateSmokeDeadline);

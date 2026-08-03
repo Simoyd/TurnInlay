@@ -1,0 +1,458 @@
+# Compaction Command Lifecycle Parity And Ordering Plan
+
+Date: 2026-07-28; updated 2026-08-03
+Phase: Active Plan v8 QA prevalidation candidate; source implementation and final upstream proof are complete, while committed-parent exact-artifact/full validation remains pending
+Planning confidence: the locked source shape, G1–G4/interchange/plugin proof, focused parent source candidate, and exact selected identity are implementation-complete; final SidecarEnsure, selected-artifact, broad parent validation, evidence reconciliation, and clean handoff remain executable obligations
+Next action: commit the exact parent gitlink/pins/docs/Plan candidate, run exact selected-artifact plus full parent validation, then reconcile final evidence and create the clean local handoff commit
+Parent baseline: `c18e80b6bb413d243e25c654f3646c847e16d386`
+Selected upstream baseline/gitlink: `fd6c4532ff4e4400ccf4aa2f2cd9a360cc095745`
+Current selected upstream commit/gitlink: `8eebef0d4195fc50afe6a1a0c25f31cd226cb74f` on local branch `avalonia/compaction-lifecycle-ordering`
+Final upstream proof commits: `93c1dcb654134327ca198f35a1e74440d5bd69c7`, `9d6d26cc91a0921e499556d9f38f00aaf3133f23`, and additive proof commit `8eebef0d4195fc50afe6a1a0c25f31cd226cb74f`
+Plan v8 SHA-256 before QA reconciliation: `831d47a775f85cb7b9f858c715be5397e81dedeb1feb2c6711e980f6312aa82f`
+Reviewed Plan v5: SHA-256 `925cec2499c605c6ae3f53a702b4c14ad25f1df66fa517779c2ce2d9223d0ca8`
+Reviewed Plan v7 semantic candidate: SHA-256 `239a7170b03f69fbcda64a74e54389505da40455d2bdd4a2fadee77a4b588294`
+Plan v8 decision lock: continuity ownership is typed server-owned provenance, never caller-writable arbitrary metadata
+Supersedes: Plan v3's custom admission route and hardening architecture in this file
+
+## Decisions for Review
+
+- **D1 — match the selected TUI/Desktop command lifecycle on the existing route:** keep completion-waiting `POST /session/{id}/summarize` unchanged for generated-SDK, ACP, and other completion-waiting callers. For Compact only, Runtime completes current preflight, constructs the owned request/deadline, validates the current session/event-write admission, and invokes the direct `HttpClient.SendAsync(..., ResponseHeadersRead, ...)` boundary. Local request start means that invocation returned a response task without a synchronous exception; it is not proof that bytes arrived or the server admitted M. Runtime immediately wraps every such task in a fully caught session-owned observer, registers it in the lifecycle drain, returns `OpenCodeRuntimeActionResult`, and releases `_sessionMutationLock`. The public/control Compact task does not await provider completion and does not claim remote admission.
+- **D2 — no new API or admission contract:** delete Plan v3's `summarize_async`, exact `204`, Compact tri-state, response hint, and freshness-fence design. No current TUI/Desktop client receives a remote compaction-admission acknowledgement, and no existing alternate route supplies one. A new API is justified only by a separately promoted exact-admission requirement.
+- **D3 — bounded observer, status-first classification, and event-owned truth:** retain the aggregate 30-second transport deadline globally. The observer captures the actual response status at the headers boundary before optional bounded error-body reading. Any actual non-2xx status publishes one sanitized request error only while exact ownership still matches, falling back to status-only text if the body is unavailable; a 2xx status requires no response-body parse and applies no state. No response status, timeout, response loss, stale ownership, reset, and disposal cancellation are non-authoritative observation outcomes: bounded diagnostics at most, with no command restoration, `LastError`, completion state, refresh, retry, or compaction-failure claim. Request-error publication rechecks exact session/connection/terminal ownership in the same serialization that writes `LastError` and captures its notification. Ordinary SSE/persisted facts remain the sole provider/transcript error, marker, status, summary, and catalog truth.
+- **D4 — Compact-specific composer parity:** exact typed or selected-suggestion `/compact` and `/summarize` consume the command text before remote completion but preserve existing attachments because neither selected upstream client sends or discards them for compaction. A local validation/start failure restores only the unchanged command text; once Runtime returns request-started, no later observer result can repopulate it. Newer draft ownership always wins. Other prompt, command, shell, control-builtin, and runtime-action transactions remain unchanged.
+- **D5 — retain current capability and external-endpoint posture:** do not remove Compact from ExternalEndpoint, add route probing, reserve unavailable aliases, or change current argument-bearing/disabled/unavailable fallback behavior as part of this timing repair. Direct and command-palette actions continue to leave the composer untouched.
+- **D6 — repair the real marker-owner/order defect that parity clients do not solve:** a pending `CompactionPart` is owned by its containing `messageID` M, not the latest later user B. Compaction input is the existing model-consumption order restricted to the physical prefix before M. Loop completion requires terminal assistant ownership of the applicable latest user, so summary(M) cannot answer or swallow B. Every M-owned continuity carrier—completed summary, retained tail, automatic ordinary/synthetic replay, and automatic no-replay continuation—must also be owner-adjacent to M in subsequent model-consumption order before any later external B; otherwise correct persisted parent IDs can still feed the provider `[M, B, summary(M)]` or `[M, summary(M), B, replay(A)]`. Authoritative ownership comes only from canonical structural links and typed server-owned provenance written by internal compaction/Subtask producers; caller metadata is opaque and never authoritative. Preserve persisted physical/catalog order and repair only the model-consumption projection. Apply the same containing-message and owner-adjacent output correction to the reached `SubtaskPart` sibling, including exact task-output binding and any task-owned synthetic command continuation, without redesigning task scheduling.
+- **D7 — repair the real Runner terminal-boundary handoff, not HTTP admission:** an admission that lands while an existing run is finishing must be drained by that run or one coalesced sequential successor inside the existing Runner. Idle publication and `SessionRunState` map retirement must not remove a Runner that accepted new work. Cancellation covers the active run and any pending successor. This closes stranded Compact and `prompt_async` follow-up work without a second worker, job, queue, or cancellation owner.
+- **D8 — remove unrelated hardening from current scope:** do not add atomic marker-plus-part admission, a zero/one unsettled-marker protocol, duplicate-Compact suppression, durable pre-summary cancellation settlement, crash recovery, idempotency, correlation IDs, polling, retries, provisional descriptors, or another reducer/state owner. Those are not required for selected TUI/Desktop lifecycle parity or the two source-proven ordering defects.
+- **D9 — lock continuity provenance as a protected persisted contract:** add one typed, discriminated, optional server-provenance field to the persisted/read representation of relevant continuity parts or outputs. Its variants identify the canonical owner M, the continuity role, and the originating source/task identity when that identity is needed to prove an exact replay or Subtask relationship. `TextPartInput`, prompt/command input, and the public part-update payload must not expose or accept this field; internal trusted session writers are the only normal producers. General `metadata` remains supported and opaque. Fork remaps every referenced message/part identity, export round-trips the field, and administrative import preserves only schema-valid and cross-reference-valid provenance while accepting legacy records where the optional field is absent. Missing provenance never falls back to caller metadata.
+
+## Blockers
+
+- none
+
+## Human Decisions
+
+- **Resolved — provenance authority:** the human selected typed server-owned provenance. The server, not users or plugins through ordinary metadata, decides and persists which compaction/Subtask owner and source a continuity artifact belongs to.
+- **Open decisions:** none.
+
+## Goal
+
+Match selected OpenCode TUI/Desktop compaction behavior closely enough that `/compact` is consumed immediately, provider duration never blocks Stop or produces a false 30-second command failure, and existing SSE facts drive the UI, while narrowly repairing the upstream Runner and marker-owner races that can otherwise strand or swallow a follow-up.
+
+This remains an upstream-plus-parent implementation plan. Planning changes only this designated Markdown artifact.
+
+## Concise Implementation Summary
+
+1. Keep the current V1 production session path and existing `POST /session/{id}/summarize`; do not migrate this repair to the parallel, incomplete v2 session architecture and do not add another endpoint.
+2. For Compact only, return after direct local `HttpClient.SendAsync` start, release `_sessionMutationLock`, and let Stop post `/abort` without waiting for provider completion.
+3. Observe every started summarize request in one bounded, session-owned background drain. Surface only an actual non-2xx response while ownership is current; timeout, response loss, reset, replacement, and disposal are non-authoritative and never restore `/compact` or claim provider failure.
+4. Consume exact `/compact` or `/summarize` command text after local start while preserving attachments and newer draft ownership; restore unchanged text only when preflight or synchronous request start fails.
+5. Repair the selected sidecar's two source-proven races: coalesce one successor Runner drain for terminal-edge work, and bind CompactionPart/SubtaskPart processing to the containing message. Use canonical structural links plus typed server-owned provenance—not arbitrary metadata or payload-equality guesses—to keep completed summary/task output and every M-owned retained/replay/continuation carrier owner-adjacent to M in model-consumption order before later B, without rewriting persisted/catalog order, so A → marker M → follow-up B summarizes only the prefix before M and later answers B.
+6. Execute the whole change as one provisional source implementation pass followed by one QA closure pass. QA begins with G1 request timing/Stop/lifecycle coverage, G2 terminal Runner handoff, G3 A → M → B ordering, and G4 subtask ownership; then repairs any failure, removes superseded/dead code, completes focused and broad checks, builds the exact current-RID selected-sidecar artifact, updates docs/pins, and creates the local handoff commits.
+
+## Baseline Acceptance
+
+| ID | Required outcome | Authority |
+| --- | --- | --- |
+| A1 | Exact typed/selected `/compact` and `/summarize` command text clears after local request start and never reappears because the completion-waiting response exceeded 30 seconds; existing attachments remain. | User report; selected TUI/Desktop source; locked composer/attachment parity in `docs/reference/desktop-parity-seams.md`. |
+| A2 | Compact's public/control task returns while provider completion is held, releases `_sessionMutationLock`, and lets Stop post `/abort` before provider release. | User timing requirement; selected clients; current Runtime/Cancel ownership. |
+| A3 | Preflight or a synchronous direct-`SendAsync` start failure restores only unchanged command text; once direct `SendAsync` returns a response task, no HTTP/transport outcome restores it or overwrites newer draft/attachments. | Current draft-version ownership plus selected-client lifecycle parity. |
+| A4 | Provider/session/transcript errors, marker, summary, status, and catalog presentation remain persisted/SSE-owned. The detached observer publishes only D3's actual non-2xx request error; it creates no local transcript, provider outcome, completion, capability, or catalog fact and performs no repair read. | Current Runtime event application and Candidate B authority. |
+| A5 | For A → marker M → follow-up B, summary input ends before M, summary ownership is M, subsequent provider input orders every canonically or server-proven M-owned summary/retained/replay/continuation carrier before B while treating B as the latest external instruction, and B later receives its own response. Caller metadata cannot create that ownership. | Current persisted identities, user-locked provenance authority, and active-follow-up contract; source-proven defect. |
+| A6 | An admission at the active Runner's terminal boundary cannot be stranded by final-read or idle-retirement timing; one existing or coalesced successor drain owns it. | Current Runner/SessionRunState source and supported active-follow-up/direct-action paths. |
+| A7 | Existing synchronous `/summarize`, ACP, generated SDK, prompt_async, automatic compaction, unrelated runtime actions, and every controlled Compact caller retain coherent behavior except for Compact's documented request-start completion, the two shared upstream correctness repairs, and the deliberate public part-update schema narrowing that excludes server provenance. | Current callers/tests, including LiveSmoke, user-locked provenance authority, and repo-owned preview posture. |
+| A8 | Compact observer timeout/response loss is outcome-unknown and non-authoritative; actual non-2xx request status and ordinary provider/session errors remain visible through their distinct existing lanes without draft replay or retry. | Selected-client parity and current event/error authority. |
+| A9 | The complete local unit includes upstream source, parent gitlink, both operational source pins, every current selected-identity authority, Controls/Runtime/LiveSmoke changes, tests/docs, exact current-RID selected-sidecar proof, and local handoff commits before optional publication. | `AGENTS.md` upstream local-completion and 1:1 sidecar-lock policy. |
+
+## Scope
+
+### Included
+
+- selected-source TUI `/compact` and `/summarize`, `session.compact`, command-palette/keybind/TUI-event dispatch, draft behavior, request lifetime, Stop, SSE, and follow-up behavior;
+- selected-source shared app `/compact`, command dispatch, slash clearing, attachment preservation, request lifetime, Stop, SSE, and follow-up behavior;
+- Desktop renderer/native-shell confirmation that Desktop mounts `@opencode-ai/app` and has no independent compaction transport;
+- OpenCodeAvalonia exact typed and selected-suggestion Compact aliases, direct/public action, and command-palette action;
+- existing `/summarize` request start, background observation, transport deadline classification, mutation release, cancellation, reset, session replacement, disposal, and observer drain;
+- every controlled direct Compact caller, including LiveSmoke readiness/region synchronization after Compact returns request-started;
+- upstream Runner terminal handoff/map retirement and compaction/subtask containing-message ownership;
+- owner-adjacent model-consumption ordering for completed CompactionPart/SubtaskPart output, retained-tail continuity, automatic ordinary/synthetic replay, automatic no-replay continuation, and task-owned synthetic continuation, while preserving persisted physical/catalog order;
+- typed server-owned continuity provenance in persisted/read schemas; internal compaction/Subtask producers; public prompt/create/update DTO exclusion; trusted internal update preservation; fork ID remapping; full-fidelity export; validated administrative import; and legacy-absence behavior;
+- manual and automatic compaction only where they share `CompactionPart.messageID`, prefix selection, or Runner behavior;
+- focused tests, current compatibility/sidecar-identity decisions and docs, exact selected artifact proof, pins/gitlink, and local handoff.
+- deletion of Compact-specific superseded branches, unused helpers, stale completion-era assumptions, duplicate realization paths, and refactor debris reached by this change; preserve shared code still required by non-Compact and synchronous callers.
+
+### Excluded
+
+- a new compaction endpoint, exact remote admission acknowledgement, public admission result, or generated SDK addition;
+- migration from the current V1 production session path to the parallel v2 session API/execution architecture;
+- atomic message-plus-part persistence, unsettled-marker cardinality, duplicate request suppression, and pre-summary cancellation/error terminalization;
+- process-crash orphan recovery, provider retry, response-loss reconciliation, idempotency/correlation protocol, polling, or timeout increases;
+- changing whether typed Compact is available as an active-run composer follow-up; current public/direct/palette capability behavior remains the baseline;
+- changing ExternalEndpoint capability discovery or unavailable/argument-bearing slash fallback;
+- compaction prompt wording, model budgets, provider semantics, catalog schema, recall/body ownership, or visible compaction chrome;
+- treating arbitrary `metadata` keys, generated prose, duplicate input payloads, or physical proximity as authoritative ownership/provenance;
+- unrelated prompt/command/shell transaction semantics, broader task scheduling, or new Avalonia affordances;
+- Windows-native execution from WSL.
+
+## Selected TUI And Desktop Deep Dive
+
+### TUI producer-to-consumer path
+
+1. `packages/opencode/src/cli/cmd/tui/routes/session/index.tsx:559-583` registers `session.compact`, slash `/compact`, alias `/summarize`, and calls `void sdk.client.session.summarize(...)`; it does not await the response.
+2. `packages/opencode/src/cli/cmd/tui/keymap.tsx:253-280` maps slash selection to the same command. `component/prompt/autocomplete.tsx:673-683` removes the sole slash token before dispatch while leaving prompt parts/attachments intact.
+3. `context/sdk.tsx:24-31` creates the ordinary SDK client with an app-lifetime abort signal and no compaction response deadline. Default non-throwing SDK results are ignored; exceptional rejected promises reach the process-level logging handler in `src/index.ts:40-49`.
+4. Stop is independent: `component/prompt/index.tsx:375-402` posts `session.abort` from status-driven UI without waiting for summarize.
+5. TUI status/messages/parts are event-owned in `context/sync.tsx:272-332`; the summarize promise does not drive compaction presentation.
+6. TUI allows command dispatch while a run is active and ordinary submissions can follow before compaction completes. It receives no remote admission acknowledgement.
+
+### Desktop/shared-app producer-to-consumer path
+
+1. `packages/desktop/src/renderer/index.tsx:381-405` mounts shared `AppInterface`; `:245-248` supplies ordinary fetch. Desktop has no native compaction handler or IPC route.
+2. `packages/app/src/pages/session/use-session-commands.tsx:329-347,403-410` registers only `/compact`; its async callback awaits `session.summarize(...)` internally.
+3. `packages/app/src/context/command.tsx:352-355,407-409` invokes `onSelect` without using its returned promise, so the command lifecycle remains detached from provider completion.
+4. Slash selection clears command text but preserves images at `packages/app/src/components/prompt-input.tsx:668-684`; direct palette invocation leaves the current draft untouched.
+5. Shared app clients use `throwOnError: true` (`context/server-sdk.tsx:239-243,287-291`), so a detached failure may become an unhandled renderer rejection; OpenCodeAvalonia must observe its background task rather than copying that defect.
+6. Stop posts `/abort` independently (`components/prompt-input/submit.ts:227-250,292-302`), while status/messages/parts converge from shared event reducers (`context/global-sync/event-reducer.ts:180-226`).
+7. Active follow-ups use `/prompt_async` (`components/prompt-input/submit.ts:142-170`), but that route is prompt-only and cannot admit compaction.
+
+### Shared server path and missing synchronization
+
+1. `handlers/session.ts:309-323` awaits `promptSvc.summarize(...)`; `/summarize` responds only after the Runner drain completes.
+2. `prompt.ts:1633-1656` persists a compaction marker through `state.submit(...)`; `Runner.startRun` forks provider work into instance scope, so request-wait cancellation does not own the run. `/abort` remains the cancellation owner.
+3. No existing route substitutes for compaction admission: `/prompt_async` acknowledges prompt persistence only (`handlers/session.ts:360-413`, `prompt.ts:1486-1492`); v2 `/api/session/{id}/compact` deliberately returns `503`; TUI control routes only publish UI commands; ACP intentionally awaits synchronous summarize (`acp/service.ts:553-566`).
+4. `Runner.submit` admits work against a `Running` state but attaches to the existing `done` and discards replacement `work` (`effect/runner.ts:145-173`). If admission lands after the run's final read, it can remain durable with no drain. `finishRun` also publishes idle after changing state, while `SessionRunState.onIdle` deletes the map entry (`runner.ts:75-86`; `run-state.ts:62-79`), allowing retirement to race a fresh use of the same Runner.
+5. `MessageV2.latest` returns the latest user separately from bare task parts (`message-v2.ts:626-648`). `runLoop` passes `lastUser.id` into compaction and subtask work and exits on physical order alone (`prompt.ts:1258-1305`; `:300-327`).
+6. If B is physically after marker M before task selection, `compaction.process` receives B, includes M/B in history, and parents the summary to B (`compaction.ts:350-420`). This is a real server correctness defect present beneath both upstream clients.
+7. Current marker creation remains two ordinary writes (`compaction.ts:628-659`), and current Stop-before-summary behavior may leave a marker without a terminal summary. Those are upstream parity limitations, not prerequisites for this repair.
+8. `TextPart` and `TextPartInput` currently both expose arbitrary metadata, while public `PATCH /session/{sessionID}/message/{messageID}/part/{partID}` accepts full persisted `SessionV1.Part`. The persisted/read schema therefore needs a typed server-provenance field and the public update route needs a distinct input schema that cannot author or overwrite it. Internal `Session.updatePart` remains the trusted write seam. Fork currently remaps candidate metadata keys; CLI export and ShareNext full sync serialize persisted parts; CLI import directly decodes/persists `SessionV1.Part`. All of those paths must move to explicit typed-provenance semantics.
+
+## Parity Comparison
+
+| Concern | TUI | Desktop/shared app | OpenCodeAvalonia current | Plan v5 |
+| --- | --- | --- | --- | --- |
+| Route | synchronous `/summarize` | synchronous `/summarize` | synchronous `/summarize` | unchanged |
+| Command waits for provider | no | no at command framework | yes | no |
+| Fixed 30-second UI failure | no | no | yes | no; background observer remains bounded |
+| Slash text restoration | none | none | every action exception | pre-start only |
+| Attachments on slash Compact | preserved | images preserved | consumed | preserved for Compact |
+| Stop ownership | independent `/abort` | independent `/abort` | blocked by Compact mutation lease | independent after request start |
+| State/completion source | SSE/persisted facts | SSE/persisted facts | SSE plus awaited action response/error | SSE/persisted facts only |
+| Detached task failures | mostly ignored/logged | potentially unhandled | n/a | session-owned and fully observed |
+| Remote admission acknowledgement | none | none | none | none |
+| A → M → B correctness | exposed to server bug | exposed to server bug | exposed to server bug | repaired in selected sidecar |
+| Terminal-edge drain | exposed to Runner race | exposed to Runner race | exposed to Runner race | repaired in existing Runner |
+
+## Root-Mechanism Map
+
+### M1 — Controls command text and attachment ownership
+
+1. Keep the current draft-version owner and clear-before-remote-work behavior.
+2. For exact Compact aliases only, clear command text/suggestions while retaining existing attachments; selected-suggestion and direct-submit variants use one semantic predicate.
+3. If validation/start fails before Runtime returns, restore command text only when the captured version still owns the draft.
+4. Runtime return means local request started, not provider completion. Later observer or SSE errors cannot enter the composer restoration path.
+5. Preserve current history exclusion, focus, newer-draft precedence, `/compact now` fallback, command palette/public behavior, and every non-Compact transaction.
+
+### M2 — Runtime request start, observer, and mutation release
+
+1. Keep current action/model/session checks and capture the existing event-write admission under `_sessionMutationLock`.
+2. For Compact only, use a narrow internal start boundary that owns the request, linked lifetime/deadline sources, terminal generation, and eventual response. It calls direct `HttpClient.SendAsync` exactly once under the current event-write permit. A synchronous throw remains pre-start; successful return of the response task is the local-start handoff.
+3. Immediately attach a catch-all observer to every started task and append its settlement to one session-owned drain chain before returning. Multiple Compact starts are all observed; no dictionary, operation identity, or product state is added.
+4. Return a non-completion status such as `Compaction requested.`; release the mutation lease through the current lease lifetime. The observer, not the caller, owns request/response/deadline disposal after handoff.
+5. Classify from the response boundary, not only exception shape: actual non-2xx status is an explicit request error even when its body read fails; 2xx headers are observed success without body parsing; no status/timeout/loss/lifecycle cancellation is outcome-unknown and diagnostic-only.
+6. Serialize any explicit request error through the existing event/state application owner. Recheck exact write admission in the same critical section that writes `LastError` and captures the notification, then deliver through the existing observer path. Do not use the current check-then-write `RecoverFromCommandFailureAsync` sequence for detached publication.
+7. Do not issue a repair GET, response hint, capability toggle, local marker, catalog refresh, retry, or completion inference.
+
+### M3 — Stop, events, reset, and disposal
+
+1. Returning Compact disposes the mutation lease, so `CancelAsync` can acquire the same lane and post `/abort` while the summarize waiter remains active.
+2. Existing event application owns busy/idle, marker, summary, provider/session error, and catalog changes. HTTP success publishes none of them; D3's actual non-2xx request error is the sole observer-owned presentation fact.
+3. Existing event-write admission/session generation rejects stale observer publication after reset or replacement; the atomic request-error publication in M2 cannot check old ownership and then write into a new session.
+4. Reset/disposal closes Compact-observer admission before capturing the current drain, cancels the relevant lifetime, releases `_sessionMutationLock` and every publication/drain lock, and only then awaits settlement before transport teardown. The observer never reacquires `_sessionMutationLock` or a lock held by the lifecycle drainer, so pending observation cannot deadlock reset/disposal.
+5. Direct-start failure never enters the drain. Every response task that crossed the start boundary does, including immediately faulted tasks and repeated Compact requests.
+
+### M4 — Runner terminal handoff
+
+1. Add the deterministic terminal-boundary falsifier before changing Runner state.
+2. Reuse the existing synchronized Runner to record at most one coalesced successor obligation when admitted work may outlive the active run's last read.
+3. Order status publication against committed Runner ownership: Busy must publish before provider work becomes externally active; if Busy publication fails, no run starts and admitted waiters settle through the failed start. Idle may publish only after active work and any accepted successor are settled. No transition may expose running work as idle or publish a stale Idle over newly accepted work.
+4. Completion-waiting callers await a drain that can include their admission; detached `prompt_async` work remains instance-scoped.
+5. Idle callback/map deletion rechecks that the Runner is still idle/current. Cancellation settles active and pending successor waiters through existing cancellation ownership.
+6. Add no detached job, queue service, polling loop, or second Runner.
+
+### M5 — Marker and task owner/order
+
+1. Use `task.messageID` for CompactionPart and SubtaskPart ownership.
+2. Restrict compaction selection, previous-summary lookup, overflow replay source selection, prompt transform, and `tail_start_id` calculation to physical facts before M while preserving current filtered/model order inside that prefix.
+3. Require terminal assistant ownership, not physical creation order alone, before the loop considers the latest applicable user answered.
+4. Introduce one typed server-provenance source of truth for generated continuity. At minimum distinguish compaction replay, compaction continuation, and Subtask continuation/output relationships; carry owner M and the exact source message or originating `SubtaskPart.id` whenever the relationship cannot be proven from an existing canonical parent/tail link. Exact member/type names are implementation-revisable, but authority, variant meaning, and referenced identities are locked.
+5. Keep general `metadata` byte-for-byte available to its existing consumers, but remove all ownership/order reads and writes of `compaction_owner_marker_id`, `compaction_replay_source_message_id`, `compaction_replay`, `compaction_continue`, and generic `source_message_id` from this mechanism. Do not infer ownership from text equality, full task-input equality, nearest physical neighbor, or synthetic flags alone.
+6. Keep persisted/read and caller-write schemas distinct. Prompt/create `TextPartInput` and public part update cannot carry server provenance; public update preserves the existing stored provenance while applying only allowed caller fields. Internal session writers may create/update it. Existing persisted records without provenance decode successfully; they use only canonical structural links and are never upgraded by trusting metadata.
+7. For subsequent model consumption only, project every canonically or server-proven M-owned compaction continuity carrier—completed summary(M), retained tail, automatic ordinary replay, synthetic replay fallback, and automatic no-replay continuation—next to M and before later external B. Likewise project exactly matched completed Subtask output and any typed task-owned synthetic continuation next to its containing M before B. Do not reorder persisted rows, catalog identities, or physical transcript authority.
+8. Fork precomputes every copied message/part mapping needed by provenance and remaps all references without dangling cross-session identities. Export round-trips provenance. Administrative import accepts absent provenance for legacy data, but when present validates its variant, same-session owner/source/task targets, target kinds, and applicable physical direction before persistence; malformed or dangling provenance fails closed.
+9. Require the next provider input to retain summary/task/replay continuity while treating B—not retained-tail A, replay(A), compaction continuation, or owner-generated synthetic input—as the latest external instruction seen by reminders, staged-context insertion, plugin transforms, assistant parent selection, and response generation. When no pending external B exists, an eligible generated continuation may become the target; it never outranks a later pending external instruction.
+10. After summary(M), B remains pending and receives response(B). Preserve current automatic replay/continue behavior outside the corrected owner boundary.
+
+### M6 — Controlled callers and selected-sidecar identity
+
+1. Compact's API completion meaning changes for every concrete caller, not only Controls. Update the three LiveSmoke Compact paths to baseline current marker/region identity, call Compact, observe a new authoritative marker/compaction fact, and only then accept terminal Ready/new-region evidence. A pre-existing Ready state cannot satisfy post-Compact completion.
+2. Revise current composer tests that intentionally encode full draft/attachment consumption and completion-waiting semantics; retain non-Compact expectations.
+3. When upstream advances, update the parent gitlink, `OpenCodeRuntimeSidecarResolver.ExpectedForkCommit`, `OpenCodeAvalonia.SidecarEnsure.ExpectedForkSourceCommit`, `docs/architecture/current-state.md`, `docs/reference/control-contract.md`, `docs/reference/compatibility-versioning.md`, `docs/decisions/2026-05-03-repo-sidecar-version-lock-policy.md`, and `docs/decisions/2026-07-16-exact-dev-sidecar-immutable-launch.md`.
+4. Stale-pin scans distinguish current authority/operational pins from historical execution records, which retain their original evidence identities.
+
+## Timing And Failure Matrix
+
+| Boundary | Required behavior | Authority afterward |
+| --- | --- | --- |
+| Missing model/session, disabled option, caller cancellation, or direct `SendAsync` synchronous throw before start handoff | public Compact faults; unchanged command text may restore; attachments remain; no observer is registered | Controls/Runtime preflight/start boundary |
+| Direct `SendAsync` returns a response task and observer registration succeeds | public Compact returns; command stays consumed; mutation lease releases | local request-start fact only |
+| Provider runs longer than 30 seconds | observer expires/cancels without `LastError` or draft replay; upstream run may continue | persisted/SSE facts |
+| Actual non-2xx response status while ownership is current | one atomically admitted sanitized request error surfaces; status-only text is sufficient if body is lost; no provider/state/completion claim or draft replay | request-error lane plus later events |
+| No response status, timeout, response loss, reset, replacement, or disposal after start | observer settles silently or diagnostically; no `LastError`, draft replay, or stale mutation | current lifecycle owner |
+| 2xx response headers | observer disposes response without reading success body or applying state | persisted/SSE facts |
+| Marker/status/error/catalog SSE arrives before or after local return | apply normally through existing event owner | persisted/event fact |
+| Stop before provider release | `/abort` posts without waiting for summarize response; existing upstream cancellation behavior applies | Runner and events |
+| B admitted before compaction task selection | summary input excludes M/B and summary parent is M | containing-message owner |
+| B admitted after the active run's published final-read boundary | exactly one coalesced successor drain processes B | existing Runner |
+| Busy publication fails or an Idle publication overlaps accepted successor work | no provider run starts without successful Busy publication; failure settles the start; stale Idle cannot overwrite or retire current accepted work | existing Runner reservation and status owner |
+| Summary(M), replay/continuation, or Subtask output physically follows B | persisted/catalog order remains authoritative, but model-consumption projection places only canonically or typed-server-proven M-owned continuity next to M before B; caller metadata cannot qualify a carrier; loop does not treat B as answered; response(B) follows | canonical links plus typed server provenance and owner-adjacent model order |
+| Caller creates or updates a text part with provenance-like metadata or attempts to send server provenance through a public mutation DTO | metadata remains opaque and non-authoritative; public DTO does not accept the protected field; stored server provenance is preserved | public input schema and trusted internal writer boundary |
+| Fork/export/import carries typed provenance | fork remaps included message/part references; export round-trips; import accepts absence but validates every present cross-reference before persistence | typed persisted schema plus full-dataset validation |
+| LiveSmoke Compact returns while session is still pre-event Ready | smoke waits for a new marker/compaction identity before terminal Ready/region acceptance | persisted/event/catalog facts |
+| Marker write partially fails or duplicate Compact is issued | current upstream behavior remains; no new protocol guesses or repairs | ordinary persisted facts |
+
+## Selected Causal Signature And Reduction Check
+
+- **Stable baseline:** exact command text should not reappear while admitted/possibly admitted compaction continues; Stop must remain callable; B must not be summarized or swallowed.
+- **Plan v3 causal shape:** new async endpoint + exact acknowledgement + atomic marker protocol + tri-state Controls contract + response freshness + Runner repair + marker ownership.
+- **Patch current shape:** detach the existing completion-waiting request from Compact's public/UI lifetime, observe it safely, release the existing mutation lease, and fix only the source-proven Runner/owner races.
+- **Subtract optional machinery:** remove the route, generated API, atomic event batch, unsettled-marker invariant, terminal settlement protocol, tri-state result, external capability change, alias reservation, response hint/fence, duplicate suppression, and related test matrix.
+- **Reimplement only the affected mechanism:** a Controls-only fire-and-forget still leaves Runtime holding Stop's lock; releasing the lock while continuing to await still restores on timeout; a marker-SSE waiter adds correlation/liveness machinery absent upstream. The selected Runtime detach is the smallest mechanism that changes both false failure and Stop blocking.
+- **Owner-only counterexamples:** correcting persisted `parentID` and loop exit without correcting model-consumption order still permits `[M, B, summary(M)]`; moving summary alone still permits `[M, summary(M), B, replay(A)]`. In either case B can be semantically passed over while identity assertions appear correct.
+- **Metadata-authority counterexample:** if replay/continuation ownership comes from ordinary `TextPart.metadata`, a public prompt or part update can forge `compaction_owner_marker_id`/`source_message_id` and make unrelated content look server-owned. Exact payload comparison does not fix that authority failure and also aliases identical Subtasks.
+- **Smallest owner/order repair:** preserve persisted/catalog order, add a narrow typed server-provenance seam at the existing internal producers, exclude it from public mutation DTOs, and apply only the owner-adjacent model-consumption projection reached by CompactionPart/SubtaskPart and proven continuity. No durable reorder, queue, protocol, or second lifecycle owner is required.
+- **Different testable prediction:** provider completion can remain held beyond the transport deadline while Compact's public task is already complete, the command remains consumed, attachments remain, and `/abort` is observed. After interleaved B, the next provider input sees owner output before B and produces response(B). No new server route is called.
+- **Reduction verdict:** passed after first-wave review. The new endpoint is not required. The retained synchronization work is independently source-evidenced at the Runner terminal handoff and the containing-owner plus owner-adjacent model-consumption boundary.
+
+## Earliest Falsifying Proof Gates
+
+The user-locked execution shape is one implementation phase followed by one QA phase. G1–G4 remain the earliest executable falsifiers, but the source-only implementation pass produces a provisional whole-unit candidate rather than claiming test-first acceptance. QA inherits that candidate, implements/runs G1–G4 first, repairs production or test defects inside the same QA phase, and only then expands to contingent broad regression, artifact, documentation, provenance, and handoff work. No intermediate phase or partial source handoff is completion.
+
+1. **G1 — parent start/classification/lifecycle first:** at the direct transport boundary, prove a synchronous `HttpClient.SendAsync` throw faults Compact before start and permits unchanged-text restoration. Separately gate fake `/summarize` after request entry: require Compact's public task to complete, exact route/payload to be recorded, attachments to remain, command text to stay empty, and `/abort` to arrive before release. Deterministically exercise immediate non-2xx, non-2xx with lost body, no-status loss, observer timeout, 2xx headers, reset between classification/publication, disposal while pending, and multiple started Compact requests. Require status-first error text, atomic current-owner publication, no stale write/deadlock/unobserved fault, and no timeout/loss draft restoration, `LastError`, repair request, or state/catalog claim. This gates the parent implementation shape.
+2. **G2 — Runner terminal handoff:** use two deterministic boundaries. Before the active run's final read, admitted work may be consumed by that run or one coalesced successor. After a published final-read latch, admitted work cannot be credited to the current run and must execute in exactly one successor. Multiple late submissions coalesce into that successor; every completion-waiting submit awaits the successor that can include its admission; `prompt_async` remains completion-detached after persistence; cancellation settles active and pending successor callers; Busy publishes before provider work starts; Busy failure starts no work and settles admission; Idle cannot publish or retire over accepted active/successor work. Deliberately replace the existing test that asserts replacement work never runs. This gates Runner production changes; failure of the source-predicted post-read or publication-order race reopens only M4.
+3. **G3 — integrated A → M → B:** hold A, start synchronous summarize, wait for persisted M, admit B, then release A. Cover manual no-tail and retained-tail compaction plus automatic overflow ordinary replay, synthetic replay fallback, automatic no-replay continuation, repeated-compaction predecessor-summary forms, legacy absence, forged metadata, public update, fork, export, and import. Require summary model input to exclude M/B, replay source selection to remain bounded before M, every generated carrier to have the correct typed server provenance, and persisted/catalog identities to retain their current physical authority. Require forged metadata to have no ordering effect and public mutations to be unable to author/overwrite provenance. Require the subsequent provider input to place every proven M-owned summary/retained/replay/continuation carrier before B while treating B as the latest external instruction. Require reminders, staged context, plugin transforms, and assistant parent selection to target B rather than retained-tail A, replay(A), or compaction continuation, followed by an independent response parent B. No sleep, duplicate marker, new endpoint, polling, or durable reorder. This gates compaction owner/order completion and selected-sidecar proof.
+4. **G4 — Subtask containing-owner sibling:** place two payload-identical SubtaskParts under containing user M, admit later B before task selection, and cover ordinary and command-bearing SubtaskPart. Require each subtask assistant/tool result and synthetic continuation to bind to the exact originating `SubtaskPart.id` through canonical or typed server provenance rather than payload equality or proximity. Require containing-user model/variant and all task-owned output to remain owned/adjacent to M in model-consumption order before B, while B remains the latest external instruction and independently receives its response. Add forged-metadata and public-update negatives. This gates the reached sibling without broad task redesign.
+
+## Implementation Plan
+
+### Phase 1 — One complete source implementation pass
+
+1. Implement the full parent Compact lifecycle candidate in one pass: isolate Compact from the generic completion-waiting runtime-action path; retain current preflight, V1 route/payload, connection ownership, and all non-Compact behavior; add the direct-`SendAsync` start handoff, immediately owned catch-all observer/drain, status-first current-owned non-2xx publication, mutation-lock release, Stop concurrency, and reset/replacement/disposal ordering required by M2–M3.
+2. Implement both Compact composer transaction variants in the same pass: consume exact Compact text only, preserve attachments, restore unchanged text only on pre-start failure, and retain newer-draft, suggestions, history, focus, public/direct/palette, and non-Compact semantics.
+3. Implement the complete selected-sidecar correction in the same pass: one coalesced successor/current-idle-safe existing Runner with Busy/Idle publication ordered against committed ownership; containing-message ownership for CompactionPart/SubtaskPart; prefix-before-M summary input; owner-aware loop completion; exact Subtask output binding; typed server-provenance production/consumption; separate public input versus persisted/read schemas; fork/export/import handling; and pure owner-adjacent model-consumption ordering for summary, retained tail, ordinary/synthetic replay, no-replay continuation, Subtask output, and task-owned continuation while preserving persisted/Candidate-B catalog order. Remove the candidate's metadata-authority and payload-equality realization rather than retaining compatibility fallback paths.
+4. Update all three LiveSmoke Compact source paths so they baseline current marker/region identity before Compact and cannot accept stale pre-event Ready as post-Compact completion.
+5. Perform a source-only cleanup sweep across every changed mechanism before transfer: delete superseded Compact-specific awaited-response/recovery branches, obsolete no-replacement Runner realization, unused helpers/fields/imports, duplicate order/owner paths, stale comments, temporary adapters, compatibility shims, and dead refactor code. Preserve shared completion-waiting `/summarize`, ACP/generated-SDK behavior, generic non-Compact runtime-action code, event/SSE/Candidate-B authority, and historical plan evidence.
+6. Hand the complete provisional source candidate to QA in the same retained worktree with no partial-completion claim. Do not create an intermediate implementation commit; QA owns tests, executable validation, docs, final repairs, provenance updates, and the local upstream/parent handoff commits.
+
+### Phase 2 — One complete QA, repair, cleanup, and handoff pass
+
+1. Inspect the inherited whole-unit source candidate, then add/replace and run G1–G4 first. G1 covers direct-start, detach, Stop, classification, repeated starts, reset/replacement/disposal, and both composer paths; G2 replaces the obsolete no-replacement contract with exact pre/post-final-read successor and Busy/Idle publication semantics; G3 covers every manual/automatic replay/continuation/predecessor A → M → B form plus provenance mutation/fork/import boundaries; G4 covers exact ordinary and command-bearing Subtask ownership/order without payload-equality matching. Repair any production or test defect inside this same QA phase before proceeding.
+2. Complete focused parent and upstream non-regression coverage for synchronous `/summarize`, ACP, generated SDK, `prompt_async`, command/shell/commit, automatic/repeated compaction, catalog/projection, provider errors, cancellation, different-session concurrency, unrelated runtime actions, all direct Compact callers, and all three LiveSmoke transitions.
+3. Run a final cleanup and source-gap review after the focused proofs pass: require zero new warnings, no unresolved/conflict markers, no stale references to removed semantics, no unused Compact-only code, no duplicate observer/Runner/order owner, no unrequested endpoint/flag/shim, and no test weakened or deleted merely to accommodate the refactor. Retain a test only when it protects a current contract; intentionally replace tests that encode the two corrected defects or completion-era Compact behavior.
+4. Update `docs/reference/control-contract.md`, `docs/reference/desktop-parity-seams.md`, `docs/reference/compatibility-versioning.md`, `docs/architecture/current-state.md`, and `plans/README.md`; update `docs/reference/transcript-projection.md` only if its locked owner/order wording needs clarification. Advance both operational source pins, the parent gitlink, `docs/decisions/2026-05-03-repo-sidecar-version-lock-policy.md`, and `docs/decisions/2026-07-16-exact-dev-sidecar-immutable-launch.md` without rewriting historical evidence or adding a generated endpoint/API.
+5. Commit clean upstream work on one task-scoped `avalonia/...` branch, record its exact local gitlink in the parent candidate, build/provision the exact current-RID selected artifact, run focused/broad validation and every required slow-risk route, reconcile the flat and manual-blocker ledgers, and create the final local parent handoff commit. Publication remains a later authorized closeout, not another implementation or QA phase.
+
+## Acceptance Criteria
+
+1. Compact reports local start only after direct `HttpClient.SendAsync` returns a response task; a synchronous start throw faults before handoff, while a started request calls the existing `/summarize` route once and its public/control task returns before held provider completion.
+2. Exact typed/selected command text stays consumed after request start; existing attachments remain; pre-start failure restores only unchanged text; newer draft state always wins.
+3. A held summarize response and observer deadline do not block `/abort`, restore the command, set a false compaction failure, or trigger a repair read.
+4. A 2xx response applies no local state or body parsing; marker, summary, provider/session errors, status, and catalog remain persisted/event-owned.
+5. Actual non-2xx status publishes one atomically current-owned sanitized request error even if its body is unavailable; no-status loss, timeout, and lifecycle retirement are non-authoritative and set no `LastError`; no post-start result restores text or claims provider completion.
+6. Every started request is caught and included in the drain. Reset/replacement cannot race an old request-error write into a new session, and disposal closes admission, releases locks, then cancels/drains observers before transport teardown without deadlock or unobserved fault.
+7. A → M → B produces summary(M) from the prefix before M; persisted/catalog order remains unchanged; subsequent provider input places every canonically or typed-server-proven M-owned summary/retained/replay/continuation carrier before B, treats B as the latest external instruction and assistant parent, and later produces response(B). B is not included, rebound, semantically passed over, or swallowed across manual, automatic replay/continue, or repeated-predecessor forms.
+8. Pre-final-read admissions are drained by the active Runner or one coalesced successor; every post-final-read admission is drained by exactly one successor; Busy precedes provider work, Busy failure starts no work, stale Idle cannot cover accepted work, and retirement, completion waiting, prompt_async detachment, and cancellation remain coherent.
+9. SubtaskPart remains owned by its containing message when B arrives later; even payload-identical tasks bind output and synthetic continuation to the exact originating task identity through canonical or typed server provenance, remain owner-adjacent before B in model-consumption order, and leave B independently answerable.
+10. Existing synchronous `/summarize`, ACP, generated SDK, `/prompt_async`, automatic compaction, and unrelated actions retain current contracts; LiveSmoke waits on new persisted/event/catalog authority instead of stale Ready.
+11. Current external capability/fallback, argument-bearing aliases, public/palette composer behavior, and non-Compact draft transactions remain unchanged.
+12. No `summarize_async`, Compact tri-state, atomic marker protocol, unsettled-marker state, retry, polling, response hint, provisional descriptor, second Runner/reducer, or transport-deadline increase is added.
+13. Current authority docs, both operational pins, upstream commit, parent gitlink, exact selected artifact proof, validation, ledgers, and local commits agree; historical plan identities remain historical.
+14. The final diff contains no superseded Compact-specific code, obsolete Runner no-replacement realization, unused refactor helper/field/import, duplicate synchronization/order owner, temporary compatibility shim, stale current documentation, or weakened regression test. Shared synchronous and non-Compact code remains only where an audited current caller requires it.
+15. Persisted/read continuity provenance is typed and server-owned; general metadata is never an ownership source; prompt/create/public-update DTOs cannot write provenance; internal updates preserve it; fork remaps it; export round-trips it; import validates it; legacy absence remains decodable without metadata fallback.
+
+## QA Source And Prevalidation Record
+
+- G1 parent direct-start, Stop-before-release, response classification, observer drain, reset/replacement/disposal, repeated-start, and composer restoration/attachment coverage is implemented and passed the focused Runtime prevalidation selection `16/16`.
+- G2 Runner terminal-boundary, coalesced-successor, Busy/Idle publication, retirement, cancellation, and completion-waiting coverage passed in the final changed upstream focused set.
+- G3 compaction owner/prefix/summary/replay/continuation/current-B/provenance/fork/export/import coverage passed in the final changed upstream focused set.
+- G4 ordinary, command-bearing, payload-identical, exact-Subtask-output/current-B/provenance coverage passed in the final changed upstream focused set.
+- Interchange/public mutation and plugin authority proof passed. The final malicious `experimental.chat.messages.transform` test attempts trusted-carrier in-place mutation, duplicate identity/wrong owner, top-level Text/Tool provenance, prompt/command content, and nested completed-tool attachment provenance while retaining ordinary metadata and persisted B ownership.
+- Final upstream changed set passed `323`, skipped `2`, failed `0` across 11 OpenCode test files; changed core proof passed `4/4`. Core, opencode, app, plugin, and SDK package typechecks passed. The canonical SDK generator passed twice with a byte-identical second-run diff and no generated delta. Prettier passed all changed TypeScript/TSX/JSON files.
+- Parent prevalidation also passed Controls Composer `74/74`, deterministic LiveSmoke `30/30`, and a Runtime-test project compile with `0` warnings and `0` errors. Exact selected artifact and all parent broad gates remain pending until the required committed parent candidate records this exact gitlink and both operational pins.
+
+## QA Failure And Rerun Ledger
+
+- Inherited historical failures remain preserved as repaired evidence: Bun absent from noninteractive PATH during generator attempts before documented existing-Bun reruns passed; G2 admission and prompt interruption timeouts; two broad upstream timeouts; Runner stale Idle and `Fiber.poll`; G1 notification `0` versus `1`; composer attachment/Share harness; import-graph/nullish/reset `Error` count; formatting; later body ellipsis/credential variants; and G3/G4 fixture, type, catalog, and pathspec failures. Each was reported by the prior sequential owner as repaired with exact reruns; this QA owner does not relabel those failures as passes or erase them.
+- Current QA first exact plugin proof: bare `bun` failed because the noninteractive PATH omitted the existing installation; rerun with the documented `$HOME/.bun/bin` fallback executed.
+- Current QA plugin fixture corrections: four exact runs failed on hidden pre-compaction A/assistant assumptions, race-sensitive provider-input indexing, and invalid malicious Tool model conversion. These were test-harness boundary defects; the final exact test passed `1/1` with `10` assertions and no production expansion.
+- Current QA opencode typecheck failed once because the deliberately forged nested File attachment field required an explicit test-only intersection; after repair, the exact plugin test and all five package typechecks passed.
+- Current QA Prettier pipeline failed once because a command-local PATH assignment did not reach `xargs`; the absolute existing `bunx` rerun passed.
+- Current QA final changed upstream set failed once in compaction-catalog pagination (`50` expected but nondeterministic same-millisecond ordering first reordered the page, then an exact rerun returned `47`). The reached fixture now assigns strictly increasing message timestamps; the exact rerun passed `1/1`, and the complete affected set then passed `323/323` with `2` skips.
+- Current QA initially launched four parent prevalidation commands concurrently despite shared build outputs; Runtime passed with a copy retry warning, while Controls, LiveSmoke, and Runtime-test compile failed on `AVLN9999`/MSBuild file contention. Those transport-tainted results were rejected. Strictly serialized reruns passed Runtime `16/16`, Controls Composer `74/74`, LiveSmoke `30/30`, and compile `0` warnings/errors.
+- No current failure changed the selected causal signature or required new production machinery. Reduction Check remains not-triggered.
+
+## Validation Strategy
+
+All executable tests, artifact builds, documentation validation, cleanup verification, defect repair, and commits occur in Phase 2 as one QA closure pass over the complete Phase 1 source candidate. The subdivisions below are proof groups within that single QA phase, not additional implementation or QA phases.
+
+### Upstream focused proof
+
+- G2 pre-read/post-read/finish/idle-retirement/coalesced-successor/completion-wait/cancel tests, including deliberate replacement of the old no-replacement contract test;
+- G3 HTTP/provider-latched A → M → B tests for manual no-tail/retained-tail, automatic ordinary replay, synthetic replay fallback, automatic no-replay continuation, and repeated predecessor summary, with summary/replay-source bounds, typed provenance, forged-metadata/public-update negatives, fork/export/import/legacy coverage, subsequent-provider-input ordering, reminders/staged-context/plugin/assistant-parent targeting, persisted/catalog identity, and response-parent assertions;
+- G4 deterministic ordinary, command-bearing, and payload-identical SubtaskPart containing-message/later-user tests with exact task identity, typed provenance, forged-metadata negatives, synthetic-continuation ordering, provider-input, and response-parent assertions;
+- existing Runner ensureRunning/submit/commit/shell/cancel suites;
+- existing synchronous summarize, ACP Compact, prompt_async, active-follow-up, manual-compaction-and-Stop, automatic/overflow/replay/continue, repeated compaction, metadata/catalog, SubtaskPart, and disposal tests;
+- formatting and package typecheck per upstream policy; inspect generated/API schema impact from the deliberate public part-update input narrowing and retain only required generated deltas.
+
+### Parent focused proof
+
+- G1 direct-start synchronous throw, exact existing route/payload, early return, lock release, Stop-before-response, repeated starts, observer deadline normalization, and zero repair reads;
+- 2xx headers without body dependency; non-2xx status with available/lost body; no-status loss; reset between classification/publication; replacement; pending-observer disposal/drain; atomic/no-deadlock/no-stale publication;
+- exact/alias direct submit plus Enter/Tab/click suggestion paths, preserved attachments, pre-start restoration, post-start non-restoration, newer draft, history/focus/error routing, and `/compact now` fallback;
+- command-palette/public Compact composer non-mutation;
+- non-Compact runtime-action response/result/restoration non-regression;
+- all three LiveSmoke Compact callers synchronized on new marker/region authority before terminal Ready/region acceptance;
+- existing marker/summary/failure/catalog/current-seam, repeated-region, predecessor/replay/continuation, and active-follow-up projection tests.
+
+### Exact selected-sidecar proof
+
+- Extend deterministic fake-provider smoke with readiness/release gates: hold provider completion, require Compact's caller to return and Stop to post before release, then inspect marker/summary/B/catalog identities without judging prose.
+- Run matching `Risk=RuntimeSidecar` tests through `bash scripts/run-slow-tests-with-sidecar.sh`; run all-slow when test-selection policy requires it.
+- Source/fake-transport proof is supplemental; the exact selected artifact is mandatory for route/Runner claims.
+
+### Broad repository proof
+
+- appropriate zero-warning solution build;
+- `bash scripts/run-fast-tests.sh`;
+- every matching slow-risk group and all-slow when required;
+- `git diff --check`, conflict/unresolved-index scans, stale route/contract/current-authority pin scans, exact gitlink/resolver/SidecarEnsure equality, intentional historical-plan identity retention, parent/upstream cleanliness, and secret/private-data review;
+- Windows `Risk=RuntimeWslLifecycle` and Windows-native visual launch: `not run` from WSL; no new visual affordance is planned.
+
+## Assumptions And Proof Disposition
+
+| Assumption | Planning state | Required proof |
+| --- | --- | --- |
+| TUI and shared app detach Compact from command completion. | proven from exact selected source | source non-regression only |
+| Desktop has no separate compaction transport. | proven from exact selected source | source non-regression only |
+| Existing `/summarize` starts Runner work in instance scope before provider completion. | proven from source | G1/exact sidecar |
+| Cancelling the HTTP waiter does not own/cancel the Runner. | source-supported | G1 deadline plus selected-sidecar proof |
+| Direct `HttpClient.SendAsync` return is the strongest available local-start boundary without a new protocol. | proven from .NET/current transport shape | G1 synchronous-throw/request-entry proof |
+| Status-first response classification can retain non-2xx identity when body reading fails. | source-supported; implementation proof required | G1 status/body-loss matrix |
+| One bounded observer settlement chain can close admission and drain after locks release, before transport disposal. | implementation proof required | G1 repeated/reset/dispose/deadlock matrix |
+| Request-error publication can recheck ownership atomically with state mutation and captured notification. | implementation proof required | G1 reset-between-classification/publication proof |
+| Runner can express one coalesced successor without another owner. | implementation proof required | G2 |
+| `CompactionPart.messageID` is the canonical marker owner. | proven from schema/current projection | G3 |
+| Prefix filtering can preserve existing model order while excluding M/B. | implementation proof required | G3 model-input assertion |
+| Owner-adjacent model-consumption projection can place completed summary/task plus automatic retained/replay/continuation continuity before B using canonical links and typed server provenance, without trusting metadata, rewriting persisted/catalog order, or creating another lifecycle owner. | human decision locked; implementation proof required | strengthened G3/G4 provenance, mutation-boundary, subsequent-provider-input, and catalog assertions |
+| Persisted/read schemas can expose typed provenance while prompt/create/public-update inputs cannot author it and internal updates preserve it. | source seam proven; implementation proof required | schema decode/encode, endpoint contract, forged-write, and internal-update tests |
+| Fork/export/import can preserve valid provenance without dangling or cross-session identities, while legacy absence remains valid. | source seam proven; implementation proof required | precomputed remap, round-trip, malformed/dangling import rejection, and legacy decode tests |
+| Existing SSE/event reducers are sufficient completion truth. | proven from current implementation | focused/broad non-regression |
+| LiveSmoke can replace immediate Ready with new marker/region authority without product polling. | proven from controlled caller/current catalog APIs | focused LiveSmoke tests plus selected artifact |
+
+## Coverage Register
+
+| Obligation | Evidence boundary | State |
+| --- | --- | --- |
+| TUI command/draft/request/Stop/events | command, keymap, autocomplete, SDK, prompt, sync | covered |
+| Desktop/shared app command/draft/request/Stop/events | shared app command/context/prompt/sync plus Desktop renderer | covered |
+| Alternate route/API inventory | summarize, prompt_async, v2 compact, TUI control, ACP | covered |
+| Parent draft/runtime/transport/Stop/lifecycle | both composer transactions, direct start, status classification, atomic publication, mutation, deadline, reset/dispose/drain | implemented; focused parent prevalidation execution pending |
+| Runner terminal handoff | Runner state, SessionRunState map/idle, active admissions | G2 source proof passed; selected-artifact proof pending |
+| Marker owner/prefix/model order/A→M→B | latest, run loop, compaction, reminders, staged context, plugin transform, retained tail, ordinary/synthetic replay, no-replay continuation, repeated predecessor, SubtaskPart, persisted/catalog projection | G3/G4 and malicious plugin source proof passed; selected-artifact proof pending |
+| Typed provenance authority | persisted/read schema, prompt/create input, public part update, internal update, compaction/Subtask producers, projection consumers, fork, CLI export, ShareNext sync, import, legacy absence | implementation, interchange, plugin, fork/export/import, and legacy source proof passed |
+| Candidate B/catalog coherence | current persisted/event projection | source non-regression passed; parent and selected-artifact proof pending |
+| Controlled Compact callers | Controls, Runtime tests, three LiveSmoke paths | implemented; focused parent and final-tree proof pending |
+| Selected artifact/provenance/handoff | resolver pin, SidecarEnsure pin, current docs/decisions, gitlink/workflow | exact identity reconciled to `8eebef0d4`; committed candidate/artifact/runtime proof pending |
+
+## Flat Done Ledger
+
+- [x] Re-read current workflow, product, plan-routing, parity, compaction, and validation authority.
+- [x] Re-verify the retained exclusive plan-artifact worktree and exact selected upstream baseline.
+- [x] Deep-trace selected TUI compaction command, draft, request, Stop, events, and follow-ups.
+- [x] Deep-trace shared app and Desktop compaction command, draft, request, Stop, events, and follow-ups.
+- [x] Inventory summarize, prompt_async, v2 compact, TUI control, ACP, Runner, and marker-owner seams.
+- [x] Trace the minimum safe OpenCodeAvalonia background-observer/lifecycle realization.
+- [x] Compare current Plan v3 against direct parity and run the Reduction Check.
+- [x] Remove custom-route, tri-state, atomic-marker, settlement, freshness, and external-capability machinery from current scope.
+- [x] Retain and isolate the two source-proven Runner and marker-owner correctness repairs.
+- [x] Freeze and independently review Plan v4.
+- [x] Admit PV4-P1–P3: direct-start/classification/lifecycle, falsifying Runner proof, and controlled-caller/current-identity closure.
+- [x] Reconcile the findings into Plan v5 without restoring removed Plan v3 machinery.
+- [x] Target-verify the Plan v5 corrections.
+- [x] Record final planning saturation and implementation handoff.
+- [x] Run a fresh deep source-review wave across comprehensive, parent lifecycle, selected-sidecar, event-edge, and proof-quality boundaries.
+- [x] Admit the source-proven owner-adjacent model-consumption omission and repair A5, D6, M5, G3, G4, implementation, acceptance, and proof coverage without adding durable state or another owner.
+- [x] Target-verify the Plan v6 parent lifecycle and proof closure, and identify the remaining automatic replay/continuation owner-order omission.
+- [x] Repair M-owned ordinary/synthetic replay, no-replay continuation, and repeated-predecessor G3 coverage without adding durable state or another owner.
+- [x] Target-verify the Plan v7 replay/continuation correction.
+- [x] Lock execution to one complete provisional source implementation phase followed by one complete QA/repair/cleanup/docs/artifact/handoff phase.
+- [x] Add explicit deletion criteria for superseded Compact-specific code, obsolete Runner behavior, duplicate owners, temporary shims, stale comments/docs, and unused refactor debris while preserving audited shared callers.
+- [x] Complete three source-candidate review barriers and reject arbitrary metadata plus payload-equality inference as an authoritative continuity-owner mechanism.
+- [x] Obtain and lock the human decision that continuity provenance is typed and server-owned, not caller-writable metadata.
+- [x] Map persisted `TextPart`, public `TextPartInput`, public full-part update, trusted internal update, fork, export, and import seams needed to implement that decision.
+- [x] Complete the upstream source implementation and G2–G4/interchange/provenance/fork/export/import proof at `9d6d26cc91a0921e499556d9f38f00aaf3133f23`.
+- [x] Add and pass the final malicious plugin-transform provenance proof plus deterministic catalog pagination repair in additive upstream commit `8eebef0d4195fc50afe6a1a0c25f31cd226cb74f`.
+- [x] Pass the final changed upstream focused set, five affected package typechecks, canonical generator twice with clean second run, and Prettier.
+- [ ] Commit the parent prevalidation candidate with exact gitlink, both pins, current docs, and reconciled Plan v8.
+- [ ] Run focused SidecarEnsure, forced exact selected-source build, selected-artifact RuntimeSidecar/RuntimeLifecycle, rebuild, fast, and all-slow proof.
+- [ ] Reconcile final evidence/current-state wording and create the clean parent handoff commit.
+
+## Manual Blocker And Bypass Ledger
+
+| Item | Status | Bypass | Required later disposition |
+| --- | --- | --- | --- |
+| TUI/Desktop parity investigation | exact selected-source paths traced; no app launch; Plan v4 findings repaired and Plan v5 targeted-verified | none | complete for implementation handoff; implementation source non-regression remains required |
+| Product implementation | source implementation and upstream proof complete at `8eebef0d4195fc50afe6a1a0c25f31cd226cb74f`; parent candidate remains uncommitted | none | run focused parent prevalidation and create exact-gitlink parent candidate |
+| Upstream/parent executable proofs | upstream G2–G4/interchange/plugin/focused/typecheck/generator/format proof passed; parent proof pending | none | mandatory focused parent, build, fast, matching risks, and all-slow validation |
+| Current-RID selected sidecar | exact source/pins reconciled; artifact not yet built or run for this identity | none | mandatory forced selected-source build and `Risk=RuntimeSidecar` proof |
+| Provider/LLM judgment | not required | none | deterministic gated fake provider only; never judge prose |
+| Windows UI/ManagedWsl lifecycle | operator-owned and `not run` from WSL | none | report `not run`; no visual claim |
+| Upstream publication | `not requested`; final selected commit is local-only | none | finish local upstream-plus-parent unit first; publish only on authorized closeout |
+
+## Residual Risks And Accepted Parity Limitations
+
+- There is deliberately no remote admission acknowledgement. A transport loss after local request start cannot prove whether the server admitted M. The command remains consumed, no retry occurs, and later ordinary facts are authoritative.
+- The 30-second detached observer may cancel its HTTP waiter while the instance-scoped Runner continues. This is the intended selected-client parity tradeoff and must be proven against the exact sidecar.
+- Current upstream marker message and part writes remain separate. A rare partial persistence failure is not repaired by this plan.
+- Current upstream permits repeated manual/automatic marker admissions and does not add a one-unsettled-marker invariant here.
+- Stop or failure before a summary assistant exists can leave a physical marker without a terminal summary. Current failure-without-collapse presentation remains authoritative; durable settlement is deferred hardening.
+- TUI silently ignores many summarize errors and shared app may produce an unhandled rejection. OpenCodeAvalonia improves only task observation/lifecycle hygiene; it does not add a new operation state model.
+- Legacy persisted/generated continuity records without typed provenance remain decodable, but only canonical structural links may establish ownership. The implementation deliberately does not reinterpret old arbitrary metadata as trusted provenance or add a backfill migration.
+
+## Expansion Options
+
+- Add exact remote compaction admission with a fixed async route only if a future caller explicitly requires proof stronger than selected TUI/Desktop parity.
+- Consider v2 session migration only as a separate project after native v2 Compact is available, its admission/execution/event contracts are pinned, and deterministic terminal-handoff and A → M → B proofs pass; current v2 presence or projection compatibility alone is insufficient.
+- Promote atomic marker-plus-part persistence, duplicate suppression, and durable cancellation/error settlement as one separately reviewed upstream consistency project.
+- Add idempotent operation identity or crash-time orphan recovery only with an explicit retry/recovery contract and accepted protocol/persistence complexity.
+- Standardize external endpoint Compact capability only after a verified external route contract; do not probe dynamically.
+
+## Review Record
+
+- Historical Plan v3 semantic hash: `ab539ff6c3c166ef856df64b5753626c754866dbbfc73cbb429521dfc1551c93`; targeted review `session-id-0033` verified that prior architecture before the user requested a parity-first reduction.
+- Comprehensive selected TUI/Desktop/server investigation: `session-id-0032`; result found no need for `summarize_async`, confirmed real A→M→B and Runner terminal-boundary defects, and classified atomic marker/settlement work as broader hardening.
+- Bounded parent lifecycle investigation: `session-id-0031`; result selected existing-route detach plus bounded observer normalization, one lifecycle drain, and Compact attachment preservation.
+- Frozen Plan v4 SHA-256 `87b1dcd0f735ca07143ec6073f25620236c300f97fa2260ec15e1015e51db4e1`; comprehensive review `session-id-0030` returned `verified-with-findings` and admitted PV4-P1–P3.
+- Plan v5 semantic delta: direct `HttpClient.SendAsync` start handshake; status-first response classification; atomic current-owner request-error publication; no-deadlock repeated-observer drain; post-final-read exactly-one-successor proof; deterministic Subtask sibling proof; LiveSmoke completion synchronization; and complete current pin/decision/doc inventory.
+- Frozen Plan v5 SHA-256 `925cec2499c605c6ae3f53a702b4c14ad25f1df66fa517779c2ce2d9223d0ca8`; targeted verification `session-id-0029` returned `targeted-verified` with no remaining findings, blockers, human decisions, expansion signals, or partial coverage.
+- Administrative saturation/receipt updates after verification changed no Plan v5 semantic decision, acceptance, mechanism, proof gate, scope, or implementation sequence.
+- The later concise implementation summary and explicit V1/v2 scope clarification restate the already-reviewed existing-route, no-new-API boundary and change no Plan v5 semantic decision, acceptance, mechanism, proof gate, or implementation sequence.
+- Deep source-review wave: comprehensive `session-id-0028`, parent lifecycle `session-id-0024`, selected-sidecar `session-id-0027`, event edge `session-id-0026`, and proof quality `session-id-0025`. The selected-sidecar lane completed and admitted one P1: parent/exit correction alone can still feed the provider `[M, B, summary(M)]`. The other broad lanes returned useful evidence but incomplete terminal coverage, so Plan v6 requires narrower targeted closure rather than claiming renewed saturation.
+- Plan v6 candidate remediation adds owner-adjacent model-consumption ordering while preserving persisted/catalog authority, strengthens G3/G4 to inspect subsequent provider input and same-mechanism Subtask forms, and adds no endpoint, polling, retry, durable reorder, queue, worker, or new state owner.
+- Plan v6 targeted wave: owner/order `session-id-0023`, parent lifecycle `session-id-0019`, event/catalog `session-id-0022`, proof/provenance `session-id-0021`, and comprehensive closure `session-id-0020`. Parent lifecycle and proof/provenance targeted-verified. Owner/order and event/catalog independently admitted the same P1: summary adjacency alone leaves automatic replay/continuation physically after B and able to become the latest semantic user. The broader closure lane missed that concrete automatic form, so the narrower duplicate finding controls remediation.
+- Plan v7 candidate extends the existing pure model-consumption correction to M-owned ordinary replay, synthetic replay fallback, automatic no-replay continuation, and repeated predecessor-summary forms using existing owner metadata. It preserves current persistence, Candidate B catalog identities, event authority, and no-polling behavior.
+- Frozen Plan v7 semantic candidate SHA-256 `239a7170b03f69fbcda64a74e54389505da40455d2bdd4a2fadee77a4b588294`; targeted replay/continuation verification `session-id-0018` returned `targeted-verified` with no findings, blockers, decisions, or partial coverage. The verification confirmed the repaired A5/A7 mechanism cannot fail while strengthened G3 predicates pass and requires no new state, durable reorder, protocol, or lifecycle owner.
+- Administrative Plan v7 saturation, receipt, and next-action updates after targeted verification change no semantic decision, acceptance, mechanism, proof gate, scope, or implementation sequence.
+- Sidecar-first simplification review: broad investigation `session-id-0017` established the full producer-to-consumer comparison but ended before synthesis; fresh bounded Reduction Check `session-id-0016` returned `targeted-verified`. It confirmed the timeout/Stop symptom is a Runtime lifecycle mismatch against a valid completion-waiting external route, while Runner handoff and containing-owner/model-order defects are independent mandatory sidecar corrections. Changing `/summarize`, adding an async endpoint or mode, adding durable admission acknowledgment, or migrating to unavailable v2 Compact would move or enlarge total current-scope complexity and would delete no event/catalog/SampleHost machinery beyond Plan v7. Exact Plan v7 semantic delta: none.
+- The user-locked two-phase execution consolidation replaces the prior mechanism-by-mechanism implementation phases with one source implementation pass and one QA closure pass. It preserves every reviewed acceptance, mechanism, G1–G4 predicate, exact-artifact requirement, documentation/provenance obligation, and local handoff requirement; only execution ownership/sequencing is consolidated. QA starts with G1–G4 and may repair production defects before broad expansion, so no unvalidated implementation candidate is treated as completion. Explicit cleanup acceptance now rejects dead/superseded code and compatibility debris rather than retaining parallel refactor paths.
+- Three later source-candidate review barriers disproved six source-ready claims. The third barrier found no distinct safe route while arbitrary metadata remained the proposed ownership authority and identified five remaining P1 groups: Runner Busy publication ordering, current-turn/reminder targeting, provenance authority, exact Subtask-output matching, and Compact attachment preservation. The user resolved the only product-level choice by selecting typed server-owned provenance and requested that it be locked before implementation resumes.
+- Plan v8 records that lock. It keeps Plan v7's observable lifecycle, V1 route, physical/catalog authority, and no-new-worker boundary, but replaces metadata-key and payload-equality ownership with canonical links plus protected typed provenance; narrows public mutation input accordingly; and adds fork/export/import/legacy proof. Exact internal type/member names remain implementation-revisable because the locked contract is ownership authority and behavior, not a particular spelling.

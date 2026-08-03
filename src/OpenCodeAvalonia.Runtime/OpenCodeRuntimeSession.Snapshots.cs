@@ -89,12 +89,14 @@ public sealed partial class OpenCodeRuntimeSession
         var transitionCancellationToken = _disposeCts.Token;
         var receiptChangeKind = OpenCodeSessionChangeKind.None;
         var snapshotBaselineOwnership = default(RuntimeEventConnectionOwnership);
+        CompactRequestObserverRetirement? compactRequestObserverRetirement = null;
         try
         {
             try
             {
                 await _eventApplicationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
                 eventApplicationLockAcquired = true;
+                compactRequestObserverRetirement = RetireCompactRequestObservers();
                 await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
                 OpenCodeGlobalEventSubscription? retiredEventSubscription;
                 try
@@ -296,12 +298,39 @@ public sealed partial class OpenCodeRuntimeSession
         }
         finally
         {
-            if (eventApplicationLockAcquired)
+            try
             {
-                _eventApplicationLock.Release();
+                if (eventApplicationLockAcquired)
+                {
+                    _eventApplicationLock.Release();
+                }
+                if (compactRequestObserverRetirement is not null)
+                {
+                    ReplaceCompactRequestObservers(compactRequestObserverRetirement);
+                }
             }
-            _sessionLifecycleLock.Release();
-            EndNotificationSuppression();
+            finally
+            {
+                try
+                {
+                    EndNotificationSuppression();
+                }
+                finally
+                {
+                    _sessionLifecycleLock.Release();
+                    if (acquireMutation)
+                    {
+                        mutation.Dispose();
+                    }
+                    if (compactRequestObserverRetirement is not null)
+                    {
+                        // Initialization calls this method under its outer mutation lease,
+                        // before any Compact request can be admitted. That unowned path keeps
+                        // the outer lease and only releases lifecycle ownership here.
+                        await DrainCompactRequestObserversAsync(compactRequestObserverRetirement).ConfigureAwait(false);
+                    }
+                }
+            }
         }
     }
 

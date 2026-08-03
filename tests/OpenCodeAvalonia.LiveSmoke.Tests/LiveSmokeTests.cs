@@ -268,6 +268,219 @@ public sealed class LiveSmokeTests
     }
 
     [Fact]
+    public void CompactionCompletionRejectsStaleReadyAndRepeatedBaselineIdentities()
+    {
+        var baseline = new Program.LiveSmokeCompactionBaseline(
+            new HashSet<string>(["marker-1"], StringComparer.Ordinal),
+            new HashSet<string>(["region-1"], StringComparer.Ordinal));
+
+        var observation = Program.LiveSmokeCompactionCompletion.Observe(
+            baseline,
+            Program.LiveSmokeCompactionObservation.Empty,
+            OpenCodeSessionState.Ready,
+            isBusy: false,
+            new HashSet<string>(["marker-1"], StringComparer.Ordinal),
+            new HashSet<string>(["region-1"], StringComparer.Ordinal),
+            lastError: null);
+
+        Assert.False(observation.ObservedMarker);
+        Assert.False(observation.ObservedRegion);
+        Assert.False(observation.IsComplete);
+    }
+
+    [Fact]
+    public void CompactionCompletionAcceptsNewMarkerAtTerminalReadyWithoutTransientActivity()
+    {
+        var baseline = new Program.LiveSmokeCompactionBaseline(
+            new HashSet<string>(StringComparer.Ordinal),
+            new HashSet<string>(StringComparer.Ordinal));
+        var markerIds = new HashSet<string>(["marker-2"], StringComparer.Ordinal);
+
+        var running = Program.LiveSmokeCompactionCompletion.Observe(
+            baseline,
+            Program.LiveSmokeCompactionObservation.Empty,
+            OpenCodeSessionState.Running,
+            isBusy: true,
+            markerIds,
+            new HashSet<string>(StringComparer.Ordinal),
+            lastError: null);
+        var ready = Program.LiveSmokeCompactionCompletion.Observe(
+            baseline,
+            running,
+            OpenCodeSessionState.Ready,
+            isBusy: false,
+            markerIds,
+            new HashSet<string>(StringComparer.Ordinal),
+            lastError: null);
+
+        Assert.True(running.ObservedMarker);
+        Assert.True(running.ObservedRunActivity);
+        Assert.False(running.IsComplete);
+        Assert.True(ready.IsComplete);
+    }
+
+    [Fact]
+    public async Task CompactionWaitSubscribesBeforeStartAndAcceptsCoalescedMarkerReadyThenUnsubscribes()
+    {
+        EventHandler<OpenCodeSessionChangedEventArgs>? changed = null;
+        var subscriptions = 0;
+        var unsubscriptions = 0;
+        var state = new Program.LiveSmokeCompactionSnapshot(
+            OpenCodeSessionState.Ready,
+            false,
+            new HashSet<string>(["marker-1"], StringComparer.Ordinal),
+            new HashSet<string>(["region-1"], StringComparer.Ordinal),
+            null);
+
+        await Program.LiveSmokeCompactionCompletion.WaitAsync(
+            new Program.LiveSmokeCompactionBaseline(state.MarkerIds, state.RegionIds),
+            () => state,
+            _ =>
+            {
+                Assert.NotNull(changed);
+                state = state with
+                {
+                    MarkerIds = new HashSet<string>(["marker-1", "marker-2"], StringComparer.Ordinal),
+                };
+                changed?.Invoke(this, new OpenCodeSessionChangedEventArgs(OpenCodeSessionChangeKind.Transcript));
+                return Task.CompletedTask;
+            },
+            handler =>
+            {
+                subscriptions++;
+                changed += handler;
+            },
+            handler =>
+            {
+                unsubscriptions++;
+                changed -= handler;
+            },
+            CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(1));
+
+        Assert.Equal(1, subscriptions);
+        Assert.Equal(1, unsubscriptions);
+        Assert.Null(changed);
+    }
+
+    [Fact]
+    public void CompactionCompletionAcceptsNewAuthoritativeRegionAndPropagatesFault()
+    {
+        var baseline = new Program.LiveSmokeCompactionBaseline(
+            new HashSet<string>(["marker-1"], StringComparer.Ordinal),
+            new HashSet<string>(["region-1"], StringComparer.Ordinal));
+        var completed = Program.LiveSmokeCompactionCompletion.Observe(
+            baseline,
+            Program.LiveSmokeCompactionObservation.Empty,
+            OpenCodeSessionState.Ready,
+            isBusy: false,
+            new HashSet<string>(["marker-1"], StringComparer.Ordinal),
+            new HashSet<string>(["region-1", "region-2"], StringComparer.Ordinal),
+            lastError: null);
+
+        Assert.True(completed.ObservedRegion);
+        Assert.True(completed.IsComplete);
+        var error = Assert.Throws<InvalidOperationException>(() => Program.LiveSmokeCompactionCompletion.Observe(
+            baseline,
+            completed,
+            OpenCodeSessionState.Faulted,
+            isBusy: false,
+            baseline.MarkerIds,
+            baseline.RegionIds,
+            "compaction failed"));
+        Assert.Equal("compaction failed", error.Message);
+    }
+
+    [Fact]
+    public async Task CompactionWaitUsesChangedNotificationsForMarkerActivityThenReady()
+    {
+        EventHandler<OpenCodeSessionChangedEventArgs>? changed = null;
+        var state = new Program.LiveSmokeCompactionSnapshot(
+            OpenCodeSessionState.Ready,
+            false,
+            new HashSet<string>(["marker-1"], StringComparer.Ordinal),
+            new HashSet<string>(["region-1"], StringComparer.Ordinal),
+            null);
+        var started = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var wait = Program.LiveSmokeCompactionCompletion.WaitAsync(
+            new Program.LiveSmokeCompactionBaseline(state.MarkerIds, state.RegionIds),
+            () => state,
+            _ =>
+            {
+                started.SetResult(true);
+                return Task.CompletedTask;
+            },
+            handler => changed += handler,
+            handler => changed -= handler,
+            CancellationToken.None);
+
+        await started.Task;
+        Assert.False(wait.IsCompleted);
+        state = state with
+        {
+            State = OpenCodeSessionState.Running,
+            IsBusy = true,
+            MarkerIds = new HashSet<string>(["marker-1", "marker-2"], StringComparer.Ordinal),
+        };
+        changed?.Invoke(this, new OpenCodeSessionChangedEventArgs(OpenCodeSessionChangeKind.State));
+        await Task.Yield();
+        Assert.False(wait.IsCompleted);
+        state = state with { State = OpenCodeSessionState.Ready, IsBusy = false };
+        changed?.Invoke(this, new OpenCodeSessionChangedEventArgs(OpenCodeSessionChangeKind.State));
+
+        await wait.WaitAsync(TimeSpan.FromSeconds(1));
+        Assert.Null(changed);
+    }
+
+    [Fact]
+    public async Task CompactionWaitAcceptsNewRegionButExcludesRepeatedBaselineAndPropagatesFault()
+    {
+        EventHandler<OpenCodeSessionChangedEventArgs>? changed = null;
+        var baseline = new Program.LiveSmokeCompactionBaseline(
+            new HashSet<string>(["marker-1"], StringComparer.Ordinal),
+            new HashSet<string>(["region-1"], StringComparer.Ordinal));
+        var state = new Program.LiveSmokeCompactionSnapshot(
+            OpenCodeSessionState.Ready,
+            false,
+            new HashSet<string>(["marker-1"], StringComparer.Ordinal),
+            new HashSet<string>(["region-1"], StringComparer.Ordinal),
+            null);
+        var wait = Program.LiveSmokeCompactionCompletion.WaitAsync(
+            baseline,
+            () => state,
+            _ => Task.CompletedTask,
+            handler => changed += handler,
+            handler => changed -= handler,
+            CancellationToken.None);
+
+        Assert.False(wait.IsCompleted);
+        changed?.Invoke(this, new OpenCodeSessionChangedEventArgs(OpenCodeSessionChangeKind.Transcript));
+        await Task.Yield();
+        Assert.False(wait.IsCompleted);
+        state = state with { RegionIds = new HashSet<string>(["region-1", "region-2"], StringComparer.Ordinal) };
+        changed?.Invoke(this, new OpenCodeSessionChangedEventArgs(OpenCodeSessionChangeKind.Transcript));
+        await wait.WaitAsync(TimeSpan.FromSeconds(1));
+        Assert.Null(changed);
+
+        EventHandler<OpenCodeSessionChangedEventArgs>? faultChanged = null;
+        state = state with
+        {
+            State = OpenCodeSessionState.Faulted,
+            RegionIds = baseline.RegionIds,
+            LastError = "compaction fault",
+        };
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Program.LiveSmokeCompactionCompletion.WaitAsync(
+                baseline,
+                () => state,
+                _ => Task.CompletedTask,
+                handler => faultChanged += handler,
+                handler => faultChanged -= handler,
+                CancellationToken.None));
+        Assert.Equal("compaction fault", error.Message);
+        Assert.Null(faultChanged);
+    }
+
+    [Fact]
     public void HelpDoesNotRequirePrompt()
     {
         Assert.True(LiveSmokeOptions.TryParse(["--help"], out var options, out var error), error);

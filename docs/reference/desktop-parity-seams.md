@@ -76,6 +76,7 @@ Do now for first release:
 - match upstream runtime approval, question, permission, cancellation, and safety semantics while keeping policy/dialog ownership host-mediated;
 - surface OpenCode-owned tool/action activity and results without adding host tool mediation;
 - preserve file search, `@` mentions, prompt attachments, runtime `/` commands, private runtime-action aliases, `/new`, and one-shot `!` within the current C# composer resolver;
+- match selected TUI/Desktop Compact lifecycle on the existing `/summarize` route: exact `/compact` or `/summarize` text clears after local request start, attachments remain, provider completion does not hold the control task or Stop, and persisted events—not the detached HTTP response—own compaction presentation;
 - preserve the WU9 provider/account/config classification: compact connected provider/model facts from selected-sidecar `/provider/runtime` remain the built-in first-RC surface while advanced external endpoints retain `/provider`; provider auth, account/OAuth behavior, config mutation, credential storage, and provider-settings UI remain unsupported unless a later plan explicitly promotes a non-secret status/pass-through seam;
 - keep snapshot/autosave/import/export truthful under shared topology without persisting raw sidecar/process internals;
 - validate changed runtime/control seams with current-RID Windows proof against the repo-selected custom sidecar and fail-closed tests for operational route failures.
