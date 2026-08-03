@@ -990,6 +990,7 @@ public sealed partial class OpenCodeRuntimeSession
                 {
                     IsSynthetic = GetOptionalBoolean(part, "synthetic") ?? false,
                     Metadata = ParseTextPartMetadata(part),
+                    ServerProvenance = ParseContinuityProvenance(part),
                 };
                 return true;
             case "reasoning":
@@ -1022,7 +1023,7 @@ public sealed partial class OpenCodeRuntimeSession
                     GetOptionalString(part, "filename"));
                 return true;
             case "tool":
-                messagePart = ParseToolPart(part);
+                messagePart = ParseToolPart(part) with { ServerProvenance = ParseContinuityProvenance(part) };
                 return true;
             case "subtask":
                 if (ParseSessionReference(part, null, sourceMessageId, GetOptionalString(part, "callID")) is { } childReference)
@@ -1102,14 +1103,51 @@ public sealed partial class OpenCodeRuntimeSession
         }
 
         var safeMetadata = new Dictionary<string, string>(StringComparer.Ordinal);
-        AddSafeMetadataValue(metadata, safeMetadata, "compaction_continue");
-        AddSafeMetadataValue(metadata, safeMetadata, "compaction_replay");
-        AddSafeMetadataValue(metadata, safeMetadata, "compaction_owner_marker_id");
-        AddSafeMetadataValue(metadata, safeMetadata, "compaction_replay_source_message_id");
-        AddSafeMetadataValue(metadata, safeMetadata, "source_message_id");
         AddSafeMetadataValue(metadata, safeMetadata, "source");
         AddSafeMetadataValue(metadata, safeMetadata, "label");
         return safeMetadata;
+    }
+
+    private static OpenCodeContinuityProvenance? ParseContinuityProvenance(JsonElement part)
+    {
+        if (!part.TryGetProperty("serverProvenance", out var provenance)
+            || provenance.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        var type = GetOptionalString(provenance, "type");
+        var ownerMessageId = GetOptionalString(provenance, "ownerMessageID");
+        if (string.IsNullOrWhiteSpace(type) || string.IsNullOrWhiteSpace(ownerMessageId))
+        {
+            return null;
+        }
+
+        var sourceMessageId = GetOptionalString(provenance, "sourceMessageID");
+        var taskPartId = GetOptionalString(provenance, "taskPartID");
+        return type switch
+        {
+            "compaction-replay" when !string.IsNullOrWhiteSpace(sourceMessageId) =>
+                new OpenCodeContinuityProvenance(OpenCodeContinuityProvenanceKind.CompactionReplay, ownerMessageId)
+                {
+                    SourceMessageId = sourceMessageId,
+                },
+            "compaction-continuation" =>
+                new OpenCodeContinuityProvenance(OpenCodeContinuityProvenanceKind.CompactionContinuation, ownerMessageId),
+            "subtask-output" when !string.IsNullOrWhiteSpace(taskPartId) =>
+                new OpenCodeContinuityProvenance(OpenCodeContinuityProvenanceKind.SubtaskOutput, ownerMessageId)
+                {
+                    TaskPartId = taskPartId,
+                },
+            "subtask-continuation" when !string.IsNullOrWhiteSpace(taskPartId)
+                                                && !string.IsNullOrWhiteSpace(sourceMessageId) =>
+                new OpenCodeContinuityProvenance(OpenCodeContinuityProvenanceKind.SubtaskContinuation, ownerMessageId)
+                {
+                    SourceMessageId = sourceMessageId,
+                    TaskPartId = taskPartId,
+                },
+            _ => null,
+        };
     }
 
     private static void AddSafeMetadataValue(JsonElement metadata, IDictionary<string, string> target, string key)

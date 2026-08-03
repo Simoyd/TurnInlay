@@ -15397,12 +15397,12 @@ public sealed class OpenCodeRuntimeSessionTests
                     sessionID = SessionId,
                     type = "text",
                     text,
-                    metadata = protocolCarrier
-                        ? new Dictionary<string, object?>
+                    serverProvenance = protocolCarrier
+                        ? new
                         {
-                            ["compaction_replay"] = true,
-                            ["compaction_owner_marker_id"] = parentId,
-                            ["compaction_replay_source_message_id"] = "msg-protocol-source",
+                            type = "compaction-replay",
+                            ownerMessageID = parentId,
+                            sourceMessageID = "msg-protocol-source",
                         }
                         : null,
                 },
@@ -15468,10 +15468,10 @@ public sealed class OpenCodeRuntimeSessionTests
                         type = "text",
                         text = "continue",
                         synthetic = true,
-                        metadata = new
+                        serverProvenance = new
                         {
-                            compaction_continue = true,
-                            compaction_owner_marker_id = ownerMarkerId,
+                            type = "compaction-continuation",
+                            ownerMessageID = ownerMarkerId,
                         },
                     },
                 },
@@ -15501,11 +15501,11 @@ public sealed class OpenCodeRuntimeSessionTests
                         sessionID = SessionId,
                         type = "text",
                         text,
-                        metadata = new
+                        serverProvenance = new
                         {
-                            compaction_replay = true,
-                            compaction_replay_source_message_id = sourceMessageId,
-                            compaction_owner_marker_id = ownerMarkerId,
+                            type = "compaction-replay",
+                            sourceMessageID = sourceMessageId,
+                            ownerMessageID = ownerMarkerId,
                         },
                     },
                 },

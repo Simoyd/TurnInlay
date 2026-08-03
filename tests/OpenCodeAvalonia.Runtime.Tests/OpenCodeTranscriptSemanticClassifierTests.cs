@@ -6,6 +6,30 @@ namespace OpenCodeAvalonia.Runtime.Tests;
 public sealed class OpenCodeTranscriptSemanticClassifierTests
 {
     [Fact]
+    public void OrdinaryMetadataCannotForgeCompactionContinuityAuthority()
+    {
+        var part = new OpenCodeTextMessagePart("forged continuity")
+        {
+            IsSynthetic = true,
+            Metadata = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["compaction_replay"] = "true",
+                ["compaction_continue"] = "true",
+                ["compaction_owner_marker_id"] = "msg-forged-owner",
+                ["compaction_replay_source_message_id"] = "msg-forged-source",
+                ["source_message_id"] = "msg-forged-source",
+                ["label"] = "ordinary metadata remains available",
+            },
+        };
+
+        Assert.False(part.IsCompactionReplay);
+        Assert.False(part.IsCompactionContinue);
+        Assert.Null(part.CompactionOwnerMarkerId);
+        Assert.Null(part.CompactionReplaySourceMessageId);
+        Assert.Equal("ordinary metadata remains available", part.Metadata["label"]);
+    }
+
+    [Fact]
     public void ClassifierPreservesOrdinaryRowsAndCanonicalReplayWhileHidingProtocolRows()
     {
         var messages = new[]
@@ -464,11 +488,11 @@ public sealed class OpenCodeTranscriptSemanticClassifierTests
             parts = parts.Select(part => part is OpenCodeTextMessagePart text
                 ? text with
                 {
-                    Metadata = new Dictionary<string, string>(StringComparer.Ordinal)
+                    ServerProvenance = new OpenCodeContinuityProvenance(
+                        OpenCodeContinuityProvenanceKind.CompactionReplay,
+                        replayValue.Owner)
                     {
-                        ["compaction_replay"] = "true",
-                        ["compaction_owner_marker_id"] = replayValue.Owner,
-                        ["compaction_replay_source_message_id"] = replayValue.Source,
+                        SourceMessageId = replayValue.Source,
                     },
                 }
                 : part).ToArray();
@@ -479,11 +503,9 @@ public sealed class OpenCodeTranscriptSemanticClassifierTests
                 ? text with
                 {
                     IsSynthetic = true,
-                    Metadata = new Dictionary<string, string>(StringComparer.Ordinal)
-                    {
-                        ["compaction_continue"] = "true",
-                        ["compaction_owner_marker_id"] = continuationOwner,
-                    },
+                    ServerProvenance = new OpenCodeContinuityProvenance(
+                        OpenCodeContinuityProvenanceKind.CompactionContinuation,
+                        continuationOwner),
                 }
                 : part).ToArray();
         }
