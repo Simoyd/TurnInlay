@@ -1,9 +1,9 @@
 # Compaction Command Lifecycle Parity And Ordering Plan
 
 Date: 2026-07-28; updated 2026-08-03
-Phase: Plan v8 reopened QA completion for strategy generation 6; shared plugin-boundary upstream repair is locally committed and the aligned parent validation candidate precedes exact-artifact provisioning
-Planning confidence: the selected SUBTRACT route passed both causal malicious integrations and temporary-bypass falsifiers; exact selected-artifact and final parent broad proof remain pending
-Next action: commit the aligned parent gitlink/pins/tests/docs candidate, provision the exact `linux-x64` artifact, run final parent gates, reconcile evidence, and create the local handoff commit
+Phase: Plan v8 strategy-generation-6 QA closure complete; the final evidence-only parent handoff commit contains this record
+Planning confidence: the selected SUBTRACT route, exact selected artifact, parent focused/broad/slow proof, documentation, and local handoff obligations are complete with no blocker or bypass
+Next action: retain the assigned task worktree and local-only upstream gitlink; publication remains not requested and requires separately authorized closeout
 Parent baseline: `c18e80b6bb413d243e25c654f3646c847e16d386`
 Selected upstream baseline/gitlink: `fd6c4532ff4e4400ccf4aa2f2cd9a360cc095745`
 Current selected upstream commit/gitlink: `905ea97fefc62b70433a32ea0bece598acaf76a2` on local branch `avalonia/compaction-lifecycle-ordering`
@@ -12,7 +12,8 @@ Plan v8 SHA-256 before final trust-boundary follow-up: `e67c736ef9556e7df65fc36c
 Parent prevalidation candidate: `302a57c7ad380d7a74a64fd2568cd0969979b1ed`
 Validated parent product/evidence commit: `646b8d2ebcbcfd5f3011114603a27bc8bd0e6ea3` (after lifecycle/test repair `391723f797a823882216c044947db3052eb0afe5`)
 Parent selected-identity validation candidate: `ed90e7c52a2d61ae4529fd3707baeb35fe19b19a`
-Final parent handoff: pending final evidence reconciliation; its exact SHA and the final Plan v8 SHA-256 are reported by the canonical QA receipt because neither artifact can embed its own final identity
+Strategy-generation-6 parent validation candidate: `d39a532eaf9d0b26b68fefb3e8b489ada3ae6df5`
+Final parent handoff: the evidence-only commit containing this record; its exact SHA and the final Plan v8 SHA-256 are reported by the canonical QA receipt because neither artifact can embed its own final identity
 Reviewed Plan v5: SHA-256 `925cec2499c605c6ae3f53a702b4c14ad25f1df66fa517779c2ce2d9223d0ca8`
 Reviewed Plan v7 semantic candidate: SHA-256 `239a7170b03f69fbcda64a74e54389505da40455d2bdd4a2fadee77a4b588294`
 Plan v8 decision lock: continuity ownership is typed server-owned provenance, never caller-writable arbitrary metadata
@@ -336,7 +337,7 @@ The user-locked execution shape is one implementation phase followed by one QA p
 - Windows-native UI/managed-WSL lifecycle: `not run` from WSL. Publication/push/merge/root sync/cleanup: `not requested` and not performed.
 - Final trust-boundary source proof at `81e6b3591d3bb3c28c925a824d75b1e84e9cb1e9`: exact plugin `1/1` with `12` assertions; full prompt plus plugin-trigger suites `64` passed, `1` skipped; core/opencode/app/plugin/SDK typechecks passed; Prettier passed; canonical SDK generator passed twice with no generated delta.
 - Strategy-generation-6 source proof at `905ea97fefc62b70433a32ea0bece598acaf76a2`: exact prompt `1/1` with `22` assertions; exact compaction `1/1` with `9` assertions; both temporary-bypass expected failures and restored passes; full prompt plus plugin-trigger `64` passed with `1` platform skip; full compaction `54` passed with `1` skip; Runner/session/message/import-export/HTTP/share siblings `207/207`; core `4/4`; core/opencode/app/plugin/SDK typechecks passed; canonical generator passed twice with no generated delta; Prettier passed. Total affected upstream tests: `329` passed, `2` skipped, `0` failed across the final source suites.
-- Parent selected-identity candidate `ed90e7c52a2d61ae4529fd3707baeb35fe19b19a`: focused SidecarEnsure `345` passed, `1` Windows-only skip; typed-provenance classifier `21/21` passed.
+- Historical parent selected-identity candidate `ed90e7c52a2d61ae4529fd3707baeb35fe19b19a`: focused SidecarEnsure `345` passed, `1` Windows-only skip; typed-provenance classifier `21/21` passed.
 - Forced selected-source `linux-x64` build: passed with Bun `1.3.14`; source-workspace-cold only. Sanitized artifact path is `artifacts/sidecar-ensure-cumulative/app/runtimes/linux-x64/native/opencode`; detached authority receipt is the sibling app-root `opencode-dev-sidecar.linux-x64.authority.json`; version `1.16.2-avalonia.dev`; source/gitlink `81e6b3591d3bb3c28c925a824d75b1e84e9cb1e9`; identity hash `F67E3C4DAC86ECAD838964CBF153D5A503F6CCA1F69926DAB6846B5F034DC4F7`; executable SHA-256 `06104E5EF27DEE0BBC17512C87F00F5D7CC66352988273BA33C510895C346AAD`. The ignored executable snapshot is `150714496` bytes, mode `755`; the ignored authority snapshot is `230` bytes, mode `600`, SHA-256 `14F2CCB1CD608FAA8B911ECC7467D5EAFA7B2F1D534052C90AFB7952461AE4B7`. These are ephemeral proof artifacts, not intended Git content. Dependency-cache-cold is not claimed.
 - Final solution `dotnet build OpenCodeAvalonia.sln -t:Rebuild -m:1`: passed with `0` warnings and `0` errors.
 - Final canonical fast after the recorded exact rerun: Core `36/36`; Runtime `1407` passed with `8` expected platform/fixture skips; Controls `602/602`; DebugHost `89/89`; Zellij SampleHost `327/327`; LSP Broker `13/13`; deterministic LiveSmoke `30/30`; Controls Shaping `5/5`.
@@ -345,7 +346,10 @@ The user-locked execution shape is one implementation phase followed by one QA p
 - Final all-slow: Runtime `20/20`; Controls `21/21`; all other projects had no matching slow tests.
 - Docs validation, stale current-pin/metadata wording scans, conflict/unresolved-index checks, generator cleanliness, exact gitlink/pin equality, secret review, and parent/upstream cleanliness passed before the evidence-only handoff commit.
 - Windows-native UI/managed-WSL lifecycle: `not run` from WSL. Publication/push/merge/root sync/cleanup: `not requested` and not performed.
-- Exact selected-artifact and final parent proof for `905ea97fefc62b70433a32ea0bece598acaf76a2`: pending until the committed aligned parent candidate is provisioned and validated.
+- Strategy-generation-6 parent candidate `d39a532eaf9d0b26b68fefb3e8b489ada3ae6df5`: Runtime Compact/lifecycle/provenance `37/37`, Controls Composer `74/74`, deterministic LiveSmoke `30/30`, focused SidecarEnsure `345` passed with `1` Windows-only skip, and Runtime-test compile passed with `0` warnings/errors.
+- Forced selected-source `linux-x64` build passed with Bun `1.3.14`; source-workspace-cold only. Sanitized artifact path is `artifacts/sidecar-ensure-cumulative/app/runtimes/linux-x64/native/opencode`; detached authority receipt is sibling app-root `opencode-dev-sidecar.linux-x64.authority.json`; version `1.16.2-avalonia.dev`; source/gitlink `905ea97fefc62b70433a32ea0bece598acaf76a2`; identity hash `91EC0BD8A8940A3077E34B15C23350E69DFA3C81969C9A4617AF2CA443619252`; executable SHA-256 `17E590A9E78209277D538A4E3A7369465637759C8612598EC2091C85FA48B671`, `150714496` bytes, mode `755`; authority SHA-256 `0303C83C6E976DB34CE243CA83926D79C461BC7E5B8B73C598963B1ACCBA5CAB`, `230` bytes, mode `600`. These ignored artifacts are proof evidence, not intended Git content. Dependency-cache-cold is not claimed.
+- Final strategy-generation-6 solution rebuild passed with `0` warnings/errors. Canonical fast passed Core `36/36`, Runtime `1412` with `8` expected platform/fixture skips, Controls `602/602`, DebugHost `89/89`, Zellij SampleHost `327/327`, LSP Broker `13/13`, deterministic LiveSmoke `30/30`, and Controls Shaping `5/5`. `Risk=RuntimeSidecar` passed `67/67`; `Risk=RuntimeLifecycle` passed `1/1`; complete all-slow passed Runtime `20/20` plus Controls `21/21`, with no matching slow tests in other projects.
+- Windows-native UI/managed-WSL lifecycle: `not run` from WSL. Interactive UI/provider launch: `not run`. Publication/push/merge/root sync/cleanup: `not requested` and not performed.
 
 ## Validation Strategy
 
@@ -418,7 +422,7 @@ All executable tests, artifact builds, documentation validation, cleanup verific
 | Typed provenance authority | persisted/read schema, prompt/create input, public part update, internal update, compaction/Subtask producers, projection consumers, fork, CLI export, ShareNext sync, import, legacy absence | implementation, interchange, plugin, fork/export/import, and legacy source proof passed |
 | Candidate B/catalog coherence | current persisted/event projection | source, parent, exact-artifact, and broad non-regression passed |
 | Controlled Compact callers | Controls, Runtime tests, three LiveSmoke paths | focused and broad final-tree proof passed |
-| Selected artifact/provenance/handoff | resolver pin, SidecarEnsure pin, current docs/decisions, gitlink/workflow | identity advanced to `905ea97f`; aligned parent candidate, forced artifact, runtime proof, and final handoff pending |
+| Selected artifact/provenance/handoff | resolver pin, SidecarEnsure pin, current docs/decisions, gitlink/workflow | exact identity `905ea97f`, parent candidate `d39a532e`, forced artifact, runtime proof, docs, and local handoff complete |
 
 ## Flat Done Ledger
 
@@ -462,18 +466,18 @@ All executable tests, artifact builds, documentation validation, cleanup verific
 - [x] Apply the investigation-barrier-1 `SUBTRACT` disposition as strategy generation 6 logical attempt 1: one shared cloned/sanitized plugin-to-model-conversion boundary and no snapshot/restoration state.
 - [x] Pass both causal malicious integrations, both temporary-bypass expected failures/restored passes, full affected upstream suites, five package typechecks, two-pass generator cleanliness, and formatting at upstream `905ea97fefc62b70433a32ea0bece598acaf76a2`.
 - [x] Repair and pass LiveSmoke marker/activity/region completion `6/6` and parent four-variant/malformed provenance parser `5/5`.
-- [ ] Commit the aligned parent gitlink/pins/tests/docs candidate for `905ea97fefc62b70433a32ea0bece598acaf76a2` before provisioning.
-- [ ] Run focused SidecarEnsure, forced exact selected-source `linux-x64` build, focused parent gates, rebuild, fast, matching risk groups, all-slow, final hygiene, and evidence reconciliation.
-- [ ] Create the final clean parent handoff commit and canonical terminal receipt for strategy generation 6.
+- [x] Commit aligned parent candidate `d39a532eaf9d0b26b68fefb3e8b489ada3ae6df5` with gitlink/pins/tests/docs for `905ea97fefc62b70433a32ea0bece598acaf76a2` before provisioning.
+- [x] Run focused SidecarEnsure, forced exact selected-source `linux-x64` build, focused parent gates, rebuild, fast, matching risk groups, all-slow, final hygiene, and evidence reconciliation.
+- [x] Create the final clean parent handoff commit and canonical terminal receipt for strategy generation 6; exact final identities are reported externally because they cannot self-embed.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Status | Bypass | Required later disposition |
 | --- | --- | --- | --- |
 | TUI/Desktop parity investigation | exact selected-source paths traced; no app launch; Plan v4 findings repaired, Plan v5 targeted-verified, and implementation source non-regression passed | none | complete |
-| Product implementation | upstream strategy-generation-6 repair complete and locally committed at `905ea97fefc62b70433a32ea0bece598acaf76a2`; parent M6/parser repair is in the aligned candidate | none | parent candidate commit pending |
-| Upstream/parent executable proofs | upstream focused/affected/typecheck/generator/format proof passed; parent focused LiveSmoke/parser proof passed | none | artifact and final parent broad gates pending |
-| Current-RID selected sidecar | prior `81e6b359` artifact evidence remains historical | none | force and prove exact `linux-x64` artifact for `905ea97f` after parent candidate commit |
+| Product implementation | upstream strategy-generation-6 repair complete at `905ea97fefc62b70433a32ea0bece598acaf76a2`; parent M6/parser repair committed in candidate `d39a532eaf9d0b26b68fefb3e8b489ada3ae6df5` | none | complete |
+| Upstream/parent executable proofs | all required focused, causal-bypass, affected, typecheck, generator, format, build, fast, matching-risk, exact-artifact, all-slow, docs, and hygiene proof passed | none | complete |
+| Current-RID selected sidecar | forced and helper-provisioned exact `linux-x64` artifact for `905ea97fefc62b70433a32ea0bece598acaf76a2` passed provenance and runtime proof | none | complete |
 | Provider/LLM judgment | not required | none | deterministic gated fake provider only; never judge prose |
 | Windows UI/ManagedWsl lifecycle | operator-owned and `not run` from WSL | none | report `not run`; no visual claim |
 | Upstream publication | `not requested`; final selected commit is local-only | none | finish local upstream-plus-parent unit first; publish only on authorized closeout |
