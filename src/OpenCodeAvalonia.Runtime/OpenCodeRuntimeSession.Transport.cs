@@ -448,13 +448,7 @@ public sealed partial class OpenCodeRuntimeSession
         RuntimeHttpResponseProfile profile,
         CancellationToken cancellationToken)
     {
-        var mediaType = response.Content.Headers.ContentType?.MediaType;
-        if (string.IsNullOrWhiteSpace(mediaType)
-            || !(string.Equals(mediaType, "application/json", StringComparison.OrdinalIgnoreCase)
-                 || mediaType.EndsWith("+json", StringComparison.OrdinalIgnoreCase)))
-        {
-            throw new InvalidDataException("OpenCode response did not use a JSON content type.");
-        }
+        EnsureJsonResponseContentType(response);
 
         var contentLength = response.Content.Headers.ContentLength;
         if (contentLength.HasValue && contentLength.Value > profile.MaxBytes)
@@ -498,12 +492,61 @@ public sealed partial class OpenCodeRuntimeSession
                 CommentHandling = JsonCommentHandling.Disallow,
                 MaxDepth = profile.MaxDepth,
             });
-            ValidateNoDuplicateResponseJsonProperties(document.RootElement);
-            return document;
+            return ValidateResponseDocument(document);
         }
         catch (DecoderFallbackException ex)
         {
             throw new InvalidDataException("OpenCode response contains invalid UTF-8.", ex);
+        }
+    }
+
+    private static async Task<JsonDocument> ReadCompleteSelectedSidecarTranscriptDocumentAsync(
+        HttpResponseMessage response,
+        CancellationToken cancellationToken)
+    {
+        EnsureJsonResponseContentType(response);
+        var bytes = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            _ = new UTF8Encoding(false, true).GetCharCount(bytes);
+            var document = JsonDocument.Parse(
+                bytes.AsMemory(),
+                new JsonDocumentOptions
+                {
+                    AllowTrailingCommas = false,
+                    CommentHandling = JsonCommentHandling.Disallow,
+                    MaxDepth = int.MaxValue,
+                });
+            return ValidateResponseDocument(document);
+        }
+        catch (DecoderFallbackException ex)
+        {
+            throw new InvalidDataException("OpenCode response contains invalid UTF-8.", ex);
+        }
+    }
+
+    private static void EnsureJsonResponseContentType(HttpResponseMessage response)
+    {
+        var mediaType = response.Content.Headers.ContentType?.MediaType;
+        if (string.IsNullOrWhiteSpace(mediaType)
+            || !(string.Equals(mediaType, "application/json", StringComparison.OrdinalIgnoreCase)
+                 || mediaType.EndsWith("+json", StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new InvalidDataException("OpenCode response did not use a JSON content type.");
+        }
+    }
+
+    private static JsonDocument ValidateResponseDocument(JsonDocument document)
+    {
+        try
+        {
+            ValidateNoDuplicateResponseJsonProperties(document.RootElement);
+            return document;
+        }
+        catch
+        {
+            document.Dispose();
+            throw;
         }
     }
 
@@ -801,9 +844,11 @@ public sealed partial class OpenCodeRuntimeSession
 
     private static void ValidateNoDuplicateResponseJsonProperties(JsonElement element)
     {
-        switch (element.ValueKind)
+        var ancestors = new Stack<ResponseJsonContainerEnumerator>();
+        while (true)
         {
-            case JsonValueKind.Object:
+            ResponseJsonContainerEnumerator children;
+            if (element.ValueKind == JsonValueKind.Object)
             {
                 var names = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var property in element.EnumerateObject())
@@ -812,21 +857,82 @@ public sealed partial class OpenCodeRuntimeSession
                     {
                         throw new InvalidDataException($"OpenCode response contains duplicate JSON property '{property.Name}'.");
                     }
-
-                    ValidateNoDuplicateResponseJsonProperties(property.Value);
                 }
 
-                break;
+                children = new ResponseJsonContainerEnumerator(element.EnumerateObject());
             }
-            case JsonValueKind.Array:
+            else if (element.ValueKind == JsonValueKind.Array)
             {
-                foreach (var item in element.EnumerateArray())
-                {
-                    ValidateNoDuplicateResponseJsonProperties(item);
-                }
-
-                break;
+                children = new ResponseJsonContainerEnumerator(element.EnumerateArray());
             }
+            else
+            {
+                children = default;
+            }
+
+            if (children.MoveNext(out var child))
+            {
+                ancestors.Push(children);
+                element = child;
+                continue;
+            }
+
+            while (ancestors.TryPop(out var ancestor))
+            {
+                if (ancestor.MoveNext(out child))
+                {
+                    ancestors.Push(ancestor);
+                    element = child;
+                    break;
+                }
+            }
+
+            if (ancestors.Count == 0)
+            {
+                return;
+            }
+        }
+    }
+
+    private struct ResponseJsonContainerEnumerator
+    {
+        private JsonElement.ObjectEnumerator _objectEnumerator;
+        private JsonElement.ArrayEnumerator _arrayEnumerator;
+        private readonly bool _isObject;
+        private readonly bool _hasValue;
+
+        internal ResponseJsonContainerEnumerator(JsonElement.ObjectEnumerator objectEnumerator)
+        {
+            _objectEnumerator = objectEnumerator;
+            _arrayEnumerator = default;
+            _isObject = true;
+            _hasValue = true;
+        }
+
+        internal ResponseJsonContainerEnumerator(JsonElement.ArrayEnumerator arrayEnumerator)
+        {
+            _objectEnumerator = default;
+            _arrayEnumerator = arrayEnumerator;
+            _isObject = false;
+            _hasValue = true;
+        }
+
+        internal bool MoveNext(out JsonElement child)
+        {
+            if (_hasValue && _isObject && _objectEnumerator.MoveNext())
+            {
+                child = _objectEnumerator.Current.Value;
+                return true;
+            }
+
+            if (_hasValue && !_isObject && _arrayEnumerator.MoveNext())
+            {
+                child = _arrayEnumerator.Current;
+                return true;
+            }
+
+            child = default;
+            return false;
         }
     }
 

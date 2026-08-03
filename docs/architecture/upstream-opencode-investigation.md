@@ -1,6 +1,6 @@
 # Upstream OpenCode Investigation
 
-Last updated: 2026-04-28
+Last updated: 2026-08-03
 
 This note captures the concrete findings from step 1 upstream research.
 
@@ -183,6 +183,22 @@ Implication:
 - Todo/task progress is route/event-backed and should remain read-only in OpenCodeAvalonia unless upstream exposes a broader generic task-management contract and this repo makes a separate product-boundary decision.
 - Prompt-to-output projection remains Runtime-owned and fact-derived; app/TUI transcript grouping code still must not be ported into the Avalonia control.
 - Lazy session startup reduces the need for a pre-session readiness upstream seam in the near term, but a runtime-scope capability snapshot would still reduce client-side capability bootstrapping order if upstream adds one later.
+
+### 10. Selected-sidecar historical transcript responses are complete `WithParts` values
+
+Verified at selected upstream commit `fd6c4532ff4e4400ccf4aa2f2cd9a360cc095745`:
+
+- `packages/opencode/src/server/routes/instance/httpapi/groups/session.ts` declares ordinary message-page success as an array of `SessionV1.WithParts` and exact-message success as one `SessionV1.WithParts`.
+- `packages/opencode/src/server/routes/instance/httpapi/handlers/session.ts` validates an opaque `before` cursor, obtains a complete `MessageV2.page(...)`, and serializes all page items in one JSON response; exact retrieval returns the complete `MessageV2.get(...)` result. Neither route defines a message/response byte, depth, token, property, or node maximum.
+- `packages/opencode/src/cli/cmd/tui/context/sync.tsx` requests and materializes complete 100-message pages.
+- The shared Desktop app path uses `packages/app/src/context/directory-sync.ts` for an initial 80-message page and `packages/app/src/pages/layout.tsx` for 200-message prefetch pages, materializing normal generated-SDK response data rather than a part-range or chunk protocol.
+
+Implication:
+
+- TUI/Desktop code is precedent for complete-page consumption, not product authority for OpenCodeAvalonia UI or shell behavior.
+- For exact `BuiltInCurrentRid` historical ordinary-page and exact-message success responses, the repo-selected sidecar is the compatibility authority. OpenCodeAvalonia keeps its own strict complete validation and typed ownership checks but does not add an aggregate size/complexity profile that can reject an otherwise schema-valid complete selected-sidecar response.
+- OpenCodeAvalonia's fixed 50-message ordinary page is a transport batch with opaque-cursor exhaustion, not a total-history or total-body limit. No adaptive smaller page, truncation, retry-with-less-data, second body store, streamed-part protocol, or upstream source change follows from this precedent.
+- This finding does not apply to visible-context `noReply`, SSE envelopes, metadata/catalog, child-task, snapshot, error, Controls presentation, `ManagedWsl`, or host-supplied `ExternalEndpoint` boundaries.
 
 ## Branch Findings
 

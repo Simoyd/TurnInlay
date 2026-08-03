@@ -2239,6 +2239,11 @@ public sealed class OpenCodeServerProcessLaunchTests
             try
             {
                 await Task.WhenAll(handlers).WaitAsync(HandlerCleanupTimeout).ConfigureAwait(false);
+                lock (_sync)
+                {
+                    _handlerTasks.Clear();
+                    _activeClients.Clear();
+                }
             }
             catch (OperationCanceledException) when (_cancellation.IsCancellationRequested)
             {
