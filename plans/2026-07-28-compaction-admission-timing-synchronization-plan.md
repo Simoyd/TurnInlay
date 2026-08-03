@@ -1,17 +1,17 @@
 # Compaction Command Lifecycle Parity And Ordering Plan
 
 Date: 2026-07-28; updated 2026-08-03
-Phase: Plan v8 local QA closure complete; final evidence-only handoff commit contains this record
-Planning confidence: the locked source shape, G1–G4/interchange/plugin proof, exact selected artifact, focused and broad parent proof, documentation, and local handoff obligations are complete with no blocker or bypass
-Next action: retain the assigned task worktree and local-only upstream gitlink; publication remains not requested and requires a separately authorized closeout
+Phase: Plan v8 final trust-boundary follow-up committed upstream; exact selected-artifact and full parent reruns are pending
+Planning confidence: the narrow in-place plugin mutation defect is repaired and source-focused proof is current; exact-artifact, parent focused, broad, slow, and final hygiene proof must be rerun before terminal closure
+Next action: commit the advanced parent gitlink/pins/docs candidate, then run exact selected-source artifact provisioning and the full required validation sequence
 Parent baseline: `c18e80b6bb413d243e25c654f3646c847e16d386`
 Selected upstream baseline/gitlink: `fd6c4532ff4e4400ccf4aa2f2cd9a360cc095745`
-Current selected upstream commit/gitlink: `8eebef0d4195fc50afe6a1a0c25f31cd226cb74f` on local branch `avalonia/compaction-lifecycle-ordering`
-Final upstream proof commits: `93c1dcb654134327ca198f35a1e74440d5bd69c7`, `9d6d26cc91a0921e499556d9f38f00aaf3133f23`, and additive proof commit `8eebef0d4195fc50afe6a1a0c25f31cd226cb74f`
-Plan v8 SHA-256 before QA reconciliation: `831d47a775f85cb7b9f858c715be5397e81dedeb1feb2c6711e980f6312aa82f`
+Current selected upstream commit/gitlink: `81e6b3591d3bb3c28c925a824d75b1e84e9cb1e9` on local branch `avalonia/compaction-lifecycle-ordering`
+Final upstream proof commits: `93c1dcb654134327ca198f35a1e74440d5bd69c7`, `9d6d26cc91a0921e499556d9f38f00aaf3133f23`, `8eebef0d4195fc50afe6a1a0c25f31cd226cb74f`, and final trust-boundary repair `81e6b3591d3bb3c28c925a824d75b1e84e9cb1e9`
+Plan v8 SHA-256 before final trust-boundary follow-up: `e67c736ef9556e7df65fc36cda2743126e750a6f8e813c29fad712f923dc53ce`
 Parent prevalidation candidate: `302a57c7ad380d7a74a64fd2568cd0969979b1ed`
 Validated parent product/evidence commit: `646b8d2ebcbcfd5f3011114603a27bc8bd0e6ea3` (after lifecycle/test repair `391723f797a823882216c044947db3052eb0afe5`)
-Final parent handoff: the evidence-only commit containing this record; its exact SHA is reported by the canonical QA receipt because a commit cannot embed its own identity
+Final parent handoff: pending exact-artifact/full validation and final evidence commit; its exact SHA will be reported by the canonical QA receipt because a commit cannot embed its own identity
 Reviewed Plan v5: SHA-256 `925cec2499c605c6ae3f53a702b4c14ad25f1df66fa517779c2ce2d9223d0ca8`
 Reviewed Plan v7 semantic candidate: SHA-256 `239a7170b03f69fbcda64a74e54389505da40455d2bdd4a2fadee77a4b588294`
 Plan v8 decision lock: continuity ownership is typed server-owned provenance, never caller-writable arbitrary metadata
@@ -288,9 +288,9 @@ The user-locked execution shape is one implementation phase followed by one QA p
 - G2 Runner terminal-boundary, coalesced-successor, Busy/Idle publication, retirement, cancellation, and completion-waiting coverage passed in the final changed upstream focused set.
 - G3 compaction owner/prefix/summary/replay/continuation/current-B/provenance/fork/export/import coverage passed in the final changed upstream focused set.
 - G4 ordinary, command-bearing, payload-identical, exact-Subtask-output/current-B/provenance coverage passed in the final changed upstream focused set.
-- Interchange/public mutation and plugin authority proof passed. The final malicious `experimental.chat.messages.transform` test attempts trusted-carrier in-place mutation, duplicate identity/wrong owner, top-level Text/Tool provenance, prompt/command content, and nested completed-tool attachment provenance while retaining ordinary metadata and persisted B ownership.
-- Final upstream changed set passed `323`, skipped `2`, failed `0` across 11 OpenCode test files; changed core proof passed `4/4`. Core, opencode, app, plugin, and SDK package typechecks passed. The canonical SDK generator passed twice with a byte-identical second-run diff and no generated delta. Prettier passed all changed TypeScript/TSX/JSON files.
-- Parent prevalidation also passed Controls Composer `74/74`, deterministic LiveSmoke `30/30`, and a Runtime-test project compile with `0` warnings and `0` errors. The committed candidate records the exact gitlink and both pins; exact selected-artifact and all broad parent gates passed against that lineage and its additive repairs.
+- Interchange/public mutation and plugin authority proof previously passed whole-property, duplicate-identity, top-level Text/Tool, prompt/command, and nested attachment attempts, but final review found that the trusted provenance map retained plugin-reachable object references. Upstream `81e6b3591d3bb3c28c925a824d75b1e84e9cb1e9` now snapshots each discriminated provenance value before plugin execution. The strengthened malicious test mutates the original object's discriminator/owner/source/task fields in place, then attempts whole-object replacement, separately duplicates a trusted identity, injects top-level and nested forged provenance, preserves ordinary metadata mutation, and proves exact restoration, fail-closed stripping, and response ownership by current B.
+- Final trust-boundary source proof passed exact plugin `1/1` with `12` assertions and the full prompt plus plugin-trigger suites `64` passed, `1` platform skip, `0` failed. Core, opencode, app, plugin, and SDK package typechecks passed. The canonical SDK generator passed twice with no generated delta, and Prettier passed both changed files. The earlier `323` plus `2` skips and core `4/4` changed-set proof remains historical at `8eebef0d4195fc50afe6a1a0c25f31cd226cb74f` rather than being relabeled for the new commit.
+- Parent prevalidation at `302a57c7ad380d7a74a64fd2568cd0969979b1ed` and full product/artifact proof at `646b8d2ebcbcfd5f3011114603a27bc8bd0e6ea3` remain historical for selected upstream `8eebef0d4195fc50afe6a1a0c25f31cd226cb74f`. The advanced gitlink/pins/docs parent candidate must be committed before exact-source provisioning; all required exact-artifact and parent gates remain pending for `81e6b3591d3bb3c28c925a824d75b1e84e9cb1e9`.
 
 ## QA Failure And Rerun Ledger
 
@@ -306,9 +306,11 @@ The user-locked execution shape is one implementation phase followed by one QA p
 - The first all-slow run failed the existing task-parity artifact test while waiting for its gated fresh task to settle (`State=Running`, one tool). Exact rerun passed `1/1` in six seconds without changes; the required full all-slow rerun passed Runtime `20/20` and Controls `21/21`. The failure remains intermittent evidence; no timeout changed.
 - Final hygiene then found parent Runtime/Core still reading legacy `compaction_*` ownership from ordinary metadata and not parsing upstream `serverProvenance`. The directly reached gap was repaired with explicit typed normalized provenance, strict validation of all four variants, zero legacy owner-key reads, and a forged-metadata negative. Focused `40/40`, rebuild, canonical fast, `RuntimeSidecar 67/67`, and all-slow Runtime `20/20` plus Controls `21/21` passed again.
 - No current failure changed the selected causal signature or required new production machinery. Reduction Check remains not-triggered.
+- Final trust-boundary follow-up failures: the first five-package typecheck sequence stopped at opencode on two test-only narrowing errors; after narrowing the restored TextPart and preventing stale global-flow inference, exact plugin and opencode typecheck passed, followed by app/plugin/SDK typechecks. The first Prettier check found the strengthened test unformatted; write plus check passed. The first generator invocation could not resolve Bun from the noninteractive shebang PATH; the documented existing-Bun PATH rerun executed the canonical generator twice with no SDK delta. No production mechanism changed in these corrections.
 
-## Final QA Validation Record
+## Prior QA Validation Record And Pending Final Rerun
 
+- The following parent/artifact results are historical at upstream `8eebef0d4195fc50afe6a1a0c25f31cd226cb74f` and are not final proof for the currently selected `81e6b3591d3bb3c28c925a824d75b1e84e9cb1e9` identity.
 - Parent prevalidation candidate `302a57c7ad380d7a74a64fd2568cd0969979b1ed`: focused Runtime `16/16`, Controls Composer `74/74`, deterministic LiveSmoke `30/30`, Runtime-test compile `0` warnings/errors, and all precommit hygiene passed.
 - Focused SidecarEnsure: `345` passed, `1` Windows-only skip, `0` failed.
 - Forced selected-source build: passed with Bun `1.3.14`; source-workspace-cold only. Sanitized artifact path is `artifacts/sidecar-ensure-cumulative/app/runtimes/linux-x64/native/opencode`; detached authority receipt is the sibling app-root `opencode-dev-sidecar.linux-x64.authority.json`; version `1.16.2-avalonia.dev`; source/gitlink `8eebef0d4195fc50afe6a1a0c25f31cd226cb74f`; identity hash `BBE446844EF01779D68B92C10F25952D1C71B90E0F413275617317986257EB4B`; executable SHA-256 `7EE62E3AA23434E78A7561B2DCC3EE322976F097180D491C700A90796DC17008`. The ignored executable snapshot is `150698112` bytes, mode `755`; the ignored authority snapshot is `230` bytes, mode `600`, SHA-256 `A95C92C3F5CDB3982F18DBA61342A5E590764A71C4A13FD26169153392CA7563`, and matches the DebugHost app-local receipt. These are ephemeral proof artifacts, not intended Git content. Dependency-cache-cold is not claimed.
@@ -318,9 +320,9 @@ The user-locked execution shape is one implementation phase followed by one QA p
 - Final `Risk=RuntimeSidecar`: `67/67`; required `CustomSidecarArtifactCompactionReleasesStopAndConvergesAuthoritativeHandoff` executed and passed.
 - Final `Risk=RuntimeLifecycle`: `1/1`.
 - Final all-slow: Runtime `20/20`; Controls `21/21`; all other projects had no matching slow tests.
-- Upstream final proof: OpenCode `323` passed, `2` skipped, `0` failed across 11 changed files; core `4/4`; core/opencode/app/plugin/SDK typechecks passed; canonical generator passed twice with no second-run delta; Prettier passed.
+- Upstream historical proof: OpenCode `323` passed, `2` skipped, `0` failed across 11 changed files; core `4/4`; core/opencode/app/plugin/SDK typechecks passed; canonical generator passed twice with no second-run delta; Prettier passed.
 - Windows-native UI/managed-WSL lifecycle: `not run` from WSL. Publication/push/merge/root sync/cleanup: `not requested` and not performed.
-- Final hygiene passed after this evidence reconciliation before the evidence-only handoff commit.
+- Final trust-boundary source proof at `81e6b3591d3bb3c28c925a824d75b1e84e9cb1e9` passed as recorded above. Focused SidecarEnsure, forced exact selected-source build, parent typed-provenance proof, zero-warning rebuild, canonical fast, `RuntimeSidecar`, `RuntimeLifecycle`, all-slow, docs validation, and final hygiene are pending.
 
 ## Validation Strategy
 
@@ -393,7 +395,7 @@ All executable tests, artifact builds, documentation validation, cleanup verific
 | Typed provenance authority | persisted/read schema, prompt/create input, public part update, internal update, compaction/Subtask producers, projection consumers, fork, CLI export, ShareNext sync, import, legacy absence | implementation, interchange, plugin, fork/export/import, and legacy source proof passed |
 | Candidate B/catalog coherence | current persisted/event projection | source, parent, exact-artifact, and broad non-regression passed |
 | Controlled Compact callers | Controls, Runtime tests, three LiveSmoke paths | focused and broad final-tree proof passed |
-| Selected artifact/provenance/handoff | resolver pin, SidecarEnsure pin, current docs/decisions, gitlink/workflow | exact identity `8eebef0d4`, forced artifact, runtime proof, docs, and local commits complete |
+| Selected artifact/provenance/handoff | resolver pin, SidecarEnsure pin, current docs/decisions, gitlink/workflow | exact identity `81e6b359`; source repair/proof complete; parent candidate commit, forced artifact, runtime proof, final docs, and final local commit pending |
 
 ## Flat Done Ledger
 
@@ -428,15 +430,20 @@ All executable tests, artifact builds, documentation validation, cleanup verific
 - [x] Run focused SidecarEnsure, forced exact selected-source build, selected-artifact RuntimeSidecar/RuntimeLifecycle, rebuild, fast, and all-slow proof.
 - [x] Repair and exactly/broadly reprove the disposal deadlock plus selected-artifact test contract defects.
 - [x] Reconcile final evidence/current-state wording and create the clean parent handoff commit.
+- [x] Admit the final in-place plugin mutation trust-boundary finding and repair it by value-snapshotting every trusted discriminated provenance variant in additive upstream commit `81e6b3591d3bb3c28c925a824d75b1e84e9cb1e9`.
+- [x] Pass the strengthened exact malicious plugin proof, full prompt/plugin-trigger focused suites, five package typechecks, Prettier, and two-pass generator cleanliness for the final upstream repair.
+- [x] Commit the parent gitlink/pins/current-docs candidate for `81e6b3591d3bb3c28c925a824d75b1e84e9cb1e9` before artifact provisioning; its exact SHA is recorded by the final evidence reconciliation.
+- [ ] Run focused SidecarEnsure, forced exact selected-source `linux-x64` build, parent typed-provenance proof, rebuild, fast, matching risk groups, all-slow, docs/hygiene, and final evidence reconciliation.
+- [ ] Create the final clean parent evidence commit and canonical terminal receipt.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Status | Bypass | Required later disposition |
 | --- | --- | --- | --- |
 | TUI/Desktop parity investigation | exact selected-source paths traced; no app launch; Plan v4 findings repaired, Plan v5 targeted-verified, and implementation source non-regression passed | none | complete |
-| Product implementation | complete at upstream `8eebef0d4195fc50afe6a1a0c25f31cd226cb74f` and validated parent product/evidence commit `646b8d2ebcbcfd5f3011114603a27bc8bd0e6ea3` | none | complete |
-| Upstream/parent executable proofs | all required focused, typecheck, generator, format, build, fast, matching risk, exact artifact, and all-slow proof passed after recorded reruns | none | complete |
-| Current-RID selected sidecar | forced and helper-provisioned exact `linux-x64` selected artifact passed provenance and runtime proof | none | complete |
+| Product implementation | final trust-boundary source complete at upstream `81e6b3591d3bb3c28c925a824d75b1e84e9cb1e9`; prior validated parent `646b8d2ebcbcfd5f3011114603a27bc8bd0e6ea3` remains historical for `8eebef0d4195fc50afe6a1a0c25f31cd226cb74f` | none | parent exact-artifact/full rerun pending |
+| Upstream/parent executable proofs | final source-focused proof passed; exact selected-artifact and full parent proof pending after committed pin advance | none | run required parent sequence |
+| Current-RID selected sidecar | new `81e6b3591d3bb3c28c925a824d75b1e84e9cb1e9` `linux-x64` artifact not yet provisioned | none | force exact selected-source build and prove runtime routes |
 | Provider/LLM judgment | not required | none | deterministic gated fake provider only; never judge prose |
 | Windows UI/ManagedWsl lifecycle | operator-owned and `not run` from WSL | none | report `not run`; no visual claim |
 | Upstream publication | `not requested`; final selected commit is local-only | none | finish local upstream-plus-parent unit first; publish only on authorized closeout |
@@ -479,3 +486,4 @@ All executable tests, artifact builds, documentation validation, cleanup verific
 - The user-locked two-phase execution consolidation replaces the prior mechanism-by-mechanism implementation phases with one source implementation pass and one QA closure pass. It preserves every reviewed acceptance, mechanism, G1–G4 predicate, exact-artifact requirement, documentation/provenance obligation, and local handoff requirement; only execution ownership/sequencing is consolidated. QA starts with G1–G4 and may repair production defects before broad expansion, so no unvalidated implementation candidate is treated as completion. Explicit cleanup acceptance now rejects dead/superseded code and compatibility debris rather than retaining parallel refactor paths.
 - Three later source-candidate review barriers disproved six source-ready claims. The third barrier found no distinct safe route while arbitrary metadata remained the proposed ownership authority and identified five remaining P1 groups: Runner Busy publication ordering, current-turn/reminder targeting, provenance authority, exact Subtask-output matching, and Compact attachment preservation. The user resolved the only product-level choice by selecting typed server-owned provenance and requested that it be locked before implementation resumes.
 - Plan v8 records that lock. It keeps Plan v7's observable lifecycle, V1 route, physical/catalog authority, and no-new-worker boundary, but replaces metadata-key and payload-equality ownership with canonical links plus protected typed provenance; narrows public mutation input accordingly; and adds fork/export/import/legacy proof. Exact internal type/member names remain implementation-revisable because the locked contract is ownership authority and behavior, not a particular spelling.
+- Final admitted trust-boundary review finding: the `experimental.chat.messages.transform` guard at upstream `8eebef0d4195fc50afe6a1a0c25f31cd226cb74f` saved each trusted `serverProvenance` object by reference, so a plugin could mutate discriminator/owner/source/task fields in place before whole-property restoration. Additive upstream `81e6b3591d3bb3c28c925a824d75b1e84e9cb1e9` captures every scalar-only discriminated value by shallow value clone before plugin execution, restores only the immutable snapshot for a unique original identity, retains duplicate-identity fail-closed behavior and ordinary metadata mutation, and adds direct malicious proof. This narrow repair changes no route, owner, queue, worker, timeout, retry, polling, fallback, migration, shim, or UI.
