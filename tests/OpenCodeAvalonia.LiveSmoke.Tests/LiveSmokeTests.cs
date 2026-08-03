@@ -286,6 +286,19 @@ public sealed class LiveSmokeTests
         Assert.False(observation.ObservedMarker);
         Assert.False(observation.ObservedRegion);
         Assert.False(observation.IsComplete);
+
+        var staleReadyWithNewMarker = Program.LiveSmokeCompactionCompletion.Observe(
+            baseline,
+            observation,
+            OpenCodeSessionState.Ready,
+            isBusy: false,
+            new HashSet<string>(["marker-1", "marker-2"], StringComparer.Ordinal),
+            new HashSet<string>(["region-1"], StringComparer.Ordinal),
+            lastError: null);
+
+        Assert.True(staleReadyWithNewMarker.ObservedMarker);
+        Assert.False(staleReadyWithNewMarker.ObservedRunActivity);
+        Assert.False(staleReadyWithNewMarker.IsComplete);
     }
 
     [Fact]
@@ -320,11 +333,12 @@ public sealed class LiveSmokeTests
     }
 
     [Fact]
-    public async Task CompactionWaitSubscribesBeforeStartAndAcceptsCoalescedMarkerReadyThenUnsubscribes()
+    public async Task CompactionWaitSubscribesBeforeStartAndRequiresActivityAfterCoalescedMarkerReadyThenUnsubscribes()
     {
         EventHandler<OpenCodeSessionChangedEventArgs>? changed = null;
         var subscriptions = 0;
         var unsubscriptions = 0;
+        var sampledActivity = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var state = new Program.LiveSmokeCompactionSnapshot(
             OpenCodeSessionState.Ready,
             false,
@@ -332,9 +346,18 @@ public sealed class LiveSmokeTests
             new HashSet<string>(["region-1"], StringComparer.Ordinal),
             null);
 
-        await Program.LiveSmokeCompactionCompletion.WaitAsync(
+        var started = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var wait = Program.LiveSmokeCompactionCompletion.WaitAsync(
             new Program.LiveSmokeCompactionBaseline(state.MarkerIds, state.RegionIds),
-            () => state,
+            () =>
+            {
+                if (state.State == OpenCodeSessionState.Running && state.IsBusy)
+                {
+                    sampledActivity.TrySetResult(true);
+                }
+
+                return state;
+            },
             _ =>
             {
                 Assert.NotNull(changed);
@@ -343,6 +366,7 @@ public sealed class LiveSmokeTests
                     MarkerIds = new HashSet<string>(["marker-1", "marker-2"], StringComparer.Ordinal),
                 };
                 changed?.Invoke(this, new OpenCodeSessionChangedEventArgs(OpenCodeSessionChangeKind.Transcript));
+                started.SetResult(true);
                 return Task.CompletedTask;
             },
             handler =>
@@ -355,7 +379,18 @@ public sealed class LiveSmokeTests
                 unsubscriptions++;
                 changed -= handler;
             },
-            CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(1));
+            CancellationToken.None);
+
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(1));
+        await Task.Yield();
+        Assert.False(wait.IsCompleted);
+        state = state with { State = OpenCodeSessionState.Running, IsBusy = true };
+        changed?.Invoke(this, new OpenCodeSessionChangedEventArgs(OpenCodeSessionChangeKind.State));
+        await sampledActivity.Task.WaitAsync(TimeSpan.FromSeconds(1));
+        Assert.False(wait.IsCompleted);
+        state = state with { State = OpenCodeSessionState.Ready, IsBusy = false };
+        changed?.Invoke(this, new OpenCodeSessionChangedEventArgs(OpenCodeSessionChangeKind.State));
+        await wait.WaitAsync(TimeSpan.FromSeconds(1));
 
         Assert.Equal(1, subscriptions);
         Assert.Equal(1, unsubscriptions);

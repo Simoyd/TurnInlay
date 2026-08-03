@@ -704,7 +704,7 @@ internal static class Program
             var observedRunActivity = previous.ObservedRunActivity || state != OpenCodeSessionState.Ready || isBusy;
             var complete = state == OpenCodeSessionState.Ready
                 && !isBusy
-                && (observedRegion || observedMarker);
+                && (observedRegion || (observedMarker && observedRunActivity));
             return new LiveSmokeCompactionObservation(observedMarker, observedRegion, observedRunActivity, complete);
         }
     }

@@ -8166,6 +8166,144 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.NotEqual(OpenCodeSessionState.Faulted, session.State);
     }
 
+    [Fact]
+    public void RuntimeParsesAllTypedContinuityProvenanceVariantsIntoConsumerParts()
+    {
+        var replay = ParseProtocolMessagePart(new
+        {
+            type = "text",
+            text = "replay",
+            serverProvenance = new
+            {
+                type = "compaction-replay",
+                ownerMessageID = "msg-marker",
+                sourceMessageID = "msg-source",
+            },
+        });
+        var compactionContinuation = ParseProtocolMessagePart(new
+        {
+            type = "text",
+            text = "continue",
+            serverProvenance = new
+            {
+                type = "compaction-continuation",
+                ownerMessageID = "msg-marker",
+            },
+        });
+        var subtaskOutput = ParseProtocolMessagePart(new
+        {
+            type = "tool",
+            callID = "call-task",
+            tool = "task",
+            state = new
+            {
+                status = "completed",
+                title = "task",
+                output = "done",
+            },
+            serverProvenance = new
+            {
+                type = "subtask-output",
+                ownerMessageID = "msg-task-owner",
+                taskPartID = "part-task",
+            },
+        });
+        var subtaskContinuation = ParseProtocolMessagePart(new
+        {
+            type = "text",
+            text = "continue task",
+            serverProvenance = new
+            {
+                type = "subtask-continuation",
+                ownerMessageID = "msg-task-owner",
+                sourceMessageID = "msg-task-output",
+                taskPartID = "part-task",
+            },
+        });
+
+        Assert.Equal(
+            new OpenCodeContinuityProvenance(OpenCodeContinuityProvenanceKind.CompactionReplay, "msg-marker")
+            {
+                SourceMessageId = "msg-source",
+            },
+            replay.ServerProvenance);
+        Assert.Equal(
+            new OpenCodeContinuityProvenance(OpenCodeContinuityProvenanceKind.CompactionContinuation, "msg-marker"),
+            compactionContinuation.ServerProvenance);
+        Assert.IsType<OpenCodeToolMessagePart>(subtaskOutput);
+        Assert.Equal(
+            new OpenCodeContinuityProvenance(OpenCodeContinuityProvenanceKind.SubtaskOutput, "msg-task-owner")
+            {
+                TaskPartId = "part-task",
+            },
+            subtaskOutput.ServerProvenance);
+        Assert.Equal(
+            new OpenCodeContinuityProvenance(OpenCodeContinuityProvenanceKind.SubtaskContinuation, "msg-task-owner")
+            {
+                SourceMessageId = "msg-task-output",
+                TaskPartId = "part-task",
+            },
+            subtaskContinuation.ServerProvenance);
+    }
+
+    [Theory]
+    [InlineData("subtask-output", true, false, false)]
+    [InlineData("subtask-output", false, true, false)]
+    [InlineData("subtask-continuation", true, false, true)]
+    [InlineData("subtask-continuation", true, true, false)]
+    public void RuntimeRejectsMalformedTypedSubtaskContinuityProvenance(
+        string type,
+        bool includeOwnerMessageId,
+        bool includeTaskPartId,
+        bool includeSourceMessageId)
+    {
+        var provenance = new Dictionary<string, object?>
+        {
+            ["type"] = type,
+        };
+        if (includeOwnerMessageId)
+        {
+            provenance["ownerMessageID"] = "msg-task-owner";
+        }
+
+        if (includeTaskPartId)
+        {
+            provenance["taskPartID"] = "part-task";
+        }
+
+        if (includeSourceMessageId)
+        {
+            provenance["sourceMessageID"] = "msg-task-output";
+        }
+
+        var parsed = ParseProtocolMessagePart(new
+        {
+            type = "text",
+            text = "malformed",
+            serverProvenance = provenance,
+        });
+
+        Assert.Null(parsed.ServerProvenance);
+    }
+
+    private static OpenCodeMessagePart ParseProtocolMessagePart(object part)
+    {
+        var method = typeof(OpenCodeRuntimeSession).GetMethod(
+            "TryParseMessagePart",
+            BindingFlags.Static | BindingFlags.NonPublic);
+        Assert.NotNull(method);
+        var arguments = new object?[]
+        {
+            JsonSerializer.SerializeToElement(part),
+            OpenCodeTextFormat.PlainText,
+            "msg-source",
+            null,
+        };
+
+        Assert.True(Assert.IsType<bool>(method.Invoke(null, arguments)));
+        return Assert.IsAssignableFrom<OpenCodeMessagePart>(arguments[3]);
+    }
+
     [Theory]
     [InlineData("missing")]
     [InlineData("duplicate")]
