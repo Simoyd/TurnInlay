@@ -2697,6 +2697,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
                 {
                     ["name"] = "Test",
                     ["id"] = "test",
+                    ["api"] = new Uri(baseUri, "v1").ToString().TrimEnd('/'),
                     ["env"] = Array.Empty<string>(),
                     ["npm"] = "@ai-sdk/openai-compatible",
                     ["models"] = new Dictionary<string, object?> { ["test-model"] = model },
