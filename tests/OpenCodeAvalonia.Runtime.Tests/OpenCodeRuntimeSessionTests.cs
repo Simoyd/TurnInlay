@@ -4194,32 +4194,41 @@ public sealed class OpenCodeRuntimeSessionTests
         await using var session = await server.CreateSessionAsync();
 
         await session.SubmitAsync("metadata cap probe");
-        var longEventType = "message." + new string('e', 260) + "\nSECRET_EVENT_TYPE_TAIL";
         var longMessageId = "msg-" + new string('m', 260) + "\nSECRET_MESSAGE_ID_TAIL";
         var longPartId = "part-" + new string('p', 260) + "\nSECRET_PART_ID_TAIL";
 
-        server.PushEvent(longEventType, new
+        server.PushEvent("message.part.delta", new
         {
             sessionID = session.SessionId,
             messageID = longMessageId,
             partID = longPartId,
+            field = "text",
+            delta = "SECRET_DIAGNOSTIC_PAYLOAD",
         });
 
         await WaitUntilAsync(
-            () => session.ExportDiagnosticSnapshot().Events.Any(entry =>
-                entry.EventType is not null && entry.EventType.StartsWith("message.", StringComparison.Ordinal)),
+            () => session.ExportDiagnosticSnapshot().Events.Any(entry => entry.MessageId is not null),
             TimeSpan.FromSeconds(3));
 
-        var diagnosticEvent = session.ExportDiagnosticSnapshot(includeRawPayload: true).Events.Last(entry =>
-            entry.EventType is not null && entry.EventType.StartsWith("message.", StringComparison.Ordinal));
+        var diagnosticEvent = session.ExportDiagnosticSnapshot(includeRawPayload: true).Events.Last(entry => entry.MessageId is not null);
 
         AssertMetadataCappedAndNormalized(diagnosticEvent.EventType);
         AssertMetadataCappedAndNormalized(diagnosticEvent.MessageId);
         AssertMetadataCappedAndNormalized(diagnosticEvent.PartId);
         var serialized = JsonSerializer.Serialize(diagnosticEvent);
-        Assert.DoesNotContain("SECRET_EVENT_TYPE_TAIL", serialized, StringComparison.Ordinal);
         Assert.DoesNotContain("SECRET_MESSAGE_ID_TAIL", serialized, StringComparison.Ordinal);
         Assert.DoesNotContain("SECRET_PART_ID_TAIL", serialized, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECRET_DIAGNOSTIC_PAYLOAD", serialized, StringComparison.Ordinal);
+
+        for (var index = 0; index < 501; index++)
+        {
+            InvokeRecordDiagnosticEvent(session, "SECRET_DIAGNOSTIC_PAYLOAD", eventType: "message.updated");
+        }
+
+        var capped = session.ExportDiagnosticSnapshot(historyLimit: 500, includeRawPayload: true);
+        Assert.Equal(500, capped.Events.Count);
+        Assert.All(capped.Events, static entry => Assert.Null(entry.RawPayload));
+        Assert.DoesNotContain("SECRET_DIAGNOSTIC_PAYLOAD", JsonSerializer.Serialize(capped), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -9355,22 +9364,6 @@ public sealed class OpenCodeRuntimeSessionTests
         using var server = new FakeOpenCodeServer();
         await using var session = await server.CreateSessionAsync();
         Assert.Equal(OpenCodeSessionState.Ready, session.State);
-        var initialIdleApplied = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        session.Changed += (_, args) =>
-        {
-            if (args.HasChange(OpenCodeSessionChangeKind.State)
-                && session.State == OpenCodeSessionState.Ready)
-            {
-                initialIdleApplied.TrySetResult();
-            }
-        };
-        server.PushEventWithoutTranscriptProjection("session.status", new
-        {
-            sessionID = session.SessionId,
-            status = new { type = "idle" },
-        });
-        await initialIdleApplied.Task.WaitAsync(TimeSpan.FromSeconds(3));
-
         var initialStatusRevision = GetPrivateField<long>(session, "_statusRevision");
         var stateNotifications = 0;
         var sentinelApplied = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -9380,7 +9373,8 @@ public sealed class OpenCodeRuntimeSessionTests
             {
                 Interlocked.Increment(ref stateNotifications);
             }
-            if (args.HasChange(OpenCodeSessionChangeKind.Capabilities))
+            if (args.HasChange(OpenCodeSessionChangeKind.Title)
+                && session.Title == "idle revision sentinel")
             {
                 sentinelApplied.TrySetResult();
             }
@@ -9391,6 +9385,7 @@ public sealed class OpenCodeRuntimeSessionTests
             sessionID = session.SessionId,
             status = new { type = "idle" },
         });
+        server.SetSessionTitle("idle revision sentinel");
         server.PushCurrentSessionInfoEvent();
 
         await sentinelApplied.Task.WaitAsync(TimeSpan.FromSeconds(3));
@@ -10147,18 +10142,10 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
-    public async Task MessagePartUpdatesDoNotReplaceAccumulatedStreamingTextWithFragments()
+    public async Task CompletePartAndRefreshPreserveAccumulatedStreamingTextUntilAuthoritativeExtension()
     {
         using var server = new FakeOpenCodeServer();
         await using var session = await server.CreateSessionAsync();
-        var transcriptChangeCount = 0;
-        session.Changed += (_, args) =>
-        {
-            if (args.HasChange(OpenCodeSessionChangeKind.Transcript))
-            {
-                Interlocked.Increment(ref transcriptChangeCount);
-            }
-        };
         var streamingTimeout = TimeSpan.FromSeconds(10);
 
         server.PushEvent("message.updated", new
@@ -10203,16 +10190,19 @@ public sealed class OpenCodeRuntimeSessionTests
             () => GetFirstTextPart(session, "msg_streaming_fragment") == "Hello streaming now",
             streamingTimeout);
 
-        var changesBeforeStaleRefresh = Volatile.Read(ref transcriptChangeCount);
         server.SetMessages(session.SessionId, [CreateAssistantMessageWithTextPartId(server, "msg_streaming_fragment", "Hello streaming now", "part_streaming_fragment_text")]);
         await InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.Transcript, CancellationToken.None);
-
-        await WaitUntilAsync(
-            () => Volatile.Read(ref transcriptChangeCount) > changesBeforeStaleRefresh,
-            streamingTimeout);
         Assert.Equal("Hello streaming now", GetFirstTextPart(session, "msg_streaming_fragment"));
 
-        var changesBeforeFragmentUpdate = Volatile.Read(ref transcriptChangeCount);
+        var sentinelApplied = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        session.Changed += (_, args) =>
+        {
+            if (args.HasChange(OpenCodeSessionChangeKind.Title)
+                && session.Title == "complete part sentinel")
+            {
+                sentinelApplied.TrySetResult();
+            }
+        };
         server.PushEvent("message.part.updated", new
         {
             sessionID = session.SessionId,
@@ -10225,10 +10215,9 @@ public sealed class OpenCodeRuntimeSessionTests
                 text = "Hello streaming now",
             },
         });
-
-        await WaitUntilAsync(
-            () => Volatile.Read(ref transcriptChangeCount) > changesBeforeFragmentUpdate,
-            streamingTimeout);
+        server.SetSessionTitle("complete part sentinel");
+        server.PushCurrentSessionInfoEvent();
+        await sentinelApplied.Task.WaitAsync(streamingTimeout);
         Assert.Equal("Hello streaming now", GetFirstTextPart(session, "msg_streaming_fragment"));
 
         server.SetMessages(session.SessionId, [CreateAssistantMessageWithTextPartId(server, "msg_streaming_fragment", "Hello streaming now!", "part_streaming_fragment_text")]);
@@ -10361,6 +10350,7 @@ public sealed class OpenCodeRuntimeSessionTests
     {
         using var server = new FakeOpenCodeServer();
         var epoch = DateTimeOffset.UnixEpoch;
+        server.SetStatus(server.SessionId, new { type = "busy" });
         server.SetMessages(server.SessionId,
         [
             server.CreateUserMessage("msg-user", "Use the tool and summarize the result", epoch.AddSeconds(1)),

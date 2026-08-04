@@ -1161,6 +1161,8 @@ public sealed class OpenCodeChildTaskAcquisitionTests
             "VerifiedCompletedTaskReceipt",
             BindingFlags.NonPublic)!;
         Assert.Null(receiptType.GetProperty("ChildSession"));
+        Assert.Null(receiptType.GetProperty("ChildSessionId"));
+        Assert.Null(receiptType.GetProperty("ChildTurnMessageId"));
         var receipt = Activator.CreateInstance(
             receiptType,
             BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
@@ -1189,7 +1191,7 @@ public sealed class OpenCodeChildTaskAcquisitionTests
             "HasCurrentVerifiedCompletedTaskReceipt",
             BindingFlags.Instance | BindingFlags.NonPublic)!;
 
-        Assert.True(GetProperty<bool>(store.Invoke(session, new[] { receipt })!, "ReceiptStateChanged"));
+        Assert.True((bool)store.Invoke(session, new[] { receipt })!);
         Assert.True((bool)hasCurrent.Invoke(session, new[] { request })!);
         var lifecycleReceipt = Assert.Single(session.ChildTaskLifecycles);
         Assert.Equal(OpenCodeTaskBindingAuthority.VerifiedCompletedReceipt, lifecycleReceipt.Authority);

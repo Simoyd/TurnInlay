@@ -102,7 +102,7 @@ public sealed class OpenCodeRuntimeSessionRunner : IAsyncDisposable
         {
             lock (_sync)
             {
-                return _session is not null;
+                return _session is not null && !_disposed;
             }
         }
     }

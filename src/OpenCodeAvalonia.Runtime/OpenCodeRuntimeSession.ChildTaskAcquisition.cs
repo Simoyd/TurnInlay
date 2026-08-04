@@ -60,14 +60,14 @@ public sealed partial class OpenCodeRuntimeSession
                 && string.Equals(lifecycle.ToolCallId, receipt.TaskKey.ToolCallId, StringComparison.Ordinal));
             result.Add(new OpenCodeChildTaskLifecycle(
                 new OpenCodeSessionReference(
-                    receipt.ChildSessionId,
-                    receipt.TaskKey.ParentSessionId,
+                    string.Empty,
                     null,
                     null,
                     null,
                     null,
-                    receipt.TaskKey.SourceMessageId,
-                    receipt.TaskKey.ToolCallId),
+                    null,
+                    null,
+                    null),
                 receipt.TaskKey.ParentSessionId,
                 receipt.TaskKey.SourceMessageId,
                 receipt.TaskKey.ToolCallId,
@@ -82,7 +82,6 @@ public sealed partial class OpenCodeRuntimeSession
                 VerifiedDescription = receipt.Description,
                 InputClassification = receipt.InputClassification,
                 InvocationActivityAuthorized = receipt.InvocationActivityAuthorized,
-                ChildTurnMessageId = receipt.ChildTurnMessageId,
             });
         }
 
@@ -635,8 +634,7 @@ public sealed partial class OpenCodeRuntimeSession
                     || !string.Equals(
                         receipt.SourceRevisionFingerprint,
                         CreateTaskSourceRevisionFingerprint(message, tool),
-                        StringComparison.Ordinal)
-                    || !CurrentChildRouteAllowsVerifiedReceipt(receipt))
+                        StringComparison.Ordinal))
                 {
                     return false;
                 }
@@ -655,42 +653,6 @@ public sealed partial class OpenCodeRuntimeSession
             .Select(static receipt => receipt.TaskKey)
             .ToHashSet();
         return RemoveVerifiedCompletedTaskReceipts((key, _) => !validKeys.Contains(key));
-    }
-
-    private bool CurrentChildRouteAllowsVerifiedReceipt(VerifiedCompletedTaskReceipt receipt)
-    {
-        var currentChildRows = Capabilities.ChildSessions
-            .Where(reference => string.Equals(reference.SessionId?.Trim(), receipt.ChildSessionId, StringComparison.Ordinal))
-            .ToArray();
-        var currentTaskRows = Capabilities.ChildSessions
-            .Where(reference => reference.TaskOrigin is { } origin
-                && string.Equals(origin.ParentSessionId, receipt.TaskKey.ParentSessionId, StringComparison.Ordinal)
-                && string.Equals(origin.SourceMessageId, receipt.TaskKey.SourceMessageId, StringComparison.Ordinal)
-                && string.Equals(origin.ToolCallId, receipt.TaskKey.ToolCallId, StringComparison.Ordinal))
-            .ToArray();
-        if (currentChildRows.Length == 0)
-        {
-            return currentTaskRows.Length == 0;
-        }
-
-        if (currentChildRows is not [var child]
-            || child.TaskOriginAmbiguous
-            || child.TaskOrigin is not { } origin
-            || origin.Background
-            || !string.Equals(origin.ParentSessionId, receipt.TaskKey.ParentSessionId, StringComparison.Ordinal)
-            || !string.Equals(origin.SourceMessageId, receipt.TaskKey.SourceMessageId, StringComparison.Ordinal)
-            || !string.Equals(origin.ToolCallId, receipt.TaskKey.ToolCallId, StringComparison.Ordinal)
-            || !string.Equals(origin.ChildSessionId, receipt.ChildSessionId, StringComparison.Ordinal)
-            || !string.Equals(origin.ChildTurnMessageId, receipt.ChildTurnMessageId, StringComparison.Ordinal)
-            || origin.AgentProvenance != receipt.AgentProvenance
-            || origin.AgentProvenance == OpenCodeTaskOriginAgentProvenance.Valid
-                && !string.Equals(NormalizeTaskAgent(origin.Agent), receipt.Agent, StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
-        }
-
-        return currentTaskRows.Length == 1
-            && string.Equals(currentTaskRows[0].SessionId?.Trim(), receipt.ChildSessionId, StringComparison.Ordinal);
     }
 
     private async Task DisposeChildTaskAcquisitionAsync()
@@ -799,8 +761,6 @@ public sealed partial class OpenCodeRuntimeSession
 
                 var receipt = new VerifiedCompletedTaskReceipt(
                     request.TaskKey,
-                    request.ChildSessionId,
-                    request.ChildTurnMessageId,
                     request.Agent,
                     current[0].OriginAgentProvenance,
                     current[0].InputAgentProvenance,
@@ -1529,8 +1489,6 @@ public sealed partial class OpenCodeRuntimeSession
 
     private sealed record VerifiedCompletedTaskReceipt(
         OpenCodeSessionBoundTaskKey TaskKey,
-        string ChildSessionId,
-        string? ChildTurnMessageId,
         string Agent,
         OpenCodeTaskOriginAgentProvenance AgentProvenance,
         OpenCodeTaskInputAgentProvenance InputAgentProvenance,
