@@ -960,14 +960,31 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
     [Fact]
     [Trait("Speed", "Slow")]
     [Trait("Risk", "RuntimeSidecar")]
-    public async Task CustomSidecarArtifactAcceptsActiveRunPromptFollowUpWithFakeProvider()
+    public Task CustomSidecarArtifactAcceptsActiveRunPromptFollowUpWithFakeProvider()
     {
-        _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactAcceptsActiveRunPromptFollowUpWithFakeProvider), AggregateSmokeDeadline);
-        var artifactRoot = GetRequiredArtifactRoot(nameof(CustomSidecarArtifactAcceptsActiveRunPromptFollowUpWithFakeProvider));
+        return RunActiveRunPromptFollowUpProofAsync(
+            nameof(CustomSidecarArtifactAcceptsActiveRunPromptFollowUpWithFakeProvider),
+            includeSecondFollowUp: false);
+    }
 
-        var workspace = CreateTemporaryWorkspace(nameof(CustomSidecarArtifactAcceptsActiveRunPromptFollowUpWithFakeProvider));
+    [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "RuntimeSidecar")]
+    public Task CustomSidecarArtifactAcceptsTwoActiveRunPromptFollowUpsWithFakeProvider()
+    {
+        return RunActiveRunPromptFollowUpProofAsync(
+            nameof(CustomSidecarArtifactAcceptsTwoActiveRunPromptFollowUpsWithFakeProvider),
+            includeSecondFollowUp: true);
+    }
+
+    private async Task RunActiveRunPromptFollowUpProofAsync(string testName, bool includeSecondFollowUp)
+    {
+        _aggregateDeadline.Remaining(testName, AggregateSmokeDeadline);
+        var artifactRoot = GetRequiredArtifactRoot(testName);
+
+        var workspace = CreateTemporaryWorkspace(testName);
         var poisonedPathDirectory = CreatePoisonedOpencodeDirectory();
-        var environmentRoot = CreateTemporaryEnvironmentRoot(nameof(CustomSidecarArtifactAcceptsActiveRunPromptFollowUpWithFakeProvider));
+        var environmentRoot = CreateTemporaryEnvironmentRoot(testName);
         await using var provider = await OpenAICompatibleCaptureServer.StartAsync();
         var originalPath = Environment.GetEnvironmentVariable("PATH");
         var originalDevLaunch = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH");
@@ -990,7 +1007,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG", null);
             Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
 
-            _ = await AssertResolvedCustomOverrideSidecarAsync(artifactRoot, poisonedPathDirectory, environmentRoot, nameof(CustomSidecarArtifactAcceptsActiveRunPromptFollowUpWithFakeProvider), AggregateToken);
+            _ = await AssertResolvedCustomOverrideSidecarAsync(artifactRoot, poisonedPathDirectory, environmentRoot, testName, AggregateToken);
 
             await using var session = await OpenCodeRuntime.StartSessionAsync(new OpenCodeRuntimeConfiguration
             {
@@ -1002,28 +1019,29 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
             var activeRunPromptSession = Assert.IsAssignableFrom<IOpenCodeActiveRunPromptSession>(session);
             var firstPrompt = $"OCA active-run first prompt {Guid.NewGuid():N}";
             var followUpPrompt = $"OCA active-run follow-up prompt {Guid.NewGuid():N}";
+            var secondFollowUpPrompt = $"OCA active-run second follow-up prompt {Guid.NewGuid():N}";
             provider.DelayChatCompletionForBodyContaining(firstPrompt, TimeSpan.FromSeconds(8));
 
             await session.SubmitAsync(firstPrompt, AggregateToken);
 
             await provider.WaitForRequestBodyAsync(
                 body => body.Contains(firstPrompt, StringComparison.Ordinal),
-                _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactAcceptsActiveRunPromptFollowUpWithFakeProvider) + " stage", TimeSpan.FromSeconds(60)), cancellationToken: AggregateToken);
+                _aggregateDeadline.Remaining(testName + " stage", TimeSpan.FromSeconds(60)), cancellationToken: AggregateToken);
             await WaitUntilAsync(
                 () => session.State is OpenCodeSessionState.Running or OpenCodeSessionState.WaitingForTool,
-                _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactAcceptsActiveRunPromptFollowUpWithFakeProvider) + " stage", TimeSpan.FromSeconds(30)),
+                _aggregateDeadline.Remaining(testName + " stage", TimeSpan.FromSeconds(30)),
                 () => DescribeSession(session));
             await WaitUntilAsync(
                 () => session.Messages.Any(message =>
                     message.Role == OpenCodeMessageRole.User
                     && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text.Contains(firstPrompt, StringComparison.Ordinal))),
-                _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactAcceptsActiveRunPromptFollowUpWithFakeProvider) + " stage", TimeSpan.FromSeconds(30)),
+                _aggregateDeadline.Remaining(testName + " stage", TimeSpan.FromSeconds(30)),
                 () => DescribeSession(session));
             Assert.True(session.Capabilities.SupportsActiveRunPromptFollowUp);
             await WaitForSessionConditionAsync(
                 session,
                 () => activeRunPromptSession.CanSubmitActiveRunPrompt,
-                _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactAcceptsActiveRunPromptFollowUpWithFakeProvider) + " stage", TimeSpan.FromSeconds(30)),
+                _aggregateDeadline.Remaining(testName + " stage", TimeSpan.FromSeconds(30)),
                 () => DescribeSession(session));
 
             await activeRunPromptSession.SubmitActiveRunPromptAsync(new OpenCodePromptSubmission(followUpPrompt, Array.Empty<OpenCodePromptAttachment>()));
@@ -1032,14 +1050,42 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
                 () => session.Messages.Any(message =>
                     message.Role == OpenCodeMessageRole.User
                     && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text.Contains(followUpPrompt, StringComparison.Ordinal))),
-                _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactAcceptsActiveRunPromptFollowUpWithFakeProvider) + " stage", TimeSpan.FromSeconds(30)),
+                _aggregateDeadline.Remaining(testName + " stage", TimeSpan.FromSeconds(30)),
                 () => DescribeSession(session));
+
+            if (includeSecondFollowUp)
+            {
+                await WaitForSessionConditionAsync(
+                    session,
+                    () => activeRunPromptSession.CanSubmitActiveRunPrompt,
+                    _aggregateDeadline.Remaining(testName + " stage", TimeSpan.FromSeconds(30)),
+                    () => DescribeSession(session));
+                Assert.NotEqual(OpenCodeSessionState.Ready, session.State);
+                await activeRunPromptSession.SubmitActiveRunPromptAsync(new OpenCodePromptSubmission(secondFollowUpPrompt, Array.Empty<OpenCodePromptAttachment>()));
+                await WaitUntilAsync(
+                    () => session.Messages.Any(message =>
+                        message.Role == OpenCodeMessageRole.User
+                        && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text.Contains(secondFollowUpPrompt, StringComparison.Ordinal))),
+                    _aggregateDeadline.Remaining(testName + " stage", TimeSpan.FromSeconds(30)),
+                    () => DescribeSession(session));
+            }
+
             var followUpProviderBody = await provider.WaitForRequestBodyAsync(
-                body => body.Contains(followUpPrompt, StringComparison.Ordinal),
-                _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactAcceptsActiveRunPromptFollowUpWithFakeProvider) + " stage", TimeSpan.FromSeconds(60)), cancellationToken: AggregateToken);
+                body => body.Contains(followUpPrompt, StringComparison.Ordinal)
+                    && (!includeSecondFollowUp || body.Contains(secondFollowUpPrompt, StringComparison.Ordinal)),
+                _aggregateDeadline.Remaining(testName + " stage", TimeSpan.FromSeconds(60)), cancellationToken: AggregateToken);
 
             Assert.Contains(followUpPrompt, followUpProviderBody, StringComparison.Ordinal);
-            await WaitUntilAsync(() => session.State == OpenCodeSessionState.Ready, _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactAcceptsActiveRunPromptFollowUpWithFakeProvider) + " stage", TimeSpan.FromSeconds(60)), () => DescribeSession(session));
+            if (includeSecondFollowUp)
+            {
+                Assert.Contains(secondFollowUpPrompt, followUpProviderBody, StringComparison.Ordinal);
+                Assert.True(
+                    followUpProviderBody.IndexOf(followUpPrompt, StringComparison.Ordinal)
+                    < followUpProviderBody.IndexOf(secondFollowUpPrompt, StringComparison.Ordinal));
+                Assert.Equal(1, followUpProviderBody.Split(followUpPrompt, StringSplitOptions.None).Length - 1);
+                Assert.Equal(1, followUpProviderBody.Split(secondFollowUpPrompt, StringSplitOptions.None).Length - 1);
+            }
+            await WaitUntilAsync(() => session.State == OpenCodeSessionState.Ready, _aggregateDeadline.Remaining(testName + " stage", TimeSpan.FromSeconds(60)), () => DescribeSession(session));
         }
         finally
         {
