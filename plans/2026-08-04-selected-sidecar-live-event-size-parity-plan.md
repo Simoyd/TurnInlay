@@ -2,7 +2,7 @@
 
 Date: 2026-08-04
 
-Status: **Plan v1 — QA completion attempt 2 automated closure complete; Windows original-session confirmation remains operator-owned/not run**
+Status: **Plan v1 — QA strategy generation 2 plan-only completion-state reconciliation complete; executable candidate unchanged; Windows original-session confirmation remains operator-owned/not run**
 
 Planning confidence: high for the reported failure mechanism and proposed narrow repair. The exact failing event type remains unknown because the captured diagnostics omitted global-hub payload metadata; one representative complete `message.part.updated` event is the earliest falsifier.
 
@@ -12,8 +12,8 @@ Planning confidence: high for the reported failure mechanism and proposed narrow
 
 ## Blockers
 
-- **None for implementation.**
-- Original-session Windows confirmation is operator-owned and remains pending after automated validation; it does not block implementing or locally validating the source repair.
+- **None for the validated local candidate or this plan-only reconciliation.**
+- Original-session Windows confirmation is operator-owned and remains pending after automated validation; it does not stale the completed local executable proof or block this plan-only reconciliation.
 
 ## Human Decisions
 
@@ -21,7 +21,9 @@ Planning confidence: high for the reported failure mechanism and proposed narrow
 
 ## Outcome
 
-QA completion attempt 1 produced validated source candidate `aa9a95dffeb36e21d9a9a921092602a4d033077a` and reported the focused, build, fast, `RuntimeSidecar`, and `RuntimeLifecycle` routes as passing. A complete subsequent QA review found that its oversized fixture published the complete `data: ...\n\n` bytes in one write, so the candidate did not yet have executable evidence that an incomplete large SSE event remains unpublished; malformed live UTF-8 also lacked byte-level selected-hub Runtime proof. That review disproved attempt 1's completion/proof claim without establishing a product defect. QA completion attempt 2 kept the product candidate unchanged, closed both proof gaps through one byte-level fake-stream capability, and passed fresh focused, build, fast, `RuntimeLifecycle`, and `RuntimeSidecar` validation.
+QA completion attempt 1 produced validated source candidate `aa9a95dffeb36e21d9a9a921092602a4d033077a` and reported the focused, build, fast, `RuntimeSidecar`, and `RuntimeLifecycle` routes as passing. A complete subsequent QA review found that its oversized fixture published the complete `data: ...\n\n` bytes in one write, so the candidate did not yet have executable evidence that an incomplete large SSE event remains unpublished; malformed live UTF-8 also lacked byte-level selected-hub Runtime proof. That review disproved attempt 1's completion/proof claim without establishing a product defect. QA completion attempt 2 kept the product candidate unchanged, closed both proof gaps through one byte-level fake-stream capability, and passed fresh focused, build, fast, `RuntimeLifecycle`, and `RuntimeSidecar` validation at executable proof candidate `4a9994ff0e1b0006a29058ae719af16835388b09`.
+
+A targeted completion-integrity review then found that attempt 2's checked ledger still said broad risk-group reruns remained pending even though its detailed evidence recorded both required risk groups as passed. That stale duplicated state disproved attempt 2's whole-packet completion claim without staling its executable proof, and is the second counted QA completion-claim failure in strategy generation 1. Root-cause barrier 1 attributed both QA failures to mutable completion state duplicated across plan status, history, validation, ledger, and handoff sections. QA strategy generation 2 therefore uses a materially different subtraction/reassignment route: remove the duplicate pending-state suffix, reconcile each plan manifestation once, preserve attempt 1 and attempt 2 executable outcomes as historical evidence, and assign the successor only plan-state reconciliation.
 
 A schema-valid complete global event emitted by the repo-selected `BuiltInCurrentRid` sidecar must not terminally fault the shared event hub merely because its physical SSE line, JSON payload, decoded text, normalized-memory estimate, or JSON nesting exceeds an OpenCodeAvalonia-authored event profile. Existing subscribers must receive the event, later valid events must continue, and a later session/catalog subscriber must still attach to the same hub.
 
@@ -173,11 +175,20 @@ Promote one only if the earliest parity proof or post-fix original-session evide
 - Root-cause barrier 1 selected a materially different subtraction: keep the one complete selected-event path and remove the snapshot serializer from live non-string tool detail formatting instead of adding another limit, parser, retry, or fallback.
 - Source generation 2 final review found no admitted source gap. QA independently confirmed that the adjacent selected-event coalescer's depth-limited key probe is best-effort only: a deep key parse returns `false` and preserves the already-validated event for normal FIFO delivery rather than rejecting it.
 - QA strategy generation 1, logical completion attempt 1 canonically claimed the full packet complete at `aa9a95dffeb36e21d9a9a921092602a4d033077a`; a complete later QA review directly disproved only its no-partial-publication and malformed-live-UTF-8 proof/completion integrity. That is one counted QA completion-claim failure. Attempt 1 is closed.
-- QA strategy generation 1, logical completion attempt 2 is the current repair: production source remains unchanged unless the new focused proof establishes a concrete defect; the repair is limited to byte-level fake SSE proof and this plan/handoff reconciliation.
+- QA strategy generation 1, logical completion attempt 2 produced executable proof candidate `4a9994ff0e1b0006a29058ae719af16835388b09` without changing the production realization. A targeted review found its checked ledger retained the duplicate sentence that broad risk reruns remained pending despite the recorded passed results. That directly disproved attempt 2's whole-packet completion-state claim and is the second counted QA completion-claim failure. Attempt 2 is closed; its executable evidence remains valid historical evidence.
+- QA root-cause barrier 1 found duplicated mutable completion state across plan sections. It selected the materially different strategy-generation-2 route of subtracting the duplicate pending-state suffix, reassigning the successor to plan-only reconciliation, and preserving detailed executable outcomes at their owning candidates instead of relabeling or rerunning them.
+- QA strategy generation 2, logical completion attempt 1 changes only this plan. Production realization `aa9a95dffeb36e21d9a9a921092602a4d033077a` and executable proof candidate `4a9994ff0e1b0006a29058ae719af16835388b09` remain unchanged.
 
 ## Validation Evidence
 
-### QA completion attempt 2
+### QA strategy generation 2 plan-only reconciliation
+
+- Scope: only this dated plan changes. Product source, tests, current architecture/reference/sample docs, configuration, scripts, upstream source, pins, and gitlinks remain unchanged.
+- Docs-only validation: **passed** — targeted pending/completion/handoff/current-attempt/count/barrier wording review; `git diff --check`; changed-file conflict-marker scan; exact one-file diff, scope, credential/private-data, status, staged, conflict, and recent-history review.
+- Product build, focused tests, fast tests, and slow risk-group tests: **not applicable** and not rerun because this successor changes only historical plan completion state. The detailed final executable results below remain attached to unchanged candidate `4a9994ff0e1b0006a29058ae719af16835388b09` under the docs-only historical-evidence rule.
+- Push, merge, publication, protected-root mutation, cleanup, and Windows interop were not performed. Original-session Windows proof remains operator-owned and **not run** as recorded in the manual ledger.
+
+### QA completion attempt 2 executable evidence at `4a9994ff0e1b0006a29058ae719af16835388b09`
 
 - Earliest no-partial-publication proof: **passed** — `SelectedSharedHubPublishesOversizedPartOnlyAfterTerminatorAndRemainsReusable`, 1/1 in 2.9968s before final deterministic gate hardening. The final fake-stream gate delivers the complete oversized `data:` line, withholds the blank-line terminator, and waits until the production reader requests the withheld bytes before checking that Runtime remains `Ready` with no target part. After release, Runtime applies one exact part, preserves the deep-part checks, delivers a later sibling event, accepts a later Runtime on the same single global stream, and retains size diagnostics. The final reduced hardened-gate exact rerun also **passed**, 1/1 in 2.8751s test duration and 6.50s total route elapsed.
 - Malformed live UTF-8 proof: initial exact run **failed** only because the test expected the literal label `UTF-8` while the strict decoder reported `Unable to translate bytes`; terminal fail-closed behavior had already occurred. The unchanged-mechanism assertion repair rerun **passed**, 1/1 in 1.1960s. The final test injects an invalid byte into an established selected `/global/event` stream, observes the active Runtime fault without part publication, proves no `/event` fallback, and proves a later Runtime is rejected by the same terminal hub without a new global connection.
@@ -187,7 +198,7 @@ Promote one only if the earliest parity proof or post-fix original-session evide
 - Canonical fast suite: **passed** — 2,494 passed and 8 expected platform skips. Emitted assembly test durations were Core 133ms, Runtime 44s, Controls 58s, DebugHost 5s, Zellij 45s, LSP Broker 72ms, LiveSmoke 799ms, and shaping 505ms.
 - `Risk=RuntimeLifecycle`: **passed** — initial 11/11 in 32s test duration and 44.66s total route elapsed; the final required rerun after deterministic gate hardening/reduction also passed 11/11 in 33s test duration and 46.34s total route elapsed.
 - `Risk=RuntimeSidecar`: **passed** — 68/68 in 1m test duration and 72.37s total route elapsed, including the selected current-RID provider-free artifact proof.
-- Final hygiene: **passed** — `git diff --check`; changed-file conflict and stale-handoff scans; complete diff, scope, credential/private-data, generated-artifact, status, staged, conflict, and recent-history review; and unchanged upstream pin/gitlink proof. Only this plan and the owning Runtime test file are task changes; validation-generated ignored `artifacts/`, `bin/`, and `obj/` outputs are excluded from the commit.
+- Attempt-2 executable-candidate hygiene: **passed** — `git diff --check`; changed-file conflict and stale-handoff scans; complete diff, scope, credential/private-data, generated-artifact, status, staged, conflict, and recent-history review; and unchanged upstream pin/gitlink proof. Only this plan and the owning Runtime test file were attempt-2 task changes; validation-generated ignored `artifacts/`, `bin/`, and `obj/` outputs were excluded from the commit. The later plan-only review found the duplicated checked-ledger pending suffix, so this historical result did not establish whole-packet completion integrity.
 - No production repair was required. The only attempt-2 code change is deterministic test-fixture/proof coverage; no limit, alternate product path, fallback, retry, polling, replay, chunking, upstream source, gitlink, or pin change was introduced.
 
 ### QA completion attempt 1 source-candidate evidence
@@ -216,18 +227,20 @@ Promote one only if the earliest parity proof or post-fix original-session evide
 - [x] Implementation: remove selected-path physical/logical/normalized/depth compatibility ceilings while preserving strict complete validation.
 - [x] Implementation: project metadata-only event size/outcome diagnostics through existing bounded internal and Zellij clipboard surfaces.
 - [x] QA: pass earliest >80-MiB existing/sibling/new-subscriber proof.
-- [x] QA: pass retained malformed/auth/liveness/routing/fanout and excluded-acquisition boundaries through focused/current existing coverage; broad risk-group reruns remain pending below.
+- [x] QA: pass retained malformed/auth/liveness/routing/fanout and excluded-acquisition boundaries through focused/current existing coverage.
 - [x] QA: pass selected-artifact provider-free live-event proof.
-- [x] QA: update current docs and pass focused, broad, and risk-targeted executable validation.
-- [x] QA: pass final diff, secret, gitlink, artifact, and handoff checks.
-- [x] QA: create the required local task-branch handoff commit after final validation.
+- [x] QA attempts 1 and 2: update current docs and pass the executable validation recorded under their historical evidence sections.
 - [x] QA attempt 1: create and validate source candidate `aa9a95dffeb36e21d9a9a921092602a4d033077a`.
 - [x] QA review: record the missing incomplete-event and malformed-live-UTF-8 executable proof without asserting a production defect.
 - [x] QA attempt 2: prove no partial Runtime publication before the oversized SSE event terminator and exact one-time application after release.
 - [x] QA attempt 2: prove malformed live UTF-8 terminally fails closed with no transcript mutation, per-session fallback, or later subscription acceptance.
-- [x] QA attempt 2: rerun the selected/retained/diagnostics proof and all required broad validation against the final tree.
-- [x] QA attempt 2: pass final diff, stale/conflict, private-data, scope, artifact, gitlink/pin, status/staged, and history checks.
-- [x] QA attempt 2: prepare a new additive local closure commit whose exact hash is reported externally; a commit cannot truthfully name its own hash in its content.
+- [x] QA attempt 2: rerun the selected/retained/diagnostics proof and all required broad validation against executable proof candidate `4a9994ff0e1b0006a29058ae719af16835388b09`.
+- [x] QA attempt 2: complete executable-candidate hygiene and create additive proof commit `4a9994ff0e1b0006a29058ae719af16835388b09`; the later stale-ledger finding means this row does not claim whole-packet completion integrity.
+- [x] QA review: record attempt 2 as the second counted strategy-generation-1 completion-claim failure.
+- [x] QA root-cause barrier 1: identify duplicated mutable completion state and select the subtraction/reassignment route for strategy generation 2.
+- [x] QA strategy generation 2, logical attempt 1: remove the duplicated pending-state suffix and reconcile plan status, outcome, history, validation, ledger, and handoff without changing executable surfaces.
+- [x] QA strategy generation 2, logical attempt 1: preserve detailed attempt-1 and attempt-2 executable outcomes as historical evidence attached to their owning candidates.
+- [x] QA strategy generation 2, logical attempt 1: pass docs-only completion-integrity checks and prepare one additive plan-only commit whose exact hash is supplied by the external QA receipt because a commit cannot name itself in its own content.
 - [ ] Operator: reopen the original Windows portable session, continue the affected conversation, switch workspaces, start/attach another pane, and capture sanitized diagnostics if any failure remains.
 
 ## Manual Blocker And Bypass Ledger
@@ -240,4 +253,4 @@ Promote one only if the earliest parity proof or post-fix original-session evide
 
 ## Implementation Handoff
 
-Attempt-1 validated source candidate `aa9a95dffeb36e21d9a9a921092602a4d033077a` remains the production realization, and QA completion attempt 2 closes only test proof and plan integrity in the retained worktree `/home/operator/source/repos/worktrees/transcript-size-parity` on `ai/transcript-size-parity`. The exact hash of the final plan/test closure commit is supplied by the external final QA receipt because a commit cannot name itself in its own content. Push, merge, publication, protected-root mutation, cleanup, and Windows interop were not performed. The original Windows portable-session proof remains operator-owned and not run.
+`aa9a95dffeb36e21d9a9a921092602a4d033077a` is the unchanged production realization. `4a9994ff0e1b0006a29058ae719af16835388b09` is the unchanged executable proof candidate and owns the historical focused, build, fast, `RuntimeLifecycle`, and `RuntimeSidecar` results above. Its additive successor changes only this plan to reconcile completion state; the successor's exact hash is supplied by the external final QA receipt because a commit cannot name itself in its own content. Product/build/test reruns for that plan-only successor are not applicable and were not run. Push, merge, publication, protected-root mutation, cleanup, and Windows interop were not performed. The original Windows portable-session proof remains operator-owned and not run.
