@@ -2,7 +2,7 @@
 
 Date: 2026-08-04
 
-Status: **Plan v1 — automated QA complete; Windows original-session confirmation pending**
+Status: **Plan v1 — QA completion attempt 2 automated closure complete; Windows original-session confirmation remains operator-owned/not run**
 
 Planning confidence: high for the reported failure mechanism and proposed narrow repair. The exact failing event type remains unknown because the captured diagnostics omitted global-hub payload metadata; one representative complete `message.part.updated` event is the earliest falsifier.
 
@@ -20,6 +20,8 @@ Planning confidence: high for the reported failure mechanism and proposed narrow
 - **None.** If the earliest selected-sidecar proof shows complete-event parity is genuinely impossible without a protocol change, stop and return for a new human decision rather than adding chunking, truncation, smaller retries, polling, or another transport path.
 
 ## Outcome
+
+QA completion attempt 1 produced validated source candidate `aa9a95dffeb36e21d9a9a921092602a4d033077a` and reported the focused, build, fast, `RuntimeSidecar`, and `RuntimeLifecycle` routes as passing. A complete subsequent QA review found that its oversized fixture published the complete `data: ...\n\n` bytes in one write, so the candidate did not yet have executable evidence that an incomplete large SSE event remains unpublished; malformed live UTF-8 also lacked byte-level selected-hub Runtime proof. That review disproved attempt 1's completion/proof claim without establishing a product defect. QA completion attempt 2 kept the product candidate unchanged, closed both proof gaps through one byte-level fake-stream capability, and passed fresh focused, build, fast, `RuntimeLifecycle`, and `RuntimeSidecar` validation.
 
 A schema-valid complete global event emitted by the repo-selected `BuiltInCurrentRid` sidecar must not terminally fault the shared event hub merely because its physical SSE line, JSON payload, decoded text, normalized-memory estimate, or JSON nesting exceeds an OpenCodeAvalonia-authored event profile. Existing subscribers must receive the event, later valid events must continue, and a later session/catalog subscriber must still attach to the same hub.
 
@@ -170,9 +172,25 @@ Promote one only if the earliest parity proof or post-fix original-session evide
 - Source generation 1 received two completion-claim review failures: the first found the downstream Runtime reparse still used the fixed depth default, and the second found live tool detail formatting still passed nested JSON through the depth-limited snapshot serializer.
 - Root-cause barrier 1 selected a materially different subtraction: keep the one complete selected-event path and remove the snapshot serializer from live non-string tool detail formatting instead of adding another limit, parser, retry, or fallback.
 - Source generation 2 final review found no admitted source gap. QA independently confirmed that the adjacent selected-event coalescer's depth-limited key probe is best-effort only: a deep key parse returns `false` and preserves the already-validated event for normal FIFO delivery rather than rejecting it.
-- QA generation 1, logical completion attempt 1 has no counted QA completion-claim/review failure. The first executable representative test passed; subsequent compile/test findings were ordinary completion defects repaired without changing the causal signature.
+- QA strategy generation 1, logical completion attempt 1 canonically claimed the full packet complete at `aa9a95dffeb36e21d9a9a921092602a4d033077a`; a complete later QA review directly disproved only its no-partial-publication and malformed-live-UTF-8 proof/completion integrity. That is one counted QA completion-claim failure. Attempt 1 is closed.
+- QA strategy generation 1, logical completion attempt 2 is the current repair: production source remains unchanged unless the new focused proof establishes a concrete defect; the repair is limited to byte-level fake SSE proof and this plan/handoff reconciliation.
 
 ## Validation Evidence
+
+### QA completion attempt 2
+
+- Earliest no-partial-publication proof: **passed** — `SelectedSharedHubPublishesOversizedPartOnlyAfterTerminatorAndRemainsReusable`, 1/1 in 2.9968s before final deterministic gate hardening. The final fake-stream gate delivers the complete oversized `data:` line, withholds the blank-line terminator, and waits until the production reader requests the withheld bytes before checking that Runtime remains `Ready` with no target part. After release, Runtime applies one exact part, preserves the deep-part checks, delivers a later sibling event, accepts a later Runtime on the same single global stream, and retains size diagnostics. The final reduced hardened-gate exact rerun also **passed**, 1/1 in 2.8751s test duration and 6.50s total route elapsed.
+- Malformed live UTF-8 proof: initial exact run **failed** only because the test expected the literal label `UTF-8` while the strict decoder reported `Unable to translate bytes`; terminal fail-closed behavior had already occurred. The unchanged-mechanism assertion repair rerun **passed**, 1/1 in 1.1960s. The final test injects an invalid byte into an established selected `/global/event` stream, observes the active Runtime fault without part publication, proves no `/event` fallback, and proves a later Runtime is rejected by the same terminal hub without a new global connection.
+- Selected/retained and reached Runtime diagnostics group: **passed** — 7/7 in 5.3362s, including the two new exact tests, both retained bounded acquisition modes, metadata-only projection/privacy, receive attribution, and malformed-envelope terminal diagnostics.
+- Reached Zellij diagnostics/privacy suite: **passed** — 5/5 in 1.5227s.
+- Solution build: **passed** — `dotnet build OpenCodeAvalonia.sln -m:1`, 0 warnings/errors in 14.04s.
+- Canonical fast suite: **passed** — 2,494 passed and 8 expected platform skips. Emitted assembly test durations were Core 133ms, Runtime 44s, Controls 58s, DebugHost 5s, Zellij 45s, LSP Broker 72ms, LiveSmoke 799ms, and shaping 505ms.
+- `Risk=RuntimeLifecycle`: **passed** — initial 11/11 in 32s test duration and 44.66s total route elapsed; the final required rerun after deterministic gate hardening/reduction also passed 11/11 in 33s test duration and 46.34s total route elapsed.
+- `Risk=RuntimeSidecar`: **passed** — 68/68 in 1m test duration and 72.37s total route elapsed, including the selected current-RID provider-free artifact proof.
+- Final hygiene: **passed** — `git diff --check`; changed-file conflict and stale-handoff scans; complete diff, scope, credential/private-data, generated-artifact, status, staged, conflict, and recent-history review; and unchanged upstream pin/gitlink proof. Only this plan and the owning Runtime test file are task changes; validation-generated ignored `artifacts/`, `bin/`, and `obj/` outputs are excluded from the commit.
+- No production repair was required. The only attempt-2 code change is deterministic test-fixture/proof coverage; no limit, alternate product path, fallback, retry, polling, replay, chunking, upstream source, gitlink, or pin change was introduced.
+
+### QA completion attempt 1 source-candidate evidence
 
 - Earliest direct shared-hub proof: **passed** — `SelectedSharedHubAppliesCompleteOversizedAndDeepPartsAndRemainsReusable`, 1/1 in 2s after the inherited Zellij compile fix. It applies an ordinary text part above the former 80 MiB physical/logical boundary, preserves depth-80 tool input/metadata by JSON-value equivalence, keeps a sibling healthy for a later event, attaches a later Runtime, keeps one `/global/event` connection, and records selected metadata with no terminal classification.
 - Retained selector proof: **passed** — the selected proof plus `NonSelectedSharedHubModesRetainOversizedPhysicalEventBoundary` for `ManagedWsl` and `ExternalEndpoint`, 3/3 in 4s.
@@ -203,6 +221,13 @@ Promote one only if the earliest parity proof or post-fix original-session evide
 - [x] QA: update current docs and pass focused, broad, and risk-targeted executable validation.
 - [x] QA: pass final diff, secret, gitlink, artifact, and handoff checks.
 - [x] QA: create the required local task-branch handoff commit after final validation.
+- [x] QA attempt 1: create and validate source candidate `aa9a95dffeb36e21d9a9a921092602a4d033077a`.
+- [x] QA review: record the missing incomplete-event and malformed-live-UTF-8 executable proof without asserting a production defect.
+- [x] QA attempt 2: prove no partial Runtime publication before the oversized SSE event terminator and exact one-time application after release.
+- [x] QA attempt 2: prove malformed live UTF-8 terminally fails closed with no transcript mutation, per-session fallback, or later subscription acceptance.
+- [x] QA attempt 2: rerun the selected/retained/diagnostics proof and all required broad validation against the final tree.
+- [x] QA attempt 2: pass final diff, stale/conflict, private-data, scope, artifact, gitlink/pin, status/staged, and history checks.
+- [x] QA attempt 2: prepare a new additive local closure commit whose exact hash is reported externally; a commit cannot truthfully name its own hash in its content.
 - [ ] Operator: reopen the original Windows portable session, continue the affected conversation, switch workspaces, start/attach another pane, and capture sanitized diagnostics if any failure remains.
 
 ## Manual Blocker And Bypass Ledger
@@ -215,4 +240,4 @@ Promote one only if the earliest parity proof or post-fix original-session evide
 
 ## Implementation Handoff
 
-Plan v1 is ready for `implementation` in the retained worktree `/home/operator/source/repos/worktrees/transcript-size-parity` on `ai/transcript-size-parity`. The implementation owner should preserve the two existing transcript-size-parity commits, modify only the reached live-event/diagnostic/docs/tests surfaces, run the earliest falsifier before broad expansion, and hand the source candidate sequentially to `qa` for tests, validation, documentation reconciliation, and the required local task-branch commit.
+Attempt-1 validated source candidate `aa9a95dffeb36e21d9a9a921092602a4d033077a` remains the production realization, and QA completion attempt 2 closes only test proof and plan integrity in the retained worktree `/home/operator/source/repos/worktrees/transcript-size-parity` on `ai/transcript-size-parity`. The exact hash of the final plan/test closure commit is supplied by the external final QA receipt because a commit cannot name itself in its own content. Push, merge, publication, protected-root mutation, cleanup, and Windows interop were not performed. The original Windows portable-session proof remains operator-owned and not run.

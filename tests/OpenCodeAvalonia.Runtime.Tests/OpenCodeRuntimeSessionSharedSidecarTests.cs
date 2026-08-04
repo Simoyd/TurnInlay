@@ -5107,7 +5107,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     [Fact]
     [Trait("Speed", "Slow")]
     [Trait("Risk", "RuntimeLifecycle")]
-    public async Task SelectedSharedHubAppliesCompleteOversizedAndDeepPartsAndRemainsReusable()
+    public async Task SelectedSharedHubPublishesOversizedPartOnlyAfterTerminatorAndRemainsReusable()
     {
         const int repeatedCharacters = TranscriptSizeParityTestContent.FormerLargeBodyLimitBytes + 4096;
         using var server = new MultiSessionOpenCodeServer();
@@ -5152,8 +5152,14 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             largePartId,
             repeatedCharacters);
         Assert.True(Encoding.UTF8.GetByteCount(oversizedEnvelope) > TranscriptSizeParityTestContent.FormerLargeBodyLimitBytes);
-        server.PushGlobalRaw(oversizedEnvelope);
+        var terminatorGate = server.BeginGlobalRawWithoutEventTerminator(oversizedEnvelope);
         oversizedEnvelope = string.Empty;
+
+        await terminatorGate.WaitingForTerminator.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal(OpenCodeSessionState.Ready, first.State);
+        Assert.Empty(Assert.Single(first.Messages, message => message.Id == largeMessageId).Parts);
+
+        terminatorGate.Release();
 
         await WaitUntilAsync(
             () => first.Messages
@@ -5238,6 +5244,67 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             && fact.PhysicalLineByteCount > TranscriptSizeParityTestContent.FormerLargeBodyLimitBytes
             && fact.Outcome is "accepted" or "delivered"
             && fact.TerminalClassification is null);
+        Assert.Single(
+            Assert.Single(first.Messages, message => message.Id == largeMessageId)
+                .Parts.OfType<OpenCodeTextMessagePart>());
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "RuntimeLifecycle")]
+    public async Task SelectedSharedHubMalformedUtf8FailsClosedWithoutPublicationOrFallback()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-selected-live-invalid-utf8");
+        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            CreateSessionOnStart = true,
+        });
+
+        await session.InitializeAsync();
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+
+        const string messageId = "msg-selected-invalid-utf8";
+        server.PushGlobalEvent(workspace, "message.updated", new
+        {
+            sessionID = session.SessionId,
+            info = new
+            {
+                id = messageId,
+                sessionID = session.SessionId,
+                role = "assistant",
+                time = new { created = server.NextMessageCreatedAtMilliseconds() },
+            },
+        });
+        await WaitUntilAsync(
+            () => session.Messages.Any(message => message.Id == messageId),
+            TimeSpan.FromSeconds(3));
+        Assert.Equal(OpenCodeSessionState.Ready, session.State);
+        Assert.Empty(Assert.Single(session.Messages, message => message.Id == messageId).Parts);
+
+        server.PushGlobalRawBytes(CreateMalformedUtf8TextPartEnvelope(
+            workspace,
+            session.SessionId,
+            messageId,
+            "part-selected-invalid-utf8"));
+
+        await WaitUntilAsync(() => session.State == OpenCodeSessionState.Faulted, TimeSpan.FromSeconds(3));
+        Assert.Equal(OpenCodeSessionState.Faulted, session.State);
+        Assert.Contains("Unable to translate bytes", session.LastError, StringComparison.Ordinal);
+        Assert.Empty(Assert.Single(session.Messages, message => message.Id == messageId).Parts);
+        Assert.Empty(server.EventRequestPaths);
+
+        await using var later = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            CreateSessionOnStart = true,
+        });
+        await Assert.ThrowsAnyAsync<Exception>(() => later.InitializeAsync());
+        Assert.Equal(OpenCodeSessionState.Faulted, later.State);
+        Assert.Equal(["/global/event"], server.GlobalEventRequestPaths);
+        Assert.Empty(server.EventRequestPaths);
     }
 
     private static string CreateOversizedTextPartEnvelope(
@@ -5254,6 +5321,27 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             + ",\"sessionID\":" + JsonSerializer.Serialize(sessionId)
             + ",\"type\":\"text\",\"text\":\"" + TranscriptSizeParityTestContent.PayloadSentinel
             + new string('A', repeatedCharacters) + "\"}}}}";
+    }
+
+    private static byte[] CreateMalformedUtf8TextPartEnvelope(
+        string workspace,
+        string sessionId,
+        string messageId,
+        string partId)
+    {
+        var before = Encoding.UTF8.GetBytes(
+            "{\"directory\":" + JsonSerializer.Serialize(workspace)
+            + ",\"payload\":{\"type\":\"message.part.updated\",\"properties\":{\"sessionID\":" + JsonSerializer.Serialize(sessionId)
+            + ",\"part\":{\"id\":" + JsonSerializer.Serialize(partId)
+            + ",\"messageID\":" + JsonSerializer.Serialize(messageId)
+            + ",\"sessionID\":" + JsonSerializer.Serialize(sessionId)
+            + ",\"type\":\"text\",\"text\":\"");
+        var after = Encoding.UTF8.GetBytes("\"}}}}");
+        var bytes = new byte[before.Length + 1 + after.Length];
+        before.CopyTo(bytes, 0);
+        bytes[before.Length] = 0xff;
+        after.CopyTo(bytes, before.Length + 1);
+        return bytes;
     }
 
     private static string CreateDeepToolPartEnvelope(
@@ -8266,6 +8354,11 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 
         public void PushGlobalRaw(string json)
         {
+            PushGlobalRawBytes(Encoding.UTF8.GetBytes(json));
+        }
+
+        public void PushGlobalRawBytes(byte[] jsonUtf8)
+        {
             SseStream[] streams;
             lock (_sync)
             {
@@ -8274,8 +8367,21 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 
             foreach (var stream in streams)
             {
-                stream.WriteEvent(json);
+                stream.WriteEvent(jsonUtf8);
             }
+        }
+
+        public GlobalEventTerminatorGate BeginGlobalRawWithoutEventTerminator(string json)
+        {
+            SseStream[] streams;
+            lock (_sync)
+            {
+                streams = _globalEventStreams.ToArray();
+            }
+
+            var bytes = Encoding.UTF8.GetBytes($"data: {json}\n");
+            var nextReads = streams.Select(stream => stream.WriteBytesAndWaitForNextRead(bytes)).ToArray();
+            return new GlobalEventTerminatorGate(streams, nextReads);
         }
 
         public void CloseGlobalEventStreams()
@@ -8826,8 +8932,9 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 
     private sealed class SseStream : Stream
     {
-        private readonly Channel<byte[]> _chunks = Channel.CreateUnbounded<byte[]>();
-        private byte[]? _currentChunk;
+        private readonly Channel<SseChunk> _chunks = Channel.CreateUnbounded<SseChunk>();
+        private SseChunk? _currentChunk;
+        private TaskCompletionSource? _readAfterCurrentChunkStarted;
         private int _currentOffset;
 
         public override bool CanRead => true;
@@ -8846,7 +8953,31 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 
         public void WriteEvent(string json)
         {
-            _chunks.Writer.TryWrite(Encoding.UTF8.GetBytes($"data: {json}\n\n"));
+            WriteEvent(Encoding.UTF8.GetBytes(json));
+        }
+
+        public void WriteEvent(byte[] jsonUtf8)
+        {
+            var bytes = new byte["data: "u8.Length + jsonUtf8.Length + "\n\n"u8.Length];
+            "data: "u8.CopyTo(bytes);
+            jsonUtf8.CopyTo(bytes, "data: "u8.Length);
+            "\n\n"u8.CopyTo(bytes.AsSpan("data: "u8.Length + jsonUtf8.Length));
+            _chunks.Writer.TryWrite(new SseChunk(bytes, null));
+        }
+
+        public Task WriteBytesAndWaitForNextRead(byte[] bytes)
+        {
+            var readAfterConsumedStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (!_chunks.Writer.TryWrite(new SseChunk(bytes, readAfterConsumedStarted)))
+            {
+                readAfterConsumedStarted.TrySetException(new InvalidOperationException("The fake SSE stream is closed."));
+            }
+            return readAfterConsumedStarted.Task;
+        }
+
+        public void WriteBytes(byte[] bytes)
+        {
+            _chunks.Writer.TryWrite(new SseChunk(bytes, null));
         }
 
         public void Complete()
@@ -8869,6 +9000,9 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             {
                 return copied;
             }
+
+            _readAfterCurrentChunkStarted?.TrySetResult();
+            _readAfterCurrentChunkStarted = null;
 
             while (await _chunks.Reader.WaitToReadAsync(cancellationToken).ConfigureAwait(false))
             {
@@ -8921,24 +9055,50 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                 return false;
             }
 
-            var remaining = _currentChunk.Length - _currentOffset;
+            var remaining = _currentChunk.Bytes.Length - _currentOffset;
             if (remaining <= 0)
             {
+                _readAfterCurrentChunkStarted = _currentChunk.ReadAfterConsumedStarted;
                 _currentChunk = null;
                 _currentOffset = 0;
                 return false;
             }
 
             copied = Math.Min(buffer.Length, remaining);
-            _currentChunk.AsSpan(_currentOffset, copied).CopyTo(buffer);
+            _currentChunk.Bytes.AsSpan(_currentOffset, copied).CopyTo(buffer);
             _currentOffset += copied;
-            if (_currentOffset >= _currentChunk.Length)
+            if (_currentOffset >= _currentChunk.Bytes.Length)
             {
+                _readAfterCurrentChunkStarted = _currentChunk.ReadAfterConsumedStarted;
                 _currentChunk = null;
                 _currentOffset = 0;
             }
 
             return true;
+        }
+
+        private sealed record SseChunk(byte[] Bytes, TaskCompletionSource? ReadAfterConsumedStarted);
+    }
+
+    private sealed class GlobalEventTerminatorGate(
+        IReadOnlyList<SseStream> streams,
+        IReadOnlyList<Task> nextReads)
+    {
+        private int _released;
+
+        public Task WaitingForTerminator { get; } = Task.WhenAll(nextReads);
+
+        public void Release()
+        {
+            if (Interlocked.Exchange(ref _released, 1) != 0)
+            {
+                return;
+            }
+
+            foreach (var stream in streams)
+            {
+                stream.WriteBytes("\n"u8.ToArray());
+            }
         }
     }
 }
