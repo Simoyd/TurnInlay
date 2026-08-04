@@ -16,6 +16,7 @@ Last updated: 2026-08-04
 - **Final upstream source:** clean local merge commit `bbda729516d99ddce9fa294f571a985601c5a7d1` on `avalonia/opencode-1-18-13`, with first parent custom tip `a31db02889e408af06c87469ebe2b09f97399989` and second parent exact official target `a105350812f05f914c768e468559dbd6bd508d8e`.
 - **Parent integration authority:** fetched `origin/dev` remains `29bec18accc96f3e983f6bb239c86f17f3fec2a5` and is already an ancestor of parent baseline `c18deaa66f3c82ccf79be6c31bb726c04ba6f65f`; no new parent merge is required before the committed-parent gate.
 - **Local completion state:** upstream and parent implementation are complete and validated. Upstream publication, parent push, `origin/dev` update, protected-root sync, and worktree cleanup were not requested or attempted; retain this worktree because the selected gitlink remains local-only.
+- **QA evidence commit:** `47406294a3014a6a292610de675724b1ff8713ca` records the completed validation and whole-unit gap ledger. The final additive handoff tip adds only the immutable ignored-artifact manifest below.
 
 ## QA Execution State
 
@@ -28,6 +29,23 @@ Last updated: 2026-08-04
 - Live and reached-risk gates: complete. `Risk=RuntimeSidecar` passed 69/69; `Risk=RuntimeLifecycle` passed 12/12; `Risk=RuntimeReconnect` passed 1/1; and `Risk=BuildIntegration` passed 1/1. All had zero failures/skips and used the sidecar-aware helper's verified app-local `linux-x64` artifact.
 - Cumulative gate: complete. Final solution build passed with zero warnings/errors; canonical fast passed 2514 with eight expected platform/variant skips and zero failures; final helper-driven all-slow passed 54/54 with zero failures/skips. No validation failure occurred during the final QA continuation.
 - Operator/deferred state: Windows current-RID/package/UI, managed-WSL live behavior, `Risk=RuntimeWslLifecycle`, real-provider response quality, and provider/account setup were not run and are not claimed. Publication was not requested and no push, remote-dev update, root sync, interactive app/TUI, or cleanup was attempted.
+
+### Ignored Artifact Snapshot Manifest
+
+This committed table is the immutable snapshot anchor for candidate-relevant non-tree proof artifacts. Every row is intentionally ignored/generated local QA evidence, not a release payload or a file to stage. Provenance for all executable/stamp/authority rows is committed parent candidate `ecc8c0d6f5adf7d02d5721a56df64a8286d668ad`, source/gitlink `bbda729516d99ddce9fa294f571a985601c5a7d1`, `1.18.13-avalonia.dev`, portable RID `linux-x64`, source-workspace-cold forced SidecarEnsure with retained dependency caches, frozen Bun 1.3.14 install, and the exact build command recorded in the stamp. Snapshot location is this section in the final committed parent tree.
+
+| Path | Kind/mode | Size | SHA-256 | Intended status |
+| --- | --- | ---: | --- | --- |
+| `artifacts/opencode-sidecars/dev/1.18.13-avalonia.dev/linux-x64/runtimes/linux-x64/native/opencode` | regular executable, `755` | `180734080` | `53030C80C92831ABE1AD2FFBDACE266D845382B0704982940DFDBFD25EA6BE4F` | ignored selected-source cache proof; retain in assigned worktree |
+| `artifacts/opencode-sidecars/dev/1.18.13-avalonia.dev/linux-x64/opencode-dev-sidecar.stamp.json` | regular file, `600` | `2440` | `A613924DDB09F69A8A3C5244B92749BDFF02C6C1C8725CE65D0C81ADCD246C5D` | ignored cache provenance proof; retain in assigned worktree |
+| `artifacts/sidecar-ensure-cumulative/app/runtimes/linux-x64/native/opencode` | regular executable, `755` | `180734080` | `53030C80C92831ABE1AD2FFBDACE266D845382B0704982940DFDBFD25EA6BE4F` | ignored forced app-local proof; retain in assigned worktree |
+| `artifacts/sidecar-ensure-cumulative/app/runtimes/linux-x64/native/opencode-dev-sidecar.stamp.json` | regular file, `600` | `2546` | `694F502740F0C7093277EB2D0BE3A2E7E5FEEF5CE7609F0F4DA778FF0582FB8B` | ignored forced app-local provenance proof; retain in assigned worktree |
+| `artifacts/sidecar-ensure-cumulative/app/opencode-dev-sidecar.linux-x64.authority.json` | regular file, `600` | `231` | `133FD0ED7F2064B0068A0697F0DB6E698D9FF6A6EB7EFA3456DE1B14FBB1691C` | ignored detached launch-authority proof; retain in assigned worktree |
+| `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net10.0/runtimes/linux-x64/native/opencode` | regular executable, `755` | `180734080` | `53030C80C92831ABE1AD2FFBDACE266D845382B0704982940DFDBFD25EA6BE4F` | ignored live-test app-local executable; retain in assigned worktree |
+| `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net10.0/runtimes/linux-x64/native/opencode-dev-sidecar.stamp.json` | regular file, `600` | `2559` | `BB4C090A3881312AAA08C7161B318623FC43FB7B7BD81A3C9B472E7AC6DBCA70` | ignored live-test app-local provenance proof; retain in assigned worktree |
+| `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net10.0/opencode-dev-sidecar.linux-x64.authority.json` | regular file, `600` | `231` | `133FD0ED7F2064B0068A0697F0DB6E698D9FF6A6EB7EFA3456DE1B14FBB1691C` | ignored live-test detached launch authority; retain in assigned worktree |
+
+The three executable paths are byte-identical. Both detached authorities authorize that exact executable digest. Cache, forced app-local, and live app-local stamps share the same selected identity and build provenance; their file bytes differ only because the stamped cache/application placement facts differ.
 
 ### Final QA Validation Evidence
 
