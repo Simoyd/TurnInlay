@@ -4,7 +4,7 @@ Date: 2026-05-03
 
 ## Status
 
-Accepted and narrowed by `docs/decisions/2026-07-16-exact-dev-sidecar-immutable-launch.md`. The selected gitlink and both operational pins now identify local upstream commit `a31db02889e408af06c87469ebe2b09f97399989`; the built-in identity is stamped dev `1.18.11-avalonia.dev`, with current linux-x64 exact selected-artifact proof recorded in the active upgrade ledger. Earlier selected commits and the release identity remain historical evidence, not current resolver acceptance. The policy remains a 1:1 version/source/hash lock, not dynamic sidecar negotiation.
+Accepted and narrowed by `docs/decisions/2026-07-16-exact-dev-sidecar-immutable-launch.md`. The selected gitlink and both operational pins now identify local upstream commit `bbda729516d99ddce9fa294f571a985601c5a7d1`; the built-in identity is stamped dev `1.18.13-avalonia.dev`, with current linux-x64 exact selected-artifact proof recorded in the active v1.18.13 upgrade ledger. Earlier selected commits and release identities remain historical evidence, not current resolver acceptance. The policy remains a 1:1 version/source/hash lock, not dynamic sidecar negotiation.
 
 ## Current Evidence
 
@@ -16,7 +16,7 @@ Accepted and narrowed by `docs/decisions/2026-07-16-exact-dev-sidecar-immutable-
 
 OpenCodeAvalonia first-release runtime support is 1:1 with this repository's custom OpenCode sidecar.
 
-One OpenCodeAvalonia repo version supports one repo-pinned custom sidecar identity: the recorded `upstream/opencode` gitlink/source lineage, stamped dev version `1.18.11-avalonia.dev`, current RID, executable name/hash, and required build provenance. The built-in runtime is not a dynamic compatibility client for arbitrary OpenCode sidecar versions and does not accept release-version-only identity.
+One OpenCodeAvalonia repo version supports one repo-pinned custom sidecar identity: the recorded `upstream/opencode` gitlink/source lineage, stamped dev version `1.18.13-avalonia.dev`, current RID, executable name/hash, and required build provenance. The built-in runtime is not a dynamic compatibility client for arbitrary OpenCode sidecar versions and does not accept release-version-only identity.
 
 Runtime proof happens at research and development time:
 

@@ -571,7 +571,7 @@ public sealed class OpenCodeRuntimeSidecarResolverIsolationTests : IDisposable
             configuration = "Release",
             parentGitlink = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
             upstreamCommit = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
-            upstreamPackageVersion = "1.18.11",
+            upstreamPackageVersion = "1.18.13",
             distName = "opencode-linux-x64",
             executableName = asset.ExecutableName,
             installCommand = "bun install --frozen-lockfile",

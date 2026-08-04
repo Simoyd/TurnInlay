@@ -17,7 +17,7 @@ WSL agents use only applicable WSL-native Linux routes, such as the repository's
 - Portable ZIP creation is now exclusive to the Windows PowerShell/CMD route after exact current-RID and managed-WSL sidecar verification. `-SkipSidecarEnsure` fails before package launchers, marker, or ZIP creation. The WSL/Linux script emits only a loose `README-APP-ONLY.md` inspection folder with checksums and intentionally emits no package marker, provider launchers, or portable ZIP.
 
 ## First RC Scope
-- First RC is single/current-RID only: it supports exact stamped dev `1.18.11-avalonia.dev` supplied through the app-local or override path for the host's current RID and pinned to the repo gitlink/source/RID/executable-name/hash identity.
+- First RC is single/current-RID only: it supports exact stamped dev `1.18.13-avalonia.dev` supplied through the app-local or override path for the host's current RID and pinned to the repo gitlink/source/RID/executable-name/hash identity.
 - First RC preserves RID-aware resolver/provenance seams for future multi-RID packaging, but it does not publish, download, bundle, validate, or claim a complete multi-RID sidecar matrix.
 - The one-step Debug sample sidecar workflow is a development convenience and proof path, not release artifact distribution.
 - Local current-RID sidecar proof can validate the selected app-local or override artifact against fake-provider runtime routes. It does not create CI, multi-RID, release packaging, signing, download, or real provider-quality evidence.

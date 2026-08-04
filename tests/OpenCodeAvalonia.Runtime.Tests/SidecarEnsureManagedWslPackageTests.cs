@@ -39,7 +39,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Assert.False(Program.IsTrustedAuthorityCurrent(
             output,
             "linux-x64",
-            "1.18.11-avalonia.dev",
+            "1.18.13-avalonia.dev",
             OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
             executable));
 
@@ -49,7 +49,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
             JsonSerializer.Serialize(new
             {
                 schemaVersion = 1,
-                devVersion = "1.18.11-avalonia.dev",
+                devVersion = "1.18.13-avalonia.dev",
                 runtimeIdentifier = "linux-x64",
                 sourceCommit = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
                 executableSha256,
@@ -58,7 +58,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Assert.True(Program.IsTrustedAuthorityCurrent(
             output,
             "linux-x64",
-            "1.18.11-avalonia.dev",
+            "1.18.13-avalonia.dev",
             OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
             executable));
 
@@ -66,7 +66,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Assert.False(Program.IsTrustedAuthorityCurrent(
             output,
             "linux-x64",
-            "1.18.11-avalonia.dev",
+            "1.18.13-avalonia.dev",
             OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
             executable));
 
@@ -80,7 +80,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
     {
         var source = Path.Combine(root, "source", "opencode");
         Directory.CreateDirectory(Path.GetDirectoryName(source)!);
-        var sourceBytes = "#!/bin/sh\nprintf '1.18.11-avalonia.dev\\n'\n"u8.ToArray();
+        var sourceBytes = "#!/bin/sh\nprintf '1.18.13-avalonia.dev\\n'\n"u8.ToArray();
         File.WriteAllBytes(source, sourceBytes);
 
         var output = Path.Combine(root, "app output");
@@ -140,7 +140,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Directory.CreateDirectory(sourceDirectory);
         var target = Path.Combine(sourceDirectory, "target");
         var source = Path.Combine(sourceDirectory, "opencode");
-        File.WriteAllText(target, "#!/bin/sh\nprintf '1.18.11-avalonia.dev\\n'\n", Encoding.UTF8);
+        File.WriteAllText(target, "#!/bin/sh\nprintf '1.18.13-avalonia.dev\\n'\n", Encoding.UTF8);
         File.CreateSymbolicLink(source, target);
 
         var output = Path.Combine(root, "linked-output");
@@ -174,7 +174,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
     {
         var source = Path.Combine(root, "source", "opencode");
         Directory.CreateDirectory(Path.GetDirectoryName(source)!);
-        var sourceBytes = "#!/bin/sh\nprintf '1.18.11-avalonia.dev\\n'\n"u8.ToArray();
+        var sourceBytes = "#!/bin/sh\nprintf '1.18.13-avalonia.dev\\n'\n"u8.ToArray();
         File.WriteAllBytes(source, sourceBytes);
 
         var output = Path.Combine(root, "app");
@@ -214,7 +214,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         var sourceDirectory = Path.Combine(root, $"warm-linked-{linkAncestor}", "source");
         Directory.CreateDirectory(sourceDirectory);
         var source = Path.Combine(sourceDirectory, "opencode");
-        File.WriteAllText(source, "#!/bin/sh\nprintf '1.18.11-avalonia.dev\\n'\n", Encoding.UTF8);
+        File.WriteAllText(source, "#!/bin/sh\nprintf '1.18.13-avalonia.dev\\n'\n", Encoding.UTF8);
         var output = Path.Combine(root, $"warm-linked-{linkAncestor}", "app");
         var arguments = new[]
         {
@@ -261,7 +261,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
     {
         var source = Path.Combine(root, "source", "opencode");
         Directory.CreateDirectory(Path.GetDirectoryName(source)!);
-        File.WriteAllText(source, "#!/bin/sh\nprintf '1.18.11-avalonia.dev\\n'\n", Encoding.UTF8);
+        File.WriteAllText(source, "#!/bin/sh\nprintf '1.18.13-avalonia.dev\\n'\n", Encoding.UTF8);
 
         var output = Path.Combine(root, "app");
         var arguments = new[]
@@ -281,7 +281,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         var manifestPath = Path.Combine(assetRoot, "opencode-wsl-sidecar.manifest.json");
         var oldArchiveWriteTime = new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         File.SetLastWriteTimeUtc(archivePath, oldArchiveWriteTime);
-        var changedBytes = "#!/bin/sh\nprintf '1.18.11-avalonia.dev changed\\n'\n"u8.ToArray();
+        var changedBytes = "#!/bin/sh\nprintf '1.18.13-avalonia.dev changed\\n'\n"u8.ToArray();
         File.WriteAllBytes(source, changedBytes);
 
         Assert.Equal(0, await Program.Main(arguments).ConfigureAwait(false));
@@ -296,7 +296,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
     {
         var source = Path.Combine(root, "source", "opencode");
         Directory.CreateDirectory(Path.GetDirectoryName(source)!);
-        var sourceBytes = "#!/bin/sh\nprintf '1.18.11-avalonia.dev\\n'\n"u8.ToArray();
+        var sourceBytes = "#!/bin/sh\nprintf '1.18.13-avalonia.dev\\n'\n"u8.ToArray();
         File.WriteAllBytes(source, sourceBytes);
 
         var output = Path.Combine(root, "app");
@@ -330,7 +330,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
     {
         var source = Path.Combine(root, "source", "opencode");
         Directory.CreateDirectory(Path.GetDirectoryName(source)!);
-        var sourceBytes = "#!/bin/sh\nprintf '1.18.11-avalonia.dev\\n'\n"u8.ToArray();
+        var sourceBytes = "#!/bin/sh\nprintf '1.18.13-avalonia.dev\\n'\n"u8.ToArray();
         File.WriteAllBytes(source, sourceBytes);
 
         var output = Path.Combine(root, "app");
@@ -374,7 +374,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
     {
         var source = Path.Combine(root, "source", "opencode");
         Directory.CreateDirectory(Path.GetDirectoryName(source)!);
-        File.WriteAllText(source, "#!/bin/sh\nprintf '1.18.11-avalonia.dev\\n'\n", Encoding.UTF8);
+        File.WriteAllText(source, "#!/bin/sh\nprintf '1.18.13-avalonia.dev\\n'\n", Encoding.UTF8);
         var output = Path.Combine(root, "app");
         var arguments = new[]
         {
@@ -416,7 +416,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
     {
         var source = Path.Combine(root, "source", "opencode");
         Directory.CreateDirectory(Path.GetDirectoryName(source)!);
-        var sourceBytes = "#!/bin/sh\nprintf '1.18.11-avalonia.dev\\n'\n"u8.ToArray();
+        var sourceBytes = "#!/bin/sh\nprintf '1.18.13-avalonia.dev\\n'\n"u8.ToArray();
         File.WriteAllBytes(source, sourceBytes);
 
         var output = Path.Combine(root, "app");
@@ -478,7 +478,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
     {
         var sourceArchive = Path.Combine(root, "source", "opencode-linux-x64-baseline.tar.gz");
         Directory.CreateDirectory(Path.GetDirectoryName(sourceArchive)!);
-        WriteArchiveWithExecutable(sourceArchive, "#!/bin/sh\nprintf '1.18.11-avalonia.dev\\n'\n"u8.ToArray());
+        WriteArchiveWithExecutable(sourceArchive, "#!/bin/sh\nprintf '1.18.13-avalonia.dev\\n'\n"u8.ToArray());
 
         var output = Path.Combine(root, "app");
         var error = new StringWriter();
@@ -2673,7 +2673,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
 
         public string CacheExecutable => Path.Combine(Root, "artifacts", "opencode-sidecars", "dev", OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion, "linux-x64", "runtimes", "linux-x64", "native", "opencode");
 
-        public byte[] BuiltExecutableBytes { get; } = "#!/bin/sh\nprintf '1.18.11-avalonia.dev\\n'\n"u8.ToArray();
+        public byte[] BuiltExecutableBytes { get; } = "#!/bin/sh\nprintf '1.18.13-avalonia.dev\\n'\n"u8.ToArray();
 
         public static FakeSidecarEnsureRepo Create(string parent, string suffix = "repo")
         {
@@ -2687,7 +2687,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
             WriteText(Path.Combine(repo.Root, "tools", "OpenCodeAvalonia.SidecarEnsure", "OpenCodeAvalonia.SidecarEnsure.csproj"), "<Project />");
             WriteText(Path.Combine(repo.UpstreamRoot, "package.json"), "{\"name\":\"root\",\"packageManager\":\"bun@1.2.3\"}");
             WriteText(Path.Combine(repo.UpstreamRoot, "bun.lock"), CreateBunLock());
-            WriteText(Path.Combine(repo.UpstreamRoot, "packages", "opencode", "package.json"), "{\"name\":\"opencode\",\"version\":\"1.18.11\",\"scripts\":{\"build\":\"bun run script/build.ts\"},\"dependencies\":{\"ghostty-web\":\"github:anomalyco/ghostty-web#main\"}}");
+            WriteText(Path.Combine(repo.UpstreamRoot, "packages", "opencode", "package.json"), "{\"name\":\"opencode\",\"version\":\"1.18.13\",\"scripts\":{\"build\":\"bun run script/build.ts\"},\"dependencies\":{\"ghostty-web\":\"github:anomalyco/ghostty-web#main\"}}");
             WriteText(Path.Combine(repo.UpstreamRoot, "packages", "opencode", "script", "build.ts"), "Bun.spawnSync([\"bun\",\"--version\"]);");
             return repo;
         }
