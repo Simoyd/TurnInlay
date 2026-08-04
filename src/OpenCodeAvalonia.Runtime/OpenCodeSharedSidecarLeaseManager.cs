@@ -769,7 +769,8 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
             return GlobalEventHub ??= new OpenCodeGlobalEventHub(
                 endpoint,
                 credentials: Credentials,
-                isEndpointRunning: processIsRunning);
+                isEndpointRunning: processIsRunning,
+                acquisitionKind: Key.TargetBucket.AcquisitionKind);
         }
 
         public WorkspaceLeaseState AcquireWorkspace(string normalizedWorkspacePath)

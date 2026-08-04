@@ -1,6 +1,6 @@
 # Upstream OpenCode Investigation
 
-Last updated: 2026-08-03
+Last updated: 2026-08-04
 
 This note captures the concrete findings from step 1 upstream research.
 
@@ -198,7 +198,21 @@ Implication:
 - TUI/Desktop code is precedent for complete-page consumption, not product authority for OpenCodeAvalonia UI or shell behavior.
 - For exact `BuiltInCurrentRid` historical ordinary-page and exact-message success responses, the repo-selected sidecar is the compatibility authority. OpenCodeAvalonia keeps its own strict complete validation and typed ownership checks but does not add an aggregate size/complexity profile that can reject an otherwise schema-valid complete selected-sidecar response.
 - OpenCodeAvalonia's fixed 50-message ordinary page is a transport batch with opaque-cursor exhaustion, not a total-history or total-body limit. No adaptive smaller page, truncation, retry-with-less-data, second body store, streamed-part protocol, or upstream source change follows from this precedent.
-- This finding does not apply to visible-context `noReply`, SSE envelopes, metadata/catalog, child-task, snapshot, error, Controls presentation, `ManagedWsl`, or host-supplied `ExternalEndpoint` boundaries.
+- This historical-response finding does not by itself apply to visible-context `noReply`, live SSE envelopes, metadata/catalog, child-task, snapshot, error, Controls presentation, `ManagedWsl`, or host-supplied `ExternalEndpoint` boundaries. The selected live-event precedent is recorded separately below.
+
+### 11. Selected global events are serialized and consumed as complete JSON values
+
+Verified at selected upstream commit `fd6c4532ff4e4400ccf4aa2f2cd9a360cc095745`:
+
+- `packages/opencode/src/server/routes/instance/httpapi/handlers/global.ts` eagerly subscribes to the global bus, creates one event value, and supplies `JSON.stringify(data)` as the SSE event `data`; it does not define a chunk/part/reference protocol for one logical event.
+- `packages/opencode/src/server/routes/instance/httpapi/groups/global.ts` declares `/global/event` as the typed `GlobalEventSchema`, including complete registered payload properties.
+- `packages/sdk/js/src/v2/gen/core/serverSentEvents.gen.ts` accumulates complete SSE chunks, joins all `data:` lines for one event, parses the resulting JSON value, and only then yields it to the client.
+
+Implication:
+
+- For the exact trusted `BuiltInCurrentRid` acquisition path, the selected sidecar remains the compatibility authority for a complete schema-valid live event. OpenCodeAvalonia retains strict complete UTF-8/SSE/JSON/envelope/duplicate/ownership/routing validation but does not impose its own physical-line, aggregate-event, decoded-code-unit, normalized-memory, or fixed-depth success profile.
+- This is complete-event consumption, not a new chunking, partial-message, body-reference, replay, polling, retry, or fallback protocol. Existing shared-hub subscriber/catalog topology and the sole Runtime reducer remain unchanged.
+- `ManagedWsl`, host-supplied `ExternalEndpoint`, visible-context `noReply` HTTP responses, metadata/catalog, child-task, snapshot, error, and Controls presentation bounds remain independent.
 
 ## Branch Findings
 

@@ -378,9 +378,19 @@ internal sealed record ZellijSampleDiagnosticsSnapshot(
     ZellijSampleDiagnosticsPaneInventory PaneInventory,
     ZellijSampleDiagnosticsAllActiveState AllActive,
     IReadOnlyList<ZellijSampleDiagnosticsSubagentSourceState> SubagentSources,
+    ZellijSampleDiagnosticsLiveEventState LiveEvents,
     ZellijSampleDiagnosticsRecorderSnapshot Recorder,
     ZellijSampleDiagnosticsProcessSnapshot Process,
     IReadOnlyList<string> OmittedSections);
+
+internal sealed record ZellijSampleDiagnosticsLiveEventState(
+    int ControlObservationSources,
+    long MaxLogicalByteCount,
+    long MaxPhysicalLineByteCount,
+    IReadOnlyList<string> EventTypes,
+    IReadOnlyList<string> AcquisitionModes,
+    IReadOnlyList<string> Outcomes,
+    IReadOnlyList<string> TerminalClassifications);
 
 internal sealed record ZellijSampleDiagnosticsPaneInventory(
     int TotalPanes,
@@ -463,6 +473,7 @@ internal static class ZellijSampleDiagnosticsReportFormatter
         AppendPaneInventory(builder, snapshot.PaneInventory);
         AppendAllActive(builder, snapshot.AllActive);
         AppendSubagentSources(builder, snapshot.SubagentSources);
+        AppendLiveEvents(builder, snapshot.LiveEvents);
         AppendCounters(builder, snapshot.Recorder);
         AppendDispatcher(builder, snapshot.Recorder.Dispatcher);
         AppendProcess(builder, snapshot.Process);
@@ -561,6 +572,19 @@ internal static class ZellijSampleDiagnosticsReportFormatter
         AppendLine(builder, string.Empty);
     }
 
+    private static void AppendLiveEvents(StringBuilder builder, ZellijSampleDiagnosticsLiveEventState liveEvents)
+    {
+        AppendLine(builder, "## Live Event Transport");
+        AppendPair(builder, "controlObservationSources", liveEvents.ControlObservationSources);
+        AppendPair(builder, "maxLogicalByteCount", liveEvents.MaxLogicalByteCount);
+        AppendPair(builder, "maxPhysicalLineByteCount", liveEvents.MaxPhysicalLineByteCount);
+        AppendPresence(builder, "eventTypes", liveEvents.EventTypes);
+        AppendPresence(builder, "acquisitionModes", liveEvents.AcquisitionModes);
+        AppendPresence(builder, "outcomes", liveEvents.Outcomes);
+        AppendPresence(builder, "terminalClassifications", liveEvents.TerminalClassifications);
+        AppendLine(builder, string.Empty);
+    }
+
     private static void AppendDispatcher(StringBuilder builder, ZellijSampleDiagnosticsDispatcherSnapshot dispatcher)
     {
         AppendLine(builder, "## Dispatcher Heartbeat");
@@ -626,9 +650,9 @@ internal static class ZellijSampleDiagnosticsReportFormatter
         foreach (var omission in omissions)
         {
             var recognized = false;
-            if (IsGlobalHubOmission(omission))
+            if (IsRuntimeSubscriberFanoutOmission(omission))
             {
-                AddOmission(result, "runtime-global-hub-subscriber-fanout-internals-omitted: runtime/global-hub subscriber and fanout internals are omitted from sample-local diagnostics");
+                AddOmission(result, "runtime-subscriber-fanout-internals-omitted: runtime subscriber/fanout internals are omitted from sample-local diagnostics");
                 recognized = true;
             }
 
@@ -653,11 +677,9 @@ internal static class ZellijSampleDiagnosticsReportFormatter
         return result;
     }
 
-    private static bool IsGlobalHubOmission(string omission)
+    private static bool IsRuntimeSubscriberFanoutOmission(string omission)
     {
-        return omission.Contains("global", StringComparison.OrdinalIgnoreCase)
-            || omission.Contains("hub", StringComparison.OrdinalIgnoreCase)
-            || omission.Contains("subscriber", StringComparison.OrdinalIgnoreCase)
+        return omission.Contains("subscriber", StringComparison.OrdinalIgnoreCase)
             || omission.Contains("fanout", StringComparison.OrdinalIgnoreCase);
     }
 
@@ -721,6 +743,20 @@ internal static class ZellijSampleDiagnosticsReportFormatter
         if (map.Count > 64)
         {
             AppendPair(builder, name + ".truncated", map.Count - 64);
+        }
+    }
+
+    private static void AppendPresence(StringBuilder builder, string name, IReadOnlyList<string> values)
+    {
+        if (values.Count == 0)
+        {
+            AppendPair(builder, name, "(empty)");
+            return;
+        }
+
+        foreach (var value in values.OrderBy(static value => value, StringComparer.Ordinal))
+        {
+            AppendPair(builder, name + "." + value, "present");
         }
     }
 

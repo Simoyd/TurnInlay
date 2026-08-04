@@ -4276,8 +4276,10 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         await WaitUntilAsync(() => first.State == OpenCodeSessionState.Faulted, TimeSpan.FromSeconds(3));
         Assert.Contains(first.ExportDiagnosticSnapshot().Events, entry =>
             entry.Kind == "global-hub"
-            && entry.Action == "protocol-or-transport-terminal"
-            && entry.ReceiveState == "fail-closed");
+            && entry.Action == "envelope-error"
+            && entry.ReceiveState == "parse-or-envelope-error"
+            && entry.GlobalEventOutcome == "rejected"
+            && entry.GlobalEventTerminalClassification == "protocol-or-transport-terminal");
         Assert.Empty(server.EventRequestPaths);
     }
 
@@ -5103,6 +5105,276 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "RuntimeLifecycle")]
+    public async Task SelectedSharedHubAppliesCompleteOversizedAndDeepPartsAndRemainsReusable()
+    {
+        const int repeatedCharacters = TranscriptSizeParityTestContent.FormerLargeBodyLimitBytes + 4096;
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-selected-live-event-parity");
+        await using var first = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            CreateSessionOnStart = true,
+        });
+        await using var sibling = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            CreateSessionOnStart = true,
+        });
+
+        await first.InitializeAsync();
+        await sibling.InitializeAsync();
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+
+        const string largeMessageId = "msg-selected-large";
+        const string largePartId = "part-selected-large";
+        server.PushGlobalEvent(workspace, "message.updated", new
+        {
+            sessionID = first.SessionId,
+            info = new
+            {
+                id = largeMessageId,
+                sessionID = first.SessionId,
+                role = "assistant",
+                time = new { created = server.NextMessageCreatedAtMilliseconds() },
+            },
+        });
+        await WaitUntilAsync(
+            () => first.Messages.Any(message => message.Id == largeMessageId),
+            TimeSpan.FromSeconds(3));
+
+        var oversizedEnvelope = CreateOversizedTextPartEnvelope(
+            workspace,
+            first.SessionId,
+            largeMessageId,
+            largePartId,
+            repeatedCharacters);
+        Assert.True(Encoding.UTF8.GetByteCount(oversizedEnvelope) > TranscriptSizeParityTestContent.FormerLargeBodyLimitBytes);
+        server.PushGlobalRaw(oversizedEnvelope);
+        oversizedEnvelope = string.Empty;
+
+        await WaitUntilAsync(
+            () => first.Messages
+                .Where(message => message.Id == largeMessageId)
+                .SelectMany(static message => message.Parts)
+                .OfType<OpenCodeTextMessagePart>()
+                .Any(part => part.Text.Length == TranscriptSizeParityTestContent.PayloadSentinel.Length + repeatedCharacters),
+            TimeSpan.FromSeconds(30));
+        var largePart = Assert.Single(
+            Assert.Single(first.Messages, message => message.Id == largeMessageId)
+                .Parts.OfType<OpenCodeTextMessagePart>());
+        TranscriptSizeParityTestContent.AssertPayload(largePart.Text, repeatedCharacters);
+
+        const string toolMessageId = "msg-selected-deep-tool";
+        const string toolPartId = "part-selected-deep-tool";
+        const string toolCallId = "call-selected-deep-tool";
+        server.PushGlobalEvent(workspace, "message.updated", new
+        {
+            sessionID = first.SessionId,
+            info = new
+            {
+                id = toolMessageId,
+                sessionID = first.SessionId,
+                role = "assistant",
+                time = new { created = server.NextMessageCreatedAtMilliseconds() },
+            },
+        });
+        var deepInput = CreateNestedObjectJson(80, "input-leaf");
+        var deepMetadata = CreateNestedObjectJson(80, "metadata-leaf");
+        server.PushGlobalRaw(CreateDeepToolPartEnvelope(
+            workspace,
+            first.SessionId,
+            toolMessageId,
+            toolPartId,
+            toolCallId,
+            deepInput,
+            deepMetadata));
+
+        await WaitUntilAsync(
+            () => first.Messages
+                .Where(message => message.Id == toolMessageId)
+                .SelectMany(static message => message.Parts)
+                .OfType<OpenCodeToolMessagePart>()
+                .Any(part => part.CallId == toolCallId),
+            TimeSpan.FromSeconds(5));
+        var toolPart = Assert.Single(first.Messages
+            .Where(message => message.Id == toolMessageId)
+            .SelectMany(static message => message.Parts)
+            .OfType<OpenCodeToolMessagePart>(), part => part.CallId == toolCallId);
+        AssertJsonValueEquivalent(deepInput, toolPart.Input);
+        Assert.True(toolPart.Details.TryGetValue("metadata", out var actualMetadata));
+        AssertJsonValueEquivalent(deepMetadata, actualMetadata);
+
+        const string siblingText = "SIBLING AFTER OVERSIZED EVENT";
+        server.SetMessages(sibling.SessionId, [server.CreateAssistantMessage(sibling.SessionId, "msg-sibling-after-large", siblingText)]);
+        server.PushGlobalEvent(workspace, "message.updated", new { sessionID = sibling.SessionId });
+        await WaitUntilAsync(() => HasText(sibling, siblingText), TimeSpan.FromSeconds(5));
+
+        await using var later = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            CreateSessionOnStart = true,
+        });
+        await later.InitializeAsync();
+        const string laterText = "LATER SUBSCRIBER AFTER OVERSIZED EVENT";
+        server.SetMessages(later.SessionId, [server.CreateAssistantMessage(later.SessionId, "msg-later-after-large", laterText)]);
+        server.PushGlobalEvent(workspace, "message.updated", new { sessionID = later.SessionId });
+        await WaitUntilAsync(() => HasText(later, laterText), TimeSpan.FromSeconds(5));
+
+        Assert.Equal(OpenCodeSessionState.Ready, first.State);
+        Assert.Equal(OpenCodeSessionState.Ready, sibling.State);
+        Assert.Equal(OpenCodeSessionState.Ready, later.State);
+        Assert.Equal(["/global/event"], server.GlobalEventRequestPaths);
+        Assert.Empty(server.EventRequestPaths);
+
+        var largeFacts = first.ExportGlobalHubDiagnosticHistory()
+            .Where(fact => fact.EventType == "message.part.updated")
+            .ToArray();
+        Assert.Contains(largeFacts, fact =>
+            fact.AcquisitionMode == nameof(OpenCodeRuntimeAcquisitionKind.BuiltInCurrentRid)
+            && fact.LogicalByteCount > TranscriptSizeParityTestContent.FormerLargeBodyLimitBytes
+            && fact.PhysicalLineByteCount > TranscriptSizeParityTestContent.FormerLargeBodyLimitBytes
+            && fact.Outcome is "accepted" or "delivered"
+            && fact.TerminalClassification is null);
+    }
+
+    private static string CreateOversizedTextPartEnvelope(
+        string workspace,
+        string sessionId,
+        string messageId,
+        string partId,
+        int repeatedCharacters)
+    {
+        return "{\"directory\":" + JsonSerializer.Serialize(workspace)
+            + ",\"payload\":{\"type\":\"message.part.updated\",\"properties\":{\"sessionID\":" + JsonSerializer.Serialize(sessionId)
+            + ",\"part\":{\"id\":" + JsonSerializer.Serialize(partId)
+            + ",\"messageID\":" + JsonSerializer.Serialize(messageId)
+            + ",\"sessionID\":" + JsonSerializer.Serialize(sessionId)
+            + ",\"type\":\"text\",\"text\":\"" + TranscriptSizeParityTestContent.PayloadSentinel
+            + new string('A', repeatedCharacters) + "\"}}}}";
+    }
+
+    private static string CreateDeepToolPartEnvelope(
+        string workspace,
+        string sessionId,
+        string messageId,
+        string partId,
+        string callId,
+        string input,
+        string metadata)
+    {
+        return "{\"directory\":" + JsonSerializer.Serialize(workspace)
+            + ",\"payload\":{\"type\":\"message.part.updated\",\"properties\":{\"sessionID\":" + JsonSerializer.Serialize(sessionId)
+            + ",\"part\":{\"id\":" + JsonSerializer.Serialize(partId)
+            + ",\"messageID\":" + JsonSerializer.Serialize(messageId)
+            + ",\"sessionID\":" + JsonSerializer.Serialize(sessionId)
+            + ",\"type\":\"tool\",\"callID\":" + JsonSerializer.Serialize(callId)
+            + ",\"tool\":\"bash\",\"state\":{\"status\":\"completed\",\"title\":\"Deep tool\",\"output\":\"done\",\"input\":" + input
+            + ",\"metadata\":" + metadata + "}}}}}";
+    }
+
+    private static string CreateNestedObjectJson(int depth, string leaf)
+    {
+        var result = new StringBuilder(depth * 12 + leaf.Length + 16);
+        for (var index = 0; index < depth; index++)
+        {
+            result.Append("{\"level\":");
+        }
+        result.Append(JsonSerializer.Serialize(leaf));
+        return result.Append('}', depth).ToString();
+    }
+
+    private static void AssertJsonValueEquivalent(string expected, string? actual)
+    {
+        Assert.NotNull(actual);
+        var options = new JsonDocumentOptions { MaxDepth = int.MaxValue };
+        using var expectedDocument = JsonDocument.Parse(expected, options);
+        using var actualDocument = JsonDocument.Parse(actual!, options);
+        Assert.True(JsonElement.DeepEquals(expectedDocument.RootElement, actualDocument.RootElement));
+    }
+
+    [Theory]
+    [InlineData(OpenCodeRuntimeAcquisitionKind.ManagedWsl)]
+    [InlineData(OpenCodeRuntimeAcquisitionKind.ExternalEndpoint)]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "RuntimeLifecycle")]
+    public async Task NonSelectedSharedHubModesRetainOversizedPhysicalEventBoundary(
+        OpenCodeRuntimeAcquisitionKind acquisitionKind)
+    {
+        const int repeatedCharacters = TranscriptSizeParityTestContent.FormerLargeBodyLimitBytes + 4096;
+        using var server = new MultiSessionOpenCodeServer();
+        var workspace = Path.Combine(Path.GetTempPath(), $"opencodeavalonia-retained-live-bound-{acquisitionKind}");
+        await using var hub = new OpenCodeGlobalEventHub(
+            server.Endpoint,
+            server.CreateClient,
+            acquisitionKind: acquisitionKind);
+        await using var subscription = await hub.SubscribeAsync(
+            workspace,
+            "ses-retained-bound",
+            (_, _) => Task.CompletedTask,
+            CancellationToken.None);
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+
+        var oversizedEnvelope = CreateOversizedTextPartEnvelope(
+            workspace,
+            "ses-retained-bound",
+            "msg-retained-bound",
+            "part-retained-bound",
+            repeatedCharacters);
+        server.PushGlobalRaw(oversizedEnvelope);
+        oversizedEnvelope = string.Empty;
+
+        var failure = await Assert.ThrowsAnyAsync<Exception>(
+            () => subscription.Completion.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Contains("line exceeds the safe byte limit", failure.ToString(), StringComparison.Ordinal);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => hub.SubscribeAsync(
+            workspace,
+            "ses-retained-late",
+            (_, _) => Task.CompletedTask,
+            CancellationToken.None));
+        Assert.Equal(["/global/event"], server.GlobalEventRequestPaths);
+    }
+
+    [Fact]
+    public async Task GlobalHubDiagnosticProjectionAllowlistsMetadataAndMapsUnknownValuesToOther()
+    {
+        const string eventTypeCanary = "private.event.CANARY_EVENT_TYPE";
+        const string payloadCanary = "CANARY_PRIVATE_EVENT_PAYLOAD";
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-diagnostic-allowlist-private-path");
+        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            CreateSessionOnStart = true,
+        });
+
+        await session.InitializeAsync();
+        await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
+        server.PushGlobalEvent(workspace, eventTypeCanary, new
+        {
+            sessionID = session.SessionId,
+            arbitrary = payloadCanary,
+        });
+
+        await WaitUntilAsync(
+            () => session.ExportGlobalHubDiagnosticHistory().Any(fact =>
+                fact.EventType == "other"
+                && fact.AcquisitionMode == nameof(OpenCodeRuntimeAcquisitionKind.BuiltInCurrentRid)
+                && fact.Outcome == "ignored"),
+            TimeSpan.FromSeconds(3));
+        var facts = session.ExportGlobalHubDiagnosticHistory();
+        Assert.InRange(facts.Count, 1, 200);
+        var serialized = JsonSerializer.Serialize(facts);
+        Assert.DoesNotContain(eventTypeCanary, serialized, StringComparison.Ordinal);
+        Assert.DoesNotContain(payloadCanary, serialized, StringComparison.Ordinal);
+        Assert.DoesNotContain(workspace, serialized, StringComparison.Ordinal);
+        Assert.DoesNotContain(session.SessionId, serialized, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task GlobalHubUnsupportedEventStaysDiagnosticAndMissingSelectedDirectoryTerminatesMetadataOnly()
     {
         using var server = new MultiSessionOpenCodeServer();
@@ -5129,7 +5401,11 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         });
 
         await WaitUntilAsync(
-            () => session.ExportDiagnosticSnapshot().Events.Any(entry => entry.Kind == "global-hub" && entry.Action == "protocol-or-transport-terminal")
+            () => session.ExportDiagnosticSnapshot().Events.Any(entry =>
+                    entry.Kind == "global-hub"
+                    && entry.Action == "envelope-error"
+                    && entry.GlobalEventOutcome == "rejected"
+                    && entry.GlobalEventTerminalClassification == "protocol-or-transport-terminal")
                 && session.State == OpenCodeSessionState.Faulted,
             TimeSpan.FromSeconds(3));
 
@@ -7136,7 +7412,13 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             OpenCodeRuntimeBootstrapCache bootstrapCache;
             lock (_sync)
             {
-                hub = _globalEventHub ??= new OpenCodeGlobalEventHub(endpoint, httpClientFactory, Credentials, _workspaceIdentityComparer, IsRunning);
+                hub = _globalEventHub ??= new OpenCodeGlobalEventHub(
+                    endpoint,
+                    httpClientFactory,
+                    Credentials,
+                    _workspaceIdentityComparer,
+                    IsRunning,
+                    acquisitionKind: request.AcquisitionKind);
 
                 if (!_bootstrapCaches.TryGetValue(normalizedWorkspace, out bootstrapCache!))
                 {

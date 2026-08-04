@@ -3,6 +3,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
+using OpenCodeAvalonia.Core;
 
 namespace OpenCodeAvalonia.Runtime;
 
@@ -23,6 +24,8 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
     private readonly OpenCodeWorkspaceIdentityComparer _workspaceIdentityComparer;
     private readonly Func<bool>? _isEndpointRunning;
     private readonly TimeProvider _timeProvider;
+    private readonly OpenCodeRuntimeAcquisitionKind _acquisitionKind;
+    private readonly bool _acceptCompleteSelectedEvents;
     private readonly Dictionary<string, List<Subscriber>> _subscribersBySessionId = new(StringComparer.Ordinal);
     private readonly List<CatalogSubscriber> _catalogSubscribers = [];
     private readonly Dictionary<ChildRouteKey, ChildRouteState> _childRoutes = [];
@@ -49,7 +52,8 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
         OpenCodeSidecarConnectionCredentials? credentials = null,
         OpenCodeWorkspaceIdentityComparer? workspaceIdentityComparer = null,
         Func<bool>? isEndpointRunning = null,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        OpenCodeRuntimeAcquisitionKind acquisitionKind = OpenCodeRuntimeAcquisitionKind.ExternalEndpoint)
     {
         _endpoint = endpoint;
         _httpClientFactory = httpClientFactory;
@@ -57,6 +61,8 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
         _workspaceIdentityComparer = workspaceIdentityComparer ?? OpenCodeWorkspaceIdentityComparer.Default;
         _isEndpointRunning = isEndpointRunning;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _acquisitionKind = acquisitionKind;
+        _acceptCompleteSelectedEvents = acquisitionKind == OpenCodeRuntimeAcquisitionKind.BuiltInCurrentRid;
     }
 
     public OpenCodeGlobalEventHub(
@@ -66,8 +72,9 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
         OpenCodeSidecarConnectionCredentials? credentials = null,
         OpenCodeWorkspaceIdentityComparer? workspaceIdentityComparer = null,
         Func<bool>? isEndpointRunning = null,
-        TimeProvider? timeProvider = null)
-        : this(endpoint, httpClientFactory, credentials, workspaceIdentityComparer, isEndpointRunning, timeProvider)
+        TimeProvider? timeProvider = null,
+        OpenCodeRuntimeAcquisitionKind acquisitionKind = OpenCodeRuntimeAcquisitionKind.ExternalEndpoint)
+        : this(endpoint, httpClientFactory, credentials, workspaceIdentityComparer, isEndpointRunning, timeProvider, acquisitionKind)
     {
         _requestDirectory = NormalizeRequestDirectory(requestDirectory);
     }
@@ -573,6 +580,13 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                 {
                     if (IsTerminalTransportFailure(ex) || _timeProvider.GetUtcNow() >= startupDeadline)
                     {
+                        var terminalClassification = ClassifyTerminalFailure(
+                            ex,
+                            startupDeadlineExpired: _timeProvider.GetUtcNow() >= startupDeadline);
+                        if (ex is not OpenCodeGlobalEventEnvelopeException { DiagnosticRecorded: true })
+                        {
+                            EmitDiagnostic("fail-closed", null, terminalClassification, DirectoryHeaderPresent, null, null, null, null, null, null, null, "fail-closed", null, terminalClassification: terminalClassification);
+                        }
                         FailActiveSubscriptions(ex);
                         startup.TrySetException(ex);
                         return;
@@ -584,7 +598,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
 
                 if (IsAuthorizationFailure(ex))
                 {
-                    EmitDiagnostic("fail-closed", null, "authorization-failed", DirectoryHeaderPresent, null, null, null, null, null, null, null, "fail-closed", null);
+                    EmitDiagnostic("fail-closed", null, "authorization-failed", DirectoryHeaderPresent, null, null, null, null, null, null, null, "fail-closed", null, terminalClassification: "authorization-failed");
                     FailActiveSubscriptions(ex);
                     return;
                 }
@@ -592,14 +606,17 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                 if (IsEndpointLivenessFailure(ex) || !EndpointIsRunning())
                 {
                     var livenessFailure = IsEndpointLivenessFailure(ex) ? ex : CreateEndpointLivenessFailure();
-                    EmitDiagnostic("fail-closed", null, "endpoint-liveness-failed", DirectoryHeaderPresent, null, null, null, null, null, null, null, "fail-closed", null);
+                    EmitDiagnostic("fail-closed", null, "endpoint-liveness-failed", DirectoryHeaderPresent, null, null, null, null, null, null, null, "fail-closed", null, terminalClassification: "endpoint-liveness-failed");
                     FailActiveSubscriptions(livenessFailure);
                     return;
                 }
 
                 if (IsTerminalTransportFailure(ex))
                 {
-                    EmitDiagnostic("fail-closed", null, "protocol-or-transport-terminal", DirectoryHeaderPresent, null, null, null, null, null, null, null, "fail-closed", null);
+                    if (ex is not OpenCodeGlobalEventEnvelopeException { DiagnosticRecorded: true })
+                    {
+                        EmitDiagnostic("fail-closed", null, "protocol-or-transport-terminal", DirectoryHeaderPresent, null, null, null, null, null, null, null, "fail-closed", null, terminalClassification: "protocol-or-transport-terminal");
+                    }
                     FailActiveSubscriptions(ex);
                     return;
                 }
@@ -705,6 +722,23 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
         return exception is HttpRequestException { StatusCode: { } status }
                && status is not (HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests)
                && (int)status < 500;
+    }
+
+    private static string ClassifyTerminalFailure(Exception exception, bool startupDeadlineExpired)
+    {
+        if (IsAuthorizationFailure(exception))
+        {
+            return "authorization-failed";
+        }
+
+        if (IsEndpointLivenessFailure(exception))
+        {
+            return "endpoint-liveness-failed";
+        }
+
+        return startupDeadlineExpired && !IsTerminalTransportFailure(exception)
+            ? "startup-deadline-terminal"
+            : "protocol-or-transport-terminal";
     }
 
     private static bool IsAuthorizationFailure(Exception exception)
@@ -871,9 +905,12 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
             detectEncodingFromByteOrderMarks: false,
             bufferSize: 4_096,
             leaveOpen: true);
-        var boundedReader = new BoundedSseLineReader(reader, MaxPhysicalLineBytes);
+        var boundedReader = new BoundedSseLineReader(
+            reader,
+            _acceptCompleteSelectedEvents ? null : MaxPhysicalLineBytes);
         var builder = new StringBuilder();
-        var eventDataBytes = 0;
+        var eventDataBytes = 0L;
+        var eventPhysicalLineBytes = 0L;
         var receivedFirstEvent = false;
         var connectionEpoch = 0L;
         var completeEventDeadline = connectDeadline;
@@ -884,7 +921,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
             while (!cancellationToken.IsCancellationRequested)
             {
                 EnsureEndpointRunning();
-                var line = await AwaitBeforeDeadlineAsync(
+                var physicalLine = await AwaitBeforeDeadlineAsync(
                     boundedReader.ReadLineAsync,
                     completeEventDeadline,
                     receivedFirstEvent
@@ -892,7 +929,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                         : "OpenCode global event stream exceeded its first-event startup deadline.",
                     cancellationToken).ConfigureAwait(false);
                 EnsureEndpointRunning();
-                if (line is null)
+                if (physicalLine is null)
                 {
                     if (!receivedFirstEvent)
                     {
@@ -902,23 +939,34 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                     return;
                 }
 
+                var line = physicalLine.Value.Text;
                 if (line.Length == 0)
                 {
                     if (builder.Length > 0)
                     {
                         var data = builder.ToString();
                         builder.Clear();
-                        var delivery = ParseEnvelope(data, firstEvent: !receivedFirstEvent) with
+                        var delivery = ParseEnvelope(
+                            data,
+                            firstEvent: !receivedFirstEvent,
+                            logicalByteCount: eventDataBytes,
+                            physicalLineByteCount: eventPhysicalLineBytes) with
                         {
                             LogicalByteCount = eventDataBytes,
+                            PhysicalLineByteCount = eventPhysicalLineBytes,
+                            AcceptCompleteSelectedEvent = _acceptCompleteSelectedEvents,
                         };
                         eventDataBytes = 0;
+                        eventPhysicalLineBytes = 0;
                         if (!receivedFirstEvent)
                         {
                             if (!string.Equals(delivery.EventType, "server.connected", StringComparison.Ordinal)
                                 || delivery.Ignored)
                             {
-                                throw new OpenCodeGlobalEventEnvelopeException("OpenCode global event stream did not begin with server.connected.");
+                                EmitEnvelopeFailureDiagnostic(delivery.EventType, delivery.LogicalByteCount, delivery.PhysicalLineByteCount);
+                                throw new OpenCodeGlobalEventEnvelopeException(
+                                    "OpenCode global event stream did not begin with server.connected.",
+                                    diagnosticRecorded: true);
                             }
 
                             lock (_sync)
@@ -930,7 +978,10 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                         }
                         else if (string.Equals(delivery.EventType, "server.connected", StringComparison.Ordinal))
                         {
-                            throw new OpenCodeGlobalEventEnvelopeException("OpenCode global event stream emitted duplicate server.connected.");
+                            EmitEnvelopeFailureDiagnostic(delivery.EventType, delivery.LogicalByteCount, delivery.PhysicalLineByteCount);
+                            throw new OpenCodeGlobalEventEnvelopeException(
+                                "OpenCode global event stream emitted duplicate server.connected.",
+                                diagnosticRecorded: true);
                         }
 
                         if (!delivery.Ignored)
@@ -944,6 +995,12 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                                 };
                             }
                         }
+                        var terminalClassification = delivery.EventType switch
+                        {
+                            "server.instance.disposed" => "workspace-instance-disposed",
+                            "global.disposed" => "global-disposed",
+                            _ => null,
+                        };
                         EmitDiagnostic(
                             receivedFirstEvent ? "raw" : "first-event",
                             delivery.EventType,
@@ -960,7 +1017,11 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                             null,
                             null,
                             delivery.Directory,
-                            delivery.SessionId);
+                            delivery.SessionId,
+                            delivery.LogicalByteCount,
+                            delivery.PhysicalLineByteCount,
+                            terminalClassification,
+                            terminalClassification is null ? null : "terminal");
                         if (delivery.EventType == "server.instance.disposed")
                         {
                             var terminalFailure = new InvalidOperationException("The managed OpenCode workspace instance was disposed unexpectedly.");
@@ -973,7 +1034,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                         {
                             var terminalFailure = new InvalidOperationException("The managed OpenCode global service was disposed unexpectedly.");
                             FailActiveSubscriptions(terminalFailure);
-                            throw new OpenCodeGlobalEventEnvelopeException(terminalFailure.Message, terminalFailure);
+                            throw new OpenCodeGlobalEventEnvelopeException(terminalFailure.Message, terminalFailure, diagnosticRecorded: true);
                         }
 
                         await DispatchAsync(delivery, cancellationToken).ConfigureAwait(false);
@@ -1003,13 +1064,15 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
 
                 var separatorLength = builder.Length > 0 ? 1 : 0;
                 var dataBytes = Encoding.UTF8.GetByteCount(dataSegment);
-                if (eventDataBytes > MaxEventDataBytes - separatorLength - dataBytes)
+                if (!_acceptCompleteSelectedEvents
+                    && eventDataBytes > MaxEventDataBytes - separatorLength - dataBytes)
                 {
                     throw new InvalidDataException("OpenCode global event stream payload exceeds the safe event byte limit.");
                 }
 
                 var newCodeUnits = (long)builder.Length + separatorLength + dataSegment.Length;
-                if (newCodeUnits > MaxEventCodeUnits || newCodeUnits * sizeof(char) > 192L * 1024 * 1024)
+                if (!_acceptCompleteSelectedEvents
+                    && (newCodeUnits > MaxEventCodeUnits || newCodeUnits * sizeof(char) > 192L * 1024 * 1024))
                 {
                     throw new InvalidDataException("OpenCode global event stream payload exceeds the safe normalized event limit.");
                 }
@@ -1022,6 +1085,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
 
                 builder.Append(dataSegment);
                 eventDataBytes += dataBytes;
+                eventPhysicalLineBytes = Math.Max(eventPhysicalLineBytes, physicalLine.Value.Utf8ByteCount);
             }
         }
         finally
@@ -1079,15 +1143,20 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
         return client;
     }
 
-    private OpenCodeGlobalEventDelivery ParseEnvelope(string data, bool firstEvent)
+    private OpenCodeGlobalEventDelivery ParseEnvelope(
+        string data,
+        bool firstEvent,
+        long logicalByteCount,
+        long physicalLineByteCount)
     {
+        string? diagnosticEventType = null;
         try
         {
             using var document = JsonDocument.Parse(data, new JsonDocumentOptions
             {
                 AllowTrailingCommas = false,
                 CommentHandling = JsonCommentHandling.Disallow,
-                MaxDepth = 64,
+                MaxDepth = _acceptCompleteSelectedEvents ? int.MaxValue : 64,
             });
             var root = document.RootElement;
             ValidateNoDuplicateJsonProperties(root);
@@ -1098,7 +1167,8 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                 throw CreateInvalidEnvelope(firstEvent, "OpenCode global event stream emitted a non-envelope payload.");
             }
 
-            var type = GetOptionalString(payload, "type");
+            diagnosticEventType = GetOptionalString(payload, "type");
+            var type = diagnosticEventType;
             if (string.IsNullOrWhiteSpace(type))
             {
                 throw CreateInvalidEnvelope(firstEvent, "OpenCode global event envelope payload is missing a type.");
@@ -1223,11 +1293,44 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
 
             throw CreateInvalidEnvelope(firstEvent, "OpenCode global event envelope is missing its required session identity.");
         }
+        catch (OpenCodeGlobalEventEnvelopeException ex)
+        {
+            EmitEnvelopeFailureDiagnostic(diagnosticEventType, logicalByteCount, physicalLineByteCount);
+            throw new OpenCodeGlobalEventEnvelopeException(ex.Message, ex, diagnosticRecorded: true);
+        }
         catch (JsonException ex)
         {
-            EmitDiagnostic("parse", null, "envelope-error", DirectoryHeaderPresent, null, null, null, null, null, null, null, "parse-or-envelope-error", null);
-            throw CreateInvalidEnvelope(firstEvent, "OpenCode global event stream emitted malformed JSON.", ex);
+            EmitEnvelopeFailureDiagnostic(diagnosticEventType, logicalByteCount, physicalLineByteCount);
+            throw new OpenCodeGlobalEventEnvelopeException(
+                "OpenCode global event stream emitted malformed JSON.",
+                ex,
+                diagnosticRecorded: true);
         }
+    }
+
+    private void EmitEnvelopeFailureDiagnostic(
+        string? eventType,
+        long logicalByteCount,
+        long physicalLineByteCount)
+    {
+        EmitDiagnostic(
+            "parse",
+            eventType,
+            "envelope-error",
+            DirectoryHeaderPresent,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            "parse-or-envelope-error",
+            null,
+            logicalByteCount: logicalByteCount,
+            eventPhysicalLineBytes: physicalLineByteCount,
+            terminalClassification: "protocol-or-transport-terminal",
+            outcome: "rejected");
     }
 
     private static Exception CreateInvalidEnvelope(bool firstEvent, string message, Exception? inner = null)
@@ -1390,7 +1493,9 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
             Stopwatch.GetElapsedTime(dispatchStarted, Stopwatch.GetTimestamp()).TotalMilliseconds,
             subscribers.Length,
             delivery.Directory,
-            delivery.SessionId);
+            delivery.SessionId,
+            delivery.LogicalByteCount,
+            delivery.PhysicalLineByteCount);
         if (connectedSubscribers is { Count: > 0 })
         {
             var watermark = new OpenCodeGlobalEventWatermark(delivery.ConnectionEpoch, delivery.EventOrdinal);
@@ -1775,31 +1880,36 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
 
     private static void ValidateNoDuplicateJsonProperties(JsonElement element)
     {
-        switch (element.ValueKind)
+        var pending = new Stack<JsonElement>();
+        pending.Push(element);
+        while (pending.TryPop(out var current))
         {
-            case JsonValueKind.Object:
+            switch (current.ValueKind)
             {
-                var names = new HashSet<string>(StringComparer.Ordinal);
-                foreach (var property in element.EnumerateObject())
+                case JsonValueKind.Object:
                 {
-                    if (!names.Add(property.Name))
+                    var names = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (var property in current.EnumerateObject())
                     {
-                        throw new JsonException($"Duplicate JSON property '{property.Name}' is not allowed.");
+                        if (!names.Add(property.Name))
+                        {
+                            throw new JsonException($"Duplicate JSON property '{property.Name}' is not allowed.");
+                        }
+
+                        pending.Push(property.Value);
                     }
 
-                    ValidateNoDuplicateJsonProperties(property.Value);
+                    break;
                 }
-
-                break;
-            }
-            case JsonValueKind.Array:
-            {
-                foreach (var item in element.EnumerateArray())
+                case JsonValueKind.Array:
                 {
-                    ValidateNoDuplicateJsonProperties(item);
-                }
+                    foreach (var item in current.EnumerateArray())
+                    {
+                        pending.Push(item);
+                    }
 
-                break;
+                    break;
+                }
             }
         }
     }
@@ -1848,7 +1958,11 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
         double? dispatchDurationMs,
         int? subscriberCount = null,
         string? deliveryDirectory = null,
-        string? deliverySessionId = null)
+        string? deliverySessionId = null,
+        long? logicalByteCount = null,
+        long? eventPhysicalLineBytes = null,
+        string? terminalClassification = null,
+        string? outcome = null)
     {
         var diagnostic = new OpenCodeGlobalEventHubDiagnosticEvent(
             phase,
@@ -1866,7 +1980,12 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
             dispatchDurationMs,
             subscriberCount,
             deliveryDirectory,
-            deliverySessionId);
+            deliverySessionId,
+            logicalByteCount,
+            eventPhysicalLineBytes,
+            _acquisitionKind.ToString(),
+            outcome ?? ClassifyDiagnosticOutcome(action, terminalClassification),
+            terminalClassification);
         DiagnosticObserver[] observers;
         lock (_sync)
         {
@@ -1877,6 +1996,26 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
         {
             observer.Publish(diagnostic);
         }
+    }
+
+    private static string ClassifyDiagnosticOutcome(string action, string? terminalClassification)
+    {
+        if (terminalClassification is not null)
+        {
+            return "terminal";
+        }
+
+        return action switch
+        {
+            "connected" => "connected",
+            "parsed" => "accepted",
+            "ignored" or "diagnostic-only" or "diagnostic-only-sync" => "ignored",
+            "delivered" or "delivered-session-id-directory-mismatch" => "delivered",
+            "drop-directory-mismatch" or "drop-no-subscriber" => "dropped",
+            "retry-delay" or "reconnect" => "reconnecting",
+            "envelope-error" => "rejected",
+            _ => "other",
+        };
     }
 
     private void OnProductEnqueued(long logicalBytes)
@@ -1992,21 +2131,21 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
     private sealed class BoundedSseLineReader
     {
         private readonly TextReader _reader;
-        private readonly int _maxLineBytes;
+        private readonly long? _maxLineBytes;
         private readonly char[] _buffer = new char[4_096];
         private int _bufferOffset;
         private int _bufferLength;
 
-        public BoundedSseLineReader(TextReader reader, int maxLineBytes)
+        public BoundedSseLineReader(TextReader reader, long? maxLineBytes)
         {
             _reader = reader;
             _maxLineBytes = maxLineBytes;
         }
 
-        public async Task<string?> ReadLineAsync(CancellationToken cancellationToken)
+        public async Task<SsePhysicalLine?> ReadLineAsync(CancellationToken cancellationToken)
         {
             var line = new StringBuilder(4_096);
-            var encodedBytes = 0;
+            var encodedBytes = 0L;
             var pendingHighSurrogate = false;
             while (true)
             {
@@ -2021,7 +2160,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                             throw new InvalidDataException("OpenCode global event stream line contains an incomplete Unicode scalar.");
                         }
 
-                        return line.Length == 0 ? null : line.ToString();
+                        return line.Length == 0 ? null : new SsePhysicalLine(line.ToString(), encodedBytes);
                     }
                 }
 
@@ -2038,7 +2177,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                         line.Length--;
                     }
 
-                    return line.ToString();
+                    return new SsePhysicalLine(line.ToString(), encodedBytes);
                 }
 
                 if (char.IsHighSurrogate(character))
@@ -2075,7 +2214,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                     };
                 }
 
-                if (encodedBytes > _maxLineBytes)
+                if (_maxLineBytes is { } maxLineBytes && encodedBytes > maxLineBytes)
                 {
                     throw new InvalidDataException("OpenCode global event stream line exceeds the safe byte limit.");
                 }
@@ -2084,6 +2223,8 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
             }
         }
     }
+
+    private readonly record struct SsePhysicalLine(string Text, long Utf8ByteCount);
 
     private sealed class DiagnosticObserver
     {
@@ -3002,6 +3143,10 @@ internal sealed record OpenCodeGlobalEventDelivery(
 
     public long LogicalByteCount { get; init; }
 
+    public long PhysicalLineByteCount { get; init; }
+
+    public bool AcceptCompleteSelectedEvent { get; init; }
+
     public string? EventId { get; init; }
 
     public static OpenCodeGlobalEventDelivery Ignore { get; } = IgnoreEvent(null, "ignored");
@@ -3054,7 +3199,12 @@ internal sealed record OpenCodeGlobalEventHubDiagnosticEvent(
     double? DispatchDurationMs,
     int? SubscriberCount,
     string? DeliveryDirectory,
-    string? DeliverySessionId)
+    string? DeliverySessionId,
+    long? LogicalByteCount = null,
+    long? PhysicalLineByteCount = null,
+    string? AcquisitionMode = null,
+    string? Outcome = null,
+    string? TerminalClassification = null)
 {
     public RuntimeRelevance GetRuntimeRelevance(string runtimeDirectory, string? runtimeSessionId)
     {
@@ -3227,8 +3377,14 @@ internal enum ChildRouteSource
 
 internal sealed class OpenCodeGlobalEventEnvelopeException : Exception
 {
-    public OpenCodeGlobalEventEnvelopeException(string message, Exception? inner = null)
+    public OpenCodeGlobalEventEnvelopeException(
+        string message,
+        Exception? inner = null,
+        bool diagnosticRecorded = false)
         : base(message, inner)
     {
+        DiagnosticRecorded = diagnosticRecorded;
     }
+
+    public bool DiagnosticRecorded { get; }
 }

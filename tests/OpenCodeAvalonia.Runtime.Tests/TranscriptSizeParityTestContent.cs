@@ -120,6 +120,19 @@ internal static class TranscriptSizeParityTestContent
         return new RepeatedUtf8JsonContent(prefix, "A", repeatedCharacters, "\"}]}", declareContentLength: true);
     }
 
+    internal static RepeatedUtf8JsonContent CreateTextPartUpdateContent(
+        string sessionId,
+        string messageId,
+        string partId,
+        int repeatedCharacters)
+    {
+        var prefix = "{\"id\":" + JsonSerializer.Serialize(partId)
+            + ",\"messageID\":" + JsonSerializer.Serialize(messageId)
+            + ",\"sessionID\":" + JsonSerializer.Serialize(sessionId)
+            + ",\"type\":\"text\",\"text\":" + JsonSerializer.Serialize(PayloadSentinel)[..^1];
+        return new RepeatedUtf8JsonContent(prefix, "A", repeatedCharacters, "\"}", declareContentLength: true);
+    }
+
     internal static HttpResponseMessage JsonResponse(HttpContent content)
     {
         content.Headers.ContentType ??= MediaTypeHeaderValue.Parse("application/json");

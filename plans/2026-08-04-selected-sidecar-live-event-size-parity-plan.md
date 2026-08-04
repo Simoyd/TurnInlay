@@ -1,0 +1,218 @@
+# Selected-Sidecar Live Event Size Parity Plan
+
+Date: 2026-08-04
+
+Status: **Plan v1 — automated QA complete; Windows original-session confirmation pending**
+
+Planning confidence: high for the reported failure mechanism and proposed narrow repair. The exact failing event type remains unknown because the captured diagnostics omitted global-hub payload metadata; one representative complete `message.part.updated` event is the earliest falsifier.
+
+## Decisions for Review
+
+- **None.** The user locked the simple parity direction: no OpenCodeAvalonia-only live-event size ceiling for the trusted exact `BuiltInCurrentRid` sidecar, no chunking or partial-message protocol, no replacement numeric limit, and no retry/polling/fallback system.
+
+## Blockers
+
+- **None for implementation.**
+- Original-session Windows confirmation is operator-owned and remains pending after automated validation; it does not block implementing or locally validating the source repair.
+
+## Human Decisions
+
+- **None.** If the earliest selected-sidecar proof shows complete-event parity is genuinely impossible without a protocol change, stop and return for a new human decision rather than adding chunking, truncation, smaller retries, polling, or another transport path.
+
+## Outcome
+
+A schema-valid complete global event emitted by the repo-selected `BuiltInCurrentRid` sidecar must not terminally fault the shared event hub merely because its physical SSE line, JSON payload, decoded text, normalized-memory estimate, or JSON nesting exceeds an OpenCodeAvalonia-authored event profile. Existing subscribers must receive the event, later valid events must continue, and a later session/catalog subscriber must still attach to the same hub.
+
+Malformed UTF-8, malformed JSON/SSE envelopes, contradictory ownership, authorization failure, dead endpoint/process state, and other genuine protocol or lifecycle failures retain their current fail-closed behavior.
+
+## Original Incident And Root Cause
+
+The live portable SampleHost failed after a long run with:
+
+```text
+The OpenCode global event boundary is terminal and cannot accept new subscriptions.
+Caused by: OpenCode global event stream line exceeds the safe byte limit.
+```
+
+The current managed hub reads the selected sidecar's `/global/event` stream through `BoundedSseLineReader`, rejects a physical line above the 80 MiB event profile, classifies that `InvalidDataException` as terminal, fails every active subscriber sharing the hub, and rejects later subscriptions. The selected upstream global handler serializes a complete event as one JSON SSE `data:` value; complete `message.part.updated` events can carry a complete large part.
+
+The existing `ai/transcript-size-parity` commits repair the separate post-restart historical HTTP acquisition failure. They do not change `OpenCodeGlobalEventHub` and do not repair this live terminal boundary.
+
+## Locked Design
+
+1. **Selected sidecar is the size authority.** Apply complete-event parity only to the trusted exact `BuiltInCurrentRid` lease/hub mode. Preserve existing bounded policy for `ManagedWsl`, advanced/external event paths, and unrelated HTTP/metadata operations.
+2. **Keep OpenCode's complete event contract.** Consume the complete JSON event emitted by the selected sidecar, matching current OpenCode client precedent. Ordinary internal stream buffers are an implementation detail, not a product chunking protocol.
+3. **Remove; do not replace.** Remove the selected-current-RID path's OpenCodeAvalonia-authored physical-line, aggregate-event, decoded-code-unit, normalized-memory, and fixed JSON-depth ceilings. Do not replace them with a larger number, token/property count, adaptive threshold, or hidden secondary cap.
+4. **Retain semantic safety.** Preserve strict UTF-8/JSON/SSE parsing, exact envelope shape, duplicate/ownership/routing validation, first-event `server.connected` contract, lifecycle deadlines, cancellation, no partial dispatch, and terminal behavior for genuinely invalid protocol or dead endpoints.
+5. **No alternate correctness path.** Do not add chunk/range APIs, partial messages, event replay, polling, per-session fallback, smaller retry, truncation, event skipping, stale-snapshot substitution, a second reducer, or a second transcript/body store.
+6. **Use existing diagnostics.** Extend the existing bounded global-hub/runtime diagnostic records and the existing Zellij clipboard capture. Do not add a new logger, file spool, HTTP diagnostics service, raw payload retention, or public host API.
+7. **No speculative UI repair.** The reported 1.6 GiB process use and occasional slow workspace hydration remain observations. This task may remove avoidable same-operation body copies if the earliest proof requires it, but it must not add caches, budgets, UI behavior, or tab/render architecture without a separately reproduced causal defect.
+
+## Mechanism Map
+
+| Stage | Current owner and failure | Required result |
+| --- | --- | --- |
+| Producer | Selected custom sidecar global handler serializes one complete `{ directory, payload }` JSON envelope as SSE data; a complete part may be very large. | No upstream change for the primary strategy; retain the selected sidecar's complete event. |
+| Trust selection | Shared lease entry owns the acquisition target and creates one hub for compatible sessions/workspaces. | Carry the exact lease acquisition kind into the hub's internal read policy; do not infer trust from URL, loopback, credentials, or provenance alone. |
+| Physical SSE read | `BoundedSseLineReader` rejects a line above `MaxPhysicalLineBytes`. | Exact `BuiltInCurrentRid` reads a complete strict-UTF-8 line without an OCA numeric size ceiling; excluded acquisition modes retain their current bound. |
+| Logical event assembly | The hub rejects aggregate bytes/code units/normalized size above the 80 MiB profile. | Selected-current-RID complete event assembly has no replacement size/complexity profile and still dispatches nothing before the complete event validates. |
+| Envelope parse | `JsonDocument.Parse(... MaxDepth = 64)` validates and routes the outer envelope. | Remove the selected-current-RID OCA fixed-depth compatibility ceiling while preserving valid JSON, duplicate/shape, directory, session, event-type, and ownership checks. |
+| Terminal classification | Any size `InvalidDataException` reaches `IsTerminalTransportFailure`, latches `_terminalFailure`, fails current subscribers, and blocks future subscriptions. | A valid large selected-sidecar event produces no size exception and therefore never enters terminal classification; genuine malformed input remains terminal. Do not add a recovery subsystem. |
+| Product delivery | One isolated FIFO per subscriber receives the parsed delivery; catalog and diagnostics use separate existing lanes. | The target subscriber receives the complete event once; sibling subscribers remain live and correctly filtered. |
+| Diagnostics | Hub diagnostics already carry event type/routing metadata and delivery logical byte counts, but the useful size is not projected into the user-captured Zellij report. | Add bounded metadata-only event-size facts and outcome classification through existing internal diagnostics; expose safe aggregate facts through the existing clipboard hotkey. |
+| Consumer outcome | Runtime applies the event, raises normalized state, and Controls presents it. | Exact content identity/state change is observable after the large event; a later small event and new subscription also succeed. |
+
+## Closed Acceptance
+
+| ID | Requirement |
+| --- | --- |
+| `LIVE-PARITY-01` | An exact `BuiltInCurrentRid` shared hub accepts and dispatches one valid complete `message.part.updated` envelope larger than the former 80 MiB physical/event boundary. |
+| `LIVE-PARITY-02` | The target Runtime applies the exact expected part identity/content only after the complete event validates; there is no partial publication. |
+| `LIVE-PARITY-03` | A second already-active session sharing the hub remains healthy and receives a later valid event after the oversized event. |
+| `LIVE-PARITY-04` | A later session or catalog subscriber can attach to the same hub after the oversized event; the hub has no terminal latch. |
+| `LIVE-PARITY-05` | The parity selector is exact `BuiltInCurrentRid`; `ManagedWsl` and advanced/external paths retain their current independent bounds and tests. |
+| `LIVE-PARITY-06` | Malformed UTF-8/JSON/envelopes, unsupported first-event shape, authorization failure, and dead endpoint behavior retain existing fail-closed/no-fallback semantics. |
+| `LIVE-PARITY-07` | No chunking, partial-message protocol, body reference protocol, truncation, adaptive sizing, retry, polling, replay, per-session fallback, second state owner, new public API, or upstream/gitlink change is introduced. |
+| `LIVE-PARITY-08` | Diagnostics report bounded metadata-only event type, logical/physical size facts where available, acquisition mode/outcome, and terminal classification without raw payload, prompt/transcript/tool text, raw session ids, paths, endpoints, credentials, provider/account data, or environment values. |
+| `LIVE-PARITY-09` | Current architecture/reference docs distinguish selected-current-RID complete live-event parity from retained bounded external/managed and genuinely malformed-event behavior. |
+
+## Same-Mechanism Closure
+
+Included:
+
+- the one shared `/global/event` reader owned by a selected current-RID lease;
+- physical SSE line reading and multi-`data:` logical assembly already supported by the reader;
+- envelope parsing and complete `message.part.updated` routing;
+- current session subscriber, sibling subscriber, catalog subscriber, and later subscription outcomes;
+- terminal-latch classification reached by the reported size exception;
+- bounded internal Runtime/control/sample diagnostic projection needed for the existing Zellij clipboard report;
+- existing direct/parent/session routing and queue isolation tests reached by the shared hub.
+
+Preserved neighboring domains:
+
+- historical page/exact-message HTTP parity remains owned by the preceding transcript-size-parity commits;
+- visible-context `noReply` product behavior and its bounded HTTP response are unchanged; a test may use a direct internal selected-sidecar route only to produce a deterministic provider-free live event;
+- `ManagedWsl`, external endpoints, metadata/catalog HTTP, child-task aggregate, snapshots, error bodies, and Controls render/cache policies retain current contracts;
+- genuinely malformed event and endpoint/auth/lifecycle failures remain terminal as currently documented.
+
+## Earliest Falsification Gate
+
+Before diagnostics expansion, broad lifecycle work, or documentation closure, run one focused in-process shared-hub test with two active selected-current-RID-mode subscribers:
+
+1. establish the normal `server.connected` baseline;
+2. send one schema-valid complete `message.part.updated` envelope whose physical/logical body is greater than the former 80 MiB boundary;
+3. assert the exact target part identity/content appears only after the event completes;
+4. send a later small event to the sibling and assert it applies;
+5. add a later session/catalog subscriber and assert subscription succeeds without reconnect fallback or a terminal latch.
+
+The strategy is falsified if it requires a replacement number, partial event publication, upstream chunking/reference protocol, polling/replay/fallback, weakened semantic validation, or cannot complete within ordinary framework/process capabilities. If falsified, stop and replan; do not silently broaden architecture.
+
+## Implementation Shape
+
+The realization remains revisable, but it must preserve these responsibilities:
+
+1. Pass an explicit internal selected-current-RID complete-event policy from the lease key/target bucket into the shared hub. Do not infer it from endpoint shape.
+2. Make the SSE reader and logical assembler profile-aware: exact selected current-RID has no OCA-authored success-size/complexity ceiling; retained modes use their existing profile.
+3. Preserve complete strict decoding and envelope validation before any dispatch. Keep malformed-event terminal classification unchanged rather than introducing recovery machinery.
+4. Avoid adding avoidable copies while touching the large-event path. Internal buffered reads are allowed; no partial product message/event contract may escape the reader.
+5. Extend existing diagnostic records with logical/physical byte facts and safe outcome labels. Thread only allowlisted aggregates into the existing Zellij diagnostics clipboard report through friend/internal seams; raw payload export remains disabled.
+6. Update directly affected docs and tests without widening public APIs or changing the selected sidecar/upstream gitlink.
+
+## Proof Plan
+
+### Focused deterministic tests
+
+1. Add the earliest >80-MiB shared-hub success test described above, asserting exact content and post-event hub usability.
+2. Prove declared selected-current-RID parity does not alter retained `ManagedWsl`/external bounds.
+3. Re-run malformed raw envelope, invalid UTF-8/JSON, first-event, authorization, endpoint-liveness, reconnect/reconciliation, session routing, parent routing, subscriber isolation, and catalog fanout tests.
+4. Prove diagnostic size/outcome fields are emitted for accepted large events, remain bounded, and serialize no raw payload or raw identifiers.
+5. Prove the Zellij clipboard report includes only safe aggregate event facts and retains all existing redaction predicates.
+
+### Selected-artifact proof
+
+Use the repo-selected current-RID custom sidecar without a provider/LLM call. Establish a live Runtime subscription, then use an internal test-owned direct sidecar request to persist/emit one complete message part above the former boundary. Verify the production `/global/event` route, hub, Runtime reducer, and exact content identity; do not use the product `noReply` method as evidence that its separate HTTP response is unbounded.
+
+### Broad validation
+
+1. `dotnet build OpenCodeAvalonia.sln -m:1`
+2. `bash scripts/run-fast-tests.sh`
+3. `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=RuntimeSidecar"`
+4. `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=RuntimeLifecycle"`
+5. Rerun any failed test by exact name after repair, then rerun its owning broad route.
+6. `git diff --check`, conflict-marker scan, targeted stale 80-MiB live-event wording scan, secret/private-data review, pin/gitlink equality, and final scope review.
+
+## Documentation Closure
+
+Implementation must update:
+
+- `docs/architecture/current-state.md` for selected-current-RID live-event parity and retained fail-closed boundaries;
+- `docs/reference/control-contract.md` for the internal shared-event/runtime behavior if its current description still claims a fixed selected-sidecar envelope cap;
+- `docs/architecture/upstream-opencode-investigation.md` or the directly owning upstream-precedent note to record complete event serialization/consumption without inventing a new protocol;
+- Zellij diagnostics documentation only if the operator hotkey's safe output contract changes materially.
+
+No new public API or durable policy decision record is expected.
+
+## Expansion Options
+
+Not current scope:
+
+- an upstream chunk/range/reference/invalidation event protocol;
+- truncation, adaptive event sizing, replay, polling, or per-session event fallback;
+- changing `ManagedWsl` or external-endpoint size policy;
+- changing product `noReply` HTTP behavior;
+- broad memory budgets, transcript eviction, render/cache policy, or workspace/tab UI performance work;
+- provider/LLM semantic evaluation.
+
+Promote one only if the earliest parity proof or post-fix original-session evidence demonstrates a concrete separate failure.
+
+## Source Strategy And QA History
+
+- Source generation 1 received two completion-claim review failures: the first found the downstream Runtime reparse still used the fixed depth default, and the second found live tool detail formatting still passed nested JSON through the depth-limited snapshot serializer.
+- Root-cause barrier 1 selected a materially different subtraction: keep the one complete selected-event path and remove the snapshot serializer from live non-string tool detail formatting instead of adding another limit, parser, retry, or fallback.
+- Source generation 2 final review found no admitted source gap. QA independently confirmed that the adjacent selected-event coalescer's depth-limited key probe is best-effort only: a deep key parse returns `false` and preserves the already-validated event for normal FIFO delivery rather than rejecting it.
+- QA generation 1, logical completion attempt 1 has no counted QA completion-claim/review failure. The first executable representative test passed; subsequent compile/test findings were ordinary completion defects repaired without changing the causal signature.
+
+## Validation Evidence
+
+- Earliest direct shared-hub proof: **passed** — `SelectedSharedHubAppliesCompleteOversizedAndDeepPartsAndRemainsReusable`, 1/1 in 2s after the inherited Zellij compile fix. It applies an ordinary text part above the former 80 MiB physical/logical boundary, preserves depth-80 tool input/metadata by JSON-value equivalence, keeps a sibling healthy for a later event, attaches a later Runtime, keeps one `/global/event` connection, and records selected metadata with no terminal classification.
+- Retained selector proof: **passed** — the selected proof plus `NonSelectedSharedHubModesRetainOversizedPhysicalEventBoundary` for `ManagedWsl` and `ExternalEndpoint`, 3/3 in 4s.
+- Diagnostics focused proof: **passed** — Runtime allowlist/privacy projection 1/1 in 266ms and Zellij bounded formatter/hotkey suite 5/5 in 747ms.
+- Selected-artifact proof: **passed** — `CustomSidecarArtifactAppliesProviderFreeLivePartAbove80MiB`, 1/1 in 5s. An active built-in Runtime subscription observed a direct authenticated test-owned part PATCH through the repo-selected current-RID sidecar `/global/event` route and applied exact content above the former boundary without provider/LLM use. The initial run's exact content/transport assertions passed but an out-of-scope `Ready` assertion failed because existing `noReply` state remained `Running`; the test was corrected to require non-faulted transport without changing product `noReply` behavior, then passed.
+- Solution build: **passed** — `dotnet build OpenCodeAvalonia.sln -m:1`, 0 warnings/errors in 4.17s.
+- Canonical fast suite: first run **failed** only in two reached shared-hub diagnostic assertions after 2,492 passes/8 expected platform skips; both expected the old duplicate fail-closed record. Exact rerun after updating them to the candidate's single `rejected`/terminal-classification envelope record **passed** 2/2 in 296ms. Final canonical fast rerun **passed**: Core 36, Runtime 1,399 with 8 expected platform skips, Controls 601, DebugHost 89, Zellij 327, LSP Broker 13, LiveSmoke 24, shaping 5; 2,494 passed total.
+- `Risk=RuntimeSidecar`: **passed** — 68/68, including selected current-RID provider-free live event parity.
+- `Risk=RuntimeLifecycle`: **passed** — 10/10, including the three selected/retained oversized hub cases.
+- Final hygiene: **passed** — `git diff --check`; changed-file conflict scan; targeted stale selected-event-cap scan; added-line credential/private-data scan; forbidden-architecture review; complete task manifest/status/diff review; and upstream pin/gitlink equality. `upstream/opencode` is clean and unchanged at `fd6c4532ff4e4400ccf4aa2f2cd9a360cc095745`. Ignored `artifacts/` and DebugHost `bin/obj` are validation outputs only and are excluded from the commit.
+- Windows original-session/UI proof: **not run**; operator-owned and still pending in the manual ledger.
+
+## Flat Done Ledger
+
+- [x] Accepted ownership of `ai/transcript-size-parity` and its existing worktree after the prior agent became idle/was removed.
+- [x] Verified the worktree was clean before plan creation.
+- [x] Separated the already-repaired historical HTTP failure from the unresolved live shared-event terminal failure.
+- [x] Traced selected sidecar producer, lease trust owner, physical/logical reader limits, envelope parser, terminal latch, subscriber fanout, and existing diagnostics.
+- [x] Audited the completed transcript-size-parity plan's explicit SSE exclusion and promotion trigger.
+- [x] Completed comprehensive read-only candidate review and direct focused source/test inspection for this plan.
+- [x] Locked no chunking, no replacement limit, no fallback/polling/replay, no new state owner, and no speculative UI work.
+- [x] Implementation: select complete-event parity only from exact `BuiltInCurrentRid` lease authority.
+- [x] Implementation: remove selected-path physical/logical/normalized/depth compatibility ceilings while preserving strict complete validation.
+- [x] Implementation: project metadata-only event size/outcome diagnostics through existing bounded internal and Zellij clipboard surfaces.
+- [x] QA: pass earliest >80-MiB existing/sibling/new-subscriber proof.
+- [x] QA: pass retained malformed/auth/liveness/routing/fanout and excluded-acquisition boundaries through focused/current existing coverage; broad risk-group reruns remain pending below.
+- [x] QA: pass selected-artifact provider-free live-event proof.
+- [x] QA: update current docs and pass focused, broad, and risk-targeted executable validation.
+- [x] QA: pass final diff, secret, gitlink, artifact, and handoff checks.
+- [x] QA: create the required local task-branch handoff commit after final validation.
+- [ ] Operator: reopen the original Windows portable session, continue the affected conversation, switch workspaces, start/attach another pane, and capture sanitized diagnostics if any failure remains.
+
+## Manual Blocker And Bypass Ledger
+
+| Item | Requirement at risk | Needed resource/decision | Why the agent cannot supply it | Bypass/fallback | Status | Next honest action |
+| --- | --- | --- | --- | --- | --- | --- |
+| Original Windows portable-session confirmation | End-to-end confirmation of the user's exact incident and UI observations | Operator-owned Windows-native package, original local sidecar state/session, and normal manual interaction | WSL agents cannot invoke Windows interop or operate the user's private persistent session | None; automated selected-artifact proof establishes the product mechanism but not that private session | pending; not an implementation blocker | After receiving the validated build, operator resumes the original session, sends/continues work, switches workspace, attaches/starts another pane, and saves the sanitized hotkey report if behavior fails. |
+| Provider response semantics | None; the failure is transport-size/lifecycle behavior | No provider account or LLM judgment is needed | Deterministic provider-free event production is available | Not applicable | not applicable | Keep provider calls out of automated proof. |
+| Chunking/protocol fallback | User-locked simple complete-event parity | New human decision only if earliest proof falsifies complete-event feasibility | Current authority explicitly rejects speculative extra systems | No automatic bypass | clear | Stop and return for decision rather than adding architecture. |
+
+## Implementation Handoff
+
+Plan v1 is ready for `implementation` in the retained worktree `/home/operator/source/repos/worktrees/transcript-size-parity` on `ai/transcript-size-parity`. The implementation owner should preserve the two existing transcript-size-parity commits, modify only the reached live-event/diagnostic/docs/tests surfaces, run the earliest falsifier before broad expansion, and hand the source candidate sequentially to `qa` for tests, validation, documentation reconciliation, and the required local task-branch commit.

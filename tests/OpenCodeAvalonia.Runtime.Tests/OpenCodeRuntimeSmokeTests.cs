@@ -315,6 +315,154 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
     [Fact]
     [Trait("Speed", "Slow")]
     [Trait("Risk", "RuntimeSidecar")]
+    public async Task CustomSidecarArtifactAppliesProviderFreeLivePartAbove80MiB()
+    {
+        const int repeatedCharacters = TranscriptSizeParityTestContent.FormerLargeBodyLimitBytes + 4096;
+        const string messageId = "msg_oca_live_event_size_parity";
+        var testName = nameof(CustomSidecarArtifactAppliesProviderFreeLivePartAbove80MiB);
+        _aggregateDeadline.Remaining(testName, AggregateSmokeDeadline);
+        var artifactRoot = GetRequiredArtifactRoot(testName);
+        var workspace = CreateTemporaryWorkspace(testName);
+        var poisonedPathDirectory = CreatePoisonedOpencodeDirectory();
+        var environmentRoot = CreateTemporaryEnvironmentRoot(testName);
+        var originalPath = Environment.GetEnvironmentVariable("PATH");
+        var originalDevLaunch = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH");
+        var originalAssetRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT");
+        var originalUpstreamRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT");
+        var originalConfigContent = Environment.GetEnvironmentVariable("OPENCODE_CONFIG_CONTENT");
+        var originalConfig = Environment.GetEnvironmentVariable("OPENCODE_CONFIG");
+        var originalDisableProjectConfig = Environment.GetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG");
+        var originalEnvironmentRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT");
+        OpenCodeSidecarLease? lease = null;
+        HttpClient? producerClient = null;
+        OpenCodeRuntimeSession? runtime = null;
+
+        try
+        {
+            Environment.SetEnvironmentVariable("PATH", poisonedPathDirectory + Path.PathSeparator + RemoveGlobalNpmBin(originalPath));
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", "0");
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", artifactRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", GetSidecarEnvironmentRoot(environmentRoot));
+            WriteOpenAICompatibleConfig(GetSidecarEnvironmentRoot(environmentRoot), new Uri("http://127.0.0.1:1/"));
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", null);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", null);
+            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
+
+            var resolvedSidecar = await AssertResolvedCustomOverrideSidecarAsync(
+                artifactRoot,
+                poisonedPathDirectory,
+                environmentRoot,
+                testName,
+                AggregateToken);
+            lease = await OpenCodeSharedSidecarLeaseManager.Shared.AcquireAsync(
+                new OpenCodeSidecarLeaseRequest(
+                    workspace,
+                    "127.0.0.1",
+                    0,
+                    false,
+                    SidecarEnvironmentRoot: GetSidecarEnvironmentRoot(environmentRoot)),
+                AggregateToken);
+            producerClient = CreateSidecarHttpClient(lease.Endpoint, lease.Credentials, workspace);
+            producerClient.Timeout = Timeout.InfiniteTimeSpan;
+
+            runtime = Assert.IsType<OpenCodeRuntimeSession>(await OpenCodeRuntime.StartSessionAsync(
+                new OpenCodeRuntimeConfiguration
+                {
+                    WorkspacePath = workspace,
+                    CreateSessionOnStart = true,
+                    RestoreLatestAutosaveOnStart = false,
+                },
+                GetRuntimeStorageRoot(environmentRoot),
+                cancellationToken: AggregateToken));
+            Assert.NotNull(GetPrivateField(runtime, "_globalEventSubscription"));
+
+            using var seedResponse = await producerClient.PostAsJsonAsync(
+                $"/session/{Uri.EscapeDataString(runtime.SessionId)}/message",
+                new
+                {
+                    messageID = messageId,
+                    model = new { providerID = "test", modelID = "test-model" },
+                    agent = "build",
+                    noReply = true,
+                    parts = new[] { new { type = "text", text = "live parity seed" } },
+                },
+                AggregateToken);
+            Assert.Equal(HttpStatusCode.OK, seedResponse.StatusCode);
+            using var seeded = JsonDocument.Parse(await seedResponse.Content.ReadAsStringAsync(AggregateToken));
+            var partId = seeded.RootElement.GetProperty("parts")[0].GetProperty("id").GetString();
+            Assert.False(string.IsNullOrWhiteSpace(partId));
+            await WaitUntilAsync(
+                () => runtime.Messages.Any(message => message.Id == messageId),
+                _aggregateDeadline.Remaining(testName + " seed event", TimeSpan.FromSeconds(15)));
+
+            using var updateRequest = new HttpRequestMessage(
+                HttpMethod.Patch,
+                $"/session/{Uri.EscapeDataString(runtime.SessionId)}/message/{Uri.EscapeDataString(messageId)}/part/{Uri.EscapeDataString(partId!)}")
+            {
+                Content = TranscriptSizeParityTestContent.CreateTextPartUpdateContent(
+                    runtime.SessionId,
+                    messageId,
+                    partId!,
+                    repeatedCharacters),
+            };
+            using var updateResponse = await producerClient.SendAsync(
+                updateRequest,
+                HttpCompletionOption.ResponseHeadersRead,
+                AggregateToken);
+            Assert.True(
+                updateResponse.IsSuccessStatusCode,
+                $"Selected sidecar rejected the provider-free live part update; status was {(int)updateResponse.StatusCode} {updateResponse.StatusCode}.");
+
+            await WaitUntilAsync(
+                () => runtime.Messages
+                    .Where(message => message.Id == messageId)
+                    .SelectMany(static message => message.Parts)
+                    .OfType<OpenCodeTextMessagePart>()
+                    .Any(part => part.Text.Length == TranscriptSizeParityTestContent.PayloadSentinel.Length + repeatedCharacters),
+                _aggregateDeadline.Remaining(testName + " live event", TimeSpan.FromSeconds(30)));
+            var installed = Assert.Single(runtime.Messages, message => message.Id == messageId);
+            TranscriptSizeParityTestContent.AssertPayload(
+                Assert.Single(installed.Parts.OfType<OpenCodeTextMessagePart>()).Text,
+                repeatedCharacters);
+            Assert.Contains(runtime.ExportGlobalHubDiagnosticHistory(), fact =>
+                fact.EventType == "message.part.updated"
+                && fact.AcquisitionMode == nameof(OpenCodeRuntimeAcquisitionKind.BuiltInCurrentRid)
+                && fact.LogicalByteCount > TranscriptSizeParityTestContent.FormerLargeBodyLimitBytes
+                && fact.PhysicalLineByteCount > TranscriptSizeParityTestContent.FormerLargeBodyLimitBytes
+                && fact.TerminalClassification is null);
+            Assert.NotEqual(OpenCodeSessionState.Faulted, runtime.State);
+            Assert.Equal(OpenCodeRuntimeAcquisitionKind.BuiltInCurrentRid, runtime.AcquisitionKind);
+            AssertPathComesFromArtifactRoot(resolvedSidecar.ExecutablePath, artifactRoot);
+        }
+        finally
+        {
+            if (runtime is not null)
+            {
+                await runtime.DisposeAsync();
+            }
+            producerClient?.Dispose();
+            if (lease is not null)
+            {
+                await lease.DisposeAsync();
+            }
+            Environment.SetEnvironmentVariable("PATH", originalPath);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", originalDevLaunch);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", originalAssetRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", originalUpstreamRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", originalConfigContent);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", originalConfig);
+            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", originalDisableProjectConfig);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", originalEnvironmentRoot);
+            TryDeleteDirectory(poisonedPathDirectory);
+            TryDeleteDirectory(environmentRoot);
+            TryDeleteDirectory(workspace);
+        }
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "RuntimeSidecar")]
     public async Task CustomSidecarArtifactNormalizesReasoningPartTimingFromFakeProvider()
     {
         _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactNormalizesReasoningPartTimingFromFakeProvider), AggregateSmokeDeadline);
