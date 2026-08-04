@@ -77,12 +77,19 @@ public sealed partial class OpenCodeRuntimeSession
         }
         else
         {
+            var commit = await MutatePublicStateAsync(
+                () =>
+                {
+                    EnsureEventWriteResponseOwnership(writeAdmission);
+                    LastError = errorText;
+                    return true;
+                },
+                cancellationToken).ConfigureAwait(false);
             EnsureEventWriteResponseOwnership(writeAdmission);
-            LastError = errorText;
-            NotifyChanged(
-                OpenCodeSessionChangeKind.Error,
-                writeAdmission.SessionId,
-                writeAdmission.ConnectionOwnership);
+            PublishCommittedProjectionChange(
+                commit.ChangeKind,
+                writeAdmission.ConnectionOwnership,
+                writeAdmission.SessionId);
         }
 
     }
@@ -114,50 +121,24 @@ public sealed partial class OpenCodeRuntimeSession
         string path,
         object? body,
         RuntimeEventWriteAdmission writeAdmission,
+        StagedOperationReceipt dispatchReceipt,
         CancellationToken cancellationToken)
     {
+        var serializedBody = SerializeRequestBody(body);
         return await ExecuteTransportAsync<HttpStatusCode>(cancellationToken, async operationToken =>
         {
             EnsureServerLeaseRunning();
             using var request = new HttpRequestMessage(method, path)
             {
-                Content = body is null ? null : JsonContent.Create(body),
+                Content = CreateSerializedJsonContent(serializedBody),
             };
-            using var response = await SendTransportRequestAsync(request, operationToken, writeAdmission).ConfigureAwait(false);
+            using var response = await SendTransportRequestAsync(request, operationToken, writeAdmission, dispatchReceipt).ConfigureAwait(false);
             EnsureNoRedirect(_httpClient!, request, response, writeAdmission);
             var statusCode = response.StatusCode;
             await EnsureSuccessAsync(response, operationToken, _sidecarCredentials, writeAdmission).ConfigureAwait(false);
             await EnsureBodylessCommitResponseAsync(response, writeAdmission, operationToken).ConfigureAwait(false);
             EnsureEventWriteResponseOwnership(writeAdmission);
             return statusCode;
-        }).ConfigureAwait(false);
-    }
-
-    private async Task<HttpStatusCode?> SendOptionalAndReturnStatusAsync(
-        HttpMethod method,
-        string path,
-        object? body,
-        RuntimeEventWriteAdmission writeAdmission,
-        CancellationToken cancellationToken)
-    {
-        return await ExecuteTransportAsync<HttpStatusCode?>(cancellationToken, async operationToken =>
-        {
-            EnsureServerLeaseRunning();
-            using var request = new HttpRequestMessage(method, path)
-            {
-                Content = body is null ? null : JsonContent.Create(body),
-            };
-            using var response = await SendTransportRequestAsync(request, operationToken, writeAdmission).ConfigureAwait(false);
-            EnsureNoRedirect(_httpClient!, request, response, writeAdmission);
-            if (response.StatusCode == HttpStatusCode.NotFound)
-            {
-                EnsureEventWriteResponseOwnership(writeAdmission);
-                return null;
-            }
-
-            await EnsureSuccessAsync(response, operationToken, writeAdmission).ConfigureAwait(false);
-            EnsureEventWriteResponseOwnership(writeAdmission);
-            return response.StatusCode;
         }).ConfigureAwait(false);
     }
 
@@ -328,7 +309,8 @@ public sealed partial class OpenCodeRuntimeSession
     private async Task<HttpResponseMessage> SendTransportRequestAsync(
         HttpRequestMessage request,
         CancellationToken cancellationToken,
-        RuntimeEventWriteAdmission? writeAdmission = null)
+        RuntimeEventWriteAdmission? writeAdmission = null,
+        StagedOperationReceipt? dispatchReceipt = null)
     {
         var path = request.RequestUri?.OriginalString ?? string.Empty;
         Task<HttpResponseMessage> responseTask;
@@ -343,6 +325,7 @@ public sealed partial class OpenCodeRuntimeSession
                     request,
                     HttpCompletionOption.ResponseHeadersRead,
                     cancellationToken);
+                dispatchReceipt?.MarkDispatched();
             }
         }
         else
@@ -353,6 +336,7 @@ public sealed partial class OpenCodeRuntimeSession
                 request,
                 HttpCompletionOption.ResponseHeadersRead,
                 cancellationToken);
+            dispatchReceipt?.MarkDispatched();
         }
         var response = await responseTask.ConfigureAwait(false);
         try
@@ -393,6 +377,19 @@ public sealed partial class OpenCodeRuntimeSession
             lock (_eventLoopSync)
             {
                 EnsureCurrentEventWritePermitLocked(admission.SessionId, admission.ConnectionOwnership);
+            }
+        }
+    }
+
+    private void EnsureCommittedChangeOwnership(RuntimeEventWriteAdmission admission)
+    {
+        lock (_eventLoopSync)
+        {
+            if (!string.Equals(SessionId, admission.SessionId, StringComparison.Ordinal)
+                || admission.ConnectionOwnership.EventLoopGeneration != _eventLoopGeneration)
+            {
+                throw new InvalidOperationException(
+                    "The committed OpenCode state change belongs to a retired session generation.");
             }
         }
     }
@@ -544,6 +541,7 @@ public sealed partial class OpenCodeRuntimeSession
             body,
             _sidecarCredentials,
             writeAdmission: null,
+            dispatchReceipt: null,
             cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
@@ -561,6 +559,26 @@ public sealed partial class OpenCodeRuntimeSession
             body,
             _sidecarCredentials,
             writeAdmission,
+            dispatchReceipt: null,
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<JsonDocument?> SendAndReadOptionalDocumentAsync(
+        HttpMethod method,
+        string path,
+        object? body,
+        RuntimeEventWriteAdmission writeAdmission,
+        StagedOperationReceipt dispatchReceipt,
+        CancellationToken cancellationToken)
+    {
+        return await SendAndReadOptionalDocumentAsync(
+            _httpClient!,
+            method,
+            path,
+            body,
+            _sidecarCredentials,
+            writeAdmission,
+            dispatchReceipt,
             cancellationToken).ConfigureAwait(false);
     }
 
@@ -583,6 +601,7 @@ public sealed partial class OpenCodeRuntimeSession
             null,
             credentials,
             writeAdmission: null,
+            dispatchReceipt: null,
             cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
@@ -593,8 +612,10 @@ public sealed partial class OpenCodeRuntimeSession
         object? body,
         OpenCodeSidecarConnectionCredentials? credentials,
         RuntimeEventWriteAdmission? writeAdmission,
+        StagedOperationReceipt? dispatchReceipt,
         CancellationToken cancellationToken)
     {
+        var serializedBody = SerializeRequestBody(body);
         return await ExecuteTransportAsync(cancellationToken, async operationToken =>
         {
             if (ReferenceEquals(httpClient, _httpClient))
@@ -604,13 +625,13 @@ public sealed partial class OpenCodeRuntimeSession
 
             using var request = new HttpRequestMessage(method, path)
             {
-                Content = body is null ? null : JsonContent.Create(body),
+                Content = CreateSerializedJsonContent(serializedBody),
             };
             using var response = ReferenceEquals(httpClient, _httpClient)
-                ? await SendTransportRequestAsync(request, operationToken, writeAdmission).ConfigureAwait(false)
+                ? await SendTransportRequestAsync(request, operationToken, writeAdmission, dispatchReceipt).ConfigureAwait(false)
                 : await SendUnownedExternalTransportRequestAsync(httpClient, request, operationToken).ConfigureAwait(false);
             EnsureNoRedirect(httpClient, request, response, writeAdmission);
-            if (response.StatusCode == HttpStatusCode.NotFound)
+            if (response.StatusCode == HttpStatusCode.NotFound && dispatchReceipt is null)
             {
                 EnsureEventWriteResponseOwnership(writeAdmission);
                 return null;
@@ -634,6 +655,17 @@ public sealed partial class OpenCodeRuntimeSession
                 throw;
             }
         }).ConfigureAwait(false);
+    }
+
+    private static byte[]? SerializeRequestBody(object? body) =>
+        body is null ? null : JsonSerializer.SerializeToUtf8Bytes(body);
+
+    private static HttpContent? CreateSerializedJsonContent(byte[]? body)
+    {
+        if (body is null) return null;
+        var content = new ByteArrayContent(body);
+        content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
+        return content;
     }
 
     private static async Task<HttpResponseMessage> SendUnownedExternalTransportRequestAsync(
@@ -749,7 +781,7 @@ public sealed partial class OpenCodeRuntimeSession
     private static RuntimeHttpResponseProfile ResolveResponseProfile(string path)
     {
         var route = path.Split('?', 2)[0];
-        if (route is "/debug/stream-diagnostics" or "/permission" or "/question"
+        if (route is "/permission" or "/question"
             || route.Contains("/context/stage", StringComparison.Ordinal)
             || route.Contains("/todo", StringComparison.Ordinal)
             || route.StartsWith("/find/file", StringComparison.Ordinal))

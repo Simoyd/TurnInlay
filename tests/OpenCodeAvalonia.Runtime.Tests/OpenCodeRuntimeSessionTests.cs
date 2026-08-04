@@ -19,6 +19,51 @@ namespace OpenCodeAvalonia.Runtime.Tests;
 public sealed class OpenCodeRuntimeSessionTests
 {
     [Fact]
+    public async Task DisposalDoesNotWaitForAdmittedChangedCallbackAndCallbackSeesFrozenDisposedProjection()
+    {
+        using var server = new FakeOpenCodeServer();
+        var session = await server.CreateSessionAsync();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        OpenCodeSessionState? observedState = null;
+        string? observedSessionId = null;
+        string? observedAgent = null;
+        OpenCodeSessionChangeKind observedKind = OpenCodeSessionChangeKind.None;
+        session.Changed += (_, args) =>
+        {
+            entered.TrySetResult();
+            release.Task.GetAwaiter().GetResult();
+            observedState = session.State;
+            observedSessionId = session.SessionId;
+            observedAgent = session.Capabilities.CurrentAgent;
+            observedKind = args.Kind;
+            completed.TrySetResult();
+        };
+
+        var change = session.SetAgentAsync("frozen-agent");
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            await change.WaitAsync(TimeSpan.FromSeconds(3));
+            var dispose = session.DisposeAsync().AsTask();
+            await dispose.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.Equal(OpenCodeSessionState.Disposed, session.State);
+            release.TrySetResult();
+            await completed.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.Equal(OpenCodeSessionState.Disposed, observedState);
+            Assert.Equal(session.SessionId, observedSessionId);
+            Assert.Equal("frozen-agent", observedAgent);
+            Assert.True(observedKind.HasFlag(OpenCodeSessionChangeKind.Capabilities));
+        }
+        finally
+        {
+            release.TrySetResult();
+            await session.DisposeAsync();
+        }
+    }
+
+    [Fact]
     public async Task ConcurrentDisposeWaitsForTheSingleOwnedDisposal()
     {
         using var server = new FakeOpenCodeServer();
@@ -4106,6 +4151,34 @@ public sealed class OpenCodeRuntimeSessionTests
         return body.RootElement.GetProperty("messageID").GetString() ?? string.Empty;
     }
 
+    private static object CaptureCurrentEventConnectionOwnership(OpenCodeRuntimeSession session) =>
+        typeof(OpenCodeRuntimeSession)
+            .GetMethod("CaptureCurrentEventConnectionOwnership", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(session, null)!;
+
+    private static async Task InvokeServerSentEventAsync(
+        OpenCodeRuntimeSession session,
+        string payload,
+        string eventLoopSessionId,
+        object connectionOwnership)
+    {
+        var task = Assert.IsAssignableFrom<Task>(typeof(OpenCodeRuntimeSession)
+            .GetMethod("HandleServerSentEventAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(session, [payload, eventLoopSessionId, connectionOwnership, CancellationToken.None, null]));
+        await task;
+    }
+
+    private static int GetStagedReceiptCount(OpenCodeRuntimeSession session)
+    {
+        var coordinator = typeof(OpenCodeRuntimeSession)
+            .GetField("_stagedContextCoordinator", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(session)!;
+        var receipts = Assert.IsAssignableFrom<System.Collections.ICollection>(coordinator.GetType()
+            .GetProperty("Receipts", BindingFlags.Instance | BindingFlags.Public)!
+            .GetValue(coordinator));
+        return receipts.Count;
+    }
+
     private static void AssertPromptTextOnlyBody(string bodyJson, string expectedText)
     {
         using var body = JsonDocument.Parse(bodyJson);
@@ -5623,11 +5696,16 @@ public sealed class OpenCodeRuntimeSessionTests
 
             server.SetStatus(session.SessionId, new { type = "idle" });
             server.PushConfiguredTranscriptEvents(session.SessionId);
-            server.PushEvent("session.idle", new { sessionID = session.SessionId });
+            server.PushCurrentStatusEvent(session.SessionId);
 
-            await WaitUntilAsync(
-                () => session.State == OpenCodeSessionState.Ready,
-                TimeSpan.FromSeconds(3));
+            var readyDeadline = DateTime.UtcNow + TimeSpan.FromSeconds(3);
+            while (DateTime.UtcNow < readyDeadline && session.State != OpenCodeSessionState.Ready)
+            {
+                await Task.Delay(25);
+            }
+            Assert.True(
+                session.State == OpenCodeSessionState.Ready,
+                $"Prompt did not settle before reset. State={session.State}; Status={session.StatusText}; Error={session.LastError ?? "<none>"}; Messages={string.Join(';', session.Messages.Select(message => message.Id))}");
 
             await session.StartNewConversationAsync();
 
@@ -5699,8 +5777,8 @@ public sealed class OpenCodeRuntimeSessionTests
             await firstSubmitTask;
 
             server.SetStatus(session.SessionId, new { type = "idle" });
-            server.PushEvent("session.updated", new { sessionID = session.SessionId });
-            server.PushEvent("session.idle", new { sessionID = session.SessionId });
+            server.PushConfiguredTranscriptEvents(session.SessionId);
+            server.PushCurrentStatusEvent(session.SessionId);
 
             await WaitUntilAsync(
                 () => session.State == OpenCodeSessionState.Ready
@@ -5781,8 +5859,8 @@ public sealed class OpenCodeRuntimeSessionTests
             await firstSubmitTask;
 
             server.SetStatus(session.SessionId, new { type = "idle" });
-            server.PushEvent("session.updated", new { sessionID = session.SessionId });
-            server.PushEvent("session.idle", new { sessionID = session.SessionId });
+            server.PushConfiguredTranscriptEvents(session.SessionId);
+            server.PushCurrentStatusEvent(session.SessionId);
 
             await WaitUntilAsync(
                 () => session.State == OpenCodeSessionState.Ready,
@@ -6607,6 +6685,150 @@ public sealed class OpenCodeRuntimeSessionTests
 
         await WaitUntilAsync(() => session.State == OpenCodeSessionState.Ready, TimeSpan.FromSeconds(3));
         Assert.Null(session.LastError);
+
+        await session.SubmitAsync("prompt after cancelled run");
+        Assert.Contains(session.Messages, message =>
+            message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "prompt after cancelled run"));
+    }
+
+    [Fact]
+    public async Task CancelledPromptConsumesStagedContextOnceWhenSidecarReportsMessageAborted()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var stagedSession = Assert.IsAssignableFrom<IOpenCodeStagedContextSession>(session);
+        var stagedStatusSession = Assert.IsAssignableFrom<IOpenCodeStagedContextStatusSession>(session);
+        await stagedSession.StageContextAsync(new OpenCodeStagedContext("cancelled run context") { Id = "ctx-cancelled-run" });
+
+        await session.SubmitAsync("cancel staged prompt");
+        await WaitUntilAsync(() => session.State == OpenCodeSessionState.Running, TimeSpan.FromSeconds(3));
+        await session.CancelAsync();
+        server.PushEvent("session.error", new
+        {
+            sessionID = session.SessionId,
+            error = new
+            {
+                name = "MessageAbortedError",
+                data = new { message = "Aborted" },
+            },
+        });
+
+        await WaitUntilAsync(() => session.State == OpenCodeSessionState.Ready, TimeSpan.FromSeconds(3));
+        Assert.Equal(OpenCodeStagedContextStatus.Empty, stagedStatusSession.StagedContextStatus);
+
+        await stagedSession.StageContextAsync(new OpenCodeStagedContext("later context") { Id = "ctx-later" });
+        server.PushEvent("session.error", new
+        {
+            sessionID = session.SessionId,
+            error = new
+            {
+                name = "MessageAbortedError",
+                data = new { message = "Duplicate terminal evidence" },
+            },
+        });
+        await Task.Delay(100);
+
+        Assert.Equal(new OpenCodeStagedContextStatus(1, 13, 3), stagedStatusSession.StagedContextStatus);
+    }
+
+    [Fact]
+    public async Task BusyRunTerminalErrorSettlesStagedPromptWhenIncompleteAssistantSuppressesTerminalMessage()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var stagedSession = Assert.IsAssignableFrom<IOpenCodeStagedContextSession>(session);
+        await stagedSession.StageContextAsync(new OpenCodeStagedContext("busy terminal context") { Id = "ctx-busy-terminal" });
+        await session.SubmitAsync("busy terminal prompt");
+        using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+        var promptMessageId = prompt.RootElement.GetProperty("messageID").GetString();
+        Assert.False(string.IsNullOrWhiteSpace(promptMessageId));
+
+        server.SetStatus(session.SessionId, new { type = "busy" });
+        server.PushCurrentStatusEvent(session.SessionId);
+        server.PushEvent("message.updated", new
+        {
+            sessionID = session.SessionId,
+            info = new
+            {
+                id = "msg-incomplete-assistant",
+                sessionID = session.SessionId,
+                role = "assistant",
+                parentID = promptMessageId,
+                agent = "assistant",
+                time = new { created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() },
+                model = new { providerID = "opencode", modelID = "gpt-5-nano" },
+            },
+        });
+        server.PushEvent("session.error", new
+        {
+            sessionID = session.SessionId,
+            error = "Provider failed",
+            detail = "No completed assistant message was produced.",
+        });
+        await WaitUntilAsync(
+            () => session.LastError?.Contains("Provider failed", StringComparison.Ordinal) == true,
+            TimeSpan.FromSeconds(3));
+        Assert.DoesNotContain(session.Messages, IsRuntimeTerminalPromptMessage);
+        Assert.Equal(0, GetStagedReceiptCount(session));
+        Assert.Equal(OpenCodeStagedContextStatus.Empty,
+            Assert.IsAssignableFrom<IOpenCodeStagedContextStatusSession>(session).StagedContextStatus);
+    }
+
+    [Fact]
+    public async Task RetiredConnectionTerminalErrorCannotSettleCurrentStagedPromptReceipt()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var stagedSession = Assert.IsAssignableFrom<IOpenCodeStagedContextSession>(session);
+        await stagedSession.StageContextAsync(new OpenCodeStagedContext("retired connection context") { Id = "ctx-retired" });
+        await session.SubmitAsync("retired connection prompt");
+        var retiredOwnership = CaptureCurrentEventConnectionOwnership(session);
+
+        server.CloseEventStreams();
+        await server.WaitForEventConnectionsAsync(2, TimeSpan.FromSeconds(3));
+        await InvokeServerSentEventAsync(
+            session,
+            JsonSerializer.Serialize(new
+            {
+                type = "session.error",
+                properties = new
+                {
+                    sessionID = session.SessionId,
+                    error = "Retired connection error",
+                },
+            }),
+            session.SessionId,
+            retiredOwnership);
+
+        Assert.Equal(1, GetStagedReceiptCount(session));
+    }
+
+    [Fact]
+    public async Task ForeignSessionTerminalErrorCannotSettleCurrentStagedPromptReceipt()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var stagedSession = Assert.IsAssignableFrom<IOpenCodeStagedContextSession>(session);
+        await stagedSession.StageContextAsync(new OpenCodeStagedContext("foreign session context") { Id = "ctx-foreign" });
+        await session.SubmitAsync("foreign session prompt");
+        var ownership = CaptureCurrentEventConnectionOwnership(session);
+
+        var error = await Assert.ThrowsAnyAsync<Exception>(() => InvokeServerSentEventAsync(
+            session,
+            JsonSerializer.Serialize(new
+            {
+                type = "session.error",
+                properties = new
+                {
+                    sessionID = "ses-foreign",
+                    error = "Foreign session error",
+                },
+            }),
+            session.SessionId,
+            ownership));
+
+        Assert.Contains("different session", error.Message, StringComparison.Ordinal);
+        Assert.Equal(1, GetStagedReceiptCount(session));
     }
 
     [Fact]
@@ -14353,8 +14575,6 @@ public sealed class OpenCodeRuntimeSessionTests
             }
         }
 
-        public string? LastPromptDiagnosticHeader { get; private set; }
-
         public string? LastStagedContextBodyJson { get; private set; }
 
         public string? LastVisibleContextBodyJson { get; private set; }
@@ -16408,10 +16628,6 @@ public sealed class OpenCodeRuntimeSessionTests
                 }
             }
 
-            LastPromptDiagnosticHeader = request.Headers.TryGetValues(OpenCodeRuntimeStreamDiagnostics.CorrelationHeaderName, out var diagnosticHeaders)
-                ? diagnosticHeaders.FirstOrDefault()
-                : null;
-
             DelayedResponseGate? gate;
             lock (_sync)
             {
@@ -16478,31 +16694,6 @@ public sealed class OpenCodeRuntimeSessionTests
             if (request.Method == HttpMethod.Get && path == "/global/health")
             {
                 return JsonResponse(new { ok = true });
-            }
-
-            if (request.Method == HttpMethod.Get && path == "/debug/stream-diagnostics")
-            {
-                return JsonResponse(new
-                {
-                    schema = "opencode.avalonia.stream.diagnostics.v1",
-                    enabled = true,
-                    limit = 512,
-                    dropped = 0,
-                    overflow = false,
-                    events = new object[]
-                    {
-                        new
-                        {
-                            seq = 1,
-                            relativeMs = 1,
-                            stage = "prompt.route",
-                            action = "returned",
-                            routeMode = "prompt-async",
-                            correlation = LastPromptDiagnosticHeader,
-                            match = true,
-                        },
-                    },
-                });
             }
 
             if (request.Method == HttpMethod.Get && path == "/provider")

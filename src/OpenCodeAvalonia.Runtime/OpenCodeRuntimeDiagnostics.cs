@@ -102,20 +102,16 @@ internal sealed record OpenCodeRuntimeDiagnosticSidecarProvenance(
     string ExpectedForkSourceCommit,
     bool StampSourceMatched,
     bool ExecutableHashMatched,
-    string DiagnosticSchemaMarker,
-    bool DiagnosticEnabled,
     string VersionLabel,
     string? LaunchLabel)
 {
-    public static OpenCodeRuntimeDiagnosticSidecarProvenance Unknown(string expectedForkSourceCommit, string diagnosticSchemaMarker, bool diagnosticEnabled) =>
+    public static OpenCodeRuntimeDiagnosticSidecarProvenance Unknown(string expectedForkSourceCommit) =>
         new(
             "unknown",
             OpenCodeRuntimeSidecarResolver.CurrentRuntimeIdentifierLabel,
             expectedForkSourceCommit,
             StampSourceMatched: false,
             ExecutableHashMatched: false,
-            diagnosticSchemaMarker,
-            diagnosticEnabled,
             "unknown",
             null);
 }

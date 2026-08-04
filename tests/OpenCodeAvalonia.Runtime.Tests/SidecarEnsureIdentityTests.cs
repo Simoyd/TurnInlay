@@ -123,7 +123,7 @@ public sealed class SidecarEnsureIdentityTests : IDisposable
             repo.UpstreamRoot,
             "linux-x64",
             new SidecarLayout("opencode-linux-x64-baseline", "asset.tar.gz", "opencode"),
-            "1.16.2-avalonia.dev",
+            "1.18.11-avalonia.dev",
             "Debug",
             SyntheticParentGitlink,
             SyntheticParentGitlink);
@@ -177,7 +177,7 @@ public sealed class SidecarEnsureIdentityTests : IDisposable
             repo.UpstreamRoot,
             "linux-x64",
             new SidecarLayout("opencode-linux-x64-baseline", "asset.tar.gz", "opencode"),
-            "1.16.2-avalonia.dev",
+            "1.18.11-avalonia.dev",
             "Debug",
             parentGitlink,
             parentGitlink);
@@ -230,7 +230,7 @@ public sealed class SidecarEnsureIdentityTests : IDisposable
         }
 
         internal void WriteManifest(string sourceRequest) =>
-            Write(Path.Combine(UpstreamRoot, "packages", "opencode", "package.json"), $"{{\"name\":\"opencode\",\"version\":\"1.16.2\",\"dependencies\":{{\"ghostty-web\":\"{sourceRequest}\"}}}}");
+            Write(Path.Combine(UpstreamRoot, "packages", "opencode", "package.json"), $"{{\"name\":\"opencode\",\"version\":\"1.18.11\",\"dependencies\":{{\"ghostty-web\":\"{sourceRequest}\"}}}}");
 
         internal void WriteLock(
             string sourceRequest = SourceRequest,

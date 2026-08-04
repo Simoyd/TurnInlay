@@ -1124,6 +1124,8 @@ public sealed partial class OpenCodeRuntimeSession
                                     throw new OperationCanceledException("The transcript baseline belongs to a retired Runtime lifecycle.");
                                 }
 
+                                var authoritativeMessages = snapshot.Messages;
+                                var before = BeginPublicStateCommitUnderLock();
                                 var converged = ConvergeBaselineWithLiveState(snapshot, attemptStartRevision);
                                 EndTranscriptAcquisitionEventState(eventStateGeneration);
                                 eventStateGeneration = 0;
@@ -1149,12 +1151,13 @@ public sealed partial class OpenCodeRuntimeSession
                                 _transcriptCatalogDirty = false;
                                 RebindOrRetireSelectedRegionDemandAfterCatalogChange();
                                 ApplyStagedTranscriptConvergenceMutations(converged.ConvergenceMutations);
+                                _ = ObserveAuthoritativeStagedPromptBaselineLocked(
+                                    authoritativeMessages,
+                                    connection);
                                 PublishPhysicalRetirementSnapshot();
-                                publicationChangeKind = OpenCodeSessionChangeKind.Transcript
-                                    | OpenCodeSessionChangeKind.ToolActivity
-                                    | OpenCodeSessionChangeKind.Capabilities
-                                    | RebuildCombinedState();
-                                SetRouteState(RuntimeRoute.CompactionRecall, OpenCodeRuntimeRouteSupport.Supported, notify: false);
+                                RebuildCombinedState();
+                                SetRouteState(RuntimeRoute.CompactionRecall, OpenCodeRuntimeRouteSupport.Supported);
+                                publicationChangeKind |= CompletePublicStateCommitUnderLock(before);
                                 snapshot = converged;
                                 published = true;
                             }
@@ -1165,6 +1168,25 @@ public sealed partial class OpenCodeRuntimeSession
                         _stateLock.Release();
                     }
 
+                    if (!superseded)
+                    {
+                        PublishCommittedProjectionChange(
+                            publicationChangeKind,
+                            connection,
+                            expectedSessionId,
+                            marksInitialBaselineCommitted: true);
+                        EnsureCurrentEventConnectionOwnership(expectedSessionId, connection);
+                        lock (_transcriptAcquisitionSync)
+                        {
+                            if (generation != _baselineAcquisitionGeneration
+                                || !ReferenceEquals(_baselineAcquisitionTask, completion.Task))
+                            {
+                                throw new OperationCanceledException("The transcript baseline acquisition owner retired before notification.");
+                            }
+                        }
+                        successfulResult = new TranscriptBaselineAcquisitionResult(
+                            snapshot);
+                    }
                 }
                 finally
                 {
@@ -1176,7 +1198,6 @@ public sealed partial class OpenCodeRuntimeSession
                     continue;
                 }
 
-                successfulResult = new TranscriptBaselineAcquisitionResult(snapshot, publicationChangeKind);
                 break;
             }
         }
@@ -1216,9 +1237,29 @@ public sealed partial class OpenCodeRuntimeSession
                 }
             }
             ownerCancellation.Dispose();
-            if (published)
+            if (published && successfulResult is not null)
             {
-                ReevaluateLatestSelectedRegionDemand();
+                if (IsCurrentEventConnectionOwnership(expectedSessionId, connection))
+                {
+                    CompleteMandatoryTranscriptBaseline();
+                }
+                try
+                {
+                    await ReevaluateLatestSelectedRegionDemandAsync(
+                        CancellationToken.None,
+                        connection,
+                        expectedSessionId).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException exception)
+                {
+                    successfulResult = null;
+                    cancellation = exception;
+                }
+                catch (Exception exception)
+                {
+                    successfulResult = null;
+                    failure = exception;
+                }
             }
         }
 
@@ -1679,14 +1720,29 @@ public sealed partial class OpenCodeRuntimeSession
     {
         ThrowIfDisposed();
         ArgumentNullException.ThrowIfNull(owner);
-        lock (_transcriptPresentationSync)
+        _stateLock.Wait();
+        OpenCodeSessionChangeKind changeKind;
+        try
         {
-            if (ReferenceEquals(_transcriptPresentationOwner, owner))
+            var commit = MutatePublicStateUnderLock(() =>
             {
-                _transcriptPresentationOwner = null;
-                _ = RetireSelectedRegionDemand();
-            }
+                lock (_transcriptPresentationSync)
+                {
+                    if (ReferenceEquals(_transcriptPresentationOwner, owner))
+                    {
+                        _transcriptPresentationOwner = null;
+                        _ = RetireSelectedRegionDemand();
+                    }
+                }
+                return true;
+            });
+            changeKind = commit.ChangeKind;
         }
+        finally
+        {
+            _stateLock.Release();
+        }
+        PublishCommittedProjectionChange(changeKind);
     }
 
     private Task RetireSelectedRegionDemand(long? expectedDemandGeneration = null)
@@ -1722,6 +1778,15 @@ public sealed partial class OpenCodeRuntimeSession
         }
 
         _ = RetireSelectedRegionDemand();
+    }
+
+    private void RetireTranscriptPresentationForDisposal()
+    {
+        RetireTranscriptAcquisitionsForSessionChange();
+        lock (_transcriptPresentationSync)
+        {
+            _transcriptPresentationOwner = null;
+        }
     }
 
     private void ClearSelectedRegionResidency()
@@ -1954,8 +2019,10 @@ public sealed partial class OpenCodeRuntimeSession
         ThrowIfDisposed();
         if (descriptor is null)
         {
-            _ = RetireSelectedRegionDemand();
-            NotifyChanged(OpenCodeSessionChangeKind.Transcript);
+            var retirement = await MutatePublicStateAsync(
+                () => RetireSelectedRegionDemand(),
+                cancellationToken).ConfigureAwait(false);
+            PublishCommittedProjectionChange(retirement.ChangeKind);
             return;
         }
 
@@ -1967,10 +2034,13 @@ public sealed partial class OpenCodeRuntimeSession
             }
         }
 
-        LatestSelectedRegionDemand? supersededDemand = null;
-        Task demandCompletion;
-        lock (_transcriptAcquisitionSync)
-        {
+        var selectionCommit = await MutatePublicStateAsync(
+            () =>
+            {
+            LatestSelectedRegionDemand? supersededDemand = null;
+            Task demandCompletion;
+            lock (_transcriptAcquisitionSync)
+            {
             var canonical = TranscriptBaseline.Regions.FirstOrDefault(
                 candidate => string.Equals(candidate.MarkerId, descriptor.MarkerId, StringComparison.Ordinal));
             if (canonical is null)
@@ -2008,10 +2078,13 @@ public sealed partial class OpenCodeRuntimeSession
             {
                 StartSelectedRegionAcquisitionLocked(demand);
             }
-        }
-
-        supersededDemand?.Completion.TrySetCanceled();
-        NotifyChanged(OpenCodeSessionChangeKind.Transcript);
+            }
+            supersededDemand?.Completion.TrySetCanceled();
+            return demandCompletion;
+            },
+            cancellationToken).ConfigureAwait(false);
+        var demandCompletion = selectionCommit.Result;
+        PublishCommittedProjectionChange(selectionCommit.ChangeKind);
         await demandCompletion.WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
@@ -2096,10 +2169,12 @@ public sealed partial class OpenCodeRuntimeSession
             await _eventApplicationLock.WaitAsync(selectionCancellation.Token).ConfigureAwait(false);
             try
             {
+                var publicationChangeKind = OpenCodeSessionChangeKind.None;
                 await _stateLock.WaitAsync(selectionCancellation.Token).ConfigureAwait(false);
                 try
                 {
                     EnsureCurrentEventConnectionOwnership(SessionId, connection);
+                    var before = BeginPublicStateCommitUnderLock();
                     LatestSelectedRegionDemand demand;
                     lock (_transcriptAcquisitionSync)
                     {
@@ -2256,14 +2331,15 @@ public sealed partial class OpenCodeRuntimeSession
 
                     EndTranscriptAcquisitionEventState(eventStateGeneration);
                     eventStateGeneration = 0;
+                    publicationChangeKind = CompletePublicStateCommitUnderLock(before);
                 }
                 finally
                 {
                     _stateLock.Release();
                 }
 
+                PublishCommittedProjectionChange(publicationChangeKind, connection, SessionId);
                 EnsureCurrentEventConnectionOwnership(SessionId, connection);
-                NotifyChanged(OpenCodeSessionChangeKind.Transcript, SessionId, connection);
                 lock (_transcriptAcquisitionSync)
                 {
                     if (_latestSelectedRegionDemand is { } currentDemand
@@ -2293,9 +2369,11 @@ public sealed partial class OpenCodeRuntimeSession
                 if (IsCurrentEventConnectionOwnership(SessionId, connection))
                 {
                     LatestSelectedRegionDemand? failedDemand = null;
+                    var publicationChangeKind = OpenCodeSessionChangeKind.None;
                     await _stateLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
                     try
                     {
+                        var before = BeginPublicStateCommitUnderLock();
                         lock (_transcriptAcquisitionSync)
                         {
                             if (ownerGeneration == Interlocked.Read(ref _selectedRegionGeneration)
@@ -2312,6 +2390,7 @@ public sealed partial class OpenCodeRuntimeSession
                                     OpenCodeCompactionRegionBodyStatus.Error,
                                     Array.Empty<OpenCodeMessage>(),
                                     NormalizeRuntimeOwnedErrorText(exception.Message));
+                                publicationChangeKind = CompletePublicStateCommitUnderLock(before);
                             }
                         }
                     }
@@ -2322,7 +2401,7 @@ public sealed partial class OpenCodeRuntimeSession
 
                     if (failedDemand is not null)
                     {
-                        NotifyChanged(OpenCodeSessionChangeKind.Transcript, SessionId, connection);
+                        PublishCommittedProjectionChange(publicationChangeKind, connection, SessionId);
                         demandToSettle = failedDemand;
                     }
                 }
@@ -2365,12 +2444,27 @@ public sealed partial class OpenCodeRuntimeSession
         }
 
         demandToSettle?.Completion.TrySetResult();
-        ReevaluateLatestSelectedRegionDemand();
+        try
+        {
+            await ReevaluateLatestSelectedRegionDemandAsync(
+                CancellationToken.None,
+                connection,
+                SessionId).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+        }
         ownerCompletion.TrySetResult();
     }
 
-    private void ReevaluateLatestSelectedRegionDemand()
+    private async Task ReevaluateLatestSelectedRegionDemandAsync(
+        CancellationToken cancellationToken,
+        RuntimeEventConnectionOwnership? publicationOwnership = null,
+        string? expectedSessionId = null)
     {
+        var commit = await MutatePublicStateAsync(
+            () =>
+            {
         LatestSelectedRegionDemand? retiredDemand = null;
         lock (_transcriptAcquisitionSync)
         {
@@ -2381,7 +2475,7 @@ public sealed partial class OpenCodeRuntimeSession
                 || _latestSelectedRegionDemand is not { } demand
                 || demand.Completion.Task.IsCompleted)
             {
-                return;
+                return false;
             }
 
             var canonical = TranscriptBaseline.Regions.FirstOrDefault(
@@ -2404,6 +2498,13 @@ public sealed partial class OpenCodeRuntimeSession
         }
 
         retiredDemand?.Completion.TrySetCanceled();
+        return true;
+            },
+            cancellationToken).ConfigureAwait(false);
+        PublishCommittedProjectionChange(
+            commit.ChangeKind,
+            publicationOwnership,
+            expectedSessionId);
     }
 
     private async Task<SelectedRegionLoadResult> LoadCompactionRegionBodyAsync(
@@ -2654,9 +2755,11 @@ public sealed partial class OpenCodeRuntimeSession
         IReadOnlyList<OpenCodeCompactionRegionDescriptor> Regions,
         Dictionary<string, string> EndCursorsByMarkerId);
 
-    private sealed record TranscriptBaselineAcquisitionResult(
-        LiveMessageSnapshot Snapshot,
-        OpenCodeSessionChangeKind ChangeKind);
+    private sealed class TranscriptBaselineAcquisitionResult(
+        LiveMessageSnapshot snapshot)
+    {
+        public LiveMessageSnapshot Snapshot { get; } = snapshot;
+    }
 
     private sealed record LatestSelectedRegionDemand(
         OpenCodeCompactionRegionDescriptor Descriptor,

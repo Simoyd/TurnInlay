@@ -16,6 +16,70 @@ namespace OpenCodeAvalonia.Runtime.Tests;
 public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 {
     private const string ActiveSessionDeletedErrorForTest = "The active OpenCode session was deleted. Retained transcript state remains inspectable, but this Runtime cannot recreate the deleted session.";
+
+    [Fact]
+    public async Task BuiltInNullPersistenceLeaseUsesPrivateStateRootIndependentOfTranscriptAndAmbientRoots()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var transcriptRoot = Path.Combine(Path.GetTempPath(), "oca-transcript-state-" + Guid.NewGuid().ToString("N"));
+        var ambientRoot = Path.Combine(Path.GetTempPath(), "oca-ambient-state-" + Guid.NewGuid().ToString("N"));
+        var original = Environment.GetEnvironmentVariable(OpenCodeSidecarConnectionSecurity.SidecarEnvironmentRootEnvironmentVariable);
+        try
+        {
+            Environment.SetEnvironmentVariable(OpenCodeSidecarConnectionSecurity.SidecarEnvironmentRootEnvironmentVariable, ambientRoot);
+            await using var session = CreateSession(
+                server,
+                leaseProvider,
+                new OpenCodeRuntimeConfiguration
+                {
+                    WorkspacePath = Path.GetTempPath(),
+                    CreateSessionOnStart = false,
+                },
+                storageRoot: transcriptRoot,
+                persistenceOptions: null);
+
+            await session.InitializeAsync();
+
+            var request = Assert.Single(leaseProvider.Requests);
+            Assert.Equal(
+                OpenCodeSidecarConnectionSecurity.ResolvePrivateSidecarStateRoot(null),
+                request.SidecarEnvironmentRoot);
+            Assert.NotEqual(Path.GetFullPath(transcriptRoot), request.SidecarEnvironmentRoot);
+            Assert.NotEqual(Path.GetFullPath(ambientRoot), request.SidecarEnvironmentRoot);
+            Assert.Equal(OpenCodeSessionState.Ready, session.State);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(OpenCodeSidecarConnectionSecurity.SidecarEnvironmentRootEnvironmentVariable, original);
+        }
+    }
+
+    [Fact]
+    public async Task BuiltInApprovedPrivateStateOverrideIsNormalizedAndPropagatedToLease()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var overrideRoot = Path.Combine(
+            Path.GetTempPath(),
+            "oca-approved-sidecar-state",
+            "profile",
+            "..",
+            "profile");
+        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = Path.GetTempPath(),
+            CreateSessionOnStart = false,
+            PrivateSidecarStateRoot = $"  {overrideRoot}  ",
+        });
+
+        await session.InitializeAsync();
+
+        var request = Assert.Single(leaseProvider.Requests);
+        Assert.Equal(Path.GetFullPath(overrideRoot), request.SidecarEnvironmentRoot);
+        Assert.Equal(OpenCodeSessionState.Ready, session.State);
+    }
+
     [Fact]
     public async Task BuiltInRuntimeStartupAcquiresSidecarLease()
     {
@@ -4869,6 +4933,8 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                 field = "text",
                 delta = " answer",
             });
+            await WaitUntilAsync(() => HasText(session, "final answer"), TimeSpan.FromSeconds(3));
+            Assert.Equal(OpenCodeSessionState.Running, session.State);
             server.PushGlobalEvent(workspace, "session.status", new
             {
                 sessionID = session.SessionId,
@@ -4880,7 +4946,16 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             Assert.Equal(1, Volatile.Read(ref observerCalls));
 
             releaseObserver.TrySetResult();
-            await observerDrained.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            try
+            {
+                await observerDrained.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            }
+            catch (TimeoutException)
+            {
+                Assert.Fail(
+                    $"Expected three ordered observer calls but saw {Volatile.Read(ref observerCalls)}: "
+                    + string.Join(", ", observed.Select(static kind => kind.ToString())));
+            }
 
             var notifications = observed.ToArray();
             Assert.Equal(3, notifications.Length);
@@ -4997,7 +5072,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     }
 
     [Fact]
-    public async Task GlobalConnectedReconcilesHeartbeatUpdatesLivenessAndSyncVariantsStayDiagnosticOnly()
+    public async Task GlobalConnectedReconcilesHeartbeatUpdatesLivenessAndUnsupportedSyncFailsClosed()
     {
         using var server = new MultiSessionOpenCodeServer();
         var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
@@ -5033,17 +5108,11 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         });
 
         await WaitUntilAsync(
-            () => session.ExportDiagnosticSnapshot(includeRawPayload: true).Events.Any(entry =>
-                entry.Kind == "global-hub"
-                && entry.EventType == "storage.sync"
-                && entry.Action == "ignored"
-                && entry.ReceiveState == "diagnostic-only"),
+            () => session.ExportDiagnosticSnapshot().Events.Any(entry =>
+                    entry.Kind == "global-hub"
+                    && entry.Action == "protocol-or-transport-terminal")
+                && session.State == OpenCodeSessionState.Faulted,
             TimeSpan.FromSeconds(3));
-        Assert.Contains(session.ExportDiagnosticSnapshot(includeRawPayload: true).Events, entry =>
-            entry.Kind == "global-hub"
-            && entry.EventType == "storage.sync"
-            && entry.Action == "ignored"
-            && entry.RawPayload is null);
         Assert.DoesNotContain(session.Messages, message => HasText(message, "SYNC SHOULD NOT APPLY"));
     }
 
@@ -5102,8 +5171,10 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             && entry.ActiveSubscriptionMatched == false);
     }
 
-    [Fact]
-    public async Task GlobalHubUnsupportedEventStaysDiagnosticAndMissingSelectedDirectoryTerminatesMetadataOnly()
+    [Theory]
+    [InlineData("unsupported-event")]
+    [InlineData("missing-directory")]
+    public async Task GlobalHubProtocolViolationsTerminateWithoutRetainingPayload(string violation)
     {
         using var server = new MultiSessionOpenCodeServer();
         var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
@@ -5117,16 +5188,23 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         await session.InitializeAsync();
         await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
 
-        server.PushGlobalEvent(workspace, "message.unknown", new { sessionID = session.SessionId });
-        await WaitUntilAsync(
-            () => session.ExportDiagnosticSnapshot().Events.Any(entry => entry.Kind == "global-hub" && entry.ReceiveState == "unsupported-event"),
-            TimeSpan.FromSeconds(3));
-
-        server.PushGlobalEnvelope(null, new
+        var properties = new
         {
-            type = "message.updated",
-            properties = new { sessionID = session.SessionId, privateValue = "must-not-retain" },
-        });
+            sessionID = session.SessionId,
+            privateValue = "must-not-retain",
+        };
+        if (violation == "unsupported-event")
+        {
+            server.PushGlobalEvent(workspace, "message.unknown", properties);
+        }
+        else
+        {
+            server.PushGlobalEnvelope(null, new
+            {
+                type = "message.updated",
+                properties,
+            });
+        }
 
         await WaitUntilAsync(
             () => session.ExportDiagnosticSnapshot().Events.Any(entry => entry.Kind == "global-hub" && entry.Action == "protocol-or-transport-terminal")
@@ -5658,11 +5736,11 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 
         try
         {
-            server.PushGlobalEvent(workspace, "message.unknown", new { sessionID = "ses-diagnostic-overflow" });
+            server.PushGlobalHeartbeat();
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
             for (var index = 0; index < 400; index++)
             {
-                server.PushGlobalEvent(workspace, "message.unknown", new { sessionID = "ses-diagnostic-overflow", index });
+                server.PushGlobalHeartbeat();
             }
 
             await WaitUntilAsync(() => hub.GetQueueSnapshot().DiagnosticDropCount > 0, TimeSpan.FromSeconds(5));

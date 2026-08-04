@@ -1103,6 +1103,10 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
             {
                 throw CreateInvalidEnvelope(firstEvent, "OpenCode global event envelope payload is missing a type.");
             }
+            if (!OpenCodeSelectedEventProjection.SupportsAcknowledgedEventType(type))
+            {
+                throw CreateInvalidEnvelope(firstEvent, $"OpenCode selected global event projection emitted unsupported type '{type}'.");
+            }
             var eventId = GetOptionalString(payload, "id");
             if (!string.IsNullOrWhiteSpace(eventId))
             {
@@ -1146,12 +1150,6 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                 return OpenCodeGlobalEventDelivery.ForAll(eventDirectory, payload.GetRawText(), diagnosticOnly: false, type, DirectoryMatches(eventDirectory));
             }
 
-            if (IsSyncVariant(type, payload)
-                || type is "session.diff" or "permission.updated")
-            {
-                return OpenCodeGlobalEventDelivery.IgnoreEvent(type, "diagnostic-only", DirectoryMatches(eventDirectory), diagnosticDirectory: eventDirectory);
-            }
-
             if (!payload.TryGetProperty("properties", out var properties)
                 || properties.ValueKind != JsonValueKind.Object)
             {
@@ -1182,11 +1180,6 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
             var parentSessionId = GetLifecycleParentSessionId(type, properties);
             ValidateLifecycleDirectory(type, properties, eventDirectory, firstEvent);
             var parentEligible = IsParentConsumableEvent(type, properties);
-
-            if (!IsSelectedProductEvent(type))
-            {
-                return OpenCodeGlobalEventDelivery.IgnoreEvent(type, "unsupported-event", DirectoryMatches(eventDirectory), diagnosticDirectory: eventDirectory);
-            }
 
             if (!string.IsNullOrWhiteSpace(authoritativeSessionId))
             {
@@ -1571,8 +1564,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
     private static bool IsDirectorylessServerEvent(string type)
     {
         return string.Equals(type, "server.connected", StringComparison.Ordinal)
-               || string.Equals(type, "server.heartbeat", StringComparison.Ordinal)
-               || string.Equals(type, "global.disposed", StringComparison.Ordinal);
+               || string.Equals(type, "server.heartbeat", StringComparison.Ordinal);
     }
 
     private static bool IsCatalogInvalidationEvent(string type)
@@ -1610,14 +1602,8 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
 
     private static bool IsSelectedProductEvent(string type)
     {
-        return type is "server.instance.disposed" or "global.disposed"
-            or "session.status" or "session.idle"
-            or "message.updated" or "message.part.updated" or "message.part.delta"
-            or "message.removed" or "message.part.removed"
-            or "permission.asked" or "permission.replied"
-            or "question.asked" or "question.replied" or "question.rejected"
-            or "todo.updated" or "session.updated" or "session.created" or "session.deleted"
-            or "session.compacted" or "compaction.catalog.changed" or "session.error";
+        return OpenCodeSelectedEventProjection.SupportsAcknowledgedEventType(type)
+            && type is not ("server.connected" or "server.heartbeat" or "server.instance.disposed" or "global.disposed");
     }
 
     private static bool HasBoundedIdentity(JsonElement element, string propertyName)
@@ -1936,25 +1922,6 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
 
             observed = exchanged;
         }
-    }
-
-    private static bool IsSyncVariant(string type, JsonElement payload)
-    {
-        if (type.Contains("sync", StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
-
-        if (payload.TryGetProperty("sync", out _))
-        {
-            return true;
-        }
-
-        return payload.TryGetProperty("properties", out var properties)
-               && properties.ValueKind == JsonValueKind.Object
-               && (properties.TryGetProperty("sync", out _)
-                   || properties.TryGetProperty("sessions", out _)
-                   || properties.TryGetProperty("session", out _));
     }
 
     private static string? GetOptionalString(JsonElement element, string propertyName)

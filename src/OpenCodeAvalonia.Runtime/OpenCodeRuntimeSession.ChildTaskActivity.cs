@@ -15,25 +15,24 @@ public sealed partial class OpenCodeRuntimeSession
     private readonly HashSet<Task> _childTaskActivityInitializationTasks = [];
     private long _childTaskActivityConnectionGeneration;
 
-    private async Task<bool> RestartChildTaskActivitySubscriptionsAsync(
+    private async Task<OpenCodeSessionChangeKind> RestartChildTaskActivitySubscriptionsAsync(
         string expectedSessionId,
         RuntimeEventConnectionOwnership connectionOwnership,
         CancellationToken cancellationToken)
     {
-        await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            EnsureCurrentEventConnectionOwnership(expectedSessionId, connectionOwnership);
-            _childTaskActivityConnectionGeneration++;
-            var changed = ReconcileChildTaskActivitySubscriptions(
-                GetPublishableChildTasks(),
-                allowDurableBoundaryBootstrap: true);
-            return changed && RebuildChildTaskActivitySummaries();
-        }
-        finally
-        {
-            _stateLock.Release();
-        }
+        var commit = await MutatePublicStateAsync(
+            () =>
+            {
+                EnsureCurrentEventConnectionOwnership(expectedSessionId, connectionOwnership);
+                _childTaskActivityConnectionGeneration++;
+                var changed = ReconcileChildTaskActivitySubscriptions(
+                    GetPublishableChildTasks(),
+                    allowDurableBoundaryBootstrap: true);
+                _ = changed && RebuildChildTaskActivitySummaries();
+                return changed;
+            },
+            cancellationToken).ConfigureAwait(false);
+        return commit.ChangeKind;
     }
 
     private OpenCodeSessionBoundTask[] GetPublishableChildTasks()
@@ -298,14 +297,14 @@ public sealed partial class OpenCodeRuntimeSession
                 state.ChildSessionId,
                 state.RequiresExactTurnBoundary ? state.ExactTurnMessageId : null,
                 cancellationToken).ConfigureAwait(false);
-            var changed = false;
+            var changeKind = OpenCodeSessionChangeKind.None;
             await _eventApplicationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
                 EnsureCurrentEventConnectionOwnership(state.ParentSessionId, state.ConnectionOwnership);
-                await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-                try
-                {
+                var commit = await MutatePublicStateAsync(
+                    () =>
+                    {
                     EnsureCurrentEventConnectionOwnership(state.ParentSessionId, state.ConnectionOwnership);
                     if (!_childTaskActivitySubscriptions.TryGetValue(taskKey, out var current)
                         || !ReferenceEquals(current, state)
@@ -317,7 +316,7 @@ public sealed partial class OpenCodeRuntimeSession
                             state.ExactTurnMessageId,
                             out _))
                     {
-                        return;
+                        return false;
                     }
 
                     var merged = new ChildTaskObservedActivityState();
@@ -379,7 +378,7 @@ public sealed partial class OpenCodeRuntimeSession
                     state.BufferedRetrySummary = null;
                     state.HasBufferedRetryUpdate = false;
                     state.Initialized = true;
-                    changed = RebuildChildTaskActivitySummaries();
+                    _ = RebuildChildTaskActivitySummaries();
                     RecordDiagnosticEvent(
                         "child-task-activity",
                         "session.messages",
@@ -390,19 +389,18 @@ public sealed partial class OpenCodeRuntimeSession
                         null,
                         null,
                         routeMode: "state-plus-stream");
-                }
-                finally
-                {
-                    _stateLock.Release();
-                }
+                    return true;
+                    },
+                    cancellationToken).ConfigureAwait(false);
+                changeKind = commit.ChangeKind;
 
-                if (changed)
+                if (changeKind != OpenCodeSessionChangeKind.None)
                 {
                     EnsureCurrentEventConnectionOwnership(state.ParentSessionId, state.ConnectionOwnership);
-                    NotifyChanged(
-                        OpenCodeSessionChangeKind.ToolActivity,
-                        state.ParentSessionId,
-                        state.ConnectionOwnership);
+                    PublishCommittedProjectionChange(
+                        changeKind,
+                        state.ConnectionOwnership,
+                        state.ParentSessionId);
                 }
             }
             finally

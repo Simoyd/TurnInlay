@@ -51,6 +51,7 @@ public sealed class OpenCodeRuntimeSessionRunner : IAsyncDisposable
     private readonly object _sync = new();
     private readonly object _observerSync = new();
     private readonly List<NotificationObserverRegistration> _observers = [];
+    private bool _observerRegistrationClosed;
     private IOpenCodeSession? _session;
     private bool _disposed;
     private bool _detached;
@@ -128,6 +129,11 @@ public sealed class OpenCodeRuntimeSessionRunner : IAsyncDisposable
 
             lock (_observerSync)
             {
+                if (_observerRegistrationClosed)
+                {
+                    return;
+                }
+
                 _observers.Add(new NotificationObserverRegistration(
                     value,
                     new BoundedSemanticObserverLane<OpenCodeRuntimeSessionRunnerNotificationEventArgs>(
@@ -237,13 +243,10 @@ public sealed class OpenCodeRuntimeSessionRunner : IAsyncDisposable
             }
 
             _disposed = true;
-            StopObservers();
+            CompleteObservers();
             lock (_sync)
             {
                 session = _session;
-                _session = null;
-                _detached = false;
-                ResetNotificationDedupeLocked();
             }
         }
         finally
@@ -472,30 +475,28 @@ public sealed class OpenCodeRuntimeSessionRunner : IAsyncDisposable
 
     private void PublishNotification(OpenCodeRuntimeSessionRunnerNotificationEventArgs args)
     {
-        NotificationObserverRegistration[] snapshot;
         lock (_observerSync)
         {
-            snapshot = _observers.ToArray();
-        }
-
-        foreach (var registration in snapshot)
-        {
-            registration.Lane.Publish(args);
+            foreach (var registration in _observers)
+            {
+                registration.Lane.Publish(args);
+            }
         }
     }
 
-    private void StopObservers()
+    private void CompleteObservers()
     {
         NotificationObserverRegistration[] snapshot;
         lock (_observerSync)
         {
+            _observerRegistrationClosed = true;
             snapshot = _observers.ToArray();
             _observers.Clear();
         }
 
         foreach (var registration in snapshot)
         {
-            registration.Lane.Stop();
+            registration.Lane.Complete();
         }
     }
 

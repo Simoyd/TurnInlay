@@ -30,6 +30,8 @@ public sealed record OpenCodeRuntimeConfiguration
 
     public bool PureMode { get; init; }
 
+    public string? PrivateSidecarStateRoot { get; init; }
+
     public string? PreferredAgent { get; init; }
 
     public OpenCodeModelSelection? PreferredModel { get; init; }
