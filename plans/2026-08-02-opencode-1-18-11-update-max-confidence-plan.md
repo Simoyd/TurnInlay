@@ -1,21 +1,22 @@
 # 2026-08-02 OpenCode 1.18.11 Sidecar Upgrade Plan
 
-Last updated: 2026-08-03
+Last updated: 2026-08-04
 
 ## Control State
 
 - **Active artifact:** this file. The planning-saturated `2026-07-28` v1.18.9 plan is historical planning evidence only; it did not complete an implementation and does not control this target.
-- **Phase:** **Plan v2 — QA completion; pre-artifact parent candidate preparation**.
+- **Phase:** **Plan v2 — QA complete candidate; awaiting final adversarial review**.
 - **Closed baseline:** B1–B7 below, sourced only from the user request, current repository policy, locked decisions, and controlled callers/tests.
 - **Design and ownership thesis:** start a clean custom lineage from exact official `v1.18.11`, port only required semantic mechanisms into target-native owners, and preserve the parent-owned exact source/provenance/security boundary through a fresh selected artifact.
 - **Locked:** supported observable behavior, explicit sidecar/security/provenance contracts, semantic owners, and proof predicates.
 - **Revisable:** patch/file inventory, target-native placement, helpers, internal schemas/state, adapters, commit decomposition, and each retain/adapt/delete realization.
 - **Open planning-critical questions:** none. The human approved the behavior choices below after the implementation review exposed lifecycle, provenance, notification, and state-isolation gaps.
-- **Current candidate:** upstream is clean at final local commit `10d6cfbbea8957b454c956b10a2600daabc9cc9c` on `avalonia/opencode-1-18-11`; parent is the additive QA repair candidate atop `4d3c631d2755c48ea4a7cb3fa7845c7b922f53ca`, with the working gitlink and both pins selecting that final upstream SHA. The parent source includes the expected new split file `src/OpenCodeAvalonia.Runtime/OpenCodeRuntimeSession.ChangeProjection.cs`.
-- **Generated/source outputs:** upstream commit `13de2bce1` includes generated `packages/core/schema.json`, `packages/core/src/database/migration.gen.ts`, `packages/core/src/database/schema.gen.ts`, `packages/client/src/generated/client.ts`, and `packages/sdk/js/src/v2/gen/{sdk.gen.ts,types.gen.ts}`; `0714d97d2` closes Basic-auth coverage; final additive `10d6cfbbe` settles the active runner before opening its manual successor and adds direct, prompt-service, and HTTP provider-message proof. Upstream is clean; generated drift proof remains part of validation.
-- **Deferred proof:** parent candidate commit; exact current-RID compiled bytes/hash/detached receipt and build provenance; selected-artifact startup/create/prompt/event/cancel and `/provider/runtime`; cumulative reached-risk, fast, and all-slow validation; final docs/ledger evidence; and operator-owned Windows evidence.
-- **Review state:** Plan v1 passed its planning reviews under frozen identity `4ccc4d6ed57e586a64d2d849a40ad84bd85f73dc`. Later full source review and root-cause barriers found implementation gaps; the human has now resolved the material behavior choices and authorized one consolidated implementation pass.
-- **Next transition:** finish provisioning-disabled focused parent validation and docs truth, create the committed parent candidate, then run the exact-artifact falsifier before cumulative validation.
+- **Current candidate:** upstream is clean at final local commit `980eaf0a9d269ffa8e2f1e9997a03a7e2d5a0c64` on `avalonia/opencode-1-18-11`; validated parent source/test candidate `2b0adf5615d49c1ce5a317158e2526f2768c61fb` records that exact gitlink and both pins on `ai/sidecar-1-18-9-plan`. The final additive docs/ledger handoff commit is reported by the canonical receipt because a commit cannot record its own identity.
+- **Generated/source outputs:** upstream commit `13de2bce1` includes generated `packages/core/schema.json`, `packages/core/src/database/migration.gen.ts`, `packages/core/src/database/schema.gen.ts`, `packages/client/src/generated/client.ts`, and `packages/sdk/js/src/v2/gen/{sdk.gen.ts,types.gen.ts}`; `0714d97d2` closes Basic-auth coverage; adjacent `10d6cfbbe` preserves Runner predecessor-settlement ordering; final `980eaf0a9` adds exact assistant-parent completion, provider-boundary successor ordering, and deterministic plus HTTP proof. Frozen install, generated client/SDK drift, core migration drift, package typecheck, HTTP route exercise, and source build all passed.
+- **Exact artifact:** forced source-workspace-cold linux-x64 build from parent candidate `5db0c71b4a98ca8ae381b308892659ce45ab3d70` produced `1.18.11-avalonia.dev` at `artifacts/sidecar-ensure-cumulative/app/runtimes/linux-x64/native/opencode`, SHA-256 `305baac5f25688b4ec15cd86851c10757d3ef33ee471b4326967517e1b3a90b0`. Detached authority is `artifacts/sidecar-ensure-cumulative/app/opencode-dev-sidecar.linux-x64.authority.json`, SHA-256 `10236b06233ee2dfec5fa3d8b4b8963dc2d903b1af416863fc6e31b2e60134b4`; app-local DebugHost staging contains the same executable and authority bytes.
+- **Deferred proof:** operator-owned Windows current-RID launch/package, managed-WSL lifecycle, and visual checks only. Publication remains unrequested and is not local QA work.
+- **Review state:** the fresh full-review finding was repaired within QA generation 1/logical attempt 1 using the coordinator-selected PATCH strategy. No canonical whole-QA completion claim preceded this candidate; counted completion-claim/review failures remain zero.
+- **Next transition:** final adversarial QA review of this complete local candidate; publication/merge/cleanup remain separately unauthorized.
 
 ## Decisions for Review
 
@@ -25,7 +26,7 @@ Last updated: 2026-08-03
 
 - Planning blockers: **none**.
 - Human decisions: **none**.
-- The dirty parent candidate, absent selected artifact, and incomplete validation are remaining QA work, not planning blockers.
+- Remaining local QA blockers: **none**.
 - Windows current-RID launch/package, managed-WSL lifecycle, and visual proof remain operator evidence for claims that require them; they do not block WSL implementation planning.
 
 ## Locked Human Decisions
@@ -90,7 +91,7 @@ Upgrade OpenCodeAvalonia's selected custom sidecar from exact `1.16.2-avalonia.d
 - GitHub comparison reports the v1.18.11 line 45 commits ahead and one release-tag commit behind v1.18.9; the early challenge resolved its planning classification, and the delta remains evidence rather than a replay manifest.
 - The planning-saturated v1.18.9 plan is fully read evidence for established semantic classes and proof shape. Its target identity, branch name, version, and review completion do not transfer to this plan.
 - Early challenge inspected the bounded 45-commit/188-file delta and found no server, session, event, or auth source change. Reached runtime-relevant changes are provider/plugin discovery/schema, generated provider types, an MCP dependency patch, package versions, and lock inputs; these fit M1–M3 and create implementation proof obligations rather than another planning class.
-- The retained worktree contains broad parent Runtime changes atop that baseline. Upstream source review, generation, focused source proof, and clean local commits through `10d6cfbbe` are complete; parent QA repair compilation/focused proof passed 6/6, while the committed parent candidate, exact-artifact, and cumulative validation remain pending.
+- The retained worktree contains the completed broad parent Runtime upgrade atop that baseline. Upstream source review, generation, focused source proof, and clean local commits through final `980eaf0a9d269ffa8e2f1e9997a03a7e2d5a0c64` are complete; parent candidate `2b0adf5615d49c1ce5a317158e2526f2768c61fb`, exact-artifact proof, reached risks, canonical fast, and all-slow validation passed.
 
 ## Operating Envelope
 
@@ -144,9 +145,9 @@ Upgrade OpenCodeAvalonia's selected custom sidecar from exact `1.16.2-avalonia.d
 
 ## Selected Design And Proof Gates
 
-- **Strategy hypothesis:** a clean v1.18.11-based port can preserve current contracts with a target-native custom seam while retaining exact provenance, security, isolation, and lifecycle boundaries.
-- **Causal signature:** target semantic owners plus retained custom hooks → exact local upstream commit → parent gitlink/pins → SidecarEnsure trusted artifact → Runtime shared built-in path → normalized state/control outcomes.
-- **Earliest representative executable falsifier:** after the consolidated source pass and its one complete source review, create the local committed upstream/parent candidate needed by SidecarEnsure, force-build the exact current-RID artifact, then pass authenticated startup/health and one create → prompt stream/event → cancel path through production `OpenCodeAvalonia.Runtime`. QA runs this before cumulative expansion.
+- **Strategy hypothesis:** a clean v1.18.11-based port preserves current contracts with a target-native custom seam while retaining exact provenance, security, isolation, and lifecycle boundaries.
+- **Selected causal signature:** physically latest user plus physically latest assistant → terminal exit only when that assistant is the exact child of that user; when predecessor assistant persistence follows the successor user, the provider boundary restores the successor user to the tail without adding another owner, queue, retry, or fallback.
+- **Earliest representative executable falsifier:** deterministic upstream persisted order `user1 → user2 → terminal assistant(parent=user1)` produced one successor provider request ending in user2. The first run exposed provider-boundary physical-order leakage after the terminal predicate began the successor; the cheap same-mechanism repair passed the exact rerun 1/1 before broader work.
 - **End-to-end proof:** final clean upstream validation; deterministic parent tests; final exact-source rebuild/provenance; focused `Risk=RuntimeSidecar` and reached lifecycle/reconnect/build-integration risks; canonical fast and all-slow suites; docs/handoff hygiene; separate operator evidence where claimed.
 
 ## Implementation Plan Kernel
@@ -188,13 +189,23 @@ Upgrade OpenCodeAvalonia's selected custom sidecar from exact `1.16.2-avalonia.d
 
 ## QA Completion Evidence
 
-- Provisioning-disabled solution build: **passed**, 0 warnings and 0 errors in 17.91s.
-- Earliest staged-terminal receipt regressions: initial 5-test run exposed two test-expectation defects; exact rerun passed 2/2 and the complete set passed 5/5. Subsequent directly reached prompt-mechanism repair preserved unknown-dispatch safety while restoring definitive rejection, disposal cancellation, no-staged-context admission release, and canonical prompt-alias ownership.
-- Observer/disposal/private-root/reconnect/publication focus: **passed**, 19/19.
-- Prompt/protocol/provider focus after direct repairs: **passed**, 99/99. Direct `RuntimeReconnect|RuntimeLifecycle|BuildIntegration` selection: **passed**, 3/3.
-- Refreshed retained process/security aggregate: **passed**, 393/393 in 21.5357s; receipt at `artifacts/qa-complete/process-security-refreshed/process-security-refreshed.trx` with sanitized console summary beside it. This ignored evidence is intentionally untracked and will be retained in the assigned worktree.
-- Pre-candidate SidecarEnsure/resolver/provenance/package selection: 414 passed, 1 expected Windows-only skip, and 14 package cases reached the intentionally retained parent-`HEAD` gitlink mismatch gate. The gate is not weakened; those cases must be rerun after the local parent candidate records `0714d97d2`.
-- Exact selected-artifact, reached helper-driven risks, canonical fast, all-slow, final docs/scans, and parent handoff commits remain pending.
+- Prior parent focused evidence remains valid where the final candidate did not alter the mechanism: provisioning-disabled build passed with 0 warnings/errors; staged-terminal 5/5, observer/disposal/private-root/reconnect/publication 19/19, prompt/protocol/provider 99/99, reached-risk 3/3, and retained process/security 393/393 passed.
+- Upstream earliest falsifier: initial exact run failed after proving the successor started because the provider request still ended in the predecessor assistant; the same-mechanism provider-boundary repair then passed exact 1/1. Final affected prompt/HTTP/Runner selection passed 92, skipped 1, failed 0 with 326 assertions in 50.60s.
+- Upstream source: `bun install --frozen-lockfile --ignore-scripts` passed with 2,429 installs/2,709 packages and no changes; `packages/opencode` typecheck passed; HTTP exercise passed coverage/auth/effect with final summaries of 214 passed, 0 failed/skipped/missing/extra per mode; client and legacy SDK generated checks plus core migration `--check` passed; exact-version current-target source build passed and both linux-x64 and linux-x64-baseline version smokes reported `1.18.11-avalonia.dev`.
+- Parent pre-artifact: provisioning-disabled solution build passed with 0 warnings/errors in 29.99s; exact selected identity and committed gitlink tests passed 1/1 each. Candidate `5db0c71b4a98ca8ae381b308892659ce45ab3d70` recorded final gitlink/pins before provisioning.
+- Forced exact artifact: passed from final committed source, recorded as source-workspace-cold rather than dependency-cache-cold. linux-x64 executable SHA-256 is `305baac5f25688b4ec15cd86851c10757d3ef33ee471b4326967517e1b3a90b0`; detached authority SHA-256 is `10236b06233ee2dfec5fa3d8b4b8963dc2d903b1af416863fc6e31b2e60134b4` and exactly identifies version/source/RID/hash. Selected checkout remained clean and aligned.
+- Live artifact: exact `CustomSidecarArtifactAcceptsActiveRunPromptFollowUpWithFakeProvider` passed 1/1 in 27s; `Risk=RuntimeSidecar` passed 66/66 in 69s and refreshed after the all-slow intermittent result at 66/66 in 72s; combined `RuntimeLifecycle|RuntimeReconnect|BuildIntegration` passed 3/3 in 17s.
+- Canonical fast: first run exposed two obsolete test-only `session.idle` producers after 2,507 passes and 8 skips; both exact repaired tests passed 1/1, then final fast passed 2,509, skipped 8, failed 0.
+- All-slow: first run passed 39 and failed one runner artifact smoke when a successor provider request was not observed; exact rerun passed 1/1 and refreshed RuntimeSidecar passed 66/66. Final all-slow passed 40, skipped 0, failed 0 (Runtime 19 in 88s; Controls 21 in 96s).
+- Windows current-RID launch/package, `Risk=RuntimeWslLifecycle`, and visual checks were **not run** because they are operator-owned outside WSL. No Windows interop was attempted.
+
+### QA Finding Dispositions
+
+- **Terminal assistant ownership:** verified and repaired. `SessionPrompt.runLoop` now exits only when the physically latest terminal assistant is the exact child of the physically latest user; a predecessor assistant persisted after its manual successor cannot falsely answer that successor.
+- **Provider input ownership:** verified and repaired in the same `SessionPrompt` mechanism. When predecessor assistant persistence physically follows the successor user, the provider-boundary message sequence retains the successor user at the tail. No second queue, state owner, retry, polling, or fallback was added.
+- **Inherited HTTP proof defect:** verified and repaired. The fixture's automatic title response remains unchanged; the test now waits for title plus the held predecessor request, releases that actual predecessor gate, and asserts exact title/predecessor/successor traffic ending in the second user.
+- **Rejected Runner redesign:** remains rejected. `10d6cfbbe` is retained as adjacent predecessor-settlement ordering, not credited as the terminal-ownership repair.
+- **Reduction Check:** coordinator disposition PATCH was followed; SUBTRACT removed the proposed Runner expansion, and REIMPLEMENT remained unnecessary. No later result triggered another Reduction Check.
 
 ## Expansion Options
 
@@ -239,10 +250,10 @@ Upgrade OpenCodeAvalonia's selected custom sidecar from exact `1.16.2-avalonia.d
 - [x] Lock the human-approved behavior decisions and no-pivot direction in Plan v2.
 - [x] Complete all remaining approved production source/config changes in one consolidated implementation pass.
 - [x] Run one complete source-completion review after the consolidated pass and repair significant source gaps.
-- [x] Commit clean upstream source/generation work as `13de2bce1`, Basic-auth proof as `0714d97d2`, and active-run manual-successor settlement/proof as `10d6cfbbe`; verify upstream clean at the final SHA.
+- [x] Commit clean upstream source/generation work as `13de2bce1`, Basic-auth proof as `0714d97d2`, adjacent Runner settlement as `10d6cfbbe`, and final assistant-parent/provider-order repair as `980eaf0a9`; verify upstream clean at the final SHA.
 - [x] Repair staged-prompt terminal receipt settlement and pass the earliest focused 5/5 parent regression set after two test-expectation corrections.
-- [ ] Complete QA generation, build/typecheck, focused and cumulative tests, exact current-RID artifact proof, docs/ledger reconciliation, and production repairs.
-- [ ] Create clean local upstream and parent handoff commits with one reconciled gitlink/version/SHA/artifact identity.
+- [x] Complete QA generation, build/typecheck, focused and cumulative tests, exact current-RID artifact proof, docs/ledger reconciliation, and production repairs.
+- [x] Create clean local upstream and parent handoff commits with one reconciled gitlink/version/SHA/artifact identity.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -250,9 +261,9 @@ Upgrade OpenCodeAvalonia's selected custom sidecar from exact `1.16.2-avalonia.d
 | --- | --- | --- | --- | --- | --- |
 | Human behavior decisions | Product/architecture | Complete source implementation | Observer, notification, lifecycle, provenance, and state-root decisions are approved in Plan v2 | Implement the locked decisions without another planning cycle | Resolved |
 | Consolidated source candidate | Implementation evidence | Source-completion handoff | Consolidated source review is complete; QA repaired the final staged-receipt defect and earliest 5/5 focused proof passed | Continue through committed parent and exact artifact; no second implementation owner | Resolved |
-| Generated core schema and OpenAPI/SDK | Derived production output | Fresh database and typed protocol contracts | Generated core schema/migration, client, and SDK outputs are committed in clean upstream `13de2bce1`; final drift checks remain | Review canonical outputs; no hand edits | Generated, validation pending |
-| Final target-based source and artifact | Implementation evidence | Exact source/build/runtime acceptance | Final clean upstream source is `10d6cfbbe`; parent QA repair candidate is not yet committed and the selected artifact is not yet built | Commit parent candidate before SidecarEnsure; no source/fake substitute for artifact proof | Proof deferred |
-| Windows current-RID and managed-WSL live proof | Platform/operator | Corresponding platform/release claims | Not available from WSL | Report `not run`; operator route only | Deferred claim boundary |
+| Generated core schema and OpenAPI/SDK | Derived production output | Fresh database and typed protocol contracts | Generated core schema/migration, client, and SDK outputs are committed in clean upstream `13de2bce1`; final drift checks passed | Review canonical outputs; no hand edits | Resolved |
+| Final target-based source and artifact | Implementation evidence | Exact source/build/runtime acceptance | Final clean upstream source is `980eaf0a9`; parent candidate recorded it before the forced linux-x64 build; detached authority and live artifact proof passed | No source/fake substitute for artifact proof | Resolved |
+| Windows current-RID and managed-WSL live proof | Platform/operator | Corresponding platform/release claims | Not run from WSL; no corresponding claim made | Report `not run`; operator route only | Deferred claim boundary |
 | Real provider credentials | External resource | Only separately promoted provider observation | Not required for deterministic upgrade acceptance | Use deterministic provider path; make no response-quality claim | Not applicable |
 | Upstream publication and parent closeout | External mutation | Remote integration/recoverability | Not requested and not needed for local completion | Retain local commits/worktree; later guarded closeout | Deferred, not a blocker |
 | Public release/signing/multi-RID assets | Release scope | Public release claim | Out of scope | No release claim | Not applicable |
@@ -265,14 +276,16 @@ Upgrade OpenCodeAvalonia's selected custom sidecar from exact `1.16.2-avalonia.d
 | Plan v1 final review | Comprehensive B1–B7 and M1–M5 semantic-class, ownership, contract, lifecycle, sibling, proof, and handoff coverage | Covered | Frozen Plan v1 hash `4ccc4d6ed57e586a64d2d849a40ad84bd85f73dc`; no planning-critical finding. |
 | Implementation source review | Full current source producer/consumer, same-mechanism sibling, lifecycle/order/failure, security/provenance, generated-owner and parent integration coverage | Covered | Found significant source gaps and repeated source-only review loops; no executable acceptance was claimed. |
 | Human decision barrier | Observer/disposal, notification/reconnect, initial publication, session-tree lifecycle, Task provenance, Runtime private state root, and execution sequencing | Covered | Recommended defaults approved; Plan v2 locks one consolidated implementation pass before the first source-completion review, then QA completion. |
+| QA generation 1 | Fresh terminal ownership finding, deterministic/source/HTTP proof, exact artifact, parent cumulative validation, docs and local handoff | Covered | PATCH repaired exact assistant ownership and provider input ordering without Runner redesign; complete candidate is ready for final adversarial review. |
 
 ## Implementation Handoff
 
 - Planning worktree: `/home/operator/source/repos/worktrees/sidecar-1-18-9-plan`.
 - Planning branch/base: `ai/sidecar-1-18-9-plan` at `c18e80b6bb413d243e25c654f3646c847e16d386`; the retained workspace is reused despite its historical slug.
-- Active plan: this v1.18.11 file; currently part of the dirty parent candidate and not yet committed.
-- Upstream implementation branch: local `avalonia/opencode-1-18-11`, clean at final local commit `10d6cfbbea8957b454c956b10a2600daabc9cc9c` (`13de2bce1` source/generation, `0714d97d2` Basic-auth tests, and `10d6cfbbe` active-run successor settlement/proof).
+- Active plan: this v1.18.11 file; reconciled in the final additive docs/ledger handoff commit reported by the canonical receipt.
+- Upstream implementation branch: local `avalonia/opencode-1-18-11`, clean at final local commit `980eaf0a9d269ffa8e2f1e9997a03a7e2d5a0c64` (`13de2bce1` source/generation, `0714d97d2` Basic-auth tests, `10d6cfbbe` adjacent Runner settlement, and `980eaf0a9` final assistant-parent/provider-order repair).
 - Exact target: `v1.18.11` / `012c2f57f976489d88bd4598a056b4bdcdd428ee`.
 - Locked implementation instruction: preserve the completed consolidated source strategy; QA repairs only direct executable defects and does not introduce a second owner, fallback, replay, or polling path.
-- Current owner: QA completion for builds, tests, direct production repairs, docs/ledgers, exact artifact proof, and clean local parent commits.
-- Next action: commit the additive parent QA candidate with exact gitlink `10d6cfbbe`, then run the forced exact-artifact falsifier.
+- Validated parent source/test candidate: `2b0adf5615d49c1ce5a317158e2526f2768c61fb`; its tree is `b9ee863ceb9c5dfd8018dfb20832e0d1f696ea40`. The final additive docs/ledger commit does not change product/runtime/test behavior and is reported externally to avoid impossible self-reference.
+- Current owner: final adversarial QA review; implementation/QA completion has produced the local complete candidate.
+- Next action: review the complete upstream-plus-parent candidate. Publication, merge, cleanup, and operator-only platform proof remain separate.
