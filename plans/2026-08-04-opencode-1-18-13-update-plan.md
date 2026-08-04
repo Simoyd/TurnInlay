@@ -5,8 +5,8 @@ Last updated: 2026-08-04
 ## Control State
 
 - **Active artifact:** this file. `plans/2026-08-02-opencode-1-18-11-update-max-confidence-plan.md` remains historical implementation and proof evidence for the starting candidate; it does not control the v1.18.13 target.
-- **Phase:** **Plan v1 remains frozen; QA completion execution is active against the selected strategy**.
-- **Assigned workspace:** `/home/operator/source/repos/worktrees/sidecar-1-18-9-plan`, parent branch `ai/sidecar-1-18-9-plan` at clean commit `c18deaa66f3c82ccf79be6c31bb726c04ba6f65f`.
+- **Phase:** **Plan v1 remains frozen; implementation and QA completion are complete with the final local handoff commit containing this ledger**.
+- **Assigned workspace:** `/home/operator/source/repos/worktrees/sidecar-1-18-9-plan`, parent branch `ai/sidecar-1-18-9-plan`; committed-parent artifact candidate `ecc8c0d6f5adf7d02d5721a56df64a8286d668ad` records the exact final gitlink and pins, and the final additive local handoff commit records this completed ledger.
 - **Starting selected source:** clean local upstream branch `avalonia/opencode-1-18-11` at `a31db02889e408af06c87469ebe2b09f97399989`, selected as `1.18.11-avalonia.dev` by the parent gitlink and both operational pins.
 - **Exact target:** lightweight official tag `v1.18.13` at `a105350812f05f914c768e468559dbd6bd508d8e`; its parent is `dc67b7a3bed6334a9639fe1362bb90c56288bc7c`, which still reports `1.18.12`, while the tag commit package reports `1.18.13`.
 - **Selected strategy:** create `avalonia/opencode-1-18-13` from current custom tip `a31db02889e408af06c87469ebe2b09f97399989`, merge exact official target `a105350812f05f914c768e468559dbd6bd508d8e`, preserve both ancestry lines and their reached behavior, regenerate derived output, then align the parent to one final custom SHA and fresh selected artifact.
@@ -15,6 +15,7 @@ Last updated: 2026-08-04
 - **Review state:** comprehensive discovery complete; initial plan review's ignored-tooling correction and PUB-01 finding admitted; specialist Reduction Check selected the current-lineage exact-target merge; reviewed semantic candidate hash `c5382db254e9a1b33a02a6329a67857110f83dbb48c090d2b4ef390ed1f26c6b` received targeted `comprehensive-complete` disposition with no remaining finding, blocker, or human decision. Post-review edits only record that receipt and freeze state.
 - **Final upstream source:** clean local merge commit `bbda729516d99ddce9fa294f571a985601c5a7d1` on `avalonia/opencode-1-18-13`, with first parent custom tip `a31db02889e408af06c87469ebe2b09f97399989` and second parent exact official target `a105350812f05f914c768e468559dbd6bd508d8e`.
 - **Parent integration authority:** fetched `origin/dev` remains `29bec18accc96f3e983f6bb239c86f17f3fec2a5` and is already an ancestor of parent baseline `c18deaa66f3c82ccf79be6c31bb726c04ba6f65f`; no new parent merge is required before the committed-parent gate.
+- **Local completion state:** upstream and parent implementation are complete and validated. Upstream publication, parent push, `origin/dev` update, protected-root sync, and worktree cleanup were not requested or attempted; retain this worktree because the selected gitlink remains local-only.
 
 ## QA Execution State
 
@@ -22,7 +23,57 @@ Last updated: 2026-08-04
 - Earliest focused proof: passed (target Azure completion/responses split 4/4, Runner settlement 1/1, pending-user cohort 1/1, HTTP repeated follow-up cohort 1/1).
 - Source repairs: dependency-ordered HttpApi context-test cleanup now uses the same scoped `InstanceStore` owner; four reached core Runner tests now wait on the fake provider's published request-start signal instead of scheduler timing.
 - Source proof: frozen install, package typecheck, reached OpenCode suites 859 passed/3 skipped, reached core suites 212/212, strict HttpApi coverage/auth/effect 214/214 each, client/legacy SDK/core migration drift, and exact `1.18.13-avalonia.dev` linux-x64/baseline source build passed.
-- Current parent state: gitlink, both exact SHA pins, controlled identity fixtures, samples, current docs, decisions, and active routing are aligned to `bbda729516d99ddce9fa294f571a985601c5a7d1` / `1.18.13-avalonia.dev`; committed-parent deterministic, forced artifact, live artifact, cumulative validation, and final ledger reconciliation remain pending.
+- Committed-parent gate: complete at `ecc8c0d6f5adf7d02d5721a56df64a8286d668ad`. Gitlink, both exact SHA pins, controlled identity fixtures, samples, current docs, decisions, and routing agree on `bbda729516d99ddce9fa294f571a985601c5a7d1` / `1.18.13-avalonia.dev`. Provisioning-disabled solution build passed with zero warnings/errors; focused SidecarEnsure proof passed 350 with one Windows-only skip; the required deterministic Runtime mechanism matrix passed 737 with four intentional skipped event variants and zero failures.
+- Forced artifact gate: complete as **source-workspace-cold**; dependency caches were retained and dependency-cache isolation is not claimed. The `linux-x64` cache and app-local executables are mode `755`, size `180734080`, SHA-256 `53030C80C92831ABE1AD2FFBDACE266D845382B0704982940DFDBFD25EA6BE4F`, and byte-identical. Detached app-output authority is mode `600`, size `231`, file SHA-256 `133FD0ED7F2064B0068A0697F0DB6E698D9FF6A6EB7EFA3456DE1B14FBB1691C`; its authorized executable hash matches the app-local bytes. Cache/app stamps share identity hash `A4232BD2014310085B96386E9B4A2A4E01C5D56BF4A61E4DE6C820908442D141` and exact version/source/RID/name/build provenance. The selected source checkout remained clean.
+- Live and reached-risk gates: complete. `Risk=RuntimeSidecar` passed 69/69; `Risk=RuntimeLifecycle` passed 12/12; `Risk=RuntimeReconnect` passed 1/1; and `Risk=BuildIntegration` passed 1/1. All had zero failures/skips and used the sidecar-aware helper's verified app-local `linux-x64` artifact.
+- Cumulative gate: complete. Final solution build passed with zero warnings/errors; canonical fast passed 2514 with eight expected platform/variant skips and zero failures; final helper-driven all-slow passed 54/54 with zero failures/skips. No validation failure occurred during the final QA continuation.
+- Operator/deferred state: Windows current-RID/package/UI, managed-WSL live behavior, `Risk=RuntimeWslLifecycle`, real-provider response quality, and provider/account setup were not run and are not claimed. Publication was not requested and no push, remote-dev update, root sync, interactive app/TUI, or cleanup was attempted.
+
+### Final QA Validation Evidence
+
+| Proof | Final result |
+| --- | --- |
+| Target provider transform, Runner settlement, complete accepted-user cohort, HTTP repeated-follow-up cohort | Passed 4/4, 1/1, 1/1, and 1/1 respectively |
+| Frozen install; client/legacy SDK generation; core migration drift; package typecheck; exact source build | Passed with WSL-native Bun 1.3.14 and `OPENCODE_VERSION=1.18.13-avalonia.dev` |
+| Reached upstream OpenCode and core suites | Passed 859 with 3 skips; passed 212/212 |
+| Strict `test:httpapi` coverage/auth/effect | Each passed 214/214 with no failure, skip, missing, or extra coverage |
+| Provisioning-disabled solution build | Passed, zero warnings/errors |
+| Focused SidecarEnsure | Passed 350, skipped 1 Windows-only, failed 0 |
+| Required parent Runtime mechanism matrix | Passed 737, skipped 4 intentional event variants, failed 0, total 741 |
+| Forced exact-selected-source SidecarEnsure | Passed; source-workspace-cold `linux-x64` artifact facts recorded above |
+| `Risk=RuntimeSidecar` | Passed 69/69, failed 0, skipped 0 |
+| `Risk=RuntimeLifecycle` | Passed 12/12, failed 0, skipped 0 |
+| `Risk=RuntimeReconnect` | Passed 1/1, failed 0, skipped 0 |
+| `Risk=BuildIntegration` | Passed 1/1, failed 0, skipped 0 |
+| Final `dotnet build OpenCodeAvalonia.sln -m:1` | Passed, zero warnings/errors |
+| Final `bash scripts/run-fast-tests.sh` | Passed 2514, skipped 8, failed 0 |
+| Final `bash scripts/run-slow-tests-with-sidecar.sh` | Passed 54/54, failed 0, skipped 0 |
+| Windows current-RID/package/UI, managed-WSL live, `Risk=RuntimeWslLifecycle` | Not run; operator-owned Windows-native evidence |
+| Interactive provider/TUI/LLM quality | Not run and not applicable to deterministic local acceptance |
+
+### Whole-Unit Gap Check
+
+| Obligation | Final closure |
+| --- | --- |
+| B1 exact official target | Closed: exact tag commit `a105350812f05f914c768e468559dbd6bd508d8e`, not its v1.18.12-reporting parent or an asset/label approximation, is the second parent and ancestor of the final upstream source. |
+| B2 exact custom-only identity | Closed: version/source/gitlink/pins/RID/name/hash/provenance and immutable-launch authority agree; official/ambient/source fallback, arbitrary suffixes, dynamic negotiation, and multi-RID claims remain absent. |
+| B3 supported behavior | Closed: upstream source suites, strict HttpApi modes, parent deterministic matrix, live artifact group, reached risks, fast, and all-slow cover the reached HTTP/SSE/session/follow-up/compaction/Task/provider/security/environment/lifecycle/Runtime/control outcomes. |
+| B4 target Azure and GitHub behavior | Closed: final tree and 4/4 provider proof retain the Azure GPT-5.5+ completions/responses split; final GitHub context contains PR number and URL alongside the custom lifecycle seam. |
+| B5 custom lineage and semantics | Closed: `13de2bce1`, `0714d97d2`, `10d6cfbbe`, `980eaf0a9`, `a31db0288`, all four historical outgoing gitlinks, and exact target `a1053508` are ancestors of `bbda7295`; focused and reached suites prove final semantics. |
+| B6 one final identity | Closed: parent gitlink, Runtime pin, SidecarEnsure pin, fixtures, samples, current docs, stamps, detached authority, and selected artifact identify `bbda7295` / `1.18.13-avalonia.dev`. Historical and negative fixtures remain explicitly non-current. |
+| B7 distinct evidence layers | Closed: exact target, source/generation, committed-parent deterministic, forced artifact, live selected-artifact, cumulative WSL, and operator-only Windows evidence are recorded distinctly. |
+| B8 clean local handoff | Closed locally: clean upstream merge and committed parent candidate exist; the additive final parent handoff commit contains this ledger. Publication remains separately deferred and was not attempted. |
+| M1 lineage/generation | Closed: real two-parent merge, complete ancestry, canonical generation/drift proof, exact source build, and aligned parent identity passed; final upstream stayed unchanged and clean during artifact/cumulative QA. |
+| M2 authenticated HTTP/SSE/reducer | Closed: strict HttpApi coverage/auth/effect, parent security/lease/session matrix, live auth/create/stream/event/cancel, and reconnect proof passed with no fallback or second reducer. |
+| M3 predecessor/cohort/successor | Closed: Runner settlement, exact terminal assistant-parent, complete accepted-user cohort, source HTTP repeated follow-up, and live repeated active follow-up proof passed; no second queue/order owner was added. |
+| M4 staged context/compaction/Task | Closed: live staged-context, exact Task provenance/resume/pagination, both compaction source-cut event topologies, parent Task/session proof, and control projection passed. |
+| M5 private root/auth/environment/process | Closed: deterministic security/environment/process/lease proof plus selected immutable app-local launch passed; unsafe roots, stale/mismatched artifacts, non-loopback/unauthorized paths, and teardown failures remain fail closed. |
+| M6 provider execution/catalog | Closed: final Azure transform source/tests passed and live selected artifact explicitly proved compact `/provider/runtime` availability/default model facts. Provider auth/settings UX remains excluded. |
+| M7 commit-to-live handoff | Closed: committed exact gitlink/pins produced the forced artifact, detached authority and app-local bytes agree, live Runtime and cumulative proof passed, docs/ledger are reconciled, and local commits are clean. |
+| QA starting issue: truncated Runtime matrix | Closed: authoritative terminal summary is 737 passed, 4 skipped, 0 failed, total 741. |
+| Reached source repairs | Closed: dependency-ordered scoped `InstanceStore` HttpApi cleanup and fake-provider published request-start synchronization passed exact source reruns and all later broad proof. |
+
+No assigned requirement, same-mechanism sibling, failed/rerun test, source/generator input, artifact fact, documentation obligation, commit requirement, or current operating boundary remains unresolved. No Reduction Check was triggered during final QA; the supplied current-lineage strategy and prior subtraction/dependency-ordering test-repair disposition remained valid.
 
 ## Decisions for Review
 
@@ -228,23 +279,23 @@ The planning Reduction Check selected the current-lineage merge: patching the cu
 - [x] Commit clean final upstream source as `bbda729516d99ddce9fa294f571a985601c5a7d1` and prove exact-target/custom ancestry.
 - [x] Fetch/classify parent `origin/dev`; confirm it is already contained and no integration merge is needed.
 - [x] Align parent gitlink, Runtime/SidecarEnsure pins, controlled tests/fixtures/samples, current docs, decisions, and plan routing to v1.18.13.
-- [ ] Create the local committed-parent candidate required before SidecarEnsure artifact production.
-- [ ] Run parent deterministic identity, provenance, security, environment, lease, provider, prompt, lifecycle, Task, and session-runner proof.
-- [ ] Force and record a source-workspace-cold current-RID artifact from the committed parent.
-- [ ] Run selected-artifact RuntimeSidecar, RuntimeLifecycle, RuntimeReconnect, BuildIntegration, solution build, canonical fast, and final all-slow proof.
-- [ ] Complete final docs/artifact facts, hygiene, B1-B8/M1-M7 gap check, plan reconciliation, and clean local parent handoff commit.
+- [x] Create the local committed-parent candidate required before SidecarEnsure artifact production (`ecc8c0d6f5adf7d02d5721a56df64a8286d668ad`).
+- [x] Run parent deterministic identity, provenance, security, environment, lease, provider, prompt, lifecycle, Task, and session-runner proof.
+- [x] Force and record a source-workspace-cold current-RID artifact from the committed parent.
+- [x] Run selected-artifact RuntimeSidecar, RuntimeLifecycle, RuntimeReconnect, BuildIntegration, solution build, canonical fast, and final all-slow proof.
+- [x] Complete final docs/artifact facts, hygiene, B1-B8/M1-M7 gap check, plan reconciliation, and clean local parent handoff commit.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Type | Needed for | Current state | Bypass/decision | Status |
 | --- | --- | --- | --- | --- | --- |
-| Exact v1.18.13 source | External source identity | Upstream branch base | Official tag/package/parent verified; object intentionally not fetched during planning | Implementation fetches exact tag and re-verifies; no release-asset substitute | Ready |
+| Exact v1.18.13 source | External source identity | Upstream branch base | Exact official tag commit `a105350812f05f914c768e468559dbd6bd508d8e` fetched by explicit URL/ref and reverified; configured remotes unchanged | No release-asset or label substitute used | Resolved |
 | Exact target merge | Implementation evidence | Preserve current semantics and later-closeout ancestry on target | Real merge `bbda7295` has exact target as second parent and custom tip as first parent; all five custom commits are ancestors | No ancestry-only stitch or fallback used | Resolved |
 | Bun/packages/generation | Local tool/dependency | Frozen install, generation, source build | Existing WSL-native Bun 1.3.14 resolved from the documented user install; all required source routes passed | No Windows interop or tooling bypass used | Resolved |
-| Final source SHA and artifact | Derived implementation evidence | Parent pins and Runtime support | Final source is `bbda729516d99ddce9fa294f571a985601c5a7d1`; parent alignment complete; forced artifact facts pending committed-parent gate | Commit parent candidate, then force selected artifact; no old hash reuse | Pending artifact |
-| Windows current-RID and managed-WSL lifecycle | Operator/platform | Corresponding Windows claims only | Not run from WSL | Report `not run`; no Windows claim in local WSL acceptance | Deferred claim boundary |
+| Final source SHA and artifact | Derived implementation evidence | Parent pins and Runtime support | Final source is `bbda729516d99ddce9fa294f571a985601c5a7d1`; parent candidate `ecc8c0d6f5adf7d02d5721a56df64a8286d668ad` records it; forced `linux-x64` executable SHA-256 is `53030C80C92831ABE1AD2FFBDACE266D845382B0704982940DFDBFD25EA6BE4F`; authority/app-local agreement and live proof passed | No old hash reuse or source/artifact substitution | Resolved |
+| Windows current-RID and managed-WSL lifecycle | Operator/platform | Corresponding Windows claims only | Not run from WSL; `Risk=RuntimeWslLifecycle`, Windows package/current-RID/UI, and managed-WSL live proof remain unclaimed | Report `not run`; no Windows claim in local WSL acceptance | Deferred claim boundary |
 | Real provider credentials | External resource | Only a separately promoted observation | Not needed | Deterministic fake-provider and selected-artifact route proof; no response-quality claim | Not applicable |
-| Upstream publication and parent closeout | External mutation | Remote integration/recoverability | Not requested | Complete local commits/proof and retain worktree; later guarded closeout | Deferred, not a blocker |
+| Upstream publication and parent closeout | External mutation | Remote integration/recoverability | Not requested and not attempted | Local commits/proof complete; retain worktree for later guarded closeout | Deferred, not a blocker |
 | Public release/signing/multi-RID | Release scope | Public distribution claim | Out of scope | Make no release claim | Not applicable |
 
 ## Review Register
@@ -265,8 +316,8 @@ The planning Reduction Check selected the current-lineage merge: patching the cu
 ## Implementation Handoff
 
 - Parent worktree: `/home/operator/source/repos/worktrees/sidecar-1-18-9-plan`.
-- Parent branch/start: `ai/sidecar-1-18-9-plan` at `c18deaa66f3c82ccf79be6c31bb726c04ba6f65f`; reuse it because it contains the unintegrated v1.18.11 candidate.
-- Starting upstream branch/source: `avalonia/opencode-1-18-11` at `a31db02889e408af06c87469ebe2b09f97399989`.
-- New upstream branch/base: `avalonia/opencode-1-18-13` from current custom tip `a31db02889e408af06c87469ebe2b09f97399989`, merging exact `v1.18.13` `a105350812f05f914c768e468559dbd6bd508d8e`; both must be ancestors of final `F`.
-- Planned identity: `1.18.13-avalonia.dev`; final custom SHA and artifact hashes are implementation outputs.
-- Next primary-agent action: **implementation** in the retained assigned worktree; do not allocate another workspace.
+- Parent branch: `ai/sidecar-1-18-9-plan`; committed-parent artifact candidate `ecc8c0d6f5adf7d02d5721a56df64a8286d668ad`, followed by the additive final local ledger/handoff commit.
+- Final upstream branch/source: `avalonia/opencode-1-18-13` at clean merge `bbda729516d99ddce9fa294f571a985601c5a7d1`, with custom parent `a31db02889e408af06c87469ebe2b09f97399989` and exact official parent `a105350812f05f914c768e468559dbd6bd508d8e`.
+- Final identity: `1.18.13-avalonia.dev`; forced `linux-x64` executable SHA-256 `53030C80C92831ABE1AD2FFBDACE266D845382B0704982940DFDBFD25EA6BE4F` with exact source/gitlink/pins `bbda729516d99ddce9fa294f571a985601c5a7d1`.
+- QA state: B1-B8 and M1-M7 are closed with no unresolved reached sibling or proof lead. The final tree contains no new compatibility, fallback, retry/polling/replay, second-owner, provider-UX, multi-RID, or interactive route.
+- Next state: retain the clean assigned worktree and local branches. A later explicitly authorized closeout may publish the exact upstream branch before the parent push, update `origin/dev`, perform guarded root sync, and clean up; none of those operations occurred in this QA packet.
