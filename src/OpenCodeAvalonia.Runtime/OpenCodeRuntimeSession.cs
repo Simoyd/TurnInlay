@@ -806,6 +806,65 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
     }
 
+    internal IReadOnlyList<OpenCodeRuntimeGlobalHubDiagnosticFact> ExportGlobalHubDiagnosticHistory()
+    {
+        lock (_diagnosticSync)
+        {
+            return _diagnosticEvents
+                .Where(static entry => string.Equals(entry.Kind, "global-hub", StringComparison.Ordinal))
+                .TakeLast(200)
+                .Select(static entry => new OpenCodeRuntimeGlobalHubDiagnosticFact(
+                    entry.GlobalEventLogicalByteCount,
+                    entry.GlobalEventPhysicalLineByteCount,
+                    entry.GlobalEventType ?? "other",
+                    entry.GlobalEventAcquisitionMode ?? "other",
+                    entry.GlobalEventOutcome ?? "other",
+                    entry.GlobalEventTerminalClassification))
+                .ToArray();
+        }
+    }
+
+    private static string ProjectGlobalHubEventType(string? value)
+    {
+        return value is "server.connected" or "server.heartbeat" or "server.instance.disposed" or "global.disposed"
+            or "session.status" or "session.idle"
+            or "permission.asked" or "permission.updated" or "permission.replied"
+            or "question.asked" or "question.replied" or "question.rejected"
+            or "message.updated" or "message.removed"
+            or "message.part.updated" or "message.part.delta" or "message.part.removed"
+            or "session.updated" or "todo.updated" or "session.created" or "session.deleted"
+            or "session.diff" or "session.compacted" or "compaction.catalog.changed" or "session.error"
+            ? value!
+            : "other";
+    }
+
+    private static string ProjectGlobalHubAcquisitionMode(string? value)
+    {
+        return value is "BuiltInCurrentRid" or "ManagedWsl" or "ExternalEndpoint" ? value! : "other";
+    }
+
+    private static string ProjectGlobalHubOutcome(string? value)
+    {
+        return value is "accepted" or "connected" or "delivered" or "dropped" or "ignored"
+            or "reconnecting" or "rejected" or "terminal"
+            ? value!
+            : "other";
+    }
+
+    private static string? ProjectGlobalHubTerminalClassification(string? value)
+    {
+        if (value is null)
+        {
+            return null;
+        }
+
+        return value is "authorization-failed" or "endpoint-liveness-failed"
+            or "startup-deadline-terminal" or "protocol-or-transport-terminal"
+            or "workspace-instance-disposed" or "global-disposed"
+            ? value!
+            : "other";
+    }
+
     internal OpenCodeRuntimePermissionDebugProjection ExportPermissionDebugProjection(
         string targetRequestId,
         string targetSessionId,
@@ -6926,7 +6985,13 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             PropertiesSessionLowerFieldPresent: diagnostic.PropertiesSessionLowerFieldPresent,
             ActiveSubscriptionMatched: relevance.ActiveSubscriptionMatched,
             DirectoryHeaderPresent: diagnostic.DirectoryHeaderPresent,
-            DirectoryMatched: diagnostic.DirectoryMatched);
+            DirectoryMatched: diagnostic.DirectoryMatched,
+            GlobalEventLogicalByteCount: diagnostic.LogicalByteCount,
+            GlobalEventPhysicalLineByteCount: diagnostic.PhysicalLineByteCount,
+            GlobalEventType: ProjectGlobalHubEventType(diagnostic.EventType),
+            GlobalEventAcquisitionMode: ProjectGlobalHubAcquisitionMode(diagnostic.AcquisitionMode),
+            GlobalEventOutcome: ProjectGlobalHubOutcome(diagnostic.Outcome),
+            GlobalEventTerminalClassification: ProjectGlobalHubTerminalClassification(diagnostic.TerminalClassification));
         lock (_diagnosticSync)
         {
             _diagnosticEvents.Enqueue(entry);
@@ -7696,7 +7761,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                             delivery.Payload,
                             sessionId,
                             new RuntimeEventConnectionOwnership(generation, delivery.ConnectionEpoch),
-                            applicationCts.Token).ConfigureAwait(false);
+                            applicationCts.Token,
+                            acceptCompleteSelectedEvent: false).ConfigureAwait(false);
                         if (connectionAdmission.TrySetResult(delivery.ConnectionEpoch))
                         {
                             _perSessionConnectionReady.TrySetResult(delivery.ConnectionEpoch);
@@ -7758,24 +7824,29 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private static void ValidateNoDuplicateSelectedEventProperties(JsonElement element)
     {
-        if (element.ValueKind == JsonValueKind.Object)
+        var pending = new Stack<JsonElement>();
+        pending.Push(element);
+        while (pending.TryPop(out var current))
         {
-            var names = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var property in element.EnumerateObject())
+            if (current.ValueKind == JsonValueKind.Object)
             {
-                if (!names.Add(property.Name))
+                var names = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var property in current.EnumerateObject())
                 {
-                    throw new InvalidDataException($"OpenCode selected event stream repeated JSON property '{property.Name}'.");
-                }
+                    if (!names.Add(property.Name))
+                    {
+                        throw new InvalidDataException($"OpenCode selected event stream repeated JSON property '{property.Name}'.");
+                    }
 
-                ValidateNoDuplicateSelectedEventProperties(property.Value);
+                    pending.Push(property.Value);
+                }
             }
-        }
-        else if (element.ValueKind == JsonValueKind.Array)
-        {
-            foreach (var item in element.EnumerateArray())
+            else if (current.ValueKind == JsonValueKind.Array)
             {
-                ValidateNoDuplicateSelectedEventProperties(item);
+                foreach (var item in current.EnumerateArray())
+                {
+                    pending.Push(item);
+                }
             }
         }
     }
@@ -7885,12 +7956,18 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         string eventLoopSessionId,
         RuntimeEventConnectionOwnership connectionOwnership,
         CancellationToken cancellationToken,
-        bool? managedGlobalDirectoryMatched = null)
+        bool? managedGlobalDirectoryMatched = null,
+        bool acceptCompleteSelectedEvent = false)
     {
         var generation = connectionOwnership.EventLoopGeneration;
         var connectionEpoch = connectionOwnership.ConnectionEpoch;
         var childTaskActivityGeneration = Interlocked.Read(ref _childTaskActivityGeneration);
-        using var document = JsonDocument.Parse(payload);
+        using var document = JsonDocument.Parse(payload, new JsonDocumentOptions
+        {
+            AllowTrailingCommas = false,
+            CommentHandling = JsonCommentHandling.Disallow,
+            MaxDepth = acceptCompleteSelectedEvent ? int.MaxValue : 64,
+        });
         var root = document.RootElement;
         ValidateNoDuplicateSelectedEventProperties(root);
         if (!root.TryGetProperty("type", out var typeProperty) || typeProperty.ValueKind != JsonValueKind.String)
@@ -8926,7 +9003,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 eventLoopSessionId,
                 connectionOwnership,
                 cancellationToken,
-                delivery.DirectoryMatched).ConfigureAwait(false);
+                delivery.DirectoryMatched,
+                acceptCompleteSelectedEvent: delivery.AcceptCompleteSelectedEvent).ConfigureAwait(false);
         }
         catch (RuntimeTerminalEventException exception)
         {

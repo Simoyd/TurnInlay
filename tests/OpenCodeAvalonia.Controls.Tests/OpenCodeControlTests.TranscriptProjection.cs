@@ -687,6 +687,7 @@ public sealed partial class OpenCodeControlTests
 
             window.Show();
             await Task.Delay(100);
+            await WaitForLayoutAsync(2);
 
             var assistant = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "msg-assistant");
             var tool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(assistant)), "Tool");

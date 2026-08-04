@@ -2221,14 +2221,8 @@ public sealed class OpenCodeServerProcessLaunchTests
                 await Task.WhenAll(handlers).WaitAsync(HandlerCleanupTimeout).ConfigureAwait(false);
                 lock (_sync)
                 {
-                    foreach (var handler in handlers)
-                    {
-                        _handlerTasks.Remove(handler);
-                    }
-                    foreach (var client in clients)
-                    {
-                        _activeClients.Remove(client);
-                    }
+                    _handlerTasks.Clear();
+                    _activeClients.Clear();
                 }
             }
             catch (OperationCanceledException) when (_cancellation.IsCancellationRequested)

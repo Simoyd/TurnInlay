@@ -56,6 +56,42 @@ public partial class OpenCodeControl
         });
     }
 
+    internal OpenCodeLiveEventDiagnosticSummary ExportLiveEventDiagnosticSummary()
+    {
+        if (_activeSession is not OpenCodeRuntimeSession runtimeSession)
+        {
+            return OpenCodeLiveEventDiagnosticSummary.Empty;
+        }
+
+        var observations = runtimeSession.ExportGlobalHubDiagnosticHistory();
+        if (observations.Count == 0)
+        {
+            return OpenCodeLiveEventDiagnosticSummary.Empty;
+        }
+
+        return new OpenCodeLiveEventDiagnosticSummary(
+            true,
+            observations.Max(static item => item.LogicalByteCount ?? 0),
+            observations.Max(static item => item.PhysicalLineByteCount ?? 0),
+            CollectPresence(observations, static item => item.EventType),
+            CollectPresence(observations, static item => item.AcquisitionMode),
+            CollectPresence(observations, static item => item.Outcome),
+            CollectPresence(observations, static item => item.TerminalClassification));
+
+        static IReadOnlyList<string> CollectPresence(
+            IEnumerable<OpenCodeRuntimeGlobalHubDiagnosticFact> events,
+            Func<OpenCodeRuntimeGlobalHubDiagnosticFact, string?> selector)
+        {
+            return events
+                .Select(selector)
+                .Where(static value => !string.IsNullOrWhiteSpace(value))
+                .Select(static value => value!)
+                .Distinct(StringComparer.Ordinal)
+                .OrderBy(static value => value, StringComparer.Ordinal)
+                .ToArray();
+        }
+    }
+
     private IReadOnlyList<OpenCodeControlSyncDiagnosticEvent> ExportControlSyncDiagnostics(int historyLimit)
     {
         historyLimit = Math.Clamp(historyLimit, 0, 1000);

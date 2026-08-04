@@ -7066,6 +7066,460 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "RuntimeLifecycle")]
+    public async Task BuiltInCurrentRidAbove80MiBOrdinaryPageInstallsOnlyAfterCompleteValidationAndOtherAcquisitionsRemainBounded()
+    {
+        const int repeatedCharacters = TranscriptSizeParityTestContent.FormerLargeBodyLimitBytes + 4096;
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var path = $"/session/{session.SessionId}/message";
+        var gate = new ContentSerializationGate();
+        server.QueueResponse(path, () => TranscriptSizeParityTestContent.JsonResponse(
+            TranscriptSizeParityTestContent.CreateTextMessageContent(
+                session.SessionId,
+                "msg-over-80m",
+                repeatedCharacters,
+                page: true,
+                declareContentLength: true,
+                gate: gate)));
+        var transcriptChanges = 0;
+        session.Changed += (_, args) =>
+        {
+            if (args.HasChange(OpenCodeSessionChangeKind.Transcript))
+            {
+                Interlocked.Increment(ref transcriptChanges);
+            }
+        };
+
+        var refresh = InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.Transcript, CancellationToken.None);
+        try
+        {
+            await gate.Started.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.False(refresh.IsCompleted);
+            Assert.Empty(session.Messages);
+            Assert.Equal(0, Volatile.Read(ref transcriptChanges));
+            gate.Release();
+            await refresh.WaitAsync(TimeSpan.FromSeconds(30));
+        }
+        finally
+        {
+            gate.Release();
+        }
+
+        Assert.Null(session.LastError);
+        var installed = Assert.Single(session.Messages);
+        Assert.Equal("msg-over-80m", installed.Id);
+        Assert.Equal(OpenCodeMessageRole.User, installed.Role);
+        var installedPart = Assert.Single(installed.Parts.OfType<OpenCodeTextMessagePart>());
+        TranscriptSizeParityTestContent.AssertPayload(installedPart.Text, repeatedCharacters);
+        Assert.Equal(1, Volatile.Read(ref transcriptChanges));
+
+        foreach (var acquisitionKind in new[]
+                 {
+                     OpenCodeRuntimeAcquisitionKind.ManagedWsl,
+                     OpenCodeRuntimeAcquisitionKind.ExternalEndpoint,
+                 })
+        {
+            using var boundedServer = new FakeOpenCodeServer();
+            await using var boundedSession = await boundedServer.CreateSessionAsync(acquisitionKind: acquisitionKind);
+            boundedServer.QueueResponse(
+                $"/session/{boundedSession.SessionId}/message",
+                () => TranscriptSizeParityTestContent.JsonResponse(
+                    TranscriptSizeParityTestContent.CreateTextMessageContent(
+                        boundedSession.SessionId,
+                        $"msg-{acquisitionKind}",
+                        repeatedCharacters,
+                        page: true,
+                        declareContentLength: true)));
+
+            await InvokeRefreshAllAsync(boundedSession, OpenCodeSessionChangeKind.Transcript, CancellationToken.None);
+
+            Assert.Empty(boundedSession.Messages);
+            Assert.Contains("safe route body limit", boundedSession.LastError, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "RuntimeLifecycle")]
+    public async Task BuiltInCurrentRidOrdinaryPageAcceptsChunkedResponseAbove8MiB()
+    {
+        const int repeatedCharacters = TranscriptSizeParityTestContent.FormerFactsLimitBytes + 4096;
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        server.QueueResponse(
+            $"/session/{session.SessionId}/message",
+            () => TranscriptSizeParityTestContent.JsonResponse(
+                TranscriptSizeParityTestContent.CreateTextMessageContent(
+                    session.SessionId,
+                    "msg-chunked-over-8m",
+                    repeatedCharacters,
+                    page: true,
+                    declareContentLength: false)));
+
+        await InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.Transcript, CancellationToken.None);
+
+        Assert.Null(session.LastError);
+        var message = Assert.Single(session.Messages);
+        Assert.Equal("msg-chunked-over-8m", message.Id);
+        TranscriptSizeParityTestContent.AssertPayload(
+            Assert.Single(message.Parts.OfType<OpenCodeTextMessagePart>()).Text,
+            repeatedCharacters);
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "RuntimeLifecycle")]
+    public async Task BuiltInCurrentRidTranscriptPageAcceptsFormerDepthAndTokenProfileOverflowsIndependently()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var path = $"/session/{session.SessionId}/message";
+        server.QueueResponse(path, () => TranscriptSizeParityTestContent.JsonResponse(
+            new StringContent(
+                TranscriptSizeParityTestContent.CreateDepthPageJson(session.SessionId, "msg-depth", nestedArrayDepth: 40),
+                Encoding.UTF8,
+                "application/json")));
+
+        await InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.Transcript, CancellationToken.None);
+
+        Assert.Null(session.LastError);
+        Assert.Equal("depth accepted", Assert.Single(Assert.Single(session.Messages).Parts.OfType<OpenCodeTextMessagePart>()).Text);
+
+        server.QueueResponse(path, () => TranscriptSizeParityTestContent.JsonResponse(
+            TranscriptSizeParityTestContent.CreateComplexityPageContent(
+                session.SessionId,
+                "msg-complexity",
+                repeatedValues: 1_000_001)));
+
+        await InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.Transcript, CancellationToken.None);
+
+        Assert.Null(session.LastError);
+        var complexMessage = Assert.Single(session.Messages);
+        Assert.Equal("msg-complexity", complexMessage.Id);
+        Assert.Equal("complexity accepted", Assert.Single(complexMessage.Parts.OfType<OpenCodeTextMessagePart>()).Text);
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "RuntimeLifecycle")]
+    public async Task BuiltInCurrentRidTranscriptPageAcceptsFormerPropertyContainerProfileOverflowBelowOtherFormerLimits()
+    {
+        const int emptyObjectCount = TranscriptSizeParityTestContent.FormerFactsMaxPropertiesAndContainers + 1;
+        const int expectedTokens = 500_038;
+        const int expectedPropertiesAndContainers = 250_021;
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var json = TranscriptSizeParityTestContent.CreatePropertyContainerPageJson(
+            session.SessionId,
+            "msg-properties",
+            emptyObjectCount);
+        var bytes = Encoding.UTF8.GetBytes(json);
+        var reader = new Utf8JsonReader(bytes);
+        var tokens = 0;
+        var propertiesAndContainers = 0;
+        while (reader.Read())
+        {
+            tokens++;
+            if (reader.TokenType is JsonTokenType.PropertyName
+                or JsonTokenType.StartObject
+                or JsonTokenType.StartArray)
+            {
+                propertiesAndContainers++;
+            }
+        }
+        Assert.Equal(expectedTokens, tokens);
+        Assert.Equal(expectedPropertiesAndContainers, propertiesAndContainers);
+        Assert.True(tokens < TranscriptSizeParityTestContent.FormerFactsMaxTokens);
+        Assert.True(propertiesAndContainers > TranscriptSizeParityTestContent.FormerFactsMaxPropertiesAndContainers);
+        Assert.True(bytes.Length < TranscriptSizeParityTestContent.FormerFactsLimitBytes);
+        server.QueueResponse(
+            $"/session/{session.SessionId}/message",
+            () => TranscriptSizeParityTestContent.JsonResponse(bytes));
+
+        await InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.Transcript, CancellationToken.None);
+
+        Assert.Null(session.LastError);
+        var message = Assert.Single(session.Messages);
+        Assert.Equal("msg-properties", message.Id);
+        Assert.Equal("properties accepted", Assert.Single(message.Parts.OfType<OpenCodeTextMessagePart>()).Text);
+    }
+
+    [Fact]
+    public async Task SelectedTranscriptOrdinaryPageUsesFixedLimitAndRejectsRepeatedOpaqueCursor()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var path = $"/session/{session.SessionId}/message";
+        for (var index = 0; index < 2; index++)
+        {
+            server.QueueResponse(path, () =>
+            {
+                var response = TranscriptSizeParityTestContent.JsonResponse(Encoding.UTF8.GetBytes("[]"));
+                response.Headers.TryAddWithoutValidation("X-Next-Cursor", "cursor-repeat");
+                return response;
+            });
+        }
+
+        await InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.Transcript, CancellationToken.None);
+
+        Assert.Empty(session.Messages);
+        Assert.Contains("repeated an opaque cursor", session.LastError, StringComparison.OrdinalIgnoreCase);
+        var requests = server.RequestPathAndQueries.Where(value => value.StartsWith(path, StringComparison.Ordinal)).TakeLast(2).ToArray();
+        Assert.Equal([$"{path}?limit=50", $"{path}?limit=50&before=cursor-repeat"], requests);
+    }
+
+    [Fact]
+    public async Task SelectedTranscriptOperationRejectsRedirectBeforePublication()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        server.QueueResponse($"/session/{session.SessionId}/message", () =>
+        {
+            var response = TranscriptSizeParityTestContent.JsonResponse(Encoding.UTF8.GetBytes("[]"));
+            response.RequestMessage = new HttpRequestMessage(HttpMethod.Get, "http://localhost/different");
+            return response;
+        });
+
+        await InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.Transcript, CancellationToken.None);
+
+        Assert.Empty(session.Messages);
+        Assert.Contains("redirected unexpectedly", session.LastError, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "RuntimeLifecycle")]
+    public async Task BuiltInCurrentRidExactMessageConsumersAcceptResponsesAboveFormer80MiBLimit()
+    {
+        const int repeatedCharacters = TranscriptSizeParityTestContent.FormerLargeBodyLimitBytes + 4096;
+
+        using (var revertServer = new FakeOpenCodeServer())
+        {
+            const string revertMessageId = "msg-large-revert-boundary";
+            revertServer.SetRevertMessageId(revertMessageId);
+            revertServer.QueueResponse(
+                $"/session/{revertServer.SessionId}/message/{revertMessageId}",
+                () => TranscriptSizeParityTestContent.JsonResponse(
+                    TranscriptSizeParityTestContent.CreateTextMessageContent(
+                        revertServer.SessionId,
+                        revertMessageId,
+                        repeatedCharacters,
+                        page: false,
+                        declareContentLength: true)));
+
+            await using var revertSession = await revertServer.CreateSessionAsync();
+
+            Assert.Null(revertSession.LastError);
+            Assert.Empty(revertSession.Messages);
+            Assert.Equal(1, revertServer.CountRequests($"/session/{revertServer.SessionId}/message/{revertMessageId}"));
+        }
+
+        using var server = new FakeOpenCodeServer();
+        const string sourceMessageId = "msg-large-replay-source";
+        var source = server.CreateUserMessage(sourceMessageId, "source body");
+        const string firstMarkerId = "marker-large-exact-1";
+        var first = server.CreateArchiveDescriptor(
+            "large-exact-1",
+            "revision-large-exact-1",
+            firstMarkerId,
+            null,
+            sourceMessageId,
+            [source]);
+        var firstSummary = server.CreateSummaryMessage(first.SummaryMessageId, "first summary", firstMarkerId);
+        var replay = server.CreateReplayMessage("msg-large-replay", "replay", sourceMessageId, firstMarkerId);
+        const string secondMarkerId = "marker-large-exact-2";
+        var second = server.CreateArchiveDescriptor(
+            "large-exact-2",
+            "revision-large-exact-2",
+            secondMarkerId,
+            null,
+            "msg-large-replay",
+            [replay]) with
+        {
+            PrecedingSummaryMessageId = first.SummaryMessageId,
+        };
+        var secondSummary = server.CreateSummaryMessage(second.SummaryMessageId, "second summary", secondMarkerId);
+        server.SetCompactionCatalogDescriptors(first, second);
+        server.SetMessages(server.SessionId,
+        [
+            source,
+            server.CreateCompactionMessage(firstMarkerId),
+            firstSummary,
+            replay,
+            server.CreateCompactionMessage(secondMarkerId),
+            secondSummary,
+        ]);
+        await using var session = await server.CreateSessionAsync();
+        var history = (IOpenCodeTranscriptHistorySession)session;
+        history.AttachTranscriptPresentation(new object());
+        server.QueueResponse(
+            $"/session/{session.SessionId}/message/{first.SummaryMessageId}",
+            () => TranscriptSizeParityTestContent.JsonResponse(
+                TranscriptSizeParityTestContent.CreateTextMessageContent(
+                    session.SessionId,
+                    first.SummaryMessageId,
+                    repeatedCharacters,
+                    page: false,
+                    declareContentLength: true,
+                    role: "assistant",
+                    parentMessageId: firstMarkerId,
+                    summary: true,
+                    finish: "stop")));
+        server.QueueResponse(
+            $"/session/{session.SessionId}/message/{sourceMessageId}",
+            () => TranscriptSizeParityTestContent.JsonResponse(
+                TranscriptSizeParityTestContent.CreateTextMessageContent(
+                    session.SessionId,
+                    sourceMessageId,
+                    repeatedCharacters,
+                    page: false,
+                    declareContentLength: true)));
+
+        await history.SelectCompactionRegionAsync(second);
+
+        Assert.Equal(OpenCodeCompactionRegionBodyStatus.Complete, history.SelectedCompactionRegion.Status);
+        var predecessor = Assert.IsType<OpenCodeTranscriptSemanticRow>(history.SelectedCompactionRegion.PrecedingSummaryRow);
+        Assert.Equal(first.SummaryMessageId, predecessor.StableId);
+        Assert.Equal(first.SummaryMessageId, predecessor.Message.Id);
+        Assert.Equal(OpenCodeMessageRole.Assistant, predecessor.Message.Role);
+        Assert.True(predecessor.Message.Metadata.IsSummaryMessage);
+        TranscriptSizeParityTestContent.AssertPayload(
+            Assert.Single(predecessor.Message.Parts.OfType<OpenCodeTextMessagePart>()).Text,
+            repeatedCharacters);
+        var replayRow = Assert.Single(history.SelectedCompactionRegion.Rows);
+        Assert.Equal(OpenCodeTranscriptSemanticRowKind.Replay, replayRow.Kind);
+        Assert.Equal(sourceMessageId, replayRow.StableId);
+        Assert.Equal(sourceMessageId, replayRow.SourceMessageId);
+        Assert.Equal(firstMarkerId, replayRow.OwnerMarkerId);
+        Assert.Equal("msg-large-replay", replayRow.Message.Id);
+        Assert.Equal(1, server.CountRequests($"/session/{session.SessionId}/message/{first.SummaryMessageId}"));
+        Assert.Equal(1, server.CountRequests($"/session/{session.SessionId}/message/{sourceMessageId}"));
+    }
+
+    [Fact]
+    public async Task SelectedTranscriptCompleteReaderPreservesStrictUtf8JsonOwnershipShapeAndCursorValidation()
+    {
+        var cases = new (string Name, Func<string, HttpResponseMessage> Response, string Error)[]
+        {
+            ("ignored-message-invalid-utf8", sessionId => TranscriptSizeParityTestContent.JsonResponse(
+                TranscriptSizeParityTestContent.CreateMalformedUtf8Page(sessionId, nestedPartValue: false)), "invalid UTF-8"),
+            ("ignored-part-invalid-utf8", sessionId => TranscriptSizeParityTestContent.JsonResponse(
+                TranscriptSizeParityTestContent.CreateMalformedUtf8Page(sessionId, nestedPartValue: true)), "invalid UTF-8"),
+            ("malformed-json", _ => TranscriptSizeParityTestContent.JsonResponse(Encoding.UTF8.GetBytes("[")), "Expected depth"),
+            ("wrong-content-type", _ => TranscriptSizeParityTestContent.JsonResponse(Encoding.UTF8.GetBytes("[]"), "text/plain"), "JSON content type"),
+            ("duplicate-property", sessionId => TranscriptSizeParityTestContent.JsonResponse(Encoding.UTF8.GetBytes(
+                "[{\"info\":{\"id\":\"msg-duplicate\",\"id\":\"msg-duplicate\",\"sessionID\":" + JsonSerializer.Serialize(sessionId)
+                + ",\"role\":\"user\",\"time\":{\"created\":1700000000000}},\"parts\":[]}]")), "duplicate JSON property"),
+            ("contradictory-owner", _ => TranscriptSizeParityTestContent.JsonResponse(Encoding.UTF8.GetBytes(
+                "[{\"info\":{\"id\":\"msg-owner\",\"sessionID\":\"ses-other\",\"role\":\"user\",\"time\":{\"created\":1700000000000}},\"parts\":[]}]")), "session"),
+            ("contradictory-part-owner", sessionId => TranscriptSizeParityTestContent.JsonResponse(Encoding.UTF8.GetBytes(
+                "[{\"info\":{\"id\":\"msg-part-owner\",\"sessionID\":" + JsonSerializer.Serialize(sessionId)
+                + ",\"role\":\"user\",\"time\":{\"created\":1700000000000}},\"parts\":[{\"id\":\"part-owner\",\"messageID\":\"msg-part-owner\",\"sessionID\":\"ses-other\",\"type\":\"text\",\"text\":\"must not publish\"}]}]")), "containing message owner"),
+            ("invalid-page-shape", _ => TranscriptSizeParityTestContent.JsonResponse(Encoding.UTF8.GetBytes("{}")), "invalid fixed page"),
+            ("invalid-cursor", _ =>
+            {
+                var response = TranscriptSizeParityTestContent.JsonResponse(Encoding.UTF8.GetBytes("[]"));
+                response.Headers.TryAddWithoutValidation("X-Next-Cursor", " ");
+                return response;
+            }, "continuation cursor"),
+        };
+
+        foreach (var testCase in cases)
+        {
+            using var server = new FakeOpenCodeServer();
+            await using var session = await server.CreateSessionAsync();
+            server.QueueResponse($"/session/{session.SessionId}/message", () => testCase.Response(session.SessionId));
+
+            await InvokeRefreshAllAsync(session, OpenCodeSessionChangeKind.Transcript, CancellationToken.None);
+
+            Assert.Empty(session.Messages);
+            Assert.Contains(testCase.Error, session.LastError, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    [Fact]
+    public async Task SelectedTranscriptCancellationPublishesNoPartialStateAndCompactionCatalogRemainsBounded()
+    {
+        using (var cancellationServer = new FakeOpenCodeServer())
+        {
+            await using var cancellationSession = await cancellationServer.CreateSessionAsync();
+            var gate = new ContentSerializationGate();
+            cancellationServer.QueueResponse(
+                $"/session/{cancellationSession.SessionId}/message",
+                () => TranscriptSizeParityTestContent.JsonResponse(
+                    TranscriptSizeParityTestContent.CreateTextMessageContent(
+                        cancellationSession.SessionId,
+                        "msg-cancelled-large-page",
+                        TranscriptSizeParityTestContent.FormerFactsLimitBytes + 4096,
+                        page: true,
+                        declareContentLength: false,
+                        gate: gate)));
+            using var cancellation = new CancellationTokenSource();
+            var refresh = InvokeRefreshAllAsync(cancellationSession, OpenCodeSessionChangeKind.Transcript, cancellation.Token);
+            await gate.Started.WaitAsync(TimeSpan.FromSeconds(10));
+            cancellation.Cancel();
+            try
+            {
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => refresh);
+            }
+            finally
+            {
+                gate.Release();
+            }
+            Assert.Empty(cancellationSession.Messages);
+        }
+
+        using var catalogServer = new FakeOpenCodeServer();
+        await using var catalogSession = await catalogServer.CreateSessionAsync();
+        catalogServer.QueueResponse(
+            $"/session/{catalogSession.SessionId}/compaction",
+            () => TranscriptSizeParityTestContent.JsonResponse(new RepeatedUtf8JsonContent(
+                "{\"items\":[],\"ignored\":\"",
+                "A",
+                TranscriptSizeParityTestContent.FormerFactsLimitBytes + 1,
+                "\"}",
+                declareContentLength: true)));
+
+        await InvokeRefreshAllAsync(catalogSession, OpenCodeSessionChangeKind.Transcript, CancellationToken.None);
+
+        Assert.Empty(catalogSession.Messages);
+        Assert.Contains("safe route body limit", catalogSession.LastError, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "RuntimeLifecycle")]
+    public async Task SelectedTranscriptGetAggregateDeadlineThrowsTimeoutExceptionWithoutPublication()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var path = $"/session/{session.SessionId}/message";
+        var gate = new ContentSerializationGate();
+        server.QueueResponse(path, () => TranscriptSizeParityTestContent.JsonResponse(
+            TranscriptSizeParityTestContent.CreateTextMessageContent(
+                session.SessionId,
+                "msg-deadline",
+                repeatedCharacters: 1,
+                page: true,
+                declareContentLength: false,
+                gate: gate)));
+        var request = InvokeTranscriptPageGetAsync(session, $"{path}?limit=50", CancellationToken.None);
+        try
+        {
+            await gate.Started.WaitAsync(TimeSpan.FromSeconds(10));
+            var exception = await Assert.ThrowsAsync<TimeoutException>(() => request);
+            Assert.Contains("aggregate 30 second deadline", exception.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.Empty(session.Messages);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    [Fact]
     [Trait("Parity", "DesktopSynchronization")]
     public async Task MessagePartDeltaAppliesWhileRefreshMessageFetchIsStalled()
     {
@@ -14382,6 +14836,18 @@ public sealed class OpenCodeRuntimeSessionTests
         return InvokeRefreshAllAsync(session, kind, cancellationToken, "manual-refresh", direct: true);
     }
 
+    private static Task InvokeTranscriptPageGetAsync(
+        OpenCodeRuntimeSession session,
+        string path,
+        CancellationToken cancellationToken)
+    {
+        var method = typeof(OpenCodeRuntimeSession).GetMethod(
+            "SendIdempotentGetWithCursorAsync",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(method);
+        return Assert.IsAssignableFrom<Task>(method!.Invoke(session, [path, cancellationToken]));
+    }
+
     private static Task InvokeRefreshAllAsync(
         OpenCodeRuntimeSession session,
         OpenCodeSessionChangeKind kind,
@@ -14567,8 +15033,10 @@ public sealed class OpenCodeRuntimeSessionTests
         private readonly Dictionary<string, JsonElement> _todosBySession = new(StringComparer.Ordinal);
         private readonly Dictionary<string, JsonElement> _compactionRegionsBySession = new(StringComparer.Ordinal);
         private readonly Dictionary<string, JsonElement> _compactionMessagePagesByCursor = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, Queue<Func<HttpResponseMessage>>> _queuedResponsesByPath = new(StringComparer.Ordinal);
         private readonly Dictionary<string, int> _requestCountsByPath = new(StringComparer.Ordinal);
         private readonly List<string> _requestPaths = [];
+        private readonly List<string> _requestPathAndQueries = [];
         private readonly List<string> _promptBodyJsons = [];
         private readonly List<string> _permissionReplyBodyJsons = [];
         private readonly List<SseStream> _eventStreams = [];
@@ -14718,6 +15186,30 @@ public sealed class OpenCodeRuntimeSessionTests
                 {
                     return _requestPaths.ToArray();
                 }
+            }
+        }
+
+        public IReadOnlyList<string> RequestPathAndQueries
+        {
+            get
+            {
+                lock (_sync)
+                {
+                    return _requestPathAndQueries.ToArray();
+                }
+            }
+        }
+
+        public void QueueResponse(string path, Func<HttpResponseMessage> responseFactory)
+        {
+            lock (_sync)
+            {
+                if (!_queuedResponsesByPath.TryGetValue(path, out var responses))
+                {
+                    responses = new Queue<Func<HttpResponseMessage>>();
+                    _queuedResponsesByPath[path] = responses;
+                }
+                responses.Enqueue(responseFactory);
             }
         }
 
@@ -14883,7 +15375,8 @@ public sealed class OpenCodeRuntimeSessionTests
             bool createSessionOnStart = true,
             bool restoreLatestAutosaveOnStart = true,
             Uri? serverEndpoint = null,
-            string? serverWorkspacePath = null)
+            string? serverWorkspacePath = null,
+            OpenCodeRuntimeAcquisitionKind acquisitionKind = OpenCodeRuntimeAcquisitionKind.BuiltInCurrentRid)
         {
             var client = new HttpClient(_handler)
             {
@@ -14898,8 +15391,14 @@ public sealed class OpenCodeRuntimeSessionTests
                 ExistingSessionId = existingSessionId,
                 CreateSessionOnStart = createSessionOnStart,
                 RestoreLatestAutosaveOnStart = restoreLatestAutosaveOnStart,
-                ServerEndpoint = serverEndpoint,
+                ServerEndpoint = acquisitionKind == OpenCodeRuntimeAcquisitionKind.ExternalEndpoint
+                    ? serverEndpoint ?? new Uri("http://localhost")
+                    : serverEndpoint,
                 ServerWorkspacePath = serverWorkspacePath,
+                AcquisitionKind = acquisitionKind,
+                ExecutionTarget = acquisitionKind == OpenCodeRuntimeAcquisitionKind.ManagedWsl
+                    ? new OpenCodeRuntimeExecutionTarget(OpenCodeRuntimeTargetKind.WslDistro, "Ubuntu", "/home/test/workspace")
+                    : null,
             },
                 client,
                 storageRoot,
@@ -16608,10 +17107,25 @@ public sealed class OpenCodeRuntimeSessionTests
         private async Task<HttpResponseMessage> HandleAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var path = request.RequestUri?.AbsolutePath ?? string.Empty;
+            Func<HttpResponseMessage>? queuedResponse = null;
             lock (_sync)
             {
                 _requestPaths.Add(path);
+                _requestPathAndQueries.Add(request.RequestUri?.PathAndQuery ?? path);
                 _requestCountsByPath[path] = _requestCountsByPath.TryGetValue(path, out var count) ? count + 1 : 1;
+                if (_queuedResponsesByPath.TryGetValue(path, out var responses) && responses.Count > 0)
+                {
+                    queuedResponse = responses.Dequeue();
+                    if (responses.Count == 0)
+                    {
+                        _queuedResponsesByPath.Remove(path);
+                    }
+                }
+            }
+
+            if (queuedResponse is not null)
+            {
+                return queuedResponse();
             }
 
             if (request.Method == HttpMethod.Post

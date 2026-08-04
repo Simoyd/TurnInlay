@@ -1617,7 +1617,11 @@ public sealed partial class OpenCodeRuntimeSession
 
     private async Task<JsonDocument> SendIdempotentGetAsync(string path, CancellationToken cancellationToken)
     {
-        var result = await SendIdempotentGetCoreAsync(path, allowNotFound: false, cancellationToken).ConfigureAwait(false);
+        var result = await SendIdempotentGetCoreAsync(
+            path,
+            TranscriptGetOperation.CompactionCatalog,
+            allowNotFound: false,
+            cancellationToken).ConfigureAwait(false);
         return result.Document!;
     }
 
@@ -1627,7 +1631,11 @@ public sealed partial class OpenCodeRuntimeSession
         CancellationToken cancellationToken)
     {
         var path = $"/session/{Uri.EscapeDataString(sessionId)}/message/{Uri.EscapeDataString(messageId)}";
-        var result = await SendIdempotentGetCoreAsync(path, allowNotFound: true, cancellationToken).ConfigureAwait(false);
+        var result = await SendIdempotentGetCoreAsync(
+            path,
+            TranscriptGetOperation.ExactMessage,
+            allowNotFound: true,
+            cancellationToken).ConfigureAwait(false);
         return new OptionalExactMessageResult(messageId, result.Document, result.AttemptStartRevision);
     }
 
@@ -1635,7 +1643,11 @@ public sealed partial class OpenCodeRuntimeSession
         string path,
         CancellationToken cancellationToken)
     {
-        var result = await SendIdempotentGetCoreAsync(path, allowNotFound: false, cancellationToken).ConfigureAwait(false);
+        var result = await SendIdempotentGetCoreAsync(
+            path,
+            TranscriptGetOperation.ExactMessage,
+            allowNotFound: false,
+            cancellationToken).ConfigureAwait(false);
         return (result.Document!, result.AttemptStartRevision);
     }
 
@@ -1643,12 +1655,17 @@ public sealed partial class OpenCodeRuntimeSession
         string path,
         CancellationToken cancellationToken)
     {
-        var result = await SendIdempotentGetCoreAsync(path, allowNotFound: false, cancellationToken).ConfigureAwait(false);
+        var result = await SendIdempotentGetCoreAsync(
+            path,
+            TranscriptGetOperation.OrdinaryMessagePage,
+            allowNotFound: false,
+            cancellationToken).ConfigureAwait(false);
         return (result.Document!, result.NextCursor, result.AttemptStartRevision);
     }
 
     private async Task<(JsonDocument? Document, string? NextCursor, long AttemptStartRevision)> SendIdempotentGetCoreAsync(
         string path,
+        TranscriptGetOperation operation,
         bool allowNotFound,
         CancellationToken cancellationToken)
     {
@@ -1674,16 +1691,31 @@ public sealed partial class OpenCodeRuntimeSession
                 }
 
                 await EnsureSuccessAsync(response, linked.Token).ConfigureAwait(false);
-                var document = await ReadBoundedDocumentAsync(response, Facts8M, linked.Token).ConfigureAwait(false);
-                var nextCursor = response.Headers.TryGetValues("X-Next-Cursor", out var values)
-                    ? values.SingleOrDefault()
-                    : null;
-                if (nextCursor is not null && string.IsNullOrWhiteSpace(nextCursor))
+                var document = _acquisitionKind == OpenCodeRuntimeAcquisitionKind.BuiltInCurrentRid
+                    && operation is TranscriptGetOperation.OrdinaryMessagePage or TranscriptGetOperation.ExactMessage
+                        ? await ReadCompleteSelectedSidecarTranscriptDocumentAsync(response, linked.Token).ConfigureAwait(false)
+                        : await ReadBoundedDocumentAsync(response, Facts8M, linked.Token).ConfigureAwait(false);
+                try
                 {
-                    throw new InvalidDataException("OpenCode transcript page returned an invalid continuation cursor.");
-                }
+                    string? nextCursor = null;
+                    if (operation == TranscriptGetOperation.OrdinaryMessagePage)
+                    {
+                        nextCursor = response.Headers.TryGetValues("X-Next-Cursor", out var values)
+                            ? values.SingleOrDefault()
+                            : null;
+                        if (nextCursor is not null && string.IsNullOrWhiteSpace(nextCursor))
+                        {
+                            throw new InvalidDataException("OpenCode transcript page returned an invalid continuation cursor.");
+                        }
+                    }
 
-                return (document, nextCursor, attemptStartRevision);
+                    return (document, nextCursor, attemptStartRevision);
+                }
+                catch
+                {
+                    document.Dispose();
+                    throw;
+                }
             }
             catch (Exception exception) when (
                 !linked.IsCancellationRequested
@@ -2769,6 +2801,13 @@ public sealed partial class OpenCodeRuntimeSession
     private sealed record ParsedCompactionRegionDescriptor(
         OpenCodeCompactionRegionDescriptor Descriptor,
         string EndExclusiveCursor);
+
+    private enum TranscriptGetOperation
+    {
+        CompactionCatalog,
+        OrdinaryMessagePage,
+        ExactMessage,
+    }
 
     private enum TranscriptLifecycleTransitionKind
     {

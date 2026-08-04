@@ -2093,7 +2093,7 @@ public sealed partial class OpenCodeRuntimeSession
         {
             JsonValueKind.Null or JsonValueKind.Undefined => null,
             JsonValueKind.String => value.GetString(),
-            _ => JsonSerializer.Serialize(value, SnapshotJsonOptions),
+            _ => value.GetRawText(),
         };
     }
 
