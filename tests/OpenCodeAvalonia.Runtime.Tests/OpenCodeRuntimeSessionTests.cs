@@ -4164,7 +4164,7 @@ public sealed class OpenCodeRuntimeSessionTests
     {
         var task = Assert.IsAssignableFrom<Task>(typeof(OpenCodeRuntimeSession)
             .GetMethod("HandleServerSentEventAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .Invoke(session, [payload, eventLoopSessionId, connectionOwnership, CancellationToken.None, null]));
+            .Invoke(session, [payload, eventLoopSessionId, connectionOwnership, CancellationToken.None, null, false]));
         await task;
     }
 

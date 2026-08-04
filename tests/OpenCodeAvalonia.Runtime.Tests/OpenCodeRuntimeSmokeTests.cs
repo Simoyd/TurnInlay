@@ -273,6 +273,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
                 new OpenCodeRuntimeConfiguration
                 {
                     WorkspacePath = workspace,
+                    PrivateSidecarStateRoot = GetSidecarEnvironmentRoot(environmentRoot),
                     ExistingSessionId = persistedSessionId,
                     CreateSessionOnStart = false,
                     RestoreLatestAutosaveOnStart = false,
@@ -371,6 +372,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
                 new OpenCodeRuntimeConfiguration
                 {
                     WorkspacePath = workspace,
+                    PrivateSidecarStateRoot = GetSidecarEnvironmentRoot(environmentRoot),
                     CreateSessionOnStart = true,
                     RestoreLatestAutosaveOnStart = false,
                 },

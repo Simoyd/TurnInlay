@@ -5112,7 +5112,9 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         await WaitUntilAsync(
             () => session.ExportDiagnosticSnapshot().Events.Any(entry =>
                     entry.Kind == "global-hub"
-                    && entry.Action == "protocol-or-transport-terminal")
+                    && entry.Action == "envelope-error"
+                    && entry.GlobalEventOutcome == "rejected"
+                    && entry.GlobalEventTerminalClassification == "protocol-or-transport-terminal")
                 && session.State == OpenCodeSessionState.Faulted,
             TimeSpan.FromSeconds(3));
         Assert.DoesNotContain(session.Messages, message => HasText(message, "SYNC SHOULD NOT APPLY"));
