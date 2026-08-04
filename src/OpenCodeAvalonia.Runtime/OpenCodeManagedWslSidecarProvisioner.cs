@@ -947,15 +947,20 @@ finally:
             manifestPath,
             "normalization",
             "schemaVersion",
+            "authoritativeWorkspacePath",
             "sourceLockSha256",
             "planFingerprint",
             "pins",
             "sourceManifests",
             "changedFiles",
             "normalizerSourceSha256");
-        if (!HasIntProperty(normalization, "schemaVersion", 1))
+        if (!HasIntProperty(normalization, "schemaVersion", 2)
+            || !string.Equals(
+                GetRequiredString(normalization, "authoritativeWorkspacePath", manifestPath),
+                "packages/opencode",
+                StringComparison.Ordinal))
         {
-            throw new InvalidOperationException($"Managed WSL sidecar manifest '{manifestPath}' has unsupported normalization schemaVersion.");
+            throw new InvalidOperationException($"Managed WSL sidecar manifest '{manifestPath}' has unsupported normalization ownership or schemaVersion.");
         }
 
         RequireSha256(GetRequiredString(normalization, "sourceLockSha256", manifestPath), manifestPath, "sourceLockSha256");

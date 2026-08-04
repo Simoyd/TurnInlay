@@ -6804,6 +6804,117 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task ReplacementConnectionTerminalEvidenceSettlesStagedPromptOnceAndAllowsLaterAdmission()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var stagedSession = Assert.IsAssignableFrom<IOpenCodeStagedContextSession>(session);
+        await stagedSession.StageContextAsync(new OpenCodeStagedContext("replacement terminal context") { Id = "ctx-replacement-terminal" });
+        await session.SubmitAsync("replacement terminal prompt");
+        Assert.Equal(1, GetStagedReceiptCount(session));
+
+        server.CloseEventStreams();
+        await server.WaitForEventConnectionsAsync(2, TimeSpan.FromSeconds(3));
+        server.PushEvent("session.error", new
+        {
+            sessionID = session.SessionId,
+            error = "Replacement connection terminal error",
+        });
+
+        await WaitUntilAsync(
+            () => session.State == OpenCodeSessionState.Ready && GetStagedReceiptCount(session) == 0,
+            TimeSpan.FromSeconds(3));
+        Assert.Equal(OpenCodeStagedContextStatus.Empty,
+            Assert.IsAssignableFrom<IOpenCodeStagedContextStatusSession>(session).StagedContextStatus);
+
+        await stagedSession.StageContextAsync(new OpenCodeStagedContext("later replacement context") { Id = "ctx-after-replacement-terminal" });
+        await session.SubmitAsync("prompt after replacement terminal");
+        Assert.Equal(1, GetStagedReceiptCount(session));
+    }
+
+    [Fact]
+    public async Task ReplacementBaselineOrdinaryEvidenceSettlesStagedPromptOnceAndAllowsLaterAdmission()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var stagedSession = Assert.IsAssignableFrom<IOpenCodeStagedContextSession>(session);
+        await stagedSession.StageContextAsync(new OpenCodeStagedContext("replacement baseline context") { Id = "ctx-replacement-baseline" });
+        await session.SubmitAsync("replacement baseline prompt");
+        var promptMessageId = ReadPromptMessageId(server.LastPromptBodyJson!);
+        server.SetMessages(session.SessionId,
+        [
+            server.CreateUserMessage(promptMessageId, "replacement baseline prompt"),
+            server.CreateAssistantMessage("msg-replacement-baseline-assistant", "working", promptMessageId),
+        ]);
+        server.SetStatus(session.SessionId, new { type = "busy" });
+        server.ConsumeStagedContexts();
+
+        server.CloseEventStreams();
+        await server.WaitForEventConnectionsAsync(2, TimeSpan.FromSeconds(3));
+        await WaitUntilAsync(() => GetStagedReceiptCount(session) == 0, TimeSpan.FromSeconds(3));
+        Assert.Equal(OpenCodeStagedContextStatus.Empty,
+            Assert.IsAssignableFrom<IOpenCodeStagedContextStatusSession>(session).StagedContextStatus);
+
+        server.PushEvent("session.error", new { sessionID = session.SessionId, error = "Finish replacement baseline run" });
+        await WaitUntilAsync(() => session.State == OpenCodeSessionState.Ready, TimeSpan.FromSeconds(3));
+        await stagedSession.StageContextAsync(new OpenCodeStagedContext("later baseline context") { Id = "ctx-after-replacement-baseline" });
+        await session.SubmitAsync("prompt after replacement baseline");
+        Assert.Equal(1, GetStagedReceiptCount(session));
+    }
+
+    [Fact]
+    public async Task ReplacementConnectionOrdinaryEventsSettleStagedPromptOnceAndAllowLaterAdmission()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        var stagedSession = Assert.IsAssignableFrom<IOpenCodeStagedContextSession>(session);
+        await stagedSession.StageContextAsync(new OpenCodeStagedContext("replacement event context") { Id = "ctx-replacement-event" });
+        await session.SubmitAsync("replacement event prompt");
+        var promptMessageId = ReadPromptMessageId(server.LastPromptBodyJson!);
+
+        server.CloseEventStreams();
+        await server.WaitForEventConnectionsAsync(2, TimeSpan.FromSeconds(3));
+        server.PushEvent("message.updated", new
+        {
+            sessionID = session.SessionId,
+            info = new
+            {
+                id = "msg-replacement-event-assistant",
+                sessionID = session.SessionId,
+                role = "assistant",
+                parentID = promptMessageId,
+                agent = "assistant",
+                time = new { created = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() },
+                model = new { providerID = "opencode", modelID = "gpt-5-nano" },
+            },
+        });
+        server.PushEvent("session.status", new
+        {
+            sessionID = session.SessionId,
+            status = new { type = "busy" },
+        });
+
+        await WaitUntilAsync(() => GetStagedReceiptCount(session) == 0, TimeSpan.FromSeconds(3));
+        Assert.Equal(OpenCodeStagedContextStatus.Empty,
+            Assert.IsAssignableFrom<IOpenCodeStagedContextStatusSession>(session).StagedContextStatus);
+
+        await session.CancelAsync();
+        server.PushEvent("session.error", new
+        {
+            sessionID = session.SessionId,
+            error = new
+            {
+                name = "MessageAbortedError",
+                data = new { message = "Aborted" },
+            },
+        });
+        await WaitUntilAsync(() => session.State == OpenCodeSessionState.Ready, TimeSpan.FromSeconds(3));
+        await stagedSession.StageContextAsync(new OpenCodeStagedContext("later event context") { Id = "ctx-after-replacement-event" });
+        await session.SubmitAsync("prompt after replacement events");
+        Assert.Equal(1, GetStagedReceiptCount(session));
+    }
+
+    [Fact]
     public async Task ForeignSessionTerminalErrorCannotSettleCurrentStagedPromptReceipt()
     {
         using var server = new FakeOpenCodeServer();
@@ -7649,7 +7760,7 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
-    public async Task StageContextMismatchedSuccessUsesOneExactSetReconciliation()
+    public async Task StageContextMismatchedSuccessWaitsForReplacementBaselineEvidence()
     {
         using var server = new FakeOpenCodeServer();
         await using var session = await server.CreateSessionAsync(createSessionOnStart: false);
@@ -7657,11 +7768,20 @@ public sealed class OpenCodeRuntimeSessionTests
         var stagedStatusSession = Assert.IsAssignableFrom<IOpenCodeStagedContextStatusSession>(session);
         server.ReturnMismatchedStagedContextResponse();
 
-        await stagedSession.StageContextAsync(new OpenCodeStagedContext("exact hidden context")
-        {
-            Id = "ctx-exact",
-            Label = "Exact context",
-        });
+        var error = await Assert.ThrowsAnyAsync<InvalidOperationException>(() => stagedSession.StageContextAsync(
+            new OpenCodeStagedContext("exact hidden context")
+            {
+                Id = "ctx-exact",
+                Label = "Exact context",
+            }));
+
+        Assert.Contains("ordinary baseline evidence", error.Message, StringComparison.Ordinal);
+        Assert.Equal(1, server.CountRequests($"/session/{session.SessionId}/context/stage"));
+        Assert.Equal(1, GetStagedReceiptCount(session));
+
+        server.CloseEventStreams();
+        await server.WaitForEventConnectionsAsync(2, TimeSpan.FromSeconds(3));
+        await WaitUntilAsync(() => GetStagedReceiptCount(session) == 0, TimeSpan.FromSeconds(3));
 
         Assert.Equal(2, server.CountRequests($"/session/{session.SessionId}/context/stage"));
         Assert.Equal(new OpenCodeStagedContextStatus(1, 20, 5), stagedStatusSession.StagedContextStatus);
@@ -16250,6 +16370,14 @@ public sealed class OpenCodeRuntimeSessionTests
             foreach (var stream in streams)
             {
                 stream.Complete();
+            }
+        }
+
+        public void ConsumeStagedContexts()
+        {
+            lock (_sync)
+            {
+                _stagedContexts.Clear();
             }
         }
 

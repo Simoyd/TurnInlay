@@ -28,6 +28,7 @@ public sealed class SidecarEnsureIdentityTests : IDisposable
         var normalization = state.Identity.Normalization;
 
         Assert.Equal(BunBuildInputNormalizer.SchemaVersion, normalization.SchemaVersion);
+        Assert.Equal("packages/opencode", normalization.AuthoritativeWorkspacePath);
         Assert.Equal(state.Identity.Inputs.BunLockSha256, normalization.SourceLockSha256, ignoreCase: true);
         var pin = Assert.Single(normalization.Pins);
         Assert.Equal("packages/opencode", pin.WorkspacePath);
@@ -38,7 +39,7 @@ public sealed class SidecarEnsureIdentityTests : IDisposable
         Assert.Equal(SourceRequest, pin.SourceRequest);
         Assert.Equal(SelectedRequest, pin.LockSelectedRequest);
         Assert.Equal(
-            new[] { "package.json", "packages/helper/package.json", "packages/opencode/package.json" },
+            new[] { "package.json", "packages/opencode/package.json" },
             normalization.SourceManifests.Select(static manifest => manifest.RelativePath));
         Assert.Equal(new[] { "bun.lock", "packages/opencode/package.json" }, normalization.ChangedFiles.Select(static file => file.RelativePath));
         Assert.All(normalization.ChangedFiles, static file => Assert.NotEqual(file.SourceSha256, file.NormalizedSha256));
@@ -72,11 +73,11 @@ public sealed class SidecarEnsureIdentityTests : IDisposable
 
         repo.ResetInputs();
         File.AppendAllText(repo.HelperManifestPath, "\n", new UTF8Encoding(false));
-        var requiredManifestChanged = CreateIdentity(repo);
-        Assert.NotEqual(baseline.IdentityHash, requiredManifestChanged.IdentityHash);
-        Assert.NotEqual(
-            baseline.Identity.Normalization.SourceManifests.Single(static file => file.RelativePath == "packages/helper/package.json").SourceSha256,
-            requiredManifestChanged.Identity.Normalization.SourceManifests.Single(static file => file.RelativePath == "packages/helper/package.json").SourceSha256);
+        var unrelatedManifestChanged = CreateIdentity(repo);
+        Assert.Equal(baseline.IdentityHash, unrelatedManifestChanged.IdentityHash);
+        Assert.DoesNotContain(
+            unrelatedManifestChanged.Identity.Normalization.SourceManifests,
+            static file => file.RelativePath == "packages/helper/package.json");
 
         repo.ResetInputs();
         repo.WriteLock(commit: "513463a");
@@ -97,6 +98,7 @@ public sealed class SidecarEnsureIdentityTests : IDisposable
         AssertStampStale(identity, root => root.Remove("normalization"));
         AssertStampStale(identity, root => root["normalization"] = null);
         AssertStampStale(identity, root => root["normalization"]!["schemaVersion"] = identity.Normalization.SchemaVersion + 1);
+        AssertStampStale(identity, root => root["normalization"]!.AsObject().Remove("authoritativeWorkspacePath"));
         AssertStampStale(identity, root => root["normalization"]!["pins"] = "malformed");
         AssertStampStale(identity, root => root["normalization"]!["sourceManifests"]![0]!["sourceSha256"] = "old");
         AssertStampStale(identity, root => root["normalization"]!["normalizerSourceSha256"] = "old");

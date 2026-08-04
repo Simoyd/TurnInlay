@@ -2018,6 +2018,27 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     throw;
                 }
 
+                if (ex is InvalidOperationException
+                    {
+                        InnerException: HttpRequestException { StatusCode: HttpStatusCode.NotFound },
+                    })
+                {
+                    RemoveStagedReceipt(receipt);
+                    var unsupportedCommit = await MutatePublicStateAsync(
+                        () =>
+                        {
+                            EnsureEventWriteResponseOwnership(writeAdmission);
+                            MarkStagedContextRouteUnsupported();
+                            return true;
+                        },
+                        _disposeCts.Token).ConfigureAwait(false);
+                    PublishCommittedProjectionChange(
+                        unsupportedCommit.ChangeKind,
+                        writeAdmission.ConnectionOwnership,
+                        writeAdmission.SessionId);
+                    throw new NotSupportedException("The active OpenCode runtime does not expose staged context staging.", ex);
+                }
+
                 MarkStagedReceiptUnknown(receipt);
                 throw new StagedMutationOutcomeUnknownException(
                     "The staged-context mutation crossed the transport dispatch boundary without an exact response; later staged mutation and manual prompt admission remain blocked pending ordinary baseline evidence.",
@@ -2070,7 +2091,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                         MarkStagedContextRouteSupported();
                         return true;
                     },
-                    cancellationToken).ConfigureAwait(false);
+                    _disposeCts.Token).ConfigureAwait(false);
                 PublishCommittedProjectionChange(
                     commit.ChangeKind,
                     writeAdmission.ConnectionOwnership,
@@ -2137,6 +2158,27 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     throw;
                 }
 
+                if (ex is InvalidOperationException
+                    {
+                        InnerException: HttpRequestException { StatusCode: HttpStatusCode.NotFound },
+                    })
+                {
+                    RemoveStagedReceipt(receipt);
+                    var unsupportedCommit = await MutatePublicStateAsync(
+                        () =>
+                        {
+                            EnsureEventWriteResponseOwnership(writeAdmission);
+                            MarkStagedContextRouteUnsupported();
+                            return true;
+                        },
+                        _disposeCts.Token).ConfigureAwait(false);
+                    PublishCommittedProjectionChange(
+                        unsupportedCommit.ChangeKind,
+                        writeAdmission.ConnectionOwnership,
+                        writeAdmission.SessionId);
+                    throw new NotSupportedException("The active OpenCode runtime does not expose staged context staging.", ex);
+                }
+
                 MarkStagedReceiptUnknown(receipt);
                 throw new StagedMutationOutcomeUnknownException(
                     "The staged-context clear crossed the transport dispatch boundary without an exact bodyless 204; later staged mutation and manual prompt admission remain blocked pending ordinary baseline evidence.",
@@ -2168,7 +2210,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     MarkStagedContextRouteSupported();
                     return true;
                 },
-                cancellationToken).ConfigureAwait(false);
+                _disposeCts.Token).ConfigureAwait(false);
             PublishCommittedProjectionChange(
                 commit.ChangeKind,
                 writeAdmission.ConnectionOwnership,
@@ -2658,9 +2700,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             lock (_stagedContextSync)
             {
                 if (!_stagedContextCoordinator.Receipts.Contains(receipt)
-                    || !string.Equals(receipt.SessionId, SessionId, StringComparison.Ordinal)
-                    || receipt.LifetimeGeneration != _refreshGeneration
-                    || !receipt.ConnectionOwnership.Equals(connectionOwnership))
+                    || !IsAuthoritativeStagedReceiptEvidenceLocked(receipt, connectionOwnership))
                 {
                     return false;
                 }
@@ -2691,9 +2731,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             var receipt = _stagedContextCoordinator.Receipts.SingleOrDefault(static candidate => candidate.Kind == StagedOperationKind.Prompt);
             if (receipt is null
                 || receipt.PromptMessageId is null
-                || !string.Equals(receipt.SessionId, SessionId, StringComparison.Ordinal)
-                || receipt.LifetimeGeneration != _refreshGeneration
-                || !receipt.ConnectionOwnership.Equals(connectionOwnership))
+                || !IsAuthoritativeStagedReceiptEvidenceLocked(receipt, connectionOwnership))
             {
                 return false;
             }
@@ -2766,9 +2804,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             var receipt = _stagedContextCoordinator.Receipts.SingleOrDefault(candidate =>
                 candidate.Kind == StagedOperationKind.Prompt
                 && string.Equals(candidate.PromptMessageId, parentId, StringComparison.Ordinal)
-                && string.Equals(candidate.SessionId, SessionId, StringComparison.Ordinal)
-                && candidate.LifetimeGeneration == _refreshGeneration
-                && candidate.ConnectionOwnership.Equals(connectionOwnership));
+                && IsAuthoritativeStagedReceiptEvidenceLocked(candidate, connectionOwnership));
             if (receipt is null) return;
             if (receipt.AssistantCandidateId is null)
             {
@@ -2791,9 +2827,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             var busySequence = ++_stagedContextCoordinator.EvidenceSequence;
             var receipt = _stagedContextCoordinator.Receipts.SingleOrDefault(static candidate => candidate.Kind == StagedOperationKind.Prompt);
             if (receipt is null
-                || !string.Equals(receipt.SessionId, SessionId, StringComparison.Ordinal)
-                || receipt.LifetimeGeneration != _refreshGeneration
-                || !receipt.ConnectionOwnership.Equals(connectionOwnership)
+                || !IsAuthoritativeStagedReceiptEvidenceLocked(receipt, connectionOwnership)
                 || receipt.EvidenceContradictory)
             {
                 return false;
@@ -2853,9 +2887,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 candidate.Kind == StagedOperationKind.Prompt
                 && candidate.Phase != StagedReceiptPhase.Dispatching
                 && string.Equals(candidate.PromptMessageId, _terminalPromptMessageId, StringComparison.Ordinal)
-                && string.Equals(candidate.SessionId, SessionId, StringComparison.Ordinal)
-                && candidate.LifetimeGeneration == _refreshGeneration
-                && candidate.ConnectionOwnership.Equals(connectionOwnership));
+                && IsAuthoritativeStagedReceiptEvidenceLocked(candidate, connectionOwnership));
             if (receipt is null)
             {
                 return;
@@ -2873,6 +2905,13 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             _stagedContextCoordinator.Confirmed.Remove(contextId);
         }
     }
+
+    private bool IsAuthoritativeStagedReceiptEvidenceLocked(
+        StagedOperationReceipt receipt,
+        RuntimeEventConnectionOwnership evidenceOwnership) =>
+        string.Equals(receipt.SessionId, SessionId, StringComparison.Ordinal)
+        && receipt.LifetimeGeneration == _refreshGeneration
+        && receipt.ConnectionOwnership.EventLoopGeneration == evidenceOwnership.EventLoopGeneration;
 
     private static bool StagedContextSetsEqual(
         IReadOnlyDictionary<string, StagedContextMeasurement> left,

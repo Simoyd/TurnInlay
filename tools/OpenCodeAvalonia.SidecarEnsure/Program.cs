@@ -14,6 +14,7 @@ namespace OpenCodeAvalonia.SidecarEnsure;
 
 internal static class Program
 {
+    private const string AuthoritativeSidecarWorkspacePath = "packages/opencode";
     private const string DefaultDevVersion = "1.18.11-avalonia.dev";
     private const string ExpectedForkSourceCommit = "0714d97d2a6c8b5a5006d2d904930894a3dff61b";
     private const string StampFileName = "opencode-dev-sidecar.stamp.json";
@@ -2384,7 +2385,7 @@ internal static class Program
         var sourceFiles = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         var toolFiles = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         var lockBytes = ReadBuildInputOnce(upstreamRoot, "bun.lock", sourceFiles);
-        var lockAnalysis = BunBuildInputNormalizer.AnalyzeLock(lockBytes);
+        var lockAnalysis = BunBuildInputNormalizer.AnalyzeLock(lockBytes, AuthoritativeSidecarWorkspacePath);
         var manifests = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         foreach (var relativePath in lockAnalysis.RequiredManifestRelativePaths)
         {
@@ -2424,7 +2425,7 @@ internal static class Program
         var sourceFiles = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         var toolFiles = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         var lockBytes = await ReadExactGitObjectOnceAsync(git, upstreamRoot, parentGitlink, "bun.lock", sourceFiles).ConfigureAwait(false);
-        var lockAnalysis = BunBuildInputNormalizer.AnalyzeLock(lockBytes);
+        var lockAnalysis = BunBuildInputNormalizer.AnalyzeLock(lockBytes, AuthoritativeSidecarWorkspacePath);
         var manifests = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         foreach (var relativePath in lockAnalysis.RequiredManifestRelativePaths)
         {
@@ -2648,6 +2649,7 @@ internal static class Program
     {
         return new SidecarNormalizationIdentity(
             SchemaVersion: plan.SchemaVersion,
+            AuthoritativeWorkspacePath: plan.AuthoritativeWorkspacePath,
             SourceLockSha256: plan.SourceLockSha256,
             PlanFingerprint: plan.Fingerprint,
             Pins: Array.AsReadOnly(plan.Pins.Select(static pin => new SidecarNormalizationPin(
@@ -2803,6 +2805,7 @@ internal static class Program
     private static bool IsStampedNormalizationCurrent(JsonElement normalization, SidecarNormalizationIdentity expected)
     {
         if (!HasIntProperty(normalization, "schemaVersion", expected.SchemaVersion)
+            || !HasStringProperty(normalization, "authoritativeWorkspacePath", expected.AuthoritativeWorkspacePath)
             || !HasStringProperty(normalization, "sourceLockSha256", expected.SourceLockSha256)
             || !HasStringProperty(normalization, "planFingerprint", expected.PlanFingerprint)
             || !HasStringProperty(normalization, "normalizerSourceSha256", expected.NormalizerSourceSha256)
@@ -5668,6 +5671,7 @@ internal sealed record SidecarIdentity(
 
 internal sealed record SidecarNormalizationIdentity(
     int SchemaVersion,
+    string AuthoritativeWorkspacePath,
     string SourceLockSha256,
     string PlanFingerprint,
     IReadOnlyList<SidecarNormalizationPin> Pins,
