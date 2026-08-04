@@ -5025,7 +5025,7 @@ public sealed class OpenCodeRuntimeSessionTests
         ]);
         server.SetStatus(session.SessionId, new { type = "idle" });
         server.PushEvent("session.updated", new { sessionID = session.SessionId });
-        server.PushEvent("session.idle", new { sessionID = session.SessionId });
+        server.PushEvent("session.status", new { sessionID = session.SessionId, status = new { type = "idle" } });
 
         await WaitUntilAsync(
             () => session.Messages.Any(message => message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "ordinary same-process turn"))
@@ -9194,7 +9194,7 @@ public sealed class OpenCodeRuntimeSessionTests
         ]);
         server.SetStatus(session.SessionId, new { type = "idle" });
         server.PushEvent("message.updated", new { sessionID = session.SessionId });
-        server.PushEvent("session.idle", new { sessionID = session.SessionId });
+        server.PushEvent("session.status", new { sessionID = session.SessionId, status = new { type = "idle" } });
 
         await WaitUntilAfterPushingMessageUpdateAsync(
             server,
