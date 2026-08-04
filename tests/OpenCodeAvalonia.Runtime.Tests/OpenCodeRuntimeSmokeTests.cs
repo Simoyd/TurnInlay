@@ -86,6 +86,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
             var configuration = new OpenCodeRuntimeConfiguration
             {
                 WorkspacePath = workspace,
+                PrivateSidecarStateRoot = GetSidecarEnvironmentRoot(environmentRoot),
                 CreateSessionOnStart = true,
                 RestoreLatestAutosaveOnStart = false,
                 SessionTitle = $"Source cut {managedTopology}",
@@ -229,6 +230,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
                 new OpenCodeRuntimeConfiguration
                 {
                     WorkspacePath = repoRoot,
+                    PrivateSidecarStateRoot = GetSidecarEnvironmentRoot(environmentRoot),
                     PreferredModel = new OpenCodeModelSelection("test", "test-model"),
                 },
                 GetRuntimeStorageRoot(environmentRoot), cancellationToken: AggregateToken);
@@ -328,6 +330,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
                 new OpenCodeRuntimeConfiguration
                 {
                     WorkspacePath = workspace,
+                    PrivateSidecarStateRoot = GetSidecarEnvironmentRoot(environmentRoot),
                     CreateSessionOnStart = true,
                     RestoreLatestAutosaveOnStart = false,
                     SessionTitle = "Artifact task parity proof",
@@ -858,6 +861,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
             var configuration = new OpenCodeRuntimeConfiguration
             {
                 WorkspacePath = repoRoot,
+                PrivateSidecarStateRoot = GetSidecarEnvironmentRoot(environmentRoot),
                 PreferredModel = new OpenCodeModelSelection("test", "test-model"),
             };
 
@@ -991,6 +995,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
             await using var session = await OpenCodeRuntime.StartSessionAsync(new OpenCodeRuntimeConfiguration
             {
                 WorkspacePath = workspace,
+                PrivateSidecarStateRoot = GetSidecarEnvironmentRoot(environmentRoot),
                 RestoreLatestAutosaveOnStart = false,
                 PreferredModel = new OpenCodeModelSelection("test", "test-model"),
             }, GetRuntimeStorageRoot(environmentRoot), cancellationToken: AggregateToken);
@@ -1104,6 +1109,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
             runner = await OpenCodeRuntime.StartSessionRunnerAsync(new OpenCodeRuntimeConfiguration
             {
                 WorkspacePath = workspace,
+                PrivateSidecarStateRoot = GetSidecarEnvironmentRoot(environmentRoot),
                 RestoreLatestAutosaveOnStart = false,
                 PreferredModel = new OpenCodeModelSelection("test", "test-model"),
             }, GetRuntimeStorageRoot(environmentRoot), cancellationToken: AggregateToken);
@@ -1221,6 +1227,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
             var configuration = new OpenCodeRuntimeConfiguration
             {
                 WorkspacePath = repoRoot,
+                PrivateSidecarStateRoot = GetSidecarEnvironmentRoot(environmentRoot),
                 CreateSessionOnStart = true,
                 PreferredModel = new OpenCodeModelSelection("test", "test-model"),
             };
@@ -1392,12 +1399,14 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
             var firstConfiguration = new OpenCodeRuntimeConfiguration
             {
                 WorkspacePath = firstWorkspace,
+                PrivateSidecarStateRoot = GetSidecarEnvironmentRoot(environmentRoot),
                 CreateSessionOnStart = true,
                 PreferredModel = new OpenCodeModelSelection("test", "test-model"),
             };
             var secondConfiguration = new OpenCodeRuntimeConfiguration
             {
                 WorkspacePath = secondWorkspace,
+                PrivateSidecarStateRoot = GetSidecarEnvironmentRoot(environmentRoot),
                 CreateSessionOnStart = true,
                 PreferredModel = new OpenCodeModelSelection("test", "test-model"),
             };
@@ -1558,6 +1567,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
             await using (var first = await OpenCodeRuntime.StartSessionAsync(new OpenCodeRuntimeConfiguration
             {
                 WorkspacePath = workspaceRoot,
+                PrivateSidecarStateRoot = GetSidecarEnvironmentRoot(environmentRoot),
                 CreateSessionOnStart = true,
                 RestoreLatestAutosaveOnStart = false,
                 SessionTitle = titleSentinel,
@@ -1598,6 +1608,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
             await using var attached = await OpenCodeRuntime.StartSessionAsync(new OpenCodeRuntimeConfiguration
             {
                 WorkspacePath = workspaceRoot,
+                PrivateSidecarStateRoot = GetSidecarEnvironmentRoot(environmentRoot),
                 ExistingSessionId = createdSessionId,
                 CreateSessionOnStart = false,
                 RestoreLatestAutosaveOnStart = false,
@@ -1681,6 +1692,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
             var configuration = new OpenCodeRuntimeConfiguration
             {
                 WorkspacePath = repoRoot,
+                PrivateSidecarStateRoot = GetSidecarEnvironmentRoot(environmentRoot),
                 RestoreLatestAutosaveOnStart = false,
                 PreferredModel = new OpenCodeModelSelection("test", "test-model"),
             };
@@ -1783,6 +1795,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
             var configuration = new OpenCodeRuntimeConfiguration
             {
                 WorkspacePath = repoRoot,
+                PrivateSidecarStateRoot = GetSidecarEnvironmentRoot(environmentRoot),
                 RestoreLatestAutosaveOnStart = false,
                 PreferredModel = new OpenCodeModelSelection("test", "test-model"),
             };
@@ -1895,6 +1908,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
             var configuration = new OpenCodeRuntimeConfiguration
             {
                 WorkspacePath = repoRoot,
+                PrivateSidecarStateRoot = GetSidecarEnvironmentRoot(environmentRoot),
                 RestoreLatestAutosaveOnStart = false,
                 PreferredModel = new OpenCodeModelSelection("test", "test-model"),
             };
@@ -2001,6 +2015,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
             var configuration = new OpenCodeRuntimeConfiguration
             {
                 WorkspacePath = repoRoot,
+                PrivateSidecarStateRoot = GetSidecarEnvironmentRoot(environmentRoot),
                 RestoreLatestAutosaveOnStart = false,
                 PreferredModel = new OpenCodeModelSelection("test", "test-model"),
             };
@@ -2010,9 +2025,16 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
 
             await session.SubmitAsync(prompt, AggregateToken);
 
-            await provider.WaitForRequestBodyAsync(
-                body => body.Contains(prompt, StringComparison.Ordinal),
-                _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactExposesSemanticTranscriptRows) + " stage", TimeSpan.FromSeconds(60)), cancellationToken: AggregateToken);
+            try
+            {
+                await provider.WaitForRequestBodyAsync(
+                    body => body.Contains(prompt, StringComparison.Ordinal),
+                    _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactExposesSemanticTranscriptRows) + " stage", TimeSpan.FromSeconds(60)), cancellationToken: AggregateToken);
+            }
+            catch (Xunit.Sdk.XunitException exception)
+            {
+                throw new Xunit.Sdk.XunitException($"{exception.Message}; {DescribeSession(session)}");
+            }
             var historySession = Assert.IsAssignableFrom<IOpenCodeTranscriptHistorySession>(session);
             await WaitUntilAsync(() => session.State == OpenCodeSessionState.Ready, _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactExposesSemanticTranscriptRows) + " stage", TimeSpan.FromSeconds(60)));
             await WaitUntilAsync(
