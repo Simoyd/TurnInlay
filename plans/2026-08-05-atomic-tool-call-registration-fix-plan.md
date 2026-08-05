@@ -2,7 +2,7 @@
 
 Date: 2026-08-05
 
-Status: QA in progress. Upstream source/tests are committed at `353b5b278d0c8f66332478dd05f85b10c39f6eb2`; parent gitlink/pins/tests/current docs are aligned in the pending local parent candidate. Exact selected-artifact provisioning and downstream/full validation remain to run before final closure.
+Status: QA in progress. Initial atomic registration is committed at `353b5b278d0c8f66332478dd05f85b10c39f6eb2`; the reached Task-admission sibling is repaired by additive upstream commit `ef0d4a3c709b22de11ef8b722e325227d17ff196`. Parent gitlink/pins/current docs are being realigned to the additive commit before fresh exact selected-artifact provisioning and downstream/full validation.
 
 Planning confidence: high for the source race, ownership boundary, and downstream symptom chain; exact attribution of the captured Windows occurrence still lacks a sanitized event/part trace but is not required to reproduce and repair the deterministic race.
 
@@ -91,6 +91,8 @@ The exact Effect synchronization primitive and internal state representation rem
 4. Owning prompt tests exposed one real regression: AI SDK's intentional `invalid` repair target conflicted with provisional streamed input name `first`. The source was repaired by treating every `tool-input-*` name as provisional until execute-before or final `tool-call` authority. Both exact continuation failures then passed.
 5. Upstream source and tests were formatted, package typecheck passed, processor tests passed 25/25, and the serialized owning selection passed 139 with one expected skip. Later broad reruns exposed unrelated timing/shared-fixture failures; each exact failed test passed on immediate rerun, and the previously complete serialized owning selection remains the current broad upstream proof.
 6. Upstream commit `353b5b278d0c8f66332478dd05f85b10c39f6eb2` (`fix(opencode): make tool registration atomic`) was created cleanly on `avalonia/opencode-1-18-13`; publication was not requested.
+7. Exact selected-artifact Task parity then reached a same-mechanism sibling: the Task admission transaction rewrote the processor-owned parent part outside the slot gate. The coordinator-triggered Reduction Check selected patching the current strategy with one internal gate-bound admission callback; subtraction and reimplementation were rejected.
+8. Additive upstream commit `ef0d4a3c709b22de11ef8b722e325227d17ff196` (`fix(opencode): gate task admission by tool call`) binds live Task prompt ops to the active processor handle, executes the existing child-session/prompt/parent-part transaction under that call's slot, adopts the exact persisted part coordinates, preserves authoritative Task input, and adds callback-failure/coordinate-handoff plus Task transaction proof.
 
 ## Rejected Alternatives
 
