@@ -2,39 +2,78 @@
 
 Date: 2026-08-05
 
-Status: QA complete locally after an additive docs-only correction. Initial atomic registration is committed at `353b5b278d0c8f66332478dd05f85b10c39f6eb2`; the reached Task-admission sibling is repaired by additive upstream commit `ef0d4a3c709b22de11ef8b722e325227d17ff196`, and parent realignment commit `e932413c7bb8d359f04bcee78f57ae056a6f8784` records that exact gitlink and both pins. Parent commit `fc24465d468f6c2069e2b3d4a02e9bffc962d621` is the final product/artifact candidate before this documentation correction; the correction's containing commit is reported in its QA receipt because a commit cannot record its own identity. Fresh source-workspace-cold artifact provisioning, exact Task parity, `Risk=RuntimeSidecar`, canonical fast, serialized rebuild, and product hygiene proof remain current; QA attempt 2 corrects and validates documentation only. Publication, merge, root sync, cleanup, Windows UI, and real-provider invocation were not requested and were not performed.
+## Status And Final Truth
+
+Temporal role: **CURRENT_FINAL**.
+
+A1-A10 product behavior and artifact proof are complete. Initial atomic registration is committed at `353b5b278d0c8f66332478dd05f85b10c39f6eb2`; additive upstream commit `ef0d4a3c709b22de11ef8b722e325227d17ff196` repairs the reached Task-admission sibling, and parent realignment commit `e932413c7bb8d359f04bcee78f57ae056a6f8784` records that exact gitlink and both pins. Parent commit `fc24465d468f6c2069e2b3d4a02e9bffc962d621` contains the final product/artifact tree before the generation-2 A11 documentation repair. The generation-2 repair is implemented and locally committed by the additive commit containing this plan state; its SHA is reported externally in the QA receipt rather than self-referenced here. Fresh source-workspace-cold artifact provisioning, exact Task parity, `Risk=RuntimeSidecar`, canonical fast, serialized rebuild, and product hygiene proof remain the accepted product proof. A11 documentation temporal currentness is repaired locally. Coordinator acceptance and any independent review result are external to this commit and are not claimed here. Publication, merge, root sync, cleanup, Windows UI, and real-provider invocation were not requested and were not performed.
 
 Planning confidence: high for the source race, ownership boundary, and downstream symptom chain; exact attribution of the captured Windows occurrence still lacks a sanitized event/part trace but is not required to reproduce and repair the deterministic race.
 
 Scope saturation: current MVP scope is closed around one upstream `SessionProcessor` creation race, its existing `SessionTools` callers, persisted tool-part truth, selected-artifact integration, and the directly reached Runtime/Controls outcomes. No new UI, public API, persistence schema, polling, retry, or fallback path is authorized.
 
+## Temporal Reading Guide
+
+Temporal role: **CURRENT_FINAL**.
+
+Every content section has one controlling temporal-role label. Subsections are split where a topic needs a different role; no unlabeled prose inherits a second role.
+
+| Temporal role | Sections it controls | Reading rule |
+| --- | --- | --- |
+| `CURRENT_FINAL` | Status And Final Truth; Temporal Reading Guide; Final Producer Paths; Final End-To-End Mechanism And Ownership; Final Accepted Realization; Same-Mechanism Closure Inventory | Describes the final local tree and supported behavior. |
+| `HISTORICAL_PRE_FIX` | Historical Pre-Fix Baseline And Root Cause | Describes only the inherited state before the repair. |
+| `NORMATIVE_ACCEPTANCE` | Goal; Required Observable Behavior; Proof Boundary; Rejected Alternatives | Defines accepted outcomes and boundaries, not chronology. |
+| `HISTORICAL_INSTRUCTION` | Historical Initial Selected Strategy; Historical Falsifier Specification | Records instructions or design choices as they stood before implementation. |
+| `COMPLETED_CHRONOLOGY` | Strategy And Failure History; Implementation And QA Chronology; Completed Implementation Sequence; Flat Done Ledger | Records completed work in past tense. |
+| `VALIDATION_EVIDENCE` | Historical Falsifier Result; Completed Product Validation; Validation Evidence; Artifact Identity Chronology | Records observed proof and exact outcomes. |
+| `MANUAL_CURRENT` | Decisions for Review; Blockers; Optional Operator-Owned Windows Checkpoint; Manual Blocker And Bypass Ledger; Local Handoff | Describes present manual, external, or handoff state. |
+| `FUTURE_EXCLUDED` | Expansion Options | Records explicitly excluded possible later work. |
+
+Final truth comes from upstream/gitlink/pins `ef0d4a3c709b22de11ef8b722e325227d17ff196`, stamped version `1.18.13-avalonia.dev`, final `linux-x64` artifact evidence, and the `CURRENT_FINAL` sections below. Historical identities, pre-fix mechanics, instructions, and candidates never override those sources.
+
 ## Decisions for Review
 
-- none. The accepted realization refines the initial creation-only claim into one processor-private `ToolCallSlot` lifecycle owner per call identity. It synchronously owns creation, admitted facts, every same-call read/modify/write, terminal settlement, and cleanup behind an independent semaphore while distinct identities remain parallel.
+Temporal role: **MANUAL_CURRENT**.
+
+- none.
 
 ## Blockers
 
+Temporal role: **MANUAL_CURRENT**.
+
 - none for implementation, WSL-owned deterministic/source/artifact validation, or local handoff.
-- A sanitized capture from the reported Windows run is unavailable. It would confirm whether that occurrence used this exact interleaving rather than another malformed producer sequence, but source history proves the race exists and the deterministic falsifier below can establish the repair.
+- A sanitized capture from the reported Windows run is unavailable. It would confirm whether that occurrence used this exact interleaving rather than another malformed producer sequence, but source history proved the race existed and the deterministic falsifier established the repair.
 - Windows-native Zellij visual confirmation is operator-owned and will be reported `not run` unless separately performed; it is not a local implementation blocker.
 
 ## Goal
 
+Temporal role: **NORMATIVE_ACCEPTANCE**.
+
 Ensure concurrent stream observation and tool execute-before registration for one logical tool call create exactly one durable OpenCode tool part, so that part alone transitions through `Pending`/`Running` to `Completed` or `Error`, cleanup can always settle it, completed child aggregation can publish the correct `↳ N toolcalls` summary, and Runtime does not remain in `Using tools` because of an unreachable orphan Pending row.
 
-## Baseline And Root Cause
+## Historical Pre-Fix Baseline And Root Cause
 
-- Parent comparison authority begins at merge-base `29bec18accc96f3e983f6bb239c86f17f3fec2a5`; `125021dbde61ac69221ac40ac545f3954ceff034` is the inherited pre-fix parent baseline, while `fc24465d468f6c2069e2b3d4a02e9bffc962d621` is the final product/artifact candidate before this docs-only correction.
-- The merge-base selected sidecar was `fd6c4532ff4e4400ccf4aa2f2cd9a360cc095745`; `e01919439dd1dc9098363ca7e1740c2150fc6f94` is the inherited pre-fix selected-sidecar baseline, while final selected upstream/gitlink remains `ef0d4a3c709b22de11ef8b722e325227d17ff196`.
-- The race predates the parent branch. Pre-baseline commit `7e9b8598822094a95313fbb4bd2c5f1f808daa79` added execute-before `registerToolCall(...)` use over the pre-existing check-then-create mechanism; current source preserves both legitimate producers.
-- `upstream/opencode/packages/opencode/src/session/llm/ai-sdk.ts` publishes streamed tool-call facts. `upstream/opencode/packages/opencode/src/session/tools.ts` independently calls `registerToolCall(...)` before plugin/tool execution so metadata and progress have a durable owner.
-- Both paths enter `SessionProcessor.ensureToolCall(...)`. Its current missing-entry path awaits durable `session.updatePart(...)` before publishing `ctx.toolcalls[callID]`. Two callers can therefore both observe absence, create different `PartID`s for the same assistant message/call, and overwrite the in-memory map entry.
-- Settlement and cleanup visit only the surviving map entry. The overwritten durable part can remain `Pending` even when its sibling reaches `Completed`.
-- Runtime correctly retains persisted source rows and treats any Pending/Running row as active. The orphan therefore produces stale `Using tools`.
-- Completed child aggregation correctly rejects two distinct parts for one `{ messageId, callId }` as `call-conflict`. That private failure produces no final count receipt, so Controls correctly omits `↳ N toolcalls`.
-- Commit `125021dbde61ac69221ac40ac545f3954ceff034` is defensive presentation containment only: it prevents duplicate block identities from crashing Controls while preserving source order and data. It must remain; it is not the producer repair.
+Temporal role: **HISTORICAL_PRE_FIX**.
+
+- Parent comparison authority began at merge-base `29bec18accc96f3e983f6bb239c86f17f3fec2a5`; `125021dbde61ac69221ac40ac545f3954ceff034` was the inherited pre-fix parent baseline.
+- The merge-base selected sidecar was `fd6c4532ff4e4400ccf4aa2f2cd9a360cc095745`; `e01919439dd1dc9098363ca7e1740c2150fc6f94` was the inherited pre-fix selected-sidecar baseline.
+- The race predated the parent branch. Pre-baseline commit `7e9b8598822094a95313fbb4bd2c5f1f808daa79` added execute-before `registerToolCall(...)` use over the pre-existing check-then-create mechanism.
+- The two legitimate producers were streamed tool-call facts from `upstream/opencode/packages/opencode/src/session/llm/ai-sdk.ts` and execute-before `registerToolCall(...)` from `upstream/opencode/packages/opencode/src/session/tools.ts`.
+- In that inherited baseline, both paths entered `SessionProcessor.ensureToolCall(...)`; its missing-entry path awaited durable `session.updatePart(...)` before it published `ctx.toolcalls[callID]`. Two callers could both observe absence, create different `PartID`s for the same assistant message/call, and overwrite the in-memory map entry.
+- Settlement and cleanup visited only the surviving map entry. The overwritten durable part could remain `Pending` even when its sibling reached `Completed`.
+- Runtime retained the persisted source rows and treated any Pending/Running row as active, so the orphan produced stale `Using tools`.
+- Completed child aggregation rejected two distinct parts for one `{ messageId, callId }` as `call-conflict`. That private failure produced no final count receipt, so Controls omitted `↳ N toolcalls`.
+- Commit `125021dbde61ac69221ac40ac545f3954ceff034` provided defensive presentation containment only: it prevented duplicate block identities from crashing Controls while preserving source order and data. It was not the producer repair.
+
+## Final Producer Paths
+
+Temporal role: **CURRENT_FINAL**.
+
+Final source preserves both legitimate producers: AI SDK/provider streaming publishes tool-call facts, and `SessionTools.resolve(...)` registers the call before plugin/tool execution so metadata and progress have a durable target. Both paths now converge on the processor-owned per-call slot described below.
 
 ## Required Observable Behavior
+
+Temporal role: **NORMATIVE_ACCEPTANCE**.
 
 | ID | Acceptance |
 | --- | --- |
@@ -50,60 +89,83 @@ Ensure concurrent stream observation and tool execute-before registration for on
 | A10 | Runtime's `call-conflict` validation, source-row preservation, status derivation, Controls duplicate-safe rendering, existing Task grammar, focus/expansion behavior, and accessibility surfaces remain unchanged. |
 | A11 | Selected source gitlink, Runtime pin, SidecarEnsure pin, stamped dev version, current-RID artifact provenance, and documentation all agree on the final upstream repair commit before local handoff. |
 
-## End-To-End Mechanism And Ownership
+## Final End-To-End Mechanism And Ownership
+
+Temporal role: **CURRENT_FINAL**.
 
 1. **Provider/adapter producer:** AI SDK/provider streaming supplies one logical call identity and stream lifecycle. No provider-specific alias or fallback is added for this race.
 2. **Tool execution producer:** `SessionTools.resolve(...)` registers the call before plugin/tool execution so execution metadata has a durable target. All existing registration sites remain on this path.
-3. **Atomic source-of-truth owner:** `SessionProcessor` owns one in-flight or created durable part per assistant-message/call identity. It must publish the creation claim before any effectful persistence gap, share its result among same-call callers, and retire the claim only under defined success/failure/settlement behavior.
-4. **Persistence owner:** `Session.updatePart(...)` persists one part identity whose state is updated in place. No database migration or second reconciliation store is needed.
+3. **Atomic source-of-truth owner:** `SessionProcessor` owns one in-flight or created durable part per assistant-message/call identity. It publishes the slot synchronously before any effectful persistence gap, shares its creation result among same-call callers, and retires an exact failed pre-commit slot or a settled slot under its defined lifecycle.
+4. **Persistence owner:** `Session.updatePart(...)` persists one part identity whose state is updated in place. The final realization uses no database migration or second reconciliation store.
 5. **Settlement owner:** normal result, error, interruption, retry, and cleanup operate on that one map-owned part; no orphan scan or terminal deduplication fallback is added.
 6. **Runtime consumer:** Runtime continues to parse and retain persisted rows, derive active status, and reject conflicting identities. It does not repair producer corruption or deduplicate transcript data.
-7. **Controls consumer:** Controls keeps the current one-row/two-line Task presentation and duplicate-safe crash containment. No visible chrome or affordance changes are planned.
-8. **Proof owner:** upstream deterministic collision tests prove atomic creation and distinct-call parallelism; selected-artifact Runtime proof demonstrates the committed gitlink contains the repair and yields terminal status plus the correct count.
+7. **Controls consumer:** Controls keeps its one-row/two-line Task presentation and duplicate-safe crash containment. This repair made no visible chrome or affordance change.
+8. **Proof owner:** upstream deterministic collision tests proved atomic creation and distinct-call parallelism; selected-artifact Runtime proof demonstrated that the committed gitlink contains the repair and yields terminal status plus the correct count.
 
-## Selected Strategy
+## Historical Initial Selected Strategy
 
-Introduce one `SessionProcessor`-local, per-call single-flight creation owner around `ensureToolCall(...)`:
+Temporal role: **HISTORICAL_INSTRUCTION**.
 
-1. Atomically claim the missing call identity before awaiting durable creation.
-2. Let concurrent same-call callers await/reuse the claimed creation result.
-3. Keep different call identities independent and concurrently creatable.
-4. Publish exactly one created part into the existing tool-call state used by update, result, error, and cleanup.
-5. Merge the existing allowed late provider-executed enrichment onto that part.
-6. On creation failure/cancellation, settle every waiter consistently and remove only that failed claim so a later valid attempt is not poisoned.
-7. Reject contradictory same-call tool names rather than creating a second part or selecting by arrival order.
+The initial strategy proposed one `SessionProcessor`-local, per-call single-flight creation owner around `ensureToolCall(...)`:
 
-The exact Effect synchronization primitive and internal state representation remain implementation choices. The locked semantics are per-call claim-before-await, shared outcome, distinct-call parallelism, and one durable part.
+1. It would atomically claim the missing call identity before awaiting durable creation.
+2. Concurrent same-call callers would await or reuse the claimed creation result.
+3. Different call identities would remain independent and concurrently creatable.
+4. Exactly one created part would enter the existing tool-call state used by update, result, error, and cleanup.
+5. Existing allowed late provider-executed enrichment would merge onto that part.
+6. Creation failure or cancellation would settle every waiter consistently and remove only that failed claim so a later valid attempt was not poisoned.
+7. Contradictory same-call tool names would fail closed rather than create a second part or select by arrival order.
 
-### Accepted Realization Refinement And Strategy History
+At that stage, the exact Effect synchronization primitive and internal state representation were undecided. They are no longer undecided: the final accepted realization uses the `ToolCallSlot`, Deferred, and per-slot semaphore mechanism documented in the next section.
+
+## Final Accepted Realization
+
+Temporal role: **CURRENT_FINAL**.
+
+- The final realization is one private `ToolCallSlot` per call ID with synchronously published ownership, shared `created`/`done` Deferreds, one per-slot semaphore, lifecycle state, durable coordinates, authoritative/provisional tool-name facts, and monotonic `providerExecuted` enrichment.
+- It refines the initial creation-only claim into one processor-private lifecycle owner per call identity. It synchronously owns creation, admitted facts, every same-call read/modify/write, terminal settlement, and cleanup behind an independent semaphore while distinct identities remain parallel.
+- Creation is uninterruptibly masked through durable publication; waiters remain interruptible. A pre-commit failure retires only the exact slot, settles all waiters with the same failure, and permits a later ordinary attempt. A successful slot remains reachable through terminal settlement until cleanup fences and removes it.
+- All same-call full-part reads/writes, Running transition, progress, result/error, abort, and cleanup serialize through the slot. Distinct call IDs own distinct semaphores; no session/global lock, retry, polling, fallback, or downstream deduplication exists in the repair.
+- Streamed `tool-input-*` names are provisional because AI SDK repair can redirect an unknown provider tool to the authoritative `invalid` execution target. Execute-before registration and final `tool-call` names remain authoritative; contradictory authoritative names fail closed.
+- Live Task prompt ops validate the bound assistant session/message, run the existing child-session/prompt/parent-part transaction under the call slot, return the exact persisted parent part, and update slot coordinates before later title/metadata/progress/terminal writes. The legacy subtask path keeps one narrow local owner adapter because it creates its Task part outside a live processor.
+
+## Strategy And Failure History
+
+Temporal role: **COMPLETED_CHRONOLOGY**.
 
 - Implementation strategy generation 1 initially used a split creation-only claim. One canonical source completion claim was disproved because post-commit interruption and concurrent stale full-part writes remained reachable.
-- The coordinator-triggered Reduction Check selected reimplementation of only the affected ownership mechanism from the stable baseline. The accepted realization is one private `ToolCallSlot` per call ID with synchronously published ownership, shared `created`/`done` Deferreds, one per-slot semaphore, lifecycle state, durable coordinates, authoritative/provisional tool-name facts, and monotonic `providerExecuted` enrichment.
-- Creation is uninterruptibly masked through durable publication; waiters remain interruptible. A pre-commit failure retires only the exact slot, settles all waiters with the same failure, and permits a later ordinary attempt. A successful slot remains reachable through terminal settlement until cleanup fences and removes it.
-- All same-call full-part reads/writes, Running transition, progress, result/error, abort, and cleanup serialize through the slot. Distinct call IDs own distinct semaphores; no session/global lock, retry, polling, fallback, or downstream deduplication was added.
-- Streamed `tool-input-*` names are provisional because AI SDK repair can redirect an unknown provider tool to the authoritative `invalid` execution target. Execute-before registration and final `tool-call` names remain authoritative; contradictory authoritative names fail closed.
-- Exact selected-artifact Task parity reached one omitted same-mechanism writer: transactional Task admission updated the processor-owned parent part directly. The triggered Reduction Check retained the slot strategy and admitted one internal `Handle.admitToolCall`/`TaskPromptOps.admitToolCall` handoff. Live prompt ops validate the bound assistant session/message, run the existing child-session/prompt/parent-part transaction under the call slot, return the exact persisted parent part, and update slot coordinates before later title/metadata/progress/terminal writes. The legacy subtask path keeps one narrow local owner adapter because it creates its Task part outside a live processor. No second owner, public API, alternate transaction, retry, polling, fallback, or global lock was added.
+- The coordinator-triggered Reduction Check selected reimplementation of only the affected ownership mechanism from the stable baseline, producing the final `ToolCallSlot` realization above.
+- Exact selected-artifact Task parity later reached one omitted same-mechanism writer: transactional Task admission had updated the processor-owned parent part directly. The triggered Reduction Check retained the then-current slot strategy and admitted one internal `Handle.admitToolCall`/`TaskPromptOps.admitToolCall` handoff. No second owner, public API, alternate transaction, retry, polling, fallback, or global lock was added.
+- QA strategy generation 1 attempt 1 made one counted A11 documentation completion-claim/review failure by presenting inherited pre-fix identities as current.
+- QA strategy generation 1 attempt 2 made a second counted A11 documentation completion-claim/review failure: its phrase-level mechanical checks passed, but semantic review found equivalent present-tense pre-fix mechanics, historical instructions, and mixed temporal ownership.
+- Authorized root-cause investigation barrier 1 found that the active plan lacked an explicit temporal source of truth. It authorized QA strategy generation 2 with within-generation failure count reset to zero, lifetime history preserved, and a statement-level temporal-role inventory as authority. No human decision or blocker remained.
 
 ## Implementation And QA Chronology
+
+Temporal role: **COMPLETED_CHRONOLOGY**.
 
 1. The inherited processor candidate was inspected in full with the actual `SessionProcessor`, `SessionTools`, AI SDK adapter, persistence, Runtime, and Controls consumers.
 2. The deterministic same-call barrier was added against actual processor/session persistence. A reversible processor-only stash restored baseline `e01919439dd1dc9098363ca7e1740c2150fc6f94`; the test failed with two persisted rows, then the exact inherited candidate was restored by verified patch digest and the test passed with one row/shared part ID. The adjacent different-ID test observed both creations enter independently.
 3. Focused QA added creation-failure sharing/retry, post-commit creator interruption, joiner cancellation, callback-defect semaphore release, authoritative conflict, missing durable part, provider-executed/provisional-name reconciliation, terminal metadata merge, and existing cleanup/error coverage.
 4. Owning prompt tests exposed one real regression: AI SDK's intentional `invalid` repair target conflicted with provisional streamed input name `first`. The source was repaired by treating every `tool-input-*` name as provisional until execute-before or final `tool-call` authority. Both exact continuation failures then passed.
-5. Upstream source and tests were formatted, package typecheck passed, processor tests passed 25/25, and the serialized owning selection passed 139 with one expected skip. Later broad reruns exposed unrelated timing/shared-fixture failures; each exact failed test passed on immediate rerun, and the previously complete serialized owning selection remains the current broad upstream proof.
+5. Upstream source and tests were formatted, package typecheck passed, processor tests passed 25/25, and the serialized owning selection passed 139 with one expected skip. Later broad reruns exposed unrelated timing/shared-fixture failures; each exact failed test passed on immediate rerun, and the complete serialized owning selection became the accepted broad upstream proof.
 6. Upstream commit `353b5b278d0c8f66332478dd05f85b10c39f6eb2` (`fix(opencode): make tool registration atomic`) was created cleanly on `avalonia/opencode-1-18-13`; publication was not requested.
-7. Exact selected-artifact Task parity then reached a same-mechanism sibling: the Task admission transaction rewrote the processor-owned parent part outside the slot gate. The coordinator-triggered Reduction Check selected patching the current strategy with one internal gate-bound admission callback; subtraction and reimplementation were rejected.
-8. Additive upstream commit `ef0d4a3c709b22de11ef8b722e325227d17ff196` (`fix(opencode): gate task admission by tool call`) binds live Task prompt ops to the active processor handle, executes the existing child-session/prompt/parent-part transaction under that call's slot, adopts the exact persisted part coordinates, preserves authoritative Task input, and adds callback-failure/coordinate-handoff plus Task transaction proof.
+7. Exact selected-artifact Task parity then reached a same-mechanism sibling: the Task admission transaction rewrote the processor-owned parent part outside the slot gate. The coordinator-triggered Reduction Check selected patching the then-current strategy with one internal gate-bound admission callback; subtraction and reimplementation were rejected.
+8. Additive upstream commit `ef0d4a3c709b22de11ef8b722e325227d17ff196` (`fix(opencode): gate task admission by tool call`) bound live Task prompt ops to the active processor handle, executed the existing child-session/prompt/parent-part transaction under that call's slot, adopted the exact persisted part coordinates, preserved authoritative Task input, and added callback-failure/coordinate-handoff plus Task transaction proof.
 9. The transferred test seam initially failed typecheck because `MessageV2.get(...)` leaked `NotFoundError` and `Database.Service`. The repaired helper captures the actual test database, closes `NotFound` as a defect, and requires one exact persisted Task part before admission. Typecheck then passed; two Task error-string expectations failed and passed exact reruns after the pre-existing fail-closed text was retained.
 10. The additive six-file owning selection first failed one timing/shared-fixture case (`prompt submitted during an active run is included in the next LLM input`, one observed LLM call instead of two). Its exact rerun passed 1/1 without source mutation, then the complete six-file selection passed 192 with two expected skips. This failed-then-passed result is retained rather than dismissed.
-11. Parent provisional commit `99a89ecb6e5791cbf67312717686794c047ce6e4` (`chore: select atomic tool sidecar`) recorded the initial upstream commit. Additive parent realignment commit `e932413c7bb8d359f04bcee78f57ae056a6f8784` (`chore: select task admission sidecar`) records final upstream `ef0d4a3c709b22de11ef8b722e325227d17ff196`, both operational pins, and current selected-source docs.
+11. Parent provisional commit `99a89ecb6e5791cbf67312717686794c047ce6e4` (`chore: select atomic tool sidecar`) recorded the initial upstream commit. Additive parent realignment commit `e932413c7bb8d359f04bcee78f57ae056a6f8784` (`chore: select task admission sidecar`) recorded final upstream `ef0d4a3c709b22de11ef8b722e325227d17ff196`, both operational pins, and the selected-source docs updated in that phase.
 12. Fresh source-workspace-cold provisioning produced the final `linux-x64` app-local/override artifact for `1.18.13-avalonia.dev`: executable SHA-256 `0f1385177d0d3a4d019bc93362de5aa627f0cfdf31fd66682c5c5270920fc230`, size `180766848`, mode `755`. The detached authority and app-local stamp both identify final upstream/gitlink `ef0d4a3c709b22de11ef8b722e325227d17ff196`.
 13. Exact selected-artifact Task parity passed through persisted-row assertions for fresh and resumed calls: one unique terminal row per logical call, terminal Runtime `Ready`, visible running/final Controls summary, exact one-tool count per invocation, and no stale active sibling. The unchanged Runtime `call-conflict` guard passed separately; `Risk=RuntimeSidecar` passed 70/70.
 14. Final parent regression passed: SidecarEnsure-focused 350 with one Windows-only skip, resolver/gitlink identity 10/10, canonical fast 2,531 with eight expected skips, and serialized solution rebuild with zero warnings/errors. Implementation generation 1 retains one counted completion-claim/review disproof from the earlier creation-only realization.
 15. QA strategy generation 1 attempt 1 ended with one counted completion-claim/review failure: its canonical receipt claimed all documentation current, while complete review disproved only A11 because the baseline bullets still called inherited pre-fix parent `125021dbde61ac69221ac40ac545f3954ceff034` and selected sidecar `e01919439dd1dc9098363ca7e1740c2150fc6f94` the current candidates.
-16. QA strategy generation 1 attempt 2 is the docs-only correction: it labels those inherited identities historically, records parent `fc24465d468f6c2069e2b3d4a02e9bffc962d621` as final before the correction, retains final upstream/gitlink `ef0d4a3c709b22de11ef8b722e325227d17ff196`, and qualifies slot ownership as processor-backed while preserving the legacy no-live-processor subtask adapter. Product source, tests, pins, gitlink, version, RID, and artifact remain unchanged, so product build/tests/provisioning are not applicable and were not rerun.
+16. QA strategy generation 1 attempt 2 made phrase-level corrections, labeled the inherited identities historically, recorded parent `fc24465d468f6c2069e2b3d4a02e9bffc962d621` as final before that correction, retained final upstream/gitlink `ef0d4a3c709b22de11ef8b722e325227d17ff196`, and qualified slot ownership as processor-backed while preserving the legacy no-live-processor subtask adapter. Its mechanical docs checks passed, but complete semantic review found remaining present-tense pre-fix mechanics and pending-looking historical instructions; that canonical completion claim was disproved and counted as QA documentation failure 2.
+17. Authorized root-cause investigation barrier 1 inventoried the whole plan and found temporal-role mixing as the root cause. It rejected another phrase-replacement list and authorized generation 2's section-level temporal source of truth, statement classification, final-source agreement review, and additive docs-only commit.
+18. QA strategy generation 2 attempt 1 restructured every plan section under exactly one temporal role, converted historical mechanics and instructions to past tense, reclassified the earlier version-lock evidence, and preserved the accepted final realization, exact proof, artifact chronology, ledgers, failure counts, and local-only state. Product source, tests, pins, gitlink, version, RID, and artifact remained unchanged, so product build/tests/provisioning were not applicable and were not rerun.
 
 ## Rejected Alternatives
+
+Temporal role: **NORMATIVE_ACCEPTANCE**.
 
 | Alternative | Disposition | Reason |
 | --- | --- | --- |
@@ -116,67 +178,77 @@ The exact Effect synchronization primitive and internal state representation rem
 | Poll/refresh/retry after stale `Using tools` | Reject | Adds a second correctness path instead of repairing durable creation. |
 | Remove the Controls duplicate-safe crash guard | Reject | Defensive rendering remains necessary for malformed/external/historical inputs even after the supported producer is repaired. |
 
-## Earliest Falsifying Proof
+## Historical Falsifier Specification
 
-Before pin, Runtime, broad edge-case, documentation, or artifact expansion, add one deterministic upstream processor test in `upstream/opencode/packages/opencode/test/session/processor-effect.test.ts` (or the narrow existing processor test owner selected by current test structure):
+Temporal role: **HISTORICAL_INSTRUCTION**.
 
-1. Drive one AI SDK streamed `tool-call(C)` and the matching execute-before `registerToolCall(C)` into the same `SessionProcessor`.
-2. Use a deterministic barrier at the creation boundary so both producers overlap; do not depend on timing, sleep, provider nondeterminism, or an LLM.
-3. Release both, complete the tool, and let processor cleanup finish.
-4. Assert exactly one persisted tool part for `{ assistantMessageId, C }`, one stable part id across status updates, terminal status, and zero Pending/Running siblings.
+Before pin, Runtime, broad edge-case, documentation, or artifact expansion, the plan required one deterministic upstream processor test in `upstream/opencode/packages/opencode/test/session/processor-effect.test.ts`, the narrow processor test owner selected at that time:
 
-Current code predicts two durable parts are possible under the forced overlap. If this test does not fail before the repair, stop and re-open the causal assumption rather than adding synchronization or downstream work.
+1. It would drive one AI SDK streamed `tool-call(C)` and the matching execute-before `registerToolCall(C)` into the same `SessionProcessor`.
+2. It would use a deterministic barrier at the creation boundary so both producers overlapped, without timing, sleep, provider nondeterminism, or an LLM.
+3. It would release both, complete the tool, and let processor cleanup finish.
+4. It would assert exactly one persisted tool part for `{ assistantMessageId, C }`, one stable part id across status updates, terminal status, and zero Pending/Running siblings.
 
-A directly adjacent proof must also gate performance semantics: force two different call identities to overlap and establish that both creations can enter independently before either is released. Do not introduce or assert a wall-clock performance threshold.
+The inherited pre-fix baseline predicted that two durable parts were possible under the forced overlap. The instruction required stopping and reopening the causal assumption if that baseline did not fail before the repair rather than adding synchronization or downstream work.
 
-## Implementation Sequence
+The adjacent specification also required two different call identities to overlap and establish that both creations could enter independently before either was released, without introducing or asserting a wall-clock performance threshold.
 
-### Phase 1 — Upstream focused falsifier
+## Historical Falsifier Result
 
-Affected tests:
+Temporal role: **VALIDATION_EVIDENCE**.
+
+The deterministic barrier demonstrated the inherited pre-fix defect with two persisted rows. Against the repaired source it passed with one row and one shared part ID, while the adjacent different-ID proof observed both creations enter independently. This was the earliest representative focused proof and permitted the remaining lifecycle and artifact proof to proceed.
+
+## Completed Implementation Sequence
+
+Temporal role: **COMPLETED_CHRONOLOGY**.
+
+### Phase 1 — Upstream focused falsifier completed
+
+The affected tests were:
 
 - `upstream/opencode/packages/opencode/test/session/processor-effect.test.ts`
-- existing local test fixture/helper files only if the current processor test owner cannot deterministically coordinate the two producers without duplication
+- its existing local fixture/helper seam needed to coordinate the two producers without duplicating processor logic
 
-Work:
+Completed work:
 
-1. Add the forced same-call dual-producer collision test and prove it fails on current source for duplicate durable creation or orphan Pending state.
-2. Add the distinct-call overlap test to lock non-global serialization.
-3. Reuse actual `SessionProcessor`, persistence, AI SDK tool execution wrapper, and `SessionTools` registration path; do not reproduce `ensureToolCall` logic in a mock test.
+1. The forced same-call dual-producer collision test was added and failed against inherited pre-fix source with duplicate durable creation.
+2. The distinct-call overlap test was added to lock non-global serialization.
+3. The proof reused actual `SessionProcessor` and persistence behavior rather than reproducing `ensureToolCall` logic in a mock test.
 
-### Phase 2 — Upstream atomic creation repair
+### Phase 2 — Upstream atomic creation repair completed
 
-Affected source:
+The affected source was:
 
 - `upstream/opencode/packages/opencode/src/session/processor.ts`
-- `upstream/opencode/packages/opencode/src/session/tools.ts` only if caller contract typing or contradictory-name propagation must be clarified; do not move ownership out of `SessionProcessor`
+- the existing callers and the directly reached Task admission handoff under `upstream/opencode/packages/opencode/src/session/`, while ownership remained in `SessionProcessor`
 
-Work:
+Completed work:
 
-1. Implement the per-call creation claim and shared outcome in the processor.
-2. Keep the existing `registerToolCall`, streamed `tool-input-*`/`tool-call`, update, complete, fail, and cleanup callers on one owner.
-3. Preserve provider-executed enrichment and richer state updates.
-4. Define failure/cancellation retirement so no waiter hangs and no partial map/claim survives.
-5. Fail closed on contradictory same-call identity facts.
-6. Keep different calls fully independent; add no new cap, timeout, queue, retry, or global lock.
-7. Run the focused collision, distinct-call, ordinary completion, cleanup/interruption, retry, and tool-suite siblings before broader upstream validation.
+1. The processor gained the per-call slot, shared creation outcome, and lifecycle owner.
+2. Existing `registerToolCall`, streamed `tool-input-*`/`tool-call`, update, complete, fail, and cleanup callers converged on that owner.
+3. Provider-executed enrichment and richer state updates were preserved.
+4. Failure/cancellation retirement was implemented so no waiter hung and no partial map/slot survived a pre-commit failure.
+5. Contradictory authoritative same-call identity facts failed closed.
+6. Different calls remained independent, with no new cap, timeout, queue, retry, or global lock.
+7. Focused collision, distinct-call, ordinary completion, cleanup/interruption, retry, and tool-suite sibling proof preceded broader upstream validation.
 
-### Phase 3 — Parent integration and exact pin alignment
+### Phase 3 — Parent integration and exact pin alignment completed
 
 After clean focused upstream proof:
 
-1. Commit the upstream repair on the retained local `avalonia/opencode-1-18-13` lineage.
-2. Record that exact commit in the parent gitlink.
-3. Update both operational pins:
+1. The upstream repair was committed on the retained local `avalonia/opencode-1-18-13` lineage.
+2. The parent gitlink recorded the exact commit.
+3. Both operational pins were updated:
    - `src/OpenCodeAvalonia.Runtime/OpenCodeRuntimeSidecarResolver.cs`
    - `tools/OpenCodeAvalonia.SidecarEnsure/Program.cs`
-4. Update all current selected-source documentation that names `e01919439dd1dc9098363ca7e1740c2150fc6f94`; retain stamped version `1.18.13-avalonia.dev` unless implementation evidence reaches a version contract requiring otherwise.
-5. Update controlled pin/gitlink/provenance tests and stale exact-SHA fixtures.
-6. Create a local parent candidate before SidecarEnsure provisioning; lack of publication is not a local blocker.
+4. Selected-source documentation moved from historical `e01919439dd1dc9098363ca7e1740c2150fc6f94` to final `ef0d4a3c709b22de11ef8b722e325227d17ff196`; stamped version `1.18.13-avalonia.dev` remained unchanged.
+5. Controlled pin/gitlink/provenance tests and stale exact-SHA fixtures were updated.
+6. A local parent commit was created before SidecarEnsure provisioning; publication was not required for local proof.
 
-### Phase 4 — Downstream proof without workaround
+### Phase 4 — Downstream proof without workaround completed
 
-Affected parent tests/docs, as reached:
+The reached parent tests/docs were:
 
 - selected custom-sidecar task parity coverage in `tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeRuntimeSmokeTests.cs`
 - focused resolver/SidecarEnsure identity tests
@@ -184,14 +256,16 @@ Affected parent tests/docs, as reached:
 - selected-source policy/reference documents reached by the pin change
 - this plan's validation and artifact ledger during implementation/QA
 
-Work:
+Completed work:
 
-1. Extend the existing deterministic selected-artifact Task route only as needed to assert one persisted/normalized child tool row per logical call, terminal `Ready`, no stale Pending/Running row, and the exact final count.
-2. Preserve Runtime `call-conflict` rejection and Controls source-preserving rendering; do not add C# production repair logic.
-3. Force-build and stage the exact committed selected source, then run the selected-artifact route through production Runtime.
-4. Update current-state truth to identify atomic tool registration as upstream ownership and the C# crash guard as retained defensive containment.
+1. The existing deterministic selected-artifact Task route asserted one persisted/normalized child tool row per logical call, terminal `Ready`, no stale Pending/Running row, and the exact final count.
+2. Runtime `call-conflict` rejection and Controls source-preserving rendering were preserved without C# production repair logic.
+3. The exact committed selected source was force-built and staged, then exercised through production Runtime.
+4. Current-state truth was updated to identify atomic tool registration as upstream ownership and the C# crash guard as retained defensive containment.
 
-## Same-Mechanism Sibling Inventory
+## Same-Mechanism Closure Inventory
+
+Temporal role: **CURRENT_FINAL**.
 
 - ordinary registry tools registered at `SessionTools.resolve(...)`
 - MCP resource list/list-template/read wrappers that call `registerToolCall(...)`
@@ -207,28 +281,39 @@ Work:
 
 Structurally similar prompt, reasoning, text, compaction, todo, and Task-parent provenance mechanisms are excluded because they do not share the dual-producer tool-part creation race.
 
-## Validation Plan
+## Proof Boundary
 
-Report every command as `passed`, `failed`, `timed out`, `not run`, `blocked`, or `not applicable`.
+Temporal role: **NORMATIVE_ACCEPTANCE**.
 
-1. **Focused upstream falsifier and repair:** run the exact processor collision test, then its distinct-call and directly reached completion/cleanup/retry siblings from `upstream/opencode/packages/opencode`.
-2. **Upstream package validation:** run the owning session/processor/tool test selection and package typecheck/build route required by upstream authority.
-3. **Parent pin/identity proof:** run focused resolver, SidecarEnsure, gitlink, stamp, and source-identity tests.
-4. **Exact selected-source provisioning:** after upstream and parent candidate commits, run the repository's forced source-workspace-cold SidecarEnsure command from `docs/playbooks/test-selection.md`.
-5. **Selected-artifact behavior:** run the exact deterministic custom-sidecar Task parity test and `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=RuntimeSidecar"`.
-6. **Parent regression:** run `bash scripts/run-fast-tests.sh`.
-7. **Build:** run a serialized solution build/rebuild appropriate to final touched files and require zero warnings/errors.
-8. **Hygiene:** verify parent/submodule status, final gitlink and both pins, conflict markers, `git diff --check`, selected-source stale SHA wording, generated/provenance artifacts, and absence of credentials/raw local data.
-9. **Windows UI:** operator may reproduce the three-tool Scout scenario and confirm three terminal rows, `↳ 3 toolcalls`, and child `Ready`; report `not run` unless actually performed.
+Source tests and fake-server tests are supplemental. They do not replace current-RID exact selected-artifact proof. Validation outcomes use only `passed`, `failed`, `timed out`, `not run`, `blocked`, or `not applicable`.
 
-Source tests and fake-server tests are supplemental. They do not replace current-RID exact selected-artifact proof.
+## Completed Product Validation
 
-### Current Validation Evidence
+Temporal role: **VALIDATION_EVIDENCE**.
+
+1. **Focused upstream falsifier and repair:** the exact processor collision test ran, followed by its distinct-call and directly reached completion/cleanup/retry siblings from `upstream/opencode/packages/opencode`.
+2. **Upstream package validation:** the owning session/processor/tool selection and package typecheck/build route passed.
+3. **Parent pin/identity proof:** focused resolver, SidecarEnsure, gitlink, stamp, and source-identity tests passed.
+4. **Exact selected-source provisioning:** after upstream and parent commits, the repository's forced source-workspace-cold SidecarEnsure route ran.
+5. **Selected-artifact behavior:** the exact deterministic custom-sidecar Task parity test and `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=RuntimeSidecar"` passed.
+6. **Parent regression:** `bash scripts/run-fast-tests.sh` passed.
+7. **Build:** the serialized solution rebuild passed with zero warnings and zero errors.
+8. **Hygiene:** parent/submodule status, final gitlink and both pins, conflict markers, `git diff --check`, selected-source wording, generated/provenance artifacts, and absence of credentials/raw local data were reviewed.
+
+## Optional Operator-Owned Windows Checkpoint
+
+Temporal role: **MANUAL_CURRENT**.
+
+An operator may reproduce the three-tool Scout scenario and confirm three terminal rows, `↳ 3 toolcalls`, and child `Ready`. This optional Windows-native checkpoint is `not run`; WSL agents do not invoke Windows interop, and the checkpoint does not block the accepted automated product proof or local docs handoff.
+
+## Validation Evidence
+
+Temporal role: **VALIDATION_EVIDENCE**.
 
 | Command/check | Outcome |
 | --- | --- |
 | Baseline same-call deterministic falsifier | `failed` as expected: 1 test, expected one persisted part, received two. |
-| Candidate same-call plus distinct-call proof | `passed`: 2/2. |
+| Final-source same-call plus distinct-call proof | `passed`: 2/2. |
 | Focused lifecycle/failure/cancellation/conflict/provider matrix | `passed`: 9/9 before final consolidation. |
 | `bun test test/session/processor-effect.test.ts` | `passed`: 25/25, 125 assertions. |
 | `bun typecheck` from `upstream/opencode/packages/opencode` | `passed`. |
@@ -252,16 +337,20 @@ Source tests and fake-server tests are supplemental. They do not replace current
 | `Risk=RuntimeSidecar` | `passed`: 70/70 in 1m44s for the Runtime test project. |
 | Canonical fast suite | `passed`: 2,531 passed, 8 expected skips, 0 failed. The helper emitted per-project durations but no aggregate duration. |
 | Serialized solution rebuild | `passed`: 0 warnings, 0 errors in 35.06s. |
-| QA attempt 2 docs-only correction | `passed`: complete Markdown diff review, `git diff --check`, conflict-marker scan, and targeted current/historical SHA wording scans; product build/tests/artifact provisioning are `not applicable` because only Markdown changed and the final product tree, pins, gitlink, version/RID, and artifact remain unchanged. |
+| QA strategy generation 1 attempt 2 docs-only correction | `failed`: its complete Markdown diff review, `git diff --check`, conflict-marker scan, and targeted exact-SHA wording scans passed, but comprehensive semantic review found equivalent present-tense pre-fix mechanics and pending-looking historical instructions. This was counted QA documentation failure 2. |
+| Investigation barrier 1 | `passed`: comprehensive root-cause review identified mixed temporal ownership, rejected another reported-phrase replacement list, and authorized generation 2's statement-level inventory. |
+| QA strategy generation 2 attempt 1 temporal-currentness repair | `passed`: every plan section has exactly one role, full-plan and decision semantic review agrees with final source/current docs, historical version-lock evidence is reclassified, docs hygiene checks pass, and the additive containing commit records the repair. Product build/tests/artifact provisioning are `not applicable` because only Markdown changed and the final product tree, pins, gitlink, version/RID, and artifact remain unchanged. |
 
-### Artifact Identity Chronology
+## Artifact Identity Chronology
+
+Temporal role: **VALIDATION_EVIDENCE**.
 
 | Identity | Source/gitlink | Version/RID | Executable SHA-256 | Size/mode | Status |
 | --- | --- | --- | --- | --- | --- |
 | Provisional initial atomic artifact | `353b5b278d0c8f66332478dd05f85b10c39f6eb2` | `1.18.13-avalonia.dev` / `linux-x64` | `0583c1e97a1a7b74b4d47a9d707129bff79625b6d24c768a8bc9bdc332f05a32` | `180766848` / `755` | historical only; stale after additive upstream commit |
 | Final selected artifact | `ef0d4a3c709b22de11ef8b722e325227d17ff196` | `1.18.13-avalonia.dev` / `linux-x64` | `0f1385177d0d3a4d019bc93362de5aa627f0cfdf31fd66682c5c5270920fc230` | `180766848` / `755` | accepted local app-local/override proof with detached authority |
 
-Final ignored validation-artifact manifest, anchored by this plan for parent candidate `e932413c7bb8d359f04bcee78f57ae056a6f8784` and source/gitlink `ef0d4a3c709b22de11ef8b722e325227d17ff196`:
+Final ignored validation-artifact manifest, anchored by this plan for parent realignment commit `e932413c7bb8d359f04bcee78f57ae056a6f8784` and source/gitlink `ef0d4a3c709b22de11ef8b722e325227d17ff196`:
 
 | Snapshot path | SHA-256 | Size/mode/kind | Provenance and intended status |
 | --- | --- | --- | --- |
@@ -271,7 +360,9 @@ Final ignored validation-artifact manifest, anchored by this plan for parent can
 
 ## Flat Done Ledger
 
-- [x] Add and run the deterministic same-call collision falsifier against the current upstream source.
+Temporal role: **COMPLETED_CHRONOLOGY**.
+
+- [x] Add and run the deterministic same-call collision falsifier against the inherited pre-fix upstream baseline, then prove the final source passes it.
 - [x] Add distinct-call overlap proof that rejects global serialization.
 - [x] Implement one per-call claim/shared creation outcome in `SessionProcessor`.
 - [x] Preserve registration, enrichment, completion, error, retry, interruption, and cleanup siblings.
@@ -279,31 +370,41 @@ Final ignored validation-artifact manifest, anchored by this plan for parent can
 - [x] Pass focused and owning upstream tests/typecheck/build.
 - [x] Commit clean initial and additive upstream repairs on the retained `avalonia/opencode-1-18-13` lineage.
 - [x] Update parent gitlink, Runtime pin, SidecarEnsure pin, controlled fixtures, and selected-source docs.
-- [x] Create provisional and additive realignment parent candidates before artifact provisioning.
+- [x] Create provisional and additive realignment parent commits before artifact provisioning.
 - [x] Force-provision the exact committed current-RID sidecar and record source-workspace-cold provenance.
 - [x] Prove one-row terminal child behavior and exact count through the selected artifact and production Runtime.
 - [x] Pass `Risk=RuntimeSidecar`, canonical fast, serialized rebuild, and final hygiene.
 - [x] Update this plan with exact commands, outcomes, provisional/final artifact identities, commit chronology, failure history, and remaining manual status.
-- [x] Create the final local parent handoff commit; publication remains deferred until explicitly authorized.
-- [x] Correct the inherited baseline/current-candidate wording, record the counted QA attempt 1 documentation failure, and complete QA attempt 2 as a docs-only correction.
-- [x] Qualify current slot ownership as processor-backed while retaining the narrow legacy no-live-processor subtask adapter.
+- [x] Create the final local parent handoff commit without performing publication.
+- [x] Record QA strategy generation 1 attempts 1 and 2 as two counted documentation failures and preserve implementation generation 1's one counted source-strategy failure.
+- [x] Record investigation barrier 1's root cause and selected generation-2 route.
+- [x] Complete a statement/section temporal-role inventory with every plan section assigned exactly one of the eight roles.
+- [x] Semantically compare final source and directly reached current docs for slot ownership, Task admission, legacy adapter, identity, and publication agreement.
+- [x] Reclassify the version-lock decision's earlier published-parent and real-provider evidence as historical only.
 - [x] Pass docs-only diff, conflict-marker, targeted stale-wording/SHA, scope, and clean-state hygiene without rerunning unchanged product proof.
+- [x] Record the generation-2 temporal-currentness repair in its additive containing local docs commit.
 
 ## Manual Blocker And Bypass Ledger
+
+Temporal role: **MANUAL_CURRENT**.
 
 | Item | Current status | Required handling |
 | --- | --- | --- |
 | Sanitized failing Windows trace | unavailable; not a repair blocker | Do not read/copy credentials, prompts, arguments, outputs, paths, or personal data. If exact occurrence attribution is requested later, capture only stable opaque equality/order tokens, event source, part/call identity relation, status transition, and acquisition classification. |
 | Real provider/LLM invocation | not required | Deterministic source and selected-artifact fixtures are authoritative. Do not spend model calls or use an LLM judge to validate behavior. |
 | Windows-native Zellij visual check | not run | Optional operator checkpoint after automated closure; WSL agents must not invoke Windows interop. It does not block this scoped WSL completion. |
-| Local-only upstream commit/gitlink | complete local handoff state | Upstream source, parent integration, artifact proof, docs, validation, and local commits are complete without publication. Retain the worktree until authorized closeout. |
+| Local-only upstream commit/gitlink | complete local product/artifact and generation-2 docs handoff state | Upstream source, parent integration, artifact proof, generation-2 docs repair, validation evidence, and local commits are complete without publication. Coordinator acceptance is recorded externally. Retain the worktree until authorized closeout. |
 | Fallback/bypass | none authorized | Do not deduplicate downstream, weaken `call-conflict`, poll, retry, refresh, or suppress Pending rows to claim success. |
 
 ## Expansion Options
+
+Temporal role: **FUTURE_EXCLUDED**.
 
 - A bounded opaque producer diagnostic could be added later if deterministic proof passes but Windows occurrence attribution remains important. It is not part of the current fix and must not expose tool names, prompts, arguments, outputs, raw identifiers, provider/account data, paths, or credentials.
 - Broader upstream cleanup of tool lifecycle architecture is out of scope. Revisit only if new evidence directly disproves slot ownership or reaches another controlled same-part writer; the final focused, artifact, risk, and regression proof does not provide that evidence.
 
 ## Local Handoff
 
-The complete local upstream-plus-parent unit is retained in `/home/operator/source/repos/worktrees/sidecar-1-18-9-plan` on parent branch `ai/sidecar-1-18-9-plan` with upstream branch `avalonia/opencode-1-18-13`. Publication, merge to `origin/dev`, protected-root sync, and cleanup require a later explicit closeout instruction. The final containing parent commit identity and exact base-to-final delta are reported in the QA receipt because a commit cannot record its own hash.
+Temporal role: **MANUAL_CURRENT**.
+
+The complete local upstream-plus-parent product/artifact unit and the generation-2 documentation repair are committed in `/home/operator/source/repos/worktrees/sidecar-1-18-9-plan` on parent branch `ai/sidecar-1-18-9-plan`, with upstream branch `avalonia/opencode-1-18-13`. Coordinator acceptance and any independent review result are recorded externally rather than pre-claimed in this plan. Publication, merge to `origin/dev`, protected-root sync, and cleanup require a later explicit closeout instruction. The additive containing parent commit identity and exact base-to-final delta are reported in the QA receipt because a commit cannot record its own hash.
