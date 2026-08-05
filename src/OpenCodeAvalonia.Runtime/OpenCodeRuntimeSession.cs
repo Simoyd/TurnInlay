@@ -15715,6 +15715,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             VisibleContextHistoryRouteState = _routeSupport.VisibleContextHistory,
             CompactionRecallRouteState = _routeSupport.CompactionRecall,
             SessionCatalogRouteState = _routeSupport.SessionCatalog,
+            ProviderCatalogRouteState = bootstrapFacts.ProviderRouteState,
             AvailableModels = new ReadOnlyCollection<OpenCodeModelOption>(models.ToList()),
             CurrentModel = currentSelection,
             AvailableVariants = selected?.Variants ?? Array.Empty<string>(),
@@ -15772,7 +15773,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             agents.RouteState,
             commands.RouteState,
             provider.Models,
-            provider.ProviderDefaults,
+            provider.DefaultModel,
             agents.Agents,
             commands.Commands);
     }
@@ -15807,11 +15808,19 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 return ProviderBootstrapResult.Unknown;
             }
 
-            IReadOnlyDictionary<string, string> providerDefaults;
-            var models = selectedSidecarRoute
-                ? ParseSelectedSidecarProviderModels(document.RootElement, out providerDefaults)
-                : ParseProviderModels(document.RootElement, out providerDefaults);
-            return new ProviderBootstrapResult(OpenCodeRuntimeRouteSupport.Supported, models, providerDefaults);
+            IReadOnlyList<OpenCodeModelOption> models;
+            OpenCodeModelSelection? defaultModel;
+            if (selectedSidecarRoute)
+            {
+                models = ParseSelectedSidecarProviderModels(document.RootElement, out defaultModel);
+            }
+            else
+            {
+                models = ParseProviderModels(document.RootElement, out var providerDefaults);
+                defaultModel = ResolveDefaultModel(models, providerDefaults);
+            }
+
+            return new ProviderBootstrapResult(OpenCodeRuntimeRouteSupport.Supported, models, defaultModel);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -15984,12 +15993,13 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private static IReadOnlyList<OpenCodeModelOption> ParseSelectedSidecarProviderModels(
         JsonElement root,
-        out IReadOnlyDictionary<string, string> providerDefaults)
+        out OpenCodeModelSelection? defaultModel)
     {
         EnsureOnlyCompactProviderProperties(root, "root", "all", "connected", "default");
         if (!root.TryGetProperty("all", out var providers) || providers.ValueKind != JsonValueKind.Array
             || !root.TryGetProperty("connected", out var connected) || connected.ValueKind != JsonValueKind.Array
-            || !root.TryGetProperty("default", out var defaults) || defaults.ValueKind != JsonValueKind.Object)
+            || !root.TryGetProperty("default", out var defaultValue)
+            || defaultValue.ValueKind is not (JsonValueKind.Object or JsonValueKind.Null))
         {
             throw new InvalidOperationException("The /provider/runtime route returned an incompatible envelope.");
         }
@@ -16004,15 +16014,13 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             }
         }
 
-        var parsedDefaults = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var property in defaults.EnumerateObject())
+        OpenCodeModelSelection? parsedDefault = null;
+        if (defaultValue.ValueKind == JsonValueKind.Object)
         {
-            var providerId = ValidateCompactIdentity(property.Name, "default provider ID");
-            var modelId = ReadRequiredCompactIdentity(property.Value, "default model ID");
-            if (!connectedProviderIds.Contains(providerId) || !parsedDefaults.TryAdd(providerId, modelId))
-            {
-                throw new InvalidOperationException("The /provider/runtime route returned incompatible provider defaults.");
-            }
+            EnsureOnlyCompactProviderProperties(defaultValue, "default model", "providerID", "modelID");
+            parsedDefault = new OpenCodeModelSelection(
+                ReadRequiredCompactIdentity(defaultValue, "providerID", "default provider ID"),
+                ReadRequiredCompactIdentity(defaultValue, "modelID", "default model ID"));
         }
 
         var parsedModels = new List<OpenCodeModelOption>();
@@ -16088,12 +16096,17 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 }
 
                 EnsureOnlyCompactProviderProperties(limit, "model limit", "context");
-                if (!limit.TryGetProperty("context", out var context)
-                    || context.ValueKind != JsonValueKind.Number
-                    || !context.TryGetInt64(out var contextWindowTokens)
-                    || contextWindowTokens <= 0)
+                long? contextWindowTokens = null;
+                if (limit.TryGetProperty("context", out var context))
                 {
-                    throw new InvalidOperationException("The /provider/runtime route returned an incompatible context limit.");
+                    if (context.ValueKind != JsonValueKind.Number
+                        || !context.TryGetInt64(out var parsedContextWindowTokens)
+                        || parsedContextWindowTokens <= 0)
+                    {
+                        throw new InvalidOperationException("The /provider/runtime route returned an incompatible context limit.");
+                    }
+
+                    contextWindowTokens = parsedContextWindowTokens;
                 }
 
                 IReadOnlyList<string> variants = Array.Empty<string>();
@@ -16143,13 +16156,14 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         if (!providerModelIds.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(connectedProviderIds)
-            || parsedDefaults.Count != connectedProviderIds.Count
-            || parsedDefaults.Any(entry => !providerModelIds.TryGetValue(entry.Key, out var modelIds) || !modelIds.Contains(entry.Value)))
+            || parsedDefault is not null
+            && (!providerModelIds.TryGetValue(parsedDefault.ProviderId, out var defaultModelIds)
+                || !defaultModelIds.Contains(parsedDefault.ModelId)))
         {
-            throw new InvalidOperationException("The /provider/runtime route returned inconsistent connected-provider defaults.");
+            throw new InvalidOperationException("The /provider/runtime route returned inconsistent connected-provider facts.");
         }
 
-        providerDefaults = parsedDefaults;
+        defaultModel = parsedDefault;
         return parsedModels.ToReadOnly();
     }
 
@@ -16186,9 +16200,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private static void EnsureOnlyCompactProviderProperties(JsonElement element, string description, params string[] allowed)
     {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var property in element.EnumerateObject())
         {
-            if (!allowed.Contains(property.Name, StringComparer.Ordinal))
+            if (!allowed.Contains(property.Name, StringComparer.Ordinal) || !seen.Add(property.Name))
             {
                 throw new InvalidOperationException($"The /provider/runtime route returned an unexpected {description} property '{property.Name}'.");
             }
@@ -16230,6 +16245,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 VisibleContextHistoryRouteState = _routeSupport.VisibleContextHistory,
                 CompactionRecallRouteState = _routeSupport.CompactionRecall,
                 SessionCatalogRouteState = _routeSupport.SessionCatalog,
+                ProviderCatalogRouteState = _routeSupport.ProviderList,
             };
         }
 
@@ -16249,6 +16265,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             VisibleContextHistoryRouteState = _routeSupport.VisibleContextHistory,
             CompactionRecallRouteState = _routeSupport.CompactionRecall,
             SessionCatalogRouteState = _routeSupport.SessionCatalog,
+            ProviderCatalogRouteState = _routeSupport.ProviderList,
             TodoItems = TodoItems,
         };
     }
@@ -16685,17 +16702,17 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private sealed record ProviderBootstrapResult(
         OpenCodeRuntimeRouteSupport RouteState,
         IReadOnlyList<OpenCodeModelOption> Models,
-        IReadOnlyDictionary<string, string> ProviderDefaults)
+        OpenCodeModelSelection? DefaultModel)
     {
         public static ProviderBootstrapResult Unsupported { get; } = new(
             OpenCodeRuntimeRouteSupport.Unsupported,
             Array.Empty<OpenCodeModelOption>(),
-            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
+            null);
 
         public static ProviderBootstrapResult Unknown { get; } = new(
             OpenCodeRuntimeRouteSupport.Unknown,
             Array.Empty<OpenCodeModelOption>(),
-            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
+            null);
     }
 
     private sealed record AgentBootstrapResult(
@@ -17235,6 +17252,17 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         return selected is null ? null : new OpenCodeModelSelection(selected.ProviderId, selected.ModelId);
     }
 
+    private static OpenCodeModelSelection? ResolveDefaultModel(
+        IReadOnlyList<OpenCodeModelOption> models,
+        OpenCodeModelSelection? defaultModel)
+    {
+        var selected = defaultModel is null
+            ? null
+            : models.FirstOrDefault(model => IsSameModel(model, defaultModel));
+        selected ??= models.FirstOrDefault();
+        return selected is null ? null : new OpenCodeModelSelection(selected.ProviderId, selected.ModelId);
+    }
+
     private void UpdateCapabilitiesFromMessages(IReadOnlyList<OpenCodeMessage> messages)
     {
         var visibleLiveMessages = GetVisibleLiveMessages(_liveMessages);
@@ -17264,6 +17292,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             VisibleContextHistoryRouteState = _routeSupport.VisibleContextHistory,
             CompactionRecallRouteState = _routeSupport.CompactionRecall,
             SessionCatalogRouteState = _routeSupport.SessionCatalog,
+            ProviderCatalogRouteState = _routeSupport.ProviderList,
             SupportsStagedContext = Capabilities.SupportsStagedContext,
             TodoItems = HasActiveSession ? TodoItems : Array.Empty<OpenCodeTodoItem>(),
         };
@@ -17309,7 +17338,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         return ResolveAvailableModelSelection(
-            ResolveDefaultModel(capabilities.AvailableModels, _runtimeBootstrapFacts.ProviderDefaults),
+            ResolveDefaultModel(capabilities.AvailableModels, _runtimeBootstrapFacts.DefaultModel),
             capabilities.AvailableModels);
     }
 

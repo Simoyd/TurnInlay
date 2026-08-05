@@ -906,6 +906,8 @@ public sealed record OpenCodeSessionCapabilities
 
     public OpenCodeRuntimeRouteSupport SessionCatalogRouteState { get; init; } = OpenCodeRuntimeRouteSupport.Unknown;
 
+    public OpenCodeRuntimeRouteSupport ProviderCatalogRouteState { get; init; } = OpenCodeRuntimeRouteSupport.Unknown;
+
     public IReadOnlyList<OpenCodeModelOption> AvailableModels { get; init; } = Array.Empty<OpenCodeModelOption>();
 
     public OpenCodeModelSelection? CurrentModel { get; init; }

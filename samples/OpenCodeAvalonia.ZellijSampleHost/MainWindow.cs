@@ -5288,6 +5288,7 @@ public sealed class MainWindow : Window
             ExecutionTarget = workspace.TargetKind == ZellijSampleWorkspaceTargetKind.WslDistro
                 ? new OpenCodeRuntimeExecutionTarget(OpenCodeRuntimeTargetKind.WslDistro, workspace.Authority, workspace.ServerPath)
                 : null,
+            PrivateSidecarStateRoot = ResolveCurrentRidPrivateSidecarStateRoot(workspace),
             ExistingSessionId = pane.RestoredSessionId,
             RestoreLatestAutosaveOnStart = false,
             PreferredModel = ToModelSelection(sessionRunTarget) ?? (pane.RestoredSessionId is null && includeFreshPreferredModel ? pane.PreferredModel : null),
@@ -5484,6 +5485,7 @@ public sealed class MainWindow : Window
         var loadTask = ZellijSampleModelCatalogLoader.LoadAsync(
             normalizedWorkspace,
             _paneStorageRoot,
+            ResolveCurrentRidPrivateSidecarStateRoot(normalizedWorkspace),
             CreateModelCatalogCapabilityLoaderForTesting(),
             cancellationToken);
         state.LoadTask = loadTask;
@@ -9010,6 +9012,16 @@ public sealed class MainWindow : Window
         return string.IsNullOrWhiteSpace(shellStateRoot)
             ? null
             : Path.Combine(shellStateRoot, "runtime-storage");
+    }
+
+    private string? ResolveCurrentRidPrivateSidecarStateRoot(ZellijSampleWorkspaceReference workspace)
+    {
+        return workspace.AcquisitionKind == OpenCodeRuntimeAcquisitionKind.BuiltInCurrentRid
+               && workspace.TargetKind == ZellijSampleWorkspaceTargetKind.LocalCurrentRid
+               && workspace.ServerEndpoint is null
+               && !string.IsNullOrWhiteSpace(_settings.EnvironmentRoot)
+            ? Path.Combine(_settings.EnvironmentRoot, "sidecar-state")
+            : null;
     }
 
     private bool TrackPaneSessionIdentity(ZellijSamplePane pane)

@@ -195,6 +195,83 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
     [Fact]
     [Trait("Speed", "Slow")]
     [Trait("Risk", "RuntimeSidecar")]
+    public async Task CustomSidecarArtifactExposesNoContextModelAndEffectiveDefault()
+    {
+        var testName = nameof(CustomSidecarArtifactExposesNoContextModelAndEffectiveDefault);
+        _aggregateDeadline.Remaining(testName, AggregateSmokeDeadline);
+        var artifactRoot = GetRequiredArtifactRoot(testName);
+        var workspace = CreateTemporaryWorkspace(testName);
+        var poisonedPathDirectory = CreatePoisonedOpencodeDirectory();
+        var environmentRoot = CreateTemporaryEnvironmentRoot(testName);
+        var originalPath = Environment.GetEnvironmentVariable("PATH");
+        var originalDevLaunch = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH");
+        var originalAssetRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT");
+        var originalUpstreamRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT");
+        var originalConfigContent = Environment.GetEnvironmentVariable("OPENCODE_CONFIG_CONTENT");
+        var originalConfig = Environment.GetEnvironmentVariable("OPENCODE_CONFIG");
+        var originalDisableProjectConfig = Environment.GetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG");
+        var originalEnvironmentRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT");
+        OpenCodeRuntimeSession? runtime = null;
+
+        try
+        {
+            Environment.SetEnvironmentVariable("PATH", poisonedPathDirectory + Path.PathSeparator + RemoveGlobalNpmBin(originalPath));
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", "0");
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", artifactRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", GetSidecarEnvironmentRoot(environmentRoot));
+            WriteProviderCatalogParityConfig(GetSidecarEnvironmentRoot(environmentRoot));
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", null);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", null);
+            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
+
+            _ = await AssertResolvedCustomOverrideSidecarAsync(
+                artifactRoot,
+                poisonedPathDirectory,
+                environmentRoot,
+                testName,
+                AggregateToken);
+            runtime = Assert.IsType<OpenCodeRuntimeSession>(await OpenCodeRuntime.StartSessionAsync(
+                new OpenCodeRuntimeConfiguration
+                {
+                    WorkspacePath = workspace,
+                    PrivateSidecarStateRoot = GetSidecarEnvironmentRoot(environmentRoot),
+                    CreateSessionOnStart = false,
+                    RestoreLatestAutosaveOnStart = false,
+                },
+                GetRuntimeStorageRoot(environmentRoot),
+                cancellationToken: AggregateToken));
+
+            Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, runtime.Capabilities.ProviderCatalogRouteState);
+            Assert.Equal(2, runtime.Capabilities.AvailableModels.Count);
+            Assert.Null(runtime.Capabilities.AvailableModels.Single(model => model.ModelId == "no-context").ContextWindowTokens);
+            Assert.Equal(64_000, runtime.Capabilities.AvailableModels.Single(model => model.ModelId == "known-context").ContextWindowTokens);
+            Assert.Equal(new OpenCodeModelSelection("runtime-catalog", "no-context"), runtime.Capabilities.CurrentModel);
+        }
+        finally
+        {
+            if (runtime is not null)
+            {
+                await runtime.DisposeAsync();
+            }
+
+            Environment.SetEnvironmentVariable("PATH", originalPath);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", originalDevLaunch);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", originalAssetRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", originalUpstreamRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", originalEnvironmentRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", originalConfigContent);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", originalConfig);
+            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", originalDisableProjectConfig);
+            TryDeleteDirectory(poisonedPathDirectory);
+            TryDeleteDirectory(environmentRoot);
+            TryDeleteDirectory(workspace);
+        }
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "RuntimeSidecar")]
     public async Task CustomSidecarArtifactLoadsProviderFreePersistedTranscriptAbove80MiB()
     {
         const int repeatedCharacters = TranscriptSizeParityTestContent.FormerLargeBodyLimitBytes + 4096;
@@ -3067,6 +3144,54 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
         File.WriteAllText(
             Path.Combine(configDirectory, "opencode.json"),
             BuildOpenAICompatibleConfig(baseUri, buildSteps),
+            Encoding.UTF8);
+    }
+
+    private static void WriteProviderCatalogParityConfig(string sidecarEnvironmentRoot)
+    {
+        var configDirectory = Path.Combine(sidecarEnvironmentRoot, "config");
+        Directory.CreateDirectory(configDirectory);
+        File.WriteAllText(
+            Path.Combine(configDirectory, "opencode.json"),
+            JsonSerializer.Serialize(new Dictionary<string, object?>
+            {
+                ["$schema"] = "https://opencode.ai/config.json",
+                ["enabled_providers"] = new[] { "runtime-catalog" },
+                ["model"] = "runtime-catalog/no-context",
+                ["provider"] = new Dictionary<string, object?>
+                {
+                    ["runtime-catalog"] = new Dictionary<string, object?>
+                    {
+                        ["name"] = "Runtime Catalog",
+                        ["npm"] = "@ai-sdk/openai-compatible",
+                        ["env"] = Array.Empty<string>(),
+                        ["options"] = new Dictionary<string, object?>
+                        {
+                            ["apiKey"] = "fixture-key",
+                            ["baseURL"] = "http://127.0.0.1:1/v1",
+                        },
+                        ["models"] = new Dictionary<string, object?>
+                        {
+                            ["no-context"] = new Dictionary<string, object?>
+                            {
+                                ["name"] = "No Context",
+                                ["reasoning"] = true,
+                                ["tool_call"] = true,
+                            },
+                            ["known-context"] = new Dictionary<string, object?>
+                            {
+                                ["name"] = "Known Context",
+                                ["tool_call"] = true,
+                                ["limit"] = new Dictionary<string, object?>
+                                {
+                                    ["context"] = 64_000,
+                                    ["output"] = 4_096,
+                                },
+                            },
+                        },
+                    },
+                },
+            }),
             Encoding.UTF8);
     }
 

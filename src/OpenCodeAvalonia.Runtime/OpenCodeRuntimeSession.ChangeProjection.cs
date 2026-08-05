@@ -329,6 +329,7 @@ public sealed partial class OpenCodeRuntimeSession
         capabilities.CompactionRecallRouteState,
         capabilities.TaskProgressRouteState,
         capabilities.SessionCatalogRouteState,
+        capabilities.ProviderCatalogRouteState,
         ProjectValues(
             capabilities.AvailableModels,
             static model => new RuntimeModelOptionProjection(
@@ -731,6 +732,7 @@ public sealed partial class OpenCodeRuntimeSession
         OpenCodeRuntimeRouteSupport CompactionRecallRouteState,
         OpenCodeRuntimeRouteSupport TaskProgressRouteState,
         OpenCodeRuntimeRouteSupport SessionCatalogRouteState,
+        OpenCodeRuntimeRouteSupport ProviderCatalogRouteState,
         RuntimeValueArrayProjection<RuntimeModelOptionProjection> AvailableModels,
         RuntimeModelSelectionProjection? CurrentModel,
         RuntimeValueArrayProjection<string> AvailableVariants,

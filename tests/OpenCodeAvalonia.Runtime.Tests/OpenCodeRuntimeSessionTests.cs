@@ -11186,7 +11186,8 @@ public sealed class OpenCodeRuntimeSessionTests
             },
         });
 
-        await using var session = await server.CreateSessionAsync();
+        await using var session = await server.CreateSessionAsync(
+            acquisitionKind: OpenCodeRuntimeAcquisitionKind.ExternalEndpoint);
 
         var model = Assert.Single(session.Capabilities.AvailableModels);
         Assert.Equal("anthropic", model.ProviderId);
@@ -11197,6 +11198,8 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.Equal(new[] { "thinking" }, session.Capabilities.AvailableVariants);
         Assert.DoesNotContain(session.Capabilities.AvailableModels, option => option.ModelId == "claude-old");
         Assert.DoesNotContain(session.Capabilities.AvailableModels, option => option.ProviderId == "openai");
+        Assert.Contains("/provider", server.RequestPaths);
+        Assert.DoesNotContain("/provider/runtime", server.RequestPaths);
     }
 
     [Fact]
@@ -11736,6 +11739,7 @@ public sealed class OpenCodeRuntimeSessionTests
         await using var session = await server.CreateSessionAsync(createSessionOnStart: false);
 
         Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, session.RuntimeBootstrapFacts.ProviderRouteState);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, session.Capabilities.ProviderCatalogRouteState);
         Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, session.RuntimeBootstrapFacts.AgentRouteState);
         Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, session.RuntimeBootstrapFacts.CommandRouteState);
         Assert.Equal(new OpenCodeModelSelection("openai", "gpt-5.5"), session.Capabilities.CurrentModel);
@@ -11754,6 +11758,7 @@ public sealed class OpenCodeRuntimeSessionTests
         await using var session = await server.CreateSessionAsync(createSessionOnStart: false);
 
         Assert.Equal(OpenCodeRuntimeRouteSupport.Unsupported, session.RuntimeBootstrapFacts.ProviderRouteState);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Unsupported, session.Capabilities.ProviderCatalogRouteState);
         Assert.Equal(OpenCodeRuntimeRouteSupport.Unsupported, session.RuntimeBootstrapFacts.AgentRouteState);
         Assert.Equal(OpenCodeRuntimeRouteSupport.Unsupported, session.RuntimeBootstrapFacts.CommandRouteState);
         Assert.False(session.Capabilities.SupportsModelSelection);
@@ -11775,6 +11780,7 @@ public sealed class OpenCodeRuntimeSessionTests
         await using var session = await server.CreateSessionAsync(createSessionOnStart: false);
 
         Assert.Equal(OpenCodeRuntimeRouteSupport.Unknown, session.RuntimeBootstrapFacts.ProviderRouteState);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Unknown, session.Capabilities.ProviderCatalogRouteState);
         Assert.Equal(OpenCodeRuntimeRouteSupport.Unknown, session.RuntimeBootstrapFacts.AgentRouteState);
         Assert.Equal(OpenCodeRuntimeRouteSupport.Unknown, session.RuntimeBootstrapFacts.CommandRouteState);
         Assert.False(session.Capabilities.SupportsModelSelection);

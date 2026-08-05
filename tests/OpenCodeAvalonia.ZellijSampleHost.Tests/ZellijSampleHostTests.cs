@@ -817,6 +817,84 @@ public sealed class ZellijSampleHostTests
     }
 
     [Fact]
+    public void ModelCatalogMapsProviderRouteStateBeforeRows()
+    {
+        var model = new OpenCodeModelSelection("provider", "model");
+        var loaded = ZellijSampleModelCatalog.FromCapabilities(CreateCapabilities(model));
+        var empty = ZellijSampleModelCatalog.FromCapabilities(new OpenCodeSessionCapabilities
+        {
+            ProviderCatalogRouteState = OpenCodeRuntimeRouteSupport.Supported,
+        });
+        var unknown = ZellijSampleModelCatalog.FromCapabilities(new OpenCodeSessionCapabilities
+        {
+            ProviderCatalogRouteState = OpenCodeRuntimeRouteSupport.Unknown,
+            AvailableModels = [new OpenCodeModelOption("private-provider", "private-model", "Private", [], false)],
+        });
+        var unsupported = ZellijSampleModelCatalog.FromCapabilities(new OpenCodeSessionCapabilities
+        {
+            ProviderCatalogRouteState = OpenCodeRuntimeRouteSupport.Unsupported,
+        });
+
+        Assert.Equal(ZellijSampleModelCatalogStatus.Loaded, loaded.Status);
+        Assert.Equal(ZellijSampleModelCatalogStatus.Empty, empty.Status);
+        Assert.Equal(ZellijSampleModelCatalogStatus.Failed, unknown.Status);
+        Assert.Equal(ZellijSampleModelCatalogStatus.Failed, unsupported.Status);
+        Assert.Empty(unknown.Providers);
+        Assert.Contains("unavailable or incompatible", unknown.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("route is unavailable", unsupported.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("private-provider", unknown.ErrorMessage, StringComparison.Ordinal);
+        Assert.DoesNotContain("private-model", unknown.ErrorMessage, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task CurrentRidCatalogAndPanesUseMetadataOwnedSidecarRootDespiteShellStateOverride()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        using var appData = TemporaryDirectory.Create();
+        using var shellState = TemporaryDirectory.Create();
+        var shellStatePath = Path.Combine(shellState.Path, "custom-shell-state.json");
+        var settings = ZellijSampleHostSettings.FromArgs(["--shell-state", shellStatePath], workspace.Path, appData.Path);
+        var expectedPrivateRoot = Path.Combine(settings.EnvironmentRoot!, "sidecar-state");
+        var expectedStorageRoot = Path.Combine(Path.GetDirectoryName(shellStatePath)!, "runtime-storage");
+
+        await _session.Dispatch(async () =>
+        {
+            var paneConfigurations = new List<OpenCodeRuntimeConfiguration>();
+            var catalogConfigurationCount = 0;
+            var window = new MainWindow(settings)
+            {
+                ModelCatalogLoaderWithStorageForTesting = (configuration, storageRoot, _) =>
+                {
+                    catalogConfigurationCount++;
+                    Assert.Equal(expectedStorageRoot, storageRoot);
+                    Assert.Equal(OpenCodeRuntimeAcquisitionKind.BuiltInCurrentRid, configuration.AcquisitionKind);
+                    Assert.Equal(expectedPrivateRoot, configuration.PrivateSidecarStateRoot);
+                    return Task.FromResult(CreateCapabilities(new OpenCodeModelSelection("provider", "model")));
+                },
+            };
+            StubSeededPaneLifecycle(window, startOverride: (_, control, _) =>
+            {
+                paneConfigurations.Add(control.RuntimeConfiguration!);
+                return Task.CompletedTask;
+            });
+
+            window.Show();
+            await WaitForDefaultStartupAsync(window);
+
+            Assert.Equal(1, catalogConfigurationCount);
+            Assert.NotEmpty(paneConfigurations);
+            Assert.All(paneConfigurations, configuration =>
+            {
+                Assert.Equal(OpenCodeRuntimeAcquisitionKind.BuiltInCurrentRid, configuration.AcquisitionKind);
+                Assert.Equal(expectedPrivateRoot, configuration.PrivateSidecarStateRoot);
+            });
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task StartupCatalogFailureBlocksFreshPaneStartupWithoutGhostDefaults()
     {
         using var workspace = TemporaryDirectory.Create();
@@ -927,6 +1005,7 @@ public sealed class ZellijSampleHostTests
                     catalogLoadAttempts++;
                     Assert.Equal(expectedStorageRoot, storageRoot);
                     Assert.Equal(OpenCodeRuntimeAcquisitionKind.ManagedWsl, configuration.AcquisitionKind);
+                    Assert.Null(configuration.PrivateSidecarStateRoot);
                     Assert.Null(configuration.ServerEndpoint);
                     Assert.Null(configuration.ServerWorkspacePath);
                     Assert.Equal(OpenCodeRuntimeTargetKind.WslDistro, configuration.ExecutionTarget?.Kind);
@@ -2432,6 +2511,7 @@ public sealed class ZellijSampleHostTests
 
             var configuration = configurations["a-1"];
             Assert.Equal(OpenCodeRuntimeAcquisitionKind.ManagedWsl, configuration.AcquisitionKind);
+            Assert.Null(configuration.PrivateSidecarStateRoot);
             Assert.Null(configuration.ServerEndpoint);
             Assert.Null(configuration.ServerWorkspacePath);
             Assert.Equal(OpenCodeRuntimeTargetKind.WslDistro, configuration.ExecutionTarget?.Kind);
@@ -13292,6 +13372,7 @@ public sealed class ZellijSampleHostTests
             : new[] { new OpenCodeAgentOption(agent, null, OpenCodeAgentMode.Primary, IsNative: true, IsHidden: false) };
         return new OpenCodeSessionCapabilities
         {
+            ProviderCatalogRouteState = OpenCodeRuntimeRouteSupport.Supported,
             SupportsModelSelection = true,
             SupportsVariantSelection = variants.Length > 0,
             SupportsAgentSelection = agents.Length > 0,
