@@ -186,7 +186,7 @@ Implication:
 
 ### 10. Selected-sidecar historical transcript responses are complete `WithParts` values
 
-Verified at selected upstream commit `fd6c4532ff4e4400ccf4aa2f2cd9a360cc095745`:
+Historically verified at then-selected upstream commit `fd6c4532ff4e4400ccf4aa2f2cd9a360cc095745`:
 
 - `packages/opencode/src/server/routes/instance/httpapi/groups/session.ts` declares ordinary message-page success as an array of `SessionV1.WithParts` and exact-message success as one `SessionV1.WithParts`.
 - `packages/opencode/src/server/routes/instance/httpapi/handlers/session.ts` validates an opaque `before` cursor, obtains a complete `MessageV2.page(...)`, and serializes all page items in one JSON response; exact retrieval returns the complete `MessageV2.get(...)` result. Neither route defines a message/response byte, depth, token, property, or node maximum.
@@ -202,7 +202,7 @@ Implication:
 
 ### 11. Selected global events are serialized and consumed as complete JSON values
 
-Verified at selected upstream commit `fd6c4532ff4e4400ccf4aa2f2cd9a360cc095745`:
+Historically verified at then-selected upstream commit `fd6c4532ff4e4400ccf4aa2f2cd9a360cc095745`:
 
 - `packages/opencode/src/server/routes/instance/httpapi/handlers/global.ts` eagerly subscribes to the global bus, creates one event value, and supplies `JSON.stringify(data)` as the SSE event `data`; it does not define a chunk/part/reference protocol for one logical event.
 - `packages/opencode/src/server/routes/instance/httpapi/groups/global.ts` declares `/global/event` as the typed `GlobalEventSchema`, including complete registered payload properties.
