@@ -7013,7 +7013,10 @@ public sealed class OpenCodeRuntimeSessionTests
             },
         });
 
-        await WaitUntilAsync(() => session.State == OpenCodeSessionState.Ready, TimeSpan.FromSeconds(3));
+        server.SetSessionTitle("cancel error applied sentinel");
+        server.PushCurrentSessionInfoEvent();
+        await WaitUntilAsync(() => session.Title == "cancel error applied sentinel", TimeSpan.FromSeconds(3));
+        Assert.Equal(OpenCodeSessionState.Ready, session.State);
         Assert.Null(session.LastError);
 
         await session.SubmitAsync("prompt after cancelled run");
@@ -7043,7 +7046,9 @@ public sealed class OpenCodeRuntimeSessionTests
             },
         });
 
-        await WaitUntilAsync(() => session.State == OpenCodeSessionState.Ready, TimeSpan.FromSeconds(3));
+        await WaitUntilAsync(
+            () => stagedStatusSession.StagedContextStatus == OpenCodeStagedContextStatus.Empty,
+            TimeSpan.FromSeconds(3));
         Assert.Equal(OpenCodeStagedContextStatus.Empty, stagedStatusSession.StagedContextStatus);
 
         await stagedSession.StageContextAsync(new OpenCodeStagedContext("later context") { Id = "ctx-later" });
@@ -7056,7 +7061,9 @@ public sealed class OpenCodeRuntimeSessionTests
                 data = new { message = "Duplicate terminal evidence" },
             },
         });
-        await Task.Delay(100);
+        server.SetSessionTitle("duplicate terminal applied sentinel");
+        server.PushCurrentSessionInfoEvent();
+        await WaitUntilAsync(() => session.Title == "duplicate terminal applied sentinel", TimeSpan.FromSeconds(3));
 
         Assert.Equal(new OpenCodeStagedContextStatus(1, 13, 3), stagedStatusSession.StagedContextStatus);
     }
