@@ -2,7 +2,7 @@
 
 Date: 2026-08-05
 
-Status: QA complete locally. Initial atomic registration is committed at `353b5b278d0c8f66332478dd05f85b10c39f6eb2`; the reached Task-admission sibling is repaired by additive upstream commit `ef0d4a3c709b22de11ef8b722e325227d17ff196`, and parent realignment commit `e932413c7bb8d359f04bcee78f57ae056a6f8784` records that exact gitlink and both pins. Fresh source-workspace-cold artifact provisioning, exact Task parity, `Risk=RuntimeSidecar`, canonical fast, serialized rebuild, docs, and hygiene proof pass. Publication, merge, root sync, cleanup, Windows UI, and real-provider invocation were not requested and were not performed.
+Status: QA complete locally after an additive docs-only correction. Initial atomic registration is committed at `353b5b278d0c8f66332478dd05f85b10c39f6eb2`; the reached Task-admission sibling is repaired by additive upstream commit `ef0d4a3c709b22de11ef8b722e325227d17ff196`, and parent realignment commit `e932413c7bb8d359f04bcee78f57ae056a6f8784` records that exact gitlink and both pins. Parent commit `fc24465d468f6c2069e2b3d4a02e9bffc962d621` is the final product/artifact candidate before this documentation correction; the correction's containing commit is reported in its QA receipt because a commit cannot record its own identity. Fresh source-workspace-cold artifact provisioning, exact Task parity, `Risk=RuntimeSidecar`, canonical fast, serialized rebuild, and product hygiene proof remain current; QA attempt 2 corrects and validates documentation only. Publication, merge, root sync, cleanup, Windows UI, and real-provider invocation were not requested and were not performed.
 
 Planning confidence: high for the source race, ownership boundary, and downstream symptom chain; exact attribution of the captured Windows occurrence still lacks a sanitized event/part trace but is not required to reproduce and repair the deterministic race.
 
@@ -24,8 +24,8 @@ Ensure concurrent stream observation and tool execute-before registration for on
 
 ## Baseline And Root Cause
 
-- Parent comparison authority is merge-base `29bec18accc96f3e983f6bb239c86f17f3fec2a5` through current candidate `125021dbde61ac69221ac40ac545f3954ceff034`.
-- The merge-base selected sidecar `fd6c4532ff4e4400ccf4aa2f2cd9a360cc095745`; the current candidate selects `e01919439dd1dc9098363ca7e1740c2150fc6f94`.
+- Parent comparison authority begins at merge-base `29bec18accc96f3e983f6bb239c86f17f3fec2a5`; `125021dbde61ac69221ac40ac545f3954ceff034` is the inherited pre-fix parent baseline, while `fc24465d468f6c2069e2b3d4a02e9bffc962d621` is the final product/artifact candidate before this docs-only correction.
+- The merge-base selected sidecar was `fd6c4532ff4e4400ccf4aa2f2cd9a360cc095745`; `e01919439dd1dc9098363ca7e1740c2150fc6f94` is the inherited pre-fix selected-sidecar baseline, while final selected upstream/gitlink remains `ef0d4a3c709b22de11ef8b722e325227d17ff196`.
 - The race predates the parent branch. Pre-baseline commit `7e9b8598822094a95313fbb4bd2c5f1f808daa79` added execute-before `registerToolCall(...)` use over the pre-existing check-then-create mechanism; current source preserves both legitimate producers.
 - `upstream/opencode/packages/opencode/src/session/llm/ai-sdk.ts` publishes streamed tool-call facts. `upstream/opencode/packages/opencode/src/session/tools.ts` independently calls `registerToolCall(...)` before plugin/tool execution so metadata and progress have a durable owner.
 - Both paths enter `SessionProcessor.ensureToolCall(...)`. Its current missing-entry path awaits durable `session.updatePart(...)` before publishing `ctx.toolcalls[callID]`. Two callers can therefore both observe absence, create different `PartID`s for the same assistant message/call, and overwrite the in-memory map entry.
@@ -99,7 +99,9 @@ The exact Effect synchronization primitive and internal state representation rem
 11. Parent provisional commit `99a89ecb6e5791cbf67312717686794c047ce6e4` (`chore: select atomic tool sidecar`) recorded the initial upstream commit. Additive parent realignment commit `e932413c7bb8d359f04bcee78f57ae056a6f8784` (`chore: select task admission sidecar`) records final upstream `ef0d4a3c709b22de11ef8b722e325227d17ff196`, both operational pins, and current selected-source docs.
 12. Fresh source-workspace-cold provisioning produced the final `linux-x64` app-local/override artifact for `1.18.13-avalonia.dev`: executable SHA-256 `0f1385177d0d3a4d019bc93362de5aa627f0cfdf31fd66682c5c5270920fc230`, size `180766848`, mode `755`. The detached authority and app-local stamp both identify final upstream/gitlink `ef0d4a3c709b22de11ef8b722e325227d17ff196`.
 13. Exact selected-artifact Task parity passed through persisted-row assertions for fresh and resumed calls: one unique terminal row per logical call, terminal Runtime `Ready`, visible running/final Controls summary, exact one-tool count per invocation, and no stale active sibling. The unchanged Runtime `call-conflict` guard passed separately; `Risk=RuntimeSidecar` passed 70/70.
-14. Final parent regression passed: SidecarEnsure-focused 350 with one Windows-only skip, resolver/gitlink identity 10/10, canonical fast 2,531 with eight expected skips, and serialized solution rebuild with zero warnings/errors. The QA logical attempt remained generation 1/attempt 1 with zero QA completion-claim/review failures; the prior partial return was not a canonical completion claim. Implementation generation 1 retains one counted completion-claim/review disproof from the earlier creation-only realization.
+14. Final parent regression passed: SidecarEnsure-focused 350 with one Windows-only skip, resolver/gitlink identity 10/10, canonical fast 2,531 with eight expected skips, and serialized solution rebuild with zero warnings/errors. Implementation generation 1 retains one counted completion-claim/review disproof from the earlier creation-only realization.
+15. QA strategy generation 1 attempt 1 ended with one counted completion-claim/review failure: its canonical receipt claimed all documentation current, while complete review disproved only A11 because the baseline bullets still called inherited pre-fix parent `125021dbde61ac69221ac40ac545f3954ceff034` and selected sidecar `e01919439dd1dc9098363ca7e1740c2150fc6f94` the current candidates.
+16. QA strategy generation 1 attempt 2 is the docs-only correction: it labels those inherited identities historically, records parent `fc24465d468f6c2069e2b3d4a02e9bffc962d621` as final before the correction, retains final upstream/gitlink `ef0d4a3c709b22de11ef8b722e325227d17ff196`, and qualifies slot ownership as processor-backed while preserving the legacy no-live-processor subtask adapter. Product source, tests, pins, gitlink, version, RID, and artifact remain unchanged, so product build/tests/provisioning are not applicable and were not rerun.
 
 ## Rejected Alternatives
 
@@ -250,6 +252,7 @@ Source tests and fake-server tests are supplemental. They do not replace current
 | `Risk=RuntimeSidecar` | `passed`: 70/70 in 1m44s for the Runtime test project. |
 | Canonical fast suite | `passed`: 2,531 passed, 8 expected skips, 0 failed. The helper emitted per-project durations but no aggregate duration. |
 | Serialized solution rebuild | `passed`: 0 warnings, 0 errors in 35.06s. |
+| QA attempt 2 docs-only correction | `passed`: complete Markdown diff review, `git diff --check`, conflict-marker scan, and targeted current/historical SHA wording scans; product build/tests/artifact provisioning are `not applicable` because only Markdown changed and the final product tree, pins, gitlink, version/RID, and artifact remain unchanged. |
 
 ### Artifact Identity Chronology
 
@@ -282,6 +285,9 @@ Final ignored validation-artifact manifest, anchored by this plan for parent can
 - [x] Pass `Risk=RuntimeSidecar`, canonical fast, serialized rebuild, and final hygiene.
 - [x] Update this plan with exact commands, outcomes, provisional/final artifact identities, commit chronology, failure history, and remaining manual status.
 - [x] Create the final local parent handoff commit; publication remains deferred until explicitly authorized.
+- [x] Correct the inherited baseline/current-candidate wording, record the counted QA attempt 1 documentation failure, and complete QA attempt 2 as a docs-only correction.
+- [x] Qualify current slot ownership as processor-backed while retaining the narrow legacy no-live-processor subtask adapter.
+- [x] Pass docs-only diff, conflict-marker, targeted stale-wording/SHA, scope, and clean-state hygiene without rerunning unchanged product proof.
 
 ## Manual Blocker And Bypass Ledger
 
