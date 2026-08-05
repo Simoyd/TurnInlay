@@ -2897,6 +2897,196 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task ApprovalResponseRefreshesBothInteractionRoutesAndAdvancesBeforeReturn()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        server.SetPermissions(session.SessionId,
+        [
+            server.CreateApproval("perm-direct-first", "read", "call-first", "msg-first"),
+            server.CreateApproval("perm-direct-second", "read", "call-second", "msg-second"),
+            server.CreateApproval("perm-direct-third", "read", "call-third", "msg-third"),
+        ]);
+        await InvokeRefreshAllAsync(
+            session,
+            OpenCodeSessionChangeKind.Approval | OpenCodeSessionChangeKind.Question,
+            CancellationToken.None);
+        Assert.Equal("perm-direct-first", session.PendingApproval?.RequestId);
+
+        var permissionReads = server.CountRequests("/permission");
+        var questionReads = server.CountRequests("/question");
+        var notifications = 0;
+        session.Changed += (_, args) =>
+        {
+            if (args.HasChange(OpenCodeSessionChangeKind.Approval)
+                || args.HasChange(OpenCodeSessionChangeKind.Question))
+            {
+                Interlocked.Increment(ref notifications);
+            }
+        };
+
+        await session.RespondToApprovalAsync(new OpenCodeApprovalDecision("perm-direct-first", OpenCodeApprovalReply.Once));
+
+        Assert.Equal("perm-direct-second", session.PendingApproval?.RequestId);
+        Assert.Null(session.PendingQuestion);
+        Assert.Equal(permissionReads + 1, server.CountRequests("/permission"));
+        Assert.Equal(questionReads + 1, server.CountRequests("/question"));
+        await WaitUntilAsync(() => Volatile.Read(ref notifications) == 1, TimeSpan.FromSeconds(3));
+        Assert.Equal(1, Volatile.Read(ref notifications));
+    }
+
+    [Fact]
+    public async Task QuestionResponseRefreshesBothInteractionRoutesAndAdvancesBeforeReturn()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        server.SetQuestions(session.SessionId,
+        [
+            server.CreateSafeQuestion("question-direct-first"),
+            server.CreateSafeQuestion("question-direct-second"),
+            server.CreateSafeQuestion("question-direct-third"),
+        ]);
+        await InvokeRefreshAllAsync(
+            session,
+            OpenCodeSessionChangeKind.Approval | OpenCodeSessionChangeKind.Question,
+            CancellationToken.None);
+        Assert.Equal("question-direct-first", session.PendingQuestion?.RequestId);
+
+        var permissionReads = server.CountRequests("/permission");
+        var questionReads = server.CountRequests("/question");
+        await session.RespondToQuestionAsync(new OpenCodeQuestionResponse("question-direct-first", [["continue"]]));
+
+        Assert.Equal("question-direct-second", session.PendingQuestion?.RequestId);
+        Assert.Null(session.PendingApproval);
+        Assert.Equal(permissionReads + 1, server.CountRequests("/permission"));
+        Assert.Equal(questionReads + 1, server.CountRequests("/question"));
+    }
+
+    [Fact]
+    public async Task StopRepairsTranscriptStatusPermissionsAndQuestionsBeforeReturn()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId, [server.CreateToolMessage("msg-running", "call-running", "read", "running")]);
+        server.SetStatus(server.SessionId, new { type = "busy" });
+        server.SetPermissions(server.SessionId, [server.CreateApproval("perm-stop", "read", "call-running", "msg-running")]);
+        server.SetQuestions(server.SessionId, [server.CreateSafeQuestion("question-stop")]);
+        await using var session = await server.CreateSessionAsync();
+        Assert.NotNull(session.PendingApproval);
+
+        var messageReads = server.CountRequests($"/session/{session.SessionId}/message");
+        var statusReads = server.CountRequests("/session/status");
+        var permissionReads = server.CountRequests("/permission");
+        var questionReads = server.CountRequests("/question");
+        server.SetMessages(session.SessionId, [server.CreateAssistantMessage("msg-after-stop", "stopped", finish: "stop")]);
+
+        await session.CancelAsync();
+
+        Assert.Equal(1, server.AbortRequestCount);
+        Assert.Contains(session.Messages, message => message.Id == "msg-after-stop");
+        Assert.Equal(OpenCodeSessionState.Ready, session.State);
+        Assert.Null(session.PendingApproval);
+        Assert.Null(session.PendingQuestion);
+        Assert.Equal(messageReads + 1, server.CountRequests($"/session/{session.SessionId}/message"));
+        Assert.Equal(statusReads + 1, server.CountRequests("/session/status"));
+        Assert.Equal(permissionReads + 1, server.CountRequests("/permission"));
+        Assert.Equal(questionReads + 1, server.CountRequests("/question"));
+
+        server.SetPermissions(session.SessionId, [server.CreateApproval("perm-after-stop", "read")]);
+        server.PushEvent("permission.asked", new { sessionID = session.SessionId });
+        await WaitUntilAsync(() => session.PendingApproval?.RequestId == "perm-after-stop", TimeSpan.FromSeconds(3));
+    }
+
+    [Fact]
+    public async Task InteractionResponseKeepsAuthoritativeSuccessorWhenSingleRouteSseAdvancesRevisionDuringFanout()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        server.SetPermissions(session.SessionId, [server.CreateApproval("perm-fanout-first", "read")]);
+        server.PushEvent("permission.asked", new { sessionID = session.SessionId });
+        await WaitUntilAsync(() => session.PendingApproval?.RequestId == "perm-fanout-first", TimeSpan.FromSeconds(3));
+
+        var permissionGate = server.DelayNextPermissionRefreshRequest();
+        var questionGate = server.DelayNextQuestionRefreshRequest();
+        var response = session.RespondToApprovalAsync(new OpenCodeApprovalDecision("perm-fanout-first", OpenCodeApprovalReply.Once));
+        await Task.WhenAll(
+            permissionGate.Started.WaitAsync(TimeSpan.FromSeconds(3)),
+            questionGate.Started.WaitAsync(TimeSpan.FromSeconds(3)));
+
+        server.SetPermissions(session.SessionId, [server.CreateApproval("perm-fanout-second", "read")]);
+        var questionReads = server.CountRequests("/question");
+        server.PushEvent("question.asked", new { sessionID = session.SessionId });
+        await WaitUntilAsync(() => server.CountRequests("/question") > questionReads, TimeSpan.FromSeconds(3));
+        permissionGate.Release();
+        questionGate.Release();
+
+        await response.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal("perm-fanout-second", session.PendingApproval?.RequestId);
+    }
+
+    [Fact]
+    public async Task ExactAlwaysUsesFreshRouteTruthAndStopsAtFirstNonMatch()
+    {
+        var storageRoot = CreateTemporaryDirectory();
+        try
+        {
+            using var server = new FakeOpenCodeServer();
+            await using var session = await server.CreateSessionAsync(
+                storageRoot: storageRoot,
+                persistenceOptions: new OpenCodePersistenceOptions { Enabled = true, AutosaveEnabled = false });
+            server.SetPermissions(session.SessionId,
+            [
+                server.CreateApproval("perm-always-seed", "edit", patterns: ["src/*"]),
+                server.CreateApproval("perm-always-match", "edit", patterns: ["src/*"]),
+                server.CreateApproval("perm-always-nonmatch", "read", patterns: ["src/*"]),
+            ]);
+            server.PushEvent("permission.asked", new { sessionID = session.SessionId });
+            await WaitUntilAsync(() => session.PendingApproval?.RequestId == "perm-always-seed", TimeSpan.FromSeconds(3));
+
+            await session.RespondToApprovalAsync(
+                new OpenCodeApprovalDecision("perm-always-seed", OpenCodeApprovalReply.Always));
+
+            Assert.Equal(2, server.PermissionReplyCount);
+            Assert.Equal("perm-always-nonmatch", session.PendingApproval?.RequestId);
+            AssertNoPermissionReplyUsedAlways(server);
+        }
+        finally
+        {
+            Directory.Delete(storageRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task ExactAlwaysStopsWhenAuthoritativeRouteMakesNoRemovalProgress()
+    {
+        var storageRoot = CreateTemporaryDirectory();
+        try
+        {
+            using var server = new FakeOpenCodeServer();
+            await using var session = await server.CreateSessionAsync(
+                storageRoot: storageRoot,
+                persistenceOptions: new OpenCodePersistenceOptions { Enabled = true, AutosaveEnabled = false });
+            server.SetPermissions(session.SessionId,
+            [
+                server.CreateApproval("perm-progress-seed", "edit", patterns: ["src/*"]),
+                server.CreateApproval("perm-progress-stuck", "edit", patterns: ["src/*"]),
+            ]);
+            server.PushEvent("permission.asked", new { sessionID = session.SessionId });
+            await WaitUntilAsync(() => session.PendingApproval?.RequestId == "perm-progress-seed", TimeSpan.FromSeconds(3));
+            server.KeepPermissionRequestAfterReply("perm-progress-stuck");
+
+            await session.RespondToApprovalAsync(
+                new OpenCodeApprovalDecision("perm-progress-seed", OpenCodeApprovalReply.Always));
+
+            Assert.Equal(2, server.PermissionReplyCount);
+            Assert.Equal("perm-progress-stuck", session.PendingApproval?.RequestId);
+        }
+        finally
+        {
+            Directory.Delete(storageRoot, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task ParentSessionSurfacesSafeChildApprovalAndRepliesToChildRequest()
     {
         using var server = new FakeOpenCodeServer();
@@ -3149,6 +3339,67 @@ public sealed class OpenCodeRuntimeSessionTests
                 AssertApprovalHistoryRecordSessionIds(storageRoot, childSessionId);
                 AssertNoPermissionReplyUsedAlways(server);
             }
+        }
+        finally
+        {
+            Directory.Delete(storageRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task VisibleDirectQuestionBlocksRoutedAlwaysReuseUntilQuestionIsAnswered()
+    {
+        var storageRoot = CreateTemporaryDirectory();
+        try
+        {
+            using var server = new FakeOpenCodeServer();
+            var childSessionId = "ses-child-history-question-block";
+            await using (var session = await server.CreateSessionAsync(
+                             storageRoot: storageRoot,
+                             persistenceOptions: new OpenCodePersistenceOptions { Enabled = true, AutosaveEnabled = false },
+                             existingSessionId: server.SessionId,
+                             restoreLatestAutosaveOnStart: false))
+            {
+                server.SetMessages(session.SessionId, [server.CreateTaskMessage("msg-task-question-seed", "call-task-question-seed", childSessionId, session.SessionId)]);
+                server.SetExactTaskChildSessions(("msg-task-question-seed", "call-task-question-seed", childSessionId, session.SessionId));
+                server.SetPermissions(childSessionId, [server.CreateApproval("perm-child-question-seed", "edit", "call-child-question-seed", "msg-child-question-seed", sessionId: childSessionId)]);
+                await InvokeRefreshAllAsync(
+                    session,
+                    OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Approval,
+                    CancellationToken.None);
+
+                var routed = Assert.IsAssignableFrom<IOpenCodeRoutedPendingInteractionSession>(session);
+                await routed.RespondToRoutedApprovalAsync(
+                    Assert.IsType<OpenCodeApprovalRequest>(routed.RoutedPendingApproval),
+                    new OpenCodeApprovalDecision("perm-child-question-seed", OpenCodeApprovalReply.Always));
+            }
+
+            var replyCountBeforeRestart = server.PermissionReplyCount;
+            server.SetMessages(server.SessionId, [server.CreateTaskMessage("msg-task-question-reuse", "call-task-question-reuse", childSessionId, server.SessionId)]);
+            server.SetExactTaskChildSessions(("msg-task-question-reuse", "call-task-question-reuse", childSessionId, server.SessionId));
+            server.SetPermissions(childSessionId, [server.CreateApproval("perm-child-question-reuse", "edit", "call-child-question-reuse", "msg-child-question-reuse", sessionId: childSessionId)]);
+            server.SetQuestions(server.SessionId, [server.CreateSafeQuestion("question-parent-block")]);
+
+            await using var restarted = await server.CreateSessionAsync(
+                storageRoot: storageRoot,
+                persistenceOptions: new OpenCodePersistenceOptions { Enabled = true, AutosaveEnabled = false },
+                existingSessionId: server.SessionId,
+                restoreLatestAutosaveOnStart: false);
+            await InvokeRefreshAllAsync(
+                restarted,
+                OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Approval | OpenCodeSessionChangeKind.Question,
+                CancellationToken.None);
+
+            var restartedRouted = Assert.IsAssignableFrom<IOpenCodeRoutedPendingInteractionSession>(restarted);
+            Assert.Equal(replyCountBeforeRestart, server.PermissionReplyCount);
+            Assert.Equal("question-parent-block", restarted.PendingQuestion?.RequestId);
+            Assert.Equal("perm-child-question-reuse", restartedRouted.RoutedPendingApproval?.RequestId);
+
+            await restarted.RespondToQuestionAsync(
+                new OpenCodeQuestionResponse("question-parent-block", [["continue"]]));
+            Assert.Equal(replyCountBeforeRestart + 1, server.PermissionReplyCount);
+            Assert.Null(restarted.PendingQuestion);
+            Assert.Null(restartedRouted.RoutedPendingApproval);
         }
         finally
         {
@@ -14726,6 +14977,7 @@ public sealed class OpenCodeRuntimeSessionTests
         private int _abortRequestCount;
         private int _permissionReplyCount;
         private int _questionReplyCount;
+        private string? _permissionRequestToKeepAfterReply;
         private int _failNextPrompt;
         private int _failNextMessageRefreshTransiently;
         private int _failNextMessageRefreshWithStatus;
@@ -14752,6 +15004,8 @@ public sealed class OpenCodeRuntimeSessionTests
         private DelayedResponseGate? _nextStagedContextGate;
         private DelayedResponseGate? _nextPermissionReplyGate;
         private DelayedResponseGate? _nextQuestionReplyGate;
+        private DelayedResponseGate? _nextPermissionRefreshGate;
+        private DelayedResponseGate? _nextQuestionRefreshGate;
         private int _returnMismatchedStagedContextResponse;
         private string _sessionId = $"ses_{Guid.NewGuid():N}";
         private string? _nextSessionId;
@@ -15010,6 +15264,28 @@ public sealed class OpenCodeRuntimeSessionTests
             return gate;
         }
 
+        public DelayedResponseGate DelayNextPermissionRefreshRequest()
+        {
+            var gate = new DelayedResponseGate();
+            lock (_sync)
+            {
+                _nextPermissionRefreshGate = gate;
+            }
+
+            return gate;
+        }
+
+        public DelayedResponseGate DelayNextQuestionRefreshRequest()
+        {
+            var gate = new DelayedResponseGate();
+            lock (_sync)
+            {
+                _nextQuestionRefreshGate = gate;
+            }
+
+            return gate;
+        }
+
         public void ReturnMismatchedStagedContextResponse()
         {
             Interlocked.Exchange(ref _returnMismatchedStagedContextResponse, 1);
@@ -15018,6 +15294,14 @@ public sealed class OpenCodeRuntimeSessionTests
         public void FailNextPermissionReply()
         {
             Interlocked.Exchange(ref _failNextPermissionReply, 1);
+        }
+
+        public void KeepPermissionRequestAfterReply(string requestId)
+        {
+            lock (_sync)
+            {
+                _permissionRequestToKeepAfterReply = requestId;
+            }
         }
 
         public void FailNextRuntimeAction()
@@ -16872,6 +17156,31 @@ public sealed class OpenCodeRuntimeSessionTests
                 }
             }
 
+            if (request.Method == HttpMethod.Get && path is "/permission" or "/question")
+            {
+                DelayedResponseGate? gate;
+                lock (_sync)
+                {
+                    if (path == "/permission")
+                    {
+                        gate = _nextPermissionRefreshGate;
+                        _nextPermissionRefreshGate = null;
+                    }
+                    else
+                    {
+                        gate = _nextQuestionRefreshGate;
+                        _nextQuestionRefreshGate = null;
+                    }
+                }
+
+                if (gate is not null)
+                {
+                    gate.MarkStarted();
+                    await gate.WaitForReleaseAsync(cancellationToken).ConfigureAwait(false);
+                    return JsonResponse(path == "/permission" ? GetAllPermissions() : GetAllQuestions());
+                }
+            }
+
             if ((request.Method == HttpMethod.Post || request.Method == HttpMethod.Delete)
                 && (path.StartsWith($"/session/{SessionId}/context/stage", StringComparison.Ordinal)
                     || request.Method == HttpMethod.Post
@@ -17563,6 +17872,8 @@ public sealed class OpenCodeRuntimeSessionTests
             {
                 Interlocked.Increment(ref _abortRequestCount);
                 SetStatus(SessionId, new { type = "idle" });
+                SetPermissions(SessionId, []);
+                SetQuestions(SessionId, []);
                 return JsonResponse(new { ok = true });
             }
 
@@ -17700,7 +18011,20 @@ public sealed class OpenCodeRuntimeSessionTests
                 }
 
                 Interlocked.Increment(ref _permissionReplyCount);
-                ClearPermissionRequest(GetRouteRequestId(path));
+                var requestId = GetRouteRequestId(path);
+                bool keep;
+                lock (_sync)
+                {
+                    keep = string.Equals(_permissionRequestToKeepAfterReply, requestId, StringComparison.Ordinal);
+                    if (keep)
+                    {
+                        _permissionRequestToKeepAfterReply = null;
+                    }
+                }
+                if (!keep)
+                {
+                    ClearPermissionRequest(requestId);
+                }
                 return JsonResponse(new { ok = true });
             }
 
