@@ -2,7 +2,7 @@
 
 Date: 2026-08-05
 
-Status: QA in progress. Initial atomic registration is committed at `353b5b278d0c8f66332478dd05f85b10c39f6eb2`; the reached Task-admission sibling is repaired by additive upstream commit `ef0d4a3c709b22de11ef8b722e325227d17ff196`. Parent gitlink/pins/current docs are being realigned to the additive commit before fresh exact selected-artifact provisioning and downstream/full validation.
+Status: QA complete locally. Initial atomic registration is committed at `353b5b278d0c8f66332478dd05f85b10c39f6eb2`; the reached Task-admission sibling is repaired by additive upstream commit `ef0d4a3c709b22de11ef8b722e325227d17ff196`, and parent realignment commit `e932413c7bb8d359f04bcee78f57ae056a6f8784` records that exact gitlink and both pins. Fresh source-workspace-cold artifact provisioning, exact Task parity, `Risk=RuntimeSidecar`, canonical fast, serialized rebuild, docs, and hygiene proof pass. Publication, merge, root sync, cleanup, Windows UI, and real-provider invocation were not requested and were not performed.
 
 Planning confidence: high for the source race, ownership boundary, and downstream symptom chain; exact attribution of the captured Windows occurrence still lacks a sanitized event/part trace but is not required to reproduce and repair the deterministic race.
 
@@ -14,7 +14,7 @@ Scope saturation: current MVP scope is closed around one upstream `SessionProces
 
 ## Blockers
 
-- none for implementation or WSL-owned deterministic/source/artifact validation.
+- none for implementation, WSL-owned deterministic/source/artifact validation, or local handoff.
 - A sanitized capture from the reported Windows run is unavailable. It would confirm whether that occurrence used this exact interleaving rather than another malformed producer sequence, but source history proves the race exists and the deterministic falsifier below can establish the repair.
 - Windows-native Zellij visual confirmation is operator-owned and will be reported `not run` unless separately performed; it is not a local implementation blocker.
 
@@ -82,6 +82,7 @@ The exact Effect synchronization primitive and internal state representation rem
 - Creation is uninterruptibly masked through durable publication; waiters remain interruptible. A pre-commit failure retires only the exact slot, settles all waiters with the same failure, and permits a later ordinary attempt. A successful slot remains reachable through terminal settlement until cleanup fences and removes it.
 - All same-call full-part reads/writes, Running transition, progress, result/error, abort, and cleanup serialize through the slot. Distinct call IDs own distinct semaphores; no session/global lock, retry, polling, fallback, or downstream deduplication was added.
 - Streamed `tool-input-*` names are provisional because AI SDK repair can redirect an unknown provider tool to the authoritative `invalid` execution target. Execute-before registration and final `tool-call` names remain authoritative; contradictory authoritative names fail closed.
+- Exact selected-artifact Task parity reached one omitted same-mechanism writer: transactional Task admission updated the processor-owned parent part directly. The triggered Reduction Check retained the slot strategy and admitted one internal `Handle.admitToolCall`/`TaskPromptOps.admitToolCall` handoff. Live prompt ops validate the bound assistant session/message, run the existing child-session/prompt/parent-part transaction under the call slot, return the exact persisted parent part, and update slot coordinates before later title/metadata/progress/terminal writes. The legacy subtask path keeps one narrow local owner adapter because it creates its Task part outside a live processor. No second owner, public API, alternate transaction, retry, polling, fallback, or global lock was added.
 
 ## Implementation And QA Chronology
 
@@ -93,6 +94,12 @@ The exact Effect synchronization primitive and internal state representation rem
 6. Upstream commit `353b5b278d0c8f66332478dd05f85b10c39f6eb2` (`fix(opencode): make tool registration atomic`) was created cleanly on `avalonia/opencode-1-18-13`; publication was not requested.
 7. Exact selected-artifact Task parity then reached a same-mechanism sibling: the Task admission transaction rewrote the processor-owned parent part outside the slot gate. The coordinator-triggered Reduction Check selected patching the current strategy with one internal gate-bound admission callback; subtraction and reimplementation were rejected.
 8. Additive upstream commit `ef0d4a3c709b22de11ef8b722e325227d17ff196` (`fix(opencode): gate task admission by tool call`) binds live Task prompt ops to the active processor handle, executes the existing child-session/prompt/parent-part transaction under that call's slot, adopts the exact persisted part coordinates, preserves authoritative Task input, and adds callback-failure/coordinate-handoff plus Task transaction proof.
+9. The transferred test seam initially failed typecheck because `MessageV2.get(...)` leaked `NotFoundError` and `Database.Service`. The repaired helper captures the actual test database, closes `NotFound` as a defect, and requires one exact persisted Task part before admission. Typecheck then passed; two Task error-string expectations failed and passed exact reruns after the pre-existing fail-closed text was retained.
+10. The additive six-file owning selection first failed one timing/shared-fixture case (`prompt submitted during an active run is included in the next LLM input`, one observed LLM call instead of two). Its exact rerun passed 1/1 without source mutation, then the complete six-file selection passed 192 with two expected skips. This failed-then-passed result is retained rather than dismissed.
+11. Parent provisional commit `99a89ecb6e5791cbf67312717686794c047ce6e4` (`chore: select atomic tool sidecar`) recorded the initial upstream commit. Additive parent realignment commit `e932413c7bb8d359f04bcee78f57ae056a6f8784` (`chore: select task admission sidecar`) records final upstream `ef0d4a3c709b22de11ef8b722e325227d17ff196`, both operational pins, and current selected-source docs.
+12. Fresh source-workspace-cold provisioning produced the final `linux-x64` app-local/override artifact for `1.18.13-avalonia.dev`: executable SHA-256 `0f1385177d0d3a4d019bc93362de5aa627f0cfdf31fd66682c5c5270920fc230`, size `180766848`, mode `755`. The detached authority and app-local stamp both identify final upstream/gitlink `ef0d4a3c709b22de11ef8b722e325227d17ff196`.
+13. Exact selected-artifact Task parity passed through persisted-row assertions for fresh and resumed calls: one unique terminal row per logical call, terminal Runtime `Ready`, visible running/final Controls summary, exact one-tool count per invocation, and no stale active sibling. The unchanged Runtime `call-conflict` guard passed separately; `Risk=RuntimeSidecar` passed 70/70.
+14. Final parent regression passed: SidecarEnsure-focused 350 with one Windows-only skip, resolver/gitlink identity 10/10, canonical fast 2,531 with eight expected skips, and serialized solution rebuild with zero warnings/errors. The QA logical attempt remained generation 1/attempt 1 with zero QA completion-claim/review failures; the prior partial return was not a canonical completion claim. Implementation generation 1 retains one counted completion-claim/review disproof from the earlier creation-only realization.
 
 ## Rejected Alternatives
 
@@ -192,6 +199,7 @@ Work:
 - permission/question rejection and tool interruption
 - processor retry and final cleanup of still-active calls
 - same-call contradictory tool-name input
+- Task admission transaction for child session, child prompt, and processor-owned parent Task part
 - Task child transcript aggregation and active status projection
 - top-level and nested/monitor Controls rendering of the resulting persisted rows
 
@@ -228,6 +236,27 @@ Source tests and fake-server tests are supplemental. They do not replace current
 | Later broad manual-successor timeout | `failed`, then exact rerun `passed` 1/1; no source mutation was required. |
 | Later prompt-owner queued-loop shared-count failure | `failed`, then exact rerun `passed` 1/1; no source mutation was required. |
 | Changed-file upstream lint | `passed` with zero errors; retained warnings are pre-existing assertions/unused locals and one pre-existing generic annotation in the owning files. |
+| Transferred additive `bun typecheck` | `failed` at `test/tool/task.test.ts(139,3)` because the stub leaked `NotFoundError`/`Database.Service`; the first local invocation was `blocked` because Bun was absent from non-interactive `PATH`; with `$HOME/.bun/bin` selected, one contextual-inference follow-up failed, then the final command `PATH="$HOME/.bun/bin:$PATH" bun typecheck` passed. |
+| Additive exact Task error cases | Initial `bun test test/tool/task.test.ts` was `failed`: 22 passed, 2 failed because the fail-closed error string drifted. Exact mismatched and duplicate cases each passed 1/1 after retaining the established string; final Task file passed 24/24 with 84 assertions. |
+| Additive processor Task-admission proof | `passed`: exact new admission/coordinate-handoff/callback-failure case 1/1; final processor file 26/26 with 130 assertions. |
+| Final serialized upstream owning selection | First additive run `failed`: 191 passed, 2 skipped, 1 failed (`prompt submitted during an active run...` observed one LLM call); exact rerun passed 1/1 in 2.93s; final six-file run passed 192, skipped 2, failed 0, 698 assertions in 72.07s. |
+| Final changed-file upstream lint | `passed`: 0 errors, 24 pre-existing warnings. |
+| Final upstream package build | `passed` with Bun on `PATH`; linux-x64 smoke passed and all configured targets built. Earlier initial route failure from missing Bun on `PATH` remains historical failed-then-passed evidence. |
+| Parent SidecarEnsure focus | `passed`: 350 passed, 1 Windows-only skip, 0 failed in 15s. |
+| Parent resolver/gitlink identity focus | `passed`: 10/10 in 68ms. |
+| Forced exact-source provisioning | `passed`: documented `dotnet run ... --force` route; source-workspace-cold with retained dependency caches; command emitted no duration. |
+| Exact selected-artifact Task parity | `passed`: 1/1 in 7s through the sidecar-aware helper; reached persisted uniqueness/terminal assertions, Runtime `Ready`, running/final summary, and exact count. Two provisional-artifact attempts had previously failed before these assertions with `HasSummary=false`; the final identity supersedes that artifact. |
+| Exact Runtime call-conflict guard | `passed`: 1/1 in 43ms. |
+| `Risk=RuntimeSidecar` | `passed`: 70/70 in 1m44s for the Runtime test project. |
+| Canonical fast suite | `passed`: 2,531 passed, 8 expected skips, 0 failed. The helper emitted per-project durations but no aggregate duration. |
+| Serialized solution rebuild | `passed`: 0 warnings, 0 errors in 35.06s. |
+
+### Artifact Identity Chronology
+
+| Identity | Source/gitlink | Version/RID | Executable SHA-256 | Size/mode | Status |
+| --- | --- | --- | --- | --- | --- |
+| Provisional initial atomic artifact | `353b5b278d0c8f66332478dd05f85b10c39f6eb2` | `1.18.13-avalonia.dev` / `linux-x64` | `0583c1e97a1a7b74b4d47a9d707129bff79625b6d24c768a8bc9bdc332f05a32` | `180766848` / `755` | historical only; stale after additive upstream commit |
+| Final selected artifact | `ef0d4a3c709b22de11ef8b722e325227d17ff196` | `1.18.13-avalonia.dev` / `linux-x64` | `0f1385177d0d3a4d019bc93362de5aa627f0cfdf31fd66682c5c5270920fc230` | `180766848` / `755` | accepted local app-local/override proof with detached authority |
 
 ## Flat Done Ledger
 
@@ -237,14 +266,14 @@ Source tests and fake-server tests are supplemental. They do not replace current
 - [x] Preserve registration, enrichment, completion, error, retry, interruption, and cleanup siblings.
 - [x] Add failure/cancellation and contradictory-name proof.
 - [x] Pass focused and owning upstream tests/typecheck/build.
-- [x] Commit clean upstream repair on the retained `avalonia/opencode-1-18-13` lineage.
+- [x] Commit clean initial and additive upstream repairs on the retained `avalonia/opencode-1-18-13` lineage.
 - [x] Update parent gitlink, Runtime pin, SidecarEnsure pin, controlled fixtures, and selected-source docs.
-- [ ] Create a local parent candidate before artifact provisioning.
-- [ ] Force-provision the exact committed current-RID sidecar and record source-workspace-cold provenance.
-- [ ] Prove one-row terminal child behavior and exact count through the selected artifact and production Runtime.
-- [ ] Pass `Risk=RuntimeSidecar`, canonical fast, serialized build, and final hygiene.
-- [ ] Update this plan with exact commands, outcomes, artifact identity/hash/path, commits, and remaining manual status.
-- [ ] Create the final local parent handoff commit; publication remains deferred until explicitly authorized.
+- [x] Create provisional and additive realignment parent candidates before artifact provisioning.
+- [x] Force-provision the exact committed current-RID sidecar and record source-workspace-cold provenance.
+- [x] Prove one-row terminal child behavior and exact count through the selected artifact and production Runtime.
+- [x] Pass `Risk=RuntimeSidecar`, canonical fast, serialized rebuild, and final hygiene.
+- [x] Update this plan with exact commands, outcomes, provisional/final artifact identities, commit chronology, failure history, and remaining manual status.
+- [x] Create the final local parent handoff commit; publication remains deferred until explicitly authorized.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -252,15 +281,15 @@ Source tests and fake-server tests are supplemental. They do not replace current
 | --- | --- | --- |
 | Sanitized failing Windows trace | unavailable; not a repair blocker | Do not read/copy credentials, prompts, arguments, outputs, paths, or personal data. If exact occurrence attribution is requested later, capture only stable opaque equality/order tokens, event source, part/call identity relation, status transition, and acquisition classification. |
 | Real provider/LLM invocation | not required | Deterministic source and selected-artifact fixtures are authoritative. Do not spend model calls or use an LLM judge to validate behavior. |
-| Windows-native Zellij visual check | not run | Optional operator checkpoint after automated closure; WSL agents must not invoke Windows interop. |
-| Local-only upstream commit/gitlink | expected local handoff state | Finish upstream source, parent integration, artifact proof, docs, validation, and local commits without publication. Retain the worktree until authorized closeout. |
+| Windows-native Zellij visual check | not run | Optional operator checkpoint after automated closure; WSL agents must not invoke Windows interop. It does not block this scoped WSL completion. |
+| Local-only upstream commit/gitlink | complete local handoff state | Upstream source, parent integration, artifact proof, docs, validation, and local commits are complete without publication. Retain the worktree until authorized closeout. |
 | Fallback/bypass | none authorized | Do not deduplicate downstream, weaken `call-conflict`, poll, retry, refresh, or suppress Pending rows to claim success. |
 
 ## Expansion Options
 
 - A bounded opaque producer diagnostic could be added later if deterministic proof passes but Windows occurrence attribution remains important. It is not part of the current fix and must not expose tool names, prompts, arguments, outputs, raw identifiers, provider/account data, paths, or credentials.
-- Broader upstream cleanup of tool lifecycle architecture is out of scope. Revisit only if the earliest collision proof falsifies per-call claim ownership or directly reached siblings show a second producer authority.
+- Broader upstream cleanup of tool lifecycle architecture is out of scope. Revisit only if new evidence directly disproves slot ownership or reaches another controlled same-part writer; the final focused, artifact, risk, and regression proof does not provide that evidence.
 
-## Implementation Handoff
+## Local Handoff
 
-The next primary agent action is `implementation`: work in the retained assigned worktree, begin with the upstream deterministic collision falsifier, and stop dependent parent/artifact work if that proof does not reproduce the predicted duplicate/orphan mechanism.
+The complete local upstream-plus-parent unit is retained in `/home/operator/source/repos/worktrees/sidecar-1-18-9-plan` on parent branch `ai/sidecar-1-18-9-plan` with upstream branch `avalonia/opencode-1-18-13`. Publication, merge to `origin/dev`, protected-root sync, and cleanup require a later explicit closeout instruction. The final containing parent commit identity and exact base-to-final delta are reported in the QA receipt because a commit cannot record its own hash.
