@@ -4,11 +4,12 @@ Date: 2026-05-03
 
 ## Status
 
-Accepted and narrowed by `docs/decisions/2026-07-16-exact-dev-sidecar-immutable-launch.md`. The selected gitlink and both operational pins now identify local upstream commit `4123ddab7a91ce6b7817850ebb3d5a231aebb4ee`; the only accepted built-in identity is stamped dev `1.16.2-avalonia.dev`. Earlier selected commits and the release identity remain historical evidence, not current resolver acceptance. The policy remains a 1:1 version/source/hash lock, not dynamic sidecar negotiation.
+Accepted and narrowed by `docs/decisions/2026-07-16-exact-dev-sidecar-immutable-launch.md`. The selected gitlink and both operational pins now identify local upstream commit `8befb640f9a903576f4c9586ed49fc813ade60f1`; the only accepted built-in identity is stamped dev `1.16.2-avalonia.dev`. Earlier selected commits and the release identity remain historical evidence, not current resolver acceptance. The policy remains a 1:1 version/source/hash lock, not dynamic sidecar negotiation.
 
-## Current Evidence
+## Historical Evidence
 
-- Both parent commits are published and retain their separately recorded source, deterministic, selected-artifact, fast-suite, and risk evidence; that evidence is not attributed to the new merge commit.
+- The following evidence belongs to the earlier published candidates named in this section. It is retained as history and is not current proof for the selected `8befb640f9a903576f4c9586ed49fc813ade60f1` identity.
+- Both parent commits are published and retain their separately recorded source, deterministic, selected-artifact, fast-suite, and risk evidence; that evidence is not attributed to a later merge or selected-source commit.
 - The resumed-Task candidate passed its deterministic Runtime/Controls suites, selected-sidecar 54/54 risk group, and one approved real-provider fresh/resumed observation before integration.
 - Exact combined-source proof for `fa96147280336cf82c3d5befdb13f8a9571e84b8` passed: the solution build produced 0 warnings/errors, the canonical fast suite passed 2,270 with four Windows-only skips, `Risk=RuntimeSidecar` passed 54/54, and `Risk=TranscriptScroll` passed 18/18. The selected executable SHA-256 is `5d2d0d002b528e5fee2e853e404ebcf4e71880677d86e4d54840cc6bb3fdf230`; its stamp SHA-256 is `678270d2f7f65f6e27ffbc52c3088e48e9ff50c54f2be6bb41745abf15d0c838`. The route-specific selected-binary third-compaction response remains unclaimed because no matching live test is present.
 

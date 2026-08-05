@@ -2,7 +2,7 @@
 
 Date: 2026-08-04
 
-Status: **Plan v2 — CURRENT. Permission lifecycle implementation, admitted Controls render-coordinator repair, selected-sidecar proof, final validation, and local QA handoff are complete. Windows operator confirmation and publication remain outside local completion.**
+Status: **Plan v2 — CURRENT. The first complete QA candidate was reopened by the consolidated review wave. Nested-plugin proof and the composed Controls publication-order repair now pass focused proof at upstream `8befb640f9a903576f4c9586ed49fc813ade60f1`; exact-gitlink selected-artifact and broad reproof are in progress. Windows operator confirmation and publication remain outside local completion.**
 
 Planning confidence: high. The reported behavior has three direct mechanisms: the tool callback's abort signal does not own the waiting Effect, reply settlement can separate request visibility from waiter completion, and Runtime does not immediately reload authoritative pending state after response or Stop. The implementation must repair only those mechanisms unless an earliest executable gate disproves this plan.
 
@@ -248,7 +248,13 @@ Windows original-session confirmation remains operator-owned and is not run from
 - [x] Commit the clean upstream source and align exact parent gitlink/pins.
 - [x] Pass selected current-RID, focused, broad, and hygiene validation.
 - [x] Update required current-state, control-contract, upstream-investigation docs and reconcile this ledger with actual evidence.
-- [x] Create validated upstream and parent local handoff commits.
+- [x] Create the first validated upstream and parent local handoff commits.
+- [x] Close `QA-PROOF-01` with actual ToolRegistry-to-SessionTools nested-plugin abort proof and additive upstream commit `8befb640f9a903576f4c9586ed49fc813ade60f1`.
+- [x] Close the focused `CONTROLS-QA-01` composed publication-order mechanism and all reached coordinator siblings.
+- [x] Repair current-state, sidecar decision evidence labeling, and Plan v2 routing for `QA-RUNTIME-DOC-01` provisionally before exact-artifact reproof.
+- [ ] Commit the refreshed parent gitlink/pins and candidate source/tests/docs needed for SidecarEnsure.
+- [ ] Reprovision and reprove the exact selected current-RID artifact plus affected and broad suites.
+- [ ] Reconcile final Plan v2 evidence, docs maintenance, hygiene, final additive commit, and clean whole-QA handoff.
 - [ ] Operator: confirm the private original Windows session no longer freezes or resurfaces old approvals.
 
 ## Manual Blocker And Bypass Ledger
@@ -256,12 +262,13 @@ Windows original-session confirmation remains operator-owned and is not run from
 | Item | Requirement at risk | Bypass/fallback | Status | Next honest action |
 | --- | --- | --- | --- | --- |
 | Broad dirty candidate | Simplified scope could be contaminated by historical realization | None; perform explicit reduction against keep/remove tables | resolved | Final source maps only to exact tool Effect abort, Permission/Question map-plus-Deferred settlement, and existing Runtime refresh coordination. |
-| Exact future upstream SHA | Selected source/pin equality | No placeholder or old-artifact claim | resolved | Upstream branch is clean at `4123ddab7a91ce6b7817850ebb3d5a231aebb4ee`; parent gitlink, Runtime pin, SidecarEnsure pin, and selected app-local stamp all match. |
+| Exact future upstream SHA | Selected source/pin equality | No placeholder or old-artifact claim | in progress | Upstream branch is clean at `8befb640f9a903576f4c9586ed49fc813ade60f1`; parent gitlink, Runtime pin, and SidecarEnsure pin are aligned in the candidate. The selected app-local artifact still requires reprovision/reproof from the committed parent candidate. |
 | Original Windows session | Exact private-incident confirmation | Deterministic selected-sidecar proof is product evidence but not private-session reproduction | pending; operator-owned, not local blocker | Operator retests after validated build. |
 | Upstream publication | Later remote recoverability | Complete local upstream-plus-parent unit without publication | not requested; not a blocker | Publish only during later authorized closeout. |
 | Real provider/LLM | None | Provider-free or deterministic test-provider proof | not applicable | Keep model-response evaluation out of scope. |
 | Gate falsifies simple route | Closed acceptance cannot be met by three owners | No automatic architecture expansion | clear | Stop, record exact failure, and request the smallest user decision. |
 | Required fast suite | Final broad validation and local parent handoff | None; do not skip, quarantine, weaken, or claim the suite | resolved through admitted current-test repair | `CONTROLS-FAST-01` now distinguishes synchronous callback re-entry from post-callback pending publication inside the existing coordinator; exact, sibling-class, matching slow-risk, and final fast proof pass. |
+| Consolidated QA review wave | Nested plugin, composed Controls transition, and current documentation authority | None; repair all three in one QA packet | in progress | Plugin exact/focused proof and upstream commit pass; composed Controls exact/siblings/class pass after retaining result acceptance separately from exact publication completion; selected-artifact and broad reproof remain. |
 
 ## QA Evidence — 2026-08-05
 
@@ -279,6 +286,6 @@ Windows original-session confirmation remains operator-owned and is not run from
 
 ## Local QA Handoff
 
-The validated local candidate lives in `/home/operator/source/repos/worktrees/stuck-read-permission-plan` on `ai/stuck-read-permission-plan`, with clean upstream branch `avalonia/stuck-read-permission-lifecycle` at `4123ddab7a91ce6b7817850ebb3d5a231aebb4ee`. The retained parent worktree is required while that upstream commit remains local-only. Publication, merge, protected-root synchronization, cleanup, Windows interop, and interactive UI launch were not requested or performed.
+The prior local QA candidate at parent `1805cbcdb242a0871c8eb7fef2eae7bf6532e8f6` and upstream `4123ddab7a91ce6b7817850ebb3d5a231aebb4ee` was reopened by the complete review wave. The active repair remains in `/home/operator/source/repos/worktrees/stuck-read-permission-plan` on `ai/stuck-read-permission-plan`, with clean upstream branch `avalonia/stuck-read-permission-lifecycle` now at `8befb640f9a903576f4c9586ed49fc813ade60f1`. Final parent candidate, selected-artifact reproof, broad validation, evidence reconciliation, and clean handoff remain in progress. Publication, merge, protected-root synchronization, cleanup, Windows interop, and interactive UI launch were not requested or performed.
 
 The implementation remains the reduction-first Plan v2 shape: exact tool Effect abort ownership, Permission/Question map-plus-Deferred settlement, existing Runtime refresh coordination, and the separately admitted local Controls publication-order repair. No EventV2, processor V1/V2, Runner, workflow-provider, destructive-route, protocol, tombstone, timeout, retry, polling, alternate reducer, second render coordinator, or fallback mechanism was added.

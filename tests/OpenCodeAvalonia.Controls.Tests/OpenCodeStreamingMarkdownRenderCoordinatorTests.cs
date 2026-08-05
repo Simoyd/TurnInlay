@@ -82,6 +82,60 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
 
     [Fact]
     [Trait("Risk", "TranscriptRendering")]
+    public async Task StaleInFlightCompletionWaitsForEarlierPublicationBeforeStartingLatestText()
+    {
+        using var renderer = new ControlledMarkdownRenderer();
+        await using var lifetime = new OpenCodeControlPresentationLifetime(null);
+        var completions = new List<OpenCodeStreamingMarkdownRenderCompletion>();
+        var firstCallbackReturned = false;
+        OpenCodeStreamingMarkdownRenderCoordinator? coordinator = null;
+        coordinator = new OpenCodeStreamingMarkdownRenderCoordinator(
+            completion =>
+            {
+                lock (completions)
+                {
+                    completions.Add(completion);
+                }
+
+                if (string.Equals(completion.Markdown, "# first", StringComparison.Ordinal))
+                {
+                    coordinator!.GetOrSchedule("msg", 0, "# second", lifetime);
+                    Volatile.Write(ref firstCallbackReturned, true);
+                }
+            },
+            renderer.Render);
+
+        coordinator.GetOrSchedule("msg", 0, "# first", lifetime);
+        var first = await renderer.WaitForStartAsync("# first");
+        first.Complete();
+        var second = await renderer.WaitForStartAsync("# second");
+        await WaitUntilAsync(() => Volatile.Read(ref firstCallbackReturned), TimeSpan.FromSeconds(2));
+
+        coordinator.GetOrSchedule("msg", 0, "# third", lifetime);
+        second.Complete();
+        await renderer.WaitForActiveRenderCountAsync(0);
+
+        Assert.Equal(["# first", "# second"], renderer.StartedMarkdown);
+        Assert.Single(Snapshot(completions));
+        Assert.Empty(coordinator.GetOrSchedule("msg", 0, "# third", lifetime).Blocks);
+
+        var firstCompletion = Assert.Single(Snapshot(completions));
+        firstCompletion.Complete(true);
+        var third = await renderer.WaitForStartAsync("# third");
+
+        Assert.Equal(["# first", "# second", "# third"], renderer.StartedMarkdown);
+        Assert.Equal(3, renderer.StartCount);
+        third.Complete();
+        await WaitUntilAsync(() => Snapshot(completions).Length == 2, TimeSpan.FromSeconds(2));
+        var thirdCompletion = Snapshot(completions)[1];
+        Assert.Equal("# third", thirdCompletion.Markdown);
+        Assert.True(coordinator.TryAcceptCompletion(thirdCompletion));
+        thirdCompletion.Complete(true);
+        Assert.Equal("third", Assert.Single(coordinator.GetOrSchedule("msg", 0, "# third", lifetime).Blocks).Text);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
     public void MessageRenderCacheSeparatesFirstPendingStreamingMarkdownFromNonStreamingFullMarkdown()
     {
         var viewModel = new OpenCodeControlViewModel();

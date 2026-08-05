@@ -210,6 +210,7 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
                 slot.CompletedText = request.Markdown;
                 slot.CompletedLifetime = request.Lifetime;
                 slot.CompletedResult = result;
+                slot.CompletedPublicationGeneration = 0;
                 notify = true;
             }
         }
@@ -271,7 +272,9 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
                 {
                     _slots.Remove(request.Key);
                 }
-                else if (!slot.IsInFlight && HasUnrenderedLatest(slot))
+                else if (!slot.IsInFlight
+                         && HasUnrenderedLatest(slot)
+                         && CanStartBeforePublicationCompletes(slot))
                 {
                     slot.LastAccess = ++_accessCounter;
                     nextRequest = CreateStartRequest(request.Key, slot);
@@ -299,6 +302,14 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
                 return;
             }
 
+            if (continueRendering
+                && slot.CompletedGeneration == request.Generation
+                && string.Equals(slot.CompletedText, request.Markdown, StringComparison.Ordinal)
+                && ReferenceEquals(slot.CompletedLifetime, request.Lifetime))
+            {
+                slot.CompletedPublicationGeneration = request.Generation;
+            }
+
             if (!continueRendering
                 && slot.CompletedGeneration == request.Generation
                 && string.Equals(slot.CompletedText, request.Markdown, StringComparison.Ordinal)
@@ -308,6 +319,7 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
                 slot.CompletedText = null;
                 slot.CompletedLifetime = null;
                 slot.CompletedResult = null;
+                slot.CompletedPublicationGeneration = 0;
             }
 
             if (!continueRendering
@@ -360,6 +372,7 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
             slot.CompletedText = null;
             slot.CompletedLifetime = null;
             slot.CompletedResult = null;
+            slot.CompletedPublicationGeneration = 0;
             return true;
         }
     }
@@ -374,6 +387,7 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
 
     private static bool CanStartBeforePublicationCompletes(RenderSlot slot) =>
         !HasPendingPublication(slot)
+        || slot.CompletedPublicationGeneration == slot.CompletedGeneration
         || slot.RenderAvailableCallbackThreadIds?.Contains(Environment.CurrentManagedThreadId) == true;
 
     private static bool IsLatestOverBudget(RenderSlot slot) =>
@@ -484,6 +498,8 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
         public OpenCodeControlPresentationLifetime? CompletedLifetime { get; set; }
 
         public long CompletedGeneration { get; set; }
+
+        public long CompletedPublicationGeneration { get; set; }
 
         public long Epoch { get; }
 

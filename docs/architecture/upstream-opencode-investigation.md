@@ -216,9 +216,9 @@ Implication:
 
 ### 12. Permission waits have one Effect owner and one pending-entry settlement owner
 
-Verified at selected upstream commit `4123ddab7a91ce6b7817850ebb3d5a231aebb4ee`:
+Verified at selected upstream commit `8befb640f9a903576f4c9586ed49fc813ade60f1`:
 
-- ordinary, MCP, and reached nested plugin tool callbacks run their exact tool Effect through the callback's existing abort signal; a pre-aborted callback starts no work and a later abort interrupts the permission wait before post-permission execution;
+- ordinary, MCP, and reached nested plugin tool callbacks run their exact tool Effect through the callback's existing abort signal; executable ToolRegistry-to-SessionTools proof covers the plugin's nested `ask`, pre-abort, repeated abort, request removal, callback rejection, late-reply NotFound, and absence of post-permission execution;
 - Permission and Question pending maps retain one entry containing the request and its Deferred. Reply/reject/disposal claim or remove that exact entry and settle the Deferred even when observational terminal-event publication is interrupted;
 - reply events remain observations rather than a second correctness owner, and no EventV2, Runner, processor mirroring, tombstone, timeout, retry, polling, or alternate reducer mechanism is required;
 - production-generated request ids remain the supported model. A removed late/duplicate request is absent or a no-op and cannot act on a successor.

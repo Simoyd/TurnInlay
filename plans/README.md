@@ -7,6 +7,7 @@ Upstream publication-first wording in older plans is superseded. Current upstrea
 ## Current Routing
 | Area | Current file |
 | --- | --- |
+| Stuck Read/permission lifecycle repair | `plans/2026-08-04-stuck-read-permission-lifecycle-repair-plan.md` is the sole current Plan v2 implementation/QA ledger for exact tool Effect abort, Permission/Question settlement, Runtime response/Stop authoritative refresh, nested-plugin proof, Controls publication ordering, selected current-RID artifact proof, and local handoff. |
 | Test-suite speed, bounded completion, and reliability | `plans/2026-07-24-test-suite-speed-timeout-reliability-plan.md` is the active QA Plan v1 execution, timing, reclassification, timeout-decision, validation, and WSL/Windows proof ledger. |
 | Context-size diagnostic lifetime repair | `plans/2026-07-25-context-size-diagnostic-lifetime-fix-plan.md` is the completed implementation/QA ledger for preserving terminal step-finish usage through the canonical following info-only message update. The May context-header refresh and runtime-correctness plans remain historical evidence for earlier key-recognition and refresh-merge defects. |
 | Live compaction marker and summary streaming parity | `plans/2026-07-26-live-compaction-marker-streaming-parity-plan.md` is the current implementation/QA ledger for immediate current-seam physical marker projection, ordinary directly parented summary streaming, unchanged coherent descriptor completion, and failure-without-collapse behavior. |
