@@ -2,7 +2,7 @@
 
 Date: 2026-08-04
 
-Status: **Plan v2 — CURRENT INTEGRATION QA. Upstream source is clean at `b3b75ad85bd72f47922da996184b27e46a02e531` on selected v1.18.13 base `5d9dad8d10c1fa195dcb9d60ccf179aa98a9435f`; the latest-`origin/dev` parent merge, focused Runtime 11/11, stale/response ownership 9/9, and Controls coordinator 15/15 proof pass. The committed-parent, fresh exact-artifact, selected-sidecar smoke, broad suites, final evidence, and additive handoff gates remain pending. Every earlier v1.16 source/artifact result below is historical only.**
+Status: **Plan v2 — LOCAL QA COMPLETE. Upstream source is clean at `b3b75ad85bd72f47922da996184b27e46a02e531` on selected v1.18.13 base `5d9dad8d10c1fa195dcb9d60ccf179aa98a9435f`; two-parent latest-`origin/dev` integration commit `11c983be71796425c674493d0ac24ead73b48642`, additive proof repair `856267013e2fc5fbeee40e3603c60141e31802d2`, forced exact-artifact evidence, selected-sidecar lifecycle/Task smoke, and all required serialized validation pass. Every earlier v1.16 source/artifact result below is historical only. Windows operator proof and publication remain not run/not requested and do not block this local handoff.**
 
 Planning confidence: high. The reported behavior has three direct mechanisms: the tool callback's abort signal does not own the waiting Effect, reply settlement can separate request visibility from waiter completion, and Runtime does not immediately reload authoritative pending state after response or Stop. The implementation must repair only those mechanisms unless an earliest executable gate disproves this plan.
 
@@ -262,11 +262,11 @@ The first closure block records the earlier 1.16 logical attempt and is historic
 - [x] Integrate latest parent architecture from `4451f0e54d45803886309921d1d56aa36a5add2d` without restoring rejected 1.16 Runtime machinery.
 - [x] Advance upstream source, parent gitlink, Runtime pin, SidecarEnsure pin, and current source docs to additive v1.18.13 commit `b3b75ad85bd72f47922da996184b27e46a02e531`.
 - [x] Re-run the integrated focused Runtime route-truth matrix (11/11), stale/response ownership matrix (9/9), and complete Controls coordinator class (15/15).
-- [ ] Create the two-parent local parent merge/integration candidate from parents `c2c384cc61669ccae9688223096bfde178e609eb` and `4451f0e54d45803886309921d1d56aa36a5add2d`.
-- [ ] Force-provision and record the committed exact `b3b75ad8` current-RID artifact, detached authority, stamps, and byte agreement.
-- [ ] Pass the selected-sidecar four-Read Stop/new-turn/successor proof and current atomic Task parity.
-- [ ] Pass focused identity/provenance, solution build, canonical fast, TranscriptRendering, RuntimeSidecar, and RuntimeLifecycle validation on the final tree.
-- [ ] Reconcile current docs, exact artifact manifest, final history/diff/hygiene, additive parent handoff commit, and clean parent/upstream status.
+- [x] Create the two-parent local parent merge/integration candidate from parents `c2c384cc61669ccae9688223096bfde178e609eb` and `4451f0e54d45803886309921d1d56aa36a5add2d`.
+- [x] Force-provision and record the committed exact `b3b75ad8` current-RID artifact, detached authority, stamps, and byte agreement.
+- [x] Pass the selected-sidecar four-Read Stop/new-turn/successor proof and current atomic Task parity.
+- [x] Pass focused identity/provenance, solution build, canonical fast, TranscriptRendering, RuntimeSidecar, and RuntimeLifecycle validation on the final tree.
+- [x] Reconcile current docs, exact artifact manifest, final history/diff/hygiene, additive parent handoff commit, and clean parent/upstream status.
 - [ ] Operator: confirm the private original Windows session no longer freezes or resurfaces old approvals.
 
 ## Manual Blocker And Bypass Ledger
@@ -274,13 +274,39 @@ The first closure block records the earlier 1.16 logical attempt and is historic
 | Item | Requirement at risk | Bypass/fallback | Status | Next honest action |
 | --- | --- | --- | --- | --- |
 | Broad dirty candidate | Simplified scope could be contaminated by historical realization | None; perform explicit reduction against keep/remove tables | resolved | Final source maps only to exact tool Effect abort, Permission/Question map-plus-Deferred settlement, and existing Runtime refresh coordination. |
-| Exact final upstream SHA | Selected source/pin equality | No placeholder or old-artifact claim | source resolved; artifact proof pending | Upstream branch, parent gitlink, Runtime pin, and SidecarEnsure pin identify `b3b75ad85bd72f47922da996184b27e46a02e531`; create the parent merge commit before fresh SidecarEnsure provisioning, then record stamp/authority/byte agreement. |
+| Exact final upstream SHA | Selected source/pin equality | No placeholder or old-artifact claim | resolved | Upstream branch, parent gitlink, Runtime pin, SidecarEnsure pin, normalization schema 2 stamps, detached authority, and byte-identical cache/cumulative-app/DebugHost artifacts identify `b3b75ad85bd72f47922da996184b27e46a02e531`. |
 | Original Windows session | Exact private-incident confirmation | Deterministic selected-sidecar proof is product evidence but not private-session reproduction | pending; operator-owned, not local blocker | Operator retests after validated build. |
 | Upstream publication | Later remote recoverability | Complete local upstream-plus-parent unit without publication | not requested; not a blocker | Publish only during later authorized closeout. |
 | Real provider/LLM | None | Provider-free or deterministic test-provider proof | not applicable | Keep model-response evaluation out of scope. |
 | Gate falsifies simple route | Closed acceptance cannot be met by three owners | No automatic architecture expansion | clear | Stop, record exact failure, and request the smallest user decision. |
 | Required fast suite | Final broad validation and local parent handoff | None; do not skip, quarantine, weaken, or claim the suite | resolved through admitted current-test repair | `CONTROLS-FAST-01` now distinguishes synchronous callback re-entry from post-callback pending publication inside the existing coordinator; exact, sibling-class, matching slow-risk, and final fast proof pass. |
 | Consolidated QA review wave | Nested plugin, composed Controls transition, and current documentation authority | None; repair all three in one QA packet | resolved | Plugin exact/focused proof, composed Controls exact/siblings/class proof, current docs/routing/pin agreement, selected-artifact proof, and all required broad suites pass. |
+
+## Current Selected v1.18.13 Integration QA Evidence — 2026-08-05
+
+- Parent integration commit `11c983be71796425c674493d0ac24ead73b48642` has exactly parents `c2c384cc61669ccae9688223096bfde178e609eb` and `4451f0e54d45803886309921d1d56aa36a5add2d`. Its tree preserved latest-dev Runtime/provider/catalog/atomic Task/event/normalization behavior plus the three-owner permission lifecycle and sole-slot Controls repair. Additive commit `856267013e2fc5fbeee40e3603c60141e31802d2` restores the selected-sidecar four-Read proof omitted during file-level integration and replaces two post-Stop `Ready`/delay test races with deterministic event/result fences; production source was unchanged.
+- Final focused parent proof passed: Runtime direct/routed response, Stop, SSE fanout, exact Always nonmatch/no-progress, direct-question blocking, stale refresh, cancellation/reuse, and response ownership 19/19 in 1 second; the complete Controls publication coordinator passed 15/15 in 408 ms; SidecarEnsure identity/provenance passed 350 with one expected Windows-only skip in 16 seconds.
+- Forced normalized selected-source provisioning passed from committed gitlink `b3b75ad85bd72f47922da996184b27e46a02e531` with Bun 1.3.14. The current artifact is `1.18.13-avalonia.dev`, portable RID `linux-x64`, executable `opencode`, size `180783232`, mode `0755`, SHA-256 `AFF1FFDB75A9E89F74A4C91215850C393EB4DA11350E4F7A0D4F7E3F9D96D187`, identity hash `8D28D29C0B5D2116794924B8CAE3AA0D20E91481D06D8BE4902B72B97FB1AB3F`, normalization schema 2, and authoritative workspace `packages/opencode`. Cache, cumulative app, and DebugHost executable bytes agree; their stamps and detached authorities identify the same source/version/RID/hash.
+- Exact selected-sidecar four-Read/Stop/new-turn/successor proof passed 1/1 in 4 seconds. It observed four authoritative interaction revisions and four Read activities behind one singular approval, Stop to zero old interactions and four terminal tool states without old sentinel execution, then a fresh two-request turn where the first approval exposed its successor before return and only the approved Read executed. PATH was poisoned and source-launch/upstream-root substitution disabled by the test.
+- Exact selected-sidecar atomic Task receipt/resume/isolation/pagination parity passed 1/1 in 6 seconds, supplementing the preserved upstream `ToolCallSlot`/Task-admission source and combined lifecycle/atomic proof.
+- Final serialized validation: solution build passed with 0 warnings/errors in 4.68 seconds; the first canonical fast run failed 1 after 1,438 Runtime passes because a latest-dev test used already-true `Ready` as a post-event fence; exact repaired siblings passed 2/2 in 511 ms and the full fast suite reproved 2,541 passed with 8 expected platform skips; `Risk=TranscriptRendering` passed 125/125 in 21 seconds; `Risk=RuntimeSidecar` passed 71/71 in 1 minute 45 seconds; `Risk=RuntimeLifecycle` passed 12/12 in 34 seconds. All commands ran serially through repository routes.
+- Final docs maintenance passed `git diff --check`, the Markdown conflict-marker scan, local-link validation, targeted pending-gate/current-identity/old-identity scans, gitlink/Runtime/SidecarEnsure agreement, exact ignored-artifact manifest verification, and high-confidence outgoing secret-pattern scans. The remaining v1.16 matches occur only in the explicitly historical sections below.
+- Windows `Risk=RuntimeWslLifecycle`, the private original Windows session, and interactive UI were not run from WSL and remain operator-owned. Real-provider/model-response evaluation is not applicable. No push, remote-dev merge, protected-root mutation, cleanup, compatibility shim, fallback, retry, polling, timeout, protocol, EventV2/Runner/processor redesign, or alternate owner was introduced.
+
+### Current ignored selected-artifact manifest
+
+These generated proof artifacts are retained in the assigned worktree and intentionally ignored, not parent commit inputs or release payloads. Provenance is committed parent gitlink/source `b3b75ad85bd72f47922da996184b27e46a02e531`, exact dev version `1.18.13-avalonia.dev`, portable RID `linux-x64`, forced normalized selected-source provisioning, and the bytes/stamps inspected after DebugHost staging.
+
+| Path | Kind/mode | Size | SHA-256 | Intended status |
+| --- | --- | ---: | --- | --- |
+| `artifacts/opencode-sidecars/dev/1.18.13-avalonia.dev/linux-x64/runtimes/linux-x64/native/opencode` | executable `0755` | `180783232` | `AFF1FFDB75A9E89F74A4C91215850C393EB4DA11350E4F7A0D4F7E3F9D96D187` | ignored selected-source cache proof; retain |
+| `artifacts/opencode-sidecars/dev/1.18.13-avalonia.dev/linux-x64/opencode-dev-sidecar.stamp.json` | regular `0600` | `2454` | `0E72A7D1345B5544E0EB1092C6792BAE9E9244E17CA4ED03DBEEC457ED20BEC9` | ignored cache provenance proof; retain |
+| `artifacts/sidecar-ensure-cumulative/app/runtimes/linux-x64/native/opencode` | executable `0755` | `180783232` | `AFF1FFDB75A9E89F74A4C91215850C393EB4DA11350E4F7A0D4F7E3F9D96D187` | ignored forced cumulative app proof; retain |
+| `artifacts/sidecar-ensure-cumulative/app/runtimes/linux-x64/native/opencode-dev-sidecar.stamp.json` | regular `0600` | `2567` | `ABA98BAF08639D4E67512A4B7FAA07625AA3C07DEBA185DCB2D60C99B01B9E11` | ignored cumulative app provenance proof; retain |
+| `artifacts/sidecar-ensure-cumulative/app/opencode-dev-sidecar.linux-x64.authority.json` | regular `0600` | `231` | `87D9ADC4C26587101A22690E69C1068D93396E2E3B8C5BDA15ED8722FA30BA64` | ignored detached cumulative app authority; retain |
+| `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net10.0/runtimes/linux-x64/native/opencode` | executable `0755` | `180783232` | `AFF1FFDB75A9E89F74A4C91215850C393EB4DA11350E4F7A0D4F7E3F9D96D187` | ignored supported app-local proof; retain |
+| `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net10.0/runtimes/linux-x64/native/opencode-dev-sidecar.stamp.json` | regular `0600` | `2580` | `2BCE9CA1DD30D34C635D403A901EF72A80165DCB4C849E994662B2A730835D39` | ignored app-local provenance proof; retain |
+| `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net10.0/opencode-dev-sidecar.linux-x64.authority.json` | regular `0600` | `231` | `87D9ADC4C26587101A22690E69C1068D93396E2E3B8C5BDA15ED8722FA30BA64` | ignored detached app-output authority; retain |
 
 ## Historical QA Evidence — Earlier 1.16 Candidate, 2026-08-05
 
