@@ -6844,7 +6844,7 @@ public sealed class OpenCodeRuntimeSessionTests
         await WaitUntilAsync(() => session.State == OpenCodeSessionState.Running, TimeSpan.FromSeconds(3));
 
         await session.CancelAsync();
-        Assert.Equal(OpenCodeSessionState.Cancelling, session.State);
+        Assert.Equal(OpenCodeSessionState.Ready, session.State);
 
         server.PushEvent("session.error", new
         {
@@ -9805,21 +9805,13 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
-    public async Task DuplicateIdleCompletesCancellingState()
+    public async Task CancelRefreshesReadyAndDuplicateIdleRemainsReady()
     {
         using var server = new FakeOpenCodeServer();
         await using var session = await server.CreateSessionAsync();
         await session.CancelAsync();
-        Assert.Equal(OpenCodeSessionState.Cancelling, session.State);
-        var readyObserved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        session.Changed += (_, args) =>
-        {
-            if (args.HasChange(OpenCodeSessionChangeKind.State)
-                && session.State == OpenCodeSessionState.Ready)
-            {
-                readyObserved.TrySetResult();
-            }
-        };
+        Assert.Equal(OpenCodeSessionState.Ready, session.State);
+        var statusRevision = GetPrivateField<long>(session, "_statusRevision");
 
         server.PushEventWithoutTranscriptProjection("session.status", new
         {
@@ -9827,7 +9819,9 @@ public sealed class OpenCodeRuntimeSessionTests
             status = new { type = "idle" },
         });
 
-        await readyObserved.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await WaitUntilAsync(
+            () => GetPrivateField<long>(session, "_statusRevision") > statusRevision,
+            TimeSpan.FromSeconds(3));
         Assert.Equal(OpenCodeSessionState.Ready, session.State);
     }
 

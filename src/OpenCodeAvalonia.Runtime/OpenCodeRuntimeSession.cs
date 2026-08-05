@@ -3817,7 +3817,11 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         if (_restoredPendingApproval is not null
             && string.Equals(_restoredPendingApproval.RequestId, decision.RequestId, StringComparison.Ordinal)
-            && IsInteractionVisible(_restoredPendingApproval.MessageId, _restoredPendingApproval.ToolCallId))
+            && IsInteractionVisible(_restoredPendingApproval.MessageId, _restoredPendingApproval.ToolCallId)
+            && !(_livePendingApproval is { } livePendingApproval
+                && string.Equals(livePendingApproval.RequestId, decision.RequestId, StringComparison.Ordinal)
+                && string.Equals(livePendingApproval.SessionId, SessionId, StringComparison.Ordinal)
+                && IsInteractionVisible(livePendingApproval.MessageId, livePendingApproval.ToolCallId)))
         {
             var request = _restoredPendingApproval;
             OpenCodeSessionChangeKind receiptChangeKind;
@@ -3939,7 +3943,11 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         if (_restoredPendingQuestion is not null
             && string.Equals(_restoredPendingQuestion.RequestId, response.RequestId, StringComparison.Ordinal)
-            && IsInteractionVisible(_restoredPendingQuestion.MessageId, _restoredPendingQuestion.ToolCallId))
+            && IsInteractionVisible(_restoredPendingQuestion.MessageId, _restoredPendingQuestion.ToolCallId)
+            && !(_livePendingQuestion is { } livePendingQuestion
+                && string.Equals(livePendingQuestion.RequestId, response.RequestId, StringComparison.Ordinal)
+                && string.Equals(livePendingQuestion.SessionId, SessionId, StringComparison.Ordinal)
+                && IsInteractionVisible(livePendingQuestion.MessageId, livePendingQuestion.ToolCallId)))
         {
             OpenCodeSessionChangeKind receiptChangeKind;
             await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -13272,6 +13280,17 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                                 refreshConnectionOwnership);
                             captureRefreshTerminalBoundary |= statusCaptureTerminalBoundary;
                             changedKind |= OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Capabilities;
+                        }
+                        else if (approvalTask is not null || questionTask is not null)
+                        {
+                            changedKind |= ApplyStatus(
+                                GetCurrentUpstreamStatus(),
+                                out terminalPromptMessageToPersist,
+                                out var statusCaptureTerminalBoundary,
+                                sessionId,
+                                refreshConnectionOwnership);
+                            captureRefreshTerminalBoundary |= statusCaptureTerminalBoundary;
+                            changedKind |= OpenCodeSessionChangeKind.State;
                         }
 
                         if (loadedMessages is not null)

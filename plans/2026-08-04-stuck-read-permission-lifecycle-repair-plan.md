@@ -2,7 +2,7 @@
 
 Date: 2026-08-04
 
-Status: **Plan v2 — CURRENT, implementation-ready, reduction-first. Existing dirty source is unvalidated and must be reduced before proof.**
+Status: **Plan v2 — CURRENT. Permission lifecycle implementation, admitted Controls render-coordinator repair, selected-sidecar proof, final validation, and local QA handoff are complete. Windows operator confirmation and publication remain outside local completion.**
 
 Planning confidence: high. The reported behavior has three direct mechanisms: the tool callback's abort signal does not own the waiting Effect, reply settlement can separate request visibility from waiter completion, and Runtime does not immediately reload authoritative pending state after response or Stop. The implementation must repair only those mechanisms unless an earliest executable gate disproves this plan.
 
@@ -26,7 +26,7 @@ This file is the sole current implementation plan for this task.
 
 ## Blockers
 
-- **None for implementation.** The worktree contains a broad unvalidated candidate; reducing it is Phase 1, not a blocker.
+- **None for local QA completion.** The original private Windows-session confirmation remains operator-owned, and publication is not requested; neither blocks the validated local handoff.
 
 ## Goal
 
@@ -241,31 +241,44 @@ Windows original-session confirmation remains operator-owned and is not run from
 - [x] Lock singular UI, exact local Always, no late execution, no polling/timeouts/protocol expansion.
 - [x] Define Gates A, B, C and selected current-RID proof.
 - [x] Supersede Plan v1 and generation-1/2/3 realization machinery.
-- [ ] Reduce the dirty candidate to the three-owner architecture.
-- [ ] Pass Gate A and retain only the proven abort-linkage source.
-- [ ] Pass Gate B and retain only the proven pending-settlement source.
-- [ ] Pass Gate C and retain only the proven Runtime refresh source.
-- [ ] Commit the clean upstream source and align exact parent gitlink/pins.
-- [ ] Pass selected current-RID, focused, broad, and hygiene validation.
-- [ ] Update required docs and reconcile this ledger.
-- [ ] Create validated upstream and parent local handoff commits.
+- [x] Reduce the dirty candidate to the three-owner architecture.
+- [x] Pass Gate A and retain only the proven abort-linkage source.
+- [x] Pass Gate B and retain only the proven pending-settlement source.
+- [x] Pass Gate C and retain only the proven Runtime refresh source.
+- [x] Commit the clean upstream source and align exact parent gitlink/pins.
+- [x] Pass selected current-RID, focused, broad, and hygiene validation.
+- [x] Update required current-state, control-contract, upstream-investigation docs and reconcile this ledger with actual evidence.
+- [x] Create validated upstream and parent local handoff commits.
 - [ ] Operator: confirm the private original Windows session no longer freezes or resurfaces old approvals.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Requirement at risk | Bypass/fallback | Status | Next honest action |
 | --- | --- | --- | --- | --- |
-| Broad dirty candidate | Simplified scope could be contaminated by historical realization | None; perform explicit reduction against keep/remove tables | pending; not a blocker | Phase 1 reduction before new source work or proof. |
-| Exact future upstream SHA | Selected source/pin equality | No placeholder or old-artifact claim | pending; QA-owned after upstream commit | Commit clean upstream repair, then atomically align gitlink and pins. |
+| Broad dirty candidate | Simplified scope could be contaminated by historical realization | None; perform explicit reduction against keep/remove tables | resolved | Final source maps only to exact tool Effect abort, Permission/Question map-plus-Deferred settlement, and existing Runtime refresh coordination. |
+| Exact future upstream SHA | Selected source/pin equality | No placeholder or old-artifact claim | resolved | Upstream branch is clean at `4123ddab7a91ce6b7817850ebb3d5a231aebb4ee`; parent gitlink, Runtime pin, SidecarEnsure pin, and selected app-local stamp all match. |
 | Original Windows session | Exact private-incident confirmation | Deterministic selected-sidecar proof is product evidence but not private-session reproduction | pending; operator-owned, not local blocker | Operator retests after validated build. |
 | Upstream publication | Later remote recoverability | Complete local upstream-plus-parent unit without publication | not requested; not a blocker | Publish only during later authorized closeout. |
 | Real provider/LLM | None | Provider-free or deterministic test-provider proof | not applicable | Keep model-response evaluation out of scope. |
 | Gate falsifies simple route | Closed acceptance cannot be met by three owners | No automatic architecture expansion | clear | Stop, record exact failure, and request the smallest user decision. |
+| Required fast suite | Final broad validation and local parent handoff | None; do not skip, quarantine, weaken, or claim the suite | resolved through admitted current-test repair | `CONTROLS-FAST-01` now distinguishes synchronous callback re-entry from post-callback pending publication inside the existing coordinator; exact, sibling-class, matching slow-risk, and final fast proof pass. |
 
-## Implementation Handoff
+## QA Evidence — 2026-08-05
 
-Next primary action: **implementation** in `/home/operator/source/repos/worktrees/stuck-read-permission-plan` on `ai/stuck-read-permission-plan`, with upstream branch `avalonia/stuck-read-permission-lifecycle`.
+- Gate A: `bun test test/session/tools-abort.test.ts --timeout 30000` passed 2 tests/13 assertions. Gate B focused upstream matrix passed 103 tests/191 assertions; terminal-publication interruption and accepted disposal/reload proofs passed. Final upstream focused suite passed 103/103 after formatting; current-platform build and binary smoke passed.
+- Direct upstream `bun run typecheck` remains **failed** with nine inherited errors in untouched files/tests (ACP/event, stream transport, TUI SDK context, MCP, task tool, two HTTP SDK signal cases, and two compaction processor-shape cases). Owned-file type errors were repaired; current-platform build and focused source tests are the supported candidate proof. No untouched typecheck file was edited.
+- Gate C passed 7/7 initially and again after QA repair (final rerun 638 ms). The first `RUNTIME-CURRENT-01` proof returned the resolved first approval; narrow serialization of only exact approval/question response fanout/merge repaired it. An over-broad Stop lock timed out at the unchanged 90-second watchdog and was removed.
+- Selected-sidecar attempts retained for failure accounting: attempt 1 let a non-tool title request consume the scripted response; attempt 2 created four tools but the permission diagnostic did not report four; attempt 3 proved that diagnostic count was zero; attempt 4 passed four-request Stop but timed out on the same unsuitable counter during two-request advancement. The transferred revision-count test then failed because its provider matched the historical Stop prompt before the current prompt, and after that repair failed because old and legitimately approved new requests shared sentinel files. Both harness defects were corrected without changing production ownership.
+- Final exact selected-sidecar proof passed 1/1 in 2 seconds after the final Runtime repair. The app-local `linux-x64` stamp identifies `1.16.2-avalonia.dev`, parent gitlink/upstream source `4123ddab7a91ce6b7817850ebb3d5a231aebb4ee`, executable `opencode`, and normalized selected-source build provenance. The proof observed four authoritative Permission revisions/four Read activities/one singular approval, Stop to Ready, four terminal old activities, zero old pending interactions, no old sentinel execution, a later two-request turn, immediate successor after one approval, execution of only that approved new Read, and no execution of the still-pending second Read. PATH was poisoned and source-launch/upstream-root substitution disabled, excluding fake, official, ambient, and source-checkout substitution.
+- Broad QA first found nine Runtime failures. Two were production closure gaps inside the existing Runtime owner: interaction-only refresh did not reapply cached status, and restored presentation could clear locally despite an attached authoritative request. Seven were stale synchronous-refresh harness expectations. Focused reruns passed 6/9 then 3/3; the original nine are all dispositioned. One prior parallel .NET run's `OpenCodeAvalonia.Controls.dll` lock `IOException` remains classified as an avoided overlapping-command artifact; all continuation commands were serial.
+- The pre-Controls solution build passed with 0 warnings/errors in 4.13 seconds. The pre-repair `Risk=RuntimeSidecar` passed 69/69 in 1m04s and `Risk=RuntimeLifecycle` passed 12/12 in 34 seconds. Windows `Risk=RuntimeWslLifecycle` and the private original Windows session were **not run** from WSL and remain operator-owned.
+- The first required fast suite **failed** after Runtime passed 1,406 with 8 expected skips: existing Controls test `NotificationCompletionCanDelayTheLatestSuccessorWithoutPublishingStaleText` failed in the broad run and exact rerun (0/1, 47 ms), observing two render starts instead of one. This was the admitted `CONTROLS-FAST-01` starting issue; it did not count as a failed QA completion attempt.
+- `CONTROLS-FAST-01` root cause was local lifecycle/order ambiguity in the existing slot owner: `GetOrSchedule` admitted a successor whenever idle without distinguishing synchronous `_renderAvailable` callback re-entry from a later update while the exact publication completion remained pending. The repair retains the coordinator, gate, slot, completion callback, and coalescing; it records callback thread ownership around the synchronous notification in `try/finally`, permits only that callback's synchronous re-entry, and otherwise waits for completion. The original exact test passed 1/1 in 45 ms (29.494-second final supervised route), and the full coordinator class passed 14/14 in 397 ms (10.313-second final route), covering reentrant second-then-third ordering, coalescing, stale results, accepted/pending publication, clear/remove, trim pressure, lifetime/epoch, and slot incarnation.
+- Matching `Risk=TranscriptRendering` passed 124/124 in 22 seconds (32.427-second final helper route). Final solution build passed with 0 warnings/errors in 3.998 seconds. Final canonical fast passed 2,501 with 8 expected Windows/platform skips in 2m49.773s. Final `Risk=RuntimeSidecar` passed 69/69 in 1m01s (1m13.440s helper route), and final `Risk=RuntimeLifecycle` passed 12/12 in 34 seconds (44.725-second helper route). Every command ran serially.
+- Final artifact inspection reconfirmed app-local and cache stamps plus detached authority for `linux-x64`, exact dev identity `1.16.2-avalonia.dev`, normalized selected source and parent gitlink `4123ddab7a91ce6b7817850ebb3d5a231aebb4ee`, executable `opencode`, and matching selected executable digest. Runtime/SidecarEnsure pins, current contract/reference/decision wording, and upstream checkout remain aligned to that exact commit. Ignored build, test, and sidecar outputs are classified as reproducible validation artifacts and are not handoff files.
 
-Implementation must begin with Phase 1 reduction. The prior dirty source, previous plan version, investigation barriers, and historical review findings are not authority to retain EventV2, processor V1/V2, Runner, workflow-provider, destructive-route, protocol, tombstone, or alternate reducer machinery.
+## Local QA Handoff
 
-After compact, the implementation coordinator should identify this exact path and `Plan v2 — CURRENT` before dispatching source work.
+The validated local candidate lives in `/home/operator/source/repos/worktrees/stuck-read-permission-plan` on `ai/stuck-read-permission-plan`, with clean upstream branch `avalonia/stuck-read-permission-lifecycle` at `4123ddab7a91ce6b7817850ebb3d5a231aebb4ee`. The retained parent worktree is required while that upstream commit remains local-only. Publication, merge, protected-root synchronization, cleanup, Windows interop, and interactive UI launch were not requested or performed.
+
+The implementation remains the reduction-first Plan v2 shape: exact tool Effect abort ownership, Permission/Question map-plus-Deferred settlement, existing Runtime refresh coordination, and the separately admitted local Controls publication-order repair. No EventV2, processor V1/V2, Runner, workflow-provider, destructive-route, protocol, tombstone, timeout, retry, polling, alternate reducer, second render coordinator, or fallback mechanism was added.

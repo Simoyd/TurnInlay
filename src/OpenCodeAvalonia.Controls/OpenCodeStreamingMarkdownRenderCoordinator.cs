@@ -58,7 +58,10 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
                 slot.LatestGeneration++;
             }
 
-            if (!isOverBudget && !slot.IsInFlight && HasUnrenderedLatest(slot))
+            if (!isOverBudget
+                && !slot.IsInFlight
+                && HasUnrenderedLatest(slot)
+                && CanStartBeforePublicationCompletes(slot))
             {
                 startRequest = CreateStartRequest(key, slot);
             }
@@ -213,16 +216,42 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
 
         if (notify)
         {
-            _renderAvailable(new OpenCodeStreamingMarkdownRenderCompletion(
-                request.Key.MessageId,
-                request.Key.BlockOrdinal,
-                request.Markdown,
-                request.Generation,
-                request.Epoch,
-                request.Lifetime,
-                request.Slot,
-                result,
-                continueRendering => CompletePublication(request, continueRendering)));
+            var callbackThreadId = Environment.CurrentManagedThreadId;
+            lock (_gate)
+            {
+                var callbackThreads = request.Slot.RenderAvailableCallbackThreadIds ??= [];
+                callbackThreads.Add(callbackThreadId);
+            }
+
+            try
+            {
+                _renderAvailable(new OpenCodeStreamingMarkdownRenderCompletion(
+                    request.Key.MessageId,
+                    request.Key.BlockOrdinal,
+                    request.Markdown,
+                    request.Generation,
+                    request.Epoch,
+                    request.Lifetime,
+                    request.Slot,
+                    result,
+                    continueRendering => CompletePublication(request, continueRendering)));
+            }
+            finally
+            {
+                lock (_gate)
+                {
+                    var callbackThreads = request.Slot.RenderAvailableCallbackThreadIds;
+                    if (callbackThreads is not null)
+                    {
+                        callbackThreads.Remove(callbackThreadId);
+                        if (callbackThreads.Count == 0)
+                        {
+                            request.Slot.RenderAvailableCallbackThreadIds = null;
+                        }
+                    }
+                }
+            }
+
             return;
         }
 
@@ -343,6 +372,10 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
             && !HasExactAcceptedResult(slot, latest, slot.LatestLifetime);
     }
 
+    private static bool CanStartBeforePublicationCompletes(RenderSlot slot) =>
+        !HasPendingPublication(slot)
+        || slot.RenderAvailableCallbackThreadIds?.Contains(Environment.CurrentManagedThreadId) == true;
+
     private static bool IsLatestOverBudget(RenderSlot slot) =>
         (slot.LatestText?.Length ?? 0) > MaxMarkdownCodeUnitsPerSlot;
 
@@ -461,6 +494,8 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
         public AcceptedPresentation? AcceptedPresentation { get; set; }
 
         public Task? Operation { get; set; }
+
+        public HashSet<int>? RenderAvailableCallbackThreadIds { get; set; }
     }
 }
 

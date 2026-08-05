@@ -1,6 +1,6 @@
 # Upstream OpenCode Investigation
 
-Last updated: 2026-08-04
+Last updated: 2026-08-05
 
 This note captures the concrete findings from step 1 upstream research.
 
@@ -213,6 +213,20 @@ Implication:
 - For the exact trusted `BuiltInCurrentRid` acquisition path, the selected sidecar remains the compatibility authority for a complete schema-valid live event. OpenCodeAvalonia retains strict complete UTF-8/SSE/JSON/envelope/duplicate/ownership/routing validation but does not impose its own physical-line, aggregate-event, decoded-code-unit, normalized-memory, or fixed-depth success profile.
 - This is complete-event consumption, not a new chunking, partial-message, body-reference, replay, polling, retry, or fallback protocol. Existing shared-hub subscriber/catalog topology and the sole Runtime reducer remain unchanged.
 - `ManagedWsl`, host-supplied `ExternalEndpoint`, visible-context `noReply` HTTP responses, metadata/catalog, child-task, snapshot, error, and Controls presentation bounds remain independent.
+
+### 12. Permission waits have one Effect owner and one pending-entry settlement owner
+
+Verified at selected upstream commit `4123ddab7a91ce6b7817850ebb3d5a231aebb4ee`:
+
+- ordinary, MCP, and reached nested plugin tool callbacks run their exact tool Effect through the callback's existing abort signal; a pre-aborted callback starts no work and a later abort interrupts the permission wait before post-permission execution;
+- Permission and Question pending maps retain one entry containing the request and its Deferred. Reply/reject/disposal claim or remove that exact entry and settle the Deferred even when observational terminal-event publication is interrupted;
+- reply events remain observations rather than a second correctness owner, and no EventV2, Runner, processor mirroring, tombstone, timeout, retry, polling, or alternate reducer mechanism is required;
+- production-generated request ids remain the supported model. A removed late/duplicate request is absent or a no-op and cannot act on a successor.
+
+Implication:
+
+- OpenCodeAvalonia Runtime repairs its singular projection from authoritative `/permission` and `/question` route truth after responses and from transcript/status/permission/question truth after Stop. It does not infer waiter completion from SSE or clone upstream pending ownership.
+- Current-RID selected-sidecar proof is required in addition to Bun/source tests because Runtime consumes this exact upstream behavior through the stamped artifact.
 
 ## Branch Findings
 

@@ -1225,6 +1225,137 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
     [Fact]
     [Trait("Speed", "Slow")]
     [Trait("Risk", "RuntimeSidecar")]
+    public async Task CustomSidecarArtifactStopsFourExternalReadsAndAdvancesLaterRequests()
+    {
+        _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactStopsFourExternalReadsAndAdvancesLaterRequests), AggregateSmokeDeadline);
+        var artifactRoot = GetRequiredArtifactRoot(nameof(CustomSidecarArtifactStopsFourExternalReadsAndAdvancesLaterRequests));
+        var workspace = CreateTemporaryWorkspace(nameof(CustomSidecarArtifactStopsFourExternalReadsAndAdvancesLaterRequests));
+        var externalRoot = CreateTemporaryWorkspace(nameof(CustomSidecarArtifactStopsFourExternalReadsAndAdvancesLaterRequests) + "-external");
+        var stopPaths = Enumerable.Range(1, 4)
+            .Select(index => Path.Combine(externalRoot, $"stop-target-{index}.txt"))
+            .ToArray();
+        var advancePaths = Enumerable.Range(1, 2)
+            .Select(index => Path.Combine(externalRoot, $"advance-target-{index}.txt"))
+            .ToArray();
+        var stopSentinels = stopPaths.Select((path, index) => $"STOP_EXECUTION_SENTINEL_{index + 1}_{Guid.NewGuid():N}").ToArray();
+        var advanceSentinels = advancePaths.Select((path, index) => $"ADVANCE_EXECUTION_SENTINEL_{index + 1}_{Guid.NewGuid():N}").ToArray();
+        for (var index = 0; index < stopPaths.Length; index++)
+        {
+            File.WriteAllText(stopPaths[index], stopSentinels[index]);
+        }
+        for (var index = 0; index < advancePaths.Length; index++)
+        {
+            File.WriteAllText(advancePaths[index], advanceSentinels[index]);
+        }
+
+        var poisonedPathDirectory = CreatePoisonedOpencodeDirectory();
+        var environmentRoot = CreateTemporaryEnvironmentRoot(nameof(CustomSidecarArtifactStopsFourExternalReadsAndAdvancesLaterRequests));
+        await using var provider = await OpenAICompatibleCaptureServer.StartAsync();
+        var stopPrompt = $"OCA four external reads stop proof {Guid.NewGuid():N}";
+        var advancePrompt = $"OCA two external reads advancement proof {Guid.NewGuid():N}";
+        provider.ConfigureReadPermissionProof(stopPrompt, advancePrompt, stopPaths, advancePaths);
+        var originalPath = Environment.GetEnvironmentVariable("PATH");
+        var originalDevLaunch = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH");
+        var originalAssetRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT");
+        var originalUpstreamRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT");
+        var originalConfigContent = Environment.GetEnvironmentVariable("OPENCODE_CONFIG_CONTENT");
+        var originalConfig = Environment.GetEnvironmentVariable("OPENCODE_CONFIG");
+        var originalDisableProjectConfig = Environment.GetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG");
+        var originalEnvironmentRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT");
+
+        try
+        {
+            Environment.SetEnvironmentVariable("PATH", poisonedPathDirectory + Path.PathSeparator + RemoveGlobalNpmBin(originalPath));
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", "0");
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", artifactRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", GetSidecarEnvironmentRoot(environmentRoot));
+            WriteOpenAICompatibleConfig(GetSidecarEnvironmentRoot(environmentRoot), provider.BaseUri);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", null);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", null);
+            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
+
+            await using var session = await OpenCodeRuntime.StartSessionAsync(new OpenCodeRuntimeConfiguration
+            {
+                WorkspacePath = workspace,
+                RestoreLatestAutosaveOnStart = false,
+                PreferredModel = new OpenCodeModelSelection("test", "test-model"),
+            }, GetRuntimeStorageRoot(environmentRoot), cancellationToken: AggregateToken);
+            var runtime = Assert.IsType<OpenCodeRuntimeSession>(session);
+
+            await session.SubmitAsync(stopPrompt, AggregateToken);
+            await provider.WaitForRequestBodyAsync(
+                body => body.Contains(stopPrompt, StringComparison.Ordinal),
+                _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactStopsFourExternalReadsAndAdvancesLaterRequests) + " four-read provider", TimeSpan.FromSeconds(60)),
+                AggregateToken);
+            await WaitUntilAsync(
+                () => session.PendingApproval is { } pending
+                      && session.ToolActivities.Count(activity => activity.ToolName == "read") == 4,
+                _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactStopsFourExternalReadsAndAdvancesLaterRequests) + " four pending", TimeSpan.FromSeconds(30)),
+                () => DescribeSession(session));
+
+            Assert.NotNull(session.PendingApproval);
+            Assert.Equal(4, GetAuthoritativeInteractionRevisionCount(runtime));
+            Assert.DoesNotContain(stopSentinels, sentinel => SessionContainsToolOutput(session, sentinel));
+
+            await session.CancelAsync();
+            await WaitUntilAsync(
+                () => session.PendingApproval is null
+                      && session.PendingQuestion is null
+                      && session.ToolActivities.Count(activity => activity.ToolName == "read") == 4
+                      && session.ToolActivities.Where(activity => activity.ToolName == "read")
+                          .All(activity => activity.Status is OpenCodeToolStatus.Completed or OpenCodeToolStatus.Error),
+                _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactStopsFourExternalReadsAndAdvancesLaterRequests) + " stopped", TimeSpan.FromSeconds(60)),
+                () => DescribeSession(session));
+            Assert.DoesNotContain(stopSentinels, sentinel => SessionContainsToolOutput(session, sentinel));
+
+            await session.SubmitAsync(advancePrompt, AggregateToken);
+            await provider.WaitForRequestBodyAsync(
+                body => body.Contains(advancePrompt, StringComparison.Ordinal),
+                _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactStopsFourExternalReadsAndAdvancesLaterRequests) + " advancement provider", TimeSpan.FromSeconds(60)),
+                AggregateToken);
+            await WaitUntilAsync(
+                () => session.PendingApproval is not null
+                      && GetAuthoritativeInteractionRevisionCount(runtime) == 2,
+                _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactStopsFourExternalReadsAndAdvancesLaterRequests) + " two pending", TimeSpan.FromSeconds(30)),
+                () => DescribeSession(session));
+            var firstRequestId = session.PendingApproval!.RequestId;
+
+            await session.RespondToApprovalAsync(
+                new OpenCodeApprovalDecision(firstRequestId, OpenCodeApprovalReply.Once),
+                AggregateToken);
+
+            Assert.NotNull(session.PendingApproval);
+            Assert.NotEqual(firstRequestId, session.PendingApproval!.RequestId);
+            Assert.Equal(1, GetAuthoritativeInteractionRevisionCount(runtime));
+            await WaitUntilAsync(
+                () => SessionContainsToolOutput(session, advanceSentinels[0]),
+                _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactStopsFourExternalReadsAndAdvancesLaterRequests) + " approved read", TimeSpan.FromSeconds(30)),
+                () => DescribeSession(session));
+            Assert.DoesNotContain(stopSentinels, sentinel => SessionContainsToolOutput(session, sentinel));
+            Assert.False(SessionContainsToolOutput(session, advanceSentinels[1]));
+            await session.CancelAsync();
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("PATH", originalPath);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", originalDevLaunch);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", originalAssetRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", originalUpstreamRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", originalConfigContent);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", originalConfig);
+            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", originalDisableProjectConfig);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", originalEnvironmentRoot);
+            TryDeleteDirectory(poisonedPathDirectory);
+            TryDeleteDirectory(workspace);
+            TryDeleteDirectory(externalRoot);
+            TryDeleteDirectory(environmentRoot);
+        }
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "RuntimeSidecar")]
     public async Task CustomSidecarArtifactAcceptsActiveRunPromptFollowUpWithFakeProvider()
     {
         _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactAcceptsActiveRunPromptFollowUpWithFakeProvider), AggregateSmokeDeadline);
@@ -2910,6 +3041,15 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
         return $"SessionId={session.SessionId}; State={session.State}; Status={session.StatusText}; LastError={session.LastError ?? "<none>"}; Messages={session.Messages.Count}; Tools={session.ToolActivities.Count}";
     }
 
+    private static int GetAuthoritativeInteractionRevisionCount(OpenCodeRuntimeSession session)
+    {
+        var field = typeof(OpenCodeRuntimeSession).GetField(
+            "_interactionRequestRevisions",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        var revisions = Assert.IsAssignableFrom<System.Collections.IDictionary>(field?.GetValue(session));
+        return revisions.Count;
+    }
+
     private static string DescribeSessionWithRefreshTrace(OpenCodeRuntimeSession session)
     {
         var diagnostics = session.ExportDiagnosticSnapshot();
@@ -3192,6 +3332,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
         private TimeSpan _delayedChatCompletionDuration;
         private string? _reasoningBodyNeedle;
         private TaskParityProviderScript? _taskParityScript;
+        private ReadPermissionProviderScript? _readPermissionScript;
 
         private OpenAICompatibleCaptureServer(HttpListener listener, Uri baseUri)
         {
@@ -3268,6 +3409,18 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
             }
 
             return script;
+        }
+
+        public void ConfigureReadPermissionProof(
+            string stopPrompt,
+            string advancePrompt,
+            IReadOnlyList<string> stopPaths,
+            IReadOnlyList<string> advancePaths)
+        {
+            lock (_sync)
+            {
+                _readPermissionScript = new ReadPermissionProviderScript(stopPrompt, advancePrompt, stopPaths, advancePaths);
+            }
         }
 
         public static Task<OpenAICompatibleCaptureServer> StartAsync()
@@ -3442,6 +3595,20 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
                 if (context.Request.HttpMethod.Equals("POST", StringComparison.OrdinalIgnoreCase)
                     && context.Request.Url?.AbsolutePath.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase) == true)
                 {
+                    var readPermissionResponse = ResolveReadPermissionResponse(body);
+                    if (readPermissionResponse is not null)
+                    {
+                        if (readPermissionResponse.ToolCalls is { Count: > 0 } toolCalls)
+                        {
+                            await WriteSseToolCallsAsync(context.Response, toolCalls, _cts.Token).ConfigureAwait(false);
+                        }
+                        else
+                        {
+                            await WriteSseChatCompletionAsync(context.Response, emitReasoning: false, _cts.Token).ConfigureAwait(false);
+                        }
+                        return;
+                    }
+
                     var taskParityResponse = ResolveTaskParityResponse(body);
                     if (taskParityResponse is not null)
                     {
@@ -3514,6 +3681,17 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
             lock (_sync)
             {
                 script = _taskParityScript;
+            }
+
+            return script?.Resolve(body);
+        }
+
+        private ReadPermissionProviderResponse? ResolveReadPermissionResponse(string body)
+        {
+            ReadPermissionProviderScript? script;
+            lock (_sync)
+            {
+                script = _readPermissionScript;
             }
 
             return script?.Resolve(body);
@@ -3639,6 +3817,70 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
                 string.Empty,
             };
             var bytes = Encoding.UTF8.GetBytes(string.Join("\n\n", chunks));
+            response.StatusCode = 200;
+            response.ContentType = "text/event-stream";
+            response.ContentEncoding = Encoding.UTF8;
+            response.ContentLength64 = bytes.Length;
+            await response.OutputStream.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
+            response.Close();
+        }
+
+        private static async Task WriteSseToolCallsAsync(
+            HttpListenerResponse response,
+            IReadOnlyList<ProviderToolCall> calls,
+            CancellationToken cancellationToken)
+        {
+            var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            var roleChunk = JsonSerializer.Serialize(new
+            {
+                id = "chatcmpl-oca-tools",
+                @object = "chat.completion.chunk",
+                created = now,
+                model = "test-model",
+                choices = new[] { new { index = 0, delta = (object)new { role = "assistant" }, finish_reason = (string?)null } },
+            });
+            var toolChunk = JsonSerializer.Serialize(new
+            {
+                id = "chatcmpl-oca-tools",
+                @object = "chat.completion.chunk",
+                created = now,
+                model = "test-model",
+                choices = new[]
+                {
+                    new
+                    {
+                        index = 0,
+                        delta = (object)new
+                        {
+                            tool_calls = calls.Select((call, index) => new
+                            {
+                                index,
+                                id = call.CallId,
+                                type = "function",
+                                function = new { name = call.ToolName, arguments = JsonSerializer.Serialize(call.Arguments) },
+                            }).ToArray(),
+                        },
+                        finish_reason = (string?)null,
+                    },
+                },
+            });
+            var finishChunk = JsonSerializer.Serialize(new
+            {
+                id = "chatcmpl-oca-tools",
+                @object = "chat.completion.chunk",
+                created = now,
+                model = "test-model",
+                choices = new[] { new { index = 0, delta = (object)new { }, finish_reason = "tool_calls" } },
+                usage = new { prompt_tokens = 1, completion_tokens = 1, total_tokens = 2 },
+            });
+            var bytes = Encoding.UTF8.GetBytes(string.Join("\n\n",
+            [
+                $"data: {roleChunk}",
+                $"data: {toolChunk}",
+                $"data: {finishChunk}",
+                "data: [DONE]",
+                string.Empty,
+            ]));
             response.StatusCode = 200;
             response.ContentType = "text/event-stream";
             response.ContentEncoding = Encoding.UTF8;
@@ -3810,4 +4052,70 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
         string? ToolName,
         IReadOnlyDictionary<string, object?>? Arguments,
         Task? WaitForRelease);
+
+    private sealed class ReadPermissionProviderScript(
+        string stopPrompt,
+        string advancePrompt,
+        IReadOnlyList<string> stopPaths,
+        IReadOnlyList<string> advancePaths)
+    {
+        private readonly object _sync = new();
+        private int _stopRequests;
+        private int _advanceRequests;
+
+        public ReadPermissionProviderResponse? Resolve(string body)
+        {
+            lock (_sync)
+            {
+                if (!OffersReadTool(body))
+                {
+                    return null;
+                }
+
+                if (body.Contains(advancePrompt, StringComparison.Ordinal))
+                {
+                    _advanceRequests++;
+                    return _advanceRequests == 1
+                        ? Tools(advancePaths.Select((path, index) => Call($"call_oca_read_advance_{index + 1}", path)).ToArray())
+                        : Text();
+                }
+
+                if (body.Contains(stopPrompt, StringComparison.Ordinal))
+                {
+                    _stopRequests++;
+                    return _stopRequests == 1
+                        ? Tools(stopPaths.Select((path, index) => Call($"call_oca_read_stop_{index + 1}", path)).ToArray())
+                        : Text();
+                }
+
+                return null;
+            }
+        }
+
+        private static bool OffersReadTool(string body)
+        {
+            using var document = JsonDocument.Parse(body);
+            return document.RootElement.TryGetProperty("tools", out var tools)
+                   && tools.ValueKind == JsonValueKind.Array
+                   && tools.EnumerateArray().Any(tool =>
+                       tool.TryGetProperty("function", out var function)
+                       && function.ValueKind == JsonValueKind.Object
+                       && function.TryGetProperty("name", out var name)
+                       && string.Equals(name.GetString(), "read", StringComparison.Ordinal));
+        }
+
+        private static ProviderToolCall Call(string id, string path) =>
+            new(id, "read", new Dictionary<string, object?> { ["filePath"] = path });
+
+        private static ReadPermissionProviderResponse Tools(IReadOnlyList<ProviderToolCall> calls) => new(calls);
+
+        private static ReadPermissionProviderResponse Text() => new(null);
+    }
+
+    private sealed record ProviderToolCall(
+        string CallId,
+        string ToolName,
+        IReadOnlyDictionary<string, object?> Arguments);
+
+    private sealed record ReadPermissionProviderResponse(IReadOnlyList<ProviderToolCall>? ToolCalls);
 }
