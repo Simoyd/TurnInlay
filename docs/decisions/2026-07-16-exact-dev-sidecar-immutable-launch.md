@@ -8,7 +8,7 @@ Accepted for the current pre-RC runtime. This decision narrows the custom-sideca
 
 ## Decision
 
-The built-in runtime accepts exactly one repo-selected stamped development sidecar identity for the current repository state. The selected source is upstream commit `ef0d4a3c709b22de11ef8b722e325227d17ff196` with version `1.18.13-avalonia.dev`; the atomic tool-registration ledger records its fresh linux-x64 forced build/provenance and live Runtime acceptance, while the embedded provider catalog parity ledger remains historical evidence for the preceding selected source. Earlier artifacts are historical only. Release-version-only artifacts, source-launch fallback, ambient executables, arbitrary custom suffixes, and executable-path handoff after verification are unsupported.
+The built-in runtime accepts exactly one repo-selected stamped development sidecar identity for the current repository state. The selected source is upstream commit `5d9dad8d10c1fa195dcb9d60ccf179aa98a9435f` with version `1.18.13-avalonia.dev`; the atomic tool-registration ledger records its fresh linux-x64 forced build/provenance and live Runtime acceptance, while the embedded provider catalog parity ledger remains historical evidence for the preceding selected source. Earlier artifacts are historical only. Release-version-only artifacts, source-launch fallback, ambient executables, arbitrary custom suffixes, and executable-path handoff after verification are unsupported.
 
 Every app-local, override, and managed-WSL artifact must prove the exact source commit, parent gitlink, RID, development version, executable name, executable hash, and required build provenance through a bounded strict-UTF-8 duplicate-safe stamp before process creation. Candidate `--version` execution is not verification authority.
 
@@ -33,4 +33,4 @@ Managed built-in sessions are event-driven through the manager-owned `/global/ev
 - Windows immutable-launch and managed-WSL live proof remain operator-owned platform checkpoints; Linux deterministic proof does not substitute for them.
 - Arbitrary sidecar stdout/stderr is not retained in startup exceptions. Bounded omission markers and structural startup/exit facts replace raw or merely redacted child output.
 - Detached authority receipts are staging outputs, not public release signatures. Signing and public artifact attestation remain future release work.
-- Upstream commit `ef0d4a3c709b22de11ef8b722e325227d17ff196` remains local-only until authorized publication closeout. Its selected-artifact proof is valid only in the retained assigned worktree until closeout.
+- Publication state for the selected upstream commit is reported by the operational closeout receipt. Selected-artifact proof remains bound to the exact source/gitlink/pins rather than inferred from publication alone.

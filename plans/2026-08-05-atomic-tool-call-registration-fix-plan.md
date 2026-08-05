@@ -6,7 +6,7 @@ Date: 2026-08-05
 
 Temporal role: **CURRENT_FINAL**.
 
-A1-A10 product behavior and artifact proof are complete. Initial atomic registration is committed at `353b5b278d0c8f66332478dd05f85b10c39f6eb2`; additive upstream commit `ef0d4a3c709b22de11ef8b722e325227d17ff196` repairs the reached Task-admission sibling, and parent realignment commit `e932413c7bb8d359f04bcee78f57ae056a6f8784` records that exact gitlink and both pins. Parent commit `fc24465d468f6c2069e2b3d4a02e9bffc962d621` contains the final product/artifact tree before the generation-2 A11 documentation repair. The generation-2 repair is implemented and locally committed by the additive commit containing this plan state; its SHA is reported externally in the QA receipt rather than self-referenced here. Fresh source-workspace-cold artifact provisioning, exact Task parity, `Risk=RuntimeSidecar`, canonical fast, serialized rebuild, and product hygiene proof remain the accepted product proof. A11 documentation temporal currentness is repaired locally. Coordinator acceptance and any independent review result are external to this commit and are not claimed here. At the local handoff recorded by this plan, publication, merge, root sync, cleanup, Windows UI, and real-provider invocation had not been requested or performed; any later closeout outcome is reported externally.
+A1-A10 product behavior is complete. Initial atomic registration is committed at `353b5b278d0c8f66332478dd05f85b10c39f6eb2`, and additive upstream commit `ef0d4a3c709b22de11ef8b722e325227d17ff196` repairs the reached Task-admission sibling. Authorized publication then ran the mandatory upstream pre-push hook, which exposed stale selected-event SDK consumers in the upstream desktop/app graph. Direct upstream repair `5d9dad8d10c1fa195dcb9d60ccf179aa98a9435f` aligns those consumers and passes the complete 36-package typecheck plus 702 app unit tests. The parent gitlink and both operational pins now select that additive source identity. Exact current-RID artifact refresh and parent regression proof are in progress before publication; the earlier `ef0d4a3c709b22de11ef8b722e325227d17ff196` artifact remains historical only. Coordinator acceptance, publication outcome, root sync, cleanup, Windows UI, and real-provider state are reported externally rather than pre-claimed here.
 
 Planning confidence: high for the source race, ownership boundary, and downstream symptom chain; exact attribution of the captured Windows occurrence still lacks a sanitized event/part trace but is not required to reproduce and repair the deterministic race.
 
@@ -29,7 +29,7 @@ Every content section has one controlling temporal-role label. Subsections are s
 | `MANUAL_CURRENT` | Decisions for Review; Blockers; Optional Operator-Owned Windows Checkpoint; Manual Blocker And Bypass Ledger; Local Handoff | Describes present manual, external, or handoff state. |
 | `FUTURE_EXCLUDED` | Expansion Options | Records explicitly excluded possible later work. |
 
-Final truth comes from upstream/gitlink/pins `ef0d4a3c709b22de11ef8b722e325227d17ff196`, stamped version `1.18.13-avalonia.dev`, final `linux-x64` artifact evidence, and the `CURRENT_FINAL` sections below. Historical identities, pre-fix mechanics, instructions, and candidates never override those sources.
+Final source truth comes from upstream/gitlink/pins `5d9dad8d10c1fa195dcb9d60ccf179aa98a9435f`, stamped version `1.18.13-avalonia.dev`, the pending refreshed `linux-x64` artifact evidence, and the `CURRENT_FINAL` sections below. Historical identities, pre-fix mechanics, instructions, and candidates never override those sources.
 
 ## Decisions for Review
 
@@ -162,6 +162,7 @@ Temporal role: **COMPLETED_CHRONOLOGY**.
 16. QA strategy generation 1 attempt 2 made phrase-level corrections, labeled the inherited identities historically, recorded parent `fc24465d468f6c2069e2b3d4a02e9bffc962d621` as final before that correction, retained final upstream/gitlink `ef0d4a3c709b22de11ef8b722e325227d17ff196`, and qualified slot ownership as processor-backed while preserving the legacy no-live-processor subtask adapter. Its mechanical docs checks passed, but complete semantic review found remaining present-tense pre-fix mechanics and pending-looking historical instructions; that canonical completion claim was disproved and counted as QA documentation failure 2.
 17. Authorized root-cause investigation barrier 1 inventoried the whole plan and found temporal-role mixing as the root cause. It rejected another phrase-replacement list and authorized generation 2's section-level temporal source of truth, statement classification, final-source agreement review, and additive docs-only commit.
 18. QA strategy generation 2 attempt 1 restructured every plan section under exactly one temporal role, converted historical mechanics and instructions to past tense, reclassified the earlier version-lock evidence, and preserved the accepted final realization, exact proof, artifact chronology, ledgers, failure counts, and local-only state. Product source, tests, pins, gitlink, version, RID, and artifact remained unchanged, so product build/tests/provisioning were not applicable and were not rerun.
+19. Authorized publication first failed before the hook because Bun was absent from the hook's non-interactive `PATH`. With `$HOME/.bun/bin` explicitly available, the mandatory hook ran and failed the complete monorepo typecheck on three stale generated-SDK consumer shapes. Upstream commit `5d9dad8d10c1fa195dcb9d60ccf179aa98a9435f` directly aligned the selected session-error type, generated global-event call signature, and directory-less global-event narrowing. Desktop-focused typecheck, the complete 36-package typecheck, and 702 app unit tests then passed without bypassing the hook.
 
 ## Rejected Alternatives
 
@@ -340,6 +341,11 @@ Temporal role: **VALIDATION_EVIDENCE**.
 | QA strategy generation 1 attempt 2 docs-only correction | `failed`: its complete Markdown diff review, `git diff --check`, conflict-marker scan, and targeted exact-SHA wording scans passed, but comprehensive semantic review found equivalent present-tense pre-fix mechanics and pending-looking historical instructions. This was counted QA documentation failure 2. |
 | Investigation barrier 1 | `passed`: comprehensive root-cause review identified mixed temporal ownership, rejected another reported-phrase replacement list, and authorized generation 2's statement-level inventory. |
 | QA strategy generation 2 attempt 1 temporal-currentness repair | `passed`: every plan section has exactly one role, full-plan and decision semantic review agrees with final source/current docs, historical version-lock evidence is reclassified, docs hygiene checks pass, and the additive containing commit records the repair. Product build/tests/artifact provisioning are `not applicable` because only Markdown changed and the final product tree, pins, gitlink, version/RID, and artifact remain unchanged. |
+| First authorized upstream push attempt | `failed` before validation because Bun was absent from the hook's non-interactive `PATH`; no ref was published. |
+| Mandatory upstream pre-push typecheck after selecting Bun | `failed`: the upstream desktop/app graph exposed three stale selected-event SDK consumer shapes; no ref was published. |
+| Upstream desktop-focused typecheck after direct repair | `passed`. |
+| Complete upstream `bun turbo typecheck` | `passed`: 30/30 executed tasks across the 36-package scope. |
+| Upstream app unit tests | `passed`: 702/702, 2,008 assertions. |
 
 ## Artifact Identity Chronology
 
@@ -348,9 +354,10 @@ Temporal role: **VALIDATION_EVIDENCE**.
 | Identity | Source/gitlink | Version/RID | Executable SHA-256 | Size/mode | Status |
 | --- | --- | --- | --- | --- | --- |
 | Provisional initial atomic artifact | `353b5b278d0c8f66332478dd05f85b10c39f6eb2` | `1.18.13-avalonia.dev` / `linux-x64` | `0583c1e97a1a7b74b4d47a9d707129bff79625b6d24c768a8bc9bdc332f05a32` | `180766848` / `755` | historical only; stale after additive upstream commit |
-| Final selected artifact | `ef0d4a3c709b22de11ef8b722e325227d17ff196` | `1.18.13-avalonia.dev` / `linux-x64` | `0f1385177d0d3a4d019bc93362de5aa627f0cfdf31fd66682c5c5270920fc230` | `180766848` / `755` | accepted local app-local/override proof with detached authority |
+| Task-admission artifact | `ef0d4a3c709b22de11ef8b722e325227d17ff196` | `1.18.13-avalonia.dev` / `linux-x64` | `0f1385177d0d3a4d019bc93362de5aa627f0cfdf31fd66682c5c5270920fc230` | `180766848` / `755` | historical only; superseded by the publication-gate SDK consumer repair |
+| Final selected artifact | `5d9dad8d10c1fa195dcb9d60ccf179aa98a9435f` | `1.18.13-avalonia.dev` / `linux-x64` | pending refreshed proof | pending refreshed proof | refresh in progress before publication |
 
-Final ignored validation-artifact manifest, anchored by this plan for parent realignment commit `e932413c7bb8d359f04bcee78f57ae056a6f8784` and source/gitlink `ef0d4a3c709b22de11ef8b722e325227d17ff196`:
+Historical task-admission validation-artifact manifest, anchored by this plan for parent realignment commit `e932413c7bb8d359f04bcee78f57ae056a6f8784` and source/gitlink `ef0d4a3c709b22de11ef8b722e325227d17ff196`:
 
 | Snapshot path | SHA-256 | Size/mode/kind | Provenance and intended status |
 | --- | --- | --- | --- |
