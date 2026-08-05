@@ -688,6 +688,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
             await RunPumpedTaskParityControlProofAsync(
                 session,
                 script ?? throw new InvalidOperationException("Task parity provider script was not configured."),
+                authenticatedClient ?? throw new InvalidOperationException("Authenticated sidecar client was not created."),
                 freshParentPrompt,
                 resumeParentPrompt);
             await session.DisposeAsync();
@@ -730,6 +731,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
     private async Task RunPumpedTaskParityControlProofAsync(
         IOpenCodeSession session,
         TaskParityProviderScript script,
+        HttpClient sidecarClient,
         string freshParentPrompt,
         string resumeParentPrompt)
     {
@@ -814,6 +816,11 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
             var freshSummary = activitySession.ChildTaskActivitySummaries[freshKey];
             Assert.Equal(1, freshSummary.ToolCallCount);
             Assert.True(freshSummary.Duration is null || freshSummary.Duration >= TimeSpan.Zero);
+            await AssertPersistedToolCallsUniqueAndTerminalAsync(
+                sidecarClient,
+                childSessionId,
+                expectedCount: 1,
+                scenarioCts.Token);
             _ = await ObservePumpedTaskControlStateAsync(
                 host,
                 freshKey,
@@ -899,6 +906,11 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
             var resumedSummary = activitySession.ChildTaskActivitySummaries[resumedKey];
             Assert.Equal(1, resumedSummary.ToolCallCount);
             Assert.True(resumedSummary.Duration is null || resumedSummary.Duration >= TimeSpan.Zero);
+            await AssertPersistedToolCallsUniqueAndTerminalAsync(
+                sidecarClient,
+                childSessionId,
+                expectedCount: 2,
+                scenarioCts.Token);
             Assert.Equal(freshSummary, activitySession.ChildTaskActivitySummaries[freshKey]);
             _ = await ObservePumpedTaskControlStateAsync(
                 host,
@@ -2962,6 +2974,34 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
                 response.IsSuccessStatusCode,
                 $"Selected sidecar rejected no-reply paginator seed {index}; status was {(int)response.StatusCode} {response.StatusCode}.");
         }
+    }
+
+    private static async Task AssertPersistedToolCallsUniqueAndTerminalAsync(
+        HttpClient client,
+        string sessionId,
+        int expectedCount,
+        CancellationToken cancellationToken)
+    {
+        using var response = await client.GetAsync(
+            $"/session/{Uri.EscapeDataString(sessionId)}/message?limit=100",
+            cancellationToken);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+        var tools = document.RootElement
+            .EnumerateArray()
+            .SelectMany(static message => message.GetProperty("parts").EnumerateArray())
+            .Where(static part => string.Equals(part.GetProperty("type").GetString(), "tool", StringComparison.Ordinal))
+            .Select(static part => new
+            {
+                CallId = part.GetProperty("callID").GetString(),
+                Status = part.GetProperty("state").GetProperty("status").GetString(),
+            })
+            .ToArray();
+
+        Assert.Equal(expectedCount, tools.Length);
+        Assert.All(tools, static tool => Assert.False(string.IsNullOrWhiteSpace(tool.CallId)));
+        Assert.All(tools.GroupBy(static tool => tool.CallId, StringComparer.Ordinal), static group => Assert.Single(group));
+        Assert.DoesNotContain(tools, static tool => tool.Status is "pending" or "running");
     }
 
     private static async Task AssertMessagePaginationWithoutActiveTaskAsync(
