@@ -50,7 +50,6 @@ public sealed class ManagedWslDistroBoundaryTests
                 18080,
                 pureMode: false,
                 OpenCodeSidecarConnectionCredentials.CreateForTesting("test-user", "test-password"),
-                streamDiagnosticsEnabled: false,
                 wslExecutablePath: "wsl.exe",
                 managedWslStateScope: new OpenCodeManagedWslStateScope("test-profile"));
             Assert.Contains(distro, launch.StartInfo.ArgumentList);
@@ -65,7 +64,6 @@ public sealed class ManagedWslDistroBoundaryTests
                 18080,
                 pureMode: false,
                 OpenCodeSidecarConnectionCredentials.CreateForTesting("test-user", "test-password"),
-                streamDiagnosticsEnabled: false,
                 wslExecutablePath: "wsl.exe",
                 managedWslStateScope: new OpenCodeManagedWslStateScope("test-profile")));
         }

@@ -30,6 +30,8 @@ public sealed record OpenCodeRuntimeConfiguration
 
     public bool PureMode { get; init; }
 
+    public string? PrivateSidecarStateRoot { get; init; }
+
     public string? PreferredAgent { get; init; }
 
     public OpenCodeModelSelection? PreferredModel { get; init; }
@@ -903,6 +905,8 @@ public sealed record OpenCodeSessionCapabilities
     public OpenCodeRuntimeRouteSupport TaskProgressRouteState { get; init; } = OpenCodeRuntimeRouteSupport.Unknown;
 
     public OpenCodeRuntimeRouteSupport SessionCatalogRouteState { get; init; } = OpenCodeRuntimeRouteSupport.Unknown;
+
+    public OpenCodeRuntimeRouteSupport ProviderCatalogRouteState { get; init; } = OpenCodeRuntimeRouteSupport.Unknown;
 
     public IReadOnlyList<OpenCodeModelOption> AvailableModels { get; init; } = Array.Empty<OpenCodeModelOption>();
 

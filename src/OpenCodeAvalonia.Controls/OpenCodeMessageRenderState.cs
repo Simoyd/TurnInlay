@@ -361,7 +361,7 @@ internal sealed class OpenCodeMessageRenderState
                     FlushPendingTextParts();
                     var compaction = CreateCompactionMarker(compactionPart);
                     compactionSegments.Add(compaction);
-                    blocks.Add(OpenCodeTranscriptBlockViewItem.CreateCompaction(message.Id, compactionOrdinal - 1, compaction));
+                    blocks.Add(OpenCodeTranscriptBlockViewItem.CreateCompaction(message.Id, compactionOrdinal++, compaction));
                     break;
                 case OpenCodeChildSessionMessagePart childPart:
                     FlushPendingTextParts();

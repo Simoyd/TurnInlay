@@ -9,7 +9,7 @@ namespace OpenCodeAvalonia.SidecarEnsure;
 
 internal static partial class BunBuildInputNormalizer
 {
-    internal const int SchemaVersion = 1;
+    internal const int SchemaVersion = 2;
 
     private static readonly string[] DependencyGroups =
     [
@@ -19,9 +19,10 @@ internal static partial class BunBuildInputNormalizer
         "peerDependencies",
     ];
 
-    internal static BunBuildInputLockAnalysis AnalyzeLock(byte[] bunLock)
+    internal static BunBuildInputLockAnalysis AnalyzeLock(byte[] bunLock, string authoritativeWorkspacePath)
     {
         ArgumentNullException.ThrowIfNull(bunLock);
+        ValidateWorkspacePath(authoritativeWorkspacePath);
         var sourceLock = (byte[])bunLock.Clone();
         var lockRoot = ParseObject(sourceLock, "Bun lockfile");
         var version = RequireUnique(lockRoot, "lockfileVersion", "Bun lockfile");
@@ -44,11 +45,29 @@ internal static partial class BunBuildInputNormalizer
             workspaceEntries.Add(workspacePath, new WorkspaceEvidence(workspacePath, name, lockWorkspace));
         }
 
-        var descriptors = workspaceEntries.Values
+        if (!workspaceEntries.ContainsKey(authoritativeWorkspacePath))
+        {
+            throw SafeFailure("The authoritative Bun build workspace path is missing from the lockfile.");
+        }
+
+        var requiredWorkspacePaths = authoritativeWorkspacePath.Length == 0
+            ? new[] { string.Empty }
+            : workspaceEntries.ContainsKey(string.Empty)
+                ? new[] { string.Empty, authoritativeWorkspacePath }
+                : new[] { authoritativeWorkspacePath };
+        var descriptors = requiredWorkspacePaths
+            .Select(path => workspaceEntries[path])
             .OrderBy(static workspace => workspace.Path, StringComparer.Ordinal)
             .Select(static workspace => new BunBuildInputWorkspaceDescriptor(workspace.Path, workspace.Name, ManifestFilePath(workspace.Path)))
             .ToArray();
-        return new BunBuildInputLockAnalysis(sourceLock, lockRoot, packages, workspaceEntries, descriptors, Sha256Hex(sourceLock));
+        return new BunBuildInputLockAnalysis(
+            sourceLock,
+            lockRoot,
+            packages,
+            workspaceEntries,
+            descriptors,
+            authoritativeWorkspacePath,
+            Sha256Hex(sourceLock));
     }
 
     internal static BunBuildInputNormalizationPlan CreatePlan(
@@ -117,7 +136,7 @@ internal static partial class BunBuildInputNormalizer
             }
         }
 
-        var normalizedLockAnalysis = AnalyzeLock(files["bun.lock"]);
+        var normalizedLockAnalysis = AnalyzeLock(files["bun.lock"], plan.AuthoritativeWorkspacePath);
         var normalizedManifests = files
             .Where(static pair => !string.Equals(pair.Key, "bun.lock", StringComparison.Ordinal))
             .ToDictionary(static pair => pair.Key, static pair => pair.Value, StringComparer.Ordinal);
@@ -154,15 +173,14 @@ internal static partial class BunBuildInputNormalizer
 
         var rootManifest = parsedManifests.GetValueOrDefault(string.Empty);
         var pins = new List<PlannedPin>();
-        foreach (var workspace in workspaceEntries.Values.OrderBy(static item => item.Path, StringComparer.Ordinal))
-        {
-            var manifest = parsedManifests[workspace.Path];
-            var candidateGroupsByKey = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        var authoritativeWorkspace = workspaceEntries[lockAnalysis.AuthoritativeWorkspacePath];
+        var authoritativeManifest = parsedManifests[authoritativeWorkspace.Path];
+        var candidateGroupsByKey = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
 
-            foreach (var groupName in DependencyGroups)
-            {
-                var lockGroup = OptionalUniqueObject(workspace.LockNode, groupName, "Bun lock workspace");
-                var manifestGroup = OptionalUniqueObject(manifest, groupName, "workspace manifest");
+        foreach (var groupName in DependencyGroups)
+        {
+                var lockGroup = OptionalUniqueObject(authoritativeWorkspace.LockNode, groupName, "Bun lock workspace");
+                var manifestGroup = OptionalUniqueObject(authoritativeManifest, groupName, "workspace manifest");
                 if (lockGroup is not null)
                 {
                     RejectDuplicateProperties(lockGroup, "Bun lock dependency group");
@@ -185,7 +203,7 @@ internal static partial class BunBuildInputNormalizer
                     var manifestDeclaration = manifestGroup?.FindUnique(dependencyKey);
                     var lockRequest = lockDeclaration is null ? null : RequireString(lockDeclaration, "Bun lock dependency request");
                     var manifestRequest = manifestDeclaration is null ? null : RequireString(manifestDeclaration, "workspace manifest dependency request");
-                    var context = DependencyContext(workspace.Path, groupName, dependencyKey);
+                    var context = DependencyContext(authoritativeWorkspace.Path, groupName, dependencyKey);
                     var lockKind = ClassifyRequest(lockRequest);
                     var manifestKind = ClassifyRequest(manifestRequest);
 
@@ -230,7 +248,7 @@ internal static partial class BunBuildInputNormalizer
                     }
 
                     var request = ParseCanonicalRequest(lockRequest!);
-                    var packageKey = SelectPackageKey(packages, workspace, dependencyKey);
+                    var packageKey = SelectPackageKey(packages, authoritativeWorkspace, dependencyKey);
                     var tuple = ValidateResolutionTuple(packages, packageKey, request, context);
                     if (request.IsCommit)
                     {
@@ -244,8 +262,8 @@ internal static partial class BunBuildInputNormalizer
 
                     var selectedRequest = $"github:{request.Owner}/{request.Repository}#{tuple.Commit}";
                     pins.Add(new PlannedPin(
-                        workspace.Path,
-                        workspace.Name,
+                        authoritativeWorkspace.Path,
+                        authoritativeWorkspace.Name,
                         groupName,
                         dependencyKey,
                         packageKey,
@@ -254,7 +272,6 @@ internal static partial class BunBuildInputNormalizer
                         lockDeclaration!.StringTokenSpan,
                         manifestDeclaration!.StringTokenSpan));
                 }
-            }
         }
 
         pins.Sort(PlannedPinComparer.Instance);
@@ -289,7 +306,7 @@ internal static partial class BunBuildInputNormalizer
         }
 
         var descriptors = pins.Select(static pin => pin.ToDescriptor()).ToArray();
-        var fingerprint = ComputeFingerprint(descriptors, changedFiles);
+        var fingerprint = ComputeFingerprint(descriptors, changedFiles, lockAnalysis.AuthoritativeWorkspacePath);
         var allSourceFiles = new Dictionary<string, byte[]>(StringComparer.Ordinal) { ["bun.lock"] = (byte[])sourceLock.Clone() };
         var allNormalizedFiles = new Dictionary<string, byte[]>(StringComparer.Ordinal) { ["bun.lock"] = normalizedLock };
         foreach (var workspace in lockAnalysis.Workspaces)
@@ -303,6 +320,7 @@ internal static partial class BunBuildInputNormalizer
             changedFiles,
             fingerprint,
             lockAnalysis.SourceLockSha256,
+            lockAnalysis.AuthoritativeWorkspacePath,
             allSourceFiles,
             allNormalizedFiles);
     }
@@ -645,11 +663,15 @@ internal static partial class BunBuildInputNormalizer
 
     private static string ComputeFingerprint(
         IReadOnlyList<BunBuildInputPinDescriptor> pins,
-        IReadOnlyList<BunBuildInputFileChange> files)
+        IReadOnlyList<BunBuildInputFileChange> files,
+        string authoritativeWorkspacePath)
     {
         var canonical = new StringBuilder();
         canonical.Append("bun-text-lock-normalization\n");
         canonical.Append("schema\t").Append(SchemaVersion).Append('\n');
+        canonical.Append("workspace");
+        AppendField(canonical, authoritativeWorkspacePath);
+        canonical.Append('\n');
         foreach (var pin in pins)
         {
             canonical.Append("pin");
@@ -985,6 +1007,7 @@ internal static partial class BunBuildInputNormalizer
             object packages,
             object workspaceEntries,
             IReadOnlyList<BunBuildInputWorkspaceDescriptor> workspaces,
+            string authoritativeWorkspacePath,
             string sourceLockSha256)
         {
             this.sourceLock = (byte[])sourceLock.Clone();
@@ -993,11 +1016,13 @@ internal static partial class BunBuildInputNormalizer
             WorkspaceEntries = workspaceEntries;
             Workspaces = Array.AsReadOnly(workspaces.ToArray());
             RequiredManifestRelativePaths = Array.AsReadOnly(Workspaces.Select(static workspace => workspace.ManifestRelativePath).ToArray());
+            AuthoritativeWorkspacePath = authoritativeWorkspacePath;
             SourceLockSha256 = sourceLockSha256;
         }
 
         internal IReadOnlyList<BunBuildInputWorkspaceDescriptor> Workspaces { get; }
         internal IReadOnlyList<string> RequiredManifestRelativePaths { get; }
+        internal string AuthoritativeWorkspacePath { get; }
         internal string SourceLockSha256 { get; }
         internal object LockRoot { get; }
         internal object Packages { get; }
@@ -1129,6 +1154,7 @@ internal sealed class BunBuildInputNormalizationPlan
         IReadOnlyList<BunBuildInputFileChange> changedFiles,
         string fingerprint,
         string sourceLockSha256,
+        string authoritativeWorkspacePath,
         IReadOnlyDictionary<string, byte[]> sourceFiles,
         IReadOnlyDictionary<string, byte[]> normalizedFiles)
     {
@@ -1136,6 +1162,7 @@ internal sealed class BunBuildInputNormalizationPlan
         ChangedFiles = Array.AsReadOnly(changedFiles.ToArray());
         Fingerprint = fingerprint;
         SourceLockSha256 = sourceLockSha256;
+        AuthoritativeWorkspacePath = authoritativeWorkspacePath;
         this.sourceFiles = Clone(sourceFiles);
         this.normalizedFiles = Clone(normalizedFiles);
         InputFilePaths = Array.AsReadOnly(this.sourceFiles.Keys.OrderBy(static path => path, StringComparer.Ordinal).ToArray());
@@ -1146,6 +1173,7 @@ internal sealed class BunBuildInputNormalizationPlan
     internal IReadOnlyList<BunBuildInputFileChange> ChangedFiles { get; }
     internal string Fingerprint { get; }
     internal string SourceLockSha256 { get; }
+    internal string AuthoritativeWorkspacePath { get; }
     internal IReadOnlyList<string> InputFilePaths { get; }
 
     internal bool HasExactInputPaths(IEnumerable<string> paths)

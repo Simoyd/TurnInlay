@@ -3076,6 +3076,71 @@ Safe paragraph.
     }
 
     [Fact]
+    public async Task DuplicateToolCallExpansionStateSurvivesSecondTranscriptSyncInSourceOrder()
+    {
+        await _session.Dispatch(async () =>
+        {
+            const string messageId = "msg-duplicate-tools";
+            const string callId = "call-shared";
+            var fakeSession = FakeSession.CreateReady();
+            fakeSession.Messages =
+            [
+                CreateTestMessage(messageId, OpenCodeMessageRole.Assistant,
+                [
+                    new OpenCodeToolMessagePart(callId, "bash", OpenCodeToolStatus.Running, "First tool", null, null),
+                    new OpenCodeToolMessagePart(callId, "read", OpenCodeToolStatus.Pending, "Second tool", null, null),
+                ]),
+            ];
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+
+            window.Show();
+            await WaitUntilAsync(() => ReadViewModelMessages(control).Count() == 1, TimeSpan.FromSeconds(2));
+
+            var initialMessage = Assert.Single(ReadViewModelMessages(control));
+            var initialTools = ReadTranscriptBlocks(initialMessage)
+                .Select(block => Assert.IsType<OpenCodeTranscriptBlockViewItem>(block).Tool!)
+                .ToArray();
+            Assert.Equal(["Bash — Running", "Read — Pending"], initialTools.Select(tool => tool.Header).ToArray());
+            initialTools[0].RestoreExpansionState(isExpanded: true, hasOperatorExpansionState: true);
+            initialTools[1].RestoreExpansionState(isExpanded: false, hasOperatorExpansionState: true);
+
+            fakeSession.Messages =
+            [
+                fakeSession.Messages[0] with
+                {
+                    Parts =
+                    [
+                        new OpenCodeToolMessagePart(callId, "bash", OpenCodeToolStatus.Completed, "First updated", "first result", null),
+                        new OpenCodeToolMessagePart(callId, "read", OpenCodeToolStatus.Running, "Second updated", "second result", null),
+                    ],
+                },
+            ];
+            fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+            await WaitUntilAsync(
+                () => ReadTranscriptBlocks(Assert.Single(ReadViewModelMessages(control)))
+                    .Select(block => ReadProperty<object>(block, "Tool"))
+                    .All(tool => ReadProperty<string>(tool, "Title").Contains("updated", StringComparison.OrdinalIgnoreCase)),
+                TimeSpan.FromSeconds(2));
+
+            var updatedMessage = Assert.Single(ReadViewModelMessages(control));
+            var updatedTools = ReadTranscriptBlocks(updatedMessage)
+                .Select(block => Assert.IsType<OpenCodeTranscriptBlockViewItem>(block).Tool!)
+                .ToArray();
+            Assert.Equal(["Bash — Completed", "Read — Running"], updatedTools.Select(tool => tool.Header).ToArray());
+            Assert.Equal(["First updated", "Second updated"], updatedTools.Select(tool => tool.Title).ToArray());
+            Assert.Equal(["first result", "second result"], updatedTools.Select(tool => tool.Output).ToArray());
+            Assert.True(updatedTools[0].IsExpanded);
+            Assert.False(updatedTools[1].IsExpanded);
+            Assert.All(updatedTools, tool => Assert.True(tool.HasOperatorExpansionState));
+
+            window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ToolDetailExpansionRoundTripsThroughControlSnapshotPresentationState()
     {
         await _session.Dispatch(async () =>

@@ -49,7 +49,7 @@ Use this playbook when repo docs become noisy, stale, or contradictory.
 Use this canonical wording when relevant:
 
 ```text
-First RC is single/current-RID only: it supports exact stamped dev `1.16.2-avalonia.dev` supplied through the app-local or override path for the host's current RID and pinned to the repo gitlink/source/RID/executable-name/hash identity; it preserves RID-aware resolver/provenance seams for future multi-RID packaging and does not publish, download, bundle, validate, or claim a complete multi-RID sidecar matrix.
+First RC is single/current-RID only: it supports exact stamped dev `1.18.13-avalonia.dev` supplied through the app-local or override path for the host's current RID and pinned to the repo gitlink/source/RID/executable-name/hash identity; it preserves RID-aware resolver/provenance seams for future multi-RID packaging and does not publish, download, bundle, validate, or claim a complete multi-RID sidecar matrix.
 ```
 
 ## Docs-Only Validation Commands

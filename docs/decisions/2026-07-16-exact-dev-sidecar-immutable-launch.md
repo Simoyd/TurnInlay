@@ -8,7 +8,7 @@ Accepted for the current pre-RC runtime. This decision narrows the custom-sideca
 
 ## Decision
 
-The built-in runtime accepts exactly one repo-selected stamped development sidecar identity for the current repository state. The selected identity is version `1.16.2-avalonia.dev` at upstream/source commit `8befb640f9a903576f4c9586ed49fc813ade60f1`. Release-version-only artifacts, source-launch fallback, ambient executables, arbitrary custom suffixes, and executable-path handoff after verification are unsupported.
+The built-in runtime accepts exactly one repo-selected stamped development sidecar identity for the current repository state. The selected source is upstream commit `b3b75ad85bd72f47922da996184b27e46a02e531` with version `1.18.13-avalonia.dev`; the active permission-lifecycle ledger owns its committed-parent linux-x64 forced-build/provenance and live Runtime acceptance gate, while the atomic tool-registration and embedded provider-catalog ledgers remain preceding selected-source evidence. Earlier artifacts are historical only until that current gate completes. Release-version-only artifacts, source-launch fallback, ambient executables, arbitrary custom suffixes, and executable-path handoff after verification are unsupported.
 
 Every app-local, override, and managed-WSL artifact must prove the exact source commit, parent gitlink, RID, development version, executable name, executable hash, and required build provenance through a bounded strict-UTF-8 duplicate-safe stamp before process creation. Candidate `--version` execution is not verification authority.
 
@@ -33,4 +33,4 @@ Managed built-in sessions are event-driven through the manager-owned `/global/ev
 - Windows immutable-launch and managed-WSL live proof remain operator-owned platform checkpoints; Linux deterministic proof does not substitute for them.
 - Arbitrary sidecar stdout/stderr is not retained in startup exceptions. Bounded omission markers and structural startup/exit facts replace raw or merely redacted child output.
 - Detached authority receipts are staging outputs, not public release signatures. Signing and public artifact attestation remain future release work.
-- Upstream commit `8befb640f9a903576f4c9586ed49fc813ade60f1` remains local-only until authorized publication closeout. Local selected-artifact proof is valid only in the retained assigned worktree until that closeout.
+- Publication state for the selected upstream commit is reported by the operational closeout receipt. Selected-artifact proof remains bound to the exact source/gitlink/pins rather than inferred from publication alone.

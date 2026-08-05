@@ -32,10 +32,6 @@ Optional flags:
 - `--diagnostics-port <port>`: try that fixed loopback port first; if binding fails, DebugHost retries a bounded set of random free loopback ports and logs the selected fallback endpoint. Omitted or `0` chooses random loopback ports.
 - `--diagnostics-token <token>`: use a known token; omitted generates a random per-process token.
 
-When DebugHost diagnostics HTTP is enabled, DebugHost also enables the internal upstream stream-diagnostics gate for sidecar launches by setting `OPENCODE_AVALONIA_STREAM_DIAGNOSTICS=1` in the DebugHost process before the control starts. Normal runtime hosts do not set that gate by default.
-
-The built-in sidecar lease identity includes the stream-diagnostics enabled state and schema marker so a diagnostics run cannot silently reuse a non-diagnostic sidecar process.
-
 The DebugHost debug log prints the endpoint, token, a general diagnostics `Invoke-WebRequest` example, and a task-truth `Invoke-WebRequest` example when the listener starts. The listener is debug-only, read-only, loopback-bound, and token-gated. Exported diagnostic JSON redacts that token from copied or served debug-log entries, and known path-bearing debug-log fields are redacted from structured log metadata unless `includePaths=true` is explicitly requested.
 
 ## Discover The Active Endpoint

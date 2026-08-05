@@ -276,6 +276,7 @@ public sealed class OpenCodeRuntimeSessionRunnerTests
                 session.RaiseChanged(OpenCodeSessionChangeKind.State);
             }).WaitAsync(TimeSpan.FromSeconds(1));
             await runner.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(1));
+            Assert.False(runner.IsStarted);
         }
         finally
         {

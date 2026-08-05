@@ -25,8 +25,6 @@ internal sealed record OpenCodeSidecarLeaseRequest(
     OpenCodeRuntimeAcquisitionKind AcquisitionKind = OpenCodeRuntimeAcquisitionKind.BuiltInCurrentRid,
     OpenCodeRuntimeTargetKind TargetKind = OpenCodeRuntimeTargetKind.CurrentProcess,
     string? TargetAuthority = null,
-    bool StreamDiagnosticsEnabled = false,
-    string StreamDiagnosticsSchemaMarker = OpenCodeRuntimeStreamDiagnostics.SchemaMarker,
     string? SidecarEnvironmentRoot = null,
     OpenCodeManagedWslStateScope? ManagedWslStateScope = null);
 
@@ -51,8 +49,6 @@ internal sealed record OpenCodeSidecarLeaseKey(
     string SelectedVersion,
     OpenCodeRuntimeSidecarIdentityKind SelectedIdentityKind,
     string ExpectedForkSourceCommit,
-    bool StreamDiagnosticsEnabled,
-    string StreamDiagnosticsSchemaMarker,
     string LaunchEnvironmentFingerprint,
     string SidecarEnvironmentRoot = "",
     string ManagedWslStateScope = "");
@@ -62,8 +58,6 @@ internal sealed record OpenCodeSidecarLaunchResolutionKey(
     string Hostname,
     int Port,
     bool PureMode,
-    bool StreamDiagnosticsEnabled,
-    string StreamDiagnosticsSchemaMarker,
     string DevSourceWorkspacePath,
     string RuntimeAssetRoot,
     string LaunchEnvironmentFingerprint,
@@ -641,8 +635,6 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
             request.Hostname.Trim().ToLowerInvariant(),
             request.Port,
             request.PureMode,
-            request.StreamDiagnosticsEnabled,
-            request.StreamDiagnosticsSchemaMarker,
             string.Empty,
             Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT") ?? string.Empty,
             OpenCodeSidecarLeaseKeyFactory.CreateLaunchEnvironmentFingerprint(),
@@ -866,7 +858,6 @@ internal static class OpenCodeSidecarLeaseKeyFactory
         "OPENCODE_MODELS_URL",
         "OPENCODE_SKIP_MIGRATIONS",
         "OPENCODE_WEBSEARCH_PROVIDER",
-        OpenCodeRuntimeStreamDiagnostics.EnvironmentVariableName,
     ];
 
     public static OpenCodeSidecarLeaseKey Create(
@@ -885,8 +876,6 @@ internal static class OpenCodeSidecarLeaseKeyFactory
             selectedVersion,
             selectedIdentityKind,
             expectedForkSourceCommit,
-            request.StreamDiagnosticsEnabled,
-            request.StreamDiagnosticsSchemaMarker,
             CreateLaunchEnvironmentFingerprint(),
             OpenCodeSharedSidecarLeaseManager.NormalizeSidecarEnvironmentRoot(request),
             OpenCodeSharedSidecarLeaseManager.NormalizeManagedWslStateScope(request.ManagedWslStateScope));

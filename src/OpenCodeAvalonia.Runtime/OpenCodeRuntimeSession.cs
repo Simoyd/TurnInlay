@@ -86,6 +86,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private readonly object _observerRegistrationSync = new();
     private readonly List<ChangedObserverRegistration> _changedObservers = [];
     private readonly List<ObserverRegistration<OpenCodeSessionCatalogInvalidatedEventArgs>> _catalogObservers = [];
+    private bool _observerRegistrationClosed;
     private readonly CancellationTokenSource _disposeCts = new();
     private readonly CancellationTokenSource _mutationAdmissionCts = new();
     private readonly SemaphoreSlim _sessionLifecycleLock = new(1, 1);
@@ -114,11 +115,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private readonly Queue<OpenCodeRuntimeDiagnosticRefresh> _diagnosticRefreshes = new();
     private readonly Queue<OpenCodeRuntimePermissionRouteDiagnostic> _permissionRouteDiagnostics = new();
     private readonly Queue<OpenCodeRuntimeTaskMetadataTransition> _taskMetadataTransitions = new();
-    private readonly Dictionary<string, StagedContextMeasurement> _stagedContexts = new(StringComparer.Ordinal);
-    private bool _stagedContextOutcomeUnknown;
-    private string? _stagedPendingPromptMessageId;
-    private string? _stagedNormalAssistantCandidateId;
-    private bool _stagedNormalAssistantDisqualified;
+    private readonly StagedContextCoordinator _stagedContextCoordinator = new();
     private RuntimeTerminalPhase _terminalPhase;
     private string? _terminalPromptMessageId;
     private string? _terminalAssistantMessageId;
@@ -135,10 +132,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private Action<OpenCodeGlobalEventHubDiagnosticEvent>? _diagnosticGlobalEventHubHandler;
     private CancellationTokenSource? _catalogGlobalEventCts;
     private GlobalConnectionBaselineOwner? _globalConnectionBaselineOwner;
-    private string? _initializedGlobalConnectionBaselineSessionId;
-    private long _initializedGlobalConnectionBaselineEventLoopGeneration;
-    private string? _initialBaselineContributionSessionId;
-    private OpenCodeSessionChangeKind _initialBaselineContributionKind;
+    private GlobalConnectionBaselineAcquisition? _globalConnectionBaselineAcquisition;
     private TaskCompletionSource<long> _perSessionConnectionReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private long _perSessionConnectionEpoch;
     private long _eventConnectionGeneration;
@@ -249,6 +243,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private int _notificationSuppressionCount;
     private ChangedObserverNotification? _suppressedChangedNotification;
     private int _disposeStarted;
+    private string? _frozenNotificationSessionId;
+    private long _frozenNotificationEventLoopGeneration;
     private readonly object _interactionResponseSync = new();
     private readonly HashSet<InteractionResponseKey> _attemptedInteractionResponses = [];
     private readonly Dictionary<(string Kind, string SessionId, string RequestId), InteractionRevisionState> _interactionRequestRevisions = [];
@@ -296,6 +292,20 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         Interrupted,
     }
 
+    private enum StagedOperationKind
+    {
+        Prompt,
+        Stage,
+        Clear,
+    }
+
+    private enum StagedReceiptPhase
+    {
+        Dispatching,
+        Unknown,
+        AdmittedAwaitingConversion,
+    }
+
     private enum RuntimeTerminalPhase
     {
         None,
@@ -315,7 +325,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     }
 
     private readonly record struct RuntimeRoutedPendingInteraction(RuntimeRoutedPendingKind Kind, string SessionId, string RequestId);
-
 
     private readonly record struct RuntimeQueuedRefreshDiagnosticSnapshot(
         bool IsChildOperatorRepairQueued,
@@ -450,17 +459,18 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         Capabilities = OpenCodeSessionCapabilities.Empty;
     }
 
-    private static string? ResolveSidecarEnvironmentRoot(string? storageRoot, OpenCodeRuntimeAcquisitionKind acquisitionKind)
+    private static string? ResolveSidecarEnvironmentRoot(
+        OpenCodeRuntimeConfiguration configuration,
+        OpenCodeRuntimeAcquisitionKind acquisitionKind)
     {
         if (acquisitionKind == OpenCodeRuntimeAcquisitionKind.ExternalEndpoint
-            || acquisitionKind == OpenCodeRuntimeAcquisitionKind.ManagedWsl
-            || string.IsNullOrWhiteSpace(storageRoot))
+            || acquisitionKind == OpenCodeRuntimeAcquisitionKind.ManagedWsl)
         {
             return null;
         }
 
-        var environmentRoot = ResolveVersionedEnvironmentRoot(storageRoot);
-        return environmentRoot is null ? null : Path.Combine(environmentRoot, "sidecar-state");
+        return OpenCodeSidecarConnectionSecurity.ResolvePrivateSidecarStateRoot(
+            configuration.PrivateSidecarStateRoot);
     }
 
     private static OpenCodeManagedWslStateScope? ResolveManagedWslStateScope(string? storageRoot, OpenCodeRuntimeAcquisitionKind acquisitionKind)
@@ -700,12 +710,13 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         {
             lock (_stagedContextSync)
             {
-                return _stagedContexts.Count == 0
+                var available = AvailableStagedContextsLocked();
+                return available.Count == 0
                     ? OpenCodeStagedContextStatus.Empty
                     : new OpenCodeStagedContextStatus(
-                        _stagedContexts.Count,
-                        _stagedContexts.Values.Sum(static context => context.ByteCount),
-                        _stagedContexts.Values.Sum(static context => context.EstimatedTokenCount));
+                        available.Count,
+                        available.Values.Sum(static context => context.ByteCount),
+                        available.Values.Sum(static context => context.EstimatedTokenCount));
             }
         }
     }
@@ -721,6 +732,11 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
             lock (_observerRegistrationSync)
             {
+                if (_observerRegistrationClosed)
+                {
+                    return;
+                }
+
                 _changedObservers.Add(new ChangedObserverRegistration(
                     value,
                     new BoundedSemanticObserverLane<ChangedObserverNotification>(
@@ -744,6 +760,11 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
             lock (_observerRegistrationSync)
             {
+                if (_observerRegistrationClosed)
+                {
+                    return;
+                }
+
                 _catalogObservers.Add(new ObserverRegistration<OpenCodeSessionCatalogInvalidatedEventArgs>(
                     value,
                     new BoundedSemanticObserverLane<RuntimeObserverNotification<OpenCodeSessionCatalogInvalidatedEventArgs>>(
@@ -854,7 +875,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         lock (_diagnosticSync)
         {
             var relevantEvents = _diagnosticEvents
-                .Where(static entry => entry.EventType is "permission.asked" or "permission.updated" or "permission.replied" or "question.asked" or "question.replied" or "question.rejected")
+                .Where(static entry => entry.EventType is "permission.asked" or "permission.replied" or "question.asked" or "question.replied" or "question.rejected")
                 .TakeLast(historyLimit)
                 .ToArray();
             var refreshSummaries = Array.Empty<OpenCodeRuntimePermissionDebugRefreshProjection>();
@@ -1409,7 +1430,14 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             return;
         }
 
-        SetState(OpenCodeSessionState.Initializing, "Starting OpenCode runtime...");
+        var initializingCommit = await MutatePublicStateAsync(
+            () =>
+            {
+                SetState(OpenCodeSessionState.Initializing, "Starting OpenCode runtime...");
+                return true;
+            },
+            cancellationToken).ConfigureAwait(false);
+        NotifyChanged(initializingCommit.ChangeKind);
 
         try
         {
@@ -1431,9 +1459,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                             _acquisitionKind,
                             _executionTarget.Kind,
                             _executionTarget.Authority,
-                            OpenCodeRuntimeStreamDiagnostics.IsEnabled(),
-                            OpenCodeRuntimeStreamDiagnostics.SchemaMarker,
-                            ResolveSidecarEnvironmentRoot(_storageRoot, _acquisitionKind),
+                            ResolveSidecarEnvironmentRoot(_configuration, _acquisitionKind),
                             ResolveManagedWslStateScope(_storageRoot, _acquisitionKind)),
                         cancellationToken).ConfigureAwait(false);
                     var endpoint = OpenCodeSidecarConnectionSecurity.ValidateBuiltInEndpoint(
@@ -1447,8 +1473,15 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             }
 
             await EnsureHealthyAsync(cancellationToken).ConfigureAwait(false);
-            Capabilities = await LoadCapabilitiesAsync(cancellationToken).ConfigureAwait(false);
-            NotifyChanged(OpenCodeSessionChangeKind.Capabilities);
+            var loadedCapabilities = await LoadCapabilitiesAsync(cancellationToken).ConfigureAwait(false);
+            var capabilitiesCommit = await MutatePublicStateAsync(
+                () =>
+                {
+                    Capabilities = loadedCapabilities;
+                    return true;
+                },
+                cancellationToken).ConfigureAwait(false);
+            NotifyChanged(capabilitiesCommit.ChangeKind);
 
             if (!string.IsNullOrWhiteSpace(_configuration.ExistingSessionId))
             {
@@ -1457,10 +1490,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 // and always includes transcript and tool-activity state.
                 var sessionInfoChangeKind = await ApplySessionInfoAsync(sessionInfo, cancellationToken).ConfigureAwait(false);
                 _classifyIdleUnfinishedLatestUserTurnAsInterrupted = true;
-                var initialBaselineContribution = OpenCodeSessionChangeKind.State
-                    | OpenCodeSessionChangeKind.Capabilities
-                    | OpenCodeSessionChangeKind.Title
-                    | sessionInfoChangeKind;
+                var initialBaselineContribution = sessionInfoChangeKind;
                 await StartEventLoopIfNeededAsync(
                     initialBaselineContribution,
                     cancellationToken).ConfigureAwait(false);
@@ -1482,17 +1512,29 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             await RestoreLatestAutosaveIfEnabledAsync(cancellationToken).ConfigureAwait(false);
             if (!HasActiveSession)
             {
-                SetState(OpenCodeSessionState.Ready, "Runtime ready");
-                NotifyChanged(OpenCodeSessionChangeKind.State);
+                var readyCommit = await MutatePublicStateAsync(
+                    () =>
+                    {
+                        SetState(OpenCodeSessionState.Ready, "Runtime ready");
+                        return true;
+                    },
+                    cancellationToken).ConfigureAwait(false);
+                NotifyChanged(readyCommit.ChangeKind);
             }
         }
         catch (Exception ex)
         {
             if (ex is not OperationCanceledException)
             {
-                LastError = ex.Message;
-                SetState(OpenCodeSessionState.Faulted, ex.Message);
-                NotifyChanged(OpenCodeSessionChangeKind.Error);
+                var faultCommit = await MutatePublicStateAsync(
+                    () =>
+                    {
+                        LastError = ex.Message;
+                        SetState(OpenCodeSessionState.Faulted, ex.Message);
+                        return true;
+                    },
+                    CancellationToken.None).ConfigureAwait(false);
+                NotifyChanged(faultCommit.ChangeKind);
             }
 
             await CleanupFailedInitializationResourcesAsync().ConfigureAwait(false);
@@ -1553,17 +1595,16 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         eventLoopCts?.Dispose();
         catalogGlobalEventCts?.Dispose();
         await RetireGlobalConnectionBaselineAsync().ConfigureAwait(false);
-        ITimer? pendingChildTaskActivityTimer;
-        await _stateLock.WaitAsync().ConfigureAwait(false);
-        try
-        {
-            pendingChildTaskActivityTimer = InvalidatePendingChildTaskActivity();
-            ClearChildTaskActivitySummaries();
-        }
-        finally
-        {
-            _stateLock.Release();
-        }
+        var cleanupCommit = await MutatePublicStateAsync(
+            () =>
+            {
+                var timer = InvalidatePendingChildTaskActivity();
+                ClearChildTaskActivitySummaries();
+                return timer;
+            },
+            CancellationToken.None).ConfigureAwait(false);
+        var pendingChildTaskActivityTimer = cleanupCommit.Result;
+        NotifyChanged(cleanupCommit.ChangeKind);
 
         await DrainPendingChildTaskActivityTimerAsync(pendingChildTaskActivityTimer).ConfigureAwait(false);
         await DrainChildTaskActivityInitializationsAsync().ConfigureAwait(false);
@@ -1623,22 +1664,23 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 await _eventApplicationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
                 try
                 {
-                    await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-                    try
-                    {
+                    var resetCommit = await MutatePublicStateAsync(
+                        () =>
+                        {
                         mutation.ThrowIfTerminalBoundaryCrossed();
                         cancellationToken.ThrowIfCancellationRequested();
                         transitionCommitted = true;
                         Interlocked.Increment(ref _childTaskActivityGeneration);
-                        retiredEventSubscription = DetachEventLoopForSessionChange();
+                        var subscription = DetachEventLoopForSessionChange();
                         ClearQueuedRefresh();
-                        pendingChildTaskActivityTimer = InvalidatePendingChildTaskActivity();
-                        resetChangeKind |= ClearActiveSessionState();
-                    }
-                    finally
-                    {
-                        _stateLock.Release();
-                    }
+                        var timer = InvalidatePendingChildTaskActivity();
+                        ClearActiveSessionState();
+                        return (Subscription: subscription, Timer: timer);
+                        },
+                        cancellationToken).ConfigureAwait(false);
+                    retiredEventSubscription = resetCommit.Result.Subscription;
+                    pendingChildTaskActivityTimer = resetCommit.Result.Timer;
+                    resetChangeKind |= resetCommit.ChangeKind;
                 }
                 finally
                 {
@@ -1662,7 +1704,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 await DrainChildTaskActivityInitializationsAsync().ConfigureAwait(false);
             }
 
-            NotifyChanged(OpenCodeSessionChangeKind.All | resetChangeKind);
+            NotifyChanged(resetChangeKind);
             await StartCatalogGlobalEventSubscriptionIfNeededAsync(transitionCancellationToken).ConfigureAwait(false);
         }
         catch when (transitionCommitted && Volatile.Read(ref _disposeStarted) == 0)
@@ -1682,20 +1724,18 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         await _eventApplicationLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
         try
         {
-            await _stateLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
-            try
-            {
+            var commit = await MutatePublicStateAsync(
+                () =>
+                {
                 LastError = error;
                 _terminalRuntimeFailure = new InvalidOperationException(error);
                 Interlocked.Increment(ref _terminalGeneration);
                 _mutationAdmissionCts.Cancel();
                 SetState(OpenCodeSessionState.Faulted, error);
-                NotifyChanged(OpenCodeSessionChangeKind.All | OpenCodeSessionChangeKind.Error);
-            }
-            finally
-            {
-                _stateLock.Release();
-            }
+                return true;
+                },
+                CancellationToken.None).ConfigureAwait(false);
+            NotifyChanged(commit.ChangeKind);
         }
         finally
         {
@@ -1763,11 +1803,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             agent,
             activeRunFollowUp,
             cancellationToken).ConfigureAwait(false);
-        NotifyChanged(
-            OpenCodeSessionChangeKind.Transcript
-            | OpenCodeSessionChangeKind.State
-            | OpenCodeSessionChangeKind.Capabilities
-            | optimisticPublication.ChangeKind);
+        PublishCommittedProjectionChange(
+            optimisticPublication.ChangeKind,
+            writeAdmission.ConnectionOwnership,
+            writeAdmission.SessionId);
         QueueRuntimeTerminalBoundaryCapture(
             optimisticPublication.CaptureTerminalBoundary,
             expectedEventSessionId: null,
@@ -1800,43 +1839,78 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             body["agent"] = agent;
         }
 
+        StagedOperationReceipt? promptReceipt = null;
+        var promptReceiptChangeKind = OpenCodeSessionChangeKind.None;
+        var promptAdmissionRejected = false;
         try
         {
             await _stagedContextOperationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-            HttpStatusCode statusCode;
             try
             {
-                EnsureStagedContextOutcomeKnown();
+                EnsureStagedOperationAvailable(writeAdmission);
                 cancellationToken.ThrowIfCancellationRequested();
-                await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+                promptReceipt = BeginStagedPromptReceipt(
+                    writeAdmission,
+                    promptMessageId);
+                var runAdmissionCommit = await MutatePublicStateAsync(
+                    () =>
+                    {
+                        MarkRunAdmitted(promptMessageId);
+                        return true;
+                    },
+                    cancellationToken).ConfigureAwait(false);
+                promptReceiptChangeKind |= runAdmissionCommit.ChangeKind;
+
                 try
                 {
-                    MarkRunAdmitted(promptMessageId);
+                    var statusCode = await SendAndReturnStatusAsync(
+                        HttpMethod.Post,
+                        $"/session/{writeAdmission.SessionId}/prompt_async",
+                        body,
+                        writeAdmission,
+                        promptReceipt,
+                        _disposeCts.Token).ConfigureAwait(false);
+                    if (statusCode != HttpStatusCode.NoContent)
+                    {
+                        promptAdmissionRejected = true;
+                        RemoveStagedReceipt(promptReceipt);
+                        throw new InvalidDataException("OpenCode prompt_async did not return its exact bodyless 204 commit result.");
+                    }
+                    var receiptCommit = await MutatePublicStateAsync(
+                        () => MarkPromptReceiptAdmitted(promptReceipt),
+                        _disposeCts.Token).ConfigureAwait(false);
+                    promptReceiptChangeKind |= receiptCommit.ChangeKind;
+                    mutation.ThrowIfMutationOwnershipRetired();
                 }
-                finally
+                catch (Exception ex)
                 {
-                    _stateLock.Release();
-                }
+                    if (ex is InvalidOperationException
+                        {
+                            InnerException: HttpRequestException { StatusCode: not null },
+                        })
+                    {
+                        promptAdmissionRejected = true;
+                    }
+                    if (!promptReceipt.Dispatched
+                        || promptAdmissionRejected
+                        || _disposeCts.IsCancellationRequested
+                        || Volatile.Read(ref _disposeStarted) != 0)
+                    {
+                        RemoveStagedReceipt(promptReceipt);
+                        throw;
+                    }
 
-                statusCode = await SendAndReturnStatusAsync(
-                    HttpMethod.Post,
-                    $"/session/{writeAdmission.SessionId}/prompt_async",
-                    body,
-                    writeAdmission,
-                    _disposeCts.Token).ConfigureAwait(false);
-                mutation.ThrowIfMutationOwnershipRetired();
-                if (statusCode != HttpStatusCode.NoContent)
-                {
-                    throw new InvalidDataException("OpenCode prompt_async did not return its exact bodyless 204 commit result.");
+                    MarkStagedReceiptUnknown(promptReceipt);
+                    throw new PromptAdmissionOutcomeUnknownException(
+                        "OpenCode prompt admission crossed the transport dispatch boundary without an exact bodyless 204; the optimistic prompt and staged receipt remain blocking pending ordinary session evidence.",
+                        ex);
                 }
-                mutation.ThrowIfMutationOwnershipRetired();
-                MarkStagedPromptAdmitted(promptMessageId);
             }
             finally
             {
                 _stagedContextOperationLock.Release();
             }
-            await CompleteActiveSubmittedPromptSubmitAsync(
+            var submitCompletionChangeKind = await CompleteActiveSubmittedPromptSubmitAsync(
                 promptMessageId,
                 writeAdmission,
                 _disposeCts.Token).ConfigureAwait(false);
@@ -1845,12 +1919,13 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 writeAdmission.SessionId,
                 writeAdmission.ConnectionOwnership,
                 writeAdmission).ConfigureAwait(false);
-            if (statusApplication.ChangeKind != OpenCodeSessionChangeKind.None)
+            var postDispatchChangeKind = statusApplication.ChangeKind | promptReceiptChangeKind | submitCompletionChangeKind;
+            if (postDispatchChangeKind != OpenCodeSessionChangeKind.None)
             {
-                NotifyChanged(
-                    statusApplication.ChangeKind,
-                    writeAdmission.SessionId,
-                    writeAdmission.ConnectionOwnership);
+                PublishCommittedProjectionChange(
+                    postDispatchChangeKind,
+                    writeAdmission.ConnectionOwnership,
+                    writeAdmission.SessionId);
             }
             QueueRuntimeTerminalBoundaryCapture(
                 statusApplication.CaptureTerminalBoundary,
@@ -1859,20 +1934,58 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 eventCancellationToken: _disposeCts.Token);
             mutation.ThrowIfMutationOwnershipRetired();
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
         {
+            if (promptReceipt?.Dispatched == true)
+            {
+                MarkStagedReceiptUnknown(promptReceipt);
+                throw new PromptAdmissionOutcomeUnknownException(
+                    "OpenCode prompt admission was cancelled after transport dispatch; the optimistic prompt and staged receipt remain blocking pending ordinary session evidence.",
+                    ex);
+            }
+            if (promptReceipt is not null) RemoveStagedReceipt(promptReceipt);
+            var closeKind = await CloseRunAdmissionAsync(promptMessageId, CancellationToken.None).ConfigureAwait(false);
+            PublishCommittedProjectionChange(closeKind, writeAdmission.ConnectionOwnership, writeAdmission.SessionId);
             mutation.ThrowIfMutationOwnershipRetired();
-            CloseRunAdmission(promptMessageId);
             await RollBackOptimisticSubmittedMessageAsync(
                 promptMessageId,
                 writeAdmission,
                 _disposeCts.Token).ConfigureAwait(false);
             throw;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (PromptAdmissionOutcomeUnknownException)
         {
+            throw;
+        }
+        catch (OperationCanceledException ex)
+        {
+            if (promptReceipt?.Dispatched == true
+                && !_disposeCts.IsCancellationRequested
+                && Volatile.Read(ref _disposeStarted) == 0)
+            {
+                MarkStagedReceiptUnknown(promptReceipt);
+                throw new PromptAdmissionOutcomeUnknownException(
+                    "OpenCode prompt admission was interrupted after transport dispatch; the optimistic prompt and staged receipt remain blocking pending ordinary session evidence.",
+                    ex);
+            }
+            if (promptReceipt is not null) RemoveStagedReceipt(promptReceipt);
+            var closeKind = await CloseRunAdmissionAsync(promptMessageId, CancellationToken.None).ConfigureAwait(false);
+            PublishCommittedProjectionChange(closeKind, writeAdmission.ConnectionOwnership, writeAdmission.SessionId);
+            throw;
+        }
+        catch (Exception ex)
+        {
+            if (promptReceipt?.Dispatched == true && !promptAdmissionRejected)
+            {
+                MarkStagedReceiptUnknown(promptReceipt);
+                throw new PromptAdmissionOutcomeUnknownException(
+                    "OpenCode prompt admission failed after transport dispatch; the optimistic prompt and staged receipt remain blocking pending ordinary session evidence.",
+                    ex);
+            }
+            if (promptReceipt is not null) RemoveStagedReceipt(promptReceipt);
+            var closeKind = await CloseRunAdmissionAsync(promptMessageId, CancellationToken.None).ConfigureAwait(false);
+            PublishCommittedProjectionChange(closeKind, writeAdmission.ConnectionOwnership, writeAdmission.SessionId);
             mutation.ThrowIfMutationOwnershipRetired();
-            CloseRunAdmission(promptMessageId);
             await RollBackOptimisticSubmittedMessageAsync(
                 promptMessageId,
                 writeAdmission,
@@ -1908,7 +2021,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         await _stagedContextOperationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            EnsureStagedContextOutcomeKnown();
+            EnsureStagedOperationAvailable(writeAdmission);
             var contextId = string.IsNullOrWhiteSpace(context.Id) ? Guid.NewGuid().ToString("N") : context.Id.Trim();
             var body = new Dictionary<string, object?>
             {
@@ -1939,6 +2052,11 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             {
                 [contextId] = expectedItem,
             };
+            var receipt = BeginStagedMutationReceipt(
+                StagedOperationKind.Stage,
+                writeAdmission,
+                before,
+                expected);
             JsonDocument? staged;
             try
             {
@@ -1948,27 +2066,50 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     $"/session/{writeAdmission.SessionId}/context/stage",
                     body,
                     writeAdmission,
+                    receipt,
                     _disposeCts.Token).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex)
             {
-                mutation.ThrowIfMutationOwnershipRetired();
-                _stagedContextOutcomeUnknown = true;
-                if (await ReconcileUnknownStagedMutationAsync(before, expected, writeAdmission, _disposeCts.Token).ConfigureAwait(false))
+                if (!receipt.Dispatched)
                 {
-                    mutation.ThrowIfMutationOwnershipRetired();
-                    return;
+                    RemoveStagedReceipt(receipt);
+                    throw;
                 }
 
-                throw;
+                if (ex is InvalidOperationException
+                    {
+                        InnerException: HttpRequestException { StatusCode: HttpStatusCode.NotFound },
+                    })
+                {
+                    RemoveStagedReceipt(receipt);
+                    var unsupportedCommit = await MutatePublicStateAsync(
+                        () =>
+                        {
+                            EnsureEventWriteResponseOwnership(writeAdmission);
+                            MarkStagedContextRouteUnsupported();
+                            return true;
+                        },
+                        _disposeCts.Token).ConfigureAwait(false);
+                    PublishCommittedProjectionChange(
+                        unsupportedCommit.ChangeKind,
+                        writeAdmission.ConnectionOwnership,
+                        writeAdmission.SessionId);
+                    throw new NotSupportedException("The active OpenCode runtime does not expose staged context staging.", ex);
+                }
+
+                MarkStagedReceiptUnknown(receipt);
+                throw new StagedMutationOutcomeUnknownException(
+                    "The staged-context mutation crossed the transport dispatch boundary without an exact response; later staged mutation and manual prompt admission remain blocked pending ordinary baseline evidence.",
+                    ex);
             }
             using (staged)
             {
                 if (staged is null)
                 {
-                    mutation.ThrowIfMutationOwnershipRetired();
-                    MarkStagedContextRouteUnsupported();
-                    throw new NotSupportedException("The active OpenCode runtime does not expose staged context staging.");
+                    MarkStagedReceiptUnknown(receipt);
+                    throw new StagedMutationOutcomeUnknownException(
+                        "The staged-context route returned no exact item after transport dispatch; ordinary baseline evidence is required before later staged mutation or manual prompt admission.");
                 }
 
                 StagedContextMeasurement returnedItem;
@@ -1978,38 +2119,42 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 }
                 catch (InvalidDataException)
                 {
-                    mutation.ThrowIfMutationOwnershipRetired();
-                    _stagedContextOutcomeUnknown = true;
-                    if (await ReconcileUnknownStagedMutationAsync(before, expected, writeAdmission, _disposeCts.Token).ConfigureAwait(false))
-                    {
-                        mutation.ThrowIfMutationOwnershipRetired();
-                        return;
-                    }
-
-                    throw new InvalidDataException("The staged-context response did not identify the exact preallocated item.");
+                    MarkStagedReceiptUnknown(receipt);
+                    throw new StagedMutationOutcomeUnknownException(
+                        "The staged-context response did not identify the exact preallocated item; ordinary baseline evidence is required before later staged mutation or manual prompt admission.");
                 }
 
                 if (returnedItem != expectedItem)
                 {
-                    mutation.ThrowIfMutationOwnershipRetired();
-                    _stagedContextOutcomeUnknown = true;
-                    if (await ReconcileUnknownStagedMutationAsync(before, expected, writeAdmission, _disposeCts.Token).ConfigureAwait(false))
-                    {
-                        mutation.ThrowIfMutationOwnershipRetired();
-                        return;
-                    }
-
-                    throw new InvalidDataException("The staged-context response did not match the exact preallocated item profile.");
+                    MarkStagedReceiptUnknown(receipt);
+                    throw new StagedMutationOutcomeUnknownException(
+                        "The staged-context response did not match the exact preallocated item profile; ordinary baseline evidence is required before later staged mutation or manual prompt admission.");
                 }
 
-                mutation.ThrowIfMutationOwnershipRetired();
-                MarkStagedContextRouteSupported();
-                TrackStagedContext(contextId, context.Text, context.Label);
-                NotifyChanged(
-                    OpenCodeSessionChangeKind.State,
-                    writeAdmission.SessionId,
-                    writeAdmission.ConnectionOwnership);
-                mutation.ThrowIfMutationOwnershipRetired();
+                try
+                {
+                    mutation.ThrowIfMutationOwnershipRetired();
+                }
+                catch (Exception ex)
+                {
+                    MarkStagedReceiptUnknown(receipt);
+                    throw new StagedMutationOutcomeUnknownException(
+                        "The staged-context response could not be applied under its original ownership; ordinary baseline evidence is required before later staged mutation or manual prompt admission.",
+                        ex);
+                }
+                var commit = await MutatePublicStateAsync(
+                    () =>
+                    {
+                        EnsureEventWriteResponseOwnership(writeAdmission);
+                        ApplyExactStagedMutation(receipt, expected);
+                        MarkStagedContextRouteSupported();
+                        return true;
+                    },
+                    _disposeCts.Token).ConfigureAwait(false);
+                PublishCommittedProjectionChange(
+                    commit.ChangeKind,
+                    writeAdmission.ConnectionOwnership,
+                    writeAdmission.SessionId);
             }
         }
         finally
@@ -2027,7 +2172,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         await _stagedContextOperationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            EnsureStagedContextOutcomeKnown();
+            EnsureStagedOperationAvailable(writeAdmission);
             var path = string.IsNullOrWhiteSpace(contextId)
                 ? $"/session/{writeAdmission.SessionId}/context/stage"
                 : $"/session/{writeAdmission.SessionId}/context/stage/{Uri.EscapeDataString(contextId)}";
@@ -2046,66 +2191,89 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             {
                 expected.Remove(contextId);
             }
+            var receipt = BeginStagedMutationReceipt(
+                StagedOperationKind.Clear,
+                writeAdmission,
+                before,
+                expected);
 
-            HttpStatusCode? status;
+            HttpStatusCode status;
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                status = await SendOptionalAndReturnStatusAsync(
+                status = await SendAndReturnStatusAsync(
                     HttpMethod.Delete,
                     path,
                     null,
                     writeAdmission,
+                    receipt,
                     _disposeCts.Token).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex)
             {
-                mutation.ThrowIfMutationOwnershipRetired();
-                _stagedContextOutcomeUnknown = true;
-                if (await ReconcileUnknownStagedMutationAsync(before, expected, writeAdmission, _disposeCts.Token).ConfigureAwait(false))
+                if (!receipt.Dispatched)
                 {
-                    mutation.ThrowIfMutationOwnershipRetired();
-                    return;
+                    RemoveStagedReceipt(receipt);
+                    throw;
                 }
 
-                throw;
-            }
-            if (status is null)
-            {
-                mutation.ThrowIfMutationOwnershipRetired();
-                MarkStagedContextRouteUnsupported();
-                throw new NotSupportedException("The active OpenCode runtime does not expose staged context staging.");
-            }
+                if (ex is InvalidOperationException
+                    {
+                        InnerException: HttpRequestException { StatusCode: HttpStatusCode.NotFound },
+                    })
+                {
+                    RemoveStagedReceipt(receipt);
+                    var unsupportedCommit = await MutatePublicStateAsync(
+                        () =>
+                        {
+                            EnsureEventWriteResponseOwnership(writeAdmission);
+                            MarkStagedContextRouteUnsupported();
+                            return true;
+                        },
+                        _disposeCts.Token).ConfigureAwait(false);
+                    PublishCommittedProjectionChange(
+                        unsupportedCommit.ChangeKind,
+                        writeAdmission.ConnectionOwnership,
+                        writeAdmission.SessionId);
+                    throw new NotSupportedException("The active OpenCode runtime does not expose staged context staging.", ex);
+                }
 
+                MarkStagedReceiptUnknown(receipt);
+                throw new StagedMutationOutcomeUnknownException(
+                    "The staged-context clear crossed the transport dispatch boundary without an exact bodyless 204; later staged mutation and manual prompt admission remain blocked pending ordinary baseline evidence.",
+                    ex);
+            }
             if (status != HttpStatusCode.NoContent)
             {
+                MarkStagedReceiptUnknown(receipt);
+                throw new StagedMutationOutcomeUnknownException(
+                    "The staged-context clear route did not return its exact bodyless 204 result; ordinary baseline evidence is required before later staged mutation or manual prompt admission.");
+            }
+
+            try
+            {
                 mutation.ThrowIfMutationOwnershipRetired();
-                _stagedContextOutcomeUnknown = true;
-                if (await ReconcileUnknownStagedMutationAsync(before, expected, writeAdmission, _disposeCts.Token).ConfigureAwait(false))
+            }
+            catch (Exception ex)
+            {
+                MarkStagedReceiptUnknown(receipt);
+                throw new StagedMutationOutcomeUnknownException(
+                    "The staged-context clear response could not be applied under its original ownership; ordinary baseline evidence is required before later staged mutation or manual prompt admission.",
+                    ex);
+            }
+            var commit = await MutatePublicStateAsync(
+                () =>
                 {
-                    mutation.ThrowIfMutationOwnershipRetired();
-                    return;
-                }
-
-                throw new InvalidDataException("The staged-context clear route returned an unexpected success status.");
-            }
-
-            mutation.ThrowIfMutationOwnershipRetired();
-            MarkStagedContextRouteSupported();
-            if (string.IsNullOrWhiteSpace(contextId))
-            {
-                ClearTrackedStagedContexts();
-            }
-            else
-            {
-                RemoveTrackedStagedContext(contextId);
-            }
-
-            NotifyChanged(
-                OpenCodeSessionChangeKind.State,
-                writeAdmission.SessionId,
-                writeAdmission.ConnectionOwnership);
-            mutation.ThrowIfMutationOwnershipRetired();
+                    EnsureEventWriteResponseOwnership(writeAdmission);
+                    ApplyExactStagedMutation(receipt, expected);
+                    MarkStagedContextRouteSupported();
+                    return true;
+                },
+                _disposeCts.Token).ConfigureAwait(false);
+            PublishCommittedProjectionChange(
+                commit.ChangeKind,
+                writeAdmission.ConnectionOwnership,
+                writeAdmission.SessionId);
         }
         finally
         {
@@ -2207,16 +2375,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         mutation.ThrowIfMutationOwnershipRetired();
     }
 
-    private void TrackStagedContext(string contextId, string text, string? label = null)
-    {
-        var measurement = CreateStagedContextMeasurement(text, label);
-
-        lock (_stagedContextSync)
-        {
-            _stagedContexts[contextId] = measurement;
-        }
-    }
-
     private static StagedContextMeasurement CreateStagedContextMeasurement(string text, string? label)
     {
         return new StagedContextMeasurement(
@@ -2234,54 +2392,143 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     {
         lock (_stagedContextSync)
         {
-            return new Dictionary<string, StagedContextMeasurement>(_stagedContexts, StringComparer.Ordinal);
+            return new Dictionary<string, StagedContextMeasurement>(
+                _stagedContextCoordinator.Confirmed,
+                StringComparer.Ordinal);
         }
     }
 
-    private async Task<bool> ReconcileUnknownStagedMutationAsync(
-        IReadOnlyDictionary<string, StagedContextMeasurement> before,
-        IReadOnlyDictionary<string, StagedContextMeasurement> expected,
+    private Dictionary<string, StagedContextMeasurement> AvailableStagedContextsLocked()
+    {
+        var available = new Dictionary<string, StagedContextMeasurement>(
+            _stagedContextCoordinator.Confirmed,
+            StringComparer.Ordinal);
+        foreach (var receipt in _stagedContextCoordinator.Receipts.Where(static receipt => receipt.Kind == StagedOperationKind.Prompt))
+        {
+            foreach (var pair in receipt.Captured)
+            {
+                available.TryAdd(pair.Key, pair.Value);
+            }
+        }
+        return available;
+    }
+
+    private void EnsureStagedOperationAvailable(RuntimeEventWriteAdmission writeAdmission)
+    {
+        lock (_stagedContextSync)
+        {
+            if (_stagedContextCoordinator.SessionId is null)
+            {
+                _stagedContextCoordinator.SessionId = writeAdmission.SessionId;
+                _stagedContextCoordinator.LifetimeGeneration = _refreshGeneration;
+            }
+            else if (!string.Equals(_stagedContextCoordinator.SessionId, writeAdmission.SessionId, StringComparison.Ordinal)
+                     || _stagedContextCoordinator.LifetimeGeneration != _refreshGeneration)
+            {
+                throw new InvalidOperationException("The staged-context coordinator belongs to a different active session lifetime.");
+            }
+
+            if (_stagedContextCoordinator.Receipts.Count > 0)
+            {
+                throw new InvalidOperationException("A staged-context operation is awaiting definitive ordinary session evidence; later staged mutation and manual prompt admission remain blocked.");
+            }
+        }
+    }
+
+    private StagedOperationReceipt BeginStagedPromptReceipt(
         RuntimeEventWriteAdmission writeAdmission,
-        CancellationToken cancellationToken)
+        string promptMessageId)
     {
-        await ReconcileStagedContextsAsync(
-            cancellationToken,
-            clearUnknownOutcome: false,
-            writeAdmission: writeAdmission).ConfigureAwait(false);
-        EnsureEventWriteResponseOwnership(writeAdmission);
-        var actual = SnapshotStagedContexts();
-        if (StagedContextSetsEqual(actual, expected))
+        lock (_stagedContextSync)
         {
-            EnsureEventWriteResponseOwnership(writeAdmission);
-            _stagedContextOutcomeUnknown = false;
-            return true;
+            var receipt = new StagedOperationReceipt(
+                StagedOperationKind.Prompt,
+                writeAdmission.SessionId,
+                _refreshGeneration,
+                ++_stagedContextCoordinator.EvidenceSequence,
+                writeAdmission.ConnectionOwnership,
+                promptMessageId,
+                AvailableStagedContextsLocked(),
+                before: null,
+                expected: null);
+            _stagedContextCoordinator.Receipts.Add(receipt);
+            return receipt;
         }
-
-        if (StagedContextSetsEqual(actual, before))
-        {
-            EnsureEventWriteResponseOwnership(writeAdmission);
-            _stagedContextOutcomeUnknown = true;
-            return false;
-        }
-
-        EnsureEventWriteResponseOwnership(writeAdmission);
-        _stagedContextOutcomeUnknown = true;
-        throw new InvalidDataException("The staged-context mutation outcome conflicts with both the prior and intended exact sets; further mutation and prompt admission are blocked.");
     }
 
-    private static bool StagedContextSetsEqual(
-        IReadOnlyDictionary<string, StagedContextMeasurement> left,
-        IReadOnlyDictionary<string, StagedContextMeasurement> right)
+    private StagedOperationReceipt BeginStagedMutationReceipt(
+        StagedOperationKind kind,
+        RuntimeEventWriteAdmission writeAdmission,
+        IReadOnlyDictionary<string, StagedContextMeasurement> before,
+        IReadOnlyDictionary<string, StagedContextMeasurement> expected)
     {
-        return left.Count == right.Count
-               && left.All(pair => right.TryGetValue(pair.Key, out var candidate) && pair.Value == candidate);
+        lock (_stagedContextSync)
+        {
+            var receipt = new StagedOperationReceipt(
+                kind,
+                writeAdmission.SessionId,
+                _refreshGeneration,
+                ++_stagedContextCoordinator.EvidenceSequence,
+                writeAdmission.ConnectionOwnership,
+                promptMessageId: null,
+                captured: new Dictionary<string, StagedContextMeasurement>(StringComparer.Ordinal),
+                before,
+                expected);
+            _stagedContextCoordinator.Receipts.Add(receipt);
+            return receipt;
+        }
     }
 
-    private void EnsureStagedContextOutcomeKnown()
+    private bool MarkPromptReceiptAdmitted(StagedOperationReceipt receipt)
     {
-        if (_stagedContextOutcomeUnknown)
+        lock (_stagedContextSync)
         {
-            throw new InvalidOperationException("A staged-context mutation has an unknown outcome and must be reconciled before another mutation or prompt can be admitted.");
+            if (!_stagedContextCoordinator.Receipts.Contains(receipt)) return false;
+            receipt.Phase = StagedReceiptPhase.AdmittedAwaitingConversion;
+            return TrySettleStagedReceiptLocked(receipt);
+        }
+    }
+
+    private void MarkStagedReceiptUnknown(StagedOperationReceipt receipt)
+    {
+        lock (_stagedContextSync)
+        {
+            if (!_stagedContextCoordinator.Receipts.Contains(receipt)) return;
+            if (receipt.Phase != StagedReceiptPhase.AdmittedAwaitingConversion)
+            {
+                receipt.Phase = StagedReceiptPhase.Unknown;
+            }
+        }
+    }
+
+    private void ApplyExactStagedMutation(
+        StagedOperationReceipt receipt,
+        IReadOnlyDictionary<string, StagedContextMeasurement> expected)
+    {
+        lock (_stagedContextSync)
+        {
+            if (!_stagedContextCoordinator.Receipts.Remove(receipt)) return;
+            _stagedContextCoordinator.Confirmed.Clear();
+            foreach (var pair in expected)
+            {
+                _stagedContextCoordinator.Confirmed[pair.Key] = pair.Value;
+            }
+        }
+    }
+
+    private void RemoveStagedReceipt(StagedOperationReceipt receipt)
+    {
+        lock (_stagedContextSync)
+        {
+            _stagedContextCoordinator.Receipts.Remove(receipt);
+        }
+    }
+
+    private bool HasStagedReceipts()
+    {
+        lock (_stagedContextSync)
+        {
+            return _stagedContextCoordinator.Receipts.Count > 0;
         }
     }
 
@@ -2300,9 +2547,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         long resultingBytes;
         lock (_stagedContextSync)
         {
-            resultingBytes = _stagedContexts.Values.Sum(static context => context.ByteCount)
-                             + itemBytes
-                             + 256L * (_stagedContexts.Count + 1);
+            resultingBytes = AvailableStagedContextsLocked().Values.Sum(static context => context.ByteCount)
+                              + itemBytes
+                              + 256L * (AvailableStagedContextsLocked().Count + 1);
         }
 
         if (itemBytes > 512 * 1024 || resultingBytes > 512 * 1024)
@@ -2313,8 +2560,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private async Task ReconcileStagedContextsAsync(
         CancellationToken cancellationToken,
-        bool clearUnknownOutcome = true,
-        RuntimeEventWriteAdmission? writeAdmission = null)
+        RuntimeEventWriteAdmission? writeAdmission = null,
+        RuntimeEventConnectionOwnership? evidenceOwnership = null)
     {
         using var document = await SendAndReadOptionalDocumentAsync(
             HttpMethod.Get,
@@ -2323,12 +2570,31 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             cancellationToken).ConfigureAwait(false);
         if (document is null)
         {
-            EnsureEventWriteResponseOwnership(writeAdmission);
-            MarkStagedContextRouteUnsupported();
-            ClearTrackedStagedContexts();
-            if (clearUnknownOutcome)
+            var unsupportedCommit = await MutatePublicStateAsync(
+                () =>
+                {
+                    EnsureEventWriteResponseOwnership(writeAdmission);
+                    MarkStagedContextRouteUnsupported();
+                    return true;
+                },
+                cancellationToken).ConfigureAwait(false);
+            if (writeAdmission is { } unsupportedAdmission)
             {
-                _stagedContextOutcomeUnknown = false;
+                PublishCommittedProjectionChange(
+                    unsupportedCommit.ChangeKind,
+                    unsupportedAdmission.ConnectionOwnership,
+                    unsupportedAdmission.SessionId);
+            }
+            else if (evidenceOwnership is { } unsupportedEvidenceOwnership)
+            {
+                PublishCommittedProjectionChange(
+                    unsupportedCommit.ChangeKind,
+                    unsupportedEvidenceOwnership,
+                    SessionId);
+            }
+            else
+            {
+                NotifyChanged(unsupportedCommit.ChangeKind);
             }
             return;
         }
@@ -2355,40 +2621,63 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 throw new InvalidDataException("The staged-context set contains ambiguous item identity.");
             }
 
-            reconciled[id] = ParseStagedContextItem(item, id, requireCurrentSession: false);
+            reconciled[id] = ParseStagedContextItem(item, id, requireCurrentSession: true);
         }
 
-        lock (_stagedContextSync)
-        {
+        var commit = await MutatePublicStateAsync(
+            () =>
+            {
+            lock (_stagedContextSync)
+            {
             EnsureEventWriteResponseOwnership(writeAdmission);
-            _stagedContexts.Clear();
+            if (evidenceOwnership is { } ownership)
+            {
+                EnsureCurrentEventConnectionOwnership(SessionId, ownership);
+            }
+            var evidenceLifetime = _refreshGeneration;
+            if (_stagedContextCoordinator.SessionId is null)
+            {
+                _stagedContextCoordinator.SessionId = SessionId;
+                _stagedContextCoordinator.LifetimeGeneration = evidenceLifetime;
+            }
+            if (!string.Equals(_stagedContextCoordinator.SessionId, SessionId, StringComparison.Ordinal)
+                || _stagedContextCoordinator.LifetimeGeneration != evidenceLifetime)
+            {
+                return false;
+            }
+            _stagedContextCoordinator.Confirmed.Clear();
             foreach (var pair in reconciled)
             {
-                _stagedContexts[pair.Key] = pair.Value;
+                _stagedContextCoordinator.Confirmed[pair.Key] = pair.Value;
             }
-        }
-
-        EnsureEventWriteResponseOwnership(writeAdmission);
-        MarkStagedContextRouteSupported();
-        if (clearUnknownOutcome)
-        {
-            _stagedContextOutcomeUnknown = false;
-        }
-        if (reconciled.Count == 0)
-        {
-            ClearStagedPromptConsumptionTracking();
-        }
-
+            _stagedContextCoordinator.LastListEvidenceSequence = ++_stagedContextCoordinator.EvidenceSequence;
+            foreach (var receipt in _stagedContextCoordinator.Receipts.ToArray())
+            {
+                _ = TrySettleStagedReceiptLocked(receipt);
+            }
+            }
+            EnsureEventWriteResponseOwnership(writeAdmission);
+            MarkStagedContextRouteSupported();
+            return true;
+            },
+            cancellationToken).ConfigureAwait(false);
         if (writeAdmission is { } admission)
         {
-            NotifyChanged(
-                OpenCodeSessionChangeKind.State,
-                admission.SessionId,
-                admission.ConnectionOwnership);
+            PublishCommittedProjectionChange(
+                commit.ChangeKind,
+                admission.ConnectionOwnership,
+                admission.SessionId);
+        }
+        else if (evidenceOwnership is { } committedEvidenceOwnership)
+        {
+            PublishCommittedProjectionChange(
+                commit.ChangeKind,
+                committedEvidenceOwnership,
+                SessionId);
         }
         else
         {
-            NotifyChanged(OpenCodeSessionChangeKind.State);
+            NotifyChanged(commit.ChangeKind);
         }
     }
 
@@ -2446,94 +2735,254 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             CreateStagedContextPartsFingerprint(exactParts));
     }
 
-    private void MarkStagedPromptAdmitted(string promptMessageId)
+    private async Task<OpenCodeSessionChangeKind> ObserveStagedPromptMessageEvidenceAsync(
+        CancellationToken cancellationToken,
+        RuntimeEventConnectionOwnership connectionOwnership,
+        JsonElement? authoritativeMessageInfo = null)
+    {
+        StagedOperationReceipt? receipt;
+        lock (_stagedContextSync)
+        {
+            receipt = _stagedContextCoordinator.Receipts.SingleOrDefault(static candidate => candidate.Kind == StagedOperationKind.Prompt);
+        }
+        if (receipt is null
+            || receipt.PromptMessageId is null
+            || authoritativeMessageInfo is not { ValueKind: JsonValueKind.Object } authoritativeInfo
+            || !string.Equals(GetOptionalString(authoritativeInfo, "id"), receipt.PromptMessageId, StringComparison.Ordinal))
+        {
+            return OpenCodeSessionChangeKind.None;
+        }
+
+        var commit = await MutatePublicStateAsync(
+            () =>
+            {
+            lock (_stagedContextSync)
+            {
+                if (!_stagedContextCoordinator.Receipts.Contains(receipt)
+                    || !IsAuthoritativeStagedReceiptEvidenceLocked(receipt, connectionOwnership))
+                {
+                    return false;
+                }
+                if (!string.Equals(GetOptionalString(authoritativeInfo, "sessionID"), receipt.SessionId, StringComparison.Ordinal)
+                    || !string.Equals(GetOptionalString(authoritativeInfo, "role"), "user", StringComparison.Ordinal))
+                {
+                    receipt.EvidenceContradictory = true;
+                    return false;
+                }
+                receipt.MessageEvidenceSequence ??= ++_stagedContextCoordinator.EvidenceSequence;
+                if (receipt.Phase == StagedReceiptPhase.Unknown)
+                {
+                    receipt.Phase = StagedReceiptPhase.AdmittedAwaitingConversion;
+                }
+                return TrySettleStagedReceiptLocked(receipt);
+            }
+            },
+            cancellationToken).ConfigureAwait(false);
+        return commit.ChangeKind;
+    }
+
+    private bool ObserveAuthoritativeStagedPromptBaselineLocked(
+        IReadOnlyList<OpenCodeMessage> authoritativeMessages,
+        RuntimeEventConnectionOwnership connectionOwnership)
     {
         lock (_stagedContextSync)
         {
-            if (_stagedContexts.Count == 0)
+            var receipt = _stagedContextCoordinator.Receipts.SingleOrDefault(static candidate => candidate.Kind == StagedOperationKind.Prompt);
+            if (receipt is null
+                || receipt.PromptMessageId is null
+                || !IsAuthoritativeStagedReceiptEvidenceLocked(receipt, connectionOwnership))
             {
-                return;
+                return false;
             }
 
-            _stagedPendingPromptMessageId = promptMessageId;
-            _stagedNormalAssistantCandidateId = null;
-            _stagedNormalAssistantDisqualified = false;
+            var promptMatches = authoritativeMessages
+                .Where(message => string.Equals(message.Id, receipt.PromptMessageId, StringComparison.Ordinal))
+                .ToArray();
+            if (promptMatches.Length > 0
+                && (promptMatches.Length != 1
+                    || promptMatches[0].Role != OpenCodeMessageRole.User))
+            {
+                receipt.EvidenceContradictory = true;
+                return false;
+            }
+            if (promptMatches.Length != 1)
+            {
+                return false;
+            }
+
+            receipt.MessageEvidenceSequence ??= ++_stagedContextCoordinator.EvidenceSequence;
+            var assistantMatches = authoritativeMessages
+                .Where(message => message.Role == OpenCodeMessageRole.Assistant
+                    && string.Equals(message.Metadata.ParentMessageId, receipt.PromptMessageId, StringComparison.Ordinal)
+                    && !message.Metadata.IsSummaryMessage
+                    && message.Metadata.CompletedAt is null)
+                .ToArray();
+            if (assistantMatches.Length > 1)
+            {
+                receipt.EvidenceContradictory = true;
+            }
+            else if (assistantMatches.Length == 1)
+            {
+                if (receipt.AssistantCandidateId is null)
+                {
+                    receipt.AssistantCandidateId = assistantMatches[0].Id;
+                    receipt.AssistantEvidenceSequence = ++_stagedContextCoordinator.EvidenceSequence;
+                }
+                else if (!string.Equals(receipt.AssistantCandidateId, assistantMatches[0].Id, StringComparison.Ordinal))
+                {
+                    receipt.EvidenceContradictory = true;
+                }
+            }
+            if (receipt.Phase == StagedReceiptPhase.Unknown)
+            {
+                receipt.Phase = StagedReceiptPhase.AdmittedAwaitingConversion;
+            }
+            return TrySettleStagedReceiptLocked(receipt);
         }
     }
 
-    private void ClearStagedPromptConsumptionTracking()
+    private void ObserveStagedAssistantCandidate(
+        JsonElement properties,
+        RuntimeEventConnectionOwnership connectionOwnership)
     {
-        _stagedPendingPromptMessageId = null;
-        _stagedNormalAssistantCandidateId = null;
-        _stagedNormalAssistantDisqualified = false;
-    }
-
-    private void ObserveStagedAssistantCandidate(JsonElement properties)
-    {
-        if (_stagedPendingPromptMessageId is null
-            || !properties.TryGetProperty("info", out var info)
+        if (!properties.TryGetProperty("info", out var info)
             || info.ValueKind != JsonValueKind.Object
             || !string.Equals(GetOptionalString(info, "role"), "assistant", StringComparison.Ordinal)
-            || !string.Equals(GetOptionalString(info, "parentID"), _stagedPendingPromptMessageId, StringComparison.Ordinal)
+            || !string.Equals(GetOptionalString(info, "sessionID"), SessionId, StringComparison.Ordinal)
+            || GetOptionalString(info, "parentID") is not { Length: > 0 } parentId
             || info.TryGetProperty("summary", out var summary) && summary.ValueKind == JsonValueKind.True
             || info.TryGetProperty("time", out var time) && time.ValueKind == JsonValueKind.Object && time.TryGetProperty("completed", out _))
         {
             return;
         }
 
-        _stagedNormalAssistantCandidateId = GetOptionalString(info, "id");
-        _stagedNormalAssistantDisqualified = string.Equals(GetOptionalString(info, "finish"), "tool-calls", StringComparison.Ordinal);
+        var candidateId = GetOptionalString(info, "id");
+        if (candidateId is null) return;
+        lock (_stagedContextSync)
+        {
+            var receipt = _stagedContextCoordinator.Receipts.SingleOrDefault(candidate =>
+                candidate.Kind == StagedOperationKind.Prompt
+                && string.Equals(candidate.PromptMessageId, parentId, StringComparison.Ordinal)
+                && IsAuthoritativeStagedReceiptEvidenceLocked(candidate, connectionOwnership));
+            if (receipt is null) return;
+            if (receipt.AssistantCandidateId is null)
+            {
+                receipt.AssistantCandidateId = candidateId;
+                receipt.AssistantEvidenceSequence = ++_stagedContextCoordinator.EvidenceSequence;
+                return;
+            }
+            if (!string.Equals(receipt.AssistantCandidateId, candidateId, StringComparison.Ordinal))
+            {
+                receipt.EvidenceContradictory = true;
+            }
+        }
     }
 
-    private void ObserveStagedAssistantPart(JsonElement properties)
-    {
-        if (_stagedNormalAssistantCandidateId is null
-            || !properties.TryGetProperty("part", out var part)
-            || part.ValueKind != JsonValueKind.Object
-            || !string.Equals(GetOptionalString(part, "messageID"), _stagedNormalAssistantCandidateId, StringComparison.Ordinal))
-        {
-            return;
-        }
-
-        if (string.Equals(GetOptionalString(part, "type"), "tool", StringComparison.Ordinal)
-            && string.Equals(GetOptionalString(part, "tool"), "task", StringComparison.OrdinalIgnoreCase))
-        {
-            _stagedNormalAssistantDisqualified = true;
-        }
-    }
-
-    private OpenCodeSessionChangeKind TryConfirmStagedContextConsumedOnProcessorBusy()
+    private bool TryConfirmStagedContextConsumedOnProcessorBusy(
+        RuntimeEventConnectionOwnership connectionOwnership)
     {
         lock (_stagedContextSync)
         {
-            if (_stagedPendingPromptMessageId is null
-                || _stagedNormalAssistantCandidateId is null
-                || _stagedNormalAssistantDisqualified)
+            var busySequence = ++_stagedContextCoordinator.EvidenceSequence;
+            var receipt = _stagedContextCoordinator.Receipts.SingleOrDefault(static candidate => candidate.Kind == StagedOperationKind.Prompt);
+            if (receipt is null
+                || !IsAuthoritativeStagedReceiptEvidenceLocked(receipt, connectionOwnership)
+                || receipt.EvidenceContradictory)
             {
-                return OpenCodeSessionChangeKind.None;
+                return false;
             }
-
-            _stagedContexts.Clear();
-            ClearStagedPromptConsumptionTracking();
-            return OpenCodeSessionChangeKind.State;
+            receipt.BusyEvidenceSequence = busySequence;
+            return TrySettleStagedReceiptLocked(receipt);
         }
     }
+
+    private bool TrySettleStagedReceiptLocked(StagedOperationReceipt receipt)
+    {
+        if (receipt.Phase == StagedReceiptPhase.Dispatching) return false;
+        if (receipt.Kind is StagedOperationKind.Stage or StagedOperationKind.Clear)
+        {
+            if (receipt.Phase != StagedReceiptPhase.Unknown
+                || receipt.Before is null
+                || receipt.Expected is null
+                || _stagedContextCoordinator.LastListEvidenceSequence <= receipt.OperationSequence)
+            {
+                return false;
+            }
+            if (StagedContextSetsEqual(_stagedContextCoordinator.Confirmed, receipt.Before)
+                || StagedContextSetsEqual(_stagedContextCoordinator.Confirmed, receipt.Expected))
+            {
+                _stagedContextCoordinator.Receipts.Remove(receipt);
+                return true;
+            }
+            return false;
+        }
+        if (receipt.Captured.Count == 0
+            && receipt.Phase == StagedReceiptPhase.AdmittedAwaitingConversion)
+        {
+            _stagedContextCoordinator.Receipts.Remove(receipt);
+            return true;
+        }
+        if (receipt.EvidenceContradictory
+            || receipt.MessageEvidenceSequence is not { } messageSequence
+            || receipt.AssistantEvidenceSequence is not { } assistantSequence
+            || receipt.BusyEvidenceSequence is not { } busySequence
+            || receipt.OperationSequence >= messageSequence
+            || messageSequence >= assistantSequence
+            || assistantSequence >= busySequence)
+        {
+            return false;
+        }
+        RemoveCapturedStagedContextsLocked(receipt);
+        _stagedContextCoordinator.Receipts.Remove(receipt);
+        return true;
+    }
+
+    private void SettleStagedPromptReceiptOnTerminalRunEvidence(
+        RuntimeEventConnectionOwnership connectionOwnership)
+    {
+        lock (_stagedContextSync)
+        {
+            var receipt = _stagedContextCoordinator.Receipts.SingleOrDefault(candidate =>
+                candidate.Kind == StagedOperationKind.Prompt
+                && candidate.Phase != StagedReceiptPhase.Dispatching
+                && string.Equals(candidate.PromptMessageId, _terminalPromptMessageId, StringComparison.Ordinal)
+                && IsAuthoritativeStagedReceiptEvidenceLocked(candidate, connectionOwnership));
+            if (receipt is null)
+            {
+                return;
+            }
+
+            RemoveCapturedStagedContextsLocked(receipt);
+            _stagedContextCoordinator.Receipts.Remove(receipt);
+        }
+    }
+
+    private void RemoveCapturedStagedContextsLocked(StagedOperationReceipt receipt)
+    {
+        foreach (var contextId in receipt.Captured.Keys)
+        {
+            _stagedContextCoordinator.Confirmed.Remove(contextId);
+        }
+    }
+
+    private bool IsAuthoritativeStagedReceiptEvidenceLocked(
+        StagedOperationReceipt receipt,
+        RuntimeEventConnectionOwnership evidenceOwnership) =>
+        string.Equals(receipt.SessionId, SessionId, StringComparison.Ordinal)
+        && receipt.LifetimeGeneration == _refreshGeneration
+        && receipt.ConnectionOwnership.EventLoopGeneration == evidenceOwnership.EventLoopGeneration;
+
+    private static bool StagedContextSetsEqual(
+        IReadOnlyDictionary<string, StagedContextMeasurement> left,
+        IReadOnlyDictionary<string, StagedContextMeasurement> right) =>
+        left.Count == right.Count
+        && left.All(pair => right.TryGetValue(pair.Key, out var candidate) && pair.Value == candidate);
 
     private void ClearTrackedStagedContexts()
     {
         lock (_stagedContextSync)
         {
-            _stagedContexts.Clear();
-            _stagedContextOutcomeUnknown = false;
-            ClearStagedPromptConsumptionTracking();
-        }
-    }
-
-    private void RemoveTrackedStagedContext(string contextId)
-    {
-        lock (_stagedContextSync)
-        {
-            _stagedContexts.Remove(contextId);
+            _stagedContextCoordinator.Clear();
         }
     }
 
@@ -2593,15 +3042,18 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     {
         cancellationToken.ThrowIfCancellationRequested();
         var operationMessageId = CreateUpstreamMessageId();
-        await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            MarkRunAdmitted(operationMessageId);
-        }
-        finally
-        {
-            _stateLock.Release();
-        }
+        var admissionCommit = await MutatePublicStateAsync(
+            () =>
+            {
+                EnsureEventWriteResponseOwnership(writeAdmission);
+                MarkRunAdmitted(operationMessageId);
+                return true;
+            },
+            cancellationToken).ConfigureAwait(false);
+        PublishCommittedProjectionChange(
+            admissionCommit.ChangeKind,
+            writeAdmission.ConnectionOwnership,
+            writeAdmission.SessionId);
 
         try
         {
@@ -2611,7 +3063,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             EnsureEventWriteResponseOwnership(writeAdmission);
-            CloseRunAdmission(operationMessageId);
+            var closeKind = await CloseRunAdmissionAsync(operationMessageId, CancellationToken.None).ConfigureAwait(false);
+            PublishCommittedProjectionChange(closeKind, writeAdmission.ConnectionOwnership, writeAdmission.SessionId);
             await RecoverFromCommandFailureAsync(
                 ex,
                 writeAdmission,
@@ -2622,7 +3075,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             EnsureEventWriteResponseOwnership(writeAdmission);
-            CloseRunAdmission(operationMessageId);
+            var closeKind = await CloseRunAdmissionAsync(operationMessageId, CancellationToken.None).ConfigureAwait(false);
+            PublishCommittedProjectionChange(closeKind, writeAdmission.ConnectionOwnership, writeAdmission.SessionId);
             throw;
         }
     }
@@ -2678,10 +3132,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             actions |= OpenCodeMessageActionAvailability.OpenExternal;
         }
 
-        var mutationPublication = default(TranscriptMutationPublication);
-        await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
+        var commit = await MutatePublicStateAsync(
+            () =>
+            {
             EnsureInitialized();
             if (activeRunFollowUp && !CanSubmitActiveRunPromptFollowUpNow())
             {
@@ -2737,13 +3190,12 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 .ToList();
             MarkLiveMessageUpdated(messageId);
             _optimisticRollbackMessageIds.Add(messageId);
-            mutationPublication = ApplyLiveTranscriptMutation();
-        }
-        finally
-        {
-            _stateLock.Release();
-        }
-        return mutationPublication;
+            return ApplyLiveTranscriptMutation();
+            },
+            cancellationToken).ConfigureAwait(false);
+        return new TranscriptMutationPublication(
+            commit.ChangeKind | commit.Result.ChangeKind,
+            commit.Result.CaptureTerminalBoundary);
     }
 
     private async Task RollBackOptimisticSubmittedMessageAsync(
@@ -2751,22 +3203,19 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         RuntimeEventWriteAdmission writeAdmission,
         CancellationToken cancellationToken)
     {
-        await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-        var changeKind = OpenCodeSessionChangeKind.None;
-        var captureTerminalBoundary = false;
-        try
-        {
+        var commit = await MutatePublicStateAsync(
+            () =>
+            {
             EnsureEventWriteResponseOwnership(writeAdmission);
+            var pendingPublication = default(TranscriptMutationPublication);
             if (!_optimisticRollbackMessageIds.Remove(messageId))
             {
                 if (TryClearActiveSubmittedPromptSubmitHandoff(messageId))
                 {
-                    changeKind |= OpenCodeSessionChangeKind.State;
                 }
                 else if (IsCoalescedSubmittedPromptRollbackMiss(messageId)
                     && TryRecomputeSubmittedPromptHandoffState())
                 {
-                    changeKind |= OpenCodeSessionChangeKind.State;
                 }
             }
             else
@@ -2780,27 +3229,23 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 {
                     _liveMessages = messages.ToReadOnly();
                     _livePartIdsByMessageId.Remove(messageId);
-                    var mutationPublication = ApplyLiveTranscriptMutation();
-                    changeKind |= mutationPublication.ChangeKind;
-                    captureTerminalBoundary |= mutationPublication.CaptureTerminalBoundary;
+                    pendingPublication = ApplyLiveTranscriptMutation();
                     MarkLiveMessageRemoved(messageId);
-                    changeKind |= OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Capabilities;
                 }
 
                 if (TryRecomputeSubmittedPromptHandoffState())
                 {
-                    changeKind |= OpenCodeSessionChangeKind.State;
                 }
             }
-        }
-        finally
-        {
-            _stateLock.Release();
-        }
+            return pendingPublication;
+            },
+            cancellationToken).ConfigureAwait(false);
+        var changeKind = commit.ChangeKind | commit.Result.ChangeKind;
+        var captureTerminalBoundary = commit.Result.CaptureTerminalBoundary;
 
         if (changeKind != OpenCodeSessionChangeKind.None)
         {
-            NotifyChanged(changeKind, writeAdmission.SessionId, writeAdmission.ConnectionOwnership);
+            PublishCommittedProjectionChange(changeKind, writeAdmission.ConnectionOwnership, writeAdmission.SessionId);
         }
         QueueRuntimeTerminalBoundaryCapture(
             captureTerminalBoundary,
@@ -2823,21 +3268,20 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         var safeText = kind == RuntimePromptTerminalKind.Interrupted
             ? NormalizeRuntimeOwnedErrorText(rawText ?? "Previous run did not finish.")
             : NormalizeRuntimeOwnedErrorText(rawText);
-        var changeKind = OpenCodeSessionChangeKind.None;
         var transcriptChanged = false;
-        var captureTerminalBoundary = false;
-        await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
+        var commit = await MutatePublicStateAsync(
+            () =>
+            {
             EnsureEventWriteResponseOwnership(responseWriteAdmission);
             if (expectedEventSessionId is not null && connectionOwnership is { } ownership)
             {
                 EnsureCurrentEventConnectionOwnership(expectedEventSessionId, ownership);
             }
+            var captureTerminalBoundary = false;
+            var pendingChangeKind = OpenCodeSessionChangeKind.None;
             if (setLastError)
             {
                 LastError = safeText;
-                changeKind |= OpenCodeSessionChangeKind.Error;
             }
 
             _upstreamBusy = false;
@@ -2854,12 +3298,11 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 var mutationPublication = ApplyLiveTranscriptMutation(
                     expectedEventSessionId,
                     connectionOwnership);
-                changeKind |= mutationPublication.ChangeKind;
+                pendingChangeKind |= mutationPublication.ChangeKind;
                 captureTerminalBoundary |= mutationPublication.CaptureTerminalBoundary;
-                changeKind |= OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Capabilities;
             }
 
-            changeKind |= ApplyStatus(
+            ApplyStatus(
                 IdleStatus,
                 out _,
                 out var statusCaptureTerminalBoundary,
@@ -2867,17 +3310,25 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 connectionOwnership,
                 interruptedRequiredPromptMessageId: requiredPromptMessageId);
             captureTerminalBoundary |= statusCaptureTerminalBoundary;
-            changeKind |= OpenCodeSessionChangeKind.State;
-        }
-        finally
-        {
-            _stateLock.Release();
-        }
+            var pendingPublication = DrainPendingStreamingDeltaPublication(expectedEventSessionId, connectionOwnership);
+            pendingChangeKind |= pendingPublication.ChangeKind;
+            captureTerminalBoundary |= pendingPublication.CaptureTerminalBoundary;
+            return new TranscriptMutationPublication(pendingChangeKind, captureTerminalBoundary);
+            },
+            cancellationToken).ConfigureAwait(false);
+        var changeKind = commit.ChangeKind | commit.Result.ChangeKind;
+        var captureTerminalBoundary = commit.Result.CaptureTerminalBoundary;
 
         if (changeKind != OpenCodeSessionChangeKind.None)
         {
-            EnsureEventWriteResponseOwnership(responseWriteAdmission);
-            NotifyChanged(changeKind, expectedEventSessionId, connectionOwnership);
+            if (expectedEventSessionId is not null && connectionOwnership is { } ownership)
+            {
+                PublishCommittedProjectionChange(changeKind, ownership, expectedEventSessionId);
+            }
+            else
+            {
+                NotifyChanged(changeKind);
+            }
         }
 
         if (deferPersistence)
@@ -3273,31 +3724,32 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         var writeAdmission = mutation.CaptureEventWriteAdmission();
 
         cancellationToken.ThrowIfCancellationRequested();
-        SetState(OpenCodeSessionState.Cancelling, "Cancelling...");
+        var cancellingCommit = await MutatePublicStateAsync(
+            () =>
+            {
+                EnsureEventWriteResponseOwnership(writeAdmission);
+                SetState(OpenCodeSessionState.Cancelling, "Cancelling...");
+                return true;
+            },
+            cancellationToken).ConfigureAwait(false);
+        PublishCommittedProjectionChange(
+            cancellingCommit.ChangeKind,
+            writeAdmission.ConnectionOwnership,
+            writeAdmission.SessionId);
         try
         {
-            await MarkLatestSubmittedPromptCancelledAsync(CancellationToken.None).ConfigureAwait(false);
+            var cancellationChangeKind = await MarkLatestSubmittedPromptCancelledAsync(CancellationToken.None).ConfigureAwait(false);
+            PublishCommittedProjectionChange(
+                cancellationChangeKind,
+                writeAdmission.ConnectionOwnership,
+                writeAdmission.SessionId);
             await SendAsync(
                 HttpMethod.Post,
                 $"/session/{writeAdmission.SessionId}/abort",
                 null,
                 writeAdmission,
                 _disposeCts.Token).ConfigureAwait(false);
-            if (_stagedPendingPromptMessageId is not null)
-            {
-                await _stagedContextOperationLock.WaitAsync(_disposeCts.Token).ConfigureAwait(false);
-                try
-                {
-                    await ReconcileStagedContextsAsync(
-                        _disposeCts.Token,
-                        writeAdmission: writeAdmission).ConfigureAwait(false);
-                }
-                finally
-                {
-                    _stagedContextOperationLock.Release();
-                }
-            }
-
+            mutation.ThrowIfMutationOwnershipRetired();
             await RefreshAuthoritativeInteractionStateAsync(
                 source: "cancel",
                 writeAdmission: writeAdmission,
@@ -3346,27 +3798,39 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     {
         ThrowIfDisposed();
         using var mutation = await EnterSessionMutationAsync(cancellationToken).ConfigureAwait(false);
-        var variant = ResolveSelectedModelVariant(selection, _preferredModel?.Variant ?? Capabilities.CurrentModel?.Variant);
-        _preferredModel = new OpenCodeModelSelection(selection.ProviderId, selection.ModelId, variant);
-        _hasExplicitPreferredModel = true;
-        UpdateCapabilitiesFromMessages(Messages);
-        NotifyChanged(OpenCodeSessionChangeKind.Capabilities);
+        var commit = await MutatePublicStateAsync(
+            () =>
+            {
+                var variant = ResolveSelectedModelVariant(selection, _preferredModel?.Variant ?? Capabilities.CurrentModel?.Variant);
+                _preferredModel = new OpenCodeModelSelection(selection.ProviderId, selection.ModelId, variant);
+                _hasExplicitPreferredModel = true;
+                UpdateCapabilitiesFromMessages(Messages);
+                return true;
+            },
+            cancellationToken).ConfigureAwait(false);
+        NotifyChanged(commit.ChangeKind);
     }
 
     public async Task SetVariantAsync(string? variant, CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
         using var mutation = await EnterSessionMutationAsync(cancellationToken).ConfigureAwait(false);
-        var model = _preferredModel ?? Capabilities.CurrentModel;
-        _preferredModel = model is null
-            ? null
-            : new OpenCodeModelSelection(
-                model.ProviderId,
-                model.ModelId,
-                ResolveSelectedModelVariant(new OpenCodeModelSelection(model.ProviderId, model.ModelId, variant), null));
-        _hasExplicitPreferredModel = _preferredModel is not null;
-        UpdateCapabilitiesFromMessages(Messages);
-        NotifyChanged(OpenCodeSessionChangeKind.Capabilities);
+        var commit = await MutatePublicStateAsync(
+            () =>
+            {
+                var model = _preferredModel ?? Capabilities.CurrentModel;
+                _preferredModel = model is null
+                    ? null
+                    : new OpenCodeModelSelection(
+                        model.ProviderId,
+                        model.ModelId,
+                        ResolveSelectedModelVariant(new OpenCodeModelSelection(model.ProviderId, model.ModelId, variant), null));
+                _hasExplicitPreferredModel = _preferredModel is not null;
+                UpdateCapabilitiesFromMessages(Messages);
+                return true;
+            },
+            cancellationToken).ConfigureAwait(false);
+        NotifyChanged(commit.ChangeKind);
     }
 
     public async Task SetAgentAsync(string agentName, CancellationToken cancellationToken = default)
@@ -3378,10 +3842,16 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             throw new ArgumentException("Agent name is required.", nameof(agentName));
         }
 
-        _preferredAgent = agentName.Trim();
-        _hasExplicitPreferredAgent = true;
-        Capabilities = Capabilities with { CurrentAgent = _preferredAgent };
-        NotifyChanged(OpenCodeSessionChangeKind.Capabilities);
+        var commit = await MutatePublicStateAsync(
+            () =>
+            {
+                _preferredAgent = agentName.Trim();
+                _hasExplicitPreferredAgent = true;
+                Capabilities = Capabilities with { CurrentAgent = _preferredAgent };
+                return true;
+            },
+            cancellationToken).ConfigureAwait(false);
+        NotifyChanged(commit.ChangeKind);
     }
 
     public async Task ExecuteCommandAsync(OpenCodeCommandInvocation invocation, CancellationToken cancellationToken = default)
@@ -3400,7 +3870,18 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         await EnsureActiveSessionAsync(cancellationToken).ConfigureAwait(false);
         var writeAdmission = mutation.CaptureEventWriteAdmission();
 
-        SetState(OpenCodeSessionState.Running, $"Running /{commandName}...");
+        var runningCommit = await MutatePublicStateAsync(
+            () =>
+            {
+                EnsureEventWriteResponseOwnership(writeAdmission);
+                SetState(OpenCodeSessionState.Running, $"Running /{commandName}...");
+                return true;
+            },
+            cancellationToken).ConfigureAwait(false);
+        PublishCommittedProjectionChange(
+            runningCommit.ChangeKind,
+            writeAdmission.ConnectionOwnership,
+            writeAdmission.SessionId);
         var body = new Dictionary<string, object?>
         {
             ["command"] = command.Name,
@@ -3457,7 +3938,18 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             throw new InvalidOperationException("Shell command execution requires an available primary agent.");
         }
 
-        SetState(OpenCodeSessionState.Running, "Running shell command...");
+        var runningCommit = await MutatePublicStateAsync(
+            () =>
+            {
+                EnsureEventWriteResponseOwnership(writeAdmission);
+                SetState(OpenCodeSessionState.Running, "Running shell command...");
+                return true;
+            },
+            cancellationToken).ConfigureAwait(false);
+        PublishCommittedProjectionChange(
+            runningCommit.ChangeKind,
+            writeAdmission.ConnectionOwnership,
+            writeAdmission.SessionId);
         var body = new Dictionary<string, object?>
         {
             ["agent"] = agent,
@@ -3581,11 +4073,25 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         using var document = await SendAndReadOptionalDocumentAsync(HttpMethod.Get, "/session", null, cancellationToken).ConfigureAwait(false);
         if (document is null)
         {
-            MarkSessionCatalogRouteUnsupported();
+            var unsupportedCommit = await MutatePublicStateAsync(
+                () =>
+                {
+                    MarkSessionCatalogRouteUnsupported();
+                    return true;
+                },
+                cancellationToken).ConfigureAwait(false);
+            NotifyChanged(unsupportedCommit.ChangeKind);
             throw new NotSupportedException("The active OpenCode runtime does not expose session catalog listing.");
         }
 
-        MarkSessionCatalogRouteSupported();
+        var supportedCommit = await MutatePublicStateAsync(
+            () =>
+            {
+                MarkSessionCatalogRouteSupported();
+                return true;
+            },
+            cancellationToken).ConfigureAwait(false);
+        NotifyChanged(supportedCommit.ChangeKind);
         await StartCatalogGlobalEventSubscriptionIfNeededAsync(cancellationToken).ConfigureAwait(false);
         var items = ParseSessionCatalogItems(document.RootElement, _requestWorkspacePath, _workspaceIdentityComparer, _usesExplicitServerWorkspacePath);
         if (query is null)
@@ -3626,7 +4132,14 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             return null;
         }
 
-        MarkSessionCatalogRouteSupported();
+        var supportedCommit = await MutatePublicStateAsync(
+            () =>
+            {
+                MarkSessionCatalogRouteSupported();
+                return true;
+            },
+            cancellationToken).ConfigureAwait(false);
+        NotifyChanged(supportedCommit.ChangeKind);
         await StartCatalogGlobalEventSubscriptionIfNeededAsync(cancellationToken).ConfigureAwait(false);
         var item = ParseSessionCatalogItem(document.RootElement, null, null, null);
         return IsSessionCatalogItemInWorkspace(item) ? item : null;
@@ -3824,18 +4337,15 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 && IsInteractionVisible(livePendingApproval.MessageId, livePendingApproval.ToolCallId)))
         {
             var request = _restoredPendingApproval;
-            OpenCodeSessionChangeKind receiptChangeKind;
-            await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-            try
-            {
-                _restoredPendingApproval = null;
-                receiptChangeKind = RebuildCombinedState();
-                SetState(OpenCodeSessionState.Ready, "Ready");
-            }
-            finally
-            {
-                _stateLock.Release();
-            }
+            var commit = await MutatePublicStateAsync(
+                () =>
+                {
+                    _restoredPendingApproval = null;
+                    RebuildCombinedState();
+                    SetState(OpenCodeSessionState.Ready, "Ready");
+                    return true;
+                },
+                cancellationToken).ConfigureAwait(false);
             if (request is not null)
             {
                 await RecordApprovalDecisionAsync(request, decision, cancellationToken).ConfigureAwait(false);
@@ -3843,10 +4353,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
             await CaptureRecoverableBoundaryAsync(cancellationToken).ConfigureAwait(false);
             NotifyChanged(
-                OpenCodeSessionChangeKind.Transcript
-                | OpenCodeSessionChangeKind.Approval
-                | OpenCodeSessionChangeKind.State
-                | receiptChangeKind);
+                commit.ChangeKind);
             return;
         }
 
@@ -3949,24 +4456,18 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 && string.Equals(livePendingQuestion.SessionId, SessionId, StringComparison.Ordinal)
                 && IsInteractionVisible(livePendingQuestion.MessageId, livePendingQuestion.ToolCallId)))
         {
-            OpenCodeSessionChangeKind receiptChangeKind;
-            await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-            try
-            {
-                _restoredPendingQuestion = null;
-                receiptChangeKind = RebuildCombinedState();
-                SetState(OpenCodeSessionState.Ready, "Ready");
-            }
-            finally
-            {
-                _stateLock.Release();
-            }
+            var commit = await MutatePublicStateAsync(
+                () =>
+                {
+                    _restoredPendingQuestion = null;
+                    RebuildCombinedState();
+                    SetState(OpenCodeSessionState.Ready, "Ready");
+                    return true;
+                },
+                cancellationToken).ConfigureAwait(false);
             await CaptureRecoverableBoundaryAsync(cancellationToken).ConfigureAwait(false);
             NotifyChanged(
-                OpenCodeSessionChangeKind.Transcript
-                | OpenCodeSessionChangeKind.Question
-                | OpenCodeSessionChangeKind.State
-                | receiptChangeKind);
+                commit.ChangeKind);
             return;
         }
 
@@ -4028,26 +4529,24 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         if (_restoredPendingQuestion is not null
             && string.Equals(_restoredPendingQuestion.RequestId, requestId, StringComparison.Ordinal)
-            && IsInteractionVisible(_restoredPendingQuestion.MessageId, _restoredPendingQuestion.ToolCallId))
+            && IsInteractionVisible(_restoredPendingQuestion.MessageId, _restoredPendingQuestion.ToolCallId)
+            && !(_livePendingQuestion is { } livePendingQuestion
+                && string.Equals(livePendingQuestion.RequestId, requestId, StringComparison.Ordinal)
+                && string.Equals(livePendingQuestion.SessionId, SessionId, StringComparison.Ordinal)
+                && IsInteractionVisible(livePendingQuestion.MessageId, livePendingQuestion.ToolCallId)))
         {
-            OpenCodeSessionChangeKind receiptChangeKind;
-            await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-            try
-            {
-                _restoredPendingQuestion = null;
-                receiptChangeKind = RebuildCombinedState();
-                SetState(OpenCodeSessionState.Ready, "Ready");
-            }
-            finally
-            {
-                _stateLock.Release();
-            }
+            var commit = await MutatePublicStateAsync(
+                () =>
+                {
+                    _restoredPendingQuestion = null;
+                    RebuildCombinedState();
+                    SetState(OpenCodeSessionState.Ready, "Ready");
+                    return true;
+                },
+                cancellationToken).ConfigureAwait(false);
             await CaptureRecoverableBoundaryAsync(cancellationToken).ConfigureAwait(false);
             NotifyChanged(
-                OpenCodeSessionChangeKind.Transcript
-                | OpenCodeSessionChangeKind.Question
-                | OpenCodeSessionChangeKind.State
-                | receiptChangeKind);
+                commit.ChangeKind);
             return;
         }
 
@@ -4118,6 +4617,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         {
             kind |= OpenCodeSessionChangeKind.Transcript;
         }
+
         var result = await RefreshAllCoreAsync(
             kind,
             cancellationToken,
@@ -4204,24 +4704,24 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
             lock (_interactionResponseSync)
             {
-                var revisionKey = (kind, sessionId, requestId);
-                if (!_interactionRequestRevisions.TryGetValue(revisionKey, out var revision))
-                {
+            var revisionKey = (kind, sessionId, requestId);
+            if (!_interactionRequestRevisions.TryGetValue(revisionKey, out var revision))
+            {
                     throw new InvalidOperationException("The exact interaction request revision is not authoritative.");
-                }
+            }
 
-                var key = new InteractionResponseKey(
-                    kind,
-                    sessionId,
-                    requestId,
-                    Interlocked.Read(ref _refreshGeneration),
-                    revision.Revision);
-                if (!_attemptedInteractionResponses.Add(key))
-                {
-                    throw new InvalidOperationException("The exact interaction response has already been sent or has an unknown outcome; it will not be posted again.");
-                }
+            var key = new InteractionResponseKey(
+                kind,
+                sessionId,
+                requestId,
+                Interlocked.Read(ref _refreshGeneration),
+                revision.Revision);
+            if (!_attemptedInteractionResponses.Add(key))
+            {
+                throw new InvalidOperationException("The exact interaction response has already been sent or has an unknown outcome; it will not be posted again.");
+            }
 
-                return key;
+            return key;
             }
         }
         finally
@@ -4292,10 +4792,57 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         {
             var key = (kind, request.Key.SessionId, request.Key.RequestId);
             if (!_interactionRequestRevisions.TryGetValue(key, out var existing)
+                || existing.Terminal
                 || !string.Equals(existing.Fingerprint, request.Value, StringComparison.Ordinal))
             {
-                _interactionRequestRevisions[key] = new InteractionRevisionState(request.Value, ++_interactionRequestRevisionSequence);
+                _interactionRequestRevisions[key] = new InteractionRevisionState(request.Value, ++_interactionRequestRevisionSequence, Terminal: false);
             }
+        }
+    }
+
+    private void ObserveInteractionEvent(string type, JsonElement properties)
+    {
+        var kind = IsPermissionSseEventType(type) ? "permission" : "question";
+        var sessionId = GetOptionalString(properties, "sessionID");
+        var requestId = GetOptionalString(properties, "requestID") ?? GetOptionalString(properties, "id");
+        if (string.IsNullOrWhiteSpace(sessionId) || string.IsNullOrWhiteSpace(requestId))
+        {
+            return;
+        }
+
+        var terminal = type is "permission.replied" or "question.replied" or "question.rejected";
+        var fingerprint = terminal ? string.Empty : properties.GetRawText();
+        lock (_interactionResponseSync)
+        {
+            var key = (kind, sessionId, requestId);
+            if (terminal)
+            {
+                if (_interactionRequestRevisions.TryGetValue(key, out var existing))
+                {
+                    _interactionRequestRevisions[key] = existing with { Terminal = true };
+                }
+                else
+                {
+                    _interactionRequestRevisions[key] = new InteractionRevisionState(string.Empty, ++_interactionRequestRevisionSequence, Terminal: true);
+                }
+
+                return;
+            }
+
+            if (!_interactionRequestRevisions.TryGetValue(key, out var current)
+                || current.Terminal
+                || !string.Equals(current.Fingerprint, fingerprint, StringComparison.Ordinal))
+            {
+                _interactionRequestRevisions[key] = new InteractionRevisionState(fingerprint, ++_interactionRequestRevisionSequence, Terminal: false);
+            }
+        }
+    }
+
+    private void RetireInteractionRequestRevision(string kind, string sessionId, string requestId)
+    {
+        lock (_interactionResponseSync)
+        {
+            _interactionRequestRevisions.Remove((kind, sessionId, requestId));
         }
     }
 
@@ -4547,29 +5094,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
     }
 
-    private OpenCodeSessionChangeKind RefilterRoutedChildPendingState()
-    {
-        var previousOrder = _liveRoutedChildPendingInteractionOrder;
-        RefreshRoutedChildPendingInteractionOrder();
-        var orderChanged = !SameRoutedPendingInteractionSequence(previousOrder, _liveRoutedChildPendingInteractionOrder);
-        if (!orderChanged)
-        {
-            return OpenCodeSessionChangeKind.None;
-        }
-
-        return OpenCodeSessionChangeKind.State
-            | OpenCodeSessionChangeKind.Approval
-            | OpenCodeSessionChangeKind.Question;
-    }
-
-    private static bool SameRoutedPendingInteractionSequence(
-        IReadOnlyList<RuntimeRoutedPendingInteraction> left,
-        IReadOnlyList<RuntimeRoutedPendingInteraction> right)
-    {
-        return left.Count == right.Count
-            && left.Zip(right).All(pair => pair.First.Equals(pair.Second));
-    }
-
     private void EnsureCurrentRoutedChildApprovalRequest(OpenCodeApprovalRequest request)
     {
         if (!SelectSafeRoutedChildApprovals(_liveRoutedChildPendingApprovals).Any(candidate => SameRoutedApprovalRequest(candidate, request)))
@@ -4769,11 +5293,25 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         try
         {
             _mutationAdmissionCts.Cancel();
-            StopObservers();
             var transcriptAcquisitionDrain = CaptureTranscriptAcquisitionDrain();
-            RetireTranscriptAcquisitionsForSessionChange();
-            RetireTranscriptPresentationForSessionChange();
             _disposeCts.Cancel();
+            await _sessionMutationLock.WaitAsync().ConfigureAwait(false);
+            await _eventApplicationLock.WaitAsync().ConfigureAwait(false);
+            await _stateLock.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                RetireTranscriptPresentationForDisposal();
+                SetState(OpenCodeSessionState.Disposed, "Disposed");
+                _frozenNotificationSessionId = HasActiveSession ? SessionId : null;
+                _frozenNotificationEventLoopGeneration = _eventLoopGeneration;
+                _disposed = true;
+                CompleteObservers();
+            }
+            finally
+            {
+                _stateLock.Release();
+                _eventApplicationLock.Release();
+            }
             var productSubscription = DetachEventLoopForSessionChange();
             if (productSubscription is not null)
             {
@@ -4786,15 +5324,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 }
             }
 
-            await _eventApplicationLock.WaitAsync().ConfigureAwait(false);
-            try
-            {
-                _disposed = true;
-            }
-            finally
-            {
-                _eventApplicationLock.Release();
-            }
             await RetireGlobalConnectionBaselineAsync().ConfigureAwait(false);
             try
             {
@@ -4803,7 +5332,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             catch
             {
             }
-            await _sessionMutationLock.WaitAsync().ConfigureAwait(false);
             await DrainScheduledStreamingDeltaFlushAsync().ConfigureAwait(false);
             var refreshTask = _refreshTask;
             if (refreshTask is not null)
@@ -4875,17 +5403,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             await _approvalHistoryOperationLock.WaitAsync().ConfigureAwait(false);
             _approvalHistoryOperationLock.Release();
 
-            ITimer? pendingChildTaskActivityTimer;
-            await _stateLock.WaitAsync().ConfigureAwait(false);
-            try
-            {
-                pendingChildTaskActivityTimer = InvalidatePendingChildTaskActivity();
-                ClearChildTaskActivitySummaries();
-            }
-            finally
-            {
-                _stateLock.Release();
-            }
+            var pendingChildTaskActivityTimer = InvalidatePendingChildTaskActivity();
 
             await DrainPendingChildTaskActivityTimerAsync(pendingChildTaskActivityTimer).ConfigureAwait(false);
             await DrainChildTaskActivityInitializationsAsync().ConfigureAwait(false);
@@ -4936,7 +5454,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             _stateLock.Dispose();
             _mutationAdmissionCts.Dispose();
             _disposeCts.Dispose();
-            SetState(OpenCodeSessionState.Disposed, "Disposed");
         }
         catch (Exception exception)
         {
@@ -4967,15 +5484,24 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 return;
             }
 
-            SetState(OpenCodeSessionState.Initializing, "Creating OpenCode session...");
-            NotifyChanged(OpenCodeSessionChangeKind.State);
+            var initializingCommit = await MutatePublicStateAsync(
+                () =>
+                {
+                    SetState(OpenCodeSessionState.Initializing, "Creating OpenCode session...");
+                    return true;
+                },
+                cancellationToken).ConfigureAwait(false);
+            NotifyChanged(initializingCommit.ChangeKind);
             var sessionInfo = await CreateSessionAsync(cancellationToken).ConfigureAwait(false);
             var sessionInfoChangeKind = await ApplySessionInfoAsync(sessionInfo, cancellationToken).ConfigureAwait(false);
-            Capabilities = ApplySessionScopedCapabilities(Capabilities);
-            var initialBaselineContribution = OpenCodeSessionChangeKind.State
-                | OpenCodeSessionChangeKind.Capabilities
-                | OpenCodeSessionChangeKind.Title
-                | sessionInfoChangeKind;
+            var capabilitiesCommit = await MutatePublicStateAsync(
+                () =>
+                {
+                    Capabilities = ApplySessionScopedCapabilities(Capabilities);
+                    return true;
+                },
+                cancellationToken).ConfigureAwait(false);
+            var initialBaselineContribution = sessionInfoChangeKind | capabilitiesCommit.ChangeKind;
             await StartEventLoopIfNeededAsync(
                 initialBaselineContribution,
                 cancellationToken).ConfigureAwait(false);
@@ -4983,9 +5509,15 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            LastError = ex.Message;
-            SetState(OpenCodeSessionState.Faulted, ex.Message);
-            NotifyChanged(OpenCodeSessionChangeKind.Error | OpenCodeSessionChangeKind.State);
+            var faultCommit = await MutatePublicStateAsync(
+                () =>
+                {
+                    LastError = ex.Message;
+                    SetState(OpenCodeSessionState.Faulted, ex.Message);
+                    return true;
+                },
+                CancellationToken.None).ConfigureAwait(false);
+            NotifyChanged(faultCommit.ChangeKind);
             throw;
         }
         finally
@@ -4998,18 +5530,22 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         OpenCodeSessionChangeKind initialBaselineContribution,
         CancellationToken cancellationToken)
     {
-        RegisterInitialBaselineContribution(SessionId, initialBaselineContribution);
+        _ = cancellationToken;
+        var generationToken = _disposeCts.Token;
         if (_serverLease?.GlobalEventHub is { } globalEventHub)
         {
-            await StartCatalogGlobalEventSubscriptionIfNeededAsync(cancellationToken).ConfigureAwait(false);
-            await StartGlobalEventSubscriptionIfNeededAsync(globalEventHub, cancellationToken).ConfigureAwait(false);
+            await StartGlobalEventSubscriptionIfNeededAsync(
+                globalEventHub,
+                initialBaselineContribution,
+                generationToken).ConfigureAwait(false);
+            await StartCatalogGlobalEventSubscriptionIfNeededAsync(generationToken).ConfigureAwait(false);
             return;
         }
 
-        await _eventApplicationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await _eventApplicationLock.WaitAsync(generationToken).ConfigureAwait(false);
         try
         {
-            StartPerSessionEventLoopIfNeeded();
+            StartPerSessionEventLoopIfNeeded(initialBaselineContribution);
         }
         finally
         {
@@ -5068,68 +5604,92 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         return connectionOwnership;
     }
 
-    private void RegisterInitialBaselineContribution(
+    private void InstallGlobalConnectionBaselineOwnerLocked(
         string sessionId,
+        long eventLoopGeneration,
         OpenCodeSessionChangeKind contribution)
     {
-        if (contribution == OpenCodeSessionChangeKind.None)
+        lock (_globalConnectionBaselineSync)
+        {
+            if (_globalConnectionBaselineOwner is { } existing
+                && existing.Matches(sessionId, eventLoopGeneration)
+                && !existing.Cancellation.IsCancellationRequested)
+            {
+                existing.InitialContribution |= contribution;
+                return;
+            }
+
+            _globalConnectionBaselineAcquisition?.Cancellation.Cancel();
+            _globalConnectionBaselineOwner?.Cancellation.Cancel();
+            _globalConnectionBaselineOwner = new GlobalConnectionBaselineOwner(
+                sessionId,
+                eventLoopGeneration,
+                CancellationTokenSource.CreateLinkedTokenSource(_disposeCts.Token))
+            {
+                InitialContribution = contribution,
+            };
+        }
+    }
+
+    private void PublishCommittedProjectionChange(
+        OpenCodeSessionChangeKind contribution,
+        RuntimeEventConnectionOwnership? ownership = null,
+        string? expectedSessionId = null,
+        bool completesInitialBaseline = false,
+        bool marksInitialBaselineCommitted = false)
+    {
+        if (contribution == OpenCodeSessionChangeKind.None && !completesInitialBaseline)
         {
             return;
         }
 
-        lock (_globalConnectionBaselineSync)
+        if (!HasActiveSession)
         {
-            if (!string.Equals(_initialBaselineContributionSessionId, sessionId, StringComparison.Ordinal))
-            {
-                _initialBaselineContributionSessionId = sessionId;
-                _initialBaselineContributionKind = contribution;
-                return;
-            }
-
-            _initialBaselineContributionKind |= contribution;
-        }
-    }
-
-    private OpenCodeSessionChangeKind CaptureInitialBaselineContribution(string sessionId)
-    {
-        lock (_globalConnectionBaselineSync)
-        {
-            return string.Equals(_initialBaselineContributionSessionId, sessionId, StringComparison.Ordinal)
-                ? _initialBaselineContributionKind
-                : OpenCodeSessionChangeKind.None;
-        }
-    }
-
-    private void CompleteInitialBaselineContribution(
-        string sessionId,
-        OpenCodeSessionChangeKind contribution)
-    {
-        if (contribution == OpenCodeSessionChangeKind.None)
-        {
+            NotifyChanged(contribution);
             return;
         }
 
-        lock (_globalConnectionBaselineSync)
+        var sessionId = expectedSessionId ?? SessionId;
+        lock (_eventLoopSync)
         {
-            if (!string.Equals(_initialBaselineContributionSessionId, sessionId, StringComparison.Ordinal))
+            var publicationOwnership = ownership
+                ?? new RuntimeEventConnectionOwnership(
+                    _eventLoopGeneration,
+                    Math.Max(1, _eventConnectionEpoch));
+            if (!IsCurrentEventLoopSessionLocked(sessionId, publicationOwnership.EventLoopGeneration))
             {
-                return;
+                throw new OperationCanceledException("The committed projection belongs to a retired Runtime session generation.");
             }
 
-            _initialBaselineContributionKind &= ~contribution;
-            if (_initialBaselineContributionKind == OpenCodeSessionChangeKind.None)
+            lock (_globalConnectionBaselineSync)
             {
-                _initialBaselineContributionSessionId = null;
-            }
-        }
-    }
+                if (_globalConnectionBaselineOwner is not { } owner
+                    || !owner.Matches(sessionId, publicationOwnership.EventLoopGeneration)
+                    || owner.Cancellation.IsCancellationRequested)
+                {
+                    throw new OperationCanceledException("The committed projection publication owner retired before observer enqueue.");
+                }
 
-    private void ClearInitialBaselineContribution()
-    {
-        lock (_globalConnectionBaselineSync)
-        {
-            _initialBaselineContributionSessionId = null;
-            _initialBaselineContributionKind = OpenCodeSessionChangeKind.None;
+                if (owner.InitialPublicationPending)
+                {
+                    owner.InitialBaselineCommitted |= marksInitialBaselineCommitted;
+                    owner.InitialContribution |= contribution;
+                    if (!completesInitialBaseline)
+                    {
+                        return;
+                    }
+
+                    NotifyChanged(
+                        owner.InitialContribution,
+                        sessionId,
+                        publicationOwnership);
+                    owner.InitialContribution = OpenCodeSessionChangeKind.None;
+                    owner.InitialPublicationPending = false;
+                    return;
+                }
+
+                NotifyChanged(contribution, sessionId, publicationOwnership);
+            }
         }
     }
 
@@ -5141,43 +5701,49 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     {
         while (true)
         {
-            GlobalConnectionBaselineOwner? admittedOwner = null;
-            GlobalConnectionBaselineOwner? retiringOwner = null;
+            GlobalConnectionBaselineAcquisition? admittedAcquisition = null;
+            GlobalConnectionBaselineAcquisition? retiringAcquisition = null;
             lock (_globalConnectionBaselineSync)
             {
-                if (_globalConnectionBaselineOwner is { } existing)
+                if (_globalConnectionBaselineOwner is not { } owner
+                    || !owner.Matches(sessionId, eventLoopGeneration)
+                    || owner.Cancellation.IsCancellationRequested)
                 {
-                    if (existing.Matches(sessionId, eventLoopGeneration, connectionEpoch))
+                    throw new OperationCanceledException("The managed global event baseline belongs to a retired Runtime session generation.");
+                }
+                if (_globalConnectionBaselineAcquisition is { } existing)
+                {
+                    if (ReferenceEquals(existing.Owner, owner)
+                        && existing.ConnectionEpoch == connectionEpoch)
                     {
-                        admittedOwner = existing;
+                        admittedAcquisition = existing;
                     }
                     else
                     {
                         existing.Cancellation.Cancel();
-                        retiringOwner = existing;
+                        retiringAcquisition = existing;
                     }
                 }
                 else
                 {
-                    var ownerCancellation = CancellationTokenSource.CreateLinkedTokenSource(_disposeCts.Token);
-                    var newOwner = new GlobalConnectionBaselineOwner(
-                        sessionId,
-                        eventLoopGeneration,
+                    var acquisitionCancellation = CancellationTokenSource.CreateLinkedTokenSource(owner.Cancellation.Token);
+                    var acquisition = new GlobalConnectionBaselineAcquisition(
+                        owner,
                         connectionEpoch,
-                        ownerCancellation);
-                    admittedOwner = newOwner;
-                    _globalConnectionBaselineOwner = newOwner;
-                    newOwner.Task = Task.Run(
-                        () => RunGlobalConnectionBaselineOwnerAsync(newOwner),
+                        acquisitionCancellation);
+                    admittedAcquisition = acquisition;
+                    _globalConnectionBaselineAcquisition = acquisition;
+                    acquisition.Task = Task.Run(
+                        () => RunGlobalConnectionBaselineOwnerAsync(acquisition),
                         CancellationToken.None);
                 }
             }
 
-            if (retiringOwner is not null)
+            if (retiringAcquisition is not null)
             {
                 try
                 {
-                    await retiringOwner.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+                    await retiringAcquisition.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
                 }
                 catch when (!cancellationToken.IsCancellationRequested)
                 {
@@ -5185,53 +5751,61 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 cancellationToken.ThrowIfCancellationRequested();
                 lock (_globalConnectionBaselineSync)
                 {
-                    if (ReferenceEquals(_globalConnectionBaselineOwner, retiringOwner)
-                        && retiringOwner.Task.IsCompleted)
+                    if (ReferenceEquals(_globalConnectionBaselineAcquisition, retiringAcquisition)
+                        && retiringAcquisition.Task.IsCompleted)
                     {
-                        _globalConnectionBaselineOwner = null;
-                        retiringOwner.Cancellation.Dispose();
+                        _globalConnectionBaselineAcquisition = null;
+                        retiringAcquisition.Cancellation.Dispose();
                     }
                 }
                 continue;
             }
 
-            await admittedOwner!.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            await admittedAcquisition!.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
             OpenEventWritePermit(sessionId, eventLoopGeneration, connectionEpoch);
             return;
         }
     }
 
-    private async Task RunGlobalConnectionBaselineOwnerAsync(GlobalConnectionBaselineOwner owner)
+    private async Task RunGlobalConnectionBaselineOwnerAsync(GlobalConnectionBaselineAcquisition acquisition)
     {
-        var cancellationToken = owner.Cancellation.Token;
+        var owner = acquisition.Owner;
+        var cancellationToken = acquisition.Cancellation.Token;
         if (!IsCurrentEventLoopSession(owner.SessionId, owner.EventLoopGeneration))
         {
             throw new OperationCanceledException("The managed global event baseline belongs to a retired Runtime session generation.");
         }
 
-        bool initialBaseline;
-        lock (_globalConnectionBaselineSync)
-        {
-            initialBaseline = !string.Equals(
-                    _initializedGlobalConnectionBaselineSessionId,
-                    owner.SessionId,
-                    StringComparison.Ordinal)
-                || _initializedGlobalConnectionBaselineEventLoopGeneration != owner.EventLoopGeneration;
-        }
+        var initialBaseline = !owner.InitialBaselineApplied;
         var connectionOwnership = new RuntimeEventConnectionOwnership(
             owner.EventLoopGeneration,
-            owner.ConnectionEpoch);
+            acquisition.ConnectionEpoch);
         EnsureCurrentEventConnectionOwnership(owner.SessionId, connectionOwnership);
-        await ApplyGlobalConnectionBaselineAsync(
-            initialBaseline,
-            owner.SessionId,
-            connectionOwnership,
-            cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await ApplyGlobalConnectionBaselineAsync(
+                initialBaseline,
+                owner.SessionId,
+                connectionOwnership,
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            if (exception is not OperationCanceledException || owner.InitialBaselineCommitted)
+            {
+                PublishCommittedProjectionChange(
+                    OpenCodeSessionChangeKind.None,
+                    connectionOwnership,
+                    owner.SessionId,
+                    completesInitialBaseline: true);
+            }
+            throw;
+        }
         lock (_eventLoopSync)
         {
             if (!IsCurrentEventLoopSessionLocked(owner.SessionId, owner.EventLoopGeneration)
                 || owner.EventLoopGeneration != _eventConnectionGeneration
-                || owner.ConnectionEpoch != _eventConnectionEpoch
+                || acquisition.ConnectionEpoch != _eventConnectionEpoch
                 || _eventConnectionRetired)
             {
                 throw new OperationCanceledException("The completed transcript baseline belongs to a retired connection epoch.");
@@ -5239,21 +5813,20 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
         lock (_globalConnectionBaselineSync)
         {
-            if (!ReferenceEquals(_globalConnectionBaselineOwner, owner))
+            if (!ReferenceEquals(_globalConnectionBaselineOwner, owner)
+                || !ReferenceEquals(_globalConnectionBaselineAcquisition, acquisition))
             {
                 throw new OperationCanceledException("The completed transcript baseline owner was replaced before settlement.");
             }
-            _initializedGlobalConnectionBaselineSessionId = owner.SessionId;
-            _initializedGlobalConnectionBaselineEventLoopGeneration = owner.EventLoopGeneration;
+            owner.InitialBaselineApplied = true;
         }
-        CompleteMandatoryTranscriptBaseline();
-        ReevaluateLatestSelectedRegionDemand();
     }
 
     private void CancelGlobalConnectionBaselineOwner()
     {
         lock (_globalConnectionBaselineSync)
         {
+            _globalConnectionBaselineAcquisition?.Cancellation.Cancel();
             _globalConnectionBaselineOwner?.Cancellation.Cancel();
         }
     }
@@ -5262,41 +5835,66 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     {
         lock (_globalConnectionBaselineSync)
         {
-            if (_globalConnectionBaselineOwner is { } owner
-                && owner.EventLoopGeneration == ownership.EventLoopGeneration
-                && owner.ConnectionEpoch == ownership.ConnectionEpoch)
+            if (_globalConnectionBaselineAcquisition is { } acquisition
+                && acquisition.Owner.EventLoopGeneration == ownership.EventLoopGeneration
+                && acquisition.ConnectionEpoch == ownership.ConnectionEpoch)
             {
-                owner.Cancellation.Cancel();
+                acquisition.Cancellation.Cancel();
             }
+        }
+    }
+
+    private void CancelGlobalConnectionBaselineOwner(string sessionId, long eventLoopGeneration)
+    {
+        lock (_globalConnectionBaselineSync)
+        {
+            if (_globalConnectionBaselineOwner is not { } owner
+                || !owner.Matches(sessionId, eventLoopGeneration))
+            {
+                return;
+            }
+            _globalConnectionBaselineAcquisition?.Cancellation.Cancel();
+            owner.Cancellation.Cancel();
         }
     }
 
     private async Task RetireGlobalConnectionBaselineAsync()
     {
         GlobalConnectionBaselineOwner? owner;
+        GlobalConnectionBaselineAcquisition? acquisition;
         lock (_globalConnectionBaselineSync)
         {
             owner = _globalConnectionBaselineOwner;
+            acquisition = _globalConnectionBaselineAcquisition;
+            acquisition?.Cancellation.Cancel();
             owner?.Cancellation.Cancel();
         }
-        if (owner is null)
+        if (owner is null && acquisition is null)
         {
             return;
         }
 
         try
         {
-            await owner.Task.ConfigureAwait(false);
+            if (acquisition is not null)
+            {
+                await acquisition.Task.ConfigureAwait(false);
+            }
         }
         catch
         {
         }
         lock (_globalConnectionBaselineSync)
         {
+            if (ReferenceEquals(_globalConnectionBaselineAcquisition, acquisition))
+            {
+                _globalConnectionBaselineAcquisition = null;
+                acquisition?.Cancellation.Dispose();
+            }
             if (ReferenceEquals(_globalConnectionBaselineOwner, owner))
             {
                 _globalConnectionBaselineOwner = null;
-                owner.Cancellation.Dispose();
+                owner?.Cancellation.Dispose();
             }
         }
     }
@@ -5381,39 +5979,39 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         CancellationToken cancellationToken)
     {
         EnsureCurrentEventConnectionOwnership(sessionId, connectionOwnership);
-        if (_stagedPendingPromptMessageId is not null)
-        {
-            await _stagedContextOperationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-            try
-            {
-                await ReconcileStagedContextsAsync(cancellationToken).ConfigureAwait(false);
-            }
-            finally
-            {
-                _stagedContextOperationLock.Release();
-            }
-            EnsureCurrentEventConnectionOwnership(sessionId, connectionOwnership);
-        }
-
         if (HasActiveSession)
         {
-            var initialBaselineContribution = CaptureInitialBaselineContribution(sessionId);
             var refreshResult = await RefreshAllCoreAsync(
-                OpenCodeSessionChangeKind.Transcript
-                | OpenCodeSessionChangeKind.State
-                | OpenCodeSessionChangeKind.Approval
-                | OpenCodeSessionChangeKind.Question
-                | initialBaselineContribution,
+                OpenCodeSessionChangeKind.None,
                 cancellationToken,
                 "event-baseline",
                 direct: false,
                 routePlan: CreateRefreshPlan(RuntimeRefreshPlanKind.FullReconcile),
                 deferTerminalLatch: true,
                 terminalEventLoopGeneration: connectionOwnership.EventLoopGeneration,
-                refreshConnectionOwnership: connectionOwnership,
-                reusePersistedAlwaysApprovals: true).ConfigureAwait(false);
+                refreshConnectionOwnership: connectionOwnership).ConfigureAwait(false);
+            if (_upstreamBusy)
+            {
+                var stagedCommit = await MutatePublicStateAsync(
+                    () => TryConfirmStagedContextConsumedOnProcessorBusy(connectionOwnership),
+                    cancellationToken).ConfigureAwait(false);
+                PublishCommittedProjectionChange(stagedCommit.ChangeKind, connectionOwnership, sessionId);
+            }
+            if (HasStagedReceipts())
+            {
+                await _stagedContextOperationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    await ReconcileStagedContextsAsync(
+                        cancellationToken,
+                        evidenceOwnership: connectionOwnership).ConfigureAwait(false);
+                }
+                finally
+                {
+                    _stagedContextOperationLock.Release();
+                }
+            }
             EnsureCurrentEventConnectionOwnership(sessionId, connectionOwnership);
-            var baselineChangeKind = refreshResult.ChangeKind;
             if (!initialBaseline)
             {
                 var childActivityChanged = await RestartChildTaskActivitySubscriptionsAsync(
@@ -5421,20 +6019,19 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     connectionOwnership,
                     cancellationToken).ConfigureAwait(false);
                 EnsureCurrentEventConnectionOwnership(sessionId, connectionOwnership);
-                if (childActivityChanged)
-                {
-                    baselineChangeKind |= OpenCodeSessionChangeKind.ToolActivity;
-                }
+                PublishCommittedProjectionChange(childActivityChanged, connectionOwnership, sessionId);
             }
 
-            await PublishRefreshResultAsync(
-                refreshResult with { ChangeKind = baselineChangeKind },
-                cancellationToken).ConfigureAwait(false);
-            CompleteInitialBaselineContribution(sessionId, initialBaselineContribution);
+            await PublishRefreshResultAsync(refreshResult, cancellationToken).ConfigureAwait(false);
+            PublishCommittedProjectionChange(
+                OpenCodeSessionChangeKind.None,
+                connectionOwnership,
+                sessionId,
+                completesInitialBaseline: true);
         }
     }
 
-    private void StartPerSessionEventLoopIfNeeded()
+    private void StartPerSessionEventLoopIfNeeded(OpenCodeSessionChangeKind initialBaselineContribution)
     {
         if (_disposed || !HasActiveSession)
         {
@@ -5443,7 +6040,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         var sessionId = SessionId;
         RuntimeEventConnectionOwnership retiredConnection = default;
-        var receiptMutation = default(VerifiedCompletedTaskReceiptMutationResult);
+        var receiptChangeKind = OpenCodeSessionChangeKind.None;
         ITimer? retiredPendingActivityTimer = null;
         _stateLock.Wait();
         try
@@ -5458,15 +6055,20 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 if (_eventLoopTask is { IsCompleted: false }
                     && string.Equals(_eventLoopSessionId, sessionId, StringComparison.Ordinal))
                 {
+                    InstallGlobalConnectionBaselineOwnerLocked(
+                        sessionId,
+                        _eventLoopGeneration,
+                        initialBaselineContribution);
                     return;
                 }
 
                 if (_eventConnectionEpoch > 0 && !_eventConnectionRetired)
                 {
                     retiredConnection = new RuntimeEventConnectionOwnership(_eventLoopGeneration, _eventConnectionEpoch);
-                    retiredPendingActivityTimer = RetireConnectionOwnedWorkUnderStateLock(
-                        retiredConnection,
-                        out receiptMutation);
+                    var retirement = MutatePublicStateUnderLock(
+                        () => RetireConnectionOwnedWorkUnderStateLock(retiredConnection));
+                    retiredPendingActivityTimer = retirement.Result;
+                    receiptChangeKind = retirement.ChangeKind;
                 }
             }
         }
@@ -5477,7 +6079,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         // A replacement owner is about to be installed. Its mandatory baseline is the
         // coherent publication boundary for any receipt projection retired above.
-        _ = receiptMutation.VisibleChangeKind;
+        _ = receiptChangeKind;
 
         _stateLock.Wait();
         try
@@ -5498,6 +6100,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 _eventLoopCts = loopCts;
                 _eventLoopSessionId = sessionId;
                 var generation = ++_eventLoopGeneration;
+                InstallGlobalConnectionBaselineOwnerLocked(sessionId, generation, initialBaselineContribution);
                 _eventLoopTask = Task.Run(() => RunEventLoopAsync(sessionId, generation, loopCts.Token), loopCts.Token);
             }
         }
@@ -5514,6 +6117,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private async Task StartGlobalEventSubscriptionIfNeededAsync(
         OpenCodeGlobalEventHub globalEventHub,
+        OpenCodeSessionChangeKind initialBaselineContribution,
         CancellationToken cancellationToken)
     {
         if (_disposed || !HasActiveSession)
@@ -5527,7 +6131,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         CancellationTokenSource loopCts;
         long generation;
         RuntimeEventConnectionOwnership retiredConnection = default;
-        var receiptMutation = default(VerifiedCompletedTaskReceiptMutationResult);
+        var receiptChangeKind = OpenCodeSessionChangeKind.None;
         ITimer? retiredPendingActivityTimer = null;
         OpenCodeGlobalEventSubscription? oldSubscription = null;
         await _eventApplicationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -5547,15 +6151,20 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                         && _globalEventSubscription is not null
                         && string.Equals(_eventLoopSessionId, sessionId, StringComparison.Ordinal))
                     {
+                        InstallGlobalConnectionBaselineOwnerLocked(
+                            sessionId,
+                            _eventLoopGeneration,
+                            initialBaselineContribution);
                         return;
                     }
 
                     if (_eventConnectionEpoch > 0 && !_eventConnectionRetired)
                     {
                         retiredConnection = new RuntimeEventConnectionOwnership(_eventLoopGeneration, _eventConnectionEpoch);
-                        retiredPendingActivityTimer = RetireConnectionOwnedWorkUnderStateLock(
-                            retiredConnection,
-                            out receiptMutation);
+                        var retirement = MutatePublicStateUnderLock(
+                            () => RetireConnectionOwnedWorkUnderStateLock(retiredConnection));
+                        retiredPendingActivityTimer = retirement.Result;
+                        receiptChangeKind = retirement.ChangeKind;
                     }
                 }
             }
@@ -5566,7 +6175,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
             // Do not publish the replaced owner. The new owner's mandatory baseline
             // publishes the current transcript and tool-activity projection.
-            _ = receiptMutation.VisibleChangeKind;
+            _ = receiptChangeKind;
 
             await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
@@ -5586,6 +6195,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     _eventLoopCts = loopCts;
                     _eventLoopSessionId = sessionId;
                     generation = ++_eventLoopGeneration;
+                    InstallGlobalConnectionBaselineOwnerLocked(sessionId, generation, initialBaselineContribution);
                     _globalEventSubscription = null;
                     _eventLoopTask = null;
                 }
@@ -5652,6 +6262,13 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     _globalEventSubscription = null;
                 }
             }
+
+            PublishCommittedProjectionChange(
+                OpenCodeSessionChangeKind.None,
+                new RuntimeEventConnectionOwnership(generation, 1),
+                sessionId,
+                completesInitialBaseline: true);
+            CancelGlobalConnectionBaselineOwner(sessionId, generation);
 
             throw;
         }
@@ -5772,9 +6389,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
             await _eventApplicationLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
             applicationLockAcquired = true;
-            await _stateLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
-            try
-            {
+            var terminalCommit = await MutatePublicStateAsync(
+                () =>
+                {
                 if (!IsTerminalBoundaryExpectationCurrent(
                         expectedSessionId,
                         expectation,
@@ -5790,46 +6407,38 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 _terminalFaultRefreshGeneration = _refreshGeneration;
                 if (activeSessionDeleted)
                 {
-                    terminalVisibleChangeKind |= ApplyActiveSessionDeletedState();
+                    ApplyActiveSessionDeletedState();
                 }
 
                 LastError = error;
                 _terminalRuntimeFailure = new InvalidOperationException(error);
                 Interlocked.Increment(ref _terminalGeneration);
                 SetState(OpenCodeSessionState.Faulted, error);
-            }
-            finally
+                return true;
+                },
+                CancellationToken.None).ConfigureAwait(false);
+            if (!terminalCommit.Result)
             {
-                _stateLock.Release();
+                return false;
             }
+            terminalVisibleChangeKind |= terminalCommit.ChangeKind;
 
-            var notificationKind = OpenCodeSessionChangeKind.Error
-                | OpenCodeSessionChangeKind.State
-                | additionalNotificationKind
+            var notificationKind = (additionalNotificationKind & OpenCodeSessionChangeKind.SessionCatalog)
                 | terminalVisibleChangeKind;
-            if (activeSessionDeleted)
-            {
-                notificationKind |= OpenCodeSessionChangeKind.Approval
-                    | OpenCodeSessionChangeKind.Question
-                    | OpenCodeSessionChangeKind.Children
-                    | OpenCodeSessionChangeKind.TaskProgress
-                    | OpenCodeSessionChangeKind.ToolActivity
-                    | OpenCodeSessionChangeKind.Capabilities
-                    | OpenCodeSessionChangeKind.Transcript;
-            }
 
             if (closeEventLoop && notificationOwnership is { } retiringOwnership)
             {
-                var receiptMutation = default(VerifiedCompletedTaskReceiptMutationResult);
+                var receiptChangeKind = OpenCodeSessionChangeKind.None;
                 if (IsCurrentEventConnectionOwnership(expectedSessionId!, retiringOwnership))
                 {
                     await _stateLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
                     try
                     {
                         EnsureCurrentEventConnectionOwnership(expectedSessionId!, retiringOwnership);
-                        retiredPendingActivityTimer = RetireConnectionOwnedWorkUnderStateLock(
-                            retiringOwnership,
-                            out receiptMutation);
+                        var retirement = MutatePublicStateUnderLock(
+                            () => RetireConnectionOwnedWorkUnderStateLock(retiringOwnership));
+                        retiredPendingActivityTimer = retirement.Result;
+                        receiptChangeKind = retirement.ChangeKind;
                     }
                     finally
                     {
@@ -5865,33 +6474,51 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     _stateLock.Release();
                 }
 
-                notificationKind |= receiptMutation.VisibleChangeKind;
+                notificationKind |= receiptChangeKind;
             }
             else if (closeEventLoop)
             {
                 subscriptionToDispose = DetachEventLoopForSessionChange();
             }
 
-            if (notificationOwnership is { } ownedNotification)
+            if (notificationOwnership is { } validatedOwnership)
             {
                 var admitRetiredNotification = closeEventLoop;
-                if (!IsCurrentEventConnectionOwnership(expectedSessionId!, ownedNotification)
+                if (!IsCurrentEventConnectionOwnership(expectedSessionId!, validatedOwnership)
                     && !(admitRetiredNotification
-                        && IsCurrentRetiredEventConnectionNotification(expectedSessionId!, ownedNotification)))
+                        && IsCurrentRetiredEventConnectionNotification(expectedSessionId!, validatedOwnership)))
                 {
                     return false;
                 }
             }
 
-            NotifyChanged(
-                notificationKind,
-                notificationOwnership is null ? null : expectedSessionId,
-                notificationOwnership,
-                deliverAfterConnectionRetirement: closeEventLoop && notificationOwnership is not null);
+            if (notificationOwnership is { } ownedNotification)
+            {
+                PublishCommittedProjectionChange(notificationKind, ownedNotification, expectedSessionId);
+            }
+            else
+            {
+                NotifyChanged(notificationKind);
+            }
 
             // Terminal state must be observable before pending presentation demand is
             // settled, while settlement clears Loading before continuations resume.
-            selectedRegionOwnerDrain = RetireSelectedRegionDemand();
+            var regionRetirementCommit = await MutatePublicStateAsync(
+                () => RetireSelectedRegionDemand(),
+                CancellationToken.None).ConfigureAwait(false);
+            selectedRegionOwnerDrain = regionRetirementCommit.Result;
+            var regionRetirementChangeKind = regionRetirementCommit.ChangeKind;
+            if (regionRetirementChangeKind != OpenCodeSessionChangeKind.None)
+            {
+                if (notificationOwnership is { } regionOwnership)
+                {
+                    PublishCommittedProjectionChange(regionRetirementChangeKind, regionOwnership, expectedSessionId);
+                }
+                else
+                {
+                    NotifyChanged(regionRetirementChangeKind);
+                }
+            }
             terminalLatched = true;
 
         }
@@ -5974,12 +6601,11 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
     }
 
-    private OpenCodeSessionChangeKind ApplyActiveSessionDeletedState()
+    private void ApplyActiveSessionDeletedState()
     {
         CancelGlobalConnectionBaselineOwner();
         CancelAllChildTaskAcquisition();
         _childTaskParentGeneration++;
-        ClearVerifiedCompletedTaskReceipts();
         _upstreamBusy = false;
         _retryAttempt = null;
         _retryMessage = null;
@@ -6003,23 +6629,17 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             _interactionRequestRevisions.Clear();
         }
 
-        ClearRoutedChildPendingState();
         ClearChildTaskActivitySummaries();
         TodoItems = Array.Empty<OpenCodeTodoItem>();
         ClearTrackedStagedContexts();
-        var receiptChangeKind = RebuildCombinedState();
-        Messages = Messages
-            .Select(static message => message with { AvailableActions = OpenCodeMessageActionAvailability.None })
-            .ToReadOnly();
-        PendingApproval = null;
-        PendingQuestion = null;
-        ToolActivities = Array.Empty<OpenCodeToolActivity>();
+        ClearVerifiedCompletedTaskReceipts();
+        ClearRoutedChildPendingState();
+        RebuildCombinedState(activeSessionDeleted: true);
         Capabilities = Capabilities with
         {
             ChildSessions = Array.Empty<OpenCodeSessionReference>(),
             TodoItems = Array.Empty<OpenCodeTodoItem>(),
         };
-        return receiptChangeKind;
     }
 
     private async Task StartCatalogGlobalEventSubscriptionIfNeededAsync(CancellationToken cancellationToken)
@@ -6210,10 +6830,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             _globalEventSubscription = null;
         }
 
-        if (retiredOwnership.ConnectionEpoch > 0)
-        {
-            CancelGlobalConnectionBaselineOwner(retiredOwnership);
-        }
+        CancelGlobalConnectionBaselineOwner();
         DetachGlobalEventHubDiagnostics();
         return subscription;
     }
@@ -6395,7 +7012,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         CancelGlobalConnectionBaselineOwner(ownership);
-        var receiptMutation = default(VerifiedCompletedTaskReceiptMutationResult);
+        var receiptChangeKind = OpenCodeSessionChangeKind.None;
         ITimer? retiredPendingActivityTimer = null;
         _eventApplicationLock.Wait();
         try
@@ -6405,9 +7022,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             {
                 if (IsCurrentRetiredEventConnectionNotification(sessionId, ownership))
                 {
-                    retiredPendingActivityTimer = RetireConnectionOwnedWorkUnderStateLock(
-                        ownership,
-                        out receiptMutation);
+                    var retirement = MutatePublicStateUnderLock(
+                        () => RetireConnectionOwnedWorkUnderStateLock(ownership));
+                    retiredPendingActivityTimer = retirement.Result;
+                    receiptChangeKind = retirement.ChangeKind;
                 }
                 else
                 {
@@ -6420,14 +7038,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             }
 
             if (retired
-                && receiptMutation.VisibleChangeKind != OpenCodeSessionChangeKind.None
+                && receiptChangeKind != OpenCodeSessionChangeKind.None
                 && IsCurrentRetiredEventConnectionNotification(sessionId, ownership))
             {
-                NotifyChanged(
-                    receiptMutation.VisibleChangeKind,
-                    sessionId,
-                    ownership,
-                    deliverAfterConnectionRetirement: true);
+                PublishCommittedProjectionChange(receiptChangeKind, ownership, sessionId);
             }
         }
         finally
@@ -6456,7 +7070,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         CancelGlobalConnectionBaselineOwner(ownership);
-        var receiptMutation = default(VerifiedCompletedTaskReceiptMutationResult);
+        var receiptChangeKind = OpenCodeSessionChangeKind.None;
         ITimer? retiredPendingActivityTimer = null;
         _eventApplicationLock.Wait();
         try
@@ -6466,9 +7080,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             {
                 if (IsCurrentRetiredEventConnectionNotification(sessionId, ownership))
                 {
-                    retiredPendingActivityTimer = RetireConnectionOwnedWorkUnderStateLock(
-                        ownership,
-                        out receiptMutation);
+                    var retirement = MutatePublicStateUnderLock(
+                        () => RetireConnectionOwnedWorkUnderStateLock(ownership));
+                    retiredPendingActivityTimer = retirement.Result;
+                    receiptChangeKind = retirement.ChangeKind;
                 }
                 else
                 {
@@ -6481,14 +7096,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             }
 
             if (retired
-                && receiptMutation.VisibleChangeKind != OpenCodeSessionChangeKind.None
+                && receiptChangeKind != OpenCodeSessionChangeKind.None
                 && IsCurrentRetiredEventConnectionNotification(sessionId, ownership))
             {
-                NotifyChanged(
-                    receiptMutation.VisibleChangeKind,
-                    sessionId,
-                    ownership,
-                    deliverAfterConnectionRetirement: true);
+                PublishCommittedProjectionChange(receiptChangeKind, ownership, sessionId);
             }
         }
         finally
@@ -6597,35 +7208,32 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         UpstreamSessionInfo sessionInfo,
         CancellationToken cancellationToken)
     {
-        await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
+        var commit = await MutatePublicStateAsync(
+            () =>
+            {
             if (!string.Equals(SessionId, sessionInfo.Id, StringComparison.Ordinal))
             {
                 _refreshGeneration++;
             }
 
-            ClearRoutedChildPendingState();
-
             SessionId = sessionInfo.Id;
             _shareUri = sessionInfo.ShareUri;
-            var visibilityChangeKind = ApplyAcceptedRevertCutoff(
+            ApplyAcceptedRevertCutoff(
                 sessionInfo.RevertMessageId,
                 sessionInfo.RevertPartId,
                 out _);
             UpdateTitle(sessionInfo.Title);
-            var receiptChangeKind = visibilityChangeKind | RebuildCombinedState();
+            ClearRoutedChildPendingState();
+            RebuildCombinedState();
             UpdateCapabilitiesFromMessages(Messages);
             Capabilities = ApplySessionScopedCapabilities(Capabilities);
-            return receiptChangeKind;
-        }
-        finally
-        {
-            _stateLock.Release();
-        }
+            return true;
+            },
+            cancellationToken).ConfigureAwait(false);
+        return commit.ChangeKind;
     }
 
-    private OpenCodeSessionChangeKind ApplyAcceptedRevertCutoff(
+    private void ApplyAcceptedRevertCutoff(
         string? messageId,
         string? partId,
         out bool admitRevertBaseline)
@@ -6668,9 +7276,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             SupersedeActiveTranscriptBaselineDemand();
         }
         ApplyTranscriptVisibility();
-        return visibilityChanged
-            ? OpenCodeSessionChangeKind.Transcript
-            : OpenCodeSessionChangeKind.None;
     }
 
     private async Task<UpstreamSessionInfo> CreateSessionAsync(CancellationToken cancellationToken)
@@ -6688,13 +7293,11 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private async Task<UpstreamSessionInfo> AttachSessionAsync(string sessionId, CancellationToken cancellationToken)
     {
-        var previousSessionId = SessionId;
-        SessionId = sessionId.Trim();
-        var sessionInfo = await LoadSessionInfoAsync(cancellationToken).ConfigureAwait(false);
-        if (!string.Equals(sessionInfo.Id, SessionId, StringComparison.Ordinal)
+        var normalizedSessionId = sessionId.Trim();
+        var sessionInfo = await LoadSessionInfoAsync(normalizedSessionId, cancellationToken).ConfigureAwait(false);
+        if (!string.Equals(sessionInfo.Id, normalizedSessionId, StringComparison.Ordinal)
             || !IsSessionInfoInWorkspace(sessionInfo))
         {
-            SessionId = previousSessionId;
             throw new InvalidOperationException($"OpenCode session '{sessionInfo.Id}' belongs to a different workspace.");
         }
 
@@ -6703,7 +7306,14 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private async Task<UpstreamSessionInfo> LoadSessionInfoAsync(CancellationToken cancellationToken)
     {
-        using var document = await SendAndReadDocumentAsync(HttpMethod.Get, $"/session/{SessionId}", null, cancellationToken).ConfigureAwait(false);
+        return await LoadSessionInfoAsync(SessionId, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<UpstreamSessionInfo> LoadSessionInfoAsync(
+        string sessionId,
+        CancellationToken cancellationToken)
+    {
+        using var document = await SendAndReadDocumentAsync(HttpMethod.Get, $"/session/{sessionId}", null, cancellationToken).ConfigureAwait(false);
         return ParseSessionInfo(document.RootElement);
     }
 
@@ -6740,10 +7350,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         ITimer? pendingChildTaskActivityTimer = null;
-        (bool Complete, OpenCodeSessionChangeKind ChangedKind, bool RevertChanged, bool AdmitRevertBaseline) result;
-        await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
+        var commit = await MutatePublicStateAsync(
+            () =>
+            {
             EnsureCurrentEventConnectionOwnership(expectedEventSessionId, connectionOwnership);
             var revertChanged = !string.Equals(_revertMessageId, parsed.RevertMessageId, StringComparison.Ordinal)
                 || !string.Equals(_revertPartId, parsed.RevertPartId, StringComparison.Ordinal);
@@ -6753,33 +7362,25 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 CancelAllChildTaskActivitySubscriptions();
             }
             _shareUri = parsed.ShareUri;
-            var cutoffChangeKind = ApplyAcceptedRevertCutoff(
+            ApplyAcceptedRevertCutoff(
                 parsed.RevertMessageId,
                 parsed.RevertPartId,
                 out var admitRevertBaseline);
-            var changedKind = OpenCodeSessionChangeKind.Capabilities
-                | cutoffChangeKind
-                | RebuildCombinedState();
+            RebuildCombinedState();
             UpdateCapabilitiesFromMessages(Messages);
             Capabilities = ApplySessionScopedCapabilities(Capabilities);
-            if (UpdateTitle(parsed.Title))
-            {
-                changedKind |= OpenCodeSessionChangeKind.Title;
-            }
-            result = (true, changedKind, revertChanged, admitRevertBaseline);
-        }
-        finally
-        {
-            _stateLock.Release();
-        }
+            UpdateTitle(parsed.Title);
+            return (Complete: true, RevertChanged: revertChanged, AdmitRevertBaseline: admitRevertBaseline);
+            },
+            cancellationToken).ConfigureAwait(false);
 
         return (
-            result.Complete,
-            result.ChangedKind,
-            result.RevertChanged,
-            result.AdmitRevertBaseline,
+            commit.Result.Complete,
+            commit.ChangeKind,
+            commit.Result.RevertChanged,
+            commit.Result.AdmitRevertBaseline,
             pendingChildTaskActivityTimer,
-            result.Complete);
+            commit.Result.Complete);
     }
 
     private bool UpdateTitle(string? title)
@@ -7272,6 +7873,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         {
             throw new InvalidDataException("OpenCode selected event envelope contains an invalid type.");
         }
+        if (!OpenCodeSelectedEventProjection.SupportsAcknowledgedEventType(type))
+        {
+            throw new InvalidDataException($"OpenCode selected event projection emitted unsupported type '{type}'.");
+        }
 
         var eventReceivedTimestamp = Stopwatch.GetTimestamp();
         if (type == "server.heartbeat")
@@ -7486,8 +8091,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 }
             }
 
-            if ((parentChildActivityEventMatched || parentChildActivityEventCandidate)
-                && await TryApplySafeChildTaskActivityAsync(
+            if (parentChildActivityEventMatched || parentChildActivityEventCandidate)
+            {
+                var childActivityChangeKind = await TryApplySafeChildTaskActivityAsync(
                     type,
                     properties,
                     parentChildActivityEventCandidate,
@@ -7495,12 +8101,14 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     generation,
                     childTaskActivityGeneration,
                     connectionOwnership,
-                    cancellationToken).ConfigureAwait(false))
-            {
-                NotifyChanged(
-                    OpenCodeSessionChangeKind.ToolActivity,
-                    eventLoopSessionId,
-                    connectionOwnership);
+                    cancellationToken).ConfigureAwait(false);
+                if (childActivityChangeKind != OpenCodeSessionChangeKind.None)
+                {
+                    PublishCommittedProjectionChange(
+                        childActivityChangeKind,
+                        connectionOwnership,
+                        eventLoopSessionId);
+                }
             }
 
             return;
@@ -7515,91 +8123,138 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 }
                 Interlocked.Increment(ref _statusRevision);
                 var wasUpstreamBusy = _upstreamBusy;
-                IReadOnlyList<ChangedObserverDequeueSettlement>? pendingDeltaSettlements = null;
+                IReadOnlyList<ChangedObserverReservation>? pendingDeltaReservations = null;
 
-                var stagedContextChangeKind = string.Equals(status.Type, "busy", StringComparison.OrdinalIgnoreCase)
-                    ? TryConfirmStagedContextConsumedOnProcessorBusy()
-                    : OpenCodeSessionChangeKind.None;
-
-                if (string.Equals(status.Type, "busy", StringComparison.OrdinalIgnoreCase))
+                try
                 {
-                    ObserveRunBusy();
-                }
-                else if (string.Equals(status.Type, "idle", StringComparison.OrdinalIgnoreCase))
-                {
-                    var observedRunIdle = ObserveRunIdle();
-                    var pendingDeltaPublication = await DrainPendingStreamingDeltaPublicationAsync(
-                        eventLoopSessionId,
-                        connectionOwnership,
+                    var statusPreambleCommit = await MutatePublicStateAsync(
+                        () =>
+                        {
+                            EnsureCurrentEventConnectionOwnership(eventLoopSessionId, connectionOwnership);
+                            if (string.Equals(status.Type, "busy", StringComparison.OrdinalIgnoreCase))
+                            {
+                                _ = TryConfirmStagedContextConsumedOnProcessorBusy(connectionOwnership);
+                                ObserveRunBusy();
+                            }
+                            return string.Equals(status.Type, "idle", StringComparison.OrdinalIgnoreCase)
+                                && ObserveRunIdle();
+                        },
                         cancellationToken).ConfigureAwait(false);
-                    if (pendingDeltaPublication.ChangeKind != OpenCodeSessionChangeKind.None)
+                    var deferIdlePreamblePublication = string.Equals(
+                        status.Type,
+                        "idle",
+                        StringComparison.OrdinalIgnoreCase);
+                    if (!deferIdlePreamblePublication)
                     {
-                        pendingDeltaSettlements = NotifyChangedAndCaptureDequeue(
-                            pendingDeltaPublication.ChangeKind,
-                            eventLoopSessionId,
-                            connectionOwnership);
-                        QueueRuntimeTerminalBoundaryCapture(
-                            pendingDeltaPublication.CaptureTerminalBoundary,
+                        PublishCommittedProjectionChange(
+                            statusPreambleCommit.ChangeKind,
+                            connectionOwnership,
+                            eventLoopSessionId);
+                    }
+
+                    if (string.Equals(status.Type, "idle", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var observedRunIdle = statusPreambleCommit.Result;
+                        var pendingDeltaPublication = await DrainPendingStreamingDeltaPublicationAsync(
                             eventLoopSessionId,
                             connectionOwnership,
-                            cancellationToken);
+                            cancellationToken).ConfigureAwait(false);
+                        if (pendingDeltaPublication.ChangeKind != OpenCodeSessionChangeKind.None)
+                        {
+                            pendingDeltaReservations = PublishCommittedProjectionChangeAndReserveAfterDequeue(
+                                pendingDeltaPublication.ChangeKind,
+                                eventLoopSessionId,
+                                connectionOwnership);
+                            QueueRuntimeTerminalBoundaryCapture(
+                                pendingDeltaPublication.CaptureTerminalBoundary,
+                                eventLoopSessionId,
+                                connectionOwnership,
+                                cancellationToken);
+                        }
+                        else
+                        {
+                            pendingDeltaReservations = ReserveChangedObserversAfterPendingDequeue(
+                                eventLoopSessionId,
+                                connectionOwnership);
+                        }
+
+                        if (!observedRunIdle
+                            && !wasUpstreamBusy
+                            && State == OpenCodeSessionState.Ready)
+                        {
+                            if (statusPreambleCommit.ChangeKind != OpenCodeSessionChangeKind.None
+                                && pendingDeltaReservations is { Count: > 0 })
+                            {
+                                PublishChangedAfterDequeue(
+                                    pendingDeltaReservations,
+                                    statusPreambleCommit.ChangeKind,
+                                    eventLoopSessionId,
+                                    connectionOwnership);
+                                pendingDeltaReservations = null;
+                            }
+                            else
+                            {
+                                PublishCommittedProjectionChange(
+                                    statusPreambleCommit.ChangeKind,
+                                    connectionOwnership,
+                                    eventLoopSessionId);
+                            }
+                            return;
+                        }
                     }
 
-                    if (!observedRunIdle
-                        && !wasUpstreamBusy
-                        && State == OpenCodeSessionState.Ready)
+                    if (IsTerminalPromptErrorStatus(status))
                     {
+                        await ApplyRuntimeTerminalPromptFailureAsync(
+                            status.RetryMessage,
+                            RuntimePromptTerminalKind.Error,
+                            setLastError: true,
+                            cancellationToken: cancellationToken,
+                            deferPersistence: true,
+                            expectedEventSessionId: eventLoopSessionId,
+                            connectionOwnership: connectionOwnership).ConfigureAwait(false);
                         return;
                     }
-                }
 
-                if (IsTerminalPromptErrorStatus(status))
-                {
-                    await ApplyRuntimeTerminalPromptFailureAsync(
-                        status.RetryMessage,
-                        RuntimePromptTerminalKind.Error,
-                        setLastError: true,
-                        cancellationToken: cancellationToken,
-                        deferPersistence: true,
-                        expectedEventSessionId: eventLoopSessionId,
-                        connectionOwnership: connectionOwnership).ConfigureAwait(false);
+                    var statusApplication = await ApplyUpstreamStatusAsync(
+                        status,
+                        cancellationToken,
+                        eventLoopSessionId,
+                        connectionOwnership).ConfigureAwait(false);
+                    var sessionStatusChangeKind = statusPreambleCommit.ChangeKind | statusApplication.ChangeKind;
+                    if (sessionStatusChangeKind != OpenCodeSessionChangeKind.None)
+                    {
+                        if (pendingDeltaReservations is { Count: > 0 })
+                        {
+                            PublishChangedAfterDequeue(
+                                pendingDeltaReservations,
+                                sessionStatusChangeKind,
+                                eventLoopSessionId,
+                                connectionOwnership);
+                            pendingDeltaReservations = null;
+                        }
+                        else
+                        {
+                            PublishCommittedProjectionChange(
+                                sessionStatusChangeKind,
+                                connectionOwnership,
+                                eventLoopSessionId);
+                        }
+                    }
+                    QueueRuntimeTerminalBoundaryCapture(
+                        statusApplication.CaptureTerminalBoundary,
+                        eventLoopSessionId,
+                        connectionOwnership,
+                        cancellationToken);
                     return;
                 }
-
-                var statusApplication = await ApplyUpstreamStatusAsync(
-                    status,
-                    cancellationToken,
-                    eventLoopSessionId,
-                    connectionOwnership).ConfigureAwait(false);
-                var sessionStatusChangeKind = stagedContextChangeKind | statusApplication.ChangeKind;
-                if (sessionStatusChangeKind != OpenCodeSessionChangeKind.None)
+                finally
                 {
-                    if (pendingDeltaSettlements is { Count: > 0 })
-                    {
-                        PublishChangedAfterDequeue(
-                            pendingDeltaSettlements,
-                            sessionStatusChangeKind,
-                            eventLoopSessionId,
-                            connectionOwnership);
-                    }
-                    else
-                    {
-                        NotifyChanged(sessionStatusChangeKind, eventLoopSessionId, connectionOwnership);
-                    }
+                    ReleaseChangedReservations(pendingDeltaReservations);
                 }
-                QueueRuntimeTerminalBoundaryCapture(
-                    statusApplication.CaptureTerminalBoundary,
-                    eventLoopSessionId,
-                    connectionOwnership,
-                    cancellationToken);
-                return;
-            case "session.idle":
-                // Deprecated compatibility indication only. Canonical session.status idle
-                // owns terminal phase transitions and authoritative finalization.
-                return;
             case "permission.asked":
-            case "permission.updated":
             case "permission.replied":
+                ObserveInteractionEvent(type, properties);
                 await ApplyCurrentSessionOperatorAggregateAsync(
                     operatorAggregate!,
                     eventLoopSessionId,
@@ -7609,6 +8264,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             case "question.asked":
             case "question.replied":
             case "question.rejected":
+                ObserveInteractionEvent(type, properties);
                 await ApplyCurrentSessionOperatorAggregateAsync(
                     operatorAggregate!,
                     eventLoopSessionId,
@@ -7616,26 +8272,36 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     cancellationToken).ConfigureAwait(false);
                 return;
             case "message.updated":
-                ObserveStagedAssistantCandidate(properties);
-                ObserveRunMessage(properties);
                 var messageUpdate = await TryApplyMessageUpdatedAsync(
                         properties,
                         eventLoopSessionId,
                         connectionOwnership,
                         cancellationToken).ConfigureAwait(false);
+                PublishCommittedProjectionChange(
+                    messageUpdate.ChangeKind,
+                    connectionOwnership,
+                    eventLoopSessionId);
                 if (!messageUpdate.Complete)
                 {
                     throw new InvalidDataException("OpenCode message.updated event did not contain a complete applicable message fact.");
                 }
+                ObserveStagedAssistantCandidate(properties, connectionOwnership);
+                var stagedMessageChangeKind = await ObserveStagedPromptMessageEvidenceAsync(
+                    cancellationToken,
+                    connectionOwnership,
+                    properties.GetProperty("info")).ConfigureAwait(false);
+                PublishCommittedProjectionChange(
+                    stagedMessageChangeKind,
+                    connectionOwnership,
+                    eventLoopSessionId);
                 var messageStatus = await ReapplyCurrentUpstreamStatusAsync(
                     cancellationToken,
                     eventLoopSessionId,
                     connectionOwnership).ConfigureAwait(false);
-                var messageChangeKind = messageUpdate.ChangeKind | messageStatus.ChangeKind;
-                if (messageChangeKind != OpenCodeSessionChangeKind.None)
-                {
-                    NotifyChanged(messageChangeKind, eventLoopSessionId, connectionOwnership);
-                }
+                PublishCommittedProjectionChange(
+                    messageStatus.ChangeKind,
+                    connectionOwnership,
+                    eventLoopSessionId);
                 QueueRuntimeTerminalBoundaryCapture(
                     messageUpdate.CaptureTerminalBoundary || messageStatus.CaptureTerminalBoundary,
                     eventLoopSessionId,
@@ -7648,6 +8314,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                         eventLoopSessionId,
                         connectionOwnership,
                         cancellationToken).ConfigureAwait(false);
+                PublishCommittedProjectionChange(
+                    messageRemoval.ChangeKind,
+                    connectionOwnership,
+                    eventLoopSessionId);
                 if (!messageRemoval.Complete)
                 {
                     throw new InvalidDataException("OpenCode message.removed event did not contain a complete applicable removal fact.");
@@ -7656,11 +8326,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     cancellationToken,
                     eventLoopSessionId,
                     connectionOwnership).ConfigureAwait(false);
-                var messageRemovalChangeKind = messageRemoval.ChangeKind | messageRemovalStatus.ChangeKind;
-                if (messageRemovalChangeKind != OpenCodeSessionChangeKind.None)
-                {
-                    NotifyChanged(messageRemovalChangeKind, eventLoopSessionId, connectionOwnership);
-                }
+                PublishCommittedProjectionChange(
+                    messageRemovalStatus.ChangeKind,
+                    connectionOwnership,
+                    eventLoopSessionId);
                 QueueRuntimeTerminalBoundaryCapture(
                     messageRemoval.CaptureTerminalBoundary || messageRemovalStatus.CaptureTerminalBoundary,
                     eventLoopSessionId,
@@ -7668,12 +8337,15 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     cancellationToken);
                 return;
             case "message.part.updated":
-                ObserveStagedAssistantPart(properties);
                 var partUpdate = await TryApplyPartUpdatedAsync(
                         properties,
                         eventLoopSessionId,
                         connectionOwnership,
                         cancellationToken).ConfigureAwait(false);
+                PublishCommittedProjectionChange(
+                    partUpdate.ChangeKind,
+                    connectionOwnership,
+                    eventLoopSessionId);
                 if (!partUpdate.Complete)
                 {
                     throw new InvalidDataException("OpenCode message.part.updated event did not contain a complete applicable part fact.");
@@ -7682,11 +8354,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     cancellationToken,
                     eventLoopSessionId,
                     connectionOwnership).ConfigureAwait(false);
-                var partChangeKind = partUpdate.ChangeKind | partStatus.ChangeKind;
-                if (partChangeKind != OpenCodeSessionChangeKind.None)
-                {
-                    NotifyChanged(partChangeKind, eventLoopSessionId, connectionOwnership);
-                }
+                PublishCommittedProjectionChange(
+                    partStatus.ChangeKind,
+                    connectionOwnership,
+                    eventLoopSessionId);
                 if (partUpdate.QueueTaskMetadataRepair && _serverLease?.GlobalEventHub is not null)
                 {
                     QueueRefresh(
@@ -7710,6 +8381,22 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                         eventLoopSessionId,
                         connectionOwnership,
                         cancellationToken).ConfigureAwait(false);
+                if (partDelta.PublishImmediately)
+                {
+                    PublishCommittedProjectionChange(
+                        partDelta.ChangeKind,
+                        connectionOwnership,
+                        eventLoopSessionId);
+                    QueueRuntimeTerminalBoundaryCapture(
+                        partDelta.CapturePendingTerminalBoundary,
+                        eventLoopSessionId,
+                        connectionOwnership,
+                        cancellationToken);
+                }
+                else
+                {
+                    ScheduleStreamingDeltaFlush(eventLoopSessionId, connectionOwnership);
+                }
                 if (!partDelta.Complete)
                 {
                     throw new InvalidDataException("OpenCode message.part.delta event did not contain a complete applicable delta fact.");
@@ -7718,45 +8405,15 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     cancellationToken,
                     eventLoopSessionId,
                     connectionOwnership).ConfigureAwait(false);
-                var deltaChangeKind = partDelta.ChangeKind | deltaStatus.ChangeKind;
-                var statusSupersededPendingDelta = (deltaStatus.ChangeKind & OpenCodeSessionChangeKind.Transcript) != 0;
-                if (partDelta.PublishImmediately || statusSupersededPendingDelta)
-                {
-                    if (deltaChangeKind != OpenCodeSessionChangeKind.None)
-                    {
-                        NotifyChanged(deltaChangeKind, eventLoopSessionId, connectionOwnership);
-                    }
-                    QueueRuntimeTerminalBoundaryCapture(
-                        deltaStatus.CaptureTerminalBoundary || partDelta.CapturePendingTerminalBoundary,
-                        eventLoopSessionId,
-                        connectionOwnership,
-                        cancellationToken);
-                }
-                else
-                {
-                    var deltaPublicationPending = await AccumulateStreamingDeltaPublicationAsync(
-                        deltaChangeKind,
-                        deltaStatus.CaptureTerminalBoundary,
-                        eventLoopSessionId,
-                        connectionOwnership,
-                        cancellationToken).ConfigureAwait(false);
-                    if (deltaPublicationPending)
-                    {
-                        ScheduleStreamingDeltaFlush(eventLoopSessionId, connectionOwnership);
-                    }
-                    else if (deltaStatus.ChangeKind != OpenCodeSessionChangeKind.None)
-                    {
-                        NotifyChanged(
-                            deltaStatus.ChangeKind,
-                            eventLoopSessionId,
-                            connectionOwnership);
-                        QueueRuntimeTerminalBoundaryCapture(
-                            deltaStatus.CaptureTerminalBoundary,
-                            eventLoopSessionId,
-                            connectionOwnership,
-                            cancellationToken);
-                    }
-                }
+                PublishCommittedProjectionChange(
+                    deltaStatus.ChangeKind,
+                    connectionOwnership,
+                    eventLoopSessionId);
+                QueueRuntimeTerminalBoundaryCapture(
+                    deltaStatus.CaptureTerminalBoundary,
+                    eventLoopSessionId,
+                    connectionOwnership,
+                    cancellationToken);
                 return;
             case "message.part.removed":
                 var partRemoval = await TryApplyPartRemovedAsync(
@@ -7764,6 +8421,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                         eventLoopSessionId,
                         connectionOwnership,
                         cancellationToken).ConfigureAwait(false);
+                PublishCommittedProjectionChange(
+                    partRemoval.ChangeKind,
+                    connectionOwnership,
+                    eventLoopSessionId);
                 if (!partRemoval.Complete)
                 {
                     throw new InvalidDataException("OpenCode message.part.removed event did not contain a complete applicable removal fact.");
@@ -7772,11 +8433,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     cancellationToken,
                     eventLoopSessionId,
                     connectionOwnership).ConfigureAwait(false);
-                var partRemovalChangeKind = partRemoval.ChangeKind | partRemovalStatus.ChangeKind;
-                if (partRemovalChangeKind != OpenCodeSessionChangeKind.None)
-                {
-                    NotifyChanged(partRemovalChangeKind, eventLoopSessionId, connectionOwnership);
-                }
+                PublishCommittedProjectionChange(
+                    partRemovalStatus.ChangeKind,
+                    connectionOwnership,
+                    eventLoopSessionId);
                 QueueRuntimeTerminalBoundaryCapture(
                     partRemoval.CaptureTerminalBoundary || partRemovalStatus.CaptureTerminalBoundary,
                     eventLoopSessionId,
@@ -7803,7 +8463,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     throw new InvalidDataException("OpenCode session.updated event did not contain a complete applicable session fact.");
                 }
 
-                NotifyChanged(sessionInfoResult.ChangedKind, eventLoopSessionId, connectionOwnership);
+                PublishCommittedProjectionChange(
+                    sessionInfoResult.ChangedKind,
+                    connectionOwnership,
+                    eventLoopSessionId);
                 if (sessionInfoResult.AdmitRevertBaseline)
                 {
                     AdmitRetainedTranscriptBaselineDemand(
@@ -7813,16 +8476,17 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 return;
             case "todo.updated":
                 Interlocked.Increment(ref _todoRevision);
-                if (await TryApplyTodoUpdatedAsync(
+                var todoChangeKind = await TryApplyTodoUpdatedAsync(
                         properties,
                         eventLoopSessionId,
                         connectionOwnership,
-                        cancellationToken).ConfigureAwait(false))
+                        cancellationToken).ConfigureAwait(false);
+                if (todoChangeKind is { } appliedTodoChangeKind)
                 {
-                    NotifyChanged(
-                        OpenCodeSessionChangeKind.TaskProgress | OpenCodeSessionChangeKind.Capabilities,
-                        eventLoopSessionId,
-                        connectionOwnership);
+                    PublishCommittedProjectionChange(
+                        appliedTodoChangeKind,
+                        connectionOwnership,
+                        eventLoopSessionId);
                     return;
                 }
 
@@ -7843,21 +8507,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 return;
             case "session.deleted":
                 throw new RuntimeTerminalEventException(ActiveSessionDeletedError, activeSessionDeleted: true);
-            case "session.diff":
-                if (_serverLease?.GlobalEventHub is null)
-                {
-                    return;
-                }
-                QueueRefresh(
-                    OpenCodeSessionChangeKind.Children | OpenCodeSessionChangeKind.SessionCatalog | OpenCodeSessionChangeKind.Capabilities,
-                    "sse-event",
-                    CreateChildLifecycleReconcilePlan(),
-                    eventLoopSessionId,
-                    connectionOwnership,
-                    cancellationToken);
-                return;
             case "compaction.catalog.changed":
-                AdmitCompactionCatalogRefresh(eventLoopSessionId, connectionOwnership, cancellationToken);
+                await AdmitCompactionCatalogRefreshAsync(eventLoopSessionId, connectionOwnership, cancellationToken).ConfigureAwait(false);
                 return;
             case "session.compacted":
                 return;
@@ -7865,22 +8516,31 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 var errorText = ExtractPromptErrorText(properties);
                 if (IsCancelledRunAbortError(properties))
                 {
-                    _terminalPhase = RuntimeTerminalPhase.Closed;
-                    _upstreamBusy = false;
-                    _retryAttempt = null;
-                    _retryMessage = null;
+                    var cancelledPreambleCommit = await MutatePublicStateAsync(
+                        () =>
+                        {
+                            EnsureCurrentEventConnectionOwnership(eventLoopSessionId, connectionOwnership);
+                            SettleStagedPromptReceiptOnTerminalRunEvidence(connectionOwnership);
+                            _terminalPhase = RuntimeTerminalPhase.Closed;
+                            _upstreamBusy = false;
+                            _retryAttempt = null;
+                            _retryMessage = null;
+                            return true;
+                        },
+                        cancellationToken).ConfigureAwait(false);
+                    PublishCommittedProjectionChange(
+                        cancelledPreambleCommit.ChangeKind,
+                        connectionOwnership,
+                        eventLoopSessionId);
                     var cancelledStatusApplication = await ApplyUpstreamStatusAsync(
                         IdleStatus,
                         cancellationToken,
                         eventLoopSessionId,
                         connectionOwnership).ConfigureAwait(false);
-                    if (cancelledStatusApplication.ChangeKind != OpenCodeSessionChangeKind.None)
-                    {
-                        NotifyChanged(
-                            cancelledStatusApplication.ChangeKind,
-                            eventLoopSessionId,
-                            connectionOwnership);
-                    }
+                    PublishCommittedProjectionChange(
+                        cancelledStatusApplication.ChangeKind,
+                        connectionOwnership,
+                        eventLoopSessionId);
                     QueueRuntimeTerminalBoundaryCapture(
                         cancelledStatusApplication.CaptureTerminalBoundary,
                         eventLoopSessionId,
@@ -7889,8 +8549,21 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     return;
                 }
 
-                if (ObserveRunError())
+                var runErrorCommit = await MutatePublicStateAsync(
+                    () =>
+                    {
+                        EnsureCurrentEventConnectionOwnership(eventLoopSessionId, connectionOwnership);
+                        var observedRunError = ObserveRunError();
+                        SettleStagedPromptReceiptOnTerminalRunEvidence(connectionOwnership);
+                        return observedRunError;
+                    },
+                    cancellationToken).ConfigureAwait(false);
+                if (runErrorCommit.Result)
                 {
+                    PublishCommittedProjectionChange(
+                        runErrorCommit.ChangeKind,
+                        connectionOwnership,
+                        eventLoopSessionId);
                     await ApplyRuntimeTerminalPromptFailureAsync(
                         errorText,
                         RuntimePromptTerminalKind.Error,
@@ -7902,15 +8575,22 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 }
                 else
                 {
-                    LastError = NormalizeRuntimeOwnedErrorText(errorText);
-                    NotifyChanged(
-                        OpenCodeSessionChangeKind.Error | OpenCodeSessionChangeKind.State,
-                        eventLoopSessionId,
-                        connectionOwnership);
+                    var commit = await MutatePublicStateAsync(
+                        () =>
+                        {
+                            EnsureCurrentEventConnectionOwnership(eventLoopSessionId, connectionOwnership);
+                            LastError = NormalizeRuntimeOwnedErrorText(errorText);
+                            return true;
+                        },
+                        cancellationToken).ConfigureAwait(false);
+                    PublishCommittedProjectionChange(
+                        runErrorCommit.ChangeKind | commit.ChangeKind,
+                        connectionOwnership,
+                        eventLoopSessionId);
                 }
                 return;
             default:
-                return;
+                throw new InvalidDataException($"OpenCode selected event projection type '{type}' has no Runtime dispatch owner.");
         }
         }
         finally
@@ -7955,12 +8635,23 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
     }
 
-    private void AdmitCompactionCatalogRefresh(
+    private async Task AdmitCompactionCatalogRefreshAsync(
         string expectedEventSessionId,
         RuntimeEventConnectionOwnership connectionOwnership,
         CancellationToken eventCancellationToken)
     {
-        var shouldAdmit = MarkTranscriptBaselineRequired(retireSelectedRegion: true);
+        var commit = await MutatePublicStateAsync(
+            () =>
+            {
+                EnsureCurrentEventConnectionOwnership(expectedEventSessionId, connectionOwnership);
+                return MarkTranscriptBaselineRequired(retireSelectedRegion: true);
+            },
+            eventCancellationToken).ConfigureAwait(false);
+        var shouldAdmit = commit.Result;
+        PublishCommittedProjectionChange(
+            commit.ChangeKind,
+            connectionOwnership,
+            expectedEventSessionId);
         if (!shouldAdmit)
         {
             return;
@@ -7969,8 +8660,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         _ = ObserveTranscriptBaselineDemandAsync(
             expectedEventSessionId,
             connectionOwnership,
-            eventCancellationToken,
-            completesMandatoryDemand: false);
+            eventCancellationToken);
     }
 
     private void AdmitRetainedTranscriptBaselineDemand(
@@ -7980,31 +8670,20 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         _ = ObserveTranscriptBaselineDemandAsync(
             expectedEventSessionId,
             connectionOwnership,
-            _disposeCts.Token,
-            completesMandatoryDemand: true);
+            _disposeCts.Token);
     }
 
     private async Task ObserveTranscriptBaselineDemandAsync(
         string expectedEventSessionId,
         RuntimeEventConnectionOwnership connectionOwnership,
-        CancellationToken eventCancellationToken,
-        bool completesMandatoryDemand)
+        CancellationToken eventCancellationToken)
     {
         try
         {
-            var result = await GetOrStartTranscriptBaselineAcquisitionAsync(
+            _ = await GetOrStartTranscriptBaselineAcquisitionAsync(
                 expectedEventSessionId,
                 eventCancellationToken).ConfigureAwait(false);
             EnsureCurrentEventConnectionOwnership(expectedEventSessionId, connectionOwnership);
-            if (completesMandatoryDemand)
-            {
-                CompleteMandatoryTranscriptBaseline();
-                ReevaluateLatestSelectedRegionDemand();
-            }
-            if (result.ChangeKind != OpenCodeSessionChangeKind.None)
-            {
-                NotifyChanged(result.ChangeKind, expectedEventSessionId, connectionOwnership);
-            }
         }
         catch (OperationCanceledException) when (
             eventCancellationToken.IsCancellationRequested
@@ -8058,20 +8737,17 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         RuntimeEventConnectionOwnership connectionOwnership,
         CancellationToken cancellationToken)
     {
-        var changedKind = stage.LoadApproval
-            ? OpenCodeSessionChangeKind.Approval
-            : OpenCodeSessionChangeKind.Question;
         var captureTerminalBoundary = false;
-        await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
+        var commit = await MutatePublicStateAsync(
+            () =>
+            {
             EnsureCurrentEventConnectionOwnership(expectedSessionId, connectionOwnership);
             if (!string.Equals(SessionId, stage.SessionId, StringComparison.Ordinal)
                 || stage.ConnectionOwnership != connectionOwnership
                 || _refreshGeneration != stage.RefreshGeneration
                 || _operatorStateRevision != stage.OperatorRevision)
             {
-                return;
+                return false;
             }
 
             if (stage.Approval is not null)
@@ -8079,41 +8755,35 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 _livePendingApproval = stage.Approval.Active;
                 _liveRoutedChildPendingApprovals = SelectRoutableChildApprovals(stage.Approval.Requests);
                 UpdateInteractionRequestRevisions(stage.Approval.Requests, questions: null);
-                PruneInteractionResponseClaims(
-                    approvals: stage.Approval.Requests,
-                    questions: null,
-                    refreshGeneration: stage.RefreshGeneration);
             }
             else if (stage.Question is not null)
             {
                 _livePendingQuestion = stage.Question.Active;
                 _liveRoutedChildPendingQuestions = SelectRoutableChildQuestions(stage.Question.Requests);
                 UpdateInteractionRequestRevisions(approvals: null, questions: stage.Question.Requests);
-                PruneInteractionResponseClaims(
-                    approvals: null,
-                    questions: stage.Question.Requests,
-                    refreshGeneration: stage.RefreshGeneration);
             }
 
-            RefreshRoutedChildPendingInteractionOrder();
             _operatorStateRevision++;
-            changedKind |= RebuildCombinedState();
-            changedKind |= ApplyStatus(
+            RebuildCombinedState();
+            ApplyStatus(
                 GetCurrentUpstreamStatus(),
                 out _,
                 out captureTerminalBoundary,
                 expectedSessionId,
                 connectionOwnership);
-        }
-        finally
+            return true;
+            },
+            cancellationToken).ConfigureAwait(false);
+        if (!commit.Result)
         {
-            _stateLock.Release();
+            return;
         }
+        var changedKind = commit.ChangeKind;
 
-        NotifyChanged(
-            changedKind | OpenCodeSessionChangeKind.State,
-            expectedSessionId,
-            connectionOwnership);
+        if (changedKind != OpenCodeSessionChangeKind.None)
+        {
+            PublishCommittedProjectionChange(changedKind, connectionOwnership, expectedSessionId);
+        }
         QueueRuntimeTerminalBoundaryCapture(
             captureTerminalBoundary,
             expectedSessionId,
@@ -8138,30 +8808,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private static bool IsSupportedSseEventType(string type)
     {
-        return type is "server.connected"
-            or "server.instance.disposed"
-            or "global.disposed"
-            or "session.status"
-            or "session.idle"
-            or "permission.asked"
-            or "permission.updated"
-            or "permission.replied"
-            or "question.asked"
-            or "question.replied"
-            or "question.rejected"
-            or "message.updated"
-            or "message.removed"
-            or "message.part.updated"
-            or "message.part.delta"
-            or "message.part.removed"
-            or "session.updated"
-            or "todo.updated"
-            or "session.created"
-            or "session.deleted"
-            or "session.diff"
-            or "session.compacted"
-            or "compaction.catalog.changed"
-            or "session.error";
+        return OpenCodeSelectedEventProjection.SupportsAcknowledgedEventType(type);
     }
 
     private async Task HandleGlobalEventDeliveryAsync(
@@ -8356,8 +9003,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     }
 
     private ITimer? RetireConnectionOwnedWorkUnderStateLock(
-        RuntimeEventConnectionOwnership ownership,
-        out VerifiedCompletedTaskReceiptMutationResult receiptMutation)
+        RuntimeEventConnectionOwnership ownership)
     {
         _ = CancelScheduledStreamingDeltaFlush();
         _pendingStreamingDeltaCharacters = 0;
@@ -8368,8 +9014,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         _lastStreamingDeltaNotificationUtc = DateTimeOffset.MinValue;
         var pendingActivityTimer = InvalidatePendingChildTaskActivity();
         RetireChildTaskAcquisitionsForConnection(ownership);
-        receiptMutation = RemoveVerifiedCompletedTaskReceipts(
+        _ = RemoveVerifiedCompletedTaskReceipts(
             (_, receipt) => receipt.ConnectionOwnership == ownership);
+        RebuildCombinedState();
         RetireQueuedRefreshForConnection(ownership);
         return pendingActivityTimer;
     }
@@ -8562,7 +9209,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private static bool IsPermissionSseEventType(string type)
     {
-        return type is "permission.asked" or "permission.updated" or "permission.replied";
+        return type is "permission.asked" or "permission.replied";
     }
 
     private static bool IsQuestionSseEventType(string type)
@@ -8646,6 +9293,20 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         {
             _terminalPhase = RuntimeTerminalPhase.Closed;
         }
+    }
+
+    private async Task<OpenCodeSessionChangeKind> CloseRunAdmissionAsync(
+        string promptMessageId,
+        CancellationToken cancellationToken)
+    {
+        var commit = await MutatePublicStateAsync(
+            () =>
+            {
+                CloseRunAdmission(promptMessageId);
+                return true;
+            },
+            cancellationToken).ConfigureAwait(false);
+        return commit.ChangeKind;
     }
 
     private void ObserveRunBusy()
@@ -8855,31 +9516,29 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         string? expectedEventSessionId = null,
         RuntimeEventConnectionOwnership? connectionOwnership = null)
     {
-        OpenCodeSessionChangeKind changeKind;
-        OpenCodeMessage? terminalPromptMessageToPersist;
-        bool captureTerminalBoundary;
-        await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
+        var commit = await MutatePublicStateAsync(
+            () =>
+            {
             if (expectedEventSessionId is not null && connectionOwnership is { } ownership)
             {
                 EnsureCurrentEventConnectionOwnership(expectedEventSessionId, ownership);
             }
-            changeKind = ApplyStatus(
+            ApplyStatus(
                 status,
-                out terminalPromptMessageToPersist,
-                out captureTerminalBoundary,
+                out var terminalPromptMessageToPersist,
+                out var captureTerminalBoundary,
                 expectedEventSessionId,
                 connectionOwnership);
-        }
-        finally
-        {
-            _stateLock.Release();
-        }
+            var pendingPublication = DrainPendingStreamingDeltaPublication(expectedEventSessionId, connectionOwnership);
+            var changeKind = pendingPublication.ChangeKind;
+            captureTerminalBoundary |= pendingPublication.CaptureTerminalBoundary;
+            return (changeKind, terminalPromptMessageToPersist, captureTerminalBoundary);
+            },
+            cancellationToken).ConfigureAwait(false);
 
         return new TranscriptMutationPublication(
-            changeKind,
-            terminalPromptMessageToPersist is not null || captureTerminalBoundary);
+            commit.ChangeKind | commit.Result.changeKind,
+            commit.Result.terminalPromptMessageToPersist is not null || commit.Result.captureTerminalBoundary);
     }
 
     private async Task<(OpenCodeSessionChangeKind ChangeKind, bool CaptureTerminalBoundary)> ReapplyCurrentUpstreamStatusAsync(
@@ -8888,30 +9547,30 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         RuntimeEventConnectionOwnership? connectionOwnership = null,
         RuntimeEventWriteAdmission? responseWriteAdmission = null)
     {
-        OpenCodeSessionChangeKind changeKind;
-        OpenCodeMessage? terminalPromptMessageToPersist;
-        bool captureTerminalBoundary;
-        await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
+        var commit = await MutatePublicStateAsync(
+            () =>
+            {
             EnsureEventWriteResponseOwnership(responseWriteAdmission);
             if (expectedEventSessionId is not null && connectionOwnership is { } ownership)
             {
                 EnsureCurrentEventConnectionOwnership(expectedEventSessionId, ownership);
             }
-            changeKind = ApplyStatus(
+            ApplyStatus(
                 GetCurrentUpstreamStatus(),
-                out terminalPromptMessageToPersist,
-                out captureTerminalBoundary,
+                out var terminalPromptMessageToPersist,
+                out var captureTerminalBoundary,
                 expectedEventSessionId,
                 connectionOwnership);
-        }
-        finally
-        {
-            _stateLock.Release();
-        }
+            var pendingPublication = DrainPendingStreamingDeltaPublication(expectedEventSessionId, connectionOwnership);
+            var changeKind = pendingPublication.ChangeKind;
+            captureTerminalBoundary |= pendingPublication.CaptureTerminalBoundary;
+            return (changeKind, terminalPromptMessageToPersist, captureTerminalBoundary);
+            },
+            cancellationToken).ConfigureAwait(false);
 
-        return (changeKind, terminalPromptMessageToPersist is not null || captureTerminalBoundary);
+        return (
+            commit.ChangeKind | commit.Result.changeKind,
+            commit.Result.terminalPromptMessageToPersist is not null || commit.Result.captureTerminalBoundary);
     }
 
     private UpstreamSessionStatus GetCurrentUpstreamStatus()
@@ -8923,7 +9582,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 : IdleStatus;
     }
 
-    private async Task<bool> TryApplySafeChildTaskActivityAsync(
+    private async Task<OpenCodeSessionChangeKind> TryApplySafeChildTaskActivityAsync(
         string type,
         JsonElement properties,
         bool allowPendingObservation,
@@ -8952,7 +9611,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         if (string.IsNullOrWhiteSpace(normalizedChildSessionId))
         {
             RecordDecision("rejected:missing-child-session-id");
-            return false;
+            return OpenCodeSessionChangeKind.None;
         }
         var childSessionKey = normalizedChildSessionId!;
         ChildTaskActivityObservation? observation = null;
@@ -8982,18 +9641,18 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 ? CountChildTaskLifecyclesForSession(childSessionKey)
                 : 0;
             RecordDecision($"rejected:no-complete-activity-fact:{DescribeChildActivityPartShape(properties)}:known{knownLifecycleCount}");
-            return false;
+            return OpenCodeSessionChangeKind.None;
         }
 
-        await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
+        var commit = await MutatePublicStateAsync(
+            () =>
+            {
             EnsureCurrentEventConnectionOwnership(eventLoopSessionId, connectionOwnership);
             if (childTaskActivityGeneration != Interlocked.Read(ref _childTaskActivityGeneration)
                 || !IsCurrentEventLoopSession(eventLoopSessionId, eventLoopGeneration))
             {
                 RecordDecision("rejected:stale-generation");
-                return false;
+                return OpenCodeSessionChangeKind.None;
             }
 
             var safeMatches = GetSafeActiveChildTasksInOrder(includeResumedActivity: true)
@@ -9021,7 +9680,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     RecordDecision($"buffered:awaiting-exact-binding:known{knownLifecycleCount}");
                 }
 
-                return false;
+                return OpenCodeSessionChangeKind.None;
             }
 
             if (safeMatches.Length != 1 || !safeMatches[0].CanPublishInvocationActivity)
@@ -9031,7 +9690,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 RecordDecision(cleared
                     ? "cleared:ambiguous-or-unauthorized-binding"
                     : "rejected:ambiguous-or-unauthorized-binding");
-                return cleared;
+                return OpenCodeSessionChangeKind.None;
             }
 
             if (safeMatches[0].Status != OpenCodeToolStatus.Running)
@@ -9045,7 +9704,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     eventLoopSessionId,
                     connectionOwnership);
                 RecordDecision("buffered:awaiting-running-binding");
-                return false;
+                return OpenCodeSessionChangeKind.None;
             }
 
             var task = safeMatches[0];
@@ -9059,7 +9718,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             {
                 var cleared = ClearChildTaskActivityStateForTask(taskKey);
                 RecordDecision($"rejected:{subscription.FailureReason ?? "state-init-failed"}");
-                return subscriptionChanged || cleared;
+                return OpenCodeSessionChangeKind.None;
             }
 
             var promotedObservation = TakeAuthorizedUnownedChildTaskActivity(subscription);
@@ -9071,7 +9730,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             {
                 var cleared = ClearChildTaskActivityStateForTask(taskKey);
                 RecordDecision($"rejected:{subscription.FailureReason ?? "state-init-failed"}");
-                return subscriptionChanged || cleared;
+                return OpenCodeSessionChangeKind.None;
             }
             if (promotedObservation is not null)
             {
@@ -9091,13 +9750,14 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 {
                     var cleared = ClearChildTaskActivityStateForTask(taskKey);
                     RecordDecision($"rejected:{subscription.FailureReason ?? "state-init-failed"}");
-                    return subscriptionChanged || cleared;
+                    return OpenCodeSessionChangeKind.None;
                 }
 
                 RecordDecision(subscription.Failed
                     ? "rejected:state-init-failed"
                     : "buffered:state-init-in-flight");
-                return subscriptionChanged && RebuildChildTaskActivitySummaries();
+                _ = subscriptionChanged && RebuildChildTaskActivitySummaries();
+                return OpenCodeSessionChangeKind.None;
             }
 
             if (observation is not null)
@@ -9109,12 +9769,12 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     MarkChildTaskActivitySubscriptionFailed(subscription);
                     var cleared = ClearChildTaskActivityStateForTask(taskKey);
                     RecordDecision("rejected:conflicting-tool-identity");
-                    return cleared;
+                    return OpenCodeSessionChangeKind.None;
                 }
 
                 var changed = SetRetainedChildTaskActivitySummary(taskKey, activitySummary);
                 RecordDecision(changed ? "applied:tool-observation" : "observed:tool-no-change");
-                return changed;
+                return OpenCodeSessionChangeKind.None;
             }
 
             if (hasActivityFact)
@@ -9124,7 +9784,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                         ? "buffered:awaiting-message-ownership"
                         : "rejected:tool-outside-exact-turn"
                     : "rejected:tool-outside-exact-turn");
-                return subscriptionChanged;
+                return OpenCodeSessionChangeKind.None;
             }
 
             if (hasMessageOwnership)
@@ -9132,26 +9792,24 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 RecordDecision(subscription.InitializationStarted
                     ? "observed:message-ownership"
                     : "buffered:awaiting-turn-boundary");
-                return subscriptionChanged;
+                return OpenCodeSessionChangeKind.None;
             }
 
             if (subscription.RequiresExactTurnBoundary && childStatus is not null)
             {
                 var cleared = SetRetryChildTaskActivitySummary(taskKey, null);
                 RecordDecision("rejected:retry-outside-exact-turn");
-                return cleared;
+                return OpenCodeSessionChangeKind.None;
             }
 
             var retryChanged = SetRetryChildTaskActivitySummary(taskKey, summary);
             RecordDecision(retryChanged
                 ? summary is null ? "applied:retry-cleared" : "applied:retry"
                 : summary is null ? "observed:retry-clear-no-change" : "observed:retry-no-change");
-            return retryChanged;
-        }
-        finally
-        {
-            _stateLock.Release();
-        }
+            return OpenCodeSessionChangeKind.None;
+            },
+            cancellationToken).ConfigureAwait(false);
+        return commit.ChangeKind | commit.Result;
     }
 
     private static OpenCodeTaskActivitySummary? TryCreateChildRetryActivitySummary(UpstreamSessionStatus status)
@@ -9944,7 +10602,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         return changed && RebuildChildTaskActivitySummaries();
     }
 
-    private OpenCodeSessionChangeKind PruneChildTaskActivitySummariesToSafeActiveTasks()
+    private void PruneChildTaskActivitySummariesToSafeActiveTasks()
     {
         var safeActiveTasks = GetPublishableChildTasks();
         var changed = ReconcileChildTaskActivitySubscriptions(safeActiveTasks);
@@ -9955,9 +10613,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         changed |= RemoveInactiveChildActivitySummaries(_retainedChildTaskActivitySummaries, safeActiveTaskKeys);
         changed |= RemoveInactiveChildActivitySummaries(_retryChildTaskActivitySummaries, safeActiveTaskKeys);
         changed |= RemoveInactiveObservedChildActivity(_observedChildTaskActivity, safeActiveTaskKeys);
-        return changed && RebuildChildTaskActivitySummaries()
-            ? OpenCodeSessionChangeKind.ToolActivity
-            : OpenCodeSessionChangeKind.None;
+        _ = changed && RebuildChildTaskActivitySummaries();
     }
 
     private void DropDisqualifiedPendingChildTaskActivity()
@@ -10150,25 +10806,21 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             return (false, OpenCodeSessionChangeKind.None, false);
         }
 
-        var beforeAssistantLength = 0;
-        var beforeReasoningLength = 0;
-        var afterAssistantLength = 0;
-        var afterReasoningLength = 0;
-        var publishState = false;
         var routedPendingChangeKind = OpenCodeSessionChangeKind.None;
         var captureTerminalBoundary = false;
+        var before = default(RuntimePublicSessionProjection);
         await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             EnsureCurrentEventConnectionOwnership(expectedEventSessionId, connectionOwnership);
             EnsureInitialized();
+            before = BeginPublicStateCommitUnderLock();
+            ObserveRunMessage(properties);
             if (_retiredSubmittedPromptSourceMessageIds.Contains(messageId))
             {
                 return (true, OpenCodeSessionChangeKind.None, false);
             }
 
-            beforeAssistantLength = GetAssistantAnswerTextLength(Messages);
-            beforeReasoningLength = GetAssistantReasoningTextLength(Messages);
             if (IsSelectedRegionOwnerMessageId(messageId)
                 && ApplySelectedRegionLifecycleTransition(
                     new TranscriptLifecycleTransition(TranscriptLifecycleTransitionKind.MessageUpdated, messageId, null, info)))
@@ -10239,22 +10891,14 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     captureTerminalBoundary |= mutationPublication.CaptureTerminalBoundary;
                 }
             }
-
-            afterAssistantLength = GetAssistantAnswerTextLength(Messages);
-            afterReasoningLength = GetAssistantReasoningTextLength(Messages);
-            publishState = TryApplySubmittedPromptAssistantActivityState();
+            routedPendingChangeKind |= CompletePublicStateCommitUnderLock(before);
         }
         finally
         {
             _stateLock.Release();
         }
 
-        var changeKind = OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity | OpenCodeSessionChangeKind.Capabilities | routedPendingChangeKind;
-        if (publishState)
-        {
-            changeKind |= OpenCodeSessionChangeKind.State;
-        }
-
+        var changeKind = routedPendingChangeKind;
         return (true, changeKind, captureTerminalBoundary);
     }
 
@@ -10277,10 +10921,12 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         var changed = false;
         var routedPendingChangeKind = OpenCodeSessionChangeKind.None;
         var captureTerminalBoundary = false;
+        var before = default(RuntimePublicSessionProjection);
         try
         {
             EnsureCurrentEventConnectionOwnership(expectedEventSessionId, connectionOwnership);
             EnsureInitialized();
+            before = BeginPublicStateCommitUnderLock();
             if (_retiredSubmittedPromptSourceMessageIds.Contains(messageId))
             {
                 return (true, OpenCodeSessionChangeKind.None, false);
@@ -10337,6 +10983,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 MarkLiveMessageRemoved(messageId);
                 changed = true;
             }
+            routedPendingChangeKind |= CompletePublicStateCommitUnderLock(before);
         }
         finally
         {
@@ -10344,10 +10991,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         var changeKind = changed
-            ? OpenCodeSessionChangeKind.Transcript
-                | OpenCodeSessionChangeKind.ToolActivity
-                | OpenCodeSessionChangeKind.Capabilities
-                | routedPendingChangeKind
+            ? routedPendingChangeKind
             : OpenCodeSessionChangeKind.None;
         return (true, changeKind, captureTerminalBoundary);
     }
@@ -10388,28 +11032,23 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 cancellationToken).ConfigureAwait(false);
         }
 
-        var beforeAssistantLength = 0;
-        var beforeReasoningLength = 0;
-        var afterAssistantLength = 0;
-        var afterReasoningLength = 0;
-        var publishState = false;
         var routedPendingChangeKind = OpenCodeSessionChangeKind.None;
         var captureTerminalBoundary = false;
         var queueTaskMetadataRepair = false;
+        var before = default(RuntimePublicSessionProjection);
         await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         var activeSubmittedPromptPartApplied = false;
         try
         {
             EnsureCurrentEventConnectionOwnership(expectedEventSessionId, connectionOwnership);
             EnsureInitialized();
+            before = BeginPublicStateCommitUnderLock();
             var sourceMessageId = messageId;
             if (_retiredSubmittedPromptSourceMessageIds.Contains(sourceMessageId))
             {
                 return (true, OpenCodeSessionChangeKind.None, false, false);
             }
 
-            beforeAssistantLength = GetAssistantAnswerTextLength(Messages);
-            beforeReasoningLength = GetAssistantReasoningTextLength(Messages);
             ClearLivePartUpdateState(messageId, partId);
             _liveTextDeltaAccumulators.Remove((messageId, partId));
             if (TryApplyActiveSubmittedPromptPartUpdate(sourceMessageId, partId, partElement, out var activeSubmittedPromptMessageId))
@@ -10453,7 +11092,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                         routedPendingChangeKind |= selectedMutationPublication.ChangeKind;
                         captureTerminalBoundary |= selectedMutationPublication.CaptureTerminalBoundary;
                         activeSubmittedPromptPartApplied = true;
-                        routedPendingChangeKind |= OpenCodeSessionChangeKind.Transcript;
                         goto PartApplied;
                     }
 
@@ -10534,21 +11172,14 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             }
 
             PartApplied:
-            afterAssistantLength = GetAssistantAnswerTextLength(Messages);
-            afterReasoningLength = GetAssistantReasoningTextLength(Messages);
-            publishState = TryApplySubmittedPromptAssistantActivityState();
+            routedPendingChangeKind |= CompletePublicStateCommitUnderLock(before);
         }
         finally
         {
             _stateLock.Release();
         }
 
-        var changeKind = OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity | OpenCodeSessionChangeKind.Capabilities | routedPendingChangeKind;
-        if (publishState)
-        {
-            changeKind |= OpenCodeSessionChangeKind.State;
-        }
-
+        var changeKind = routedPendingChangeKind;
         return (true, changeKind, captureTerminalBoundary, queueTaskMetadataRepair);
     }
 
@@ -10570,11 +11201,13 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     {
         var routedPendingChangeKind = OpenCodeSessionChangeKind.None;
         var captureTerminalBoundary = false;
+        var before = default(RuntimePublicSessionProjection);
         await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             EnsureCurrentEventConnectionOwnership(expectedEventSessionId, connectionOwnership);
             EnsureInitialized();
+            before = BeginPublicStateCommitUnderLock();
             var messageIndex = FindLiveMessageIndex(messageId);
             if (messageIndex < 0)
             {
@@ -10607,6 +11240,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 connectionOwnership);
             routedPendingChangeKind |= mutationPublication.ChangeKind;
             captureTerminalBoundary |= mutationPublication.CaptureTerminalBoundary;
+            routedPendingChangeKind |= CompletePublicStateCommitUnderLock(before);
         }
         finally
         {
@@ -10615,9 +11249,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         return (
             true,
-            OpenCodeSessionChangeKind.Transcript
-            | OpenCodeSessionChangeKind.Capabilities
-            | routedPendingChangeKind,
+            routedPendingChangeKind,
             captureTerminalBoundary,
             false);
     }
@@ -10642,15 +11274,16 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         var changed = false;
         var routedPendingChangeKind = OpenCodeSessionChangeKind.None;
         var captureTerminalBoundary = false;
+        var before = default(RuntimePublicSessionProjection);
         try
         {
             EnsureCurrentEventConnectionOwnership(expectedEventSessionId, connectionOwnership);
             EnsureInitialized();
+            before = BeginPublicStateCommitUnderLock();
             if (_retiredSubmittedPromptSourceMessageIds.Contains(messageId))
             {
                 return (true, OpenCodeSessionChangeKind.None, false);
             }
-
             ClearLivePartUpdateState(messageId, partId);
             ClearActivePendingSubmittedPromptProvisionalAlias(messageId);
             ClearActiveSubmittedPromptPartAlias(messageId, partId);
@@ -10711,6 +11344,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     changed = true;
                 }
             }
+            routedPendingChangeKind |= CompletePublicStateCommitUnderLock(before);
         }
         finally
         {
@@ -10718,10 +11352,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         var changeKind = changed
-            ? OpenCodeSessionChangeKind.Transcript
-                | OpenCodeSessionChangeKind.ToolActivity
-                | OpenCodeSessionChangeKind.Capabilities
-                | routedPendingChangeKind
+            ? routedPendingChangeKind
             : OpenCodeSessionChangeKind.None;
         return (true, changeKind, captureTerminalBoundary);
     }
@@ -10771,8 +11402,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         var applied = false;
         var retainedOrphanDelta = false;
         var ignoredInapplicableDelta = false;
-        var publishState = false;
         var receiptChangeKind = OpenCodeSessionChangeKind.None;
+        var before = default(RuntimePublicSessionProjection);
         var pendingChangeKind = OpenCodeSessionChangeKind.None;
         var capturePendingTerminalBoundary = false;
         int? pendingCharactersBefore = null;
@@ -10788,6 +11419,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         {
             EnsureCurrentEventConnectionOwnership(expectedEventSessionId, connectionOwnership);
             EnsureInitialized();
+            before = BeginPublicStateCommitUnderLock();
             if (_retiredSubmittedPromptSourceMessageIds.Contains(validMessageId))
             {
                 return (true, OpenCodeSessionChangeKind.None, true, false);
@@ -10815,6 +11447,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                         MarkLivePartUpdated(validMessageId, validPartId);
                         PublishSelectedRegionResidency();
                         _liveTranscriptRevision++;
+                        receiptChangeKind = CompletePublicStateCommitUnderLock(before);
                         _pendingStreamingDeltaCharacters += validDelta.Length;
                         pendingCharactersAfter = _pendingStreamingDeltaCharacters;
                         shouldNotify = true;
@@ -10877,17 +11510,17 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                             MarkLivePartUpdated(message.Id, validPartId);
                             _liveTranscriptRevision++;
                             PublishLiveTranscriptBaseline();
-                            receiptChangeKind = RebuildCombinedState();
+                            RebuildCombinedState();
+                            TryApplySubmittedPromptAssistantActivityState();
+                            receiptChangeKind = CompletePublicStateCommitUnderLock(before);
                             _pendingStreamingDeltaCharacters += validDelta.Length;
                             var now = DateTimeOffset.UtcNow;
                             millisecondsSincePreviousNotification = _lastStreamingDeltaNotificationUtc == DateTimeOffset.MinValue
                                 ? null
                                 : (now - _lastStreamingDeltaNotificationUtc).TotalMilliseconds;
-                            publishState = TryApplySubmittedPromptAssistantActivityState();
                             shouldNotify = _pendingStreamingDeltaCharacters >= StreamingDeltaNotifyCharacterThreshold
                                 || now - _lastStreamingDeltaNotificationUtc >= StreamingDeltaNotifyInterval
-                                || receiptChangeKind != OpenCodeSessionChangeKind.None
-                                || publishState;
+                                || (receiptChangeKind & ~OpenCodeSessionChangeKind.Transcript) != OpenCodeSessionChangeKind.None;
                             if (shouldNotify)
                             {
                                 _pendingStreamingDeltaCharacters = 0;
@@ -10917,11 +11550,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             {
                 _pendingStreamingDeltaSessionId = expectedEventSessionId;
                 _pendingStreamingDeltaConnectionOwnership = connectionOwnership;
-                _pendingStreamingDeltaChangeKind |= OpenCodeSessionChangeKind.Transcript | receiptChangeKind;
-                if (publishState)
-                {
-                    _pendingStreamingDeltaChangeKind |= OpenCodeSessionChangeKind.State;
-                }
+                _pendingStreamingDeltaChangeKind |= receiptChangeKind;
             }
         }
         finally
@@ -10973,11 +11602,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             return (ignoredInapplicableDelta, OpenCodeSessionChangeKind.None, true, false);
         }
 
-        var changeKind = OpenCodeSessionChangeKind.Transcript | receiptChangeKind;
-        if (publishState)
-        {
-            changeKind |= OpenCodeSessionChangeKind.State;
-        }
+        var changeKind = receiptChangeKind;
 
         double? applyToNotifyMs = null;
         if (shouldNotify)
@@ -11004,45 +11629,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             activeRefreshOverlap: activeRefreshOverlap);
 
         return (true, changeKind, shouldNotify, capturePendingTerminalBoundary);
-    }
-
-    private async Task<bool> AccumulateStreamingDeltaPublicationAsync(
-        OpenCodeSessionChangeKind changeKind,
-        bool captureTerminalBoundary,
-        string expectedEventSessionId,
-        RuntimeEventConnectionOwnership connectionOwnership,
-        CancellationToken cancellationToken)
-    {
-        await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            EnsureCurrentEventConnectionOwnership(expectedEventSessionId, connectionOwnership);
-            if (_pendingStreamingDeltaCharacters <= 0)
-            {
-                return false;
-            }
-            if (_pendingStreamingDeltaConnectionOwnership is { } pendingOwnership
-                && (!string.Equals(_pendingStreamingDeltaSessionId, expectedEventSessionId, StringComparison.Ordinal)
-                    || pendingOwnership != connectionOwnership))
-            {
-                _pendingStreamingDeltaCharacters = 0;
-                _pendingStreamingDeltaChangeKind = OpenCodeSessionChangeKind.None;
-                _pendingStreamingDeltaTerminalBoundaryCapture = false;
-                _pendingStreamingDeltaSessionId = null;
-                _pendingStreamingDeltaConnectionOwnership = null;
-                _ = CancelScheduledStreamingDeltaFlush();
-                return false;
-            }
-            _pendingStreamingDeltaSessionId = expectedEventSessionId;
-            _pendingStreamingDeltaConnectionOwnership = connectionOwnership;
-            _pendingStreamingDeltaChangeKind |= changeKind;
-            _pendingStreamingDeltaTerminalBoundaryCapture |= captureTerminalBoundary;
-            return true;
-        }
-        finally
-        {
-            _stateLock.Release();
-        }
     }
 
     private async Task<TranscriptMutationPublication> DrainPendingStreamingDeltaPublicationAsync(
@@ -11178,7 +11764,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     {
                         _pendingStreamingDeltaCharacters = 0;
                         _lastStreamingDeltaNotificationUtc = DateTimeOffset.UtcNow;
-                        notificationKind = OpenCodeSessionChangeKind.Transcript | _pendingStreamingDeltaChangeKind;
+                        notificationKind = _pendingStreamingDeltaChangeKind;
                         captureTerminalBoundary = _pendingStreamingDeltaTerminalBoundaryCapture;
                         _pendingStreamingDeltaChangeKind = OpenCodeSessionChangeKind.None;
                         _pendingStreamingDeltaTerminalBoundaryCapture = false;
@@ -11193,10 +11779,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
                 if (notificationKind != OpenCodeSessionChangeKind.None)
                 {
-                    NotifyChanged(
+                    PublishCommittedProjectionChange(
                         notificationKind,
-                        expectedEventSessionId,
-                        connectionOwnership);
+                        connectionOwnership,
+                        expectedEventSessionId);
                     QueueRuntimeTerminalBoundaryCapture(
                         captureTerminalBoundary,
                         expectedEventSessionId,
@@ -11253,20 +11839,25 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         string? expectedEventSessionId = null,
         RuntimeEventConnectionOwnership? connectionOwnership = null)
     {
-        _liveTranscriptRevision++;
-        PublishLiveTranscriptBaseline();
-        var receiptChangeKind = RebuildCombinedState();
-        UpdateCapabilitiesFromMessages(Messages);
+        ApplyLiveTranscriptMutationReducers();
         var pendingPublication = DrainPendingStreamingDeltaPublication(
             expectedEventSessionId,
             connectionOwnership);
         _lastStreamingDeltaNotificationUtc = DateTimeOffset.MinValue;
         return new TranscriptMutationPublication(
-            receiptChangeKind
-            | RefilterRoutedChildPendingState()
-            | PruneChildTaskActivitySummariesToSafeActiveTasks()
-            | pendingPublication.ChangeKind,
+            pendingPublication.ChangeKind,
             pendingPublication.CaptureTerminalBoundary);
+    }
+
+    private void ApplyLiveTranscriptMutationReducers()
+    {
+        _liveTranscriptRevision++;
+        PublishLiveTranscriptBaseline();
+        RebuildCombinedState();
+        UpdateCapabilitiesFromMessages(Messages);
+        RefreshRoutedChildPendingInteractionOrder();
+        PruneChildTaskActivitySummariesToSafeActiveTasks();
+        TryApplySubmittedPromptAssistantActivityState();
     }
 
     private TranscriptMutationPublication DrainPendingStreamingDeltaPublication(
@@ -11286,7 +11877,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             && suppliedOwnership == pendingOwnership;
         var publication = sameCurrentOwner
             ? new TranscriptMutationPublication(
-                _pendingStreamingDeltaChangeKind | OpenCodeSessionChangeKind.Transcript,
+                _pendingStreamingDeltaChangeKind,
                 _pendingStreamingDeltaTerminalBoundaryCapture)
             : default;
 
@@ -11857,24 +12448,23 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         return _activeSubmittedPromptTurn is { Accepted: true } turn && turn.MatchesMessageId(messageId);
     }
 
-    private async Task CompleteActiveSubmittedPromptSubmitAsync(
+    private async Task<OpenCodeSessionChangeKind> CompleteActiveSubmittedPromptSubmitAsync(
         string messageId,
         RuntimeEventWriteAdmission writeAdmission,
         CancellationToken cancellationToken)
     {
-        await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            EnsureEventWriteResponseOwnership(writeAdmission);
-            if (_activeSubmittedPromptTurn?.MatchesMessageId(messageId) == true)
+        var commit = await MutatePublicStateAsync(
+            () =>
             {
-                _activeSubmittedPromptTurn.MarkSubmitCompleted();
-            }
-        }
-        finally
-        {
-            _stateLock.Release();
-        }
+                EnsureEventWriteResponseOwnership(writeAdmission);
+                if (_activeSubmittedPromptTurn?.MatchesMessageId(messageId) == true)
+                {
+                    _activeSubmittedPromptTurn.MarkSubmitCompleted();
+                }
+                return true;
+            },
+            cancellationToken).ConfigureAwait(false);
+        return commit.ChangeKind;
     }
 
     private bool TryApplySubmittedPromptAssistantActivityState()
@@ -12499,21 +13089,20 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         return true;
     }
 
-    private async Task MarkLatestSubmittedPromptCancelledAsync(CancellationToken cancellationToken)
+    private async Task<OpenCodeSessionChangeKind> MarkLatestSubmittedPromptCancelledAsync(CancellationToken cancellationToken)
     {
-        await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            _cancelledPromptMessageId = _latestSubmittedPromptMessageId;
-            if (!string.IsNullOrWhiteSpace(_latestSubmittedPromptMessageId))
+        var commit = await MutatePublicStateAsync(
+            () =>
             {
-                ClearActiveSubmittedPromptTurn(_latestSubmittedPromptMessageId);
-            }
-        }
-        finally
-        {
-            _stateLock.Release();
-        }
+                _cancelledPromptMessageId = _latestSubmittedPromptMessageId;
+                if (!string.IsNullOrWhiteSpace(_latestSubmittedPromptMessageId))
+                {
+                    ClearActiveSubmittedPromptTurn(_latestSubmittedPromptMessageId);
+                }
+                return true;
+            },
+            cancellationToken).ConfigureAwait(false);
+        return commit.ChangeKind;
     }
 
     private static int GetPartInsertIndex(IReadOnlyList<string> partIds, string partId)
@@ -12852,8 +13441,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             coalescedCount,
             debounceWaitMs,
             routePlan,
-            refreshConnectionOwnership: refreshConnectionOwnership,
-            reusePersistedAlwaysApprovals: true).ConfigureAwait(false);
+            refreshConnectionOwnership: refreshConnectionOwnership).ConfigureAwait(false);
         await PublishRefreshResultAsync(result, cancellationToken).ConfigureAwait(false);
     }
 
@@ -12952,8 +13540,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 }
                 if (!HasActiveSession)
                 {
+                    var before = BeginPublicStateCommitUnderLock();
                     SetState(OpenCodeSessionState.Ready, "Runtime ready");
-                    changedKind = kind | OpenCodeSessionChangeKind.State | OpenCodeSessionChangeKind.Capabilities;
+                    changedKind = (kind & OpenCodeSessionChangeKind.SessionCatalog)
+                        | CompletePublicStateCommitUnderLock(before);
                     summaryStatus = "no-active";
                     skipRouteFanOut = true;
                     RecordDiagnosticRefresh("complete", kind, messagesBefore, Messages.Count, null);
@@ -12977,6 +13567,12 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             {
                 preflightStateLockDurationMs = Stopwatch.GetElapsedTime(preflightStateLockStarted, Stopwatch.GetTimestamp()).TotalMilliseconds;
                 _stateLock.Release();
+            }
+
+            if (skipRouteFanOut && changedKind != OpenCodeSessionChangeKind.None)
+            {
+                PublishCommittedProjectionChange(changedKind);
+                changedKind = OpenCodeSessionChangeKind.None;
             }
 
             if (!skipRouteFanOut)
@@ -13063,6 +13659,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                             }
                             try
                             {
+                                var earlyChangeKind = OpenCodeSessionChangeKind.None;
                                 var earlyMergeStateLockWaitStarted = Stopwatch.GetTimestamp();
                                 await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
                                 mergeStateLockWaitMs += Stopwatch.GetElapsedTime(earlyMergeStateLockWaitStarted, Stopwatch.GetTimestamp()).TotalMilliseconds;
@@ -13075,9 +13672,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                                             refreshConnectionOwnership)
                                         && Interlocked.Read(ref _childrenRevision) == refreshStartedChildrenRevision)
                                     {
-                                        var earlyApplyResult = ApplyChildSessionReferencesLoadResult(childrenTask.Result);
-                                        startCatalogSubscription |= earlyApplyResult.StartCatalogSubscription;
-                                        changedKind |= earlyApplyResult.ChangedKind;
+                                        var before = BeginPublicStateCommitUnderLock();
+                                        startCatalogSubscription |= ApplyChildSessionReferencesLoadResult(childrenTask.Result);
+                                        earlyChangeKind = CompletePublicStateCommitUnderLock(before);
                                     }
                                 }
                                 finally
@@ -13085,6 +13682,11 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                                     mergeStateLockDurationMs += Stopwatch.GetElapsedTime(earlyMergeStateLockStarted, Stopwatch.GetTimestamp()).TotalMilliseconds;
                                     _stateLock.Release();
                                 }
+
+                                PublishCommittedProjectionChange(
+                                    earlyChangeKind,
+                                    refreshConnectionOwnership,
+                                    sessionId);
 
                             }
                             finally
@@ -13109,6 +13711,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 }
 
                 var mergeApplicationLockAcquired = false;
+                var mergeChangeKind = OpenCodeSessionChangeKind.None;
                 if (refreshConnectionOwnership is not null && !operationApplicationLockAcquired)
                 {
                     await _eventApplicationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -13134,121 +13737,101 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                         }
                         else
                         {
-                            changedKind |= kind;
-                        if (loadedBaseline is not null)
-                        {
-                            changedKind |= loadedBaseline.ChangeKind;
-                        }
+                            var before = BeginPublicStateCommitUnderLock();
                         if (sessionInfoTask is not null
                             && Interlocked.Read(ref _sessionInfoRevision) == refreshStartedSessionInfoRevision)
                         {
                             var sessionInfo = sessionInfoTask.Result;
                             _shareUri = sessionInfo.ShareUri;
-                            changedKind |= ApplyAcceptedRevertCutoff(
+                            ApplyAcceptedRevertCutoff(
                                 sessionInfo.RevertMessageId,
                                 sessionInfo.RevertPartId,
                                 out var admitCurrentRevertBaseline);
                             admitRevertBaseline |= admitCurrentRevertBaseline;
                             Capabilities = ApplySessionScopedCapabilities(Capabilities);
-                            changedKind |= OpenCodeSessionChangeKind.Capabilities;
-                            if (UpdateTitle(sessionInfo.Title))
-                            {
-                                changedKind |= OpenCodeSessionChangeKind.Title;
-                            }
+                            _ = UpdateTitle(sessionInfo.Title);
                         }
 
-                        if (loadedMessages is not null)
-                        {
-                            changedKind |= OpenCodeSessionChangeKind.Transcript
-                                | OpenCodeSessionChangeKind.ToolActivity
-                                | OpenCodeSessionChangeKind.Capabilities;
-                        }
-
-                        changedKind |= RebuildCombinedState();
+                        RebuildCombinedState();
                         if (childrenTask is not null
                             && Interlocked.Read(ref _childrenRevision) == refreshStartedChildrenRevision)
                         {
-                            var childApplyResult = ApplyChildSessionReferencesLoadResult(childrenTask.Result);
-                            startCatalogSubscription |= childApplyResult.StartCatalogSubscription;
-                            changedKind |= childApplyResult.ChangedKind;
+                            startCatalogSubscription |= ApplyChildSessionReferencesLoadResult(childrenTask.Result);
                         }
 
-                        changedKind |= PruneChildTaskActivitySummariesToSafeActiveTasks();
+                        PruneChildTaskActivitySummariesToSafeActiveTasks();
 
                         var canApplyOperatorResults = _operatorStateRevision == refreshStartedOperatorStateRevision;
-                        var appliedOperatorResult = false;
-                        if (approvalTask is not null)
-                        {
-                            var approvalResult = approvalTask.Result;
-                            var approval = approvalResult.Active;
-                            if (canApplyOperatorResults)
-                            {
-                                changedKind |= OpenCodeSessionChangeKind.Approval | OpenCodeSessionChangeKind.State;
-                                _livePendingApproval = approval;
-                                _liveRoutedChildPendingApprovals = SelectRoutableChildApprovals(approvalResult.Requests);
-                                RefreshRoutedChildPendingInteractionOrder();
-                                appliedOperatorResult = true;
-                                shouldCaptureOperatorState |= _livePendingApproval is not null;
-                            }
-
-                            RecordPermissionRouteDiagnostic(
-                                refreshSequence,
-                                source,
-                                plan,
-                                selectedRoutes,
-                                canApplyOperatorResults ? "applied" : "discarded:operator-state-revision",
-                                approvalResult.Requests,
-                                canApplyOperatorResults ? _liveRoutedChildPendingApprovals : Array.Empty<OpenCodeApprovalRequest>());
-                        }
-
-                        if (questionTask is not null)
-                        {
-                            var question = questionTask.Result.Active;
-                            if (canApplyOperatorResults)
-                            {
-                                changedKind |= OpenCodeSessionChangeKind.Question | OpenCodeSessionChangeKind.State;
-                                _livePendingQuestion = question;
-                                _liveRoutedChildPendingQuestions = SelectRoutableChildQuestions(questionTask.Result.Requests);
-                                RefreshRoutedChildPendingInteractionOrder();
-                                appliedOperatorResult = true;
-                                shouldCaptureOperatorState |= _livePendingQuestion is not null;
-                            }
-                        }
-
-                        if (canApplyOperatorResults && (approvalTask is not null || questionTask is not null))
-                        {
-                            UpdateInteractionRequestRevisions(
-                                approvalTask?.Result.Requests,
-                                questionTask?.Result.Requests);
-                            PruneInteractionResponseClaims(
-                                approvalTask?.Result.Requests,
-                                questionTask?.Result.Requests,
-                                refreshGeneration);
-                        }
-
-                        if (appliedOperatorResult)
-                        {
-                            _operatorStateRevision++;
-                            if (approvalTask is not null
-                                && !string.Equals(source, "event-baseline", StringComparison.Ordinal))
-                            {
-                                approvalResultForReuse = approvalTask.Result;
-                                approvalReuseOperatorRevision = _operatorStateRevision;
-                            }
-                        }
-
                         // Pending operator fields and their routed order must be reflected
                         // before status derives the visible waiting state.
-                        changedKind |= RebuildCombinedState();
+                        {
+                                var appliedOperatorResult = false;
+                                if (approvalTask is not null)
+                                {
+                                    var approvalResult = approvalTask.Result;
+                                    var approval = approvalResult.Active;
+                                    if (canApplyOperatorResults)
+                                    {
+                                        _livePendingApproval = approval;
+                                        _liveRoutedChildPendingApprovals = SelectRoutableChildApprovals(approvalResult.Requests);
+                                        appliedOperatorResult = true;
+                                        shouldCaptureOperatorState |= _livePendingApproval is not null;
+                                    }
+
+                                    RecordPermissionRouteDiagnostic(
+                                        refreshSequence,
+                                        source,
+                                        plan,
+                                        selectedRoutes,
+                                        canApplyOperatorResults ? "applied" : "discarded:operator-state-revision",
+                                        approvalResult.Requests,
+                                        canApplyOperatorResults ? _liveRoutedChildPendingApprovals : Array.Empty<OpenCodeApprovalRequest>());
+                                }
+
+                                if (questionTask is not null)
+                                {
+                                    var question = questionTask.Result.Active;
+                                    if (canApplyOperatorResults)
+                                    {
+                                        _livePendingQuestion = question;
+                                        _liveRoutedChildPendingQuestions = SelectRoutableChildQuestions(questionTask.Result.Requests);
+                                        appliedOperatorResult = true;
+                                        shouldCaptureOperatorState |= _livePendingQuestion is not null;
+                                    }
+                                }
+
+                                if (canApplyOperatorResults && (approvalTask is not null || questionTask is not null))
+                                {
+                                    UpdateInteractionRequestRevisions(
+                                        approvalTask?.Result.Requests,
+                                        questionTask?.Result.Requests);
+                                    PruneInteractionResponseClaims(
+                                        approvalTask?.Result.Requests,
+                                        questionTask?.Result.Requests,
+                                        refreshGeneration);
+                                }
+
+                                if (appliedOperatorResult)
+                                {
+                                    _operatorStateRevision++;
+                                    if (reusePersistedAlwaysApprovals
+                                        && approvalTask is not null
+                                        && !string.Equals(source, "event-baseline", StringComparison.Ordinal))
+                                    {
+                                        approvalResultForReuse = approvalTask.Result;
+                                        approvalReuseOperatorRevision = _operatorStateRevision;
+                                    }
+                                }
+                        }
+                        RebuildCombinedState();
 
                         if (todoTask is not null
                             && Interlocked.Read(ref _todoRevision) == refreshStartedTodoRevision)
                         {
-                            changedKind |= OpenCodeSessionChangeKind.TaskProgress | OpenCodeSessionChangeKind.Capabilities;
                             var todoResult = todoTask.Result;
                             if (todoResult.RouteState is { } todoRouteState)
                             {
-                                SetRouteState(RuntimeRoute.TaskProgress, todoRouteState, notify: false);
+                                SetRouteState(RuntimeRoute.TaskProgress, todoRouteState);
                             }
 
                             TodoItems = todoResult.Items;
@@ -13257,47 +13840,43 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                         if (statusTask is not null
                             && Interlocked.Read(ref _statusRevision) == refreshStartedStatusRevision)
                         {
-                            changedKind |= OpenCodeSessionChangeKind.State;
-                            changedKind |= ApplyStatus(
+                            ApplyStatus(
                                 statusTask.Result,
                                 out terminalPromptMessageToPersist,
                                 out var statusCaptureTerminalBoundary,
                                 sessionId,
                                 refreshConnectionOwnership);
                             captureRefreshTerminalBoundary |= statusCaptureTerminalBoundary;
-                            if (loadedMessages is not null)
-                            {
-                                changedKind |= OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Capabilities;
-                            }
                         }
                         else if (loadedMessages is not null)
                         {
-                            changedKind |= ApplyStatus(
+                            ApplyStatus(
                                 GetCurrentUpstreamStatus(),
                                 out terminalPromptMessageToPersist,
                                 out var statusCaptureTerminalBoundary,
                                 sessionId,
                                 refreshConnectionOwnership);
                             captureRefreshTerminalBoundary |= statusCaptureTerminalBoundary;
-                            changedKind |= OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Capabilities;
                         }
                         else if (approvalTask is not null || questionTask is not null)
                         {
-                            changedKind |= ApplyStatus(
+                            ApplyStatus(
                                 GetCurrentUpstreamStatus(),
                                 out terminalPromptMessageToPersist,
                                 out var statusCaptureTerminalBoundary,
                                 sessionId,
                                 refreshConnectionOwnership);
                             captureRefreshTerminalBoundary |= statusCaptureTerminalBoundary;
-                            changedKind |= OpenCodeSessionChangeKind.State;
                         }
 
                         if (loadedMessages is not null)
                         {
                             UpdateCapabilitiesFromMessages(Messages);
-                            changedKind |= RefilterRoutedChildPendingState();
+                            RefreshRoutedChildPendingInteractionOrder();
                         }
+
+                            mergeChangeKind = (kind & OpenCodeSessionChangeKind.SessionCatalog)
+                                | CompletePublicStateCommitUnderLock(before);
 
                             summaryStatus = "complete";
                             RecordDiagnosticRefresh("complete", kind, messagesBefore, Messages.Count, null);
@@ -13308,6 +13887,11 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                         mergeStateLockDurationMs = Stopwatch.GetElapsedTime(mergeStateLockStarted, Stopwatch.GetTimestamp()).TotalMilliseconds;
                         _stateLock.Release();
                     }
+
+                    PublishCommittedProjectionChange(
+                        mergeChangeKind,
+                        refreshConnectionOwnership,
+                        sessionId);
 
                 }
                 finally
@@ -13487,7 +14071,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             publicationSessionId,
             publicationRefreshGeneration,
             refreshConnectionOwnership,
-            publishableChangeKind != OpenCodeSessionChangeKind.None && captureRefreshTerminalBoundary);
+            (summaryStatus is "complete" or "no-active")
+                && terminalRefreshException is null
+                && captureRefreshTerminalBoundary);
     }
 
     private bool IsRefreshPublicationOwnerCurrent(
@@ -13505,42 +14091,16 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             || IsCurrentEventConnectionOwnership(expectedSessionId, ownership);
     }
 
-    private async Task PublishRefreshResultAsync(
+    private Task PublishRefreshResultAsync(
         RuntimeRefreshResult result,
         CancellationToken cancellationToken)
     {
-        if (result.ChangeKind == OpenCodeSessionChangeKind.None)
+        if (result.ChangeKind != OpenCodeSessionChangeKind.None)
         {
-            return;
-        }
-
-        await _eventApplicationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-            try
-            {
-                if (!IsRefreshPublicationOwnerCurrent(
-                        result.PublicationSessionId,
-                        result.PublicationRefreshGeneration,
-                        result.ConnectionOwnership))
-                {
-                    throw new OperationCanceledException("The refresh publication owner retired before its semantic contribution could be published.");
-                }
-            }
-            finally
-            {
-                _stateLock.Release();
-            }
-
-            NotifyChanged(
+            PublishCommittedProjectionChange(
                 result.ChangeKind,
-                result.ConnectionOwnership is null ? null : result.PublicationSessionId,
-                result.ConnectionOwnership);
-        }
-        finally
-        {
-            _eventApplicationLock.Release();
+                result.ConnectionOwnership,
+                result.PublicationSessionId);
         }
 
         QueueRuntimeTerminalBoundaryCapture(
@@ -13548,19 +14108,20 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             result.ConnectionOwnership is null ? null : result.PublicationSessionId,
             result.ConnectionOwnership,
             cancellationToken);
+        return Task.CompletedTask;
     }
 
-    private (OpenCodeSessionChangeKind ChangedKind, bool StartCatalogSubscription) ApplyChildSessionReferencesLoadResult(
+    private bool ApplyChildSessionReferencesLoadResult(
         ChildSessionReferencesLoadResult childrenResult)
     {
         if (childrenResult.SessionCatalogRouteState is { } sessionCatalogRouteState)
         {
-            SetRouteState(RuntimeRoute.SessionCatalog, sessionCatalogRouteState, notify: false);
+            SetRouteState(RuntimeRoute.SessionCatalog, sessionCatalogRouteState);
         }
 
         if (childrenResult.ChildSessionsRouteState is { } childSessionRouteState)
         {
-            SetRouteState(RuntimeRoute.ChildSessions, childSessionRouteState, notify: false);
+            SetRouteState(RuntimeRoute.ChildSessions, childSessionRouteState);
         }
 
         _routeChildSessionReferences = childrenResult.References;
@@ -13570,6 +14131,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 _routeChildSessionReferences,
                 ExtractChildSessionReferences(GetVisibleLiveMessages(_liveMessages), SessionId)),
         };
+        RebuildCombinedState();
         if (childrenResult.RouteObservation is { } routeObservation
             && _serverLease?.GlobalEventHub is { } globalEventHub
             && !string.IsNullOrWhiteSpace(SessionId))
@@ -13580,16 +14142,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 childrenResult.References.Select(static child => child.SessionId),
                 routeObservation);
         }
-        var receiptChangeKind = ReconcileChildTaskAcquisitionQueue();
-
-        var changedKind = OpenCodeSessionChangeKind.Children
-            | OpenCodeSessionChangeKind.Capabilities
-            | RefilterRoutedChildPendingState()
-            | receiptChangeKind;
-        return (changedKind, childrenResult.StartCatalogSubscription);
+        return childrenResult.StartCatalogSubscription;
     }
 
-    private OpenCodeSessionChangeKind ApplyStatus(
+    private void ApplyStatus(
         UpstreamSessionStatus status,
         out OpenCodeMessage? terminalPromptMessageToPersist,
         out bool captureTerminalBoundary,
@@ -13599,7 +14155,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     {
         terminalPromptMessageToPersist = null;
         captureTerminalBoundary = false;
-        var changeKind = OpenCodeSessionChangeKind.None;
         UpdateUpstreamStatus(status);
 
         if (State == OpenCodeSessionState.Cancelling && !_upstreamBusy)
@@ -13620,13 +14175,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     interruptedRequiredPromptMessageId);
                 if (appendResult == RuntimeTerminalPromptAppendResult.Appended)
                 {
-                    var mutationPublication = ApplyLiveTranscriptMutation(
-                        expectedEventSessionId,
-                        connectionOwnership);
-                    changeKind |= mutationPublication.ChangeKind;
+                    ApplyLiveTranscriptMutationReducers();
                     captureTerminalBoundary = terminalPromptMessageToPersist is not null
-                        || mutationPublication.CaptureTerminalBoundary;
-                    changeKind |= OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Capabilities;
+                        || captureTerminalBoundary;
                 }
                 else if (appendResult == RuntimeTerminalPromptAppendResult.RequiredPromptMismatch)
                 {
@@ -13699,7 +14250,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         SetState(nextState, statusText);
-        return changeKind | OpenCodeSessionChangeKind.State;
     }
 
     private bool ShouldEvaluateIdleUnfinishedLatestUserTurnInterruption(UpstreamSessionStatus status)
@@ -13760,25 +14310,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         using var lease = await ResolveSlowLaneLimiter().AcquireAsync(cancellationToken).ConfigureAwait(false);
         slowLaneDiagnostics.Record(lease);
         return await MeasureDiagnosticRouteAsync(label, route, summaries, getItemCount).ConfigureAwait(false);
-    }
-
-    private static int GetAssistantAnswerTextLength(IReadOnlyList<OpenCodeMessage> messages)
-    {
-        return messages
-            .Where(static message => message.Role == OpenCodeMessageRole.Assistant)
-            .SelectMany(static message => message.Parts)
-            .OfType<OpenCodeTextMessagePart>()
-            .Where(static part => !part.IsSynthetic)
-            .Sum(static part => part.Text?.Length ?? 0);
-    }
-
-    private static int GetAssistantReasoningTextLength(IReadOnlyList<OpenCodeMessage> messages)
-    {
-        return messages
-            .Where(static message => message.Role == OpenCodeMessageRole.Assistant)
-            .SelectMany(static message => message.Parts)
-            .OfType<OpenCodeReasoningMessagePart>()
-            .Sum(static part => part.Text?.Length ?? 0);
     }
 
     private static string NormalizeDiagnosticRefreshSource(string source)
@@ -14517,15 +15048,22 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         CancellationToken cancellationToken)
     {
         var result = await FetchChildSessionReferencesAsync(sessionId, _routeSupport.ChildSessions, failClosed, cancellationToken).ConfigureAwait(false);
-        if (result.SessionCatalogRouteState is { } sessionCatalogRouteState)
-        {
-            SetRouteState(RuntimeRoute.SessionCatalog, sessionCatalogRouteState);
-        }
+        var routeCommit = await MutatePublicStateAsync(
+            () =>
+            {
+                if (result.SessionCatalogRouteState is { } sessionCatalogRouteState)
+                {
+                    SetRouteState(RuntimeRoute.SessionCatalog, sessionCatalogRouteState);
+                }
 
-        if (result.ChildSessionsRouteState is { } childSessionRouteState)
-        {
-            SetRouteState(RuntimeRoute.ChildSessions, childSessionRouteState);
-        }
+                if (result.ChildSessionsRouteState is { } childSessionRouteState)
+                {
+                    SetRouteState(RuntimeRoute.ChildSessions, childSessionRouteState);
+                }
+                return true;
+            },
+            cancellationToken).ConfigureAwait(false);
+        NotifyChanged(routeCommit.ChangeKind);
 
         if (result.StartCatalogSubscription)
         {
@@ -14548,10 +15086,17 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private async Task<IReadOnlyList<OpenCodeTodoItem>> LoadTodoItemsAsync(CancellationToken cancellationToken)
     {
         var result = await FetchTodoItemsAsync(SessionId, _routeSupport.TaskProgress, cancellationToken).ConfigureAwait(false);
-        if (result.RouteState is { } routeState)
-        {
-            SetRouteState(RuntimeRoute.TaskProgress, routeState);
-        }
+        var routeCommit = await MutatePublicStateAsync(
+            () =>
+            {
+                if (result.RouteState is { } routeState)
+                {
+                    SetRouteState(RuntimeRoute.TaskProgress, routeState);
+                }
+                return true;
+            },
+            cancellationToken).ConfigureAwait(false);
+        NotifyChanged(routeCommit.ChangeKind);
 
         return result.Items;
     }
@@ -14564,7 +15109,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
     }
 
-    private async Task<bool> TryApplyTodoUpdatedAsync(
+    private async Task<OpenCodeSessionChangeKind?> TryApplyTodoUpdatedAsync(
         JsonElement properties,
         string expectedEventSessionId,
         RuntimeEventConnectionOwnership connectionOwnership,
@@ -14572,7 +15117,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     {
         if (!TryGetTodoPayload(properties, out var payload))
         {
-            return false;
+            return null;
         }
 
         var todoItems = ParseTodoItems(payload);
@@ -14580,15 +15125,16 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         try
         {
             EnsureCurrentEventConnectionOwnership(expectedEventSessionId, connectionOwnership);
+            var before = BeginPublicStateCommitUnderLock();
             TodoItems = todoItems;
-            SetRouteState(RuntimeRoute.TaskProgress, OpenCodeRuntimeRouteSupport.Supported, notify: false);
+            SetRouteState(RuntimeRoute.TaskProgress, OpenCodeRuntimeRouteSupport.Supported);
             Capabilities = Capabilities with
             {
                 SupportsTaskProgress = HasActiveSession && IsRouteSupported(_routeSupport.TaskProgress),
                 TaskProgressRouteState = _routeSupport.TaskProgress,
                 TodoItems = TodoItems,
             };
-            return true;
+            return CompletePublicStateCommitUnderLock(before);
         }
         finally
         {
@@ -15038,6 +15584,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             VisibleContextHistoryRouteState = _routeSupport.VisibleContextHistory,
             CompactionRecallRouteState = _routeSupport.CompactionRecall,
             SessionCatalogRouteState = _routeSupport.SessionCatalog,
+            ProviderCatalogRouteState = bootstrapFacts.ProviderRouteState,
             AvailableModels = new ReadOnlyCollection<OpenCodeModelOption>(models.ToList()),
             CurrentModel = currentSelection,
             AvailableVariants = selected?.Variants ?? Array.Empty<string>(),
@@ -15095,7 +15642,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             agents.RouteState,
             commands.RouteState,
             provider.Models,
-            provider.ProviderDefaults,
+            provider.DefaultModel,
             agents.Agents,
             commands.Commands);
     }
@@ -15117,6 +15664,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     null,
                     credentials,
                     writeAdmission: null,
+                    dispatchReceipt: null,
                     cancellationToken: cancellationToken).ConfigureAwait(false);
             if (document is null)
             {
@@ -15129,11 +15677,19 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 return ProviderBootstrapResult.Unknown;
             }
 
-            IReadOnlyDictionary<string, string> providerDefaults;
-            var models = selectedSidecarRoute
-                ? ParseSelectedSidecarProviderModels(document.RootElement, out providerDefaults)
-                : ParseProviderModels(document.RootElement, out providerDefaults);
-            return new ProviderBootstrapResult(OpenCodeRuntimeRouteSupport.Supported, models, providerDefaults);
+            IReadOnlyList<OpenCodeModelOption> models;
+            OpenCodeModelSelection? defaultModel;
+            if (selectedSidecarRoute)
+            {
+                models = ParseSelectedSidecarProviderModels(document.RootElement, out defaultModel);
+            }
+            else
+            {
+                models = ParseProviderModels(document.RootElement, out var providerDefaults);
+                defaultModel = ResolveDefaultModel(models, providerDefaults);
+            }
+
+            return new ProviderBootstrapResult(OpenCodeRuntimeRouteSupport.Supported, models, defaultModel);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -15156,6 +15712,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 null,
                 credentials,
                 writeAdmission: null,
+                dispatchReceipt: null,
                 cancellationToken: cancellationToken).ConfigureAwait(false);
             if (document is null)
             {
@@ -15168,11 +15725,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 return AgentBootstrapResult.Unknown;
             }
 
-            var agents = document.RootElement.EnumerateArray()
+            IReadOnlyList<OpenCodeAgentOption> agents = document.RootElement.EnumerateArray()
                 .Select(ParseAgentOption)
-                .Where(agent => agent is not null)
-                .Select(agent => agent!)
-                .ToReadOnly();
+                .OfType<OpenCodeAgentOption>()
+                .ToArray();
             return new AgentBootstrapResult(OpenCodeRuntimeRouteSupport.Supported, agents);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -15196,6 +15752,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 null,
                 credentials,
                 writeAdmission: null,
+                dispatchReceipt: null,
                 cancellationToken: cancellationToken).ConfigureAwait(false);
             if (document is null)
             {
@@ -15208,11 +15765,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 return CommandBootstrapResult.Unknown;
             }
 
-            var commands = document.RootElement.EnumerateArray()
+            IReadOnlyList<OpenCodeCommandOption> commands = document.RootElement.EnumerateArray()
                 .Select(ParseCommandOption)
-                .Where(command => command is not null)
-                .Select(command => command!)
-                .ToReadOnly();
+                .OfType<OpenCodeCommandOption>()
+                .ToArray();
             return new CommandBootstrapResult(OpenCodeRuntimeRouteSupport.Supported, commands);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -15306,12 +15862,13 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private static IReadOnlyList<OpenCodeModelOption> ParseSelectedSidecarProviderModels(
         JsonElement root,
-        out IReadOnlyDictionary<string, string> providerDefaults)
+        out OpenCodeModelSelection? defaultModel)
     {
         EnsureOnlyCompactProviderProperties(root, "root", "all", "connected", "default");
         if (!root.TryGetProperty("all", out var providers) || providers.ValueKind != JsonValueKind.Array
             || !root.TryGetProperty("connected", out var connected) || connected.ValueKind != JsonValueKind.Array
-            || !root.TryGetProperty("default", out var defaults) || defaults.ValueKind != JsonValueKind.Object)
+            || !root.TryGetProperty("default", out var defaultValue)
+            || defaultValue.ValueKind is not (JsonValueKind.Object or JsonValueKind.Null))
         {
             throw new InvalidOperationException("The /provider/runtime route returned an incompatible envelope.");
         }
@@ -15326,15 +15883,13 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             }
         }
 
-        var parsedDefaults = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var property in defaults.EnumerateObject())
+        OpenCodeModelSelection? parsedDefault = null;
+        if (defaultValue.ValueKind == JsonValueKind.Object)
         {
-            var providerId = ValidateCompactIdentity(property.Name, "default provider ID");
-            var modelId = ReadRequiredCompactIdentity(property.Value, "default model ID");
-            if (!connectedProviderIds.Contains(providerId) || !parsedDefaults.TryAdd(providerId, modelId))
-            {
-                throw new InvalidOperationException("The /provider/runtime route returned incompatible provider defaults.");
-            }
+            EnsureOnlyCompactProviderProperties(defaultValue, "default model", "providerID", "modelID");
+            parsedDefault = new OpenCodeModelSelection(
+                ReadRequiredCompactIdentity(defaultValue, "providerID", "default provider ID"),
+                ReadRequiredCompactIdentity(defaultValue, "modelID", "default model ID"));
         }
 
         var parsedModels = new List<OpenCodeModelOption>();
@@ -15410,12 +15965,17 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 }
 
                 EnsureOnlyCompactProviderProperties(limit, "model limit", "context");
-                if (!limit.TryGetProperty("context", out var context)
-                    || context.ValueKind != JsonValueKind.Number
-                    || !context.TryGetInt64(out var contextWindowTokens)
-                    || contextWindowTokens <= 0)
+                long? contextWindowTokens = null;
+                if (limit.TryGetProperty("context", out var context))
                 {
-                    throw new InvalidOperationException("The /provider/runtime route returned an incompatible context limit.");
+                    if (context.ValueKind != JsonValueKind.Number
+                        || !context.TryGetInt64(out var parsedContextWindowTokens)
+                        || parsedContextWindowTokens <= 0)
+                    {
+                        throw new InvalidOperationException("The /provider/runtime route returned an incompatible context limit.");
+                    }
+
+                    contextWindowTokens = parsedContextWindowTokens;
                 }
 
                 IReadOnlyList<string> variants = Array.Empty<string>();
@@ -15465,13 +16025,14 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         if (!providerModelIds.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(connectedProviderIds)
-            || parsedDefaults.Count != connectedProviderIds.Count
-            || parsedDefaults.Any(entry => !providerModelIds.TryGetValue(entry.Key, out var modelIds) || !modelIds.Contains(entry.Value)))
+            || parsedDefault is not null
+            && (!providerModelIds.TryGetValue(parsedDefault.ProviderId, out var defaultModelIds)
+                || !defaultModelIds.Contains(parsedDefault.ModelId)))
         {
-            throw new InvalidOperationException("The /provider/runtime route returned inconsistent connected-provider defaults.");
+            throw new InvalidOperationException("The /provider/runtime route returned inconsistent connected-provider facts.");
         }
 
-        providerDefaults = parsedDefaults;
+        defaultModel = parsedDefault;
         return parsedModels.ToReadOnly();
     }
 
@@ -15508,9 +16069,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private static void EnsureOnlyCompactProviderProperties(JsonElement element, string description, params string[] allowed)
     {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var property in element.EnumerateObject())
         {
-            if (!allowed.Contains(property.Name, StringComparer.Ordinal))
+            if (!allowed.Contains(property.Name, StringComparer.Ordinal) || !seen.Add(property.Name))
             {
                 throw new InvalidOperationException($"The /provider/runtime route returned an unexpected {description} property '{property.Name}'.");
             }
@@ -15552,6 +16114,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 VisibleContextHistoryRouteState = _routeSupport.VisibleContextHistory,
                 CompactionRecallRouteState = _routeSupport.CompactionRecall,
                 SessionCatalogRouteState = _routeSupport.SessionCatalog,
+                ProviderCatalogRouteState = _routeSupport.ProviderList,
             };
         }
 
@@ -15571,6 +16134,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             VisibleContextHistoryRouteState = _routeSupport.VisibleContextHistory,
             CompactionRecallRouteState = _routeSupport.CompactionRecall,
             SessionCatalogRouteState = _routeSupport.SessionCatalog,
+            ProviderCatalogRouteState = _routeSupport.ProviderList,
             TodoItems = TodoItems,
         };
     }
@@ -15594,9 +16158,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             throw;
         }
 
-        var changeKind = OpenCodeSessionChangeKind.Transcript
-            | OpenCodeSessionChangeKind.ToolActivity
-            | OpenCodeSessionChangeKind.Capabilities;
+        var changeKind = OpenCodeSessionChangeKind.None;
         var captureTerminalBoundary = false;
         await _eventApplicationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -15609,6 +16171,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 EnsureEventWriteResponseOwnership(writeAdmission);
                 EnsureCurrentEventConnectionOwnership(expectedSessionId, connectionOwnership);
                 EnsureInitialized();
+                var before = BeginPublicStateCommitUnderLock();
                 var candidateMessages = UpsertLiveMessage(_liveMessages, parsed.Message);
 
                 _liveMessages = candidateMessages;
@@ -15619,19 +16182,19 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 {
                     MarkLivePartUpdated(parsed.Message.Id, partId);
                 }
-                SetRouteState(RuntimeRoute.VisibleContextHistory, OpenCodeRuntimeRouteSupport.Supported, notify: false);
+                SetRouteState(RuntimeRoute.VisibleContextHistory, OpenCodeRuntimeRouteSupport.Supported);
                 var mutationPublication = ApplyLiveTranscriptMutation(expectedSessionId, connectionOwnership);
                 changeKind |= mutationPublication.ChangeKind;
                 captureTerminalBoundary |= mutationPublication.CaptureTerminalBoundary;
+                changeKind |= CompletePublicStateCommitUnderLock(before);
             }
             finally
             {
                 _stateLock.Release();
             }
 
-            EnsureEventWriteResponseOwnership(writeAdmission);
-            EnsureCurrentEventConnectionOwnership(expectedSessionId, connectionOwnership);
-            NotifyChanged(changeKind, expectedSessionId, connectionOwnership);
+            EnsureCommittedChangeOwnership(writeAdmission);
+            PublishCommittedProjectionChange(changeKind, connectionOwnership, expectedSessionId);
         }
         finally
         {
@@ -15658,20 +16221,22 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             EnsureEventWriteResponseOwnership(writeAdmission);
             EnsureCurrentEventConnectionOwnership(expectedSessionId, connectionOwnership);
             await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+            var changeKind = OpenCodeSessionChangeKind.None;
             try
             {
                 EnsureEventWriteResponseOwnership(writeAdmission);
                 EnsureCurrentEventConnectionOwnership(expectedSessionId, connectionOwnership);
-                SetRouteState(RuntimeRoute.VisibleContextHistory, state, notify: false);
+                var before = BeginPublicStateCommitUnderLock();
+                SetRouteState(RuntimeRoute.VisibleContextHistory, state);
+                changeKind = CompletePublicStateCommitUnderLock(before);
             }
             finally
             {
                 _stateLock.Release();
             }
 
-            EnsureEventWriteResponseOwnership(writeAdmission);
-            EnsureCurrentEventConnectionOwnership(expectedSessionId, connectionOwnership);
-            NotifyChanged(OpenCodeSessionChangeKind.Capabilities, expectedSessionId, connectionOwnership);
+            EnsureCommittedChangeOwnership(writeAdmission);
+            PublishCommittedProjectionChange(changeKind, connectionOwnership, expectedSessionId);
         }
         finally
         {
@@ -15739,7 +16304,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         SetRouteState(RuntimeRoute.CommandList, OpenCodeRuntimeRouteSupport.Unsupported);
     }
 
-    private void SetRouteState(RuntimeRoute route, OpenCodeRuntimeRouteSupport state, bool notify = true)
+    private void SetRouteState(RuntimeRoute route, OpenCodeRuntimeRouteSupport state)
     {
         if (!_routeSupport.Set(route, state))
         {
@@ -15747,10 +16312,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         Capabilities = ApplySessionScopedCapabilities(Capabilities);
-        if (notify)
-        {
-            NotifyChanged(OpenCodeSessionChangeKind.Capabilities);
-        }
     }
 
     private static bool IsRouteSupported(OpenCodeRuntimeRouteSupport state)
@@ -16010,17 +16571,17 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private sealed record ProviderBootstrapResult(
         OpenCodeRuntimeRouteSupport RouteState,
         IReadOnlyList<OpenCodeModelOption> Models,
-        IReadOnlyDictionary<string, string> ProviderDefaults)
+        OpenCodeModelSelection? DefaultModel)
     {
         public static ProviderBootstrapResult Unsupported { get; } = new(
             OpenCodeRuntimeRouteSupport.Unsupported,
             Array.Empty<OpenCodeModelOption>(),
-            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
+            null);
 
         public static ProviderBootstrapResult Unknown { get; } = new(
             OpenCodeRuntimeRouteSupport.Unknown,
             Array.Empty<OpenCodeModelOption>(),
-            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
+            null);
     }
 
     private sealed record AgentBootstrapResult(
@@ -16560,6 +17121,17 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         return selected is null ? null : new OpenCodeModelSelection(selected.ProviderId, selected.ModelId);
     }
 
+    private static OpenCodeModelSelection? ResolveDefaultModel(
+        IReadOnlyList<OpenCodeModelOption> models,
+        OpenCodeModelSelection? defaultModel)
+    {
+        var selected = defaultModel is null
+            ? null
+            : models.FirstOrDefault(model => IsSameModel(model, defaultModel));
+        selected ??= models.FirstOrDefault();
+        return selected is null ? null : new OpenCodeModelSelection(selected.ProviderId, selected.ModelId);
+    }
+
     private void UpdateCapabilitiesFromMessages(IReadOnlyList<OpenCodeMessage> messages)
     {
         var visibleLiveMessages = GetVisibleLiveMessages(_liveMessages);
@@ -16589,6 +17161,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             VisibleContextHistoryRouteState = _routeSupport.VisibleContextHistory,
             CompactionRecallRouteState = _routeSupport.CompactionRecall,
             SessionCatalogRouteState = _routeSupport.SessionCatalog,
+            ProviderCatalogRouteState = _routeSupport.ProviderList,
             SupportsStagedContext = Capabilities.SupportsStagedContext,
             TodoItems = HasActiveSession ? TodoItems : Array.Empty<OpenCodeTodoItem>(),
         };
@@ -16634,7 +17207,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         return ResolveAvailableModelSelection(
-            ResolveDefaultModel(capabilities.AvailableModels, _runtimeBootstrapFacts.ProviderDefaults),
+            ResolveDefaultModel(capabilities.AvailableModels, _runtimeBootstrapFacts.DefaultModel),
             capabilities.AvailableModels);
     }
 
@@ -16677,15 +17250,20 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         return new OpenCodeModelSelection(selected.ProviderId, selected.ModelId, variant);
     }
 
-    private OpenCodeSessionChangeKind RebuildCombinedState()
+    private void RebuildCombinedState(bool activeSessionDeleted = false)
     {
         var visibleLiveMessages = GetVisibleLiveMessages(_liveMessages);
         var visibleMessages = _localPresentationMessages.Count == 0
             ? visibleLiveMessages
             : visibleLiveMessages.Concat(_localPresentationMessages).ToReadOnly();
-        Messages = visibleMessages.Count == 0
+        var combinedMessages = visibleMessages.Count == 0
             ? Array.Empty<OpenCodeMessage>()
             : NormalizeRetryMessageActions(new ReadOnlyCollection<OpenCodeMessage>(visibleMessages.ToList()));
+        Messages = activeSessionDeleted
+            ? combinedMessages
+                .Select(static message => message with { AvailableActions = OpenCodeMessageActionAvailability.None })
+                .ToReadOnly()
+            : combinedMessages;
         var pendingApproval = _restoredPendingApproval ?? _livePendingApproval;
         var pendingQuestion = _restoredPendingQuestion ?? _livePendingQuestion;
         PendingApproval = pendingApproval is not null
@@ -16696,24 +17274,21 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             && IsInteractionVisible(pendingQuestion.MessageId, pendingQuestion.ToolCallId)
                 ? pendingQuestion
                 : null;
-        ToolActivities = ExtractToolActivities(Messages);
-        var changeKind = ReconcileChildTaskAcquisitionQueue() | RefilterRoutedChildPendingState();
-        if (RebuildChildTaskActivitySummaries())
-        {
-            changeKind |= OpenCodeSessionChangeKind.ToolActivity;
-        }
-        return changeKind;
+        ToolActivities = activeSessionDeleted
+            ? Array.Empty<OpenCodeToolActivity>()
+            : ExtractToolActivities(Messages);
+        ReconcileChildTaskAcquisitionQueue();
+        RefreshRoutedChildPendingInteractionOrder();
+        _ = RebuildChildTaskActivitySummaries();
     }
 
-    private OpenCodeSessionChangeKind ClearActiveSessionState()
+    private void ClearActiveSessionState()
     {
         CancelGlobalConnectionBaselineOwner();
         RetireTranscriptAcquisitionsForSessionChange();
         RetireTranscriptPresentationForSessionChange();
-        ClearInitialBaselineContribution();
         CancelAllChildTaskAcquisition();
         _childTaskParentGeneration++;
-        ClearVerifiedCompletedTaskReceipts();
         _refreshGeneration++;
         SessionId = string.Empty;
         TranscriptBaseline = OpenCodeTranscriptBaseline.Empty;
@@ -16759,7 +17334,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             _attemptedInteractionResponses.Clear();
             _interactionRequestRevisions.Clear();
         }
-        ClearRoutedChildPendingState();
         ClearChildTaskActivitySummaries();
         _restoredPendingApproval = null;
         _restoredPendingQuestion = null;
@@ -16767,10 +17341,11 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         _lastAutosaveFingerprint = null;
         TodoItems = Array.Empty<OpenCodeTodoItem>();
         ClearTrackedStagedContexts();
-        var receiptChangeKind = RebuildCombinedState();
+        ClearVerifiedCompletedTaskReceipts();
+        ClearRoutedChildPendingState();
+        RebuildCombinedState();
         Capabilities = ApplySessionScopedCapabilities(Capabilities);
         SetState(OpenCodeSessionState.Ready, "Runtime ready");
-        return receiptChangeKind;
     }
 
     private IReadOnlyList<OpenCodeMessage> NormalizeRetryMessageActions(IReadOnlyList<OpenCodeMessage> messages)
@@ -16799,20 +17374,19 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         return changed ? normalized.ToReadOnly() : messages;
     }
 
-    private OpenCodeSessionChangeKind ResetRestoredState()
+    private void ResetRestoredState()
     {
         _restoredPendingApproval = null;
         _restoredPendingQuestion = null;
         _localPresentationMessages = Array.Empty<OpenCodeMessage>();
         ClearRoutedChildPendingState();
-        return RebuildCombinedState();
+        RebuildCombinedState();
     }
 
     private void ClearRoutedChildPendingState()
     {
         _liveRoutedChildPendingApprovals = Array.Empty<OpenCodeApprovalRequest>();
         _liveRoutedChildPendingQuestions = Array.Empty<OpenCodeQuestionRequest>();
-        _liveRoutedChildPendingInteractionOrder = Array.Empty<RuntimeRoutedPendingInteraction>();
     }
 
     private void ClearChildTaskActivitySummaries()
@@ -17004,9 +17578,13 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private void NotifyChanged(
         OpenCodeSessionChangeKind kind,
         string? expectedEventSessionId = null,
-        RuntimeEventConnectionOwnership? connectionOwnership = null,
-        bool deliverAfterConnectionRetirement = false)
+        RuntimeEventConnectionOwnership? connectionOwnership = null)
     {
+        if (kind == OpenCodeSessionChangeKind.None)
+        {
+            return;
+        }
+
         var notificationSessionId = expectedEventSessionId;
         if (notificationSessionId is null && HasActiveSession)
         {
@@ -17019,15 +17597,13 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 null,
                 kind,
                 notificationSessionId,
-                ownership,
-                deliverAfterConnectionRetirement)
+                ownership)
             : new ChangedObserverNotification(
                 kind,
                 notificationSessionId,
                 OpenCodeSessionChangeKind.None,
                 null,
-                null,
-                false);
+                null);
         lock (_notificationSuppressionSync)
         {
             if (_notificationSuppressionCount > 0)
@@ -17042,7 +17618,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         PublishChangedObservers(notification);
     }
 
-    private IReadOnlyList<ChangedObserverDequeueSettlement> NotifyChangedAndCaptureDequeue(
+    private IReadOnlyList<ChangedObserverReservation> NotifyChangedAndReserveAfterDequeue(
         OpenCodeSessionChangeKind kind,
         string expectedEventSessionId,
         RuntimeEventConnectionOwnership connectionOwnership)
@@ -17052,8 +17628,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             null,
             kind,
             expectedEventSessionId,
-            connectionOwnership,
-            DeliverOwnedAfterConnectionRetirement: false);
+            connectionOwnership);
         lock (_notificationSuppressionSync)
         {
             if (_notificationSuppressionCount > 0)
@@ -17061,25 +17636,106 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 _suppressedChangedNotification = _suppressedChangedNotification is { } suppressed
                     ? MergeChangedNotifications(suppressed, notification)
                     : notification;
-                return Array.Empty<ChangedObserverDequeueSettlement>();
+                return Array.Empty<ChangedObserverReservation>();
             }
         }
 
-        ChangedObserverRegistration[] snapshot;
         lock (_observerRegistrationSync)
         {
-            snapshot = _changedObservers.ToArray();
+            var reservations = new List<ChangedObserverReservation>(_changedObservers.Count);
+            foreach (var registration in _changedObservers)
+            {
+                var reservation = registration.Lane.PublishAndReserveAfterDequeue(notification);
+                if (reservation is not null)
+                {
+                    reservations.Add(new ChangedObserverReservation(reservation));
+                }
+            }
+            return reservations;
+        }
+    }
+
+    private IReadOnlyList<ChangedObserverReservation> ReserveChangedObserversAfterPendingDequeue(
+        string expectedEventSessionId,
+        RuntimeEventConnectionOwnership connectionOwnership)
+    {
+        lock (_eventLoopSync)
+        {
+            if (!IsCurrentEventLoopSessionLocked(expectedEventSessionId, connectionOwnership.EventLoopGeneration))
+            {
+                throw new OperationCanceledException("The committed projection belongs to a retired Runtime session generation.");
+            }
+
+            lock (_globalConnectionBaselineSync)
+            {
+                if (_globalConnectionBaselineOwner is not { } owner
+                    || !owner.Matches(expectedEventSessionId, connectionOwnership.EventLoopGeneration)
+                    || owner.Cancellation.IsCancellationRequested)
+                {
+                    throw new OperationCanceledException("The committed projection publication owner retired before observer reservation.");
+                }
+
+                if (owner.InitialPublicationPending)
+                {
+                    return Array.Empty<ChangedObserverReservation>();
+                }
+
+                lock (_observerRegistrationSync)
+                {
+                    var reservations = new List<ChangedObserverReservation>(_changedObservers.Count);
+                    foreach (var registration in _changedObservers)
+                    {
+                        var reservation = registration.Lane.ReserveAfterPendingDequeue();
+                        if (reservation is not null)
+                        {
+                            reservations.Add(new ChangedObserverReservation(reservation));
+                        }
+                    }
+                    return reservations;
+                }
+            }
+        }
+    }
+
+    private IReadOnlyList<ChangedObserverReservation> PublishCommittedProjectionChangeAndReserveAfterDequeue(
+        OpenCodeSessionChangeKind contribution,
+        string expectedSessionId,
+        RuntimeEventConnectionOwnership ownership)
+    {
+        if (contribution == OpenCodeSessionChangeKind.None)
+        {
+            return Array.Empty<ChangedObserverReservation>();
         }
 
-        return snapshot
-            .Select(registration => new ChangedObserverDequeueSettlement(
-                registration,
-                registration.Lane.PublishAndWaitForDequeueAsync(notification)))
-            .ToArray();
+        lock (_eventLoopSync)
+        {
+            if (!IsCurrentEventLoopSessionLocked(expectedSessionId, ownership.EventLoopGeneration))
+            {
+                throw new OperationCanceledException("The committed projection belongs to a retired Runtime session generation.");
+            }
+
+            lock (_globalConnectionBaselineSync)
+            {
+                if (_globalConnectionBaselineOwner is not { } owner
+                    || !owner.Matches(expectedSessionId, ownership.EventLoopGeneration)
+                    || owner.Cancellation.IsCancellationRequested)
+                {
+                    throw new OperationCanceledException("The committed projection publication owner retired before observer enqueue.");
+                }
+
+                if (owner.InitialPublicationPending)
+                {
+                    owner.InitialContribution |= contribution;
+                    return Array.Empty<ChangedObserverReservation>();
+                }
+
+                return NotifyChangedAndReserveAfterDequeue(contribution, expectedSessionId, ownership);
+            }
+        }
     }
 
     private void PublishChangedAfterDequeue(
-        IReadOnlyList<ChangedObserverDequeueSettlement> settlements,
+        IReadOnlyList<ChangedObserverReservation> reservations,
         OpenCodeSessionChangeKind kind,
         string expectedEventSessionId,
         RuntimeEventConnectionOwnership connectionOwnership)
@@ -17089,23 +17745,46 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             null,
             kind,
             expectedEventSessionId,
-            connectionOwnership,
-            DeliverOwnedAfterConnectionRetirement: false);
-        foreach (var settlement in settlements)
+            connectionOwnership);
+        foreach (var reservation in reservations)
         {
-            _ = PublishChangedAfterDequeueAsync(settlement, notification);
+            _ = PublishChangedAfterDequeueAsync(reservation, notification);
         }
     }
 
-    private static async Task PublishChangedAfterDequeueAsync(
-        ChangedObserverDequeueSettlement settlement,
+    private async Task PublishChangedAfterDequeueAsync(
+        ChangedObserverReservation reservation,
         ChangedObserverNotification notification)
     {
-        await settlement.Dequeued.ConfigureAwait(false);
-        settlement.Registration.Lane.Publish(notification);
+        try
+        {
+            await reservation.Reservation.Dequeued.ConfigureAwait(false);
+            if (notification.Ownership is { } ownership
+                && IsOwnedChangedContributionValid(notification.OwnedExpectedSessionId, ownership))
+            {
+                reservation.Reservation.Fulfill(notification);
+            }
+        }
+        finally
+        {
+            reservation.Reservation.Release();
+        }
     }
 
-    private ChangedObserverNotification MergeChangedNotifications(
+    private static void ReleaseChangedReservations(IReadOnlyList<ChangedObserverReservation>? reservations)
+    {
+        if (reservations is null)
+        {
+            return;
+        }
+
+        foreach (var reservation in reservations)
+        {
+            reservation.Reservation.Release();
+        }
+    }
+
+    private static ChangedObserverNotification MergeChangedNotifications(
         ChangedObserverNotification pending,
         ChangedObserverNotification incoming)
     {
@@ -17119,8 +17798,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 neutralKind |= incoming.NeutralKind;
                 neutralSessionId = incoming.NeutralExpectedSessionId;
             }
-            else if (!IsNeutralChangedNotificationValid(neutralSessionId)
-                     || IsNeutralChangedNotificationValid(incoming.NeutralExpectedSessionId))
+            else
             {
                 neutralKind = incoming.NeutralKind;
                 neutralSessionId = incoming.NeutralExpectedSessionId;
@@ -17130,29 +17808,28 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         var ownedKind = pending.OwnedKind;
         var ownedSessionId = pending.OwnedExpectedSessionId;
         var ownership = pending.Ownership;
-        var deliverAfterRetirement = pending.DeliverOwnedAfterConnectionRetirement;
         if (incoming.OwnedKind != OpenCodeSessionChangeKind.None
             && incoming.Ownership is { } incomingOwnership)
         {
             if (ownership is { } pendingOwnership
-                && pendingOwnership == incomingOwnership
+                && pendingOwnership.EventLoopGeneration == incomingOwnership.EventLoopGeneration
                 && string.Equals(ownedSessionId, incoming.OwnedExpectedSessionId, StringComparison.Ordinal))
             {
                 ownedKind |= incoming.OwnedKind;
-                deliverAfterRetirement |= incoming.DeliverOwnedAfterConnectionRetirement;
+                if (incomingOwnership.ConnectionEpoch > pendingOwnership.ConnectionEpoch)
+                {
+                    ownership = incomingOwnership;
+                }
             }
             else if (ShouldReplaceOwnedChangedContribution(
                          ownedSessionId,
                          ownership,
-                         deliverAfterRetirement,
                          incoming.OwnedExpectedSessionId,
-                         incomingOwnership,
-                         incoming.DeliverOwnedAfterConnectionRetirement))
+                         incomingOwnership))
             {
                 ownedKind = incoming.OwnedKind;
                 ownedSessionId = incoming.OwnedExpectedSessionId;
                 ownership = incomingOwnership;
-                deliverAfterRetirement = incoming.DeliverOwnedAfterConnectionRetirement;
             }
         }
 
@@ -17161,65 +17838,49 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             neutralSessionId,
             ownedKind,
             ownedSessionId,
-            ownership,
-            deliverAfterRetirement);
+            ownership);
     }
 
-    private bool ShouldReplaceOwnedChangedContribution(
+    private static bool ShouldReplaceOwnedChangedContribution(
         string? pendingSessionId,
         RuntimeEventConnectionOwnership? pendingOwnership,
-        bool pendingTerminal,
         string? incomingSessionId,
-        RuntimeEventConnectionOwnership incomingOwnership,
-        bool incomingTerminal)
+        RuntimeEventConnectionOwnership incomingOwnership)
     {
         if (pendingOwnership is null)
         {
             return true;
         }
 
-        var pendingIsValid = IsOwnedChangedContributionValid(
-            pendingSessionId,
-            pendingOwnership.Value,
-            pendingTerminal);
-        var incomingIsValid = IsOwnedChangedContributionValid(
-            incomingSessionId,
-            incomingOwnership,
-            incomingTerminal);
-        if (pendingIsValid != incomingIsValid)
-        {
-            return incomingIsValid;
-        }
-        if (pendingIsValid)
-        {
-            return false;
-        }
-
         var generationComparison = incomingOwnership.EventLoopGeneration.CompareTo(
             pendingOwnership.Value.EventLoopGeneration);
         return generationComparison > 0
             || generationComparison == 0
-            && incomingOwnership.ConnectionEpoch > pendingOwnership.Value.ConnectionEpoch;
+            && (incomingOwnership.ConnectionEpoch > pendingOwnership.Value.ConnectionEpoch
+                || incomingOwnership.ConnectionEpoch == pendingOwnership.Value.ConnectionEpoch
+                && !string.Equals(pendingSessionId, incomingSessionId, StringComparison.Ordinal));
     }
 
     private bool IsNeutralChangedNotificationValid(string? expectedSessionId)
     {
-        return !_disposed
-            && Volatile.Read(ref _disposeStarted) == 0
-            && (expectedSessionId is null
-                ? !HasActiveSession
-                : string.Equals(SessionId, expectedSessionId, StringComparison.Ordinal));
+        var sessionId = _disposed ? _frozenNotificationSessionId : HasActiveSession ? SessionId : null;
+        return expectedSessionId is null
+            ? sessionId is null
+            : string.Equals(sessionId, expectedSessionId, StringComparison.Ordinal);
     }
 
     private bool IsOwnedChangedContributionValid(
         string? expectedSessionId,
-        RuntimeEventConnectionOwnership ownership,
-        bool deliverAfterConnectionRetirement)
+        RuntimeEventConnectionOwnership ownership)
     {
-        return expectedSessionId is { } sessionId
-            && (IsCurrentEventConnectionOwnership(sessionId, ownership)
-                || deliverAfterConnectionRetirement
-                && IsCurrentRetiredEventConnectionNotification(sessionId, ownership));
+        lock (_eventLoopSync)
+        {
+            var currentSessionId = _disposed ? _frozenNotificationSessionId : HasActiveSession ? SessionId : null;
+            var generation = _disposed ? _frozenNotificationEventLoopGeneration : _eventLoopGeneration;
+            return expectedSessionId is { } ownedSessionId
+                && string.Equals(currentSessionId, ownedSessionId, StringComparison.Ordinal)
+                && ownership.EventLoopGeneration == generation;
+        }
     }
 
     private void DispatchChangedNotification(
@@ -17232,8 +17893,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         if (notification.Ownership is { } ownership
             && IsOwnedChangedContributionValid(
                 notification.OwnedExpectedSessionId,
-                ownership,
-                notification.DeliverOwnedAfterConnectionRetirement))
+                ownership))
         {
             kind |= notification.OwnedKind;
         }
@@ -17282,15 +17942,12 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private void PublishChangedObservers(ChangedObserverNotification notification)
     {
-        ChangedObserverRegistration[] snapshot;
         lock (_observerRegistrationSync)
         {
-            snapshot = _changedObservers.ToArray();
-        }
-
-        foreach (var registration in snapshot)
-        {
-            registration.Lane.Publish(notification);
+            foreach (var registration in _changedObservers)
+            {
+                registration.Lane.Publish(notification);
+            }
         }
     }
 
@@ -17301,19 +17958,16 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         RuntimeEventConnectionOwnership? connectionOwnership = null)
         where TArgs : EventArgs
     {
-        ObserverRegistration<TArgs>[] snapshot;
         lock (_observerRegistrationSync)
         {
-            snapshot = registrations.ToArray();
-        }
-
-        foreach (var registration in snapshot)
-        {
-            registration.Lane.Publish(new RuntimeObserverNotification<TArgs>(
-                args,
-                expectedEventSessionId,
-                connectionOwnership,
-                DeliverAfterConnectionRetirement: false));
+            foreach (var registration in registrations)
+            {
+                registration.Lane.Publish(new RuntimeObserverNotification<TArgs>(
+                    args,
+                    expectedEventSessionId,
+                    connectionOwnership,
+                    DeliverAfterConnectionRetirement: false));
+            }
         }
     }
 
@@ -17322,15 +17976,12 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         RuntimeObserverNotification<TArgs> notification)
         where TArgs : EventArgs
     {
-        ObserverRegistration<TArgs>[] snapshot;
         lock (_observerRegistrationSync)
         {
-            snapshot = registrations.ToArray();
-        }
-
-        foreach (var registration in snapshot)
-        {
-            registration.Lane.Publish(notification);
+            foreach (var registration in registrations)
+            {
+                registration.Lane.Publish(notification);
+            }
         }
     }
 
@@ -17389,12 +18040,13 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         removed?.Lane.Stop();
     }
 
-    private void StopObservers()
+    private void CompleteObservers()
     {
         ChangedObserverRegistration[] changed;
         ObserverRegistration<OpenCodeSessionCatalogInvalidatedEventArgs>[] catalog;
         lock (_observerRegistrationSync)
         {
+            _observerRegistrationClosed = true;
             changed = _changedObservers.ToArray();
             catalog = _catalogObservers.ToArray();
             _changedObservers.Clear();
@@ -17403,12 +18055,12 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
         foreach (var registration in changed)
         {
-            registration.Lane.Stop();
+            registration.Lane.Complete();
         }
 
         foreach (var registration in catalog)
         {
-            registration.Lane.Stop();
+            registration.Lane.Complete();
         }
     }
 
@@ -17869,7 +18521,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         long RefreshGeneration,
         long RequestRevision);
 
-    private readonly record struct InteractionRevisionState(string Fingerprint, long Revision);
+    private readonly record struct InteractionRevisionState(string Fingerprint, long Revision, bool Terminal);
 
     private sealed class RuntimeTerminalEventException(string message, bool activeSessionDeleted) : Exception(message)
     {
@@ -17891,23 +18543,39 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private sealed class GlobalConnectionBaselineOwner(
         string sessionId,
         long eventLoopGeneration,
-        long connectionEpoch,
         CancellationTokenSource cancellation)
     {
         public string SessionId { get; } = sessionId;
 
         public long EventLoopGeneration { get; } = eventLoopGeneration;
 
+        public CancellationTokenSource Cancellation { get; } = cancellation;
+
+        public OpenCodeSessionChangeKind InitialContribution { get; set; }
+
+        public bool InitialPublicationPending { get; set; } = true;
+
+        public bool InitialBaselineApplied { get; set; }
+
+        public bool InitialBaselineCommitted { get; set; }
+
+        public bool Matches(string candidateSessionId, long candidateGeneration) =>
+            string.Equals(SessionId, candidateSessionId, StringComparison.Ordinal)
+            && EventLoopGeneration == candidateGeneration;
+    }
+
+    private sealed class GlobalConnectionBaselineAcquisition(
+        GlobalConnectionBaselineOwner owner,
+        long connectionEpoch,
+        CancellationTokenSource cancellation)
+    {
+        public GlobalConnectionBaselineOwner Owner { get; } = owner;
+
         public long ConnectionEpoch { get; } = connectionEpoch;
 
         public CancellationTokenSource Cancellation { get; } = cancellation;
 
         public Task Task { get; set; } = System.Threading.Tasks.Task.CompletedTask;
-
-        public bool Matches(string candidateSessionId, long candidateGeneration, long candidateEpoch) =>
-            string.Equals(SessionId, candidateSessionId, StringComparison.Ordinal)
-            && EventLoopGeneration == candidateGeneration
-            && ConnectionEpoch == candidateEpoch;
     }
 
     private sealed record ObserverRegistration<TArgs>(
@@ -17919,17 +18587,15 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         EventHandler<OpenCodeSessionChangedEventArgs> Handler,
         BoundedSemanticObserverLane<ChangedObserverNotification> Lane);
 
-    private sealed record ChangedObserverDequeueSettlement(
-        ChangedObserverRegistration Registration,
-        Task Dequeued);
+    private sealed record ChangedObserverReservation(
+        BoundedSemanticObserverLane<ChangedObserverNotification>.AfterDequeueReservation Reservation);
 
     private sealed record ChangedObserverNotification(
         OpenCodeSessionChangeKind NeutralKind,
         string? NeutralExpectedSessionId,
         OpenCodeSessionChangeKind OwnedKind,
         string? OwnedExpectedSessionId,
-        RuntimeEventConnectionOwnership? Ownership,
-        bool DeliverOwnedAfterConnectionRetirement);
+        RuntimeEventConnectionOwnership? Ownership);
 
     private sealed record RuntimeObserverNotification<TArgs>(
         TArgs Args,
@@ -17991,6 +18657,71 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         string PartsFingerprint);
 
     private sealed record StagedContextPart(string Type, string Text, string? Label);
+
+    private sealed class StagedContextCoordinator
+    {
+        public string? SessionId { get; set; }
+        public long LifetimeGeneration { get; set; }
+        public long EvidenceSequence { get; set; }
+        public long LastListEvidenceSequence { get; set; }
+        public Dictionary<string, StagedContextMeasurement> Confirmed { get; } = new(StringComparer.Ordinal);
+        public List<StagedOperationReceipt> Receipts { get; } = [];
+
+        public void Clear()
+        {
+            SessionId = null;
+            LifetimeGeneration = 0;
+            EvidenceSequence = 0;
+            LastListEvidenceSequence = 0;
+            Confirmed.Clear();
+            Receipts.Clear();
+        }
+    }
+
+    private sealed class StagedOperationReceipt(
+        StagedOperationKind kind,
+        string sessionId,
+        long lifetimeGeneration,
+        long operationSequence,
+        RuntimeEventConnectionOwnership connectionOwnership,
+        string? promptMessageId,
+        IReadOnlyDictionary<string, StagedContextMeasurement> captured,
+        IReadOnlyDictionary<string, StagedContextMeasurement>? before,
+        IReadOnlyDictionary<string, StagedContextMeasurement>? expected)
+    {
+        public StagedOperationKind Kind { get; } = kind;
+        public string SessionId { get; } = sessionId;
+        public long LifetimeGeneration { get; } = lifetimeGeneration;
+        public long OperationSequence { get; } = operationSequence;
+        public RuntimeEventConnectionOwnership ConnectionOwnership { get; } = connectionOwnership;
+        public string? PromptMessageId { get; } = promptMessageId;
+        public IReadOnlyDictionary<string, StagedContextMeasurement> Captured { get; } =
+            new Dictionary<string, StagedContextMeasurement>(captured, StringComparer.Ordinal);
+        public IReadOnlyDictionary<string, StagedContextMeasurement>? Before { get; } = before is null
+            ? null
+            : new Dictionary<string, StagedContextMeasurement>(before, StringComparer.Ordinal);
+        public IReadOnlyDictionary<string, StagedContextMeasurement>? Expected { get; } = expected is null
+            ? null
+            : new Dictionary<string, StagedContextMeasurement>(expected, StringComparer.Ordinal);
+        public StagedReceiptPhase Phase { get; set; } = StagedReceiptPhase.Dispatching;
+        public bool Dispatched { get; private set; }
+        public long? MessageEvidenceSequence { get; set; }
+        public long? AssistantEvidenceSequence { get; set; }
+        public long? BusyEvidenceSequence { get; set; }
+        public string? AssistantCandidateId { get; set; }
+        public bool EvidenceContradictory { get; set; }
+
+        public void MarkDispatched()
+        {
+            Dispatched = true;
+        }
+    }
+
+    private sealed class PromptAdmissionOutcomeUnknownException(string message, Exception innerException)
+        : InvalidOperationException(message, innerException);
+
+    private sealed class StagedMutationOutcomeUnknownException(string message, Exception? innerException = null)
+        : InvalidOperationException(message, innerException);
 }
 
 internal static class ReadOnlyCollectionExtensions

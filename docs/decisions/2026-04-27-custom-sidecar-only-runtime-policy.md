@@ -6,7 +6,7 @@ Date: 2026-04-27
 
 OpenCodeAvalonia's built-in runtime path must use the repo-recorded custom OpenCode fork sidecar only.
 
-Supersession note: `docs/decisions/2026-07-16-exact-dev-sidecar-immutable-launch.md` selects only stamped dev `1.16.2-avalonia.dev` at the exact repo-pinned source commit. The earlier release identity and explicit source-launch lane are historical and no longer accepted.
+Supersession note: `docs/decisions/2026-07-16-exact-dev-sidecar-immutable-launch.md` selects only stamped dev `1.18.13-avalonia.dev` at the exact repo-pinned source commit. The earlier release identity and explicit source-launch lane are historical and no longer accepted.
 
 Official `anomalyco/opencode` sidecars are no longer a supported fallback, compatibility path, cache download target, or acceptable app-local/override artifact for this repository's built-in runtime. If a valid custom sidecar cannot be resolved, startup must fail loudly.
 
@@ -15,7 +15,7 @@ This policy is now narrowed by `docs/decisions/2026-05-03-repo-sidecar-version-l
 ## Required Barriers
 
 - Resolver metadata must identify the custom fork artifact line and must not point at `anomalyco/opencode` as a default release source.
-- Resolved sidecar binaries must carry the exact repo-selected stamped development identity `1.16.2-avalonia.dev`; custom-family prefixes, arbitrary suffixes, release-version-only artifacts, and version output do not establish support.
+- Resolved sidecar binaries must carry the exact repo-selected stamped development identity `1.18.13-avalonia.dev`; custom-family prefixes, arbitrary suffixes, release-version-only artifacts, and version output do not establish support.
 - The exact official version `1.16.2` is invalid even when an executable exists in override, app-local, or old cache-shaped locations.
 - The runtime must not download official assets or reuse official runtime caches.
 - Selected dev sidecars must have `opencode-dev-sidecar.stamp.json` with matching RID, version, parent gitlink, upstream commit, and executable hash before launch.

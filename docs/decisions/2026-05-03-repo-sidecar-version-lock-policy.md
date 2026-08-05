@@ -4,20 +4,19 @@ Date: 2026-05-03
 
 ## Status
 
-Accepted and narrowed by `docs/decisions/2026-07-16-exact-dev-sidecar-immutable-launch.md`. The selected gitlink and both operational pins now identify local upstream commit `8befb640f9a903576f4c9586ed49fc813ade60f1`; the only accepted built-in identity is stamped dev `1.16.2-avalonia.dev`. Earlier selected commits and the release identity remain historical evidence, not current resolver acceptance. The policy remains a 1:1 version/source/hash lock, not dynamic sidecar negotiation.
+Accepted and narrowed by `docs/decisions/2026-07-16-exact-dev-sidecar-immutable-launch.md`. The selected gitlink and both operational pins now identify upstream commit `b3b75ad85bd72f47922da996184b27e46a02e531`; the built-in identity remains stamped dev `1.18.13-avalonia.dev`, and the active permission-lifecycle ledger owns the committed-parent exact selected-artifact proof gate. Until that gate is recorded complete, every earlier executable hash remains historical evidence rather than current resolver acceptance proof. The policy remains a 1:1 version/source/hash lock, not dynamic sidecar negotiation.
 
-## Historical Evidence
+## Historical Evidence From Earlier Selected Identities
 
-- The following evidence belongs to the earlier published candidates named in this section. It is retained as history and is not current proof for the selected `8befb640f9a903576f4c9586ed49fc813ade60f1` identity.
-- Both parent commits are published and retain their separately recorded source, deterministic, selected-artifact, fast-suite, and risk evidence; that evidence is not attributed to a later merge or selected-source commit.
-- The resumed-Task candidate passed its deterministic Runtime/Controls suites, selected-sidecar 54/54 risk group, and one approved real-provider fresh/resumed observation before integration.
-- Exact combined-source proof for `fa96147280336cf82c3d5befdb13f8a9571e84b8` passed: the solution build produced 0 warnings/errors, the canonical fast suite passed 2,270 with four Windows-only skips, `Risk=RuntimeSidecar` passed 54/54, and `Risk=TranscriptScroll` passed 18/18. The selected executable SHA-256 is `5d2d0d002b528e5fee2e853e404ebcf4e71880677d86e4d54840cc6bb3fdf230`; its stamp SHA-256 is `678270d2f7f65f6e27ffbc52c3088e48e9ff50c54f2be6bb41745abf15d0c838`. The route-specific selected-binary third-compaction response remains unclaimed because no matching live test is present.
+- In the earlier integration recorded by this decision, both then-selected parent commits were published and retained their separately recorded source, deterministic, selected-artifact, fast-suite, and risk evidence; that historical evidence is not attributed to either the former merge commit or final local-only `ef0d4a3c709b22de11ef8b722e325227d17ff196` identity.
+- The then-current resumed-Task candidate passed its deterministic Runtime/Controls suites, selected-sidecar 54/54 risk group, and one approved real-provider fresh/resumed observation before that earlier integration. Those results are historical only and do not claim real-provider validation for final local-only `ef0d4a3c709b22de11ef8b722e325227d17ff196`.
+- Historical exact combined-source proof for `fa96147280336cf82c3d5befdb13f8a9571e84b8` passed: the solution build produced 0 warnings/errors, the canonical fast suite passed 2,270 with four Windows-only skips, `Risk=RuntimeSidecar` passed 54/54, and `Risk=TranscriptScroll` passed 18/18. Its executable and stamp digests remain historical evidence for that former selected identity only and do not prove the current source/artifact.
 
 ## Decision
 
 OpenCodeAvalonia first-release runtime support is 1:1 with this repository's custom OpenCode sidecar.
 
-One OpenCodeAvalonia repo version supports one repo-pinned custom sidecar identity: the recorded `upstream/opencode` gitlink/source lineage, stamped dev version `1.16.2-avalonia.dev`, current RID, executable name/hash, and required build provenance. The built-in runtime is not a dynamic compatibility client for arbitrary OpenCode sidecar versions and does not accept release-version-only identity.
+One OpenCodeAvalonia repo version supports one repo-pinned custom sidecar identity: the recorded `upstream/opencode` gitlink/source lineage, stamped dev version `1.18.13-avalonia.dev`, current RID, executable name/hash, and required build provenance. The built-in runtime is not a dynamic compatibility client for arbitrary OpenCode sidecar versions and does not accept release-version-only identity.
 
 Runtime proof happens at research and development time:
 
@@ -31,7 +30,7 @@ The product runtime must not add capability negotiation, route matrices, or fall
 
 This decision narrows earlier custom-sidecar and artifact-intake wording:
 
-- `1.16.2-avalonia.*` is a custom family marker, not permission to accept arbitrary custom suffixes as support-equivalent.
+- Historical `1.16.2-avalonia.*` naming was a custom family marker, not permission to accept arbitrary custom suffixes as support-equivalent.
 - App-local dev sidecars and override artifacts are supported only when they are the repo-selected custom sidecar identity for the current task/repo version.
 - Host-provided `ServerEndpoint` remains an advanced external-server escape hatch. It is not the normal supported path, not a bypass around repo-pinned sidecar identity, and not a reason to add current runtime support for arbitrary standalone OpenCode servers.
 - Future standalone or multi-version OpenCode sidecar compatibility is deferred. It requires explicit promotion, a compatibility/version policy, and its own validation plan.

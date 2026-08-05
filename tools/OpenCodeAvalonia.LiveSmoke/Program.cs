@@ -60,7 +60,6 @@ internal static class Program
             profile = LiveSmokeProfile.Prepare(options.SourceProfileRoot, runRoot);
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", "0");
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", options.SidecarRoot ?? AppContext.BaseDirectory);
-            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_STREAM_DIAGNOSTICS", "1");
             Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
             Environment.SetEnvironmentVariable("OPENCODE_DISABLE_AUTOUPDATE", "1");
 
@@ -531,8 +530,6 @@ internal static class Program
                 "127.0.0.1",
                 0,
                 PureMode: false,
-                StreamDiagnosticsEnabled: true,
-                StreamDiagnosticsSchemaMarker: OpenCodeRuntimeStreamDiagnostics.SchemaMarker,
                 SidecarEnvironmentRoot: Path.Combine(profile.EnvironmentRoot, "sidecar-state")),
             cancellationToken);
         EnableBackgroundSubagents(launch.StartInfo);

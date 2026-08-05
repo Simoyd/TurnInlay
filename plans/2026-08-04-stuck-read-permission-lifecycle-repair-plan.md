@@ -2,7 +2,7 @@
 
 Date: 2026-08-04
 
-Status: **Plan v2 — CURRENT. The consolidated QA review repairs, exact-gitlink selected-artifact reproof, affected and broad validation, documentation authority repair, and local additive handoff commits are complete at upstream `8befb640f9a903576f4c9586ed49fc813ade60f1`. Windows operator confirmation and publication remain outside local completion.**
+Status: **Plan v2 — CURRENT INTEGRATION QA. Upstream source is clean at `b3b75ad85bd72f47922da996184b27e46a02e531` on selected v1.18.13 base `5d9dad8d10c1fa195dcb9d60ccf179aa98a9435f`; the latest-`origin/dev` parent merge, focused Runtime 11/11, stale/response ownership 9/9, and Controls coordinator 15/15 proof pass. The committed-parent, fresh exact-artifact, selected-sidecar smoke, broad suites, final evidence, and additive handoff gates remain pending. Every earlier v1.16 source/artifact result below is historical only.**
 
 Planning confidence: high. The reported behavior has three direct mechanisms: the tool callback's abort signal does not own the waiting Effect, reply settlement can separate request visibility from waiter completion, and Runtime does not immediately reload authoritative pending state after response or Stop. The implementation must repair only those mechanisms unless an earliest executable gate disproves this plan.
 
@@ -81,6 +81,8 @@ Secondary surfaces do not own correctness:
 ## Current Candidate Disposition
 
 Use upstream base `fd6c4532ff4e4400ccf4aa2f2cd9a360cc095745` and parent production base `29bec18accc96f3e983f6bb239c86f17f3fec2a5` as stable comparison points. Do not reset or discard unrelated work; reduce only this task's dirty changes.
+
+Integration continuation authority: preserve the three-owner Plan v2 mechanism and the sole-slot Controls repair while integrating the current latest architecture from parent `4451f0e54d45803886309921d1d56aa36a5add2d`. The selected source is additive upstream commit `b3b75ad85bd72f47922da996184b27e46a02e531`, directly based on `5d9dad8d10c1fa195dcb9d60ccf179aa98a9435f`; the old 1.16 comparison points and proof remain chronology only and cannot satisfy current artifact acceptance.
 
 ### Keep or reimplement narrowly
 
@@ -235,6 +237,8 @@ Windows original-session confirmation remains operator-owned and is not run from
 
 ## Flat Done Ledger
 
+The first closure block records the earlier 1.16 logical attempt and is historical after the selected-source integration. The continuation items beginning with the latest-parent integration are the current completion ledger.
+
 - [x] Preserve the incident evidence and separate permission lifecycle from filesystem performance.
 - [x] Identify the three direct owners: tool Effect, pending entry/Deferred, Runtime authoritative projection.
 - [x] Define reduction-first keep/remove boundaries for the existing dirty candidate.
@@ -255,6 +259,14 @@ Windows original-session confirmation remains operator-owned and is not run from
 - [x] Commit the refreshed parent gitlink/pins and candidate source/tests/docs needed for SidecarEnsure at parent candidate `faa21556d6d77a1539b1bebebf30c00a4f76bb92`.
 - [x] Reprovision and reprove the exact selected current-RID artifact plus affected and broad suites.
 - [x] Reconcile final Plan v2 evidence, docs maintenance, hygiene, final additive docs commit, and clean whole-QA handoff.
+- [x] Integrate latest parent architecture from `4451f0e54d45803886309921d1d56aa36a5add2d` without restoring rejected 1.16 Runtime machinery.
+- [x] Advance upstream source, parent gitlink, Runtime pin, SidecarEnsure pin, and current source docs to additive v1.18.13 commit `b3b75ad85bd72f47922da996184b27e46a02e531`.
+- [x] Re-run the integrated focused Runtime route-truth matrix (11/11), stale/response ownership matrix (9/9), and complete Controls coordinator class (15/15).
+- [ ] Create the two-parent local parent merge/integration candidate from parents `c2c384cc61669ccae9688223096bfde178e609eb` and `4451f0e54d45803886309921d1d56aa36a5add2d`.
+- [ ] Force-provision and record the committed exact `b3b75ad8` current-RID artifact, detached authority, stamps, and byte agreement.
+- [ ] Pass the selected-sidecar four-Read Stop/new-turn/successor proof and current atomic Task parity.
+- [ ] Pass focused identity/provenance, solution build, canonical fast, TranscriptRendering, RuntimeSidecar, and RuntimeLifecycle validation on the final tree.
+- [ ] Reconcile current docs, exact artifact manifest, final history/diff/hygiene, additive parent handoff commit, and clean parent/upstream status.
 - [ ] Operator: confirm the private original Windows session no longer freezes or resurfaces old approvals.
 
 ## Manual Blocker And Bypass Ledger
@@ -262,7 +274,7 @@ Windows original-session confirmation remains operator-owned and is not run from
 | Item | Requirement at risk | Bypass/fallback | Status | Next honest action |
 | --- | --- | --- | --- | --- |
 | Broad dirty candidate | Simplified scope could be contaminated by historical realization | None; perform explicit reduction against keep/remove tables | resolved | Final source maps only to exact tool Effect abort, Permission/Question map-plus-Deferred settlement, and existing Runtime refresh coordination. |
-| Exact final upstream SHA | Selected source/pin equality | No placeholder or old-artifact claim | resolved | Upstream branch, parent gitlink, Runtime pin, SidecarEnsure pin, selected app-local stamp, and detached authority all identify `8befb640f9a903576f4c9586ed49fc813ade60f1`; exact selected-artifact proof passes. |
+| Exact final upstream SHA | Selected source/pin equality | No placeholder or old-artifact claim | source resolved; artifact proof pending | Upstream branch, parent gitlink, Runtime pin, and SidecarEnsure pin identify `b3b75ad85bd72f47922da996184b27e46a02e531`; create the parent merge commit before fresh SidecarEnsure provisioning, then record stamp/authority/byte agreement. |
 | Original Windows session | Exact private-incident confirmation | Deterministic selected-sidecar proof is product evidence but not private-session reproduction | pending; operator-owned, not local blocker | Operator retests after validated build. |
 | Upstream publication | Later remote recoverability | Complete local upstream-plus-parent unit without publication | not requested; not a blocker | Publish only during later authorized closeout. |
 | Real provider/LLM | None | Provider-free or deterministic test-provider proof | not applicable | Keep model-response evaluation out of scope. |
@@ -270,7 +282,9 @@ Windows original-session confirmation remains operator-owned and is not run from
 | Required fast suite | Final broad validation and local parent handoff | None; do not skip, quarantine, weaken, or claim the suite | resolved through admitted current-test repair | `CONTROLS-FAST-01` now distinguishes synchronous callback re-entry from post-callback pending publication inside the existing coordinator; exact, sibling-class, matching slow-risk, and final fast proof pass. |
 | Consolidated QA review wave | Nested plugin, composed Controls transition, and current documentation authority | None; repair all three in one QA packet | resolved | Plugin exact/focused proof, composed Controls exact/siblings/class proof, current docs/routing/pin agreement, selected-artifact proof, and all required broad suites pass. |
 
-## QA Evidence — 2026-08-05
+## Historical QA Evidence — Earlier 1.16 Candidate, 2026-08-05
+
+Everything in this section through the earlier local handoff is retained for failure/repair chronology only. Identities `4123ddab...`, `8befb640...`, version `1.16.2-avalonia.dev`, and their executable/stamp hashes are not current selected-source or artifact proof after the v1.18.13 integration.
 
 - Gate A: `bun test test/session/tools-abort.test.ts --timeout 30000` passed 2 tests/13 assertions. Gate B focused upstream matrix passed 103 tests/191 assertions; terminal-publication interruption and accepted disposal/reload proofs passed. Final upstream focused suite passed 103/103 after formatting; current-platform build and binary smoke passed.
 - Direct upstream `bun run typecheck` remains **failed** with nine inherited errors in untouched files/tests (ACP/event, stream transport, TUI SDK context, MCP, task tool, two HTTP SDK signal cases, and two compaction processor-shape cases). Owned-file type errors were repaired; current-platform build and focused source tests are the supported candidate proof. No untouched typecheck file was edited.
@@ -284,7 +298,7 @@ Windows original-session confirmation remains operator-owned and is not run from
 - Matching `Risk=TranscriptRendering` passed 124/124 in 22 seconds (32.427-second final helper route). Final solution build passed with 0 warnings/errors in 3.998 seconds. Final canonical fast passed 2,501 with 8 expected Windows/platform skips in 2m49.773s. Final `Risk=RuntimeSidecar` passed 69/69 in 1m01s (1m13.440s helper route), and final `Risk=RuntimeLifecycle` passed 12/12 in 34 seconds (44.725-second helper route). Every command ran serially.
 - Final artifact inspection reconfirmed app-local and cache stamps plus detached authority for `linux-x64`, exact dev identity `1.16.2-avalonia.dev`, normalized selected source and parent gitlink `4123ddab7a91ce6b7817850ebb3d5a231aebb4ee`, executable `opencode`, and matching selected executable digest. Runtime/SidecarEnsure pins, current contract/reference/decision wording, and upstream checkout remain aligned to that exact commit. Ignored build, test, and sidecar outputs are classified as reproducible validation artifacts and are not handoff files.
 
-## Consolidated QA Review Repair Evidence — 2026-08-05
+## Historical Consolidated QA Review Repair Evidence — Earlier 1.16 Candidate, 2026-08-05
 
 - `QA-PROOF-01`: the new actual ToolRegistry-to-SessionTools plugin test passed 1/1 with 11 assertions after formatting; the complete ordinary/MCP/plugin/Permission/Question focused matrix passed 114/114 with 220 assertions. It proves nested `pluginCtx.ask`, exact callback-signal abort, request removal, callback rejection and single settlement, late reply `Permission.NotFoundError`, no post-permission sentinel, repeated abort, and pre-abort with no registration or plugin execution. The first command could not start because non-interactive `PATH` omitted Bun; the repo-authorized existing `$HOME/.bun/bin/bun` route was used. The first harness shape then hit its own 2-second deadline because the resolved build agent did not force the intended ask rule; the corrected test uses an empty test ruleset and the existing one-second request-observation bound. Production source was unchanged. Current-platform upstream build/binary smoke passed at `1.16.2-avalonia.dev`; direct `bun run typecheck` retained the same nine inherited untouched-file/test errors and no candidate-owned error. Additive upstream commit is `8befb640f9a903576f4c9586ed49fc813ade60f1`.
 - `CONTROLS-QA-01`: the composed regression passed 1/1 (40 ms final individual run). It schedules `# second` synchronously from the first callback while retaining first publication, schedules `# third` after callback return while second is active, proves second completion does not start or publish third, completes first publication, then proves third starts exactly once and only third is accepted. The prior delayed-publication and callback-continuation tests each passed 1/1 (48 ms and 47 ms final individual runs); the combined publication trio passed 3/3 in 75 ms; the final coordinator class passed 15/15 in 392 ms. The first direct gate patch exposed the callback sibling (0/1, 5 seconds); eagerly clearing completed results then exposed three accepted-result/class siblings (12/15 passed, 3 failed, 3 seconds). The final same-owner shape keeps completed-result acceptance and exact publication completion as separate fields in the existing slot, applies one eligibility predicate to `GetOrSchedule` and stale/non-notification completion, and adds no queue, service, timeout, retry, fallback, renderer, or coordinator.
@@ -301,7 +315,7 @@ Windows original-session confirmation remains operator-owned and is not run from
 - `QA-RUNTIME-DOC-01`: `docs/architecture/current-state.md` names the current selected identity and labels the old Candidate B proof historical; the sidecar lock decision labels old candidate proof historical; `plans/README.md` routes this task to Plan v2; current Runtime, SidecarEnsure, contract, compatibility, immutable-launch decision, upstream investigation, gitlink, release identity, artifact stamp, and authority agree. Final reconciliation is docs/plan-only after the validated product candidate, so product test reruns are not applicable to that last wording mutation.
 - Windows `Risk=RuntimeWslLifecycle`, the private original Windows session, interactive UI, and real-provider/model-response evaluation were not run. The first two remain operator-owned; interactive UI and model-response evaluation are outside this deterministic QA packet. Publication, merge, protected-root sync, cleanup, and push were not requested or performed.
 
-## Local QA Handoff
+## Historical Local QA Handoff
 
 The prior local QA candidate at parent `1805cbcdb242a0871c8eb7fef2eae7bf6532e8f6` and upstream `4123ddab7a91ce6b7817850ebb3d5a231aebb4ee` was reopened by the complete review wave. The repaired candidate lives in `/home/operator/source/repos/worktrees/stuck-read-permission-plan` on `ai/stuck-read-permission-plan`; parent candidate `faa21556d6d77a1539b1bebebf30c00a4f76bb92` plus the final additive docs commit record the complete unit, and clean upstream branch `avalonia/stuck-read-permission-lifecycle` is at `8befb640f9a903576f4c9586ed49fc813ade60f1`. The retained worktree is required while that upstream commit remains local-only. Publication, merge, protected-root synchronization, cleanup, Windows interop, and interactive UI launch were not requested or performed.
 

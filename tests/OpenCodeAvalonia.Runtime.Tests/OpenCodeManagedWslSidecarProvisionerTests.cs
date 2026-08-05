@@ -864,7 +864,8 @@ public sealed class OpenCodeManagedWslSidecarProvisionerTests
             ["sidecarIdentityHash"] = new string('a', 64),
             ["normalization"] = new Dictionary<string, object?>
             {
-                ["schemaVersion"] = 1,
+                ["schemaVersion"] = 2,
+                ["authoritativeWorkspacePath"] = "packages/opencode",
                 ["sourceLockSha256"] = new string('b', 64),
                 ["planFingerprint"] = new string('c', 64),
                 ["pins"] = new[]

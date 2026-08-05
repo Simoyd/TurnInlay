@@ -212,7 +212,6 @@ if buffer:
         int port,
         bool pureMode,
         OpenCodeSidecarConnectionCredentials credentials,
-        bool streamDiagnosticsEnabled,
         string? wslExecutablePath = null,
         OpenCodeManagedWslStateScope? managedWslStateScope = null,
         string? expectedExecutableSha256 = null,
@@ -273,15 +272,6 @@ if buffer:
         OpenCodeSidecarConnectionSecurity.ApplyWslLaunchEnvironment(startInfo, credentials);
         startInfo.Environment[ParentGracefulShutdownTimeoutMillisecondsEnvironmentVariable] = ParentGracefulShutdownTimeoutMilliseconds.ToString();
         ApplyManagedWslSidecarStateEnvironment(startInfo, managedWslStateScope);
-        if (streamDiagnosticsEnabled)
-        {
-            startInfo.Environment[OpenCodeRuntimeStreamDiagnostics.EnvironmentVariableName] = "1";
-            OpenCodeSidecarConnectionSecurity.ExportWslEnvironmentVariable(startInfo, OpenCodeRuntimeStreamDiagnostics.EnvironmentVariableName);
-        }
-        else
-        {
-            startInfo.Environment.Remove(OpenCodeRuntimeStreamDiagnostics.EnvironmentVariableName);
-        }
 
         startInfo.ArgumentList.Add("--distribution");
         startInfo.ArgumentList.Add(distro);
@@ -295,7 +285,6 @@ if buffer:
         startInfo.ArgumentList.Add(normalized.Hostname);
         startInfo.ArgumentList.Add(normalized.Port.ToString());
         startInfo.ArgumentList.Add(normalized.PureMode ? "1" : "0");
-        startInfo.ArgumentList.Add(streamDiagnosticsEnabled ? "1" : "0");
         startInfo.ArgumentList.Add(launchId);
 
         return (startInfo, description + " via managed WSL runner/supervisor");
@@ -377,14 +366,12 @@ if buffer:
             "hostname=$3",
             "port=$4",
             "pure=$5",
-            "diagnostics=$6",
-            "launch_id=$7",
+            "launch_id=$6",
             "case \"$sidecar\" in /*) ;; *) fail 'Managed WSL runner requires an absolute sidecar path.' ;; esac",
             "case \"$hostname\" in 127.0.0.1|localhost|::1) ;; *) fail 'Managed WSL runner requires loopback hostname.' ;; esac",
             "case \"$port\" in ''|*[!0-9]*) fail 'Managed WSL runner requires a numeric port.' ;; esac",
             "[ \"$port\" -ge 1 ] && [ \"$port\" -le 65535 ] || fail 'Managed WSL runner requires a concrete non-zero port.'",
             "case \"$pure\" in 0|1) ;; *) fail 'Managed WSL runner pure flag is invalid.' ;; esac",
-            "case \"$diagnostics\" in 0|1) ;; *) fail 'Managed WSL runner diagnostics flag is invalid.' ;; esac",
             "case \"$launch_id\" in oca-[A-Za-z0-9]*) ;; *) fail 'Managed WSL runner launch id is invalid.' ;; esac",
             "case \"$expected_facts\" in ''|*[!A-Za-z0-9_-]*) fail 'Managed WSL runner expected provenance facts are invalid.' ;; esac",
             "[ -x /usr/bin/python3 ] || fail 'Managed WSL runner requires executable /usr/bin/python3.'",
@@ -393,7 +380,7 @@ if buffer:
             "case \"$state_environment_label\" in ''|.|..|*[!A-Za-z0-9._-]*) fail 'Managed WSL runner state environment label is invalid.' ;; esac",
             "command -v realpath >/dev/null 2>&1 || fail 'Managed WSL runner requires realpath to validate native Linux state storage.'",
             "command -v stat >/dev/null 2>&1 || fail 'Managed WSL runner requires stat to validate native Linux state storage.'",
-            "clear_unsupported_opencode_environment() { unset OPENCODE_AUTH_CONTENT OPENCODE_AUTO_SHARE OPENCODE_AVALONIA_BUN_PATH OPENCODE_AVALONIA_DISABLE_WORKSPACE_ROUTING OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH OPENCODE_AVALONIA_ENVIRONMENT_ROOT OPENCODE_AVALONIA_MANAGED_WSL_PARENT_GRACE_MS OPENCODE_AVALONIA_MANAGED_WSL_STATE_ENVIRONMENT_LABEL OPENCODE_AVALONIA_MANAGED_WSL_STATE_ENVIRONMENT_ROOT_HASH OPENCODE_AVALONIA_MANAGED_WSL_STATE_LAYOUT_VERSION OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT OPENCODE_AVALONIA_STREAM_DIAGNOSTICS OPENCODE_AVALONIA_UPSTREAM_ROOT OPENCODE_AVALONIA_WSL_LINUX_SIDECAR_PATH OPENCODE_AVALONIA_WSL_PACKAGE_ASSET_ROOT OPENCODE_CLIENT OPENCODE_CONFIG OPENCODE_CONFIG_CONTENT OPENCODE_CONFIG_DIR OPENCODE_DB OPENCODE_DISABLE_CHANNEL_DB OPENCODE_EXPERIMENTAL OPENCODE_PERMISSION OPENCODE_PLUGIN_META_FILE OPENCODE_PURE OPENCODE_SERVER_PASSWORD OPENCODE_SERVER_USERNAME OPENCODE_TUI_CONFIG OPENCODE_WORKSPACE_ID " + SidecarEnvironmentRootEnvironmentVariable + "; }",
+            "clear_unsupported_opencode_environment() { unset OPENCODE_AUTH_CONTENT OPENCODE_AUTO_SHARE OPENCODE_AVALONIA_BUN_PATH OPENCODE_AVALONIA_DISABLE_WORKSPACE_ROUTING OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH OPENCODE_AVALONIA_ENVIRONMENT_ROOT OPENCODE_AVALONIA_MANAGED_WSL_PARENT_GRACE_MS OPENCODE_AVALONIA_MANAGED_WSL_STATE_ENVIRONMENT_LABEL OPENCODE_AVALONIA_MANAGED_WSL_STATE_ENVIRONMENT_ROOT_HASH OPENCODE_AVALONIA_MANAGED_WSL_STATE_LAYOUT_VERSION OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT OPENCODE_AVALONIA_UPSTREAM_ROOT OPENCODE_AVALONIA_WSL_LINUX_SIDECAR_PATH OPENCODE_AVALONIA_WSL_PACKAGE_ASSET_ROOT OPENCODE_CLIENT OPENCODE_CONFIG OPENCODE_CONFIG_CONTENT OPENCODE_CONFIG_DIR OPENCODE_DB OPENCODE_DISABLE_CHANNEL_DB OPENCODE_EXPERIMENTAL OPENCODE_PERMISSION OPENCODE_PLUGIN_META_FILE OPENCODE_PURE OPENCODE_SERVER_PASSWORD OPENCODE_SERVER_USERNAME OPENCODE_TUI_CONFIG OPENCODE_WORKSPACE_ID " + SidecarEnvironmentRootEnvironmentVariable + "; }",
             "verify_native_state_path() { state_path=$1; state_description=$2; [ -d \"$state_path\" ] || fail \"Managed WSL runner requires $state_description to name an existing native Linux directory.\"; resolved_state_path=$(realpath \"$state_path\" 2>/dev/null) || fail \"Managed WSL runner could not resolve $state_description.\"; [ -n \"$resolved_state_path\" ] || fail \"Managed WSL runner could not resolve $state_description.\"; case \"$resolved_state_path\" in /mnt|/mnt/*) fail \"Managed WSL runner refuses to place mutable state under /mnt or DrvFs. Path: $state_description.\" ;; esac; state_path_fs=$(stat -f -c %T \"$resolved_state_path\" 2>/dev/null) || fail \"Managed WSL runner could not inspect $state_description filesystem.\"; [ -n \"$state_path_fs\" ] || fail \"Managed WSL runner could not inspect $state_description filesystem.\"; case \"$state_path_fs\" in drvfs|9p) fail \"Managed WSL runner refuses to place mutable state on DrvFs/9p filesystems. Path: $state_description.\" ;; esac; }",
             "verify_existing_state_ancestors() { target_path=$1; current_path=$target_path; while [ ! -e \"$current_path\" ]; do parent_path=${current_path%/*}; [ -n \"$parent_path\" ] && [ \"$parent_path\" != \"$current_path\" ] || fail 'Managed WSL runner could not find an existing native state root ancestor.'; current_path=$parent_path; done; verify_native_state_path \"$current_path\" 'native state root ancestor'; }",
             "native_home=${HOME:-}",
@@ -454,7 +441,7 @@ if buffer:
             "[ -n \"$sidecar_exe\" ] || fail 'Managed WSL runner could not read sidecar executable metadata.'",
             "image_wait=0; while ! sidecar_is_verified_image \"$sidecar_pid\" && kill -0 \"$sidecar_pid\" 2>/dev/null && [ \"$image_wait\" -lt 200 ]; do image_wait=$((image_wait + 1)); sleep 0.01; done",
             "sidecar_is_verified_image \"$sidecar_pid\" || fail 'Managed WSL runner sidecar executable is not the sealed verified image.'",
-            "{ printf 'launch_id=%s\\n' \"$launch_id\"; printf 'sidecar_source_path=%s\\n' \"$sidecar\"; printf 'sidecar_executable_identity=%s\\n' \"$sidecar_exe\"; printf 'sidecar_expected_facts=%s\\n' \"$expected_facts\"; printf 'sidecar_pid=%s\\n' \"$sidecar_pid\"; printf 'sidecar_pgid=%s\\n' \"$sidecar_pgid\"; printf 'sidecar_start=%s\\n' \"$sidecar_start\"; printf 'hostname=%s\\n' \"$hostname\"; printf 'port=%s\\n' \"$port\"; printf 'pure=%s\\n' \"$pure\"; printf 'diagnostics=%s\\n' \"$diagnostics\"; } > \"$metadata\"",
+            "{ printf 'launch_id=%s\\n' \"$launch_id\"; printf 'sidecar_source_path=%s\\n' \"$sidecar\"; printf 'sidecar_executable_identity=%s\\n' \"$sidecar_exe\"; printf 'sidecar_expected_facts=%s\\n' \"$expected_facts\"; printf 'sidecar_pid=%s\\n' \"$sidecar_pid\"; printf 'sidecar_pgid=%s\\n' \"$sidecar_pgid\"; printf 'sidecar_start=%s\\n' \"$sidecar_start\"; printf 'hostname=%s\\n' \"$hostname\"; printf 'port=%s\\n' \"$port\"; printf 'pure=%s\\n' \"$pure\"; } > \"$metadata\"",
             "( set +e; while IFS= read -r _; do :; done; kill -TERM $$ 2>/dev/null || true ) <&3 & liveness_reader=$!",
             "wait \"$sidecar_pid\"",
         };

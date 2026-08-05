@@ -95,33 +95,46 @@ public sealed partial class OpenCodeRuntimeSession
             {
                 await _eventApplicationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
                 eventApplicationLockAcquired = true;
-                await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-                OpenCodeGlobalEventSubscription? retiredEventSubscription;
-                try
-                {
+                var initialCommit = await MutatePublicStateAsync(
+                    () =>
+                    {
                     mutation.ThrowIfTerminalBoundaryCrossed();
                     cancellationToken.ThrowIfCancellationRequested();
                     mutationCommitted = true;
+                    _ = RetireSelectedRegionDemand();
                     RetireTranscriptAcquisitionsForSessionChange();
                     RetireTranscriptPresentationForSessionChange();
-                    retiredEventSubscription = DetachEventLoopForSessionChange();
+                    var retiredEventSubscription = DetachEventLoopForSessionChange();
+                    ClearTrackedStagedContexts();
                     var sessionChanged = !string.Equals(SessionId, snapshot.SessionId, StringComparison.Ordinal);
                     if (sessionChanged)
                     {
-                        receiptChangeKind |= ClearActiveSessionState();
+                        ClearActiveSessionState();
                     }
                     else
                     {
-                        receiptChangeKind |= ResetRestoredState();
+                        ResetRestoredState();
                     }
 
                     SessionId = snapshot.SessionId;
+                    _localPresentationMessages = CreateNoticeMessages(prepared.Notices);
+                    _preferredModel = snapshot.PreferredModel is null
+                        ? null
+                        : new OpenCodeModelSelection(
+                            snapshot.PreferredModel.ProviderId,
+                            snapshot.PreferredModel.ModelId,
+                            NormalizeVariant(snapshot.PreferredVariant ?? snapshot.PreferredModel.Variant));
+                    _hasExplicitPreferredModel = _preferredModel is not null;
+                    _preferredAgent = string.IsNullOrWhiteSpace(snapshot.PreferredAgent) ? null : snapshot.PreferredAgent.Trim();
+                    _hasExplicitPreferredAgent = _preferredAgent is not null;
+                    RebuildCombinedState();
+                    UpdateCapabilitiesFromMessages(Messages);
                     _refreshGeneration++;
-                }
-                finally
-                {
-                    _stateLock.Release();
-                }
+                    return retiredEventSubscription;
+                    },
+                    cancellationToken).ConfigureAwait(false);
+                var retiredEventSubscription = initialCommit.Result;
+                receiptChangeKind |= initialCommit.ChangeKind;
 
                 _eventApplicationLock.Release();
                 eventApplicationLockAcquired = false;
@@ -132,8 +145,9 @@ public sealed partial class OpenCodeRuntimeSession
                 }
 
                 await StartEventLoopIfNeededAsync(
-                    OpenCodeSessionChangeKind.None,
+                    receiptChangeKind,
                     transitionCancellationToken).ConfigureAwait(false);
+                receiptChangeKind = OpenCodeSessionChangeKind.None;
                 switchedSubscription = true;
 
                 using var sessionDocument = await SendAndReadBoundedDocumentAsync(
@@ -154,30 +168,20 @@ public sealed partial class OpenCodeRuntimeSession
                 await _eventApplicationLock.WaitAsync(transitionCancellationToken).ConfigureAwait(false);
                 eventApplicationLockAcquired = true;
 
-                await _stateLock.WaitAsync(transitionCancellationToken).ConfigureAwait(false);
-                try
-                {
+                var publicStateCommit = await MutatePublicStateAsync(
+                    () =>
+                    {
                     EnsureCurrentEventConnectionOwnership(snapshot.SessionId, snapshotBaselineOwnership);
-                    var noticeMessages = CreateNoticeMessages(prepared.Notices);
-                    _localPresentationMessages = noticeMessages;
-                    receiptChangeKind |= RebuildCombinedState();
-                    SetRouteState(RuntimeRoute.CompactionRecall, OpenCodeRuntimeRouteSupport.Supported, notify: false);
-                    _preferredModel = snapshot.PreferredModel is null
-                        ? null
-                        : new OpenCodeModelSelection(
-                            snapshot.PreferredModel.ProviderId,
-                            snapshot.PreferredModel.ModelId,
-                            NormalizeVariant(snapshot.PreferredVariant ?? snapshot.PreferredModel.Variant));
-                    _hasExplicitPreferredModel = _preferredModel is not null;
-                    _preferredAgent = string.IsNullOrWhiteSpace(snapshot.PreferredAgent) ? null : snapshot.PreferredAgent.Trim();
-                    _hasExplicitPreferredAgent = _preferredAgent is not null;
-                    receiptChangeKind |= RebuildCombinedState();
+                    SetRouteState(RuntimeRoute.CompactionRecall, OpenCodeRuntimeRouteSupport.Supported);
+                    RebuildCombinedState();
                     UpdateCapabilitiesFromMessages(Messages);
-                }
-                finally
-                {
-                    _stateLock.Release();
-                }
+                    return true;
+                    },
+                    transitionCancellationToken).ConfigureAwait(false);
+                PublishCommittedProjectionChange(
+                    publicStateCommit.ChangeKind,
+                    snapshotBaselineOwnership,
+                    snapshot.SessionId);
 
                 _eventApplicationLock.Release();
                 eventApplicationLockAcquired = false;
@@ -185,7 +189,9 @@ public sealed partial class OpenCodeRuntimeSession
                 await _stagedContextOperationLock.WaitAsync(transitionCancellationToken).ConfigureAwait(false);
                 try
                 {
-                    await ReconcileStagedContextsAsync(transitionCancellationToken).ConfigureAwait(false);
+                    await ReconcileStagedContextsAsync(
+                        transitionCancellationToken,
+                        evidenceOwnership: snapshotBaselineOwnership).ConfigureAwait(false);
                 }
                 finally
                 {
@@ -222,17 +228,6 @@ public sealed partial class OpenCodeRuntimeSession
                     _stateLock.Release();
                 }
 
-                NotifyChanged(
-                    OpenCodeSessionChangeKind.Transcript
-                    | OpenCodeSessionChangeKind.Approval
-                    | OpenCodeSessionChangeKind.Question
-                    | OpenCodeSessionChangeKind.State
-                    | OpenCodeSessionChangeKind.ToolActivity
-                    | OpenCodeSessionChangeKind.Capabilities
-                    | OpenCodeSessionChangeKind.Title
-                    | receiptChangeKind,
-                    snapshot.SessionId,
-                    snapshotBaselineOwnership);
                 _eventApplicationLock.Release();
                 eventApplicationLockAcquired = false;
             }
@@ -274,22 +269,20 @@ public sealed partial class OpenCodeRuntimeSession
 
                 await _eventApplicationLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
                 eventApplicationLockAcquired = true;
-                await _stateLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
-                try
-                {
-                    var resetChangeKind = ClearActiveSessionState();
+                var failureCommit = await MutatePublicStateAsync(
+                    () =>
+                    {
+                    ClearActiveSessionState();
                     const string error = "Snapshot import failed before a complete target-session baseline could be published.";
                     LastError = error;
                     _terminalRuntimeFailure = new InvalidOperationException(error);
                     Interlocked.Increment(ref _terminalGeneration);
                     _mutationAdmissionCts.Cancel();
                     SetState(OpenCodeSessionState.Faulted, error);
-                    NotifyChanged(OpenCodeSessionChangeKind.All | OpenCodeSessionChangeKind.Error | resetChangeKind);
-                }
-                finally
-                {
-                    _stateLock.Release();
-                }
+                    return true;
+                    },
+                    CancellationToken.None).ConfigureAwait(false);
+                NotifyChanged(failureCommit.ChangeKind);
 
                 throw;
             }
@@ -979,28 +972,30 @@ public sealed partial class OpenCodeRuntimeSession
 
         try
         {
-            await _stateLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
-            try
-            {
+            var commit = await MutatePublicStateAsync(
+                () =>
+                {
                 if (expectedEventSessionId is not null && connectionOwnership is { } ownership)
                 {
                     if (!IsCurrentEventConnectionOwnership(expectedEventSessionId, ownership))
                     {
-                        return;
+                        return false;
                     }
                 }
 
                 LastError = $"Autosave failed: {exception.Message}";
-            }
-            finally
-            {
-                _stateLock.Release();
-            }
+                return true;
+                },
+                CancellationToken.None).ConfigureAwait(false);
 
-            NotifyChanged(
-                OpenCodeSessionChangeKind.Error,
-                expectedEventSessionId,
-                connectionOwnership);
+            if (expectedEventSessionId is not null && connectionOwnership is { } ownership)
+            {
+                PublishCommittedProjectionChange(commit.ChangeKind, ownership, expectedEventSessionId);
+            }
+            else
+            {
+                NotifyChanged(commit.ChangeKind);
+            }
         }
         finally
         {
@@ -1112,18 +1107,25 @@ public sealed partial class OpenCodeRuntimeSession
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException or InvalidDataException)
         {
-            EnsureEventWriteResponseOwnership(writeAdmission);
-            LastError = $"Approval history persistence failed: {ex.Message}";
+            var commit = await MutatePublicStateAsync(
+                () =>
+                {
+                    EnsureEventWriteResponseOwnership(writeAdmission);
+                    LastError = $"Approval history persistence failed: {ex.Message}";
+                    return true;
+                },
+                CancellationToken.None).ConfigureAwait(false);
             if (writeAdmission is { } admission)
             {
-                NotifyChanged(
-                    OpenCodeSessionChangeKind.Error,
-                    admission.SessionId,
-                    admission.ConnectionOwnership);
+                EnsureCommittedChangeOwnership(admission);
+                PublishCommittedProjectionChange(
+                    commit.ChangeKind,
+                    admission.ConnectionOwnership,
+                    admission.SessionId);
             }
             else
             {
-                NotifyChanged(OpenCodeSessionChangeKind.Error);
+                NotifyChanged(commit.ChangeKind);
             }
             throw new InvalidOperationException(LastError, ex);
         }

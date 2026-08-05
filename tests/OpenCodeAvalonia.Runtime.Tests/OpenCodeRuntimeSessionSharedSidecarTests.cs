@@ -16,6 +16,70 @@ namespace OpenCodeAvalonia.Runtime.Tests;
 public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 {
     private const string ActiveSessionDeletedErrorForTest = "The active OpenCode session was deleted. Retained transcript state remains inspectable, but this Runtime cannot recreate the deleted session.";
+
+    [Fact]
+    public async Task BuiltInNullPersistenceLeaseUsesPrivateStateRootIndependentOfTranscriptAndAmbientRoots()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var transcriptRoot = Path.Combine(Path.GetTempPath(), "oca-transcript-state-" + Guid.NewGuid().ToString("N"));
+        var ambientRoot = Path.Combine(Path.GetTempPath(), "oca-ambient-state-" + Guid.NewGuid().ToString("N"));
+        var original = Environment.GetEnvironmentVariable(OpenCodeSidecarConnectionSecurity.SidecarEnvironmentRootEnvironmentVariable);
+        try
+        {
+            Environment.SetEnvironmentVariable(OpenCodeSidecarConnectionSecurity.SidecarEnvironmentRootEnvironmentVariable, ambientRoot);
+            await using var session = CreateSession(
+                server,
+                leaseProvider,
+                new OpenCodeRuntimeConfiguration
+                {
+                    WorkspacePath = Path.GetTempPath(),
+                    CreateSessionOnStart = false,
+                },
+                storageRoot: transcriptRoot,
+                persistenceOptions: null);
+
+            await session.InitializeAsync();
+
+            var request = Assert.Single(leaseProvider.Requests);
+            Assert.Equal(
+                OpenCodeSidecarConnectionSecurity.ResolvePrivateSidecarStateRoot(null),
+                request.SidecarEnvironmentRoot);
+            Assert.NotEqual(Path.GetFullPath(transcriptRoot), request.SidecarEnvironmentRoot);
+            Assert.NotEqual(Path.GetFullPath(ambientRoot), request.SidecarEnvironmentRoot);
+            Assert.Equal(OpenCodeSessionState.Ready, session.State);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(OpenCodeSidecarConnectionSecurity.SidecarEnvironmentRootEnvironmentVariable, original);
+        }
+    }
+
+    [Fact]
+    public async Task BuiltInApprovedPrivateStateOverrideIsNormalizedAndPropagatedToLease()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var overrideRoot = Path.Combine(
+            Path.GetTempPath(),
+            "oca-approved-sidecar-state",
+            "profile",
+            "..",
+            "profile");
+        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = Path.GetTempPath(),
+            CreateSessionOnStart = false,
+            PrivateSidecarStateRoot = $"  {overrideRoot}  ",
+        });
+
+        await session.InitializeAsync();
+
+        var request = Assert.Single(leaseProvider.Requests);
+        Assert.Equal(Path.GetFullPath(overrideRoot), request.SidecarEnvironmentRoot);
+        Assert.Equal(OpenCodeSessionState.Ready, session.State);
+    }
+
     [Fact]
     public async Task BuiltInRuntimeStartupAcquiresSidecarLease()
     {
@@ -553,7 +617,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         server.SetProviderPayload(new
         {
             connected = new[] { "openai" },
-            @default = new Dictionary<string, string> { ["openai"] = "gpt-shared" },
+            @default = new { providerID = "openai", modelID = "gpt-shared" },
             all = new object[]
             {
                 new
@@ -627,13 +691,318 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     }
 
     [Fact]
+    public async Task ManagedBootstrapRetainsUnknownContextAndUsesSingularEffectiveDefault()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        server.SetProviderPayload(new
+        {
+            connected = new[] { "openai" },
+            @default = new { providerID = "openai", modelID = "no-context" },
+            all = new object[]
+            {
+                new
+                {
+                    id = "openai",
+                    name = "OpenAI",
+                    models = new Dictionary<string, object>
+                    {
+                        ["known-context"] = new
+                        {
+                            id = "known-context",
+                            providerID = "openai",
+                            name = "Known Context",
+                            capabilities = new { reasoning = false },
+                            limit = new { context = 64_000 },
+                        },
+                        ["no-context"] = new
+                        {
+                            id = "no-context",
+                            providerID = "openai",
+                            name = "No Context",
+                            capabilities = new { reasoning = true },
+                            limit = new { },
+                            variants = new Dictionary<string, object?> { ["careful"] = null },
+                        },
+                    },
+                },
+            },
+        });
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = Path.Combine(Path.GetTempPath(), "opencodeavalonia-optional-provider-context"),
+            CreateSessionOnStart = false,
+        });
+
+        await session.InitializeAsync();
+
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, session.RuntimeBootstrapFacts.ProviderRouteState);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, session.Capabilities.ProviderCatalogRouteState);
+        Assert.Equal(2, session.Capabilities.AvailableModels.Count);
+        Assert.Equal(64_000, session.Capabilities.AvailableModels.Single(model => model.ModelId == "known-context").ContextWindowTokens);
+        var noContext = session.Capabilities.AvailableModels.Single(model => model.ModelId == "no-context");
+        Assert.Null(noContext.ContextWindowTokens);
+        Assert.Equal(["careful"], noContext.Variants);
+        Assert.Equal(new OpenCodeModelSelection("openai", "no-context"), session.Capabilities.CurrentModel);
+    }
+
+    [Fact]
+    public async Task SharedManagedSessionsCacheSupportedEmptyProviderFacts()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        server.SetProviderPayload(new
+        {
+            connected = Array.Empty<string>(),
+            @default = (object?)null,
+            all = Array.Empty<object>(),
+        });
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-supported-empty-provider");
+        await using var first = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            CreateSessionOnStart = false,
+        });
+        await using var second = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            CreateSessionOnStart = false,
+        });
+
+        await first.InitializeAsync();
+        await second.InitializeAsync();
+
+        Assert.Equal(1, server.ProviderRequestCount);
+        Assert.All(new[] { first, second }, session =>
+        {
+            Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, session.RuntimeBootstrapFacts.ProviderRouteState);
+            Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, session.Capabilities.ProviderCatalogRouteState);
+            Assert.Empty(session.Capabilities.AvailableModels);
+            Assert.Null(session.Capabilities.CurrentModel);
+        });
+    }
+
+    [Fact]
+    public async Task SharedManagedSessionReloadsProviderFactsAfterUnknownResult()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        server.SetProviderPayload(new { all = Array.Empty<object>() });
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        var workspace = Path.Combine(Path.GetTempPath(), "opencodeavalonia-provider-recovery");
+        await using var first = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            CreateSessionOnStart = false,
+        });
+
+        await first.InitializeAsync();
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Unknown, first.Capabilities.ProviderCatalogRouteState);
+
+        server.SetProviderPayload(new
+        {
+            connected = new[] { "openai" },
+            @default = new { providerID = "openai", modelID = "recovered" },
+            all = new object[]
+            {
+                new
+                {
+                    id = "openai",
+                    name = "OpenAI",
+                    models = new Dictionary<string, object>
+                    {
+                        ["recovered"] = new
+                        {
+                            id = "recovered",
+                            providerID = "openai",
+                            name = "Recovered",
+                            capabilities = new { reasoning = false },
+                            limit = new { },
+                        },
+                    },
+                },
+            },
+        });
+        await using var second = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = workspace,
+            CreateSessionOnStart = false,
+        });
+
+        await second.InitializeAsync();
+
+        Assert.Equal(2, server.ProviderRequestCount);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, second.Capabilities.ProviderCatalogRouteState);
+        Assert.Equal(new OpenCodeModelSelection("openai", "recovered"), second.Capabilities.CurrentModel);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData("64000")]
+    public async Task ManagedBootstrapRejectsMalformedPresentCompactContext(object context)
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        server.SetProviderPayload(new
+        {
+            connected = new[] { "openai" },
+            @default = new { providerID = "openai", modelID = "malformed-context" },
+            all = new object[]
+            {
+                new
+                {
+                    id = "openai",
+                    name = "OpenAI",
+                    models = new Dictionary<string, object>
+                    {
+                        ["malformed-context"] = new
+                        {
+                            id = "malformed-context",
+                            providerID = "openai",
+                            name = "Malformed Context",
+                            capabilities = new { reasoning = false },
+                            limit = new { context },
+                        },
+                    },
+                },
+            },
+        });
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = Path.Combine(Path.GetTempPath(), $"opencodeavalonia-malformed-context-{Guid.NewGuid():N}"),
+            CreateSessionOnStart = false,
+        });
+
+        await session.InitializeAsync();
+
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Unknown, session.Capabilities.ProviderCatalogRouteState);
+        Assert.Empty(session.Capabilities.AvailableModels);
+    }
+
+    [Fact]
+    public async Task ManagedBootstrapRejectsInconsistentDefaultSetAndCaseAmbiguousProviderRows()
+    {
+        var model = new
+        {
+            id = "model",
+            providerID = "openai",
+            name = "Model",
+            capabilities = new { reasoning = false },
+            limit = new { },
+        };
+        var provider = new
+        {
+            id = "openai",
+            name = "OpenAI",
+            models = new Dictionary<string, object> { ["model"] = model },
+        };
+        var payloads = new object[]
+        {
+            new
+            {
+                connected = new[] { "openai" },
+                @default = new { providerID = "openai", modelID = "missing" },
+                all = new object[] { provider },
+            },
+            new
+            {
+                connected = new[] { "openai", "ghost" },
+                @default = new { providerID = "openai", modelID = "model" },
+                all = new object[] { provider },
+            },
+            new
+            {
+                connected = new[] { "openai" },
+                @default = new { providerID = "openai", modelID = "model" },
+                all = new object[]
+                {
+                    provider,
+                    new
+                    {
+                        id = "OpenAI",
+                        name = "Case Ambiguous",
+                        models = new Dictionary<string, object>
+                        {
+                            ["other"] = new
+                            {
+                                id = "other",
+                                providerID = "OpenAI",
+                                name = "Other",
+                                capabilities = new { reasoning = false },
+                                limit = new { },
+                            },
+                        },
+                    },
+                },
+            },
+        };
+
+        foreach (var payload in payloads)
+        {
+            using var server = new MultiSessionOpenCodeServer();
+            server.SetProviderPayload(payload);
+            var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+            await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+            {
+                WorkspacePath = Path.Combine(Path.GetTempPath(), $"opencodeavalonia-inconsistent-provider-{Guid.NewGuid():N}"),
+                CreateSessionOnStart = false,
+            });
+
+            await session.InitializeAsync();
+
+            Assert.Equal(OpenCodeRuntimeRouteSupport.Unknown, session.Capabilities.ProviderCatalogRouteState);
+            Assert.Empty(session.Capabilities.AvailableModels);
+        }
+    }
+
+    [Fact]
+    public async Task ManagedBootstrapRejectsDuplicateCompactEnvelopeProperties()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        server.SetProviderRawJson(
+            """
+            {
+              "connected": ["openai"],
+              "default": { "providerID": "openai", "modelID": "model" },
+              "default": { "providerID": "openai", "modelID": "model" },
+              "all": [
+                {
+                  "id": "openai",
+                  "name": "OpenAI",
+                  "models": {
+                    "model": {
+                      "id": "model",
+                      "providerID": "openai",
+                      "name": "Model",
+                      "capabilities": { "reasoning": false },
+                      "limit": {}
+                    }
+                  }
+                }
+              ]
+            }
+            """);
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = Path.Combine(Path.GetTempPath(), "opencodeavalonia-duplicate-provider-envelope"),
+            CreateSessionOnStart = false,
+        });
+
+        await session.InitializeAsync();
+
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Unknown, session.Capabilities.ProviderCatalogRouteState);
+        Assert.Empty(session.Capabilities.AvailableModels);
+    }
+
+    [Fact]
     public async Task ManagedBootstrapRejectsMalformedCompactProviderEnvelope()
     {
         using var server = new MultiSessionOpenCodeServer();
         server.SetProviderPayload(new
         {
             connected = new[] { "openai" },
-            @default = new Dictionary<string, string> { ["openai"] = "gpt-malformed" },
+            @default = new { providerID = "openai", modelID = "gpt-malformed" },
             all = new object[]
             {
                 new
@@ -664,7 +1033,12 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         await session.InitializeAsync();
 
         Assert.Equal(OpenCodeRuntimeRouteSupport.Unknown, session.RuntimeBootstrapFacts.ProviderRouteState);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Unknown, session.Capabilities.ProviderCatalogRouteState);
         Assert.Empty(session.Capabilities.AvailableModels);
+        Assert.DoesNotContain(
+            "must-not-cross",
+            JsonSerializer.Serialize(session.ExportDiagnosticSnapshot(includeRawPayload: true)),
+            StringComparison.Ordinal);
         Assert.Contains(
             session.ExportDiagnosticSnapshot().Events,
             entry => entry.Kind == "bootstrap"
@@ -679,7 +1053,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         server.SetProviderPayload(new
         {
             connected = new[] { "openai" },
-            @default = new Dictionary<string, string> { ["openai"] = "gpt-large" },
+            @default = new { providerID = "openai", modelID = "gpt-large" },
             all = new object[]
             {
                 new
@@ -710,6 +1084,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         await session.InitializeAsync();
 
         Assert.Equal(OpenCodeRuntimeRouteSupport.Unknown, session.RuntimeBootstrapFacts.ProviderRouteState);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Unknown, session.Capabilities.ProviderCatalogRouteState);
         Assert.Empty(session.Capabilities.AvailableModels);
         Assert.Contains(
             session.ExportDiagnosticSnapshot().Events,
@@ -725,7 +1100,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         server.SetProviderPayload(new
         {
             connected = new[] { "openai" },
-            @default = new Dictionary<string, string> { ["openai"] = "gpt-variants" },
+            @default = new { providerID = "openai", modelID = "gpt-variants" },
             all = new object[]
             {
                 new
@@ -757,6 +1132,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         await session.InitializeAsync();
 
         Assert.Equal(OpenCodeRuntimeRouteSupport.Unknown, session.RuntimeBootstrapFacts.ProviderRouteState);
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Unknown, session.Capabilities.ProviderCatalogRouteState);
         Assert.Empty(session.Capabilities.AvailableModels);
     }
 
@@ -870,7 +1246,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         server.SetProviderPayload(new
         {
             connected = new[] { "openai" },
-            @default = new Dictionary<string, string> { ["openai"] = "gpt-parallel" },
+            @default = new { providerID = "openai", modelID = "gpt-parallel" },
             all = new object[]
             {
                 new
@@ -4102,7 +4478,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         server.SetProviderPayload(new
         {
             connected = new[] { "openai" },
-            @default = new Dictionary<string, string> { ["openai"] = "gpt-bootstrap" },
+            @default = new { providerID = "openai", modelID = "gpt-bootstrap" },
             all = new object[]
             {
                 new
@@ -4189,7 +4565,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             OpenCodeRuntimeRouteSupport.Supported,
             OpenCodeRuntimeRouteSupport.Supported,
             Array.Empty<OpenCodeModelOption>(),
-            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
+            null,
             Array.Empty<OpenCodeAgentOption>(),
             Array.Empty<OpenCodeCommandOption>());
 
@@ -4208,6 +4584,91 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         Assert.True(first.HasUnknownRouteState);
         Assert.False(second.HasUnknownRouteState);
         Assert.Same(second, third);
+        Assert.Equal(2, loadCount);
+    }
+
+    [Fact]
+    public async Task BootstrapCacheEvictsUnknownCompletionAfterSoleWaiterCancels()
+    {
+        var cache = new OpenCodeRuntimeBootstrapCache();
+        var releaseFirstLoad = new TaskCompletionSource<OpenCodeRuntimeBootstrapFacts>();
+        var secondLoadStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var loadCount = 0;
+        using var waiterCancellation = new CancellationTokenSource();
+
+        var first = cache.GetOrLoadAsync(_ =>
+        {
+            loadCount++;
+            return releaseFirstLoad.Task;
+        }, waiterCancellation.Token);
+
+        waiterCancellation.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+        releaseFirstLoad.SetResult(OpenCodeRuntimeBootstrapFacts.Empty);
+
+        var coherentFacts = new OpenCodeRuntimeBootstrapFacts(
+            OpenCodeRuntimeRouteSupport.Supported,
+            OpenCodeRuntimeRouteSupport.Supported,
+            OpenCodeRuntimeRouteSupport.Supported,
+            Array.Empty<OpenCodeModelOption>(),
+            null,
+            Array.Empty<OpenCodeAgentOption>(),
+            Array.Empty<OpenCodeCommandOption>());
+        var second = await cache.GetOrLoadAsync(_ =>
+        {
+            loadCount++;
+            Assert.True(releaseFirstLoad.Task.IsCompletedSuccessfully);
+            secondLoadStarted.SetResult();
+            return Task.FromResult(coherentFacts);
+        }, CancellationToken.None);
+
+        Assert.True(secondLoadStarted.Task.IsCompletedSuccessfully);
+        Assert.Same(coherentFacts, second);
+        Assert.Equal(2, loadCount);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BootstrapCacheEvictsFaultedAndCanceledCompletionsAfterSoleWaiterCancels(bool cancelSource)
+    {
+        var cache = new OpenCodeRuntimeBootstrapCache();
+        var releaseFirstLoad = new TaskCompletionSource<OpenCodeRuntimeBootstrapFacts>();
+        var loadCount = 0;
+        using var waiterCancellation = new CancellationTokenSource();
+
+        var first = cache.GetOrLoadAsync(_ =>
+        {
+            loadCount++;
+            return releaseFirstLoad.Task;
+        }, waiterCancellation.Token);
+
+        waiterCancellation.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+        if (cancelSource)
+        {
+            releaseFirstLoad.SetCanceled();
+        }
+        else
+        {
+            releaseFirstLoad.SetException(new InvalidOperationException("Controlled bootstrap failure."));
+        }
+
+        var coherentFacts = new OpenCodeRuntimeBootstrapFacts(
+            OpenCodeRuntimeRouteSupport.Supported,
+            OpenCodeRuntimeRouteSupport.Supported,
+            OpenCodeRuntimeRouteSupport.Supported,
+            Array.Empty<OpenCodeModelOption>(),
+            null,
+            Array.Empty<OpenCodeAgentOption>(),
+            Array.Empty<OpenCodeCommandOption>());
+        var second = await cache.GetOrLoadAsync(_ =>
+        {
+            loadCount++;
+            return Task.FromResult(coherentFacts);
+        }, CancellationToken.None);
+
+        Assert.Same(coherentFacts, second);
         Assert.Equal(2, loadCount);
     }
 
@@ -4880,6 +5341,8 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                 field = "text",
                 delta = " answer",
             });
+            await WaitUntilAsync(() => HasText(session, "final answer"), TimeSpan.FromSeconds(3));
+            Assert.Equal(OpenCodeSessionState.Running, session.State);
             server.PushGlobalEvent(workspace, "session.status", new
             {
                 sessionID = session.SessionId,
@@ -4891,7 +5354,16 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             Assert.Equal(1, Volatile.Read(ref observerCalls));
 
             releaseObserver.TrySetResult();
-            await observerDrained.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            try
+            {
+                await observerDrained.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            }
+            catch (TimeoutException)
+            {
+                Assert.Fail(
+                    $"Expected three ordered observer calls but saw {Volatile.Read(ref observerCalls)}: "
+                    + string.Join(", ", observed.Select(static kind => kind.ToString())));
+            }
 
             var notifications = observed.ToArray();
             Assert.Equal(3, notifications.Length);
@@ -5008,7 +5480,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     }
 
     [Fact]
-    public async Task GlobalConnectedReconcilesHeartbeatUpdatesLivenessAndSyncVariantsStayDiagnosticOnly()
+    public async Task GlobalConnectedReconcilesHeartbeatUpdatesLivenessAndUnsupportedSyncFailsClosed()
     {
         using var server = new MultiSessionOpenCodeServer();
         var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
@@ -5044,17 +5516,13 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         });
 
         await WaitUntilAsync(
-            () => session.ExportDiagnosticSnapshot(includeRawPayload: true).Events.Any(entry =>
-                entry.Kind == "global-hub"
-                && entry.EventType == "storage.sync"
-                && entry.Action == "ignored"
-                && entry.ReceiveState == "diagnostic-only"),
+            () => session.ExportDiagnosticSnapshot().Events.Any(entry =>
+                    entry.Kind == "global-hub"
+                    && entry.Action == "envelope-error"
+                    && entry.GlobalEventOutcome == "rejected"
+                    && entry.GlobalEventTerminalClassification == "protocol-or-transport-terminal")
+                && session.State == OpenCodeSessionState.Faulted,
             TimeSpan.FromSeconds(3));
-        Assert.Contains(session.ExportDiagnosticSnapshot(includeRawPayload: true).Events, entry =>
-            entry.Kind == "global-hub"
-            && entry.EventType == "storage.sync"
-            && entry.Action == "ignored"
-            && entry.RawPayload is null);
         Assert.DoesNotContain(session.Messages, message => HasText(message, "SYNC SHOULD NOT APPLY"));
     }
 
@@ -5547,8 +6015,10 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             () => session.ExportGlobalHubDiagnosticHistory().Any(fact =>
                 fact.EventType == "other"
                 && fact.AcquisitionMode == nameof(OpenCodeRuntimeAcquisitionKind.BuiltInCurrentRid)
-                && fact.Outcome == "ignored"),
+                && fact.Outcome == "rejected"
+                && fact.TerminalClassification == "protocol-or-transport-terminal"),
             TimeSpan.FromSeconds(3));
+        Assert.Equal(OpenCodeSessionState.Faulted, session.State);
         var facts = session.ExportGlobalHubDiagnosticHistory();
         Assert.InRange(facts.Count, 1, 200);
         var serialized = JsonSerializer.Serialize(facts);
@@ -5558,8 +6028,10 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         Assert.DoesNotContain(session.SessionId, serialized, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public async Task GlobalHubUnsupportedEventStaysDiagnosticAndMissingSelectedDirectoryTerminatesMetadataOnly()
+    [Theory]
+    [InlineData("unsupported-event")]
+    [InlineData("missing-directory")]
+    public async Task GlobalHubProtocolViolationsTerminateWithoutRetainingPayload(string violation)
     {
         using var server = new MultiSessionOpenCodeServer();
         var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
@@ -5573,16 +6045,23 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
         await session.InitializeAsync();
         await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count == 1, TimeSpan.FromSeconds(3));
 
-        server.PushGlobalEvent(workspace, "message.unknown", new { sessionID = session.SessionId });
-        await WaitUntilAsync(
-            () => session.ExportDiagnosticSnapshot().Events.Any(entry => entry.Kind == "global-hub" && entry.ReceiveState == "unsupported-event"),
-            TimeSpan.FromSeconds(3));
-
-        server.PushGlobalEnvelope(null, new
+        var properties = new
         {
-            type = "message.updated",
-            properties = new { sessionID = session.SessionId, privateValue = "must-not-retain" },
-        });
+            sessionID = session.SessionId,
+            privateValue = "must-not-retain",
+        };
+        if (violation == "unsupported-event")
+        {
+            server.PushGlobalEvent(workspace, "message.unknown", properties);
+        }
+        else
+        {
+            server.PushGlobalEnvelope(null, new
+            {
+                type = "message.updated",
+                properties,
+            });
+        }
 
         await WaitUntilAsync(
             () => session.ExportDiagnosticSnapshot().Events.Any(entry =>
@@ -6118,11 +6597,11 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 
         try
         {
-            server.PushGlobalEvent(workspace, "message.unknown", new { sessionID = "ses-diagnostic-overflow" });
+            server.PushGlobalHeartbeat();
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
             for (var index = 0; index < 400; index++)
             {
-                server.PushGlobalEvent(workspace, "message.unknown", new { sessionID = "ses-diagnostic-overflow", index });
+                server.PushGlobalHeartbeat();
             }
 
             await WaitUntilAsync(() => hub.GetQueueSnapshot().DiagnosticDropCount > 0, TimeSpan.FromSeconds(5));
@@ -8196,6 +8675,14 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             lock (_sync)
             {
                 _providerPayloadJson = JsonSerializer.Serialize(payload);
+            }
+        }
+
+        public void SetProviderRawJson(string payload)
+        {
+            lock (_sync)
+            {
+                _providerPayloadJson = payload;
             }
         }
 
