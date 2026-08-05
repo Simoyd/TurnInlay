@@ -6,7 +6,7 @@ Date: 2026-08-05
 
 Temporal role: **CURRENT_FINAL**.
 
-A1-A10 product behavior is complete. Initial atomic registration is committed at `353b5b278d0c8f66332478dd05f85b10c39f6eb2`, and additive upstream commit `ef0d4a3c709b22de11ef8b722e325227d17ff196` repairs the reached Task-admission sibling. Authorized publication then ran the mandatory upstream pre-push hook, which exposed stale selected-event SDK consumers in the upstream desktop/app graph. Direct upstream repair `5d9dad8d10c1fa195dcb9d60ccf179aa98a9435f` aligns those consumers and passes the complete 36-package typecheck plus 702 app unit tests. The parent gitlink and both operational pins now select that additive source identity. Exact current-RID artifact refresh and parent regression proof are in progress before publication; the earlier `ef0d4a3c709b22de11ef8b722e325227d17ff196` artifact remains historical only. Coordinator acceptance, publication outcome, root sync, cleanup, Windows UI, and real-provider state are reported externally rather than pre-claimed here.
+A1-A10 product behavior and artifact proof are complete. Initial atomic registration is committed at `353b5b278d0c8f66332478dd05f85b10c39f6eb2`, and additive upstream commit `ef0d4a3c709b22de11ef8b722e325227d17ff196` repairs the reached Task-admission sibling. Authorized publication then ran the mandatory upstream pre-push hook, which exposed stale selected-event SDK consumers in the upstream desktop/app graph. Direct upstream repair `5d9dad8d10c1fa195dcb9d60ccf179aa98a9435f` aligns those consumers and passes the complete 36-package typecheck plus 702 app unit tests. The parent gitlink and both operational pins select that additive source identity. Fresh source-workspace-cold artifact provisioning, exact Task parity, `Risk=RuntimeSidecar`, canonical fast, serialized rebuild, and product hygiene proof all pass for the final identity; the earlier `ef0d4a3c709b22de11ef8b722e325227d17ff196` artifact remains historical only. Coordinator acceptance, publication outcome, root sync, cleanup, Windows UI, and real-provider state are reported externally rather than pre-claimed here.
 
 Planning confidence: high for the source race, ownership boundary, and downstream symptom chain; exact attribution of the captured Windows occurrence still lacks a sanitized event/part trace but is not required to reproduce and repair the deterministic race.
 
@@ -29,7 +29,7 @@ Every content section has one controlling temporal-role label. Subsections are s
 | `MANUAL_CURRENT` | Decisions for Review; Blockers; Optional Operator-Owned Windows Checkpoint; Manual Blocker And Bypass Ledger; Local Handoff | Describes present manual, external, or handoff state. |
 | `FUTURE_EXCLUDED` | Expansion Options | Records explicitly excluded possible later work. |
 
-Final source truth comes from upstream/gitlink/pins `5d9dad8d10c1fa195dcb9d60ccf179aa98a9435f`, stamped version `1.18.13-avalonia.dev`, the pending refreshed `linux-x64` artifact evidence, and the `CURRENT_FINAL` sections below. Historical identities, pre-fix mechanics, instructions, and candidates never override those sources.
+Final truth comes from upstream/gitlink/pins `5d9dad8d10c1fa195dcb9d60ccf179aa98a9435f`, stamped version `1.18.13-avalonia.dev`, refreshed `linux-x64` artifact evidence, and the `CURRENT_FINAL` sections below. Historical identities, pre-fix mechanics, instructions, and candidates never override those sources.
 
 ## Decisions for Review
 
@@ -163,6 +163,7 @@ Temporal role: **COMPLETED_CHRONOLOGY**.
 17. Authorized root-cause investigation barrier 1 inventoried the whole plan and found temporal-role mixing as the root cause. It rejected another phrase-replacement list and authorized generation 2's section-level temporal source of truth, statement classification, final-source agreement review, and additive docs-only commit.
 18. QA strategy generation 2 attempt 1 restructured every plan section under exactly one temporal role, converted historical mechanics and instructions to past tense, reclassified the earlier version-lock evidence, and preserved the accepted final realization, exact proof, artifact chronology, ledgers, failure counts, and local-only state. Product source, tests, pins, gitlink, version, RID, and artifact remained unchanged, so product build/tests/provisioning were not applicable and were not rerun.
 19. Authorized publication first failed before the hook because Bun was absent from the hook's non-interactive `PATH`. With `$HOME/.bun/bin` explicitly available, the mandatory hook ran and failed the complete monorepo typecheck on three stale generated-SDK consumer shapes. Upstream commit `5d9dad8d10c1fa195dcb9d60ccf179aa98a9435f` directly aligned the selected session-error type, generated global-event call signature, and directory-less global-event narrowing. Desktop-focused typecheck, the complete 36-package typecheck, and 702 app unit tests then passed without bypassing the hook.
+20. Parent commit `6228f660` recorded repaired upstream gitlink `5d9dad8d10c1fa195dcb9d60ccf179aa98a9435f`, both operational pins, and current selected-source documentation before artifact construction. The forced exact-source route then produced a fresh `linux-x64` artifact and detached authority for that commit. Exact Task parity passed 1/1, `Risk=RuntimeSidecar` passed 70/70, canonical fast passed 2,531 with eight expected skips, and the serialized solution build passed with zero warnings/errors.
 
 ## Rejected Alternatives
 
@@ -346,6 +347,11 @@ Temporal role: **VALIDATION_EVIDENCE**.
 | Upstream desktop-focused typecheck after direct repair | `passed`. |
 | Complete upstream `bun turbo typecheck` | `passed`: 30/30 executed tasks across the 36-package scope. |
 | Upstream app unit tests | `passed`: 702/702, 2,008 assertions. |
+| Final repaired-source forced provisioning | `passed`: source-workspace-cold with retained dependency caches against committed gitlink/pins `5d9dad8d10c1fa195dcb9d60ccf179aa98a9435f`. |
+| Final repaired-source exact Task parity | `passed`: 1/1 in 7s through the sidecar-aware helper. |
+| Final repaired-source `Risk=RuntimeSidecar` | `passed`: 70/70 in 1m44s. |
+| Final repaired-source canonical fast suite | `passed`: 2,531 passed, 8 expected skips, 0 failed. |
+| Final repaired-source serialized solution build | `passed`: 0 warnings, 0 errors in 4.23s. |
 
 ## Artifact Identity Chronology
 
@@ -355,7 +361,7 @@ Temporal role: **VALIDATION_EVIDENCE**.
 | --- | --- | --- | --- | --- | --- |
 | Provisional initial atomic artifact | `353b5b278d0c8f66332478dd05f85b10c39f6eb2` | `1.18.13-avalonia.dev` / `linux-x64` | `0583c1e97a1a7b74b4d47a9d707129bff79625b6d24c768a8bc9bdc332f05a32` | `180766848` / `755` | historical only; stale after additive upstream commit |
 | Task-admission artifact | `ef0d4a3c709b22de11ef8b722e325227d17ff196` | `1.18.13-avalonia.dev` / `linux-x64` | `0f1385177d0d3a4d019bc93362de5aa627f0cfdf31fd66682c5c5270920fc230` | `180766848` / `755` | historical only; superseded by the publication-gate SDK consumer repair |
-| Final selected artifact | `5d9dad8d10c1fa195dcb9d60ccf179aa98a9435f` | `1.18.13-avalonia.dev` / `linux-x64` | pending refreshed proof | pending refreshed proof | refresh in progress before publication |
+| Final selected artifact | `5d9dad8d10c1fa195dcb9d60ccf179aa98a9435f` | `1.18.13-avalonia.dev` / `linux-x64` | `2795da5132f2c6ed26475f85d24517f8a8040ee3e6148068e30749e7bf309e57` | `180783232` / `755` | accepted app-local/override proof with detached authority |
 
 Historical task-admission validation-artifact manifest, anchored by this plan for parent realignment commit `e932413c7bb8d359f04bcee78f57ae056a6f8784` and source/gitlink `ef0d4a3c709b22de11ef8b722e325227d17ff196`:
 
@@ -364,6 +370,14 @@ Historical task-admission validation-artifact manifest, anchored by this plan fo
 | `artifacts/sidecar-ensure-cumulative/app/runtimes/linux-x64/native/opencode` | `0f1385177d0d3a4d019bc93362de5aa627f0cfdf31fd66682c5c5270920fc230` | `180766848` / `755` / regular file | source-workspace-cold final executable; ignored validation artifact, not a release payload or commit input |
 | `artifacts/sidecar-ensure-cumulative/app/runtimes/linux-x64/native/opencode-dev-sidecar.stamp.json` | `83b5bb656a2ff51c4d780ec8f9c1a543bf61501c2354b3f4fe7e5f9086082394` | `2546` / `600` / regular file | final app-local provenance stamp for the same selected source/version/RID/executable hash; ignored validation artifact |
 | `artifacts/sidecar-ensure-cumulative/app/opencode-dev-sidecar.linux-x64.authority.json` | `cc5c018d90d167f5d6d39bbaeed510b0649b3cbc017772853b167072ecbfd993` | `231` / `600` / regular file | detached final authority receipt for the same selected source/version/RID/executable hash; ignored validation artifact |
+
+Final ignored validation-artifact manifest for source/gitlink/pins `5d9dad8d10c1fa195dcb9d60ccf179aa98a9435f`:
+
+| Snapshot path | SHA-256 | Size/mode/kind | Provenance and intended status |
+| --- | --- | --- | --- |
+| `artifacts/sidecar-ensure-cumulative/app/runtimes/linux-x64/native/opencode` | `2795da5132f2c6ed26475f85d24517f8a8040ee3e6148068e30749e7bf309e57` | `180783232` / `755` / regular file | source-workspace-cold final executable; ignored validation artifact, not a release payload or commit input |
+| `artifacts/sidecar-ensure-cumulative/app/runtimes/linux-x64/native/opencode-dev-sidecar.stamp.json` | `cbeee681a85751db12e629daa15c23381d22f6f0f79732cdf7cd90d223d8aaed` | `2546` / `600` / regular file | final app-local provenance stamp for the same selected source/version/RID/executable hash; ignored validation artifact |
+| `artifacts/sidecar-ensure-cumulative/app/opencode-dev-sidecar.linux-x64.authority.json` | `7948e982b9ea2be724f5427f87144c8cf3bbddd5efa011e64935b995e115ea1d` | `231` / `600` / regular file | detached final authority receipt for the same selected source/version/RID/executable hash; ignored validation artifact |
 
 ## Flat Done Ledger
 
@@ -390,6 +404,9 @@ Temporal role: **COMPLETED_CHRONOLOGY**.
 - [x] Reclassify the version-lock decision's earlier published-parent and real-provider evidence as historical only.
 - [x] Pass docs-only diff, conflict-marker, targeted stale-wording/SHA, scope, and clean-state hygiene without rerunning unchanged product proof.
 - [x] Record the generation-2 temporal-currentness repair in its additive containing local docs commit.
+- [x] Run the mandatory upstream pre-push hook without bypass; retain both failed attempts and repair the reached selected-event SDK consumer mismatch directly.
+- [x] Commit upstream repair `5d9dad8d10c1fa195dcb9d60ccf179aa98a9435f`, advance the parent gitlink and both operational pins, and update current selected-source documentation.
+- [x] Force-build and identify the exact repaired-source artifact, then rerun exact Task parity, `Risk=RuntimeSidecar`, canonical fast, serialized build, docs, and hygiene proof.
 
 ## Manual Blocker And Bypass Ledger
 
