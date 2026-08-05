@@ -2,7 +2,7 @@
 
 Date: 2026-08-04
 
-Status: implementation and focused proof complete; final parent validation, selected-artifact proof, documentation closure, and local parent handoff commit are in progress.
+Status: local implementation, QA, exact selected-artifact proof, documentation, and handoff ledger complete; publication and Windows operator checks were not requested/run.
 
 Implementation confidence: high for the reached producer/consumer/profile mechanisms; Windows direct-versus-embedded confirmation remains operator-owned and not run.
 
@@ -11,8 +11,8 @@ Scope saturation: current scope remains saturated. The earliest producer proof p
 Implementation checkpoint, 2026-08-05:
 
 - Upstream source/schema/test/generated-SDK repair is committed cleanly as `e01919439dd1dc9098363ca7e1740c2150fc6f94` on `avalonia/opencode-1-18-13`.
-- The parent candidate records that gitlink and both exact source pins. Runtime and Zellij focused proof, including sole-waiter unknown/fault/cancel cache eviction, passed before final validation.
-- Exact selected-artifact force provisioning, live `Risk=RuntimeSidecar`, canonical fast, final build, hygiene, and the parent handoff commit remain open until recorded below. Publication is not requested and is not a local blocker.
+- Parent candidate `6e26cde6840f15bc307b17cdb26b88c3fb535b7d` records that gitlink, both exact source pins, implementation, tests, and current docs. Runtime and Zellij focused proof, including sole-waiter unknown/fault/cancel cache eviction, passed before final validation.
+- Exact selected-artifact force provisioning, live `Risk=RuntimeSidecar`, canonical fast, final zero-warning build, hygiene, owner gap review, and the additive QA handoff commit are complete as recorded below. Publication is not requested and is not a local blocker.
 
 ## Decisions for Review
 
@@ -277,6 +277,45 @@ Docs/current routing to reconcile during implementation:
 
 No test may contact an LLM or judge model responses. Catalog comparison is deterministic non-secret provider/model/default identity proof only.
 
+## Final QA Validation Record
+
+| Proof | Status | Final evidence |
+| --- | --- | --- |
+| Upstream producer HTTP API | passed | `bun run test:httpapi`: 216/216 in 2m13.68s on the unchanged tree committed as `e0191943`; committed source/test diff and generated SDK were reinspected during QA. |
+| Upstream type safety and SDK generation | passed | Relevant OpenCode/client/SDK typechecks and SDK generation/build passed before the clean upstream commit; generated `context?: number` and `default: RuntimeProviderDefault \| null` remain committed and unchanged. |
+| C12 terminal eviction | passed | `dotnet test ... --filter "FullyQualifiedName~BootstrapCacheEvicts" -m:1`: 3/3. |
+| Focused Runtime contract/parser/default/state/privacy/selection | passed | Final focused combined Runtime filter: 19/19, including the gap-check-added duplicate-envelope regression. |
+| Duplicate compact envelope falsifier | passed | `ManagedBootstrapRejectsDuplicateCompactEnvelopeProperties`: 1/1; duplicate required properties make the provider route `Unknown` with zero executable rows. |
+| Focused Zellij status/profile/default/generation | passed | Focused combined Zellij filter: 7/7. |
+| SidecarEnsure committed-parent gate | failed | First focused run: 336 passed, 14 failed, 1 Windows-only skip because the implementation was still uncommitted and `HEAD:upstream/opencode` correctly retained the prior gitlink. No product or fixture defect was inferred. |
+| Exact prior SidecarEnsure failures after provisional parent commit | passed | 14/14 after parent candidate `6e26cde6` recorded `e0191943`. |
+| Focused SidecarEnsure | passed | 350 passed, 1 documented Windows-only skip, 0 failed. |
+| Final serialized parent build | passed | `dotnet build OpenCodeAvalonia.sln -m:1`: 0 warnings, 0 errors in 1.21s on final code/test content. |
+| Canonical fast | failed | First run reached three Zellij dialog tests whose direct controlled capability fixtures omitted the new provider route state; the production fail-closed result was correct. |
+| Exact fast failures after fixture repair | passed | Three exact Zellij default-model tests: 3/3. |
+| Canonical fast final | passed | Core 36/36; Runtime 1430 passed/8 existing skips; Controls 601/601; DebugHost 89/89; Zellij 329/329; LSP Broker 13/13; deterministic LiveSmoke 24/24; shaping 5/5; watchdog passed. |
+| Forced exact selected source | passed | `SidecarEnsure --force` at `artifacts/sidecar-ensure-cumulative/app`: 28.697s, source-workspace-cold with existing dependency caches permitted, exact committed gitlink unchanged. |
+| Artifact stamp/authority verifier | failed | The first local inspection command used unavailable `python`; no artifact or candidate mutation occurred. |
+| Artifact stamp/authority verifier retry | passed | Native `python3` asserted version/source/RID/executable hash/stamp/authority equality, schema-2 normalization, and executable mode. |
+| Live selected route | passed | `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=RuntimeSidecar"`: 70/70 in 1m53.640s. |
+| Exact live compact facts | passed | `CustomSidecarArtifactExposesNoContextModelAndEffectiveDefault`: 1/1 in 12.939s through the exact selected app-local artifact; unknown context remained null, known context remained 64,000, and effective default selected the no-context row. |
+| Broader all-slow | not applicable | No additional slow-risk seam was reached. |
+| `Risk=RuntimeWslLifecycle` | not applicable | Runner/lifecycle source was not changed. |
+| Windows current-RID direct-versus-embedded | not run | Operator-owned Windows-native checkpoint; no WSL interop attempted. |
+| Windows-hosted managed WSL direct-versus-embedded | not run | Operator-owned Windows-native checkpoint; no WSL interop attempted. |
+
+### Immutable Local Artifact Evidence
+
+These ignored/generated files are proof artifacts, not commit inputs or release payloads. Snapshot location is this committed table; provenance is parent candidate `6e26cde6840f15bc307b17cdb26b88c3fb535b7d`, selected source/gitlink/pins `e01919439dd1dc9098363ca7e1740c2150fc6f94`, stamped dev `1.18.13-avalonia.dev`, portable RID `linux-x64`, forced exact-gitlink normalized-selected-source build, source-workspace-cold disposable source workspace, and retained dependency caches.
+
+| Path | SHA-256 | Size | Mode | Intended status |
+| --- | --- | ---: | ---: | --- |
+| `artifacts/sidecar-ensure-cumulative/app/runtimes/linux-x64/native/opencode` | `7dbe1287f84c802e5ac1e390270c478d136808a61fd9853a4670631b464b8f84` | 180738176 | `0755` | ignored local executable proof |
+| `artifacts/sidecar-ensure-cumulative/app/runtimes/linux-x64/native/opencode-dev-sidecar.stamp.json` | `dd809104864a9379e9d9b1bedba27aafaca3c98f7b0e726becaa0fdcb7818e38` | 2546 | `0600` | ignored local provenance stamp |
+| `artifacts/sidecar-ensure-cumulative/app/opencode-dev-sidecar.linux-x64.authority.json` | `47d2452dc24615088f44351d629824291a17b56c285c0cfef7998ff4b79b4050` | 231 | `0600` | ignored detached authority proof |
+
+The executable digest equals the stamp app-local digest and detached authority digest. Both identity documents name `e0191943`, `1.18.13-avalonia.dev`, and `linux-x64`; the executable is runnable. The forced route proves source-workspace-cold behavior only, not an empty dependency cache.
+
 ## Manual Blocker And Bypass Ledger
 
 | Boundary | Required proof | Current state | Bypass policy |
@@ -302,8 +341,8 @@ No test may contact an LLM or judge model responses. Catalog comparison is deter
 - [x] Complete Phase 2 Runtime contract/parser/default/state/cache changes and focused tests.
 - [x] Complete Phase 3 Zellij profile/status integration and focused tests.
 - [x] Record gitlink/pins, update current docs/routing, and create a coherent parent candidate.
-- [ ] Complete final build, fast, exact artifact, RuntimeSidecar, hygiene, and owner cumulative source/diff gap review; independent coordinator review remains outside this executor's self-certification.
-- [ ] Create clean local upstream and parent handoff commits; leave publication deferred unless explicitly authorized.
+- [x] Complete final build, fast, exact artifact, RuntimeSidecar, hygiene, and owner cumulative source/diff gap review; independent coordinator review remains outside this executor's self-certification.
+- [x] Create clean local upstream and parent handoff commits; leave publication deferred unless explicitly authorized.
 - [x] Classify operator Windows current-RID and managed-WSL comparison as not run from WSL; do not block local implementation completion on absent manual proof.
 
 ## Expansion Options

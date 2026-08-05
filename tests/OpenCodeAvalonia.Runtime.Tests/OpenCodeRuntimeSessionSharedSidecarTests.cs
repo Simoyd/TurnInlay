@@ -956,6 +956,46 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
     }
 
     [Fact]
+    public async Task ManagedBootstrapRejectsDuplicateCompactEnvelopeProperties()
+    {
+        using var server = new MultiSessionOpenCodeServer();
+        server.SetProviderRawJson(
+            """
+            {
+              "connected": ["openai"],
+              "default": { "providerID": "openai", "modelID": "model" },
+              "default": { "providerID": "openai", "modelID": "model" },
+              "all": [
+                {
+                  "id": "openai",
+                  "name": "OpenAI",
+                  "models": {
+                    "model": {
+                      "id": "model",
+                      "providerID": "openai",
+                      "name": "Model",
+                      "capabilities": { "reasoning": false },
+                      "limit": {}
+                    }
+                  }
+                }
+              ]
+            }
+            """);
+        var leaseProvider = new FakeSidecarLeaseProvider(server.Endpoint, server.CreateClient);
+        await using var session = CreateSession(server, leaseProvider, new OpenCodeRuntimeConfiguration
+        {
+            WorkspacePath = Path.Combine(Path.GetTempPath(), "opencodeavalonia-duplicate-provider-envelope"),
+            CreateSessionOnStart = false,
+        });
+
+        await session.InitializeAsync();
+
+        Assert.Equal(OpenCodeRuntimeRouteSupport.Unknown, session.Capabilities.ProviderCatalogRouteState);
+        Assert.Empty(session.Capabilities.AvailableModels);
+    }
+
+    [Fact]
     public async Task ManagedBootstrapRejectsMalformedCompactProviderEnvelope()
     {
         using var server = new MultiSessionOpenCodeServer();
@@ -8626,6 +8666,14 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             lock (_sync)
             {
                 _providerPayloadJson = JsonSerializer.Serialize(payload);
+            }
+        }
+
+        public void SetProviderRawJson(string payload)
+        {
+            lock (_sync)
+            {
+                _providerPayloadJson = payload;
             }
         }
 

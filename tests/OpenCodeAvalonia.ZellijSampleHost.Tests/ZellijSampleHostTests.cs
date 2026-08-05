@@ -5547,6 +5547,7 @@ public sealed class ZellijSampleHostTests
         using var workspace = TemporaryDirectory.Create();
         var capabilities = new OpenCodeSessionCapabilities
         {
+            ProviderCatalogRouteState = OpenCodeRuntimeRouteSupport.Supported,
             AvailableModels =
             [
                 new OpenCodeModelOption("anthropic", "claude-3-5-sonnet", "Claude 3.5 Sonnet", ["standard", "thinking"], SupportsReasoning: true)
@@ -5592,6 +5593,7 @@ public sealed class ZellijSampleHostTests
         var selectedModel = new OpenCodeModelSelection("openai", "gpt-5", null);
         var capabilities = new OpenCodeSessionCapabilities
         {
+            ProviderCatalogRouteState = OpenCodeRuntimeRouteSupport.Supported,
             AvailableModels =
             [
                 new OpenCodeModelOption("openai", "gpt-5", "GPT-5", [], SupportsReasoning: true)
@@ -5642,6 +5644,7 @@ public sealed class ZellijSampleHostTests
         var selectedModel = new OpenCodeModelSelection("anthropic", "claude-3-5-sonnet", "thinking");
         var capabilities = new OpenCodeSessionCapabilities
         {
+            ProviderCatalogRouteState = OpenCodeRuntimeRouteSupport.Supported,
             AvailableModels = [new OpenCodeModelOption("anthropic", "claude-3-5-sonnet", "Claude 3.5 Sonnet", ["thinking"], SupportsReasoning: true)],
         };
 
