@@ -258,6 +258,14 @@ Source tests and fake-server tests are supplemental. They do not replace current
 | Provisional initial atomic artifact | `353b5b278d0c8f66332478dd05f85b10c39f6eb2` | `1.18.13-avalonia.dev` / `linux-x64` | `0583c1e97a1a7b74b4d47a9d707129bff79625b6d24c768a8bc9bdc332f05a32` | `180766848` / `755` | historical only; stale after additive upstream commit |
 | Final selected artifact | `ef0d4a3c709b22de11ef8b722e325227d17ff196` | `1.18.13-avalonia.dev` / `linux-x64` | `0f1385177d0d3a4d019bc93362de5aa627f0cfdf31fd66682c5c5270920fc230` | `180766848` / `755` | accepted local app-local/override proof with detached authority |
 
+Final ignored validation-artifact manifest, anchored by this plan for parent candidate `e932413c7bb8d359f04bcee78f57ae056a6f8784` and source/gitlink `ef0d4a3c709b22de11ef8b722e325227d17ff196`:
+
+| Snapshot path | SHA-256 | Size/mode/kind | Provenance and intended status |
+| --- | --- | --- | --- |
+| `artifacts/sidecar-ensure-cumulative/app/runtimes/linux-x64/native/opencode` | `0f1385177d0d3a4d019bc93362de5aa627f0cfdf31fd66682c5c5270920fc230` | `180766848` / `755` / regular file | source-workspace-cold final executable; ignored validation artifact, not a release payload or commit input |
+| `artifacts/sidecar-ensure-cumulative/app/runtimes/linux-x64/native/opencode-dev-sidecar.stamp.json` | `83b5bb656a2ff51c4d780ec8f9c1a543bf61501c2354b3f4fe7e5f9086082394` | `2546` / `600` / regular file | final app-local provenance stamp for the same selected source/version/RID/executable hash; ignored validation artifact |
+| `artifacts/sidecar-ensure-cumulative/app/opencode-dev-sidecar.linux-x64.authority.json` | `cc5c018d90d167f5d6d39bbaeed510b0649b3cbc017772853b167072ecbfd993` | `231` / `600` / regular file | detached final authority receipt for the same selected source/version/RID/executable hash; ignored validation artifact |
+
 ## Flat Done Ledger
 
 - [x] Add and run the deterministic same-call collision falsifier against the current upstream source.
