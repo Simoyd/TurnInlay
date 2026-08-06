@@ -216,10 +216,11 @@ Implication:
 
 ### 12. Permission waits have one Effect owner and one pending-entry settlement owner
 
-Verified at selected upstream commit `b3b75ad85bd72f47922da996184b27e46a02e531`, directly based on the selected v1.18.13 atomic/SDK source `5d9dad8d10c1fa195dcb9d60ccf179aa98a9435f`:
+Verified at selected upstream commit `5d723a91685af30b276268a955576a9a37f39f99`, descending through permission-lifecycle source `b3b75ad85bd72f47922da996184b27e46a02e531` from selected v1.18.13 atomic/SDK source `5d9dad8d10c1fa195dcb9d60ccf179aa98a9435f`:
 
 - ordinary, generic MCP, all three MCP-resource callbacks, and reached nested plugin tool callbacks run their exact tool Effect through the callback's existing abort signal; executable ToolRegistry-to-SessionTools proof covers the plugin's nested `ask`, pre-abort, repeated abort, request removal, callback rejection, late-reply NotFound, and absence of post-permission execution;
 - Permission and Question pending maps retain one entry containing the request and its Deferred. Reply/reject/disposal claim or remove that exact entry and settle the Deferred even when observational terminal-event publication is interrupted;
+- rejection-derived tool errors set the processor's existing blocked fact; after tool cleanup, that same cleanup owner persists assistant `finish:"stop"` and completion before `process()` returns `stop`. Blocked rejection has precedence over compaction, while ordinary `tool-calls`, ordinary tool errors, and `continue_loop_on_deny=true` retain continuation behavior;
 - reply events remain observations rather than a second correctness owner, and no EventV2, Runner, processor mirroring, tombstone, timeout, retry, polling, or alternate reducer mechanism is required;
 - production-generated request ids remain the supported model. A removed late/duplicate request is absent or a no-op and cannot act on a successor.
 
@@ -227,6 +228,7 @@ Implication:
 
 - OpenCodeAvalonia Runtime repairs its singular projection from authoritative `/permission` and `/question` route truth after responses and from transcript/status/permission/question truth after Stop. It does not infer waiter completion from SSE or clone upstream pending ownership.
 - Current-RID selected-sidecar proof is required in addition to Bun/source tests because Runtime consumes this exact upstream behavior through the stamped artifact.
+- Exact selected-sidecar proof approves one of four external Reads, rejects the next without Stop, observes one Completed and three Error tools with no unanswered execution, reaches Runtime Ready, and admits a terminal same-session successor.
 
 ## Branch Findings
 

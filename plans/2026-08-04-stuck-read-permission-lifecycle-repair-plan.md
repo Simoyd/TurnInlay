@@ -1,30 +1,291 @@
-# Stuck Read Permission Lifecycle — Simplified Repair Plan
+# Stuck Read Permission Lifecycle — Simplified Repair And Rejection Terminalization Plan
 
 Date: 2026-08-04
 
-Status: **Plan v2 — LOCAL QA COMPLETE AFTER COUNTED CONTROLS REVIEW REPAIR. Upstream source remains clean at `b3b75ad85bd72f47922da996184b27e46a02e531` on selected v1.18.13 base `5d9dad8d10c1fa195dcb9d60ccf179aa98a9435f`; two-parent latest-`origin/dev` integration commit `11c983be71796425c674493d0ac24ead73b48642`, additive proof repair `856267013e2fc5fbeee40e3603c60141e31802d2`, exact-artifact evidence, and accepted Runtime/upstream proof remain unchanged. The complete post-integration review disproved the first completion claim only at the Controls publication-order boundary; additive production repair `a41c34b1` and deterministic proof/harness repair `907098ba` close that finding with exact and affected serialized validation. Every earlier v1.16 source/artifact result below is historical only. Windows operator proof and publication remain not run/not requested and do not block this local handoff.**
+Status: **Plan v3 QA-COMPLETE CANDIDATE pending final scout review — focused upstream, Runtime, exact-source, selected-sidecar, solution build, canonical fast, RuntimeSidecar, and RuntimeLifecycle proof pass at upstream `5d723a91685af30b276268a955576a9a37f39f99`; current docs and the complete follow-up ledger are reconciled. Final additive parent commit-state proof is recorded by the closing section and QA receipt. Completed Plan v2 evidence is preserved below as historical where superseded.**
 
-Planning confidence: high. The reported behavior has three direct mechanisms: the tool callback's abort signal does not own the waiting Effect, reply settlement can separate request visibility from waiter completion, and Runtime does not immediately reload authoritative pending state after response or Stop. The implementation must repair only those mechanisms unless an earliest executable gate disproves this plan.
+Planning confidence: **high** for the selected terminalization repair and its proof route; **medium-low** for the separately observed post-Stop child-task abort, which is deferred until this repair is implemented and retested.
+
+## Decisions for Review
+
+- **None.** Use the existing assistant finish value `stop` when and only when rejection makes `SessionProcessor` deliberately stop through `ctx.blocked`. Commit that finish through the processor's existing final message update after tool cleanup. Preserve Runtime's generic nonterminal treatment of ordinary `finish:"tool-calls"` continuations and preserve `experimental.continue_loop_on_deny=true`.
+
+## Blockers
+
+- **None for planning or implementing the terminalization repair.** Exact attribution of the later post-Stop child-task abort remains evidence-blocked without an incident trace or post-repair reproduction, but that uncertainty is outside this follow-up's acceptance set.
+
+## Follow-up User Outcome
+
+After one of several concurrent permission requests is rejected, all reached requests may retain their intended terminal Error outcomes, but the run must become terminal and Runtime must return to Ready without requiring Stop. A later same-session prompt must be admitted normally. The work does not attempt to repair the separately observed child-task abort unless it reproduces after this terminalization change.
+
+## Follow-up Constraints And Scope
+
+### In scope
+
+- The upstream processor boundary that turns Permission/Question rejection into a blocked stop while persisting the assistant turn.
+- The reached Permission and Question rejection siblings.
+- Deterministic upstream proof that both reached rejection classes leave terminal tool parts and a terminal assistant turn.
+- Deterministic Runtime proof that terminal `stop` plus terminal error tools and idle status means Ready, while the existing generic `tool-calls` case stays Working.
+- Exact selected-sidecar proof that the user's approve-one/reject-next sequence reaches Ready without Stop and accepts a same-session successor.
+- Required selected-source gitlink/pin, current-state documentation, exact current-RID sidecar, validation, and local handoff updates for an upstream change.
+
+### Excluded
+
+- Changing same-session permission reject-all behavior, request-specific Question rejection, approval memory, local exact `Always`, or direct-over-routed precedence.
+- Treating generic idle plus `finish:"tool-calls"` as terminal in Runtime; valid tool continuation must remain nonterminal.
+- Fixing, testing, or speculating about the post-Stop child-task abort before it reproduces after this repair.
+- Polling, retries, timeouts, fallback state machines, new protocol fields, new UI, queue redesign, EventV2 redesign, or Runner/AbortController lifecycle redesign.
+
+## Applicable Authority
+
+- The current user decision narrows this pass to the confirmed stuck-Working defect and defers child-task abort work.
+- `AGENTS.md` controls the selected custom-sidecar boundary, upstream-plus-parent local completion, proof, documentation, and worktree handoff.
+- `plans/README.md` designates this file as the current Stuck Read permission lifecycle record.
+- Existing completed Plan v2 behavior remains locked except where the fresh reproduction and exact source path disprove terminal completion.
+
+## Confirmed Producer-To-Consumer Mechanism
+
+| Boundary | Current behavior | Follow-up responsibility |
+| --- | --- | --- |
+| Permission/Question reply owner | Existing uninterruptible claim/removal settles all same-session Permission waiters on reject and the exact Question waiter on reject. | Preserve unchanged; rejection is not persisted as a deny rule. |
+| Tool result owner | `SessionProcessor.failToolCall(...)` persists the tool Error and sets `ctx.blocked = ctx.shouldBreak` for `PermissionV1.RejectedError` and `Question.RejectedError`. | Preserve the two reached sibling errors and the existing `continue_loop_on_deny` opt-in. |
+| Provider step owner | The provider's step-finish can persist assistant `finish:"tool-calls"` after the rejected tool results. | Do not reinterpret or rewrite ordinary provider steps globally. |
+| Processor finalization owner | `SessionProcessor.cleanup()` settles/aborts residual tool slots, stamps completion time, and performs the final `session.updateMessage(...)`; `process()` then returns `stop` when `ctx.blocked`. | Before that one final message update, set the assistant finish to existing terminal value `stop` only for the blocked rejection-stop path. |
+| Runtime projection owner | `HasUnfinishedLatestUserTurn()` treats `tool-calls` as nonterminal, so idle plus terminal tool errors remains Working; `stop` is already terminal and Ready-admissible. | Keep Runtime production classification unchanged; add regression proof for both sides of this distinction. |
+| Control/host consumers | Existing controls display Runtime state and gate ordinary submit on Ready. | No UI or public API change. |
+
+## Locked Follow-up Acceptance
+
+| ID | Requirement |
+| --- | --- |
+| `REJECT-TERM-01` | With default deny behavior, a Permission reject still fails every currently pending same-session Permission waiter; a Question reject still fails only its exact waiter. No rejection is remembered for a future turn. |
+| `REJECT-TERM-02` | When either rejection class makes `ctx.blocked` true, all reached tool parts are terminal before the assistant is finally persisted. |
+| `REJECT-TERM-03` | The same blocked-stop finalization persists assistant `finish:"stop"` and completion time through the existing final message update; no second lifecycle owner or synthetic Runtime message is added. |
+| `REJECT-TERM-04` | Ordinary successful/error tool continuation, provider `tool-calls`, and `experimental.continue_loop_on_deny=true` retain current behavior and are not force-terminalized. |
+| `REJECT-TERM-05` | Runtime retains its generic `tool-calls`-means-unfinished rule, but projects the repaired `stop` turn with terminal tool errors and idle upstream status as Ready without operator Stop. |
+| `REJECT-TERM-06` | Exact selected-sidecar proof approves the first of four concurrent external Reads, rejects the next, observes one Completed plus three Error tools, zero pending interactions, no execution for the rejected/unanswered files, Ready without Stop, and successful admission of a later ordinary prompt in the same session. |
+| `REJECT-TERM-07` | Selected source/gitlink, Runtime pin, SidecarEnsure pin, current-RID artifact provenance, current docs, and local parent handoff all identify the new committed upstream descendant of `b3b75ad8`. |
+| `REJECT-TERM-08` | The post-Stop child-task abort is neither claimed fixed nor added to this implementation; it becomes separate work only after a post-repair reproduction with fresh evidence. |
+
+## Lightweight Reduction Check
+
+| Candidate | Result | Testable prediction |
+| --- | --- | --- |
+| Treat idle plus `finish:"tool-calls"` as terminal in Runtime | Rejected: it patches the consumer and contradicts the existing valid tool-continuation contract/test. | Would incorrectly admit prompts while an ordinary tool continuation is still unfinished. |
+| Add response refresh, polling, retry, timeout, synthetic transcript repair, or a second state owner | Rejected: existing refresh already exposes route truth; none changes the persisted nonterminal assistant finish. | Working would recur whenever the same transcript shape is reacquired. |
+| Terminalize only the processor's rejection-blocked stop | Selected: it repairs the semantic producer at the existing finalization owner with no new machinery. | Persisted finish becomes `stop`; unchanged Runtime reaches Ready, while generic `tool-calls` remains Working. |
+
+This is a real follow-up pivot from Plan v2's processor exclusion: the new reproduction and exact source path assign the missing terminal semantic to `SessionProcessor.cleanup()`. The previously repaired callback, waiter, Runtime refresh, and Controls owners remain unchanged.
+
+## Earliest Executable Proof Gates
+
+### Gate T1 — processor rejection-stop terminalization
+
+Add the narrowest `processor-effect` harness that emits one tool call, then a real `PermissionV1.RejectedError` or `Question.RejectedError`, followed by provider `tool-calls` finish. Before the production repair this must reproduce `process() == "stop"` with persisted assistant `finish:"tool-calls"`; after the repair it must prove:
+
+1. `process() == "stop"`;
+2. the tool part is Error and settled;
+3. both the handle and stored assistant finish are `stop` with completion time;
+4. ordinary non-rejection tool errors and tool continuations remain unchanged; and
+5. `continue_loop_on_deny=true` does not take the blocked terminalization path.
+
+This is the earliest falsification gate. If it fails, repair only the existing processor finalization path; do not expand into Runtime, EventV2, Runner, or tool callback ownership.
+
+### Gate T2 — Runtime terminal/nonterminal distinction
+
+Beside `RuntimeKeepsNonTerminalToolTurnBusyAndRejectsOverlappingPrompt`, add a focused fake-server regression whose latest turn contains terminal Error tool parts, assistant `finish:"stop"`, and idle status. Prove Runtime becomes Ready and accepts the next ordinary prompt. Keep the existing `tool-calls` regression unchanged as the negative control. No Runtime production change is expected.
+
+### Gate T3 — exact selected-sidecar approve/reject/successor proof
+
+Extend the existing selected-artifact external-Read provider script/proof with a distinct rejection phase:
+
+1. issue four external Reads and observe four tool rows plus one singular actionable approval;
+2. approve the first once and prove only its sentinel executes while the next approval becomes actionable;
+3. reject the next request and invoke no Stop;
+4. prove zero pending interactions, exactly one Completed and three Error Read tools, no rejected/unanswered sentinel execution, and Runtime Ready;
+5. submit a distinct ordinary prompt in the same session and prove normal provider admission and terminal completion.
+
+This gate proves the selected binary, sidecar route, transcript/status events, Runtime projection, and public same-session admission together. It deliberately does not dispatch Task children.
+
+Gate T3 failure action: first inspect the selected sidecar's persisted assistant finish. If it is not `stop`, keep repair at processor finalization. If it is `stop` but Runtime remains stale, record the exact missing event/route handoff and revise this plan before changing Runtime; do not add polling, delay, retry, or a synthetic terminal row.
+
+## Implementation Sequence
+
+### Phase 0 — exact workspace and candidate preflight
+
+1. Reverify the retained parent worktree/branch/status and initialized upstream branch/status.
+2. Confirm parent `bf37f7ce` records upstream `b3b75ad8`, and classify this uncommitted plan as the only inherited parent change.
+3. Preserve the current selected version `1.18.13-avalonia.dev`; do not rebase or merge unrelated upstream work.
+
+### Phase 1 — establish the failing producer proof
+
+1. Add Gate T1 for both Permission and Question rejection classes in the existing processor Effect harness.
+2. Run the exact test and record the pre-repair failure showing blocked stop plus persisted `tool-calls`.
+3. Keep existing prompt tests for ordinary `tool-calls` continuation and `stop`-with-tool-parts as unchanged controls.
+
+### Phase 2 — direct upstream production repair
+
+1. In `packages/opencode/src/session/processor.ts`, use the existing `ctx.blocked` decision and existing `cleanup()` final update owner.
+2. After tool cleanup succeeds and before the final `session.updateMessage(...)`, set the assistant finish to `stop` only for the blocked rejection-stop path.
+3. Do not alter `failToolCall` reject detection, tool part errors, `process()` return values, provider step-finish parts, ordinary errors, or the continue-on-deny opt-in.
+4. Pass Gate T1, the processor file, prompt continuation tests, and package typecheck; then commit the clean upstream source/tests on the retained upstream branch.
+
+### Phase 3 — parent contract, source selection, and exact proof
+
+1. Add Gate T2 under Runtime tests without changing Runtime production code unless the gate unexpectedly disproves the source-backed terminal contract.
+2. Extend the existing `CustomSidecarArtifactStopsFourExternalReadsAndAdvancesLaterRequests` mechanism or its local script/helper with Gate T3 rather than creating a parallel provider framework.
+3. Record the new upstream commit in the parent gitlink, `OpenCodeRuntimeSidecarResolver`, and SidecarEnsure; keep the stamped version unchanged.
+4. Create a local parent candidate before SidecarEnsure so forced selected-source build/test consumes committed exact-gitlink provenance.
+5. Force-build/stage the current portable artifact RID, record its new source/hash/size/mode/provenance, and pass Gate T3 against those bytes.
+
+### Phase 4 — docs, validation, and local handoff
+
+1. Update current-state, upstream-investigation, control-contract, compatibility, release-readiness, sidecar-lock decision, root README, and plan-routing wording that presently identifies `b3b75ad8` as current selected source. Historical chronology stays historical; update only present-tense current-source notes.
+2. Update this ledger with exact upstream/parent SHAs, artifact identity, test outcomes, and any honest operator-owned limitations.
+3. Run the required focused, canonical fast, matching RuntimeSidecar/RuntimeLifecycle, and hygiene proof below.
+4. Create the final local parent task-branch handoff commit. Do not push or publish without a later explicit request.
+
+## Proof And Validation Route
+
+### Upstream focused
+
+Run from `upstream/opencode/packages/opencode`:
+
+1. `bun test test/session/processor-effect.test.ts` — Gate T1 plus processor lifecycle siblings.
+2. `bun test test/session/prompt.test.ts` — ordinary `tool-calls`, `stop`, and successor loop controls.
+3. `bun run typecheck` — changed package typecheck.
+
+Run any exact test that fails during implementation again by exact name after repair. Do not infer selected-artifact behavior from these source tests.
+
+### Parent focused and selected artifact
+
+1. Focused Runtime Gate T2 through `bash scripts/run-fast-tests.sh --filter "FullyQualifiedName~<exact terminal-rejection Runtime test>"`.
+2. SidecarEnsure pin/provenance tests: `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SidecarEnsure" -m:1`.
+3. Forced exact-selected-source build through the command in `docs/playbooks/test-selection.md`; record it as source-workspace-cold unless the dependency cache is separately isolated.
+4. Exact Gate T3 through `bash scripts/run-slow-tests-with-sidecar.sh --filter "FullyQualifiedName~<exact external-Read terminalization test>"`.
+
+### Broad affected validation
+
+1. `dotnet build OpenCodeAvalonia.sln -m:1`
+2. `bash scripts/run-fast-tests.sh`
+3. `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=RuntimeSidecar"`
+4. `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=RuntimeLifecycle"`
+5. Final parent/upstream status, diff, conflict-marker, secret/private-data, exact gitlink/pin, stale-current-source wording, artifact provenance, and tracked-cleanliness checks.
+
+Windows `Risk=RuntimeWslLifecycle`, interactive UI, and the original private Windows-session confirmation are **not run** from WSL and do not block this no-UI terminalization repair.
+
+## Source, Test, And Documentation Work Areas
+
+- `upstream/opencode/packages/opencode/src/session/processor.ts` — sole production repair owner.
+- `upstream/opencode/packages/opencode/test/session/processor-effect.test.ts` — earliest Permission/Question rejection terminalization proof.
+- `upstream/opencode/packages/opencode/test/session/prompt.test.ts` — existing continuation controls; change only if a composed successor assertion belongs there.
+- `tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeRuntimeSessionTests.cs` — terminal `stop` versus nonterminal `tool-calls` projection/admission proof.
+- `tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeRuntimeSmokeTests.cs` — exact selected-sidecar approve/reject/Ready/successor proof using the existing external-Read provider script.
+- `src/OpenCodeAvalonia.Runtime/OpenCodeRuntimeSidecarResolver.cs`, `tools/OpenCodeAvalonia.SidecarEnsure/Program.cs`, and the parent gitlink — exact selected-source identity.
+- Current product/reference/decision/readme routing that claims the selected source or rejection lifecycle — update after the exact commit/artifact exists; do not rewrite unrelated historical evidence.
+
+## Expansion Options
+
+- If fresh post-repair use reproduces immediate child-task aborts, capture parent message/tool-call IDs, child session IDs, event order, and callback-entry abort state, then open a separate plan from that evidence.
+- A direct `TaskTool.execute` pre-aborted-signal contract remains unpromoted because supported model dispatch is already guarded by `SessionTools`; promote it only if a current caller or exact post-repair reproducer reaches that boundary.
+- No diagnostics UI, persistent rejection memory, generalized processor state machine, or compatibility layer is justified by this follow-up.
+
+## Follow-up Flat Done Ledger
+
+- [x] Admit the fresh reproduction and separate the confirmed stuck-Working defect from the unresolved child-task abort.
+- [x] Select direct processor terminalization as the provisional repair and preserve Runtime's generic continuation rule.
+- [x] Confirm terminal `stop` and processor cleanup's final `updateMessage` as the existing semantic/publication owner.
+- [x] Close the Permission/Question rejection and continue-on-deny sibling inventory.
+- [x] Define upstream, Runtime negative-control, and exact selected-sidecar falsification gates.
+- [x] Reconcile source, tests, docs, selected-source pins/artifact proof, and local handoff sequence.
+- [x] Replace the bootstrap with this implementation-ready unversioned plan.
+- [x] Add Gate T1 directly against the inherited committed production repair and prove final behavior without resetting/reverting merely to manufacture a red run.
+- [x] Preserve the direct processor terminalization repair and pass upstream focused proof.
+- [x] Add Gate T2 and Gate T3 without changing Runtime production classification or adding child-task scope.
+- [x] Commit upstream QA proof, record the parent gitlink/pins, and force-prove the exact current-RID selected artifact.
+- [x] Update current docs/routing and pass focused and broad affected validation; final hygiene is recorded in the closing commit-state proof.
+- [ ] Create the validated local parent handoff commit; leave publication deferred.
+
+## Manual Blocker And Bypass Ledger
+
+- **Current manual blockers: none.**
+- **Bypasses: none.** Source/fake-server tests cannot replace Gate T3. The unresolved child-task abort is deferred scope, not an accepted substitute for terminalization proof.
+
+## Plan v3 QA Execution Evidence — 2026-08-05
+
+### Candidate and mechanism state
+
+- Stable comparison points remain parent `bf37f7ce268680fd18f7d1381b0e8fb135fc487a` and upstream `b3b75ad85bd72f47922da996184b27e46a02e531`. Inherited production commits are upstream `0fc80989f9bbdb2d1e58a53a27b3ec9d7ce075b0` plus precedence repair `49b1a8cc02c7c09151c4c9b510dace237a24e8b7`, recorded provisionally by parent `dbb2f5d5201223e1a337f8a8a1dfaf17045d415c` plus `749d33d3a05d470e88b9baf7ec3fba62ff914e34`.
+- Upstream additive QA commit `5d723a91685af30b276268a955576a9a37f39f99` adds the complete Gate T1 matrix and corrects one stale prompt control to the already-selected exact callback-abort contract. The upstream branch is `avalonia/stuck-read-permission-lifecycle-1-18-13`.
+- Parent additive candidate `eef385bc9fc2d6c504c6c0d7ba24446261e19747` records gitlink and both operational pins at `5d723a91685af30b276268a955576a9a37f39f99`, adds Gate T2, and adds Gate T3 before exact-gitlink provisioning. The parent branch is `ai/stuck-read-permission-plan`.
+- The selected causal signature remains one direct producer repair: rejection error -> existing `ctx.blocked` -> existing tool cleanup -> existing final assistant update with terminal `stop` -> blocked-over-compaction result -> existing prompt break -> existing Runner event/status path -> unchanged Runtime terminal classification -> Ready/submit gating. No second lifecycle owner, polling, retry, timeout, fallback, protocol, Runtime reducer, UI, public API, or child-task change was added.
+
+### Focused proof and repair chronology
+
+- The first focused command could not start because non-interactive `PATH` omitted Bun; repository-authorized `$HOME/.bun/bin/bun` was then used. Gate T1 passed 31/31 with 162 assertions, then reproved after all upstream test changes.
+- Gate T1 covers real `PermissionV1.RejectedError` and `Question.RejectedError` stream events followed by provider `tool-calls`: terminal Error tool state, `process() == "stop"`, handle and stored assistant `finish:"stop"`, and completion timestamp. It also proves blocked rejection beats overflow, ordinary overflow remains `compact`, ordinary failed-tool continuation remains `tool-calls`/`continue`, and `continue_loop_on_deny=true` remains nonblocked.
+- The required prompt file initially passed 60 with one expected skip and failed `cancel finalizes interrupted bash tool output through normal truncation` because the selected callback-abort source correctly produced terminal Error rather than the pre-abort-link Completed result. Exact rerun reproduced. A reduced-output fixture experiment and two production experiments did not change the outcome and were fully removed. The final test now proves the selected contract: terminal `Tool execution aborted` Error with interrupted and streamed-output metadata. Exact proof passed 1/1 with 5 assertions; the complete prompt file passed 61 with one expected skip and 249 assertions. This was an admitted stale-control repair, not a counted strategy failure.
+- Package `tsgo --noEmit` passed. The production tree at upstream QA commit differs from inherited `49b1a8cc` only by tests.
+- Gate T2 `RuntimeMakesTerminalRejectedToolTurnReadyAndAdmitsSuccessorPrompt` passed 1/1 in 369 ms. It preserves `RuntimeKeepsNonTerminalToolTurnBusyAndRejectsOverlappingPrompt` unchanged as the generic `tool-calls` negative control.
+- Focused SidecarEnsure proof passed 350 with one expected Windows-only skip in 17 seconds. Forced exact-source provisioning passed with Bun 1.3.14 and is source-workspace-cold; shared dependency caches were retained, so dependency-cache-cold is not claimed.
+- Gate T3 `CustomSidecarArtifactRejectsFourExternalReadsAndAdmitsSameSessionSuccessor` passed 1/1 in 3 seconds against exact selected bytes. It observed four Read activities and four authoritative interactions, approved the first once, executed only its sentinel, exposed the next approval, rejected it without Stop, reached zero pending interactions with exactly one Completed and three Error Reads, persisted assistant `finish:"stop"`, reached Runtime Ready, and admitted/completed a distinct ordinary prompt in the same session. PATH was poisoned and source-launch/upstream-root substitution disabled. No Task child was dispatched.
+
+### Current exact selected-artifact identity
+
+- Source/gitlink/resolver/SidecarEnsure: `5d723a91685af30b276268a955576a9a37f39f99`.
+- Version: `1.18.13-avalonia.dev`; package source version: `1.18.13`; portable artifact RID: `linux-x64`; executable: `opencode`.
+- Executable size/mode/hash: `180783232` bytes, `0755`, SHA-256 `C2153C933E9644081DB1973164D60DAF75E32845B27C52A5F40DD1D1A2FA0CA8`.
+- Identity hash: `E828CA25B23E6F566E1BB0159811B4D83201F138686971DD9322C4E3C809A7B6`; normalization schema 2; authoritative workspace `packages/opencode`.
+- Cache, cumulative app, and DebugHost executable comparisons succeeded byte-for-byte. Their stamps and detached authorities identify the same source/version/RID/executable digest.
+
+| Current ignored proof path | Kind/mode | Size | SHA-256 | Intended status |
+| --- | --- | ---: | --- | --- |
+| `artifacts/opencode-sidecars/dev/1.18.13-avalonia.dev/linux-x64/runtimes/linux-x64/native/opencode` | executable `0755` | `180783232` | `C2153C933E9644081DB1973164D60DAF75E32845B27C52A5F40DD1D1A2FA0CA8` | ignored selected-source cache proof; retain |
+| `artifacts/opencode-sidecars/dev/1.18.13-avalonia.dev/linux-x64/opencode-dev-sidecar.stamp.json` | regular `0600` | `2454` | `46226E138BF52A5BD24A484BA78B5DEAB87875B835AA224DE6B4BAF64568795D` | ignored cache provenance proof; retain |
+| `artifacts/sidecar-ensure-cumulative/app/runtimes/linux-x64/native/opencode` | executable `0755` | `180783232` | `C2153C933E9644081DB1973164D60DAF75E32845B27C52A5F40DD1D1A2FA0CA8` | ignored forced cumulative app proof; retain |
+| `artifacts/sidecar-ensure-cumulative/app/runtimes/linux-x64/native/opencode-dev-sidecar.stamp.json` | regular `0600` | `2567` | `3614C469F0D50E9D19377153E1F23EC1188FBD3854D742351B649ECD83366FEA` | ignored cumulative app provenance proof; retain |
+| `artifacts/sidecar-ensure-cumulative/app/opencode-dev-sidecar.linux-x64.authority.json` | regular `0600` | `231` | `E30A57624C87C9814517AFD42B0B7B67950ECC3F997BC9251632656FE3C954CA` | ignored detached cumulative app authority; retain |
+| `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net10.0/runtimes/linux-x64/native/opencode` | executable `0755` | `180783232` | `C2153C933E9644081DB1973164D60DAF75E32845B27C52A5F40DD1D1A2FA0CA8` | ignored supported app-local proof; retain |
+| `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net10.0/runtimes/linux-x64/native/opencode-dev-sidecar.stamp.json` | regular `0600` | `2580` | `AC81B365F255458358C836458D56EE6B89D3057C24F3024B501783E8588BD57A` | ignored app-local provenance proof; retain |
+| `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net10.0/opencode-dev-sidecar.linux-x64.authority.json` | regular `0600` | `231` | `E30A57624C87C9814517AFD42B0B7B67950ECC3F997BC9251632656FE3C954CA` | ignored detached app-output authority; retain |
+
+These files are generated/ignored validation evidence, not parent commit inputs or release payloads. This committed table is their immutable snapshot anchor after final plan reconciliation.
+
+### Final serialized validation and failure chronology
+
+- Final committed upstream proof: processor file passed 31/31 with 162 assertions in 17.68 seconds; the prompt file first exposed a transient `loop continues when finish is tool-calls` over-call result in complete-file order, then passed exact 1/1 and complete 61 with one expected skip and 249 assertions in 37.60 seconds; package `tsgo --noEmit` passed. No source repair followed that transient result.
+- Final parent build: `dotnet build OpenCodeAvalonia.sln -m:1` passed with 0 warnings/errors in 4.43 seconds.
+- Canonical fast: the first broad run passed 2,543 with eight expected platform skips but failed one unrelated disposal-timer readiness wait; exact rerun passed 1/1 in 325 ms without mutation. The complete suite then passed, and final-tree reproof after the later smoke-harness edit passed 2,543 with eight expected skips.
+- RuntimeSidecar: the first broad run passed 70/72 and transiently failed unrelated reasoning timing plus the preserved Stop proof's immediate private revision-count assertion. Both passed exact 1/1. The preserved Stop assertion reproduced under broad ordering because its private revision dictionary retained an answered request after the public successor was already actionable. The same-mechanism sibling search covered Gate T3. The harness-only repair waits on authoritative public successor/sentinel outcomes, removes the noncontractual intermediate private-count requirement from the old Stop proof, and keeps Gate T3's required four/three/zero interaction-count proof. Preserved Stop passed exact 1/1 in 4 seconds, Gate T3 passed exact 1/1 in 3 seconds, and final complete `Risk=RuntimeSidecar` passed 72/72 in 1 minute 50 seconds.
+- RuntimeLifecycle: final complete `Risk=RuntimeLifecycle` passed 12/12 in 33 seconds.
+- Focused evidence retained: Gate T2 passed 1/1 in 369 ms; SidecarEnsure passed 350 with one expected Windows-only skip in 17 seconds; forced selected-source provision passed source-workspace-cold; Gate T3 initially and finally passed 1/1 in 3 seconds.
+- Windows `Risk=RuntimeWslLifecycle`, interactive UI, and the private original Windows session were not run from WSL and remain operator-owned. They do not block this no-UI local QA candidate. Model-response evaluation is not applicable and was not run.
+- Failure accounting remains strategy generation 1, logical attempt 1 open, zero counted canonical QA failures. The implementation review's blocked-plus-compaction finding remains a packet-closure miss repaired by inherited `49b1a8cc`; prompt/fast/slow failures above were stale-control or deterministic harness synchronization repairs/transient proof results, not canonical strategy failures.
+- Reduction Check remained not triggered: the failed production experiments during prompt triage were removed rather than extended, the selected producer repair remained unchanged, and the only final production behavior is inherited processor terminalization.
+
+## Historical Plan v2 Record — Preserved
+
+All remaining sections preserve completed Plan v2 design, execution, review, artifact, and validation evidence. They remain authoritative for those completed mechanisms, but any statement that Plan v2 fully closed post-rejection readiness is superseded by the follow-up plan above.
 
 ## Compaction And Supersession Lock
 
 This file is the sole current implementation plan for this task.
 
-- **Plan v2 supersedes Plan v1 and every generation-1/2/3 realization discussed or left dirty in this worktree.** Git history preserves that earlier evidence; it is not current implementation authority.
+- **The unversioned follow-up plan supersedes Plan v2 only for the newly admitted rejection-stop terminalization gap. Plan v2 continues to preserve completed evidence for callback abort ownership, Permission/Question settlement, Runtime refresh, Controls publication ordering, and exact selected-sidecar proof.** Git history preserves earlier generation-1/2/3 evidence; it is not current implementation authority.
 - After compact, compaction, resume, agent replacement, or context loss, reread this file in full before source work.
 - The dirty candidate is evidence only. Do not preserve a mechanism merely because it is already edited.
 - The latest user decision is reduction-first: keep the three direct repairs below and remove unrelated EventV2, V1/V2 mirroring, Runner, destructive-route, workflow-provider, protocol, and tombstone work unless Gate A, B, C, or the selected-sidecar proof demonstrates that exact need.
 - No summary, review receipt, finding, or historical strategy can silently re-expand this plan.
 
-## Decisions for Review
+## Historical Plan v2 Decisions for Review
 
 - **None.** The user explicitly selected the simplified implementation.
 
-## Human Decisions
+## Historical Plan v2 Human Decisions
 
 - **None.** If a focused executable gate proves that the three-owner design cannot satisfy the closed acceptance, stop with the evidence and smallest missing decision. Do not add architecture automatically.
 
-## Blockers
+## Historical Plan v2 Blockers
 
 - **None for local QA completion.** The original private Windows-session confirmation remains operator-owned, and publication is not requested; neither blocks the validated local handoff.
 

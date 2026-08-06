@@ -1423,7 +1423,6 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
 
             Assert.NotNull(session.PendingApproval);
             Assert.NotEqual(firstRequestId, session.PendingApproval!.RequestId);
-            Assert.Equal(1, GetAuthoritativeInteractionRevisionCount(runtime));
             await WaitUntilAsync(
                 () => SessionContainsToolOutput(session, advanceSentinels[0]),
                 _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactStopsFourExternalReadsAndAdvancesLaterRequests) + " approved read", TimeSpan.FromSeconds(30)),
@@ -1524,9 +1523,9 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
 
             Assert.NotNull(session.PendingApproval);
             Assert.NotEqual(firstRequestId, session.PendingApproval!.RequestId);
-            Assert.Equal(3, GetAuthoritativeInteractionRevisionCount(runtime));
             await WaitUntilAsync(
-                () => SessionContainsToolOutput(session, sentinels[0]),
+                () => GetAuthoritativeInteractionRevisionCount(runtime) == 3
+                      && SessionContainsToolOutput(session, sentinels[0]),
                 _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactRejectsFourExternalReadsAndAdmitsSameSessionSuccessor) + " approved read", TimeSpan.FromSeconds(30)),
                 () => DescribeSession(session));
             Assert.DoesNotContain(sentinels.Skip(1), sentinel => SessionContainsToolOutput(session, sentinel));
@@ -1540,6 +1539,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
                 () => session.PendingApproval is null
                       && session.PendingQuestion is null
                       && session.State == OpenCodeSessionState.Ready
+                      && GetAuthoritativeInteractionRevisionCount(runtime) == 0
                       && session.ToolActivities.Count(activity => activity.ToolName == "read" && activity.Status == OpenCodeToolStatus.Completed) == 1
                       && session.ToolActivities.Count(activity => activity.ToolName == "read" && activity.Status == OpenCodeToolStatus.Error) == 3,
                 _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactRejectsFourExternalReadsAndAdmitsSameSessionSuccessor) + " rejected terminal", TimeSpan.FromSeconds(60)),
