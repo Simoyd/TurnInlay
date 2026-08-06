@@ -1,5 +1,7 @@
 # Compaction Command Lifecycle Parity And Ordering Plan
 
+> **Supersession note (2026-08-06):** This file remains historical component evidence for the compaction, Runner, typed-continuity, Permission/Question, and rejection mechanisms. Current selected-source, artifact, and validation authority moved to `plans/2026-08-06-opencode-1-18-14-update-plan.md`; the `991fec4...` identity and its artifact hashes below are not current resolver acceptance proof.
+
 Date: 2026-07-28; updated 2026-08-06
 Phase: Plan v8 strategy-generation-7 latest-freshness continuation complete; frozen integration snapshot merged upstream-first and parent-second, exact artifact and broad QA passed, final additive evidence commit identities are reported externally
 Planning confidence: the frozen v1.18.13 permission/Question/operator-freshness line composed with the typed-continuity/Compact line without adding another owner, path, endpoint, timeout, retry, poller, or state machine; upstream, parent, exact-artifact, risk, all-slow, rebuild, fast, and hygiene proof passed

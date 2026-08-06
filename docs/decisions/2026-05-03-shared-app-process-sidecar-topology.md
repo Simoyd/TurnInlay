@@ -4,7 +4,7 @@ Date: 2026-05-03
 
 ## Status
 
-Accepted. Supersession note: `docs/decisions/2026-07-16-exact-dev-sidecar-immutable-launch.md` narrows shared topology to exact stamped dev `1.18.13-avalonia.dev` and immutable one-shot execution. Current-status note: provider/account/config classification remains conservative; this decision does not add provider auth, account/OAuth behavior, config mutation, credential storage, or provider-settings support.
+Accepted. Supersession note: `docs/decisions/2026-07-16-exact-dev-sidecar-immutable-launch.md` narrows shared topology to exact stamped dev `1.18.14-avalonia.dev` and immutable one-shot execution. Current-status note: provider/account/config classification remains conservative; this decision does not add provider auth, account/OAuth behavior, config mutation, credential storage, or provider-settings support.
 
 ## Context
 
@@ -23,7 +23,7 @@ Each `OpenCodeControl` remains one active session surface. This decision does no
 ## Required Shape
 
 - The shared manager belongs under `src/OpenCodeAvalonia.Runtime`, not under `samples/`.
-- Built-in startup must continue to require exact stamped dev `1.18.13-avalonia.dev` at the repo-pinned source commit/RID/name/hash and consume it through immutable one-shot launch authority; release-version-only artifacts, official sidecars, old official caches, ambient `PATH`, arbitrary custom suffixes, and arbitrary external endpoints remain unsupported fallbacks.
+- Built-in startup must continue to require exact stamped dev `1.18.14-avalonia.dev` at the repo-pinned source commit/RID/name/hash and consume it through immutable one-shot launch authority; release-version-only artifacts, official sidecars, old official caches, ambient `PATH`, arbitrary custom suffixes, and arbitrary external endpoints remain unsupported fallbacks.
 - Built-in shared startup must use the sidecar startup and connection security posture in `docs/decisions/2026-05-04-sidecar-startup-connection-security.md`: loopback-only launch, generated internal Basic auth, endpoint validation, and no unauthenticated retry.
 - `ServerEndpoint` remains an advanced external-server escape hatch, not the normal shared-sidecar mechanism and not a bypass around custom sidecar validation.
 - Sidecar startup should be coalesced so concurrent controls wait on the same compatible launch instead of racing multiple processes.

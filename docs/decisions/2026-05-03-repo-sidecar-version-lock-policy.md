@@ -4,7 +4,7 @@ Date: 2026-05-03
 
 ## Status
 
-Accepted and narrowed by `docs/decisions/2026-07-16-exact-dev-sidecar-immutable-launch.md`. The selected gitlink and both operational pins now identify local upstream merge commit `991fec4af71712df630d480b7d9cffa0b90fe85f`; the built-in identity remains stamped dev `1.18.13-avalonia.dev`. The compaction lifecycle ledger records the integrated typed-continuity, permission-lifecycle, exact-artifact, and live Runtime proof. Earlier selected commits, executable hashes, and release identities remain historical evidence rather than current resolver acceptance proof. The policy remains a 1:1 version/source/hash lock, not dynamic sidecar negotiation.
+Accepted and narrowed by `docs/decisions/2026-07-16-exact-dev-sidecar-immutable-launch.md`. The selected gitlink and both operational pins now identify local upstream commit `1fb6fc040a18c7557512e173f37e8ac97931db40`; the built-in identity is stamped dev `1.18.14-avalonia.dev`. The v1.18.14 update ledger records the exact-source, artifact, and live Runtime proof while preceding compaction/permission ledgers remain component evidence. Earlier selected commits, executable hashes, and release identities remain historical rather than current resolver acceptance proof. The policy remains a 1:1 version/source/hash lock, not dynamic sidecar negotiation.
 
 ## Historical Evidence From Earlier Selected Identities
 
@@ -16,7 +16,7 @@ Accepted and narrowed by `docs/decisions/2026-07-16-exact-dev-sidecar-immutable-
 
 OpenCodeAvalonia first-release runtime support is 1:1 with this repository's custom OpenCode sidecar.
 
-One OpenCodeAvalonia repo version supports one repo-pinned custom sidecar identity: the recorded `upstream/opencode` gitlink/source lineage, stamped dev version `1.18.13-avalonia.dev`, current RID, executable name/hash, and required build provenance. The built-in runtime is not a dynamic compatibility client for arbitrary OpenCode sidecar versions and does not accept release-version-only identity.
+One OpenCodeAvalonia repo version supports one repo-pinned custom sidecar identity: the recorded `upstream/opencode` gitlink/source lineage, stamped dev version `1.18.14-avalonia.dev`, current RID, executable name/hash, and required build provenance. The built-in runtime is not a dynamic compatibility client for arbitrary OpenCode sidecar versions and does not accept release-version-only identity.
 
 Runtime proof happens at research and development time:
 
