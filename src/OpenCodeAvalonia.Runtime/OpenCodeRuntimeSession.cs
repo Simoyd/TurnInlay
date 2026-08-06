@@ -13512,11 +13512,22 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             RefreshGeneration: Interlocked.Read(ref _refreshGeneration));
         var publicationSessionId = terminalExpectedSessionId ?? string.Empty;
         var publicationRefreshGeneration = terminalExpectation.RefreshGeneration ?? Interlocked.Read(ref _refreshGeneration);
+        var requiresOperationOperatorFence = mutationLockAlreadyHeld
+            && refreshConnectionOwnership is not null
+            && (HasRefreshRoute(plan, RuntimeRefreshRoute.Approval)
+                || HasRefreshRoute(plan, RuntimeRefreshRoute.Question));
+        var deferOperationOperatorFence = requiresOperationOperatorFence
+            && (plan.Routes & ~(RuntimeRefreshRoute.Approval | RuntimeRefreshRoute.Question)) != RuntimeRefreshRoute.None;
         try
         {
             await _refreshLock.WaitAsync(cancellationToken).ConfigureAwait(false);
             refreshLockAcquired = true;
             refreshLockWaitMs = Stopwatch.GetElapsedTime(refreshLockWaitStarted, Stopwatch.GetTimestamp()).TotalMilliseconds;
+            if (requiresOperationOperatorFence && !deferOperationOperatorFence)
+            {
+                await _eventApplicationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+                operationApplicationLockAcquired = true;
+            }
             var sessionId = string.Empty;
             var refreshGeneration = 0L;
             var refreshStartedSessionInfoRevision = 0L;
@@ -13577,13 +13588,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
             if (!skipRouteFanOut)
             {
-                if (mutationLockAlreadyHeld
-                    && refreshConnectionOwnership is not null
-                    && plan.Routes == (RuntimeRefreshRoute.Approval | RuntimeRefreshRoute.Question))
-                {
-                    await _eventApplicationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-                    operationApplicationLockAcquired = true;
-                }
                 var routeFanOutStarted = Stopwatch.GetTimestamp();
                 Task<UpstreamSessionInfo>? sessionInfoTask = null;
                 Task<TranscriptBaselineAcquisitionResult>? messagesTask = null;
@@ -13613,6 +13617,48 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     statusTask = MeasureDiagnosticRouteAsync("session.status", () => LoadSessionStatusAsync(cancellationToken), routeSummaries, static _ => 1);
                 }
 
+                if (HasRefreshRoute(plan, RuntimeRefreshRoute.Todo))
+                {
+                    todoTask = MeasureDiagnosticSlowLaneRouteAsync("todo", () => FetchTodoItemsAsync(sessionId, taskProgressRouteState, cancellationToken), routeSummaries, slowLaneDiagnostics, static result => result.Items.Count, cancellationToken);
+                }
+
+                if (deferOperationOperatorFence)
+                {
+                    var preOperatorRouteTasks = new Task?[]
+                    {
+                        sessionInfoTask,
+                        messagesTask,
+                        statusTask,
+                        todoTask,
+                        childrenTask,
+                    }.Where(static task => task is not null).Cast<Task>().ToArray();
+                    if (preOperatorRouteTasks.Length > 0)
+                    {
+                        await Task.WhenAll(preOperatorRouteTasks).ConfigureAwait(false);
+                    }
+
+                    await _eventApplicationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+                    operationApplicationLockAcquired = true;
+                    await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+                    try
+                    {
+                        if (!IsRefreshPublicationOwnerCurrent(
+                                sessionId,
+                                refreshGeneration,
+                                refreshConnectionOwnership))
+                        {
+                            throw new OperationCanceledException(
+                                "The refresh publication owner retired before operator routes could be loaded.");
+                        }
+
+                        refreshStartedOperatorStateRevision = _operatorStateRevision;
+                    }
+                    finally
+                    {
+                        _stateLock.Release();
+                    }
+                }
+
                 if (HasRefreshRoute(plan, RuntimeRefreshRoute.Approval))
                 {
                     approvalTask = MeasureDiagnosticRouteAsync(
@@ -13625,11 +13671,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 if (HasRefreshRoute(plan, RuntimeRefreshRoute.Question))
                 {
                     questionTask = MeasureDiagnosticRouteAsync("question", () => LoadPendingQuestionAsync(cancellationToken), routeSummaries, static result => result.Active is null ? 0 : 1);
-                }
-
-                if (HasRefreshRoute(plan, RuntimeRefreshRoute.Todo))
-                {
-                    todoTask = MeasureDiagnosticSlowLaneRouteAsync("todo", () => FetchTodoItemsAsync(sessionId, taskProgressRouteState, cancellationToken), routeSummaries, slowLaneDiagnostics, static result => result.Items.Count, cancellationToken);
                 }
 
                 var routeTasks = new Task?[]
@@ -13652,7 +13693,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                         if (ReferenceEquals(firstCompletedRouteSet, childrenTask) && childrenTask.Status == TaskStatus.RanToCompletion)
                         {
                             var earlyApplicationLockAcquired = false;
-                            if (refreshConnectionOwnership is not null)
+                            if (refreshConnectionOwnership is not null && !operationApplicationLockAcquired)
                             {
                                 await _eventApplicationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
                                 earlyApplicationLockAcquired = true;

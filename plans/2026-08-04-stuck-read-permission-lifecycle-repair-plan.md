@@ -2,7 +2,7 @@
 
 Date: 2026-08-04
 
-Status: **Plan v3 QA-COMPLETE CANDIDATE pending final scout review — focused upstream, Runtime, exact-source, selected-sidecar, solution build, canonical fast, RuntimeSidecar, and RuntimeLifecycle proof pass at upstream `5d723a91685af30b276268a955576a9a37f39f99`; current docs and the complete follow-up ledger are reconciled. Final additive parent commit-state proof is recorded by the closing section and QA receipt. Completed Plan v2 evidence is preserved below as historical where superseded.**
+Status: **Plan v3 QA-COMPLETE REPAIRED CANDIDATE pending targeted remediation review — focused upstream, Runtime, exact-source, selected-sidecar, solution build, canonical fast, RuntimeSidecar, and RuntimeLifecycle proof pass at upstream `5d723a91685af30b276268a955576a9a37f39f99`; final comprehensive review admitted one Runtime operator-freshness race, and the direct repair plus deterministic response/Stop regressions and complete affected revalidation are recorded below. Completed Plan v2 evidence is preserved below as historical where superseded.**
 
 Planning confidence: **high** for the selected terminalization repair and its proof route; **medium-low** for the separately observed post-Stop child-task abort, which is deferred until this repair is implemented and retested.
 
@@ -271,6 +271,15 @@ These files are generated/ignored validation evidence, not parent commit inputs 
 - Same-mechanism sibling search is complete. Final remediation gaps: none. Child-task abort remains explicitly excluded and unpromoted unless reproduced after this repair.
 - All Plan v3 requirements, QA starting issues, tests, docs, artifact proof, validation, repairs, and commit-state proof are complete for this local QA candidate before final scout review is requested. This is a canonical owner completion claim, not coordinator acceptance.
 - Parent and upstream commits remain local-only/unpublished. No push, publication, merge, `origin/dev` update, protected-root sync, worktree cleanup, artifact deletion, Windows interop, or UI launch occurred.
+
+## Final Review Remediation — 2026-08-06
+
+- Comprehensive final review task `session-id-0002` covered parent `4451f0e5..87e1a036` and upstream `5d9dad8d..5d723a916`. It found one P1: an operator aggregate could load before a permission/question write, apply after refresh preflight, advance the shared operator revision, and cause the fresh response or Stop route results to be discarded.
+- Deterministic regressions stage an old `/permission` response behind the existing event-application barrier. Before repair, `InteractionResponseOutranksPermissionAggregateStagedBeforeWrite` and `StopOutranksPermissionAggregateStagedBeforeAbort` both failed by retaining the old approval. After repair, both pass.
+- The repair retains the existing refresh coordinator, event-application barrier, state lock, and revision owner. Mutation-owned interaction-only refreshes now acquire the barrier before preflight. Broader Stop refreshes first complete non-operator transcript/status routes, then acquire the same barrier, recapture the operator revision, load permission/question truth, and merge while fenced. This avoids holding the event barrier across transcript acquisition while ensuring pre-write stages cannot invalidate post-write operator truth. No retry, polling, timeout, second reducer, fallback, alternate route, public API, or protocol change was added.
+- Focused response/Question/routed/Stop siblings passed 10/10. The solution build passed with 0 warnings/errors. Canonical fast passed 2,545 with eight expected platform skips. The first `Risk=RuntimeSidecar` run passed 71/72 and hit one unrelated fake-provider maximum-steps response in the cancel smoke; exact rerun passed 1/1, then the complete group passed 72/72. `Risk=RuntimeLifecycle` passed 12/12. Commands ran serially.
+- Windows `Risk=RuntimeWslLifecycle`, interactive UI, and the private original Windows session remain operator-owned and were not run from WSL. They remain outside this no-UI local publication gate.
+- Targeted review is required only for this repaired Runtime freshness mechanism before publication resumes. Upstream source, selected gitlink/pins/artifact bytes, Controls, and all other previously accepted mechanisms are unchanged.
 
 ## Historical Plan v2 Record — Preserved
 

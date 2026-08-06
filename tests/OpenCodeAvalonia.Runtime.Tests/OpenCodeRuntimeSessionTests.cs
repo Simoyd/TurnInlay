@@ -3094,6 +3094,146 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task InteractionResponseOutranksPermissionAggregateStagedBeforeWrite()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        server.SetPermissions(session.SessionId, [server.CreateApproval("perm-staged-response", "read")]);
+        server.PushEvent("permission.asked", new { sessionID = session.SessionId });
+        await WaitUntilAsync(
+            () => session.PendingApproval?.RequestId == "perm-staged-response",
+            TimeSpan.FromSeconds(3));
+
+        var eventApplicationLock = GetPrivateField<SemaphoreSlim>(session, "_eventApplicationLock")!;
+        var stateLock = GetPrivateField<SemaphoreSlim>(session, "_stateLock")!;
+        var refreshLock = GetPrivateField<SemaphoreSlim>(session, "_refreshLock")!;
+        var stalePermissionGate = server.DelayNextPermissionRefreshRequest(captureResponseBeforeRelease: true);
+        Task? stagedEvent = null;
+        Task? response = null;
+        var eventApplicationLockHeld = false;
+        var stateLockHeld = false;
+        try
+        {
+            await eventApplicationLock.WaitAsync();
+            eventApplicationLockHeld = true;
+            stagedEvent = InvokeServerSentEventAsync(
+                session,
+                JsonSerializer.Serialize(new
+                {
+                    type = "permission.asked",
+                    properties = new { sessionID = session.SessionId },
+                }),
+                session.SessionId,
+                CaptureCurrentEventConnectionOwnership(session));
+            await stalePermissionGate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            stalePermissionGate.Release();
+
+            response = session.RespondToApprovalAsync(
+                new OpenCodeApprovalDecision("perm-staged-response", OpenCodeApprovalReply.Once));
+            await WaitUntilAsync(
+                () => server.PermissionReplyCount == 1 && refreshLock.CurrentCount == 0,
+                TimeSpan.FromSeconds(3));
+
+            await stateLock.WaitAsync().WaitAsync(TimeSpan.FromSeconds(3));
+            stateLockHeld = true;
+            stateLock.Release();
+            stateLockHeld = false;
+            eventApplicationLock.Release();
+            eventApplicationLockHeld = false;
+
+            await Task.WhenAll(stagedEvent, response).WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.Null(session.PendingApproval);
+        }
+        finally
+        {
+            stalePermissionGate.Release();
+            if (stateLockHeld)
+            {
+                stateLock.Release();
+            }
+            if (eventApplicationLockHeld)
+            {
+                eventApplicationLock.Release();
+            }
+            if (stagedEvent is not null || response is not null)
+            {
+                await Task.WhenAll(stagedEvent ?? Task.CompletedTask, response ?? Task.CompletedTask)
+                    .WaitAsync(TimeSpan.FromSeconds(3));
+            }
+        }
+    }
+
+    [Fact]
+    public async Task StopOutranksPermissionAggregateStagedBeforeAbort()
+    {
+        using var server = new FakeOpenCodeServer();
+        server.SetMessages(server.SessionId, [server.CreateToolMessage("msg-staged-stop", "call-staged-stop", "read", "running")]);
+        server.SetStatus(server.SessionId, new { type = "busy" });
+        server.SetPermissions(server.SessionId, [server.CreateApproval("perm-staged-stop", "read", "call-staged-stop", "msg-staged-stop")]);
+        await using var session = await server.CreateSessionAsync();
+        server.SetMessages(session.SessionId, [server.CreateAssistantMessage("msg-after-staged-stop", "stopped", finish: "stop")]);
+
+        var eventApplicationLock = GetPrivateField<SemaphoreSlim>(session, "_eventApplicationLock")!;
+        var stateLock = GetPrivateField<SemaphoreSlim>(session, "_stateLock")!;
+        var refreshLock = GetPrivateField<SemaphoreSlim>(session, "_refreshLock")!;
+        var stalePermissionGate = server.DelayNextPermissionRefreshRequest(captureResponseBeforeRelease: true);
+        Task? stagedEvent = null;
+        Task? stop = null;
+        var eventApplicationLockHeld = false;
+        var stateLockHeld = false;
+        try
+        {
+            await eventApplicationLock.WaitAsync();
+            eventApplicationLockHeld = true;
+            stagedEvent = InvokeServerSentEventAsync(
+                session,
+                JsonSerializer.Serialize(new
+                {
+                    type = "permission.asked",
+                    properties = new { sessionID = session.SessionId },
+                }),
+                session.SessionId,
+                CaptureCurrentEventConnectionOwnership(session));
+            await stalePermissionGate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            stalePermissionGate.Release();
+
+            stop = session.CancelAsync();
+            await WaitUntilAsync(
+                () => server.AbortRequestCount == 1 && refreshLock.CurrentCount == 0,
+                TimeSpan.FromSeconds(3));
+
+            await stateLock.WaitAsync().WaitAsync(TimeSpan.FromSeconds(3));
+            stateLockHeld = true;
+            stateLock.Release();
+            stateLockHeld = false;
+            eventApplicationLock.Release();
+            eventApplicationLockHeld = false;
+
+            await Task.WhenAll(stagedEvent, stop).WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.Null(session.PendingApproval);
+            Assert.Null(session.PendingQuestion);
+            Assert.Equal(OpenCodeSessionState.Ready, session.State);
+        }
+        finally
+        {
+            stalePermissionGate.Release();
+            if (stateLockHeld)
+            {
+                stateLock.Release();
+            }
+            if (eventApplicationLockHeld)
+            {
+                eventApplicationLock.Release();
+            }
+            if (stagedEvent is not null || stop is not null)
+            {
+                await Task.WhenAll(stagedEvent ?? Task.CompletedTask, stop ?? Task.CompletedTask)
+                    .WaitAsync(TimeSpan.FromSeconds(3));
+            }
+        }
+    }
+
+    [Fact]
     public async Task ExactAlwaysUsesFreshRouteTruthAndStopsAtFirstNonMatch()
     {
         var storageRoot = CreateTemporaryDirectory();
@@ -15713,9 +15853,9 @@ public sealed class OpenCodeRuntimeSessionTests
             return gate;
         }
 
-        public DelayedResponseGate DelayNextPermissionRefreshRequest()
+        public DelayedResponseGate DelayNextPermissionRefreshRequest(bool captureResponseBeforeRelease = false)
         {
-            var gate = new DelayedResponseGate();
+            var gate = new DelayedResponseGate(captureResponseBeforeRelease);
             lock (_sync)
             {
                 _nextPermissionRefreshGate = gate;
@@ -17634,9 +17774,12 @@ public sealed class OpenCodeRuntimeSessionTests
 
                 if (gate is not null)
                 {
+                    var response = gate.CaptureResponseBeforeRelease
+                        ? JsonResponse(path == "/permission" ? GetAllPermissions() : GetAllQuestions())
+                        : null;
                     gate.MarkStarted();
                     await gate.WaitForReleaseAsync(cancellationToken).ConfigureAwait(false);
-                    return JsonResponse(path == "/permission" ? GetAllPermissions() : GetAllQuestions());
+                    return response ?? JsonResponse(path == "/permission" ? GetAllPermissions() : GetAllQuestions());
                 }
             }
 
@@ -18528,12 +18671,14 @@ public sealed class OpenCodeRuntimeSessionTests
             }
         }
 
-        public sealed class DelayedResponseGate
+        public sealed class DelayedResponseGate(bool captureResponseBeforeRelease = false)
         {
             private readonly TaskCompletionSource<object?> _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
             private readonly TaskCompletionSource<object?> _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
             public Task Started => _started.Task;
+
+            internal bool CaptureResponseBeforeRelease { get; } = captureResponseBeforeRelease;
 
             public void Release()
             {
