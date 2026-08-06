@@ -315,8 +315,8 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
         Assert.True(coordinator.TryAcceptCompletion(acceptedCompletion));
 
         coordinator.GetOrSchedule("msg", 0, "# latest", lifetime);
-        await Task.Delay(100);
 
+        Assert.Null(GetSingleSlotRenderOperation(coordinator));
         Assert.Equal(["# accepted"], renderer.StartedMarkdown);
         Assert.Single(Snapshot(completions));
 
@@ -580,6 +580,17 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
         Assert.Equal(1_000_000, Assert.Single(result.Blocks).Text.Length);
         Assert.Equal(markdown[..1_000_000], Assert.Single(result.Blocks).Text);
         Assert.Equal(0, rendererCalls);
+    }
+
+    private static Task? GetSingleSlotRenderOperation(OpenCodeStreamingMarkdownRenderCoordinator coordinator)
+    {
+        var slotsField = typeof(OpenCodeStreamingMarkdownRenderCoordinator).GetField("_slots", BindingFlags.Instance | BindingFlags.NonPublic)
+                         ?? throw new MissingFieldException(nameof(OpenCodeStreamingMarkdownRenderCoordinator), "_slots");
+        var slots = (System.Collections.IDictionary)slotsField.GetValue(coordinator)!;
+        var slot = Assert.Single(slots.Values.Cast<object>());
+        var operationProperty = slot.GetType().GetProperty("Operation", BindingFlags.Instance | BindingFlags.Public)
+                                ?? throw new MissingMemberException(slot.GetType().Name, "Operation");
+        return (Task?)operationProperty.GetValue(slot);
     }
 
     private static OpenCodeMessageRenderState InvokeGetOrCreateRenderState(
