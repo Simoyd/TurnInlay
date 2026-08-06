@@ -9990,6 +9990,48 @@ public sealed class OpenCodeRuntimeSessionTests
     }
 
     [Fact]
+    public async Task RuntimeMakesTerminalRejectedToolTurnReadyAndAdmitsSuccessorPrompt()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+
+        await session.SubmitAsync("reject a tool");
+        Assert.NotNull(server.LastPromptBodyJson);
+        using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+        var promptMessageId = prompt.RootElement.GetProperty("messageID").GetString();
+        Assert.False(string.IsNullOrWhiteSpace(promptMessageId));
+        var turnCreatedAt = DateTimeOffset.UtcNow;
+
+        server.SetMessages(session.SessionId,
+        [
+            server.CreateUserMessage(promptMessageId!, "reject a tool", turnCreatedAt),
+            server.CreateToolMessage(
+                "msg-rejected-tool",
+                "call-rejected-tool",
+                "read",
+                "error",
+                promptMessageId,
+                turnCreatedAt.AddMilliseconds(1),
+                finish: "stop"),
+        ]);
+        server.SetStatus(session.SessionId, new { type = "idle" });
+        server.PushEvent("message.updated", new { sessionID = session.SessionId });
+        server.PushEvent("session.status", new { sessionID = session.SessionId, status = new { type = "idle" } });
+
+        await WaitUntilAfterPushingMessageUpdateAsync(
+            server,
+            session,
+            () => session.State == OpenCodeSessionState.Ready
+                  && session.ToolActivities.Count == 1
+                  && session.ToolActivities[0].Status == OpenCodeToolStatus.Error,
+            TimeSpan.FromSeconds(10));
+
+        await session.SubmitAsync("same-session successor");
+        Assert.NotNull(server.LastPromptBodyJson);
+        Assert.Contains("same-session successor", server.LastPromptBodyJson!, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task RuntimeShowsStartingResponseBeforeAssistantActivity()
     {
         using var server = new FakeOpenCodeServer();
@@ -16123,7 +16165,8 @@ public sealed class OpenCodeRuntimeSessionTests
             string toolName,
             string status,
             string? parentId = null,
-            DateTimeOffset? createdAt = null)
+            DateTimeOffset? createdAt = null,
+            string? finish = null)
         {
             return new
             {
@@ -16133,6 +16176,7 @@ public sealed class OpenCodeRuntimeSessionTests
                     sessionID = SessionId,
                     role = "assistant",
                     parentID = parentId,
+                    finish,
                     time = new
                     {
                         created = ResolveMessageCreatedAtMilliseconds(id, createdAt),
