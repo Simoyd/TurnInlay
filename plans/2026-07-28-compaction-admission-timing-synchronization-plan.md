@@ -1,13 +1,13 @@
 # Compaction Command Lifecycle Parity And Ordering Plan
 
-Date: 2026-07-28; updated 2026-08-05
-Phase: Plan v8 strategy-generation-6 integration-generation-1 QA closure and local handoff complete; final additive commit identity is reported externally
-Planning confidence: the selected SUBTRACT route remains unchanged; additive upstream repair, exact parent alignment, current-RID artifact, focused proof, every applicable risk group, all-slow, rebuild, and canonical fast proof have passed
-Next action: retain the local worktree and commits for separately authorized publication closeout; no implementation, QA, push, integration, root-sync, or cleanup work remains in this packet
+Date: 2026-07-28; updated 2026-08-06
+Phase: Plan v8 strategy-generation-6 integration-generation-1 logical-attempt-2 QA repair; upstream repair is committed and parent alignment/prevalidation is in progress
+Planning confidence: the coordinator-admitted SUBTRACT route is unchanged; the two obsolete metadata-authority reads are removed and focused/affected upstream proof is complete, while parent identity/artifact/broad validation remains pending
+Next action: commit the exactly aligned parent gitlink/pins/docs candidate, force-provision its `linux-x64` artifact, then run the required parent risk/all-slow/rebuild/fast/hygiene gates
 Parent baseline: `c18e80b6bb413d243e25c654f3646c847e16d386`
 Selected upstream baseline/gitlink: `fd6c4532ff4e4400ccf4aa2f2cd9a360cc095745`
-Current selected upstream commit/gitlink: additive QA repair `bb33ea685b79327f67b06acb1e9f76efc956a661` (tree `ea685657bdc1382bc5873f5f3717cdb13aebce80`) on local branch `avalonia/compaction-lifecycle-ordering`, with parent integration merge `c1ca7844d0f2062c40c2c9e869a736760f1d0740`
-Final upstream proof commits: `93c1dcb654134327ca198f35a1e74440d5bd69c7`, `9d6d26cc91a0921e499556d9f38f00aaf3133f23`, `8eebef0d4195fc50afe6a1a0c25f31cd226cb74f`, historical failed strategy-generation-5 repair `81e6b3591d3bb3c28c925a824d75b1e84e9cb1e9`, selected strategy-generation-6 repair `905ea97fefc62b70433a32ea0bece598acaf76a2`, integration merge `c1ca7844d0f2062c40c2c9e869a736760f1d0740`, and additive projection-test repair `bb33ea685b79327f67b06acb1e9f76efc956a661`
+Current selected upstream commit/gitlink: additive QA repair `7572027020a751437d51465831ef4e06a8a37b83` (tree `ab65ede87201de1f7b9a64725615f732b2f9f0d4`) on local branch `avalonia/compaction-lifecycle-ordering`, with parent `bb33ea685b79327f67b06acb1e9f76efc956a661`
+Final upstream proof commits: `93c1dcb654134327ca198f35a1e74440d5bd69c7`, `9d6d26cc91a0921e499556d9f38f00aaf3133f23`, `8eebef0d4195fc50afe6a1a0c25f31cd226cb74f`, historical failed strategy-generation-5 repair `81e6b3591d3bb3c28c925a824d75b1e84e9cb1e9`, selected strategy-generation-6 repair `905ea97fefc62b70433a32ea0bece598acaf76a2`, integration merge `c1ca7844d0f2062c40c2c9e869a736760f1d0740`, additive projection-test repair `bb33ea685b79327f67b06acb1e9f76efc956a661`, and typed-authority/proof repair `7572027020a751437d51465831ef4e06a8a37b83`
 Plan v8 SHA-256 before final trust-boundary follow-up: `e67c736ef9556e7df65fc36cda2743126e750a6f8e813c29fad712f923dc53ce`
 Parent prevalidation candidate: `302a57c7ad380d7a74a64fd2568cd0969979b1ed`
 Validated parent product/evidence commit: `646b8d2ebcbcfd5f3011114603a27bc8bd0e6ea3` (after lifecycle/test repair `391723f797a823882216c044947db3052eb0afe5`)
@@ -581,3 +581,59 @@ All executable tests, artifact builds, documentation validation, cleanup verific
 - Plan v8 records that lock. It keeps Plan v7's observable lifecycle, V1 route, physical/catalog authority, and no-new-worker boundary, but replaces metadata-key and payload-equality ownership with canonical links plus protected typed provenance; narrows public mutation input accordingly; and adds fork/export/import/legacy proof. Exact internal type/member names remain implementation-revisable because the locked contract is ownership authority and behavior, not a particular spelling.
 - Strategy history after that review: `8eebef0d` was counted failure one because it retained provenance by reference; `81e6b359` was counted failure two because its test invoked a separate helper inside the plugin rather than proving the production handoff. The unprotected compaction hook was a packet-closure miss, not a third counted failure. Investigation barrier 1 admitted a materially different route and the coordinator disposition was `SUBTRACT`.
 - Open strategy generation 6 logical attempt 1, within-generation count zero: additive upstream `905ea97fefc62b70433a32ea0bece598acaf76a2` deletes snapshot/restoration and identity-map machinery, routes prompt and compaction through the same stateless cloned/sanitized boundary, and causally proves each production call site by spying on the exact conversion graph plus temporary bypass. The implementation changes no route, owner, queue, worker, timeout, retry, polling, fallback, migration, shim, or UI.
+
+## Integration Generation 1 QA Repair — Logical Attempt 2
+
+### Failure, Strategy, And Reduction State
+
+- The previous integration-generation-1 owner canonically claimed the whole packet and proof inventory complete. A complete adversarial review directly disproved the typed-provenance-only invariant: `CompactionRegionProjection.protocol(...)` and GitHub Copilot continuation initiator classification still trusted legacy caller metadata while internal producers wrote typed `serverProvenance`.
+- Current state is integration generation 1, logical attempt 2, counted failures 1. Strategy generation 6 remains the accepted baseline; no counter reset or independent increment was applied by this QA owner.
+- Coordinator Reduction Check disposition is **SUBTRACT**. Upstream commit `7572027020a751437d51465831ef4e06a8a37b83` removes the two obsolete metadata authority reads and consumes the existing typed field. It adds no abstraction, compatibility fallback, migration, alias, state, endpoint, protocol, worker, lifecycle owner, retry, polling, timeout, or UI.
+- The causal signature remains one typed provenance owner, one model-only projection, one Runner/coalesced successor, and one stateless plugin-to-model conversion boundary. Metadata remains preserved and opaque with zero compaction ownership or Copilot initiator authority.
+
+### Mechanism Closure And Upstream Proof
+
+- Exact production legacy-key closure found only `packages/core/src/session/compaction-region.ts` and `packages/opencode/src/plugin/github-copilot/copilot.ts`; post-repair production scans under both source trees are empty. The remaining exact keys occur only in forged-metadata negative fixtures.
+- Catalog proof now covers typed replay source accounting, typed continuation exclusion, semantic count `2` from one canonical replay plus one ordinary forged-metadata row, preserved physical count `4`, and no contradictory-owner failure from forged legacy keys.
+- Copilot proof covers typed automatic continuation as agent initiated, forged metadata as non-authoritative, ordinary/manual prompt behavior, manual compaction marker behavior, and subagent behavior.
+- Interchange proof covers exact fork remapping of all message/part references for compaction replay, compaction continuation, Subtask output, and Subtask continuation; JSON CLI export/import preservation; legacy absence; malformed discriminator, dangling owner, concrete cross-session owner, wrong target, and invalid source direction rejection before persistence; and ShareNext propagation of all four variants.
+- Runner proof covers pre-final-read and post-final-read admissions, three completion-waiting admissions sharing one coalesced successor result, idle-publication serialization, actual lifecycle-map Busy-over-Idle ownership, Busy-publication failure before provider work, active-plus-pending cancellation, and the existing HTTP `prompt_async` detached cohort path.
+- Focused proof passed catalog `1/1`, Copilot `5/5`, fork/import/export `2/2`, ShareNext `1/1`, Runner `14/14`, lifecycle map `1/1`, and HTTP `prompt_async` `1/1`. The complete reached OpenCode aggregate passed `292` with `2` platform skips; relevant core projection/migration passed `27/27`.
+- Five package typechecks passed. The canonical monorepo typecheck passed `30/30` tasks. The legacy SDK generator ran twice with identical whole-diff digest `d71286275d93c60641712de36c1b430de2df9da4ac2652f525e1437181b4a52d` and no generated delta. Prettier, diff whitespace, unresolved-index, production legacy-key, generated-drift, and sanitized secret checks passed.
+- Aligned-parent prevalidation passed Runtime Compact/provenance/catalog/lifecycle/reconnect `34/34`, Controls Composer `74/74`, and deterministic LiveSmoke compaction `7/7` under serialized builds.
+
+### Logical Attempt 2 Failure And Rerun Ledger
+
+- The first Runner aggregate passed `13/14`; its Busy-failure test released the failure before the second waiter deterministically reached the active run. A test-local Deferred/yield handoff repaired only synchronization; rerun passed `14/14`.
+- The first interchange selection passed fork but failed CLI import because the existing test layer did not expose `Database.Service`. Adding the existing production database node to that test layer advanced the proof.
+- The next CLI import run failed because the test bypassed the CLI JSON serialization boundary and supplied domain optional wrappers directly. JSON round-trip at the real export/import handoff repaired the harness; fork/import/export and ShareNext rerun passed `3/3`.
+- Core typecheck passed. The first OpenCode typecheck found one generated-client type-surface narrowing requirement in Copilot plus five test-only branded-union/expectation issues. Narrowing without fallback or protocol change repaired them; final package and monorepo typechecks passed.
+- The first lifecycle-map test failed before behavior because `SessionStatus.Service` was only transitive in the session-test graph. Exposing the existing node repaired the harness; exact lifecycle proof and typecheck passed.
+- No failure invalidated source ownership, lifecycle order, synchronization, or the selected strategy. The supplied SUBTRACT disposition remains satisfied; no new Reduction Check was triggered.
+
+### Integration Generation 1 Logical Attempt 2 Flat Done Ledger
+
+- [x] Re-read repository authority and complete designated Plan v8; verify exact clean parent/upstream identities and exclusive ownership.
+- [x] Rebuild the complete producer-to-consumer inventory and prove exactly two production legacy metadata consumers.
+- [x] Remove both obsolete metadata authority reads and add direct catalog/Copilot negatives and typed positives.
+- [x] Add all-variant fork/export/import/ShareNext/legacy interchange proof.
+- [x] Add deterministic Runner terminal-boundary/coalescing/Idle/Busy/cancellation proof and lifecycle-map coverage; reprove HTTP `prompt_async` detachment.
+- [x] Pass focused, affected, core, five-package, 30-task, two-pass generator, formatting, and upstream hygiene gates.
+- [x] Create clean additive upstream commit `7572027020a751437d51465831ef4e06a8a37b83` (tree `ab65ede87201de1f7b9a64725615f732b2f9f0d4`, parent `bb33ea685b79327f67b06acb1e9f76efc956a661`).
+- [x] Pass aligned-parent Runtime Compact/provenance/catalog/lifecycle/reconnect, Controls Composer, and deterministic LiveSmoke prevalidation.
+- [ ] Commit exact parent gitlink/pins/current docs candidate before artifact provisioning.
+- [ ] Force-provision fresh exact `linux-x64` selected artifact and record executable/authority identity.
+- [ ] Pass parent focused identity/parser/catalog/Compact/lifecycle/reconnect/Controls/LiveSmoke proof.
+- [ ] Pass all applicable risk groups, complete all-slow, serialized zero-warning rebuild, canonical fast, and final hygiene.
+- [ ] Reconcile final evidence and create the clean additive parent QA handoff commit.
+
+### Integration Generation 1 Logical Attempt 2 Manual Blocker And Bypass Ledger
+
+| Item | Status | Bypass | Required later disposition |
+| --- | --- | --- | --- |
+| Typed-authority production repair | complete and locally committed upstream | none | complete |
+| Upstream proof closure | focused/affected/typecheck/generator/format/hygiene passed | none | complete |
+| Parent identity and artifact | aligned working candidate; prevalidation/artifact pending | none | commit candidate, provision, and prove |
+| Windows UI/ManagedWsl lifecycle | operator-owned and not run from WSL | none | report `not run`; no Windows/visual claim |
+| Provider/LLM judgment and GUI launch | not required and not run | none | deterministic fixtures/artifact only |
+| Publication, remote integration, root sync, cleanup | prohibited/not requested; local-only gitlink is intentional | none | retain worktree; separately authorized closeout only |
