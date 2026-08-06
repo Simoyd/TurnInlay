@@ -1514,6 +1514,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
                 new OpenCodeRuntimeConfiguration
                 {
                     WorkspacePath = workspace,
+                    PrivateSidecarStateRoot = GetSidecarEnvironmentRoot(environmentRoot),
                     RestoreLatestAutosaveOnStart = false,
                     PreferredModel = new OpenCodeModelSelection("test", "test-model"),
                 },
