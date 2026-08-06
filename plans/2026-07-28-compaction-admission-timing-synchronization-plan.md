@@ -1,9 +1,9 @@
 # Compaction Command Lifecycle Parity And Ordering Plan
 
 Date: 2026-07-28; updated 2026-08-06
-Phase: Plan v8 strategy-generation-7 latest-freshness continuation; frozen integration snapshot merged upstream-first, parent semantic reconstruction and focused prevalidation complete, exact-artifact and broad final QA pending
-Planning confidence: the frozen v1.18.13 permission/Question/operator-freshness line composed with the typed-continuity/Compact line without adding another owner, path, endpoint, timeout, retry, poller, or state machine; upstream and parent earliest falsifiers passed
-Next action: commit the two-parent parent integration candidate, force-provision its exact `linux-x64` gitlink artifact, complete all required risk/all-slow/rebuild/fast/hygiene proof, reconcile evidence, and create an additive parent evidence commit only if needed
+Phase: Plan v8 strategy-generation-7 latest-freshness continuation complete; frozen integration snapshot merged upstream-first and parent-second, exact artifact and broad QA passed, additive local evidence commit pending
+Planning confidence: the frozen v1.18.13 permission/Question/operator-freshness line composed with the typed-continuity/Compact line without adding another owner, path, endpoint, timeout, retry, poller, or state machine; upstream, parent, exact-artifact, risk, all-slow, rebuild, fast, and hygiene proof passed
+Next action: create the final additive local evidence commit, retain the clean worktree and local-only gitlink, and perform no push, publication, remote integration, root sync, cleanup, Windows interop, GUI, or provider launch
 Parent baseline: `c18e80b6bb413d243e25c654f3646c847e16d386`
 Selected upstream baseline/gitlink: `fd6c4532ff4e4400ccf4aa2f2cd9a360cc095745`
 Current selected upstream commit/gitlink: local freshness merge `991fec4af71712df630d480b7d9cffa0b90fe85f` (tree `8cf99eb46f45de3b21d0decc15fb0e8032670776`) on local branch `avalonia/compaction-lifecycle-ordering`, with parents `86e3fc0b15102e91c9a9006aa0b52871311b15c1` and frozen integration source `5d723a91685af30b276268a955576a9a37f39f99`
@@ -732,11 +732,11 @@ All executable tests, artifact builds, documentation validation, cleanup verific
 - [x] Pass upstream earliest, affected, Core, five-package, 30-task, two-pass generator, formatting, whitespace, unresolved-index, and secret gates.
 - [x] Prove a clean parent merge start, merge the frozen parent snapshot, resolve every conflict semantically, and select final upstream merge `991fec4a` for gitlink and both pins.
 - [x] Inspect auto-merged Runtime and Controls ownership/lifecycle composition and pass focused Runtime/Controls/LiveSmoke/compile proof.
-- [ ] Commit the two-parent parent integration candidate before artifact provisioning.
-- [ ] Pass focused SidecarEnsure/resolver/gitlink proof and force-provision exact `linux-x64` selected source.
-- [ ] Pass Compact/Stop/provider, four-read Stop/advancement, rejected-turn Ready/successor artifact proof plus all required risk groups and complete all-slow.
-- [ ] Pass serialized zero-warning rebuild, canonical fast, final generated/pin/legacy-key/forbidden-path/secret/artifact/history hygiene, and reconcile final evidence.
-- [ ] Create an additive final parent evidence commit only if reconciliation changes tracked files; no empty commit, push, publication, root sync, cleanup, Windows interop, GUI, or provider launch.
+- [x] Commit two-parent parent integration candidate `bd4523005a8c8b8976b71337fef15dcba9f8e12b` (tree `473e7906708424276f80d4809e56991f3fe60cb2`) before artifact provisioning.
+- [x] Pass focused SidecarEnsure/resolver/gitlink proof and force-provision exact `linux-x64` selected source.
+- [x] Pass Compact/Stop/provider, four-read Stop/advancement, rejected-turn Ready/successor artifact proof plus all required risk groups and complete all-slow.
+- [x] Pass serialized zero-warning rebuild, canonical fast, final generated/pin/legacy-key/forbidden-path/secret/artifact/history hygiene, and reconcile final evidence.
+- [x] Stage one additive final parent evidence commit because reconciliation changed this plan; no empty commit, push, publication, root sync, cleanup, Windows interop, GUI, or provider launch.
 
 ### Latest-Freshness Manual Blocker And Bypass Ledger
 
@@ -744,8 +744,18 @@ All executable tests, artifact builds, documentation validation, cleanup verific
 | --- | --- | --- | --- |
 | Frozen integration authority | exact parent/tree/gitlink captured from one fetch and used throughout | none | complete |
 | Upstream merge and proof | clean local two-parent merge `991fec4a`; focused/affected/typecheck/generator/format/hygiene passed | none | complete |
-| Parent semantic merge/prevalidation | conflicts reconstructed; focused Runtime/Controls/LiveSmoke and zero-warning test compile passed | none | commit candidate before provisioning |
-| Exact current-RID sidecar and broad QA | pending parent candidate | none | forced provision, risk groups, all-slow, rebuild, fast, hygiene |
+| Parent semantic merge/prevalidation | conflicts reconstructed; focused Runtime/Controls/LiveSmoke and zero-warning test compile passed; candidate `bd452300` committed before provisioning | none | complete |
+| Exact current-RID sidecar and broad QA | exact forced artifact, targeted smokes, risk groups, all-slow, rebuild, fast, and hygiene passed | none | complete |
 | Windows UI/ManagedWsl lifecycle | operator-owned and not run from WSL | none | report `not run`; no Windows/visual claim |
 | Provider/LLM judgment and GUI launch | prohibited/not required and not run | none | deterministic fixtures/artifact only |
 | Publication, remote integration, root sync, cleanup | prohibited; local-only gitlink is intentional | none | retain worktree; separately authorized closeout only |
+
+### Latest-Freshness Exact Artifact And Final Validation Record
+
+- Focused SidecarEnsure/resolver/identity proof passed `351` with one Windows-only skip. Forced source-workspace-cold provisioning used Bun `1.3.14`, selected source/gitlink `991fec4af71712df630d480b7d9cffa0b90fe85f`, version `1.18.13-avalonia.dev`, RID `linux-x64`, executable `opencode`, and identity hash `733E2BCCA2B49E484A8D0033EC29CEF3B615A54DCD5EFBB0AEBB9BCA969D8A72`; dependency-cache-cold is not claimed.
+- The ignored exact executable is `180811904` bytes, mode `755`, SHA-256 `EA3D7EF16ACB5AB00769A66D89FE8F74E069F9C2B8D81FD12D74DD1A12F58C48`. Detached authority is `231` bytes, mode `600`, SHA-256 `AD9E4BE2B1A5750DC823B927A41DBC6030017A41AD54B623F5C3C0C94FCADCB7`. The forced-target stamp is `2555` bytes, mode `600`, SHA-256 `9A8D5FBC1C88B7132A68A4793C4DE012BAFA080C1D9859C61536C52770F79787`. These are retained ignored proof artifacts, not intended Git content. The later DebugHost helper copy retained the same executable and detached-authority hashes; its timestamp-bearing stamp bytes changed as expected and are not the frozen forced-target snapshot.
+- Exact Compact/Stop/provider, four-read Stop/advancement, and rejected-turn Ready/same-session-successor artifact smokes passed `3/3`. `RuntimeSidecar` passed `73/73`; `RuntimeLifecycle` `12/12`; `RuntimeReconnect` `1/1`; `BuildIntegration` `1/1`; `TranscriptRendering` `126/126`.
+- Complete all-slow passed Runtime `37/37` and Controls `21/21`; other projects had no matching slow tests. Serialized solution rebuild passed with `0` warnings and `0` errors.
+- Canonical fast passed Core `36/36`; Runtime `1463` with `8` expected platform/fixture skips; Controls `608/608`; DebugHost `89/89`; Zellij SampleHost `329/329`; LSP Broker `13/13`; deterministic LiveSmoke `30/30`; Controls Shaping `5/5`.
+- No product build or test failed in this continuation after the clean transfer. The first composite final-hygiene command stopped before artifact/hash/secret/history checks because `git check-ignore --quiet` accepts only one pathname; the corrected per-path invocation completed every check and passed without changing candidate content. This command-shape rerun was not a product repair, timeout, transport-tainted result, fallback, or widened limit. The selected causal signature remained valid and the Reduction Check stayed not-triggered.
+- Windows `RuntimeWslLifecycle`, Windows-native UI, interactive UI, real provider/LLM, publication, push, remote integration, protected-root sync, and cleanup were not run or performed, as required.
