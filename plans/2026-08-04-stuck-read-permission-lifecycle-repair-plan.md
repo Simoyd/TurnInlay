@@ -2,7 +2,7 @@
 
 Date: 2026-08-04
 
-Status: **Plan v3 QA-COMPLETE REPAIRED CANDIDATE pending targeted remediation review — focused upstream, Runtime, exact-source, selected-sidecar, solution build, canonical fast, RuntimeSidecar, and RuntimeLifecycle proof pass at upstream `5d723a91685af30b276268a955576a9a37f39f99`; final comprehensive review admitted one Runtime operator-freshness race, and the direct repair plus deterministic response/Stop regressions and complete affected revalidation are recorded below. Completed Plan v2 evidence is preserved below as historical where superseded.**
+Status: **Plan v3 QA-COMPLETE PUBLICATION CANDIDATE — focused upstream, Runtime, exact-source, selected-sidecar, solution build, canonical fast, RuntimeSidecar, and RuntimeLifecycle proof pass at upstream `5d723a91685af30b276268a955576a9a37f39f99`; final comprehensive review admitted one Runtime operator-freshness race, and targeted remediation review verified the direct repair with no remaining P0/P1. Completed Plan v2 evidence is preserved below as historical where superseded.**
 
 Planning confidence: **high** for the selected terminalization repair and its proof route; **medium-low** for the separately observed post-Stop child-task abort, which is deferred until this repair is implemented and retested.
 
@@ -279,7 +279,7 @@ These files are generated/ignored validation evidence, not parent commit inputs 
 - The repair retains the existing refresh coordinator, event-application barrier, state lock, and revision owner. Mutation-owned interaction-only refreshes now acquire the barrier before preflight. Broader Stop refreshes first complete non-operator transcript/status routes, then acquire the same barrier, recapture the operator revision, load permission/question truth, and merge while fenced. This avoids holding the event barrier across transcript acquisition while ensuring pre-write stages cannot invalidate post-write operator truth. No retry, polling, timeout, second reducer, fallback, alternate route, public API, or protocol change was added.
 - Focused response/Question/routed/Stop siblings passed 10/10. The solution build passed with 0 warnings/errors. Canonical fast passed 2,545 with eight expected platform skips. The first `Risk=RuntimeSidecar` run passed 71/72 and hit one unrelated fake-provider maximum-steps response in the cancel smoke; exact rerun passed 1/1, then the complete group passed 72/72. `Risk=RuntimeLifecycle` passed 12/12. Commands ran serially.
 - Windows `Risk=RuntimeWslLifecycle`, interactive UI, and the private original Windows session remain operator-owned and were not run from WSL. They remain outside this no-UI local publication gate.
-- Targeted review is required only for this repaired Runtime freshness mechanism before publication resumes. Upstream source, selected gitlink/pins/artifact bytes, Controls, and all other previously accepted mechanisms are unchanged.
+- Targeted review task `session-id-0001` verified commit `bf7742ab79a2774eea9a40049e0eab92e91e1f6a`, lock ordering, deterministic direct-response/Stop regressions, reached direct/question/routed siblings, ledger/current-state accuracy, and unchanged gitlink. It reported no remaining P0/P1 and authorized resuming the existing publication route without another repair cycle. Upstream source, selected gitlink/pins/artifact bytes, Controls, and all other previously accepted mechanisms are unchanged.
 
 ## Historical Plan v2 Record — Preserved
 
