@@ -1,9 +1,9 @@
 # Compaction Command Lifecycle Parity And Ordering Plan
 
 Date: 2026-07-28; updated 2026-08-06
-Phase: Plan v8 strategy-generation-6 integration-generation-1 logical-attempt-2 QA repair; upstream repair is committed and parent alignment/prevalidation is in progress
-Planning confidence: the coordinator-admitted SUBTRACT route is unchanged; the two obsolete metadata-authority reads are removed and focused/affected upstream proof is complete, while parent identity/artifact/broad validation remains pending
-Next action: commit the exactly aligned parent gitlink/pins/docs candidate, force-provision its `linux-x64` artifact, then run the required parent risk/all-slow/rebuild/fast/hygiene gates
+Phase: Plan v8 strategy-generation-6 integration-generation-1 logical-attempt-2 QA repair, exact artifact, validation, and local handoff complete; final additive evidence commit identity is reported externally
+Planning confidence: the coordinator-admitted SUBTRACT route is unchanged; both obsolete metadata-authority reads are removed, all admitted proof gaps are closed, and upstream/parent focused, affected, artifact, risk, all-slow, rebuild, fast, and hygiene gates have passed
+Next action: retain the clean local worktree and commits for separately authorized publication closeout; no push, remote integration, root sync, cleanup, Windows interop, GUI, or provider launch was performed
 Parent baseline: `c18e80b6bb413d243e25c654f3646c847e16d386`
 Selected upstream baseline/gitlink: `fd6c4532ff4e4400ccf4aa2f2cd9a360cc095745`
 Current selected upstream commit/gitlink: additive QA repair `7572027020a751437d51465831ef4e06a8a37b83` (tree `ab65ede87201de1f7b9a64725615f732b2f9f0d4`) on local branch `avalonia/compaction-lifecycle-ordering`, with parent `bb33ea685b79327f67b06acb1e9f76efc956a661`
@@ -601,6 +601,11 @@ All executable tests, artifact builds, documentation validation, cleanup verific
 - Focused proof passed catalog `1/1`, Copilot `5/5`, fork/import/export `2/2`, ShareNext `1/1`, Runner `14/14`, lifecycle map `1/1`, and HTTP `prompt_async` `1/1`. The complete reached OpenCode aggregate passed `292` with `2` platform skips; relevant core projection/migration passed `27/27`.
 - Five package typechecks passed. The canonical monorepo typecheck passed `30/30` tasks. The legacy SDK generator ran twice with identical whole-diff digest `d71286275d93c60641712de36c1b430de2df9da4ac2652f525e1437181b4a52d` and no generated delta. Prettier, diff whitespace, unresolved-index, production legacy-key, generated-drift, and sanitized secret checks passed.
 - Aligned-parent prevalidation passed Runtime Compact/provenance/catalog/lifecycle/reconnect `34/34`, Controls Composer `74/74`, and deterministic LiveSmoke compaction `7/7` under serialized builds.
+- Parent alignment candidate `2b47fe87f30e6e54e313c86152261abf4e88ec03` (tree `4d3a6c5ed465c22a19171b20da62d4354d513b33`, parent `86e8b4182a02275a9735b57a7a1ed914938c4f4c`) committed the exact gitlink, Runtime resolver pin, SidecarEnsure pin, current docs/decisions, plan, and routing before artifact provisioning. Focused SidecarEnsure passed `350` with one Windows-only skip; resolver/gitlink passed `23/23`.
+- Forced exact selected-source provisioning passed with Bun `1.3.14`, version `1.18.13-avalonia.dev`, source/gitlink `7572027020a751437d51465831ef4e06a8a37b83`, RID `linux-x64`, executable name `opencode`, and identity hash `8E384FF03B70BE594CFC8F9F4CA33E7952A0C58E994CC8E9B7B3796D84D84DF9`. The ignored executable is `180811904` bytes, mode `755`, SHA-256 `7FA5B567EEE0EDC5D0B97801DA96AFFD788494CD52E5728D5B3943C514FA58A9`; detached authority is `231` bytes, mode `600`, SHA-256 `947371FBE36529AC235EBF284E43906E3BEEC4D057134D36D04A766B0445649A`; the app-local stamp is `2555` bytes, mode `600`, SHA-256 `8ABD64972B6CAAFFD7283BBB2DFC7FF6A9142F2200B29A8AEACAC51308B9B6A6`. These ignored artifacts are retained proof evidence, not Git content. The build is source-workspace-cold; dependency-cache-cold is not claimed.
+- Exact-artifact `RuntimeSidecar` passed `71/71`; `RuntimeLifecycle` passed `12/12`; `RuntimeReconnect` passed `1/1`; `BuildIntegration` passed `1/1`. Complete all-slow passed Runtime `35/35` and Controls `21/21`, with no matching slow tests in other projects.
+- Final serialized solution rebuild passed with `0` warnings and `0` errors. Canonical fast passed Core `36/36`, Runtime `1448` with `8` expected platform/fixture skips, Controls `606/606`, DebugHost `89/89`, Zellij SampleHost `329/329`, LSP Broker `13/13`, deterministic LiveSmoke `30/30`, and Controls Shaping `5/5`.
+- Windows `RuntimeWslLifecycle`, Windows-native UI, interactive UI, real provider/LLM, publication, push, remote integration, protected-root sync, and cleanup were not run or performed, as required.
 
 ### Logical Attempt 2 Failure And Rerun Ledger
 
@@ -621,11 +626,11 @@ All executable tests, artifact builds, documentation validation, cleanup verific
 - [x] Pass focused, affected, core, five-package, 30-task, two-pass generator, formatting, and upstream hygiene gates.
 - [x] Create clean additive upstream commit `7572027020a751437d51465831ef4e06a8a37b83` (tree `ab65ede87201de1f7b9a64725615f732b2f9f0d4`, parent `bb33ea685b79327f67b06acb1e9f76efc956a661`).
 - [x] Pass aligned-parent Runtime Compact/provenance/catalog/lifecycle/reconnect, Controls Composer, and deterministic LiveSmoke prevalidation.
-- [ ] Commit exact parent gitlink/pins/current docs candidate before artifact provisioning.
-- [ ] Force-provision fresh exact `linux-x64` selected artifact and record executable/authority identity.
-- [ ] Pass parent focused identity/parser/catalog/Compact/lifecycle/reconnect/Controls/LiveSmoke proof.
-- [ ] Pass all applicable risk groups, complete all-slow, serialized zero-warning rebuild, canonical fast, and final hygiene.
-- [ ] Reconcile final evidence and create the clean additive parent QA handoff commit.
+- [x] Commit exact parent gitlink/pins/current docs candidate `2b47fe87f30e6e54e313c86152261abf4e88ec03` before artifact provisioning.
+- [x] Force-provision fresh exact `linux-x64` selected artifact and record executable/authority/stamp identity.
+- [x] Pass parent focused identity/parser/catalog/Compact/lifecycle/reconnect/Controls/LiveSmoke proof.
+- [x] Pass all applicable risk groups, complete all-slow, serialized zero-warning rebuild, canonical fast, and final hygiene.
+- [x] Reconcile final evidence and stage the clean additive parent QA handoff commit; its final identity is reported externally because a commit cannot embed itself.
 
 ### Integration Generation 1 Logical Attempt 2 Manual Blocker And Bypass Ledger
 
@@ -633,7 +638,7 @@ All executable tests, artifact builds, documentation validation, cleanup verific
 | --- | --- | --- | --- |
 | Typed-authority production repair | complete and locally committed upstream | none | complete |
 | Upstream proof closure | focused/affected/typecheck/generator/format/hygiene passed | none | complete |
-| Parent identity and artifact | aligned working candidate; prevalidation/artifact pending | none | commit candidate, provision, and prove |
+| Parent identity and artifact | exact aligned candidate `2b47fe87` committed before forced provisioning; focused identity, artifact, risk, all-slow, rebuild, and fast proof passed | none | complete |
 | Windows UI/ManagedWsl lifecycle | operator-owned and not run from WSL | none | report `not run`; no Windows/visual claim |
 | Provider/LLM judgment and GUI launch | not required and not run | none | deterministic fixtures/artifact only |
 | Publication, remote integration, root sync, cleanup | prohibited/not requested; local-only gitlink is intentional | none | retain worktree; separately authorized closeout only |
