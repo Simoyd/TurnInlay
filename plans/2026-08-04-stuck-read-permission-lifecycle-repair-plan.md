@@ -204,7 +204,7 @@ Windows `Risk=RuntimeWslLifecycle`, interactive UI, and the original private Win
 - [x] Add Gate T2 and Gate T3 without changing Runtime production classification or adding child-task scope.
 - [x] Commit upstream QA proof, record the parent gitlink/pins, and force-prove the exact current-RID selected artifact.
 - [x] Update current docs/routing and pass focused and broad affected validation; final hygiene is recorded in the closing commit-state proof.
-- [ ] Create the validated local parent handoff commit; leave publication deferred.
+- [x] Create the validated local parent handoff commits; leave publication deferred.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -262,6 +262,15 @@ These files are generated/ignored validation evidence, not parent commit inputs 
 - Windows `Risk=RuntimeWslLifecycle`, interactive UI, and the private original Windows session were not run from WSL and remain operator-owned. They do not block this no-UI local QA candidate. Model-response evaluation is not applicable and was not run.
 - Failure accounting remains strategy generation 1, logical attempt 1 open, zero counted canonical QA failures. The implementation review's blocked-plus-compaction finding remains a packet-closure miss repaired by inherited `49b1a8cc`; prompt/fast/slow failures above were stale-control or deterministic harness synchronization repairs/transient proof results, not canonical strategy failures.
 - Reduction Check remained not triggered: the failed production experiments during prompt triage were removed rather than extended, the selected producer repair remained unchanged, and the only final production behavior is inherited processor terminalization.
+
+### Local handoff and closure inventory
+
+- Upstream final local branch tip is clean `5d723a91685af30b276268a955576a9a37f39f99`: inherited production `0fc80989f9bbdb2d1e58a53a27b3ec9d7ce075b0` + `49b1a8cc02c7c09151c4c9b510dace237a24e8b7`, then additive QA proof `5d723a91685af30b276268a955576a9a37f39f99`.
+- Parent source/test intake candidate is `eef385bc9fc2d6c504c6c0d7ba24446261e19747`; additive final QA test/docs/artifact/validation ledger commit is `5180892ea63facc02cd1d3c66b249219a2f886a9`. The final plan-only closure commit is supplied by the QA receipt because a commit cannot record its own identity.
+- Closure inventory is complete: Permission and Question rejection producers; same-session/exact waiter settlement; terminal Error tool persistence; blocked derivation; tool cleanup; assistant `stop`/completion persistence; blocked-over-compaction result; prompt break; Runner idle/status/message events; Runtime parse/reconcile/terminal classification; Ready/submit gating; unchanged Control/host consumption; rejection+overflow; ordinary overflow; ordinary success/error continuation; provider `tool-calls`; provider `stop` with tool parts; continue-on-deny; interrupt/error cleanup; cleanup failure behavior; direct final-message writer; both current `SessionProcessor.process()` callers; selected identity consumers; and same-session successor.
+- Same-mechanism sibling search is complete. Final remediation gaps: none. Child-task abort remains explicitly excluded and unpromoted unless reproduced after this repair.
+- All Plan v3 requirements, QA starting issues, tests, docs, artifact proof, validation, repairs, and commit-state proof are complete for this local QA candidate before final scout review is requested. This is a canonical owner completion claim, not coordinator acceptance.
+- Parent and upstream commits remain local-only/unpublished. No push, publication, merge, `origin/dev` update, protected-root sync, worktree cleanup, artifact deletion, Windows interop, or UI launch occurred.
 
 ## Historical Plan v2 Record — Preserved
 
