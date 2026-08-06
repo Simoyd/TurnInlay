@@ -1,9 +1,9 @@
 # Compaction Command Lifecycle Parity And Ordering Plan
 
 Date: 2026-07-28; updated 2026-08-06
-Phase: Plan v8 strategy-generation-7 logical-attempt-1 QA repair; upstream repair and aligned parent prevalidation candidate committed, exact artifact/final validation pending
-Planning confidence: investigation barrier 2 admitted a materially different SUBTRACT route that removes writable `synthetic` as a continuity co-authority, aligns legacy read/plugin write typing, and adds three-state causal proof without adding another owner or path
-Next action: provision the exact `linux-x64` artifact, complete risk/all-slow/rebuild/fast/hygiene proof, and reconcile final evidence; publication remains prohibited
+Phase: Plan v8 strategy-generation-7 logical-attempt-1 QA repair, exact artifact, validation, and local handoff complete; final additive evidence commit identity is reported externally
+Planning confidence: investigation barrier 2's materially different SUBTRACT route removed writable `synthetic` as a continuity co-authority, aligned legacy read/plugin write typing, and passed upstream/parent focused, affected, exact-artifact, risk, all-slow, rebuild, fast, and hygiene proof without adding another owner or path
+Next action: retain the clean local worktree and commits for separately authorized publication closeout; no push, remote integration, root sync, cleanup, Windows interop, GUI, or provider launch was performed
 Parent baseline: `c18e80b6bb413d243e25c654f3646c847e16d386`
 Selected upstream baseline/gitlink: `fd6c4532ff4e4400ccf4aa2f2cd9a360cc095745`
 Current selected upstream commit/gitlink: additive strategy-generation-7 repair `86e3fc0b15102e91c9a9006aa0b52871311b15c1` (tree `1f6121fc402a4ecc78fbf139201945945c22322d`) on local branch `avalonia/compaction-lifecycle-ordering`, with parent `7572027020a751437d51465831ef4e06a8a37b83`
@@ -674,6 +674,12 @@ All executable tests, artifact builds, documentation validation, cleanup verific
 - The canonical SDK generator ran twice with identical intended whole-diff digest `ed97ab70f30c213257b0fe0fb95971f8b1ace6e039f86a8eb9f80bad2a5754e9`; it did not erase the frozen legacy read alignment. Prettier initially found two test files, write/check repaired them, and final changed-file formatting passed.
 - The final monorepo typecheck passed `30/30` tasks. Upstream diff whitespace, unresolved index, conflict marker, production co-authority/legacy-key, generated read/write shape, and sanitized secret checks passed before commit.
 - Aligned parent prevalidation passed Runtime compaction/provenance/classifier `43/43`, Controls Composer `74/74`, deterministic LiveSmoke compaction `7/7`, and Runtime-test project compile with zero warnings/errors. The candidate records the exact gitlink, resolver/SidecarEnsure pins, classifier/test repair, current docs/decisions, plan, and routing; its commit identity is reported externally because a commit cannot embed its own SHA.
+- Aligned parent candidate `5b99fe83a75f8cba6d138c750f269153a8da58f6` (tree `97e330186d6f43ac7615be19869afbbd4de08b5c`, parent `b99474148373f75bf1c72bb472daa8c11d1e4c06`) records exact gitlink/resolver/SidecarEnsure source `86e3fc0b15102e91c9a9006aa0b52871311b15c1`. Focused SidecarEnsure/resolver/gitlink proof passed `373` with one Windows-only skip.
+- Forced exact selected-source provisioning passed with Bun `1.3.14`, version `1.18.13-avalonia.dev`, source/gitlink `86e3fc0b15102e91c9a9006aa0b52871311b15c1`, RID `linux-x64`, executable name `opencode`, and identity hash `B8C8459B21F696EC292011E2828ED278FC39431690A46D4E7BE3F6DFD788D6D8`. The ignored executable is `180807808` bytes, mode `755`, SHA-256 `EAF1CBC2D5905F0ECAF4CEB6CF39A6FC8A081C4D34757DE4BCEBA5A0C9CE955E`; detached authority is `231` bytes, mode `600`, SHA-256 `FC6246FC446001679F5907740907BB745F7D6F87482B2772B7CF64A4948A892B`; app-local stamp is `2555` bytes, mode `600`, SHA-256 `850FEA50499D94BBB5CB2C6FC9D7AC5C44A076CC2026061A3D04F7F57E7221DA`. These ignored artifacts are retained proof evidence, not Git content. The build is source-workspace-cold; dependency-cache-cold is not claimed.
+- Exact-artifact `RuntimeSidecar` passed `71/71`; `RuntimeLifecycle` passed `12/12`; `RuntimeReconnect` passed `1/1`; `BuildIntegration` passed `1/1`. Complete all-slow passed Runtime `35/35` and Controls `21/21`, with no matching slow tests in other projects.
+- Final serialized solution rebuild passed with `0` warnings and `0` errors. Canonical fast passed Core `36/36`, Runtime `1451` with `8` expected platform/fixture skips, Controls `606/606`, DebugHost `89/89`, Zellij SampleHost `329/329`, LSP Broker `13/13`, deterministic LiveSmoke `30/30`, and Controls Shaping `5/5`.
+- Final exact gitlink/pin/current-doc/artifact equality, artifact rehash/size/mode, source-generation cleanliness, stale current-pin/version/legacy-key/co-authority scans, unresolved/conflict-marker checks, diff whitespace, known-secret review, and tracked parent/upstream status/history review passed before the evidence-only commit.
+- Windows `RuntimeWslLifecycle`, Windows-native UI, interactive UI, real provider/LLM, publication, push, remote integration, protected-root sync, and cleanup were not run or performed, as required.
 
 ### Strategy Generation 7 Flat Done Ledger
 
@@ -686,9 +692,9 @@ All executable tests, artifact builds, documentation validation, cleanup verific
 - [x] Pass affected package and monorepo typechecks, two-pass generator stability, formatting, reached Core tests, and upstream hygiene.
 - [x] Create the clean additive upstream strategy-generation-7 commit.
 - [x] Commit aligned parent classifier/tests/gitlink/pins/current docs/plan candidate before provisioning; exact identity is reported externally.
-- [ ] Force-provision and identity-record the exact committed `linux-x64` artifact.
-- [ ] Pass focused parent, SidecarEnsure/resolver/gitlink, RuntimeSidecar, RuntimeLifecycle, RuntimeReconnect, BuildIntegration, all-slow, zero-warning rebuild, canonical fast, and final hygiene proof.
-- [ ] Reconcile exact artifact/failure/evidence ledgers and create the final additive parent handoff commit if needed.
+- [x] Force-provision and identity-record the exact committed `linux-x64` artifact.
+- [x] Pass focused parent, SidecarEnsure/resolver/gitlink, RuntimeSidecar, RuntimeLifecycle, RuntimeReconnect, BuildIntegration, all-slow, zero-warning rebuild, canonical fast, and final hygiene proof.
+- [x] Reconcile exact artifact/failure/evidence ledgers and stage the final additive parent handoff commit; exact identity is reported externally.
 
 ### Strategy Generation 7 Manual Blocker And Bypass Ledger
 
@@ -696,7 +702,7 @@ All executable tests, artifact builds, documentation validation, cleanup verific
 | --- | --- | --- | --- |
 | Typed continuity authority and generated contract repair | complete and locally committed upstream | none | complete |
 | Upstream proof closure | focused/affected/typecheck/generator/format/hygiene passed; unrelated extra Core failures recorded separately | none | complete |
-| Parent identity and exact current-RID artifact | aligned parent candidate and prevalidation complete; exact artifact pending | none | force-provision and prove exact artifact |
+| Parent identity and exact current-RID artifact | aligned candidate, exact forced artifact, focused/risk/all-slow/rebuild/fast proof, and final evidence reconciliation complete | none | complete |
 | Windows UI/ManagedWsl lifecycle | operator-owned and not run from WSL | none | report `not run`; no Windows/visual claim |
 | Provider/LLM judgment and GUI launch | prohibited/not required and not run | none | deterministic fixtures/artifact only |
 | Publication, remote integration, root sync, cleanup | prohibited; local-only gitlink is intentional | none | retain worktree; separately authorized closeout only |
