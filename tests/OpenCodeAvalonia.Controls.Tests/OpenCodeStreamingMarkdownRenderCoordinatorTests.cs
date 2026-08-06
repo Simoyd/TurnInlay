@@ -82,6 +82,60 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
 
     [Fact]
     [Trait("Risk", "TranscriptRendering")]
+    public async Task StaleInFlightCompletionWaitsForEarlierPublicationBeforeStartingLatestText()
+    {
+        using var renderer = new ControlledMarkdownRenderer();
+        await using var lifetime = new OpenCodeControlPresentationLifetime(null);
+        var completions = new List<OpenCodeStreamingMarkdownRenderCompletion>();
+        var firstCallbackReturned = false;
+        OpenCodeStreamingMarkdownRenderCoordinator? coordinator = null;
+        coordinator = new OpenCodeStreamingMarkdownRenderCoordinator(
+            completion =>
+            {
+                lock (completions)
+                {
+                    completions.Add(completion);
+                }
+
+                if (string.Equals(completion.Markdown, "# first", StringComparison.Ordinal))
+                {
+                    coordinator!.GetOrSchedule("msg", 0, "# second", lifetime);
+                    Volatile.Write(ref firstCallbackReturned, true);
+                }
+            },
+            renderer.Render);
+
+        coordinator.GetOrSchedule("msg", 0, "# first", lifetime);
+        var first = await renderer.WaitForStartAsync("# first");
+        first.Complete();
+        var second = await renderer.WaitForStartAsync("# second");
+        await WaitUntilAsync(() => Volatile.Read(ref firstCallbackReturned), TimeSpan.FromSeconds(2));
+
+        coordinator.GetOrSchedule("msg", 0, "# third", lifetime);
+        second.Complete();
+        await renderer.WaitForActiveRenderCountAsync(0);
+
+        Assert.Equal(["# first", "# second"], renderer.StartedMarkdown);
+        Assert.Single(Snapshot(completions));
+        Assert.Empty(coordinator.GetOrSchedule("msg", 0, "# third", lifetime).Blocks);
+
+        var firstCompletion = Assert.Single(Snapshot(completions));
+        firstCompletion.Complete(true);
+        var third = await renderer.WaitForStartAsync("# third");
+
+        Assert.Equal(["# first", "# second", "# third"], renderer.StartedMarkdown);
+        Assert.Equal(3, renderer.StartCount);
+        third.Complete();
+        await WaitUntilAsync(() => Snapshot(completions).Length == 2, TimeSpan.FromSeconds(2));
+        var thirdCompletion = Snapshot(completions)[1];
+        Assert.Equal("# third", thirdCompletion.Markdown);
+        Assert.True(coordinator.TryAcceptCompletion(thirdCompletion));
+        thirdCompletion.Complete(true);
+        Assert.Equal("third", Assert.Single(coordinator.GetOrSchedule("msg", 0, "# third", lifetime).Blocks).Text);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
     public void MessageRenderCacheSeparatesFirstPendingStreamingMarkdownFromNonStreamingFullMarkdown()
     {
         var viewModel = new OpenCodeControlViewModel();
@@ -234,6 +288,49 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
 
         Assert.Equal(2, renderer.StartCount);
         final.Complete();
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
+    public async Task AcceptedCompletionWaitsForExactPublicationBeforeStartingLatestSuccessor()
+    {
+        using var renderer = new ControlledMarkdownRenderer();
+        var completions = new List<OpenCodeStreamingMarkdownRenderCompletion>();
+        await using var lifetime = new OpenCodeControlPresentationLifetime(null);
+        var coordinator = new OpenCodeStreamingMarkdownRenderCoordinator(
+            completion =>
+            {
+                lock (completions)
+                {
+                    completions.Add(completion);
+                }
+            },
+            renderer.Render);
+
+        coordinator.GetOrSchedule("msg", 0, "# accepted", lifetime);
+        var acceptedRender = await renderer.WaitForStartAsync("# accepted");
+        acceptedRender.Complete();
+        await WaitUntilAsync(() => Snapshot(completions).Length == 1, TimeSpan.FromSeconds(2));
+        var acceptedCompletion = Assert.Single(Snapshot(completions));
+        Assert.True(coordinator.TryAcceptCompletion(acceptedCompletion));
+
+        coordinator.GetOrSchedule("msg", 0, "# latest", lifetime);
+
+        Assert.Null(GetSingleSlotRenderOperation(coordinator));
+        Assert.Equal(["# accepted"], renderer.StartedMarkdown);
+        Assert.Single(Snapshot(completions));
+
+        acceptedCompletion.Complete(true);
+        var latestRender = await renderer.WaitForStartAsync("# latest");
+
+        Assert.Equal(2, renderer.StartCount);
+        latestRender.Complete();
+        await WaitUntilAsync(() => Snapshot(completions).Length == 2, TimeSpan.FromSeconds(2));
+        var latestCompletion = Snapshot(completions)[1];
+        Assert.False(coordinator.TryAcceptCompletion(acceptedCompletion));
+        Assert.True(coordinator.TryAcceptCompletion(latestCompletion));
+        latestCompletion.Complete(true);
+        Assert.Equal("latest", Assert.Single(coordinator.GetOrSchedule("msg", 0, "# latest", lifetime).Blocks).Text);
     }
 
     [Fact]
@@ -483,6 +580,17 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
         Assert.Equal(1_000_000, Assert.Single(result.Blocks).Text.Length);
         Assert.Equal(markdown[..1_000_000], Assert.Single(result.Blocks).Text);
         Assert.Equal(0, rendererCalls);
+    }
+
+    private static Task? GetSingleSlotRenderOperation(OpenCodeStreamingMarkdownRenderCoordinator coordinator)
+    {
+        var slotsField = typeof(OpenCodeStreamingMarkdownRenderCoordinator).GetField("_slots", BindingFlags.Instance | BindingFlags.NonPublic)
+                         ?? throw new MissingFieldException(nameof(OpenCodeStreamingMarkdownRenderCoordinator), "_slots");
+        var slots = (System.Collections.IDictionary)slotsField.GetValue(coordinator)!;
+        var slot = Assert.Single(slots.Values.Cast<object>());
+        var operationProperty = slot.GetType().GetProperty("Operation", BindingFlags.Instance | BindingFlags.Public)
+                                ?? throw new MissingMemberException(slot.GetType().Name, "Operation");
+        return (Task?)operationProperty.GetValue(slot);
     }
 
     private static OpenCodeMessageRenderState InvokeGetOrCreateRenderState(

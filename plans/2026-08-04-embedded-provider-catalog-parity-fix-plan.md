@@ -4,6 +4,8 @@ Date: 2026-08-04
 
 Status: local implementation, QA, exact selected-artifact proof, documentation, and handoff ledger complete; publication and Windows operator checks were not requested/run.
 
+Current-source note: this file remains final mechanism evidence for provider-catalog parity. Its `e0191943` executable proof is historical; repository selected-source authority later advanced through atomic/SDK source `5d9dad8d10c1fa195dcb9d60ccf179aa98a9435f` and permission-lifecycle source `b3b75ad85bd72f47922da996184b27e46a02e531` to rejection-terminalization QA source `5d723a91685af30b276268a955576a9a37f39f99`, whose integrated artifact proof belongs to the current permission-lifecycle Plan v3 ledger.
+
 Implementation confidence: high for the reached producer/consumer/profile mechanisms; Windows direct-versus-embedded confirmation remains operator-owned and not run.
 
 Scope saturation: current scope remains saturated. The earliest producer proof passed before dependent Runtime/SampleHost completion; no additional mechanism was introduced.

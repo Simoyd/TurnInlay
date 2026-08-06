@@ -1,12 +1,12 @@
 # Compaction Command Lifecycle Parity And Ordering Plan
 
 Date: 2026-07-28; updated 2026-08-06
-Phase: Plan v8 strategy-generation-7 logical-attempt-1 QA repair, exact artifact, validation, and local handoff complete; final additive evidence commit identity is reported externally
-Planning confidence: investigation barrier 2's materially different SUBTRACT route removed writable `synthetic` as a continuity co-authority, aligned legacy read/plugin write typing, and passed upstream/parent focused, affected, exact-artifact, risk, all-slow, rebuild, fast, and hygiene proof without adding another owner or path
-Next action: retain the clean local worktree and commits for separately authorized publication closeout; no push, remote integration, root sync, cleanup, Windows interop, GUI, or provider launch was performed
+Phase: Plan v8 strategy-generation-7 latest-freshness continuation; frozen integration snapshot merged upstream-first, parent semantic reconstruction and focused prevalidation complete, exact-artifact and broad final QA pending
+Planning confidence: the frozen v1.18.13 permission/Question/operator-freshness line composed with the typed-continuity/Compact line without adding another owner, path, endpoint, timeout, retry, poller, or state machine; upstream and parent earliest falsifiers passed
+Next action: commit the two-parent parent integration candidate, force-provision its exact `linux-x64` gitlink artifact, complete all required risk/all-slow/rebuild/fast/hygiene proof, reconcile evidence, and create an additive parent evidence commit only if needed
 Parent baseline: `c18e80b6bb413d243e25c654f3646c847e16d386`
 Selected upstream baseline/gitlink: `fd6c4532ff4e4400ccf4aa2f2cd9a360cc095745`
-Current selected upstream commit/gitlink: additive strategy-generation-7 repair `86e3fc0b15102e91c9a9006aa0b52871311b15c1` (tree `1f6121fc402a4ecc78fbf139201945945c22322d`) on local branch `avalonia/compaction-lifecycle-ordering`, with parent `7572027020a751437d51465831ef4e06a8a37b83`
+Current selected upstream commit/gitlink: local freshness merge `991fec4af71712df630d480b7d9cffa0b90fe85f` (tree `8cf99eb46f45de3b21d0decc15fb0e8032670776`) on local branch `avalonia/compaction-lifecycle-ordering`, with parents `86e3fc0b15102e91c9a9006aa0b52871311b15c1` and frozen integration source `5d723a91685af30b276268a955576a9a37f39f99`
 Final upstream proof commits: `93c1dcb654134327ca198f35a1e74440d5bd69c7`, `9d6d26cc91a0921e499556d9f38f00aaf3133f23`, `8eebef0d4195fc50afe6a1a0c25f31cd226cb74f`, historical failed strategy-generation-5 repair `81e6b3591d3bb3c28c925a824d75b1e84e9cb1e9`, selected strategy-generation-6 repair `905ea97fefc62b70433a32ea0bece598acaf76a2`, integration merge `c1ca7844d0f2062c40c2c9e869a736760f1d0740`, additive projection-test repair `bb33ea685b79327f67b06acb1e9f76efc956a661`, typed-authority/proof repair `7572027020a751437d51465831ef4e06a8a37b83`, and synthetic-co-authority/type repair `86e3fc0b15102e91c9a9006aa0b52871311b15c1`
 Plan v8 SHA-256 before final trust-boundary follow-up: `e67c736ef9556e7df65fc36cda2743126e750a6f8e813c29fad712f923dc53ce`
 Parent prevalidation candidate: `302a57c7ad380d7a74a64fd2568cd0969979b1ed`
@@ -703,6 +703,49 @@ All executable tests, artifact builds, documentation validation, cleanup verific
 | Typed continuity authority and generated contract repair | complete and locally committed upstream | none | complete |
 | Upstream proof closure | focused/affected/typecheck/generator/format/hygiene passed; unrelated extra Core failures recorded separately | none | complete |
 | Parent identity and exact current-RID artifact | aligned candidate, exact forced artifact, focused/risk/all-slow/rebuild/fast proof, and final evidence reconciliation complete | none | complete |
+| Windows UI/ManagedWsl lifecycle | operator-owned and not run from WSL | none | report `not run`; no Windows/visual claim |
+| Provider/LLM judgment and GUI launch | prohibited/not required and not run | none | deterministic fixtures/artifact only |
+| Publication, remote integration, root sync, cleanup | prohibited; local-only gitlink is intentional | none | retain worktree; separately authorized closeout only |
+
+## Latest-Freshness QA Continuation — 2026-08-06
+
+### Frozen Snapshot And Conflict Resolution
+
+- One authorized `origin/dev` fetch froze parent `546f5e4aa3324c2bb5c16aa60b8b1d7cc939145a` (tree `8ba5173af6c1e2eed70a6f2350207c681b80926a`) and its exact upstream gitlink `5d723a91685af30b276268a955576a9a37f39f99`. The parent merge base is `4451f0e54d45803886309921d1d56aa36a5add2d`; the task/integration divergence at freeze was `15/22` commits. Later shared-ref movement, if any, is outside this frozen pass.
+- Upstream merged first. Local merge `991fec4af71712df630d480b7d9cffa0b90fe85f` (tree `8cf99eb46f45de3b21d0decc15fb0e8032670776`) has parents `86e3fc0b15102e91c9a9006aa0b52871311b15c1` and `5d723a91685af30b276268a955576a9a37f39f99`. The auto-merge retained typed provenance/model projection/Runner/compaction ownership and added callback AbortSignal ownership, Permission/Question one-winner settlement, and blocked rejected-turn `finish:"stop"` terminalization. Blocked rejection retains precedence over pending compaction; ordinary tool failures and `continue_loop_on_deny=true` remain nonterminal.
+- Parent merge conflicts covered README/current-state, both sidecar decisions, compatibility/control references, resolver, Runtime fixtures, SidecarEnsure, and the divergent gitlink. The final composition selects `991fec4a` for gitlink and both pins; retains every summarize status/body-loss/reset/replacement/disposal gate; adds permission/question reply and refresh gates; and gives `DelayedResponseGate` both `Released` and `CaptureResponseBeforeRelease`.
+- Auto-merged Runtime retains one direct Compact observer/drain, mutation-lock release before provider completion, Stop independence, atomic current-owned non-2xx publication, and reset/new-conversation/replacement/disposal retirement ordering. The integration freshness work remains under the existing mutation/event/state/refresh/connection owners. Auto-merged Controls retains the single streaming coordinator and fences successor rendering on exact accepted publication completion.
+
+### Upstream And Parent Prevalidation
+
+- Earliest upstream Permission/Question/rejection/tool falsifiers passed `149/149`. The complete reached OpenCode mechanism set passed `395` with `2` platform skips and zero failures; reached Core provenance/projector/migration passed `27/27`.
+- Core, OpenCode, app, plugin, and legacy SDK package typechecks passed. Canonical monorepo typecheck passed `30/30`. The canonical legacy SDK generator ran twice with no working-tree delta. Prettier, diff whitespace, unresolved-index, staged-scope, and sanitized secret checks passed before upstream commit.
+- Parent Runtime-test compile passed with `0` warnings and `0` errors. Focused Runtime Compact/provenance/classifier/permission/Question/Stop/rejected-successor freshness passed `28/28`; full streaming coordinator passed `16/16`; non-slow Controls compaction projection/composer coverage passed `21/21`; deterministic LiveSmoke compaction synchronization passed `7/7`.
+- No current continuation test failed or required a rerun before the parent candidate. No causal assumption changed and the Reduction Check remains not-triggered.
+
+### Latest-Freshness Flat Done Ledger
+
+- [x] Re-read repository/upstream authority and the complete designated plan; verify exact clean parent/upstream transfer identities and sole sequential ownership.
+- [x] Fetch `origin/dev` exactly once and freeze exact parent/tree/gitlink identities.
+- [x] Materialize and inspect the exact frozen upstream object and parent/upstream divergence.
+- [x] Merge upstream first, close processor/prompt/compaction/model/Runner/permission/question/tool/Task/plugin/schema/generated siblings, and commit the clean two-parent upstream merge.
+- [x] Pass upstream earliest, affected, Core, five-package, 30-task, two-pass generator, formatting, whitespace, unresolved-index, and secret gates.
+- [x] Prove a clean parent merge start, merge the frozen parent snapshot, resolve every conflict semantically, and select final upstream merge `991fec4a` for gitlink and both pins.
+- [x] Inspect auto-merged Runtime and Controls ownership/lifecycle composition and pass focused Runtime/Controls/LiveSmoke/compile proof.
+- [ ] Commit the two-parent parent integration candidate before artifact provisioning.
+- [ ] Pass focused SidecarEnsure/resolver/gitlink proof and force-provision exact `linux-x64` selected source.
+- [ ] Pass Compact/Stop/provider, four-read Stop/advancement, rejected-turn Ready/successor artifact proof plus all required risk groups and complete all-slow.
+- [ ] Pass serialized zero-warning rebuild, canonical fast, final generated/pin/legacy-key/forbidden-path/secret/artifact/history hygiene, and reconcile final evidence.
+- [ ] Create an additive final parent evidence commit only if reconciliation changes tracked files; no empty commit, push, publication, root sync, cleanup, Windows interop, GUI, or provider launch.
+
+### Latest-Freshness Manual Blocker And Bypass Ledger
+
+| Item | Status | Bypass | Required later disposition |
+| --- | --- | --- | --- |
+| Frozen integration authority | exact parent/tree/gitlink captured from one fetch and used throughout | none | complete |
+| Upstream merge and proof | clean local two-parent merge `991fec4a`; focused/affected/typecheck/generator/format/hygiene passed | none | complete |
+| Parent semantic merge/prevalidation | conflicts reconstructed; focused Runtime/Controls/LiveSmoke and zero-warning test compile passed | none | commit candidate before provisioning |
+| Exact current-RID sidecar and broad QA | pending parent candidate | none | forced provision, risk groups, all-slow, rebuild, fast, hygiene |
 | Windows UI/ManagedWsl lifecycle | operator-owned and not run from WSL | none | report `not run`; no Windows/visual claim |
 | Provider/LLM judgment and GUI launch | prohibited/not required and not run | none | deterministic fixtures/artifact only |
 | Publication, remote integration, root sync, cleanup | prohibited; local-only gitlink is intentional | none | retain worktree; separately authorized closeout only |

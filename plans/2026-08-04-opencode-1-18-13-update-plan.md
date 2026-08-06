@@ -5,6 +5,7 @@ Last updated: 2026-08-04
 ## Control State
 
 - **Active artifact:** this file. `plans/2026-08-02-opencode-1-18-11-update-max-confidence-plan.md` remains historical implementation and proof evidence for the starting candidate; it does not control the v1.18.13 target.
+- **Later selected-source note:** this ledger remains the completed official-v1.18.13 upgrade record. Current selected-source and executable-proof authority advanced through atomic/SDK source `5d9dad8d10c1fa195dcb9d60ccf179aa98a9435f` and permission-lifecycle source `b3b75ad85bd72f47922da996184b27e46a02e531` to rejection-terminalization QA source `5d723a91685af30b276268a955576a9a37f39f99`; use the current Plan v3 permission-lifecycle ledger for current artifact claims.
 - **Phase:** **Plan v1 remains frozen; implementation and QA completion are complete with the final local handoff commit containing this ledger**.
 - **Assigned workspace:** `/home/operator/source/repos/worktrees/sidecar-1-18-9-plan`, parent branch `ai/sidecar-1-18-9-plan`; committed-parent artifact candidate `ecc8c0d6f5adf7d02d5721a56df64a8286d668ad` records the exact final gitlink and pins, and the final additive local handoff commit records this completed ledger.
 - **Starting selected source:** clean local upstream branch `avalonia/opencode-1-18-11` at `a31db02889e408af06c87469ebe2b09f97399989`, selected as `1.18.11-avalonia.dev` by the parent gitlink and both operational pins.

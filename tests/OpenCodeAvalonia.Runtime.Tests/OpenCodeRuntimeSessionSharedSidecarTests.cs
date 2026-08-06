@@ -4194,7 +4194,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                 parentRouted.RoutedPendingApproval!,
                 new OpenCodeApprovalDecision("perm-child-stale-seed", OpenCodeApprovalReply.Always));
             Assert.Null(parentRouted.RoutedPendingApproval);
-            Assert.Equal(permissionRequestsBeforeSeedReply, server.PermissionRequestCount);
+            Assert.Equal(permissionRequestsBeforeSeedReply + 1, server.PermissionRequestCount);
 
             var replyIdsAfterSeed = server.PermissionReplyIds.ToArray();
             Assert.Contains("perm-child-stale-seed", replyIdsAfterSeed);
@@ -4353,11 +4353,14 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             await WaitUntilAsync(() => server.PermissionRequestCount > permissionRequests, TimeSpan.FromSeconds(3));
             server.GatePermissionRoute(queuedRepairEntered, releaseQueuedRepair);
 
-            await session.RespondToApprovalAsync(new OpenCodeApprovalDecision("perm-replied", OpenCodeApprovalReply.Once));
+            var response = session.RespondToApprovalAsync(new OpenCodeApprovalDecision("perm-replied", OpenCodeApprovalReply.Once));
+            releaseSlowRoutes.SetResult();
+            await queuedRepairEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
             server.SetPermissions(session.SessionId, []);
+            releaseQueuedRepair.SetResult(true);
+            await response.WaitAsync(TimeSpan.FromSeconds(3));
             await WaitUntilAsync(() => session.PendingApproval is null, TimeSpan.FromSeconds(3));
 
-            releaseSlowRoutes.SetResult();
             await slowRefresh.WaitAsync(TimeSpan.FromSeconds(8));
             Assert.Null(session.PendingApproval);
         }
@@ -4400,11 +4403,14 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             await WaitUntilAsync(() => server.QuestionRequestCount > questionRequests, TimeSpan.FromSeconds(3));
             server.GateQuestionRoute(queuedRepairEntered, releaseQueuedRepair);
 
-            await session.RespondToQuestionAsync(new OpenCodeQuestionResponse("question-replied", [["continue"]]));
+            var response = session.RespondToQuestionAsync(new OpenCodeQuestionResponse("question-replied", [["continue"]]));
+            releaseSlowRoutes.SetResult();
+            await queuedRepairEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
             server.SetQuestions(session.SessionId, []);
+            releaseQueuedRepair.SetResult(true);
+            await response.WaitAsync(TimeSpan.FromSeconds(3));
             await WaitUntilAsync(() => session.PendingQuestion is null, TimeSpan.FromSeconds(3));
 
-            releaseSlowRoutes.SetResult();
             await slowRefresh.WaitAsync(TimeSpan.FromSeconds(8));
             Assert.Null(session.PendingQuestion);
         }
@@ -4447,11 +4453,14 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             await WaitUntilAsync(() => server.QuestionRequestCount > questionRequests, TimeSpan.FromSeconds(3));
             server.GateQuestionRoute(queuedRepairEntered, releaseQueuedRepair);
 
-            await session.RejectQuestionAsync("question-rejected");
+            var response = session.RejectQuestionAsync("question-rejected");
+            releaseSlowRoutes.SetResult();
+            await queuedRepairEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
             server.SetQuestions(session.SessionId, []);
+            releaseQueuedRepair.SetResult(true);
+            await response.WaitAsync(TimeSpan.FromSeconds(3));
             await WaitUntilAsync(() => session.PendingQuestion is null, TimeSpan.FromSeconds(3));
 
-            releaseSlowRoutes.SetResult();
             await slowRefresh.WaitAsync(TimeSpan.FromSeconds(8));
             Assert.Null(session.PendingQuestion);
         }

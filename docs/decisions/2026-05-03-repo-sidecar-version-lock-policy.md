@@ -4,7 +4,7 @@ Date: 2026-05-03
 
 ## Status
 
-Accepted and narrowed by `docs/decisions/2026-07-16-exact-dev-sidecar-immutable-launch.md`. The selected gitlink and both operational pins now identify local upstream additive QA commit `86e3fc0b15102e91c9a9006aa0b52871311b15c1`; the built-in identity is stamped dev `1.18.13-avalonia.dev`. Strategy-generation-7 exact `linux-x64` selected-artifact proof is recorded in the compaction lifecycle ledger. Earlier selected commits and release identities remain historical evidence, not current resolver acceptance. The policy remains a 1:1 version/source/hash lock, not dynamic sidecar negotiation.
+Accepted and narrowed by `docs/decisions/2026-07-16-exact-dev-sidecar-immutable-launch.md`. The selected gitlink and both operational pins now identify local upstream merge commit `991fec4af71712df630d480b7d9cffa0b90fe85f`; the built-in identity remains stamped dev `1.18.13-avalonia.dev`. The compaction lifecycle ledger records the integrated typed-continuity, permission-lifecycle, exact-artifact, and live Runtime proof. Earlier selected commits, executable hashes, and release identities remain historical evidence rather than current resolver acceptance proof. The policy remains a 1:1 version/source/hash lock, not dynamic sidecar negotiation.
 
 ## Historical Evidence From Earlier Selected Identities
 
