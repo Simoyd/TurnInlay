@@ -292,6 +292,49 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
 
     [Fact]
     [Trait("Risk", "TranscriptRendering")]
+    public async Task AcceptedCompletionWaitsForExactPublicationBeforeStartingLatestSuccessor()
+    {
+        using var renderer = new ControlledMarkdownRenderer();
+        var completions = new List<OpenCodeStreamingMarkdownRenderCompletion>();
+        await using var lifetime = new OpenCodeControlPresentationLifetime(null);
+        var coordinator = new OpenCodeStreamingMarkdownRenderCoordinator(
+            completion =>
+            {
+                lock (completions)
+                {
+                    completions.Add(completion);
+                }
+            },
+            renderer.Render);
+
+        coordinator.GetOrSchedule("msg", 0, "# accepted", lifetime);
+        var acceptedRender = await renderer.WaitForStartAsync("# accepted");
+        acceptedRender.Complete();
+        await WaitUntilAsync(() => Snapshot(completions).Length == 1, TimeSpan.FromSeconds(2));
+        var acceptedCompletion = Assert.Single(Snapshot(completions));
+        Assert.True(coordinator.TryAcceptCompletion(acceptedCompletion));
+
+        coordinator.GetOrSchedule("msg", 0, "# latest", lifetime);
+        await Task.Delay(100);
+
+        Assert.Equal(["# accepted"], renderer.StartedMarkdown);
+        Assert.Single(Snapshot(completions));
+
+        acceptedCompletion.Complete(true);
+        var latestRender = await renderer.WaitForStartAsync("# latest");
+
+        Assert.Equal(2, renderer.StartCount);
+        latestRender.Complete();
+        await WaitUntilAsync(() => Snapshot(completions).Length == 2, TimeSpan.FromSeconds(2));
+        var latestCompletion = Snapshot(completions)[1];
+        Assert.False(coordinator.TryAcceptCompletion(acceptedCompletion));
+        Assert.True(coordinator.TryAcceptCompletion(latestCompletion));
+        latestCompletion.Complete(true);
+        Assert.Equal("latest", Assert.Single(coordinator.GetOrSchedule("msg", 0, "# latest", lifetime).Blocks).Text);
+    }
+
+    [Fact]
+    [Trait("Risk", "TranscriptRendering")]
     public async Task ClearDiscardsStaleInFlightResult()
     {
         using var renderer = new ControlledMarkdownRenderer();

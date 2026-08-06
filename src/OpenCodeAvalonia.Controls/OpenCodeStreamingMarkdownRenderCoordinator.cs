@@ -308,6 +308,13 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
                 && ReferenceEquals(slot.CompletedLifetime, request.Lifetime))
             {
                 slot.CompletedPublicationGeneration = request.Generation;
+                if (slot.AcceptedPresentation is { } acceptedPublication
+                    && acceptedPublication.Generation == request.Generation
+                    && string.Equals(acceptedPublication.Markdown, request.Markdown, StringComparison.Ordinal)
+                    && ReferenceEquals(acceptedPublication.Lifetime, request.Lifetime))
+                {
+                    ClearCompletedPublication(slot);
+                }
             }
 
             if (!continueRendering
@@ -315,11 +322,7 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
                 && string.Equals(slot.CompletedText, request.Markdown, StringComparison.Ordinal)
                 && ReferenceEquals(slot.CompletedLifetime, request.Lifetime))
             {
-                slot.CompletedGeneration = 0;
-                slot.CompletedText = null;
-                slot.CompletedLifetime = null;
-                slot.CompletedResult = null;
-                slot.CompletedPublicationGeneration = 0;
+                ClearCompletedPublication(slot);
             }
 
             if (!continueRendering
@@ -368,13 +371,22 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
                 completion.Generation,
                 completion.Lifetime,
                 completion.Result);
-            slot.CompletedGeneration = 0;
-            slot.CompletedText = null;
-            slot.CompletedLifetime = null;
-            slot.CompletedResult = null;
-            slot.CompletedPublicationGeneration = 0;
+            if (slot.CompletedPublicationGeneration == completion.Generation)
+            {
+                ClearCompletedPublication(slot);
+            }
+
             return true;
         }
+    }
+
+    private static void ClearCompletedPublication(RenderSlot slot)
+    {
+        slot.CompletedGeneration = 0;
+        slot.CompletedText = null;
+        slot.CompletedLifetime = null;
+        slot.CompletedResult = null;
+        slot.CompletedPublicationGeneration = 0;
     }
 
     private static bool HasUnrenderedLatest(RenderSlot slot)
