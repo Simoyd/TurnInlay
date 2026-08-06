@@ -2,7 +2,7 @@
 
 Date: 2026-08-04
 
-Status: **Plan v3 QA-COMPLETE PUBLICATION CANDIDATE — focused upstream, Runtime, exact-source, selected-sidecar, solution build, canonical fast, RuntimeSidecar, and RuntimeLifecycle proof pass at upstream `5d723a91685af30b276268a955576a9a37f39f99`; final comprehensive review admitted one Runtime operator-freshness race, and targeted remediation review verified the direct repair with no remaining P0/P1. Completed Plan v2 evidence is preserved below as historical where superseded.**
+Status: **Plan v3 PUBLISHED TO `origin/dev`; CLEANUP RETAINED — focused upstream, Runtime, exact-source, selected-sidecar, solution build, canonical fast, RuntimeSidecar, and RuntimeLifecycle proof pass at upstream `5d723a91685af30b276268a955576a9a37f39f99`; final comprehensive review admitted one Runtime operator-freshness race, and targeted remediation review verified the direct repair with no remaining P0/P1. The selected upstream commit is published on its task-scoped branch and parent `origin/dev` contains the validated candidate. Cleanup is retained because an older local upstream branch is not freshly proven recoverable. Completed Plan v2 evidence is preserved below as historical where superseded.**
 
 Planning confidence: **high** for the selected terminalization repair and its proof route; **medium-low** for the separately observed post-Stop child-task abort, which is deferred until this repair is implemented and retested.
 
@@ -270,7 +270,7 @@ These files are generated/ignored validation evidence, not parent commit inputs 
 - Closure inventory is complete: Permission and Question rejection producers; same-session/exact waiter settlement; terminal Error tool persistence; blocked derivation; tool cleanup; assistant `stop`/completion persistence; blocked-over-compaction result; prompt break; Runner idle/status/message events; Runtime parse/reconcile/terminal classification; Ready/submit gating; unchanged Control/host consumption; rejection+overflow; ordinary overflow; ordinary success/error continuation; provider `tool-calls`; provider `stop` with tool parts; continue-on-deny; interrupt/error cleanup; cleanup failure behavior; direct final-message writer; both current `SessionProcessor.process()` callers; selected identity consumers; and same-session successor.
 - Same-mechanism sibling search is complete. Final remediation gaps: none. Child-task abort remains explicitly excluded and unpromoted unless reproduced after this repair.
 - All Plan v3 requirements, QA starting issues, tests, docs, artifact proof, validation, repairs, and commit-state proof are complete for this local QA candidate before final scout review is requested. This is a canonical owner completion claim, not coordinator acceptance.
-- Parent and upstream commits remain local-only/unpublished. No push, publication, merge, `origin/dev` update, protected-root sync, worktree cleanup, artifact deletion, Windows interop, or UI launch occurred.
+- At the review freeze, parent and upstream commits remained local-only/unpublished. The publication outcome below supersedes that state; Windows interop and UI launch remained unperformed.
 
 ## Final Review Remediation — 2026-08-06
 
@@ -280,6 +280,14 @@ These files are generated/ignored validation evidence, not parent commit inputs 
 - Focused response/Question/routed/Stop siblings passed 10/10. The solution build passed with 0 warnings/errors. Canonical fast passed 2,545 with eight expected platform skips. The first `Risk=RuntimeSidecar` run passed 71/72 and hit one unrelated fake-provider maximum-steps response in the cancel smoke; exact rerun passed 1/1, then the complete group passed 72/72. `Risk=RuntimeLifecycle` passed 12/12. Commands ran serially.
 - Windows `Risk=RuntimeWslLifecycle`, interactive UI, and the private original Windows session remain operator-owned and were not run from WSL. They remain outside this no-UI local publication gate.
 - Targeted review task `session-id-0001` verified commit `bf7742ab79a2774eea9a40049e0eab92e91e1f6a`, lock ordering, deterministic direct-response/Stop regressions, reached direct/question/routed siblings, ledger/current-state accuracy, and unchanged gitlink. It reported no remaining P0/P1 and authorized resuming the existing publication route without another repair cycle. Upstream source, selected gitlink/pins/artifact bytes, Controls, and all other previously accepted mechanisms are unchanged.
+
+## Publication Closeout — 2026-08-06
+
+- Upstream commit `5d723a91685af30b276268a955576a9a37f39f99` was pushed to `Simoyd/opencode` branch `avalonia/stuck-read-permission-lifecycle-1-18-13`, fetched back, and verified exact and remotely reachable before parent publication.
+- Parent candidate `d75ae4528bf0ee53730563fe6f7bba5bf853d573` was fast-forward pushed to `origin/dev`; the remote ref was fetched back and exact containment was verified. The protected root was clean on local `dev`, the target submodule object was explicitly fetched and verified there, local `dev` was fast-forwarded, and `upstream/opencode` was aligned to the recorded gitlink with `--no-fetch`.
+- The first automatic parent push attempted redundant recursive submodule publication and failed without remote mutation because the superproject's `push.recurseSubmodules=true` route expected a named branch match. Fresh remote proof already showed the exact gitlink reachable; the parent was therefore pushed with `--recurse-submodules=no`, disabling only the redundant sub-push after satisfying the repository's upstream-first publication gate.
+- No assigned `artifacts/live-smoke/` tree existed after remote containment. Cleanup then cleared `refs/agent-workflow/origin-heads`, fetched every configured `origin` head there without tags, and checked every local upstream branch tip. Current branch `avalonia/stuck-read-permission-lifecycle-1-18-13@5d723a916` and local `dev` are recoverable, but historical local branch `avalonia/stuck-read-permission-lifecycle@8befb640f9a903576f4c9586ed49fc813ade60f1` is not reachable from any freshly fetched configured-fork head.
+- Per cleanup policy, the assigned worktree, initialized clean submodule, and parent task branch are retained. The historical branch was not deleted or implicitly published. Cleanup can resume only after that branch is explicitly preserved through an authorized route or otherwise dispositioned by the operator.
 
 ## Historical Plan v2 Record — Preserved
 
