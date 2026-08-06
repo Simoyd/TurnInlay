@@ -1,6 +1,6 @@
 # OpenCode 1.18.14 Sidecar Update Plan
 
-**Status:** QA-complete local candidate; publication deferred/not requested
+**Status:** QA-complete local candidate after bounded proof-routing repair; final coordinator/scout acceptance external; publication deferred/not requested
 **Date:** 2026-08-06
 **Plan owner:** `@design`; execution/QA continuation owner: `@qa-general`
 **Implementation target:** Update the repo-selected custom OpenCode sidecar from `1.18.13-avalonia.dev` to `1.18.14-avalonia.dev` while preserving the repository's exact source/version/RID/name/hash/provenance lock and current first-RC boundaries.
@@ -219,7 +219,7 @@ The 79-file official delta groups into release manifests/lock inputs, 11 runtime
 
 ### M1 — Exact source lineage and selected identity
 
-**Flow:** official tag/ref and package identity → current custom tip → real target merge → retained target/custom semantics → clean local upstream commit `F` → parent gitlink plus Runtime/SidecarEnsure pins → stamps/receipts/artifact.
+**Flow:** official tag/ref and package identity → current custom tip → real target merge → retained target/custom semantics → clean local upstream commit `Q` → parent gitlink plus Runtime/SidecarEnsure pins → stamps/receipts/artifact.
 
 **Failure behavior:** wrong tag/tree/package version, missing required ancestor, configured-remote mutation, ancestry-only/`ours` stitch, generated drift, pin mismatch, or stale artifact fails the gate. Final SHA/hashes are implementation evidence and must not be predeclared.
 
@@ -255,13 +255,13 @@ The 79-file official delta groups into release manifests/lock inputs, 11 runtime
 
 ### M7 — Trusted build, immutable artifact, and local handoff
 
-**Flow:** clean upstream `F` → committed parent gitlink/pins → SidecarEnsure disposable exact-gitlink normalized source → Bun 1.3.14 frozen install/build → current portable artifact RID executable → stamp plus detached authority → app-local staging → immutable launch ticket → live Runtime proof → clean local parent handoff.
+**Flow:** clean upstream `Q` → committed parent gitlink/pins → SidecarEnsure disposable exact-gitlink normalized source → Bun 1.3.14 frozen install/build → current portable artifact RID executable → stamp plus detached authority → app-local staging → immutable launch ticket → live Runtime proof → clean local parent handoff.
 
 **Failure behavior:** old cache, mismatched source/version/RID/name/hash/provenance, mutable candidate substitution, unsupported RID, missing executable permission, or absent detached authority fails closed. Source/fake-server proof does not substitute for artifact proof.
 
 ## Parent Update Inventory
 
-### Operational identity owners — update to `1.18.14-avalonia.dev` and final `F`
+### Operational identity owners — update to `1.18.14-avalonia.dev` and final `Q`
 
 - Parent gitlink `upstream/opencode`.
 - `src/OpenCodeAvalonia.Runtime/OpenCodeRuntimeSidecarResolver.cs` (`CustomDevVersion`, `ExpectedForkCommit`).
@@ -294,9 +294,9 @@ The 79-file official delta groups into release manifests/lock inputs, 11 runtime
 4. **Run the earliest strategy falsifier.** Merge exact target `65cf14df...` into current selected `991fec4...` as a real two-parent merge. Prove both tips are ancestors. Resolve by semantic owner, specifically retaining the custom two-argument ACP SDK call and both official midstream-error proof plus custom processor lifecycle proof. Stop broad work if a conflict exposes an unresolved current product contract; do not use an ancestry-only stitch, wholesale side selection, or compatibility fallback.
 5. **Run focused target/custom proof first.** From `packages/opencode`, run the ACP service/event/usage, workspace routing/proxy, xAI plugin, retry, and processor-effect test files. Add only the missing focused workspace-proxy regression needed to prove status/body/content-type preservation. Run the existing custom same-mechanism tests for Runner/follow-up cohort, Tool/Task, compaction/provenance, Permission/Question, abort, rejection, provider catalog, auth, events, and HttpApi.
 6. **Close upstream source contracts.** Run frozen install, package typecheck/full tests, strict HttpApi coverage/auth/effect, client generated drift, legacy SDK regeneration/drift, core migration check/typecheck/tests, and exact stamped source build. Regenerate only through canonical scripts; do not hand-edit generated output. Repair target API drift directly and repeat the earliest affected proof before broad reruns.
-7. **Commit clean upstream source.** Commit final merge/repairs on `avalonia/opencode-1-18-14`; record final `F`, parents/tree, exact target/current-tip/custom-anchor ancestry, source validation, and clean status. Recompute the final current custom responsibility matrix; remove a patch only if target equivalence is proven.
-8. **Integrate current parent authority before pinning.** Fetch/classify parent `origin/dev` in both ancestry directions. If new parent work must be integrated, do so on the task branch, resolve by mechanism, recompute every outgoing parent gitlink, and require each to be an ancestor of `F`.
-9. **Align the parent candidate.** Update gitlink, Runtime and SidecarEnsure pins/help, controlled literals, tests/samples, and provisional current docs to `F` / `1.18.14-avalonia.dev`. Create a local committed parent candidate before artifact production because SidecarEnsure reads `HEAD:upstream/opencode`.
+7. **Commit clean upstream source.** Commit final merge/repairs on `avalonia/opencode-1-18-14`; record final `Q`, parents/tree, exact target/current-tip/custom-anchor ancestry, source validation, and clean status. Recompute the final current custom responsibility matrix; remove a patch only if target equivalence is proven.
+8. **Integrate current parent authority before pinning.** Fetch/classify parent `origin/dev` in both ancestry directions. If new parent work must be integrated, do so on the task branch, resolve by mechanism, recompute every outgoing parent gitlink, and require each to be an ancestor of `Q`.
+9. **Align the parent candidate.** Update gitlink, Runtime and SidecarEnsure pins/help, controlled literals, tests/samples, and provisional current docs to `Q` / `1.18.14-avalonia.dev`. Create a local committed parent candidate before artifact production because SidecarEnsure reads `HEAD:upstream/opencode`.
 10. **Run committed-parent deterministic proof.** Build with sidecar provisioning disabled as appropriate; run focused SidecarEnsure identity/native/managed-WSL-package/Windows-workspace source tests and the reached Runtime resolver/provenance/security/lease/session/provider/prompt/Tool/Task/compaction/permission/retry/event mechanism matrix. Repair and exactly rerun every failure.
 11. **Run the artifact falsifier.** Force a source-workspace-cold SidecarEnsure build from the committed parent candidate using the repo command. Verify cache/app-local executable byte agreement, mode, RID/name, source/version, normalization/build provenance, stamp identity hash, and detached authority. Record executable/stamp/authority paths, sizes, modes, and SHA-256 values as ignored evidence; do not stage them or claim dependency-cache-cold status unless separately proven.
 12. **Run live and cumulative validation.** Prove auth/create/stream/event/cancel, repeated follow-up, provider catalog/default, Tool/Task, compaction source cuts, Permission/Question/rejection, compatible retry/stream outcomes, immutable artifact intake, and lifecycle/teardown through the selected artifact. Then run all reached slow risk groups, canonical fast, and final all-slow.
@@ -316,7 +316,7 @@ If implementation nominally pivots while retaining the same source owner, lifecy
 | Core contracts | From `packages/core`: `bun run migration --check`, `bun run typecheck`, `bun run test` | Migration and core/session owners remain coherent. |
 | Exact source build | From `packages/opencode`: `OPENCODE_VERSION=1.18.14-avalonia.dev bun run build --single --baseline --skip-install` | Clean final source emits the target stamped development identity. |
 | Parent deterministic | `dotnet build OpenCodeAvalonia.sln -m:1` with provisioning disabled where required; `dotnet test tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj --filter "FullyQualifiedName~SidecarEnsure" -m:1`; focused reached Runtime tests | Gitlink, both pins, identity/provenance/security/lifecycle/consumer contracts agree before live artifact proof. |
-| Forced artifact | Repository forced SidecarEnsure command from `docs/playbooks/test-selection.md` | Source-workspace-cold current-RID executable/stamp/detached authority derive from committed `F` and agree byte-for-byte on identity/provenance. |
+| Forced artifact | Repository forced SidecarEnsure command from `docs/playbooks/test-selection.md` | Source-workspace-cold current-RID executable/stamp/detached authority derive from committed `Q` and agree byte-for-byte on identity/provenance. |
 | Live selected artifact | `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=RuntimeSidecar"` | Production Runtime proves every reached route/event/session/artifact contract against the exact selected executable. |
 | Reached lifecycle siblings | Same helper with `Risk=RuntimeLifecycle`, `Risk=RuntimeReconnect`, and `Risk=BuildIntegration` when their touched/reached paths remain in the final diff | Lifecycle, reconnect, and nested build integration stay coherent; exact tests may replace a whole group only when the risk is demonstrably narrower. |
 | Canonical cumulative | `bash scripts/run-fast-tests.sh`, then `bash scripts/run-slow-tests-with-sidecar.sh` | Final task-branch state passes fast and all-slow routes; every prior failure has an exact post-fix pass recorded. |
@@ -327,9 +327,9 @@ Tool/API timeouts must exceed the repository watchdogs so repository stage diagn
 
 ## Acceptance Criteria
 
-- Exact target `65cf14df...`, starting selected source `991fec4...`, every required custom anchor, and every outgoing parent gitlink are ancestors of final `F`.
+- Exact target `65cf14df...`, starting selected source `991fec4...`, every required custom anchor, and every outgoing parent gitlink are ancestors of final `Q`.
 - Final tree retains all target runtime predicates and all current custom semantic owners; ACP uses the selected SDK signature and processor-effect proof retains both official structured-error and custom Tool/Task/Permission/rejection assertions.
-- Parent gitlink, Runtime pin, SidecarEnsure pin/help, controlled current fixtures, samples, current docs, stamps, authority, and artifact all agree on `F` / `1.18.14-avalonia.dev`.
+- Parent gitlink, Runtime pin, SidecarEnsure pin/help, controlled current fixtures, samples, current docs, stamps, authority, and artifact all agree on `Q` / `1.18.14-avalonia.dev`.
 - Frozen install applies the target lock/patch; generated client/SDK and migration checks are canonical; upstream focused/full/HttpApi/core/source-build gates pass.
 - Forced current-RID artifact proof records exact provenance and live Runtime proves the reached supported routes/events/lifecycle without official/ambient/source fallback or dynamic negotiation.
 - Required parent deterministic, risk-targeted, canonical fast, and all-slow validation is `passed`; any platform-only claim is honestly `not run` or `blocked` with its exact boundary.
@@ -372,7 +372,7 @@ Tool/API timeouts must exceed the repository watchdogs so repository stage diagn
 - Required mechanisms and reached siblings: complete through M1–M7, focused/full source proof, exact artifact intake, parent deterministic and risk groups, cumulative validation, docs, and additive local commit handoff.
 - Speculative machinery: none added; compatibility, fallback, multi-RID, real-provider, and UI expansion remain excluded.
 - Proof limitations: Windows current-RID/package/UI/managed-WSL live and `Risk=RuntimeWslLifecycle` were not run from WSL; real-provider quality is not applicable. These boundaries do not narrow the completed WSL current-RID local update claim.
-- Review: no independent completion review was assigned; this ledger records owner QA evidence and does not self-certify coordinator acceptance.
+- Review: the initial independent whole-candidate review found the bounded current proof-routing gap repaired by the additive documentation commit represented by this candidate. This ledger records owner QA evidence; final coordinator/scout acceptance remains external and is not claimed here.
 - Exact next primary-agent action: retain the clean assigned worktree and local-only gitlink. Publication/integration may occur only after separate authorization and the repository closeout gate.
 
 **Assigned worktree:** `/home/operator/source/repos/worktrees/opencode-1-18-14-plan`
