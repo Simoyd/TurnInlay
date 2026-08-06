@@ -61,7 +61,7 @@ public sealed class SidecarEnsureBunBuildInputNormalizerTests
     }
 
     [Fact]
-    public void MultipleWorkspacesGroupsAliasesAndPackagePrecedenceAreSortedDeterministically()
+    public void OnlyAuthoritativeWorkspaceGroupsAreSortedDeterministically()
     {
         var workspaces = new[]
         {
@@ -79,22 +79,22 @@ public sealed class SidecarEnsureBunBuildInputNormalizerTests
         var forward = Fixture.From(workspaces);
         var reversed = new Fixture(forward.Lock.ToArray(), forward.Manifests.Reverse().ToDictionary(static pair => pair.Key, static pair => pair.Value.ToArray(), StringComparer.Ordinal));
 
-        var first = Plan(forward);
-        var second = Plan(reversed);
+        var first = Plan(forward, "packages/a");
+        var second = Plan(reversed, "packages/a");
 
         Assert.Equal(first.Fingerprint, second.Fingerprint);
         Assert.Equal(first.Pins, second.Pins);
-        Assert.Equal(4, first.Pins.Count);
-        Assert.Equal(new[] { "", "packages/a", "packages/a", "packages/b" }, first.Pins.Select(static pin => pin.WorkspacePath));
+        Assert.Equal(2, first.Pins.Count);
+        Assert.All(first.Pins, static pin => Assert.Equal("packages/a", pin.WorkspacePath));
         Assert.Contains(first.Pins, static pin => pin.DependencyKey == "alias-one" && pin.SelectedPackageKey == "@scope/a/alias-one");
         Assert.Contains(first.Pins, static pin => pin.DependencyKey == "alias-two" && pin.SelectedPackageKey == "alias-two");
-        Assert.Equal(new[] { "dependencies", "devDependencies", "optionalDependencies", "peerDependencies" }, first.Pins.Select(static pin => pin.DependencyGroup).OrderBy(static value => value, StringComparer.Ordinal));
+        Assert.Equal(new[] { "dependencies", "devDependencies" }, first.Pins.Select(static pin => pin.DependencyGroup));
 
         var result = Apply(first, forward);
-        Assert.DoesNotContain("#main\"", Utf8(result.Files["bun.lock"]), StringComparison.Ordinal);
+        Assert.Contains("#main\"", Utf8(result.Files["bun.lock"]), StringComparison.Ordinal);
         Assert.DoesNotContain("#stable\"", Utf8(result.Files["bun.lock"]), StringComparison.Ordinal);
         Assert.DoesNotContain("#dev\"", Utf8(result.Files["bun.lock"]), StringComparison.Ordinal);
-        Assert.DoesNotContain("#next\"", Utf8(result.Files["bun.lock"]), StringComparison.Ordinal);
+        Assert.Contains("#next\"", Utf8(result.Files["bun.lock"]), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -111,7 +111,7 @@ public sealed class SidecarEnsureBunBuildInputNormalizerTests
     }
 
     [Fact]
-    public void SameDependencyKeyInDifferentWorkspacesIsIndependent()
+    public void SameDependencyKeyInTargetAndSiblingSelectsTargetOnly()
     {
         var fixture = Fixture.From(
         [
@@ -119,13 +119,110 @@ public sealed class SidecarEnsureBunBuildInputNormalizerTests
             new Workspace("packages/b", "b", [new Dependency("dependencies", "alias", "github:org/two#main", "b/alias", "org", "two", "bbbbbbb")]),
         ]);
 
-        var plan = Plan(fixture);
+        var plan = Plan(fixture, "packages/a");
 
-        Assert.Equal(2, plan.Pins.Count);
-        Assert.NotEqual(plan.Pins[0].LockSelectedRequest, plan.Pins[1].LockSelectedRequest);
+        var pin = Assert.Single(plan.Pins);
+        Assert.Equal("packages/a", pin.WorkspacePath);
+        Assert.Equal("github:org/one#aaaaaaa", pin.LockSelectedRequest);
         var result = Apply(plan, fixture);
         Assert.Contains("github:org/one#aaaaaaa", Utf8(result.Files["packages/a/package.json"]), StringComparison.Ordinal);
-        Assert.Contains("github:org/two#bbbbbbb", Utf8(result.Files["packages/b/package.json"]), StringComparison.Ordinal);
+        Assert.DoesNotContain("packages/b/package.json", result.Files.Keys);
+        Assert.Contains("github:org/two#main", Utf8(result.Files["bun.lock"]), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SiblingOnlyMutableGitRequestDoesNotCreateTargetPinOrMismatch()
+    {
+        var sibling = new Workspace(
+            "packages/app",
+            "opencode",
+            [new Dependency("dependencies", "ghostty-web", MutableRequest, "opencode/ghostty-web", "anomalyco", "ghostty-web", "20bd361")]);
+        var target = new Workspace("packages/opencode", "opencode", []);
+        var fixture = Fixture.From([new Workspace("", "opencode", []), sibling, target]);
+
+        var plan = Plan(fixture, "packages/opencode");
+
+        Assert.Empty(plan.Pins);
+        Assert.Empty(plan.ChangedFiles);
+        Assert.Equal(new[] { "bun.lock", "package.json", "packages/opencode/package.json" }, plan.InputFilePaths);
+        Assert.Equal(fixture.Lock, Apply(plan, fixture).Files["bun.lock"]);
+    }
+
+    [Fact]
+    public void MissingAuthoritativePathDoesNotFallBackToRootOrSameNamedSibling()
+    {
+        var fixture = Fixture.From([
+            new Workspace("", "opencode", []),
+            new Workspace("packages/app", "opencode", [new Dependency("dependencies", "ghostty-web", MutableRequest, "opencode/ghostty-web", "anomalyco", "ghostty-web", "20bd361")]),
+        ]);
+
+        var error = Assert.Throws<InvalidDataException>(() => Plan(fixture, "packages/opencode"));
+
+        Assert.Contains("authoritative", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("missing", error.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void DuplicateWorkspaceNamesStillSelectExactAuthoritativePath()
+    {
+        var dependency = new Dependency("dependencies", "ghostty-web", MutableRequest, "opencode/ghostty-web", "anomalyco", "ghostty-web", "20bd361");
+        var fixture = Fixture.From([
+            new Workspace("", "opencode", []),
+            new Workspace("packages/opencode", "opencode", [dependency]),
+            new Workspace("packages/sibling", "opencode", []),
+        ]);
+
+        var plan = Plan(fixture, "packages/opencode");
+
+        Assert.Equal("packages/opencode", Assert.Single(plan.Pins).WorkspacePath);
+        Assert.Equal(new[] { "bun.lock", "package.json", "packages/opencode/package.json" }, plan.InputFilePaths);
+    }
+
+    [Fact]
+    public void AuthoritativeManifestNameMismatchFailsClosedByPath()
+    {
+        var fixture = Fixture.From([new Workspace("packages/opencode", "opencode", [])]);
+        fixture = fixture with
+        {
+            Manifests = ManifestMap(("packages/opencode", "{ \"name\": \"different\" }")),
+        };
+
+        var error = Assert.Throws<InvalidDataException>(() => Plan(fixture, "packages/opencode"));
+
+        Assert.Contains("does not agree", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void CurrentSelectedSourceIsDeterministicNoOpAndPreservesRootMcpPatchMetadata()
+    {
+        var repoRoot = ResolveRepoRoot();
+        var upstreamRoot = Path.Combine(repoRoot, "upstream", "opencode");
+        var lockBytes = File.ReadAllBytes(Path.Combine(upstreamRoot, "bun.lock"));
+        var rootManifest = File.ReadAllBytes(Path.Combine(upstreamRoot, "package.json"));
+        var targetManifest = File.ReadAllBytes(Path.Combine(upstreamRoot, "packages", "opencode", "package.json"));
+        var rootText = Utf8(rootManifest);
+        Assert.Contains("\"@modelcontextprotocol/sdk@1.29.0\"", rootText, StringComparison.Ordinal);
+
+        var analysis = BunBuildInputNormalizer.AnalyzeLock(lockBytes, "packages/opencode");
+        var plan = BunBuildInputNormalizer.CreatePlan(analysis, new Dictionary<string, byte[]>(StringComparer.Ordinal)
+        {
+            ["package.json"] = rootManifest,
+            ["packages/opencode/package.json"] = targetManifest,
+        });
+        var result = BunBuildInputNormalizer.Apply(plan, new Dictionary<string, byte[]>(StringComparer.Ordinal)
+        {
+            ["bun.lock"] = lockBytes,
+            ["package.json"] = rootManifest,
+            ["packages/opencode/package.json"] = targetManifest,
+        });
+
+        Assert.Equal(2, plan.SchemaVersion);
+        Assert.Equal("packages/opencode", plan.AuthoritativeWorkspacePath);
+        Assert.Empty(plan.Pins);
+        Assert.Empty(plan.ChangedFiles);
+        Assert.Equal(lockBytes, result.Files["bun.lock"]);
+        Assert.Equal(rootManifest, result.Files["package.json"]);
+        Assert.Equal(targetManifest, result.Files["packages/opencode/package.json"]);
     }
 
     [Fact]
@@ -356,9 +453,9 @@ public sealed class SidecarEnsureBunBuildInputNormalizerTests
         Assert.Contains("version 1", Assert.Throws<InvalidDataException>(() => Plan(unsupported)).Message, StringComparison.Ordinal);
 
         var malformed = Fixture.Single();
-        Assert.Contains("malformed", Assert.Throws<InvalidDataException>(() => BunBuildInputNormalizer.AnalyzeLock(Bytes("{ secret-token"))).Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("malformed", Assert.Throws<InvalidDataException>(() => BunBuildInputNormalizer.AnalyzeLock(Bytes("{ secret-token"), "packages/app")).Message, StringComparison.OrdinalIgnoreCase);
 
-        var analysis = BunBuildInputNormalizer.AnalyzeLock(malformed.Lock);
+        var analysis = BunBuildInputNormalizer.AnalyzeLock(malformed.Lock, "packages/app");
         Assert.Contains("manifest", Assert.Throws<InvalidDataException>(() => BunBuildInputNormalizer.CreatePlan(analysis, new Dictionary<string, byte[]>())).Message, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -368,7 +465,7 @@ public sealed class SidecarEnsureBunBuildInputNormalizerTests
         var fixture = Fixture.Single();
         var duplicateManifest = "{ \"name\": \"@opencode-ai/app\", \"dependencies\": { \"ghostty-web\": \"" + MutableRequest + "\", \"ghostty-web\": \"" + MutableRequest + "\" } }";
 
-        var analysis = BunBuildInputNormalizer.AnalyzeLock(fixture.Lock);
+        var analysis = BunBuildInputNormalizer.AnalyzeLock(fixture.Lock, "packages/app");
         var error = Assert.Throws<InvalidDataException>(() => BunBuildInputNormalizer.CreatePlan(
             analysis,
             ManifestMap(("packages/app/package.json", duplicateManifest))));
@@ -496,7 +593,7 @@ public sealed class SidecarEnsureBunBuildInputNormalizerTests
     }
 
     [Fact]
-    public void LockAnalysisDiscoversSortedExactManifestPathsAndBindsPlanToSnapshot()
+    public void LockAnalysisSelectsOnlyRootAndAuthoritativeManifestPathsAndBindsPlanToSnapshot()
     {
         var fixture = Fixture.From([
             new Workspace("packages/z", "z", []),
@@ -504,17 +601,18 @@ public sealed class SidecarEnsureBunBuildInputNormalizerTests
             new Workspace("packages/a", "a", []),
         ]);
         var originalLock = fixture.Lock.ToArray();
-        var analysis = BunBuildInputNormalizer.AnalyzeLock(fixture.Lock);
+        var analysis = BunBuildInputNormalizer.AnalyzeLock(fixture.Lock, "packages/a");
         fixture.Lock[0] ^= 1;
 
-        Assert.Equal(new[] { "", "packages/a", "packages/z" }, analysis.Workspaces.Select(static workspace => workspace.WorkspacePath));
-        Assert.Equal(new[] { "package.json", "packages/a/package.json", "packages/z/package.json" }, analysis.RequiredManifestRelativePaths);
+        Assert.Equal(new[] { "", "packages/a" }, analysis.Workspaces.Select(static workspace => workspace.WorkspacePath));
+        Assert.Equal(new[] { "package.json", "packages/a/package.json" }, analysis.RequiredManifestRelativePaths);
         Assert.Equal(HexSha256(originalLock), analysis.SourceLockSha256);
 
-        var plan = BunBuildInputNormalizer.CreatePlan(analysis, ManifestFiles(fixture));
+        var plan = BunBuildInputNormalizer.CreatePlan(analysis, ManifestFiles(fixture, analysis.RequiredManifestRelativePaths));
         Assert.Equal(HexSha256(originalLock), plan.SourceLockSha256);
         Assert.Empty(plan.Pins);
-        Assert.Equal(new[] { "bun.lock", "package.json", "packages/a/package.json", "packages/z/package.json" }, plan.InputFilePaths);
+        Assert.Equal("packages/a", plan.AuthoritativeWorkspacePath);
+        Assert.Equal(new[] { "bun.lock", "package.json", "packages/a/package.json" }, plan.InputFilePaths);
     }
 
     [Fact]
@@ -572,6 +670,7 @@ public sealed class SidecarEnsureBunBuildInputNormalizerTests
             [],
             "not-security-evidence",
             HexSha256(fixture.Lock),
+            "packages/app",
             files,
             files);
 
@@ -793,14 +892,14 @@ public sealed class SidecarEnsureBunBuildInputNormalizerTests
     {
         var fixture = Fixture.Single();
         var invalidLockName = ReplaceAscii(fixture.Lock, "packages/app", [0xff]);
-        Assert.Throws<InvalidDataException>(() => BunBuildInputNormalizer.AnalyzeLock(invalidLockName));
+        Assert.Throws<InvalidDataException>(() => BunBuildInputNormalizer.AnalyzeLock(invalidLockName, "packages/app"));
 
-        var analysis = BunBuildInputNormalizer.AnalyzeLock(fixture.Lock);
+        var analysis = BunBuildInputNormalizer.AnalyzeLock(fixture.Lock, "packages/app");
         var invalidManifestString = ReplaceAscii(fixture.Manifests["packages/app"], "@opencode-ai/app", [0xff]);
         Assert.Throws<InvalidDataException>(() => BunBuildInputNormalizer.CreatePlan(analysis, new Dictionary<string, byte[]> { ["packages/app/package.json"] = invalidManifestString }));
 
         var invalidComment = ReplaceAscii(fixture.Lock, "Bun text lock v1 fixture", [0xff]);
-        Assert.Throws<InvalidDataException>(() => BunBuildInputNormalizer.AnalyzeLock(invalidComment));
+        Assert.Throws<InvalidDataException>(() => BunBuildInputNormalizer.AnalyzeLock(invalidComment, "packages/app"));
     }
 
     [Fact]
@@ -842,7 +941,7 @@ public sealed class SidecarEnsureBunBuildInputNormalizerTests
             Assert.Equal(HexSha256(normalized[change.RelativePath]), change.NormalizedSha256);
         }
 
-        var canonical = new StringBuilder("bun-text-lock-normalization\nschema\t1\n");
+        var canonical = new StringBuilder("bun-text-lock-normalization\nschema\t2\nworkspace\tcGFja2FnZXMvYXBw\n");
         foreach (var pin in plan.Pins)
         {
             canonical.Append("pin");
@@ -874,7 +973,7 @@ public sealed class SidecarEnsureBunBuildInputNormalizerTests
             Plan(Fixture.Single(request: "github:anomalyco/ghostty-web#stable", manifestRequest: "github:anomalyco/ghostty-web#stable")).Fingerprint,
             Plan(Fixture.Single(commit: "513463a")).Fingerprint,
             Plan(Fixture.Single(integritySeed: 1)).Fingerprint,
-            Plan(Fixture.From([new Workspace("packages/other", "@opencode-ai/app", [new Dependency("dependencies", "ghostty-web", MutableRequest, "ghostty-web", "anomalyco", "ghostty-web", "20bd361")])])).Fingerprint,
+            Plan(Fixture.From([new Workspace("packages/other", "@opencode-ai/app", [new Dependency("dependencies", "ghostty-web", MutableRequest, "ghostty-web", "anomalyco", "ghostty-web", "20bd361")])]), "packages/other").Fingerprint,
             Plan(Fixture.From([new Workspace("packages/app", "@opencode-ai/renamed", [new Dependency("dependencies", "ghostty-web", MutableRequest, "ghostty-web", "anomalyco", "ghostty-web", "20bd361")])])).Fingerprint,
             Plan(Fixture.From([new Workspace("packages/app", "@opencode-ai/app", [new Dependency("devDependencies", "ghostty-web", MutableRequest, "ghostty-web", "anomalyco", "ghostty-web", "20bd361")])])).Fingerprint,
             Plan(Fixture.From([new Workspace("packages/app", "@opencode-ai/app", [new Dependency("dependencies", "alias", MutableRequest, "alias", "anomalyco", "ghostty-web", "20bd361", "ghostty-web")])])).Fingerprint,
@@ -885,14 +984,15 @@ public sealed class SidecarEnsureBunBuildInputNormalizerTests
         Assert.Equal(variants.Length, variants.Distinct(StringComparer.Ordinal).Count());
     }
 
-    private static BunBuildInputNormalizationPlan Plan(Fixture fixture)
+    private static BunBuildInputNormalizationPlan Plan(Fixture fixture, string? authoritativeWorkspacePath = null)
     {
-        var analysis = BunBuildInputNormalizer.AnalyzeLock(fixture.Lock);
-        return BunBuildInputNormalizer.CreatePlan(analysis, ManifestFiles(fixture));
+        authoritativeWorkspacePath ??= fixture.Manifests.ContainsKey("packages/app") ? "packages/app" : string.Empty;
+        var analysis = BunBuildInputNormalizer.AnalyzeLock(fixture.Lock, authoritativeWorkspacePath);
+        return BunBuildInputNormalizer.CreatePlan(analysis, ManifestFiles(fixture, analysis.RequiredManifestRelativePaths));
     }
 
     private static BunBuildInputNormalizationResult Apply(BunBuildInputNormalizationPlan plan, Fixture fixture) =>
-        BunBuildInputNormalizer.Apply(plan, InputFiles(fixture));
+        BunBuildInputNormalizer.Apply(plan, InputFiles(plan, fixture));
 
     private static Dictionary<string, byte[]> ManifestFiles(Fixture fixture) =>
         fixture.Manifests.ToDictionary(
@@ -900,11 +1000,23 @@ public sealed class SidecarEnsureBunBuildInputNormalizerTests
             static pair => pair.Value.ToArray(),
             StringComparer.Ordinal);
 
+    private static Dictionary<string, byte[]> ManifestFiles(Fixture fixture, IReadOnlyList<string> requiredPaths)
+    {
+        var manifests = ManifestFiles(fixture);
+        return requiredPaths.ToDictionary(static path => path, path => manifests[path], StringComparer.Ordinal);
+    }
+
     private static Dictionary<string, byte[]> InputFiles(Fixture fixture)
     {
         var files = ManifestFiles(fixture);
         files.Add("bun.lock", fixture.Lock.ToArray());
         return files;
+    }
+
+    private static Dictionary<string, byte[]> InputFiles(BunBuildInputNormalizationPlan plan, Fixture fixture)
+    {
+        var files = InputFiles(fixture);
+        return plan.InputFilePaths.ToDictionary(static path => path, path => files[path], StringComparer.Ordinal);
     }
 
     private static byte[] ReplaceOnly(byte[] source, string oldValue, string newValue)
@@ -931,6 +1043,22 @@ public sealed class SidecarEnsureBunBuildInputNormalizerTests
     }
 
     private static string HexSha256(byte[] value) => Convert.ToHexStringLower(SHA256.HashData(value));
+
+    private static string ResolveRepoRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null)
+        {
+            if (File.Exists(Path.Combine(directory.FullName, "OpenCodeAvalonia.sln")))
+            {
+                return directory.FullName;
+            }
+
+            directory = directory.Parent;
+        }
+
+        throw new InvalidOperationException("Unable to resolve repository root for Bun normalizer tests.");
+    }
 
     private static string Tuple(string descriptorName, string owner, string repository, string commit, string algorithm, string? tag = null) =>
         $"[\"{descriptorName}@github:{owner}/{repository}#{commit}\", {{}}, \"{tag ?? $"{owner}-{repository}-{commit}"}\", \"{algorithm}-{Digest(algorithm)}\"]";

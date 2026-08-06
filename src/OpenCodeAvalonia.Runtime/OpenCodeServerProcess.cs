@@ -81,7 +81,6 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
                 request.Port,
                 request.PureMode,
                 credentials,
-                request.StreamDiagnosticsEnabled,
                 request.SidecarEnvironmentRoot);
             return new OpenCodeSidecarLaunch(
                 supportedLaunch.StartInfo,
@@ -98,8 +97,6 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
                     supportedSidecar.SelectedIdentity.ExpectedForkSourceCommit,
                     supportedSidecar.StampSourceMatched,
                     supportedSidecar.ExecutableHashMatched,
-                    request.StreamDiagnosticsSchemaMarker,
-                    request.StreamDiagnosticsEnabled,
                     supportedSidecar.Version,
                      CreateLaunchLabel()),
                 credentials,
@@ -155,12 +152,10 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         int port,
         bool pureMode,
         OpenCodeSidecarConnectionCredentials credentials,
-        bool streamDiagnosticsEnabled,
         string? sidecarEnvironmentRoot = null)
     {
         var startInfo = CreateCommonStartInfo(executablePath, ResolveNeutralSidecarStartupDirectory());
         OpenCodeSidecarConnectionSecurity.ApplyLaunchEnvironment(startInfo, credentials);
-        ApplyStreamDiagnosticsEnvironment(startInfo, streamDiagnosticsEnabled);
         ApplySidecarStateEnvironment(startInfo, sidecarEnvironmentRoot);
         startInfo.ArgumentList.Add("serve");
         startInfo.ArgumentList.Add("--hostname");
@@ -184,7 +179,6 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         int port,
         bool pureMode,
         OpenCodeSidecarConnectionCredentials credentials,
-        bool streamDiagnosticsEnabled,
         string? wslExecutablePath = null,
         OpenCodeManagedWslStateScope? managedWslStateScope = null,
         string? expectedExecutableSha256 = null,
@@ -199,7 +193,6 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
             port,
             pureMode,
             credentials,
-            streamDiagnosticsEnabled,
             wslExecutablePath,
             managedWslStateScope,
             expectedExecutableSha256,
@@ -231,7 +224,6 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
             launchRequest.Port,
             launchRequest.PureMode,
             credentials,
-            launchRequest.StreamDiagnosticsEnabled,
             managedWslStateScope: launchRequest.ManagedWslStateScope,
             expectedExecutableSha256: resolved.ExecutableSha256,
             expectedStampSha256: resolved.StampSha256,
@@ -252,8 +244,6 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
                 resolved.SelectedIdentity.ExpectedForkSourceCommit,
                 resolved.StampSourceMatched,
                 resolved.ExecutableHashMatched,
-                request.StreamDiagnosticsSchemaMarker,
-                request.StreamDiagnosticsEnabled,
                 resolved.Version,
                 CreateLaunchLabel()),
             credentials,
@@ -618,18 +608,6 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         lock (output)
         {
             return output.Length == 0 ? "(no output captured)" : output.ToString();
-        }
-    }
-
-    private static void ApplyStreamDiagnosticsEnvironment(ProcessStartInfo startInfo, bool enabled)
-    {
-        if (enabled)
-        {
-            startInfo.Environment[OpenCodeRuntimeStreamDiagnostics.EnvironmentVariableName] = "1";
-        }
-        else
-        {
-            startInfo.Environment.Remove(OpenCodeRuntimeStreamDiagnostics.EnvironmentVariableName);
         }
     }
 

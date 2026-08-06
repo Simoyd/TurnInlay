@@ -195,8 +195,6 @@ public sealed class LiveSmokeTests
             "source-commit",
             StampSourceMatched: true,
             ExecutableHashMatched: true,
-            OpenCodeRuntimeStreamDiagnostics.SchemaMarker,
-            DiagnosticEnabled: true,
             "version",
             "launch");
         var running = true;

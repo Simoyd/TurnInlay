@@ -27,6 +27,14 @@ internal sealed record ZellijSampleModelCatalog(
 
     public static ZellijSampleModelCatalog FromCapabilities(OpenCodeSessionCapabilities capabilities)
     {
+        if (capabilities.ProviderCatalogRouteState != OpenCodeRuntimeRouteSupport.Supported)
+        {
+            var message = capabilities.ProviderCatalogRouteState == OpenCodeRuntimeRouteSupport.Unsupported
+                ? "The OpenCode provider catalog route is unavailable for this runtime."
+                : "The OpenCode provider catalog response was unavailable or incompatible.";
+            return Failed(message);
+        }
+
         var providers = capabilities.AvailableModels
             .Where(static model => !string.IsNullOrWhiteSpace(model.ProviderId) && !string.IsNullOrWhiteSpace(model.ModelId))
             .GroupBy(static model => model.ProviderId, StringComparer.Ordinal)
@@ -126,10 +134,11 @@ internal static class ZellijSampleModelCatalogLoader
     public static async Task<ZellijSampleModelCatalog> LoadAsync(
         ZellijSampleWorkspaceReference workspace,
         string? storageRoot,
+        string? privateSidecarStateRoot,
         Func<OpenCodeRuntimeConfiguration, string?, CancellationToken, Task<OpenCodeSessionCapabilities>>? capabilityLoader,
         CancellationToken cancellationToken)
     {
-        var configuration = CreateCatalogBootstrapConfiguration(workspace);
+        var configuration = CreateCatalogBootstrapConfiguration(workspace, privateSidecarStateRoot);
         try
         {
             var capabilities = capabilityLoader is null
@@ -164,7 +173,9 @@ internal static class ZellijSampleModelCatalogLoader
             $"Message: {CreateExceptionMessage(exception)}");
     }
 
-    private static OpenCodeRuntimeConfiguration CreateCatalogBootstrapConfiguration(ZellijSampleWorkspaceReference workspace) => new()
+    private static OpenCodeRuntimeConfiguration CreateCatalogBootstrapConfiguration(
+        ZellijSampleWorkspaceReference workspace,
+        string? privateSidecarStateRoot) => new()
     {
         WorkspacePath = workspace.DisplayPath,
         ServerEndpoint = workspace.ServerEndpoint,
@@ -173,6 +184,7 @@ internal static class ZellijSampleModelCatalogLoader
         ExecutionTarget = workspace.TargetKind == ZellijSampleWorkspaceTargetKind.WslDistro
             ? new OpenCodeRuntimeExecutionTarget(OpenCodeRuntimeTargetKind.WslDistro, workspace.Authority, workspace.ServerPath)
             : null,
+        PrivateSidecarStateRoot = privateSidecarStateRoot,
         ExistingSessionId = null,
         CreateSessionOnStart = false,
         RestoreLatestAutosaveOnStart = false,

@@ -984,6 +984,7 @@ public sealed partial class OpenCodeControlTests
             var tool = Assert.IsType<OpenCodeToolMessagePart>(Assert.Single(message.Parts));
             var session = FakeSession.CreateReady("parent-1");
             var control = new OpenCodeControl { Session = session };
+            var window = new Window { Width = 900, Height = 700, Content = control };
             var started = new List<OpenCodeSessionBoundTask>();
             control.TaskStarted += (_, args) => started.Add(args.Task);
             session.Messages =
@@ -995,11 +996,44 @@ public sealed partial class OpenCodeControlTests
             ];
             session.ChildTaskLifecycles = [lifecycle];
 
+            window.Show();
             session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
-            await Task.Delay(50);
+            await WaitUntilAsync(() => ReadViewModelMessages(control).Count() == 1, TimeSpan.FromSeconds(2));
 
             Assert.Empty(started);
             Assert.Empty(control.SessionBoundTasks);
+
+            session.Messages =
+            [
+                message with
+                {
+                    Parts = new OpenCodeMessagePart[]
+                    {
+                        tool with { Status = OpenCodeToolStatus.Completed, Title = "First updated", Summary = "first result" },
+                        tool with { Status = OpenCodeToolStatus.Running, Title = "Second updated", Summary = "second result" },
+                    },
+                },
+            ];
+            session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
+            await WaitUntilAsync(
+                () =>
+                {
+                    var renderedMessages = ReadViewModelMessages(control).ToArray();
+                    return renderedMessages.Length == 1
+                           && ReadTranscriptBlocks(renderedMessages[0]).All(block =>
+                               ReadProperty<string>(ReadProperty<object>(block, "Tool"), "Title").Contains("updated", StringComparison.OrdinalIgnoreCase));
+                },
+                TimeSpan.FromSeconds(2));
+
+            var renderedTools = ReadTranscriptBlocks(Assert.Single(ReadViewModelMessages(control)))
+                .Select(block => ReadProperty<object>(block, "Tool"))
+                .ToArray();
+            Assert.Equal(["First updated", "Second updated"], renderedTools.Select(rendered => ReadProperty<string>(rendered, "Title")).ToArray());
+            Assert.Empty(started);
+            Assert.Empty(control.SessionBoundTasks);
+            window.Close();
+            await control.ResetAsync();
+            await session.DisposeAsync();
             return true;
         }, CancellationToken.None);
     }

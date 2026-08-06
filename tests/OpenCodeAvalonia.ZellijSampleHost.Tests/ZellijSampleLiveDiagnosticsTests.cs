@@ -46,6 +46,14 @@ public sealed class ZellijSampleLiveDiagnosticsTests
             new ZellijSampleDiagnosticsPaneInventory(1, 1, 0, 1, 0, 1, 0, 1, 0, 0, 0, 0, new Dictionary<string, int> { ["Ready"] = 1 }, new Dictionary<string, int>()),
             new ZellijSampleDiagnosticsAllActiveState(0, 0, 0, 0, 0, 0, 0, 0, Array.Empty<ZellijSampleDiagnosticsTokenCount>()),
             Array.Empty<ZellijSampleDiagnosticsSubagentSourceState>(),
+            new ZellijSampleDiagnosticsLiveEventState(
+                2,
+                84_000_000,
+                84_000_006,
+                ["message.part.updated"],
+                ["BuiltInCurrentRid"],
+                ["accepted", "delivered"],
+                Array.Empty<string>()),
             recorder.CaptureRecorderSnapshot(),
             new ZellijSampleDiagnosticsProcessSnapshot(1234, 1, 2, 3, 4, TimeSpan.FromMinutes(5)),
             ["prompt CANARY_PROMPT_TEXT raw path /home/user/private/repo provider acct-provider session raw-session-id omitted"]);
@@ -58,6 +66,9 @@ public sealed class ZellijSampleLiveDiagnosticsTests
         Assert.DoesNotContain("acct-provider", report, StringComparison.Ordinal);
         Assert.DoesNotContain("raw-session-id", report, StringComparison.Ordinal);
         Assert.Contains("rawIds=false", report, StringComparison.Ordinal);
+        Assert.Contains("maxLogicalByteCount: 84000000", report, StringComparison.Ordinal);
+        Assert.Contains("eventTypes.message.part.updated: present", report, StringComparison.Ordinal);
+        Assert.Contains("acquisitionModes.BuiltInCurrentRid: present", report, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -72,6 +83,7 @@ public sealed class ZellijSampleLiveDiagnosticsTests
             new ZellijSampleDiagnosticsPaneInventory(1, 1, 0, 1, 0, 1, 0, 1, 0, 0, 0, 0, new Dictionary<string, int>(), new Dictionary<string, int>()),
             new ZellijSampleDiagnosticsAllActiveState(0, 0, 0, 0, 0, 0, 0, 0, Array.Empty<ZellijSampleDiagnosticsTokenCount>()),
             Array.Empty<ZellijSampleDiagnosticsSubagentSourceState>(),
+            new ZellijSampleDiagnosticsLiveEventState(0, 0, 0, Array.Empty<string>(), Array.Empty<string>(), Array.Empty<string>(), Array.Empty<string>()),
             recorder.CaptureRecorderSnapshot(),
             new ZellijSampleDiagnosticsProcessSnapshot(1234, 1, 2, 3, 4, TimeSpan.FromMinutes(5)),
             [
@@ -80,7 +92,7 @@ public sealed class ZellijSampleLiveDiagnosticsTests
 
         var report = ZellijSampleDiagnosticsReportFormatter.Format(snapshot);
 
-        Assert.Contains("runtime-global-hub-subscriber-fanout-internals-omitted: runtime/global-hub subscriber and fanout internals are omitted from sample-local diagnostics", report, StringComparison.Ordinal);
+        Assert.Contains("runtime-subscriber-fanout-internals-omitted: runtime subscriber/fanout internals are omitted from sample-local diagnostics", report, StringComparison.Ordinal);
         Assert.Contains("runtime-polling-watchdog-internals-omitted: runtime polling/watchdog internals are omitted from sample-local diagnostics", report, StringComparison.Ordinal);
         Assert.Contains("sensitive-content-redacted: prompts/transcripts/payloads/secrets/paths/provider identifiers/raw ids/raw status text are omitted", report, StringComparison.Ordinal);
         Assert.DoesNotContain("UNSAFE_OMISSION_DETAIL", report, StringComparison.Ordinal);
@@ -132,8 +144,10 @@ public sealed class ZellijSampleLiveDiagnosticsTests
             Assert.True(exact.Handled);
             Assert.Contains("OpenCodeAvalonia Zellij SampleHost Live Diagnostics", copied, StringComparison.Ordinal);
             Assert.Contains("clipboardOnly=true", copied, StringComparison.Ordinal);
-            Assert.Contains("runtime-global-hub-subscriber-fanout-internals-omitted: runtime/global-hub subscriber and fanout internals are omitted from sample-local diagnostics", copied, StringComparison.Ordinal);
+            Assert.Contains("runtime-subscriber-fanout-internals-omitted: runtime subscriber/fanout internals are omitted from sample-local diagnostics", copied, StringComparison.Ordinal);
             Assert.Contains("runtime-polling-watchdog-internals-omitted: runtime polling/watchdog internals are omitted from sample-local diagnostics", copied, StringComparison.Ordinal);
+            Assert.Contains("## Live Event Transport", copied, StringComparison.Ordinal);
+            Assert.Contains("controlObservationSources: 0", copied, StringComparison.Ordinal);
             Assert.DoesNotContain(workspace.Path, copied, StringComparison.Ordinal);
             Assert.DoesNotContain(rawPaneId, copied, StringComparison.Ordinal);
             Assert.DoesNotContain("CANARY_PROMPT_TEXT", copied, StringComparison.Ordinal);

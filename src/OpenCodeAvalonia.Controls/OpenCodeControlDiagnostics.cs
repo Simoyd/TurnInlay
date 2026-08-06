@@ -221,3 +221,22 @@ internal sealed record OpenCodeRuntimeDiagnosticView(
 {
     public static OpenCodeRuntimeDiagnosticView Empty { get; } = new(false, Array.Empty<OpenCodeRuntimeDiagnosticEvent>(), Array.Empty<OpenCodeRuntimeDiagnosticRefresh>());
 }
+
+internal sealed record OpenCodeLiveEventDiagnosticSummary(
+    bool HasObservations,
+    long MaxLogicalByteCount,
+    long MaxPhysicalLineByteCount,
+    IReadOnlyList<string> EventTypes,
+    IReadOnlyList<string> AcquisitionModes,
+    IReadOnlyList<string> Outcomes,
+    IReadOnlyList<string> TerminalClassifications)
+{
+    public static OpenCodeLiveEventDiagnosticSummary Empty { get; } = new(
+        false,
+        0,
+        0,
+        Array.Empty<string>(),
+        Array.Empty<string>(),
+        Array.Empty<string>(),
+        Array.Empty<string>());
+}

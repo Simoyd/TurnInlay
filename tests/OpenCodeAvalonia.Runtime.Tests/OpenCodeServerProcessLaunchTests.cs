@@ -25,8 +25,7 @@ public sealed class OpenCodeServerProcessLaunchTests
             "127.0.0.1",
             0,
             pureMode: false,
-            credentials,
-            streamDiagnosticsEnabled: false);
+            credentials);
 
         var neutralStartupDirectory = OpenCodeServerProcess.ResolveNeutralSidecarStartupDirectory();
         Assert.Equal(neutralStartupDirectory, launch.StartInfo.WorkingDirectory);
@@ -47,8 +46,7 @@ public sealed class OpenCodeServerProcessLaunchTests
             "127.0.0.1",
             0,
             pureMode: false,
-            credentials,
-            streamDiagnosticsEnabled: false);
+            credentials);
 
         Assert.NotEqual(selectedWorkspace, launch.StartInfo.WorkingDirectory);
         Assert.DoesNotContain(selectedWorkspace, launch.StartInfo.ArgumentList);
@@ -86,7 +84,6 @@ public sealed class OpenCodeServerProcessLaunchTests
                 0,
                 pureMode: false,
                 credentials,
-                streamDiagnosticsEnabled: false,
                 Path.Combine(root, "sidecar-state"));
 
             Assert.Equal(Path.Combine(root, "sidecar-state"), launch.StartInfo.Environment["OPENCODE_AVALONIA_ENVIRONMENT_ROOT"]);
@@ -284,7 +281,6 @@ public sealed class OpenCodeServerProcessLaunchTests
                 18080,
                 pureMode: true,
                 credentials,
-                streamDiagnosticsEnabled: true,
                 wslExecutablePath: "wsl.exe",
                 managedWslStateScope: CreateManagedWslStateScope());
 
@@ -300,7 +296,7 @@ public sealed class OpenCodeServerProcessLaunchTests
             var lcIndex = launch.StartInfo.ArgumentList.IndexOf("-lc");
             var scriptIndex = lcIndex + 1;
             var script = launch.StartInfo.ArgumentList[scriptIndex];
-            var launchId = launch.StartInfo.ArgumentList[scriptIndex + 8];
+            var launchId = launch.StartInfo.ArgumentList[scriptIndex + 7];
             Assert.Equal("/bin/sh", launch.StartInfo.ArgumentList[execIndex + 1]);
             Assert.StartsWith("set -eu\n", script, StringComparison.Ordinal);
             Assert.DoesNotContain("\r", script, StringComparison.Ordinal);
@@ -310,13 +306,11 @@ public sealed class OpenCodeServerProcessLaunchTests
             Assert.Equal("127.0.0.1", launch.StartInfo.ArgumentList[scriptIndex + 4]);
             Assert.Equal("18080", launch.StartInfo.ArgumentList[scriptIndex + 5]);
             Assert.Equal("1", launch.StartInfo.ArgumentList[scriptIndex + 6]);
-            Assert.Equal("1", launch.StartInfo.ArgumentList[scriptIndex + 7]);
             Assert.Matches("^oca-[0-9a-f]{32}$", launchId);
             Assert.DoesNotContain(credentials.Password, launch.StartInfo.ArgumentList);
             Assert.DoesNotContain(credentials.Authorization.ToString(), launch.StartInfo.ArgumentList);
             Assert.Equal(credentials.Password, launch.StartInfo.Environment[OpenCodeSidecarConnectionSecurity.PasswordEnvironmentVariable]);
             Assert.Contains(OpenCodeSidecarConnectionSecurity.PasswordEnvironmentVariable + "/u", launch.StartInfo.Environment["WSLENV"], StringComparison.Ordinal);
-            Assert.Contains(OpenCodeRuntimeStreamDiagnostics.EnvironmentVariableName + "/u", launch.StartInfo.Environment["WSLENV"], StringComparison.Ordinal);
             Assert.DoesNotContain("HOST_SECRET", launch.StartInfo.Environment["WSLENV"], StringComparison.Ordinal);
             Assert.False(launch.StartInfo.Environment.ContainsKey("OPENCODE_CONFIG_DIR"));
         }
@@ -343,7 +337,6 @@ public sealed class OpenCodeServerProcessLaunchTests
                 18080,
                 pureMode: false,
                 credentials,
-                streamDiagnosticsEnabled: false,
                 wslExecutablePath: "wsl.exe",
                 managedWslStateScope: scope);
 
@@ -413,7 +406,6 @@ public sealed class OpenCodeServerProcessLaunchTests
             request.Port,
             pureMode: false,
             credentials,
-            streamDiagnosticsEnabled: false,
             wslExecutablePath: "wsl.exe",
             managedWslStateScope: CreateManagedWslStateScope());
 
@@ -437,7 +429,6 @@ public sealed class OpenCodeServerProcessLaunchTests
                 0,
                 pureMode: false,
                 credentials,
-                streamDiagnosticsEnabled: false,
                 wslExecutablePath: "wsl.exe"));
 
         Assert.Contains("concrete non-zero port", exception.Message, StringComparison.Ordinal);
@@ -457,7 +448,6 @@ public sealed class OpenCodeServerProcessLaunchTests
                 18080,
                 pureMode: false,
                 credentials,
-                streamDiagnosticsEnabled: false,
                 wslExecutablePath: "wsl.exe"));
 
         Assert.Contains("requires a state label", exception.Message, StringComparison.Ordinal);
@@ -476,7 +466,6 @@ public sealed class OpenCodeServerProcessLaunchTests
             18080,
             pureMode: true,
             credentials,
-            streamDiagnosticsEnabled: true,
             wslExecutablePath: "wsl.exe",
             managedWslStateScope: CreateManagedWslStateScope());
 
@@ -1092,7 +1081,6 @@ public sealed class OpenCodeServerProcessLaunchTests
                 18080,
                 pureMode: false,
                 credentials,
-                streamDiagnosticsEnabled: false,
                 wslExecutablePath,
                 CreateManagedWslStateScope());
 
@@ -1135,7 +1123,6 @@ public sealed class OpenCodeServerProcessLaunchTests
                 18080,
                 pureMode: false,
                 credentials,
-                streamDiagnosticsEnabled: false,
                 wslExecutablePath: "wsl.exe",
                 managedWslStateScope: CreateManagedWslStateScope());
 
@@ -1172,8 +1159,7 @@ public sealed class OpenCodeServerProcessLaunchTests
                 "127.0.0.1",
                 18080,
                 pureMode: false,
-                credentials,
-                streamDiagnosticsEnabled: false);
+                credentials);
 
             Assert.False(launch.StartInfo.Environment.ContainsKey(key));
             Assert.Equal(TimeSpan.Zero, WindowsJobContainedProcessHandle.ResolveGracefulShutdownTimeout(launch.StartInfo));
@@ -1495,14 +1481,12 @@ public sealed class OpenCodeServerProcessLaunchTests
             OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
             OpenCodeRuntimeSidecarIdentityKind.Dev,
             OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
-            StreamDiagnosticsEnabled: false,
-            StreamDiagnosticsSchemaMarker: OpenCodeRuntimeStreamDiagnostics.SchemaMarker,
             "fake-launch-environment");
         return new OpenCodeSidecarLaunch(
             startInfo,
             "fake contained sidecar test process",
             key,
-            OpenCodeRuntimeDiagnosticSidecarProvenance.Unknown(OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit, OpenCodeRuntimeStreamDiagnostics.SchemaMarker, false),
+            OpenCodeRuntimeDiagnosticSidecarProvenance.Unknown(OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit),
             credentials);
     }
 
@@ -1816,7 +1800,6 @@ public sealed class OpenCodeServerProcessLaunchTests
         startInfo.ArgumentList.Add(OpenCodeManagedWslRunnerSupervisor.EncodeExpectedFacts(1, sidecarHash, stampHash, executableName));
         startInfo.ArgumentList.Add("127.0.0.1");
         startInfo.ArgumentList.Add("18080");
-        startInfo.ArgumentList.Add("0");
         startInfo.ArgumentList.Add("0");
         startInfo.ArgumentList.Add(launchId);
 
@@ -2220,25 +2203,27 @@ public sealed class OpenCodeServerProcessLaunchTests
             _disposed = true;
             _cancellation.Cancel();
             _listener.Stop();
+            await _acceptTask.WaitAsync(HandlerCleanupTimeout).ConfigureAwait(false);
             TcpClient[] clients;
+            Task[] handlers;
             lock (_sync)
             {
                 clients = _activeClients.ToArray();
+                handlers = _handlerTasks.ToArray();
             }
             foreach (var client in clients)
             {
                 client.Dispose();
             }
 
-            await _acceptTask.WaitAsync(HandlerCleanupTimeout).ConfigureAwait(false);
-            Task[] handlers;
-            lock (_sync)
-            {
-                handlers = _handlerTasks.ToArray();
-            }
             try
             {
                 await Task.WhenAll(handlers).WaitAsync(HandlerCleanupTimeout).ConfigureAwait(false);
+                lock (_sync)
+                {
+                    _handlerTasks.Clear();
+                    _activeClients.Clear();
+                }
             }
             catch (OperationCanceledException) when (_cancellation.IsCancellationRequested)
             {

@@ -150,6 +150,110 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
+    public void DuplicateNestedMessageIdsPreserveExpansionByOrderedOccurrence()
+    {
+        const string nestedId = "nested-duplicate";
+        var initialNested = new[]
+        {
+            CreateTestMessage(nestedId, OpenCodeMessageRole.Assistant, [new OpenCodeReasoningMessagePart("**First initial**\n\nBody one")]),
+            CreateTestMessage(nestedId, OpenCodeMessageRole.Assistant, [new OpenCodeReasoningMessagePart("**Second initial**\n\nBody two")]),
+        };
+        var updatedNested = new[]
+        {
+            CreateTestMessage(nestedId, OpenCodeMessageRole.Assistant, [new OpenCodeReasoningMessagePart("**First updated**\n\nBody one changed")]),
+            CreateTestMessage(nestedId, OpenCodeMessageRole.Assistant, [new OpenCodeReasoningMessagePart("**Second updated**\n\nBody two changed")]),
+        };
+        var outerId = OpenCodeTranscriptProjectionKeys.CreateWorkingMessageId("work-duplicates", OpenCodeTranscriptProjectionKeys.SpanPre);
+        var initialOuter = CreateTestMessage(outerId, OpenCodeMessageRole.Assistant, [new OpenCodeWorkingSpanMessagePart(initialNested)]);
+        var updatedOuter = CreateTestMessage(outerId, OpenCodeMessageRole.Assistant, [new OpenCodeWorkingSpanMessagePart(updatedNested)]);
+        var options = CreateReasoningRenderOptions();
+        var item = new OpenCodeMessageViewItem(outerId);
+        item.Apply(CreateReasoningRenderState(initialOuter, options));
+        var initialMessages = Assert.Single(item.Blocks).Working!.Messages;
+        Assert.Equal([nestedId, nestedId], initialMessages.Select(message => message.Id).ToArray());
+        initialMessages[0].Blocks.Single().Reasoning!.RestoreExpansionState(isExpanded: true, hasOperatorExpansionState: true);
+        initialMessages[1].Blocks.Single().Reasoning!.RestoreExpansionState(isExpanded: false, hasOperatorExpansionState: true);
+
+        item.Apply(CreateReasoningRenderState(updatedOuter, options));
+
+        var updatedMessages = Assert.Single(item.Blocks).Working!.Messages;
+        var updatedReasoning = updatedMessages.Select(message => Assert.Single(message.Blocks).Reasoning!).ToArray();
+        Assert.Equal([nestedId, nestedId], updatedMessages.Select(message => message.Id).ToArray());
+        Assert.Equal(["Thought: First updated", "Thought: Second updated"], updatedReasoning.Select(reasoning => reasoning.HeaderText).ToArray());
+        Assert.True(updatedReasoning[0].IsExpanded);
+        Assert.False(updatedReasoning[1].IsExpanded);
+        Assert.All(updatedReasoning, reasoning => Assert.True(reasoning.HasOperatorExpansionState));
+    }
+
+    [Fact]
+    public void MultipleCompactionPartsUseDistinctOrdinalsAcrossRefresh()
+    {
+        const string messageId = "msg-compaction-parts";
+        var options = CreateReasoningRenderOptions() with
+        {
+            ShowReasoning = false,
+            ShowCompactionMarkers = true,
+        };
+        var initial = CreateTestMessage(messageId, OpenCodeMessageRole.Assistant,
+        [
+            new OpenCodeCompactionMessagePart(true, false) { MarkerId = "marker-1" },
+            new OpenCodeCompactionMessagePart(false, false) { MarkerId = "marker-2" },
+        ]);
+        var updated = CreateTestMessage(messageId, OpenCodeMessageRole.Assistant,
+        [
+            new OpenCodeCompactionMessagePart(true, true) { MarkerId = "marker-1-updated" },
+            new OpenCodeCompactionMessagePart(false, true) { MarkerId = "marker-2-updated" },
+        ]);
+        var item = new OpenCodeMessageViewItem(messageId);
+
+        item.Apply(CreateReasoningRenderState(initial, options));
+        Assert.Equal(
+            [OpenCodeTranscriptProjectionKeys.CreateCompactionBlockKey(messageId, 0), OpenCodeTranscriptProjectionKeys.CreateCompactionBlockKey(messageId, 1)],
+            item.Blocks.Select(block => block.Key).ToArray());
+
+        item.Apply(CreateReasoningRenderState(updated, options));
+
+        Assert.Equal(
+            [OpenCodeTranscriptProjectionKeys.CreateCompactionBlockKey(messageId, 0), OpenCodeTranscriptProjectionKeys.CreateCompactionBlockKey(messageId, 1)],
+            item.Blocks.Select(block => block.Key).ToArray());
+        Assert.All(item.Blocks, block => Assert.Equal("Compacted - context overflow", block.Compaction!.DisplayText));
+    }
+
+    [Fact]
+    public void ToolExpansionKeysRetainMessageOwnershipAndBlankCallOrdinalFallback()
+    {
+        var sharedCallFirstMessage = OpenCodeToolDetailViewItem.Create(
+            new OpenCodeToolMessagePart("call-shared", "bash", OpenCodeToolStatus.Completed, null, null, null),
+            "message-a",
+            0,
+            OpenCodeTranscriptToolReplacementContext.Empty);
+        var sharedCallSecondMessage = OpenCodeToolDetailViewItem.Create(
+            new OpenCodeToolMessagePart("call-shared", "bash", OpenCodeToolStatus.Completed, null, null, null),
+            "message-b",
+            0,
+            OpenCodeTranscriptToolReplacementContext.Empty);
+        var blankCallFirst = OpenCodeToolDetailViewItem.Create(
+            new OpenCodeToolMessagePart(string.Empty, "bash", OpenCodeToolStatus.Completed, null, null, null),
+            "message-blank",
+            0,
+            OpenCodeTranscriptToolReplacementContext.Empty);
+        var blankCallSecond = OpenCodeToolDetailViewItem.Create(
+            new OpenCodeToolMessagePart("  ", "bash", OpenCodeToolStatus.Completed, null, null, null),
+            "message-blank",
+            1,
+            OpenCodeTranscriptToolReplacementContext.Empty);
+
+        Assert.NotEqual(sharedCallFirstMessage.ExpansionKey, sharedCallSecondMessage.ExpansionKey);
+        Assert.Equal(
+            OpenCodeTranscriptProjectionKeys.CreateToolOrdinalExpansionKey("message-blank", 0, "bash"),
+            blankCallFirst.ExpansionKey);
+        Assert.Equal(
+            OpenCodeTranscriptProjectionKeys.CreateToolOrdinalExpansionKey("message-blank", 1, "bash"),
+            blankCallSecond.ExpansionKey);
+        Assert.NotEqual(blankCallFirst.ExpansionKey, blankCallSecond.ExpansionKey);
+    }
+
+    [Fact]
     [Trait("Risk", "TranscriptRendering")]
     [Trait("Risk", "ControlRichSurface")]
     public async Task ReasoningLineUsesSiblingActionsKeyboardAutomationSelectionAndNarrowLayout()

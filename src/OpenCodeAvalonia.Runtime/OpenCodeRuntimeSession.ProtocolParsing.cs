@@ -885,7 +885,8 @@ public sealed partial class OpenCodeRuntimeSession
         var partIds = new List<string>();
         var partIndex = 0;
 
-        foreach (var part in element.GetProperty("parts").EnumerateArray())
+        var rawParts = element.GetProperty("parts");
+        foreach (var part in rawParts.EnumerateArray())
         {
             if (expectedSessionId is not null
                 && (!string.Equals(GetOptionalString(part, "sessionID"), expectedSessionId, StringComparison.Ordinal)
@@ -907,7 +908,9 @@ public sealed partial class OpenCodeRuntimeSession
             }
         }
 
-        return new ParsedMessage(ParseMessageInfo(info, new ReadOnlyCollection<OpenCodeMessagePart>(parts), element), partIds);
+        return new ParsedMessage(
+            ParseMessageInfo(info, new ReadOnlyCollection<OpenCodeMessagePart>(parts), element),
+            partIds);
     }
 
     private OpenCodeMessage ParseMessageInfo(
@@ -2128,7 +2131,7 @@ public sealed partial class OpenCodeRuntimeSession
         {
             JsonValueKind.Null or JsonValueKind.Undefined => null,
             JsonValueKind.String => value.GetString(),
-            _ => JsonSerializer.Serialize(value, SnapshotJsonOptions),
+            _ => value.GetRawText(),
         };
     }
 
@@ -2205,7 +2208,9 @@ public sealed partial class OpenCodeRuntimeSession
         }
     }
 
-    private sealed record ParsedMessage(OpenCodeMessage Message, IReadOnlyList<string> PartIds)
+    private sealed record ParsedMessage(
+        OpenCodeMessage Message,
+        IReadOnlyList<string> PartIds)
     {
         public long AttemptStartRevision { get; init; }
     }

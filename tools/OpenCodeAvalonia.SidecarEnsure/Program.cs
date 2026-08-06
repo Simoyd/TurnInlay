@@ -14,8 +14,9 @@ namespace OpenCodeAvalonia.SidecarEnsure;
 
 internal static class Program
 {
-    private const string DefaultDevVersion = "1.16.2-avalonia.dev";
-    private const string ExpectedForkSourceCommit = "905ea97fefc62b70433a32ea0bece598acaf76a2";
+    private const string AuthoritativeSidecarWorkspacePath = "packages/opencode";
+    private const string DefaultDevVersion = "1.18.13-avalonia.dev";
+    private const string ExpectedForkSourceCommit = "c1ca7844d0f2062c40c2c9e869a736760f1d0740";
     private const string StampFileName = "opencode-dev-sidecar.stamp.json";
     private const string AuthorityFilePrefix = "opencode-dev-sidecar.";
     private const string AuthorityFileSuffix = ".authority.json";
@@ -2384,7 +2385,7 @@ internal static class Program
         var sourceFiles = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         var toolFiles = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         var lockBytes = ReadBuildInputOnce(upstreamRoot, "bun.lock", sourceFiles);
-        var lockAnalysis = BunBuildInputNormalizer.AnalyzeLock(lockBytes);
+        var lockAnalysis = BunBuildInputNormalizer.AnalyzeLock(lockBytes, AuthoritativeSidecarWorkspacePath);
         var manifests = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         foreach (var relativePath in lockAnalysis.RequiredManifestRelativePaths)
         {
@@ -2424,7 +2425,7 @@ internal static class Program
         var sourceFiles = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         var toolFiles = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         var lockBytes = await ReadExactGitObjectOnceAsync(git, upstreamRoot, parentGitlink, "bun.lock", sourceFiles).ConfigureAwait(false);
-        var lockAnalysis = BunBuildInputNormalizer.AnalyzeLock(lockBytes);
+        var lockAnalysis = BunBuildInputNormalizer.AnalyzeLock(lockBytes, AuthoritativeSidecarWorkspacePath);
         var manifests = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         foreach (var relativePath in lockAnalysis.RequiredManifestRelativePaths)
         {
@@ -2648,6 +2649,7 @@ internal static class Program
     {
         return new SidecarNormalizationIdentity(
             SchemaVersion: plan.SchemaVersion,
+            AuthoritativeWorkspacePath: plan.AuthoritativeWorkspacePath,
             SourceLockSha256: plan.SourceLockSha256,
             PlanFingerprint: plan.Fingerprint,
             Pins: Array.AsReadOnly(plan.Pins.Select(static pin => new SidecarNormalizationPin(
@@ -2803,6 +2805,7 @@ internal static class Program
     private static bool IsStampedNormalizationCurrent(JsonElement normalization, SidecarNormalizationIdentity expected)
     {
         if (!HasIntProperty(normalization, "schemaVersion", expected.SchemaVersion)
+            || !HasStringProperty(normalization, "authoritativeWorkspacePath", expected.AuthoritativeWorkspacePath)
             || !HasStringProperty(normalization, "sourceLockSha256", expected.SourceLockSha256)
             || !HasStringProperty(normalization, "planFingerprint", expected.PlanFingerprint)
             || !HasStringProperty(normalization, "normalizerSourceSha256", expected.NormalizerSourceSha256)
@@ -5421,7 +5424,7 @@ Options:
   --target-dir                   Required app output directory.
   --configuration                Build configuration recorded in the sidecar identity. Defaults to Debug.
   --repo-root                    Repository root. If omitted, the tool searches upward for OpenCodeAvalonia.sln.
-  --dev-version                  Custom sidecar version. Defaults to OPENCODE_AVALONIA_DEV_SIDECAR_VERSION or 1.16.2-avalonia.dev.
+  --dev-version                  Custom sidecar version. Defaults to OPENCODE_AVALONIA_DEV_SIDECAR_VERSION or 1.18.13-avalonia.dev.
   --force                        Rebuild even when cache stamp and executable hash are current.
   --include-managed-wsl-package  Also emit runtimes/linux-x64/native archive/manifest for packaged Ubuntu WSL use.
   --managed-wsl-package-only     Emit only the packaged Ubuntu WSL linux-x64 archive/manifest.
@@ -5668,6 +5671,7 @@ internal sealed record SidecarIdentity(
 
 internal sealed record SidecarNormalizationIdentity(
     int SchemaVersion,
+    string AuthoritativeWorkspacePath,
     string SourceLockSha256,
     string PlanFingerprint,
     IReadOnlyList<SidecarNormalizationPin> Pins,

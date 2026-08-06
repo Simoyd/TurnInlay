@@ -1,19 +1,19 @@
 # Compaction Command Lifecycle Parity And Ordering Plan
 
-Date: 2026-07-28; updated 2026-08-03
-Phase: Plan v8 strategy-generation-6 QA closure complete; the final evidence-only parent handoff commit contains this record
-Planning confidence: the selected SUBTRACT route, exact selected artifact, parent focused/broad/slow proof, documentation, and local handoff obligations are complete with no blocker or bypass
-Next action: retain the assigned task worktree and local-only upstream gitlink; publication remains not requested and requires separately authorized closeout
+Date: 2026-07-28; updated 2026-08-05
+Phase: Plan v8 strategy-generation-6 integration-generation-1 QA continuation; parent merge resolution is complete and exact merged-tree proof is in progress
+Planning confidence: the selected SUBTRACT route remains unchanged; the merged upstream source is committed and prior component proof is preserved, while final parent artifact/broad validation and handoff evidence remain to be completed below
+Next action: finish integration-generation-1 focused proof, commit the resolved parent merge candidate, rerun the final upstream affected aggregate, provision the exact selected artifact, complete broad validation/hygiene, and create any additive parent QA evidence commit
 Parent baseline: `c18e80b6bb413d243e25c654f3646c847e16d386`
 Selected upstream baseline/gitlink: `fd6c4532ff4e4400ccf4aa2f2cd9a360cc095745`
-Current selected upstream commit/gitlink: `905ea97fefc62b70433a32ea0bece598acaf76a2` on local branch `avalonia/compaction-lifecycle-ordering`
-Final upstream proof commits: `93c1dcb654134327ca198f35a1e74440d5bd69c7`, `9d6d26cc91a0921e499556d9f38f00aaf3133f23`, `8eebef0d4195fc50afe6a1a0c25f31cd226cb74f`, historical failed strategy-generation-5 repair `81e6b3591d3bb3c28c925a824d75b1e84e9cb1e9`, and selected strategy-generation-6 repair `905ea97fefc62b70433a32ea0bece598acaf76a2`
+Current selected upstream commit/gitlink: merge commit `c1ca7844d0f2062c40c2c9e869a736760f1d0740` (tree `a111611ed50381477a66ffbff2164d7e633a65fa`) on local branch `avalonia/compaction-lifecycle-ordering`, with parents selected strategy-generation-6 repair `905ea97fefc62b70433a32ea0bece598acaf76a2` and integration source `5d9dad8d10c1fa195dcb9d60ccf179aa98a9435f`
+Final upstream proof commits: `93c1dcb654134327ca198f35a1e74440d5bd69c7`, `9d6d26cc91a0921e499556d9f38f00aaf3133f23`, `8eebef0d4195fc50afe6a1a0c25f31cd226cb74f`, historical failed strategy-generation-5 repair `81e6b3591d3bb3c28c925a824d75b1e84e9cb1e9`, selected strategy-generation-6 repair `905ea97fefc62b70433a32ea0bece598acaf76a2`, and integration merge `c1ca7844d0f2062c40c2c9e869a736760f1d0740`
 Plan v8 SHA-256 before final trust-boundary follow-up: `e67c736ef9556e7df65fc36cda2743126e750a6f8e813c29fad712f923dc53ce`
 Parent prevalidation candidate: `302a57c7ad380d7a74a64fd2568cd0969979b1ed`
 Validated parent product/evidence commit: `646b8d2ebcbcfd5f3011114603a27bc8bd0e6ea3` (after lifecycle/test repair `391723f797a823882216c044947db3052eb0afe5`)
 Parent selected-identity validation candidate: `ed90e7c52a2d61ae4529fd3707baeb35fe19b19a`
 Strategy-generation-6 parent validation candidate: `d39a532eaf9d0b26b68fefb3e8b489ada3ae6df5`
-Final parent handoff: the evidence-only commit containing this record; its exact SHA and the final Plan v8 SHA-256 are reported by the canonical QA receipt because neither artifact can embed its own final identity
+Final parent handoff before integration generation 1: the evidence-only commit containing the prior version of this record; its exact SHA and prior Plan v8 SHA-256 remain historical receipt evidence. Integration-generation-1 merge-candidate and final additive QA commit identities are recorded below or by the canonical receipt because a commit cannot embed its own final identity.
 Reviewed Plan v5: SHA-256 `925cec2499c605c6ae3f53a702b4c14ad25f1df66fa517779c2ce2d9223d0ca8`
 Reviewed Plan v7 semantic candidate: SHA-256 `239a7170b03f69fbcda64a74e54389505da40455d2bdd4a2fadee77a4b588294`
 Plan v8 decision lock: continuity ownership is typed server-owned provenance, never caller-writable arbitrary metadata
@@ -481,6 +481,55 @@ All executable tests, artifact builds, documentation validation, cleanup verific
 | Provider/LLM judgment | not required | none | deterministic gated fake provider only; never judge prose |
 | Windows UI/ManagedWsl lifecycle | operator-owned and `not run` from WSL | none | report `not run`; no visual claim |
 | Upstream publication | `not requested`; final selected commit is local-only | none | finish local upstream-plus-parent unit first; publish only on authorized closeout |
+
+## Integration Generation 1 QA Continuation
+
+### Transfer And Identity
+
+- Logical attempt: integration generation 1, logical attempt 1, counted failures 0. This is a continuation of selected strategy generation 6; no counter increment or strategy reset was applied.
+- Parent merge base: `c18e80b6bb413d243e25c654f3646c847e16d386`; first parent before merge: `f08cc4b40e1f97f4685e64a4116bfb97f8c53b1b`; integration parent: `4451f0e54d45803886309921d1d56aa36a5add2d`.
+- Upstream selected merge: `c1ca7844d0f2062c40c2c9e869a736760f1d0740`, tree `a111611ed50381477a66ffbff2164d7e633a65fa`, parents `905ea97fefc62b70433a32ea0bece598acaf76a2` and `5d9dad8d10c1fa195dcb9d60ccf179aa98a9435f`.
+- Exact selected identity: `1.18.13-avalonia.dev`, `linux-x64`, parent gitlink/resolver/SidecarEnsure source `c1ca7844d0f2062c40c2c9e869a736760f1d0740`. Publication remains not requested and the worktree is retained.
+
+### Conflict And Semantic Resolution Inventory
+
+- Current-state, compatibility, control-contract, and both sidecar decisions retain the integration line's v1.18.13, selected-event, large-response, provider-catalog, private-state, atomic-tool, and slot-gated Task facts while adding Compact local-start/observer, typed provenance, owner-adjacent ordering, and the merged `c1ca7844` identity. Historical identities remain explicitly historical.
+- Snapshot import and new-conversation reset retire Compact observer admission under the event-application owner, then mutate public state through the integration generation's `MutatePublicStateAsync` projection owner; lifecycle release precedes observer drain.
+- Disposal cancels lifecycle work before lock waits, captures transcript drain, acquires mutation then event then state ownership, closes Compact admission, commits the integration generation's disposed/frozen observer state, releases all locks, drains Compact observers, and only then tears down subscriptions/transport. General observer completion and Compact observer retirement therefore share one terminal ordering without lock inversion.
+- Selected/global connection retirement keeps the compaction branch's move of retirement admission under `_eventApplicationLock` and the integration generation's public-state projection/change-kind publication. It does not retain the superseded pre-lock retirement or old receipt mutation shape.
+- The Runtime test server fixture retains both `TimeProvider? timeProvider` and `OpenCodeRuntimeAcquisitionKind acquisitionKind`; selected-response and Compact deadline tests therefore exercise one merged fixture rather than mutually exclusive signatures.
+- Resolver, SidecarEnsure, docs, and gitlink are aligned to `c1ca7844d0f2062c40c2c9e869a736760f1d0740`; SidecarEnsure retains the integration generation's authoritative `packages/opencode` workspace boundary.
+- All auto-merged production/test/docs paths from both lineages are inspected as one closure set before commit. The retained integration mechanisms are selected/global event authentication and retirement, semantic observer reservations, reconnect/lifecycle, active-follow-up cohorts, complete large transcript/event parsing, provider-catalog route state, private state-root launch hardening, source-workspace normalization, atomic tool registration, slot-gated Task admission, selected-event SDK/app alignment, duplicate-render containment, and v1.18.13 artifact routes. The retained compaction mechanisms are composer neutrality/ownership, one direct-start observer lane, Stop independence, typed provenance parsing/projection, listener-first LiveSmoke completion, and no Ready-only completion path.
+
+### Integration Failure And Rerun Record
+
+- Initial upstream dependency install failed because noninteractive postinstall could not resolve the existing Bun executable; rerun with `$HOME/.bun/bin` on `PATH` passed. No dependency or tool was installed by this task.
+- One nonserialized upstream affected run failed from shared database interference; the serialized affected rerun passed `291` with `2` skips.
+- A post-generation aggregate failed because an older HTTP SDK test still sent public `part`; the controlled caller was changed to `partUpdateInput`. SDK and final 30-task monorepo typecheck then passed. The final serialized 11-file affected aggregate after that caller correction remains the first upstream continuation proof below.
+- Inherited exact focused upstream proof passed `222` with `2` skips; core passed `74/74`; HTTP SDK passed `24/24`; package and final 30-task monorepo typecheck passed; canonical SDK generation was idempotent with digest `a8f31f87022df9394771d8e3fa127e57a3e0e139`; formatting and secret scan passed. These are transfer evidence for committed upstream tree `c1ca7844`, subject to the required final affected aggregate rerun.
+
+### Integration Generation 1 Flat Done Ledger
+
+- [x] Re-read repository authority and the complete designated plan; verify exclusive transferred worktree, parent merge, and clean selected upstream tree.
+- [x] Reconstruct both parent lineages, all 11 conflict stages, the selected causal signature, and directly reached auto-merged mechanism set.
+- [x] Resolve Runtime snapshot/reset/disposal/event-retirement conflicts by semantic synthesis rather than blanket side selection.
+- [x] Retain both Runtime test fixture controls and align version/source pins/docs to `1.18.13-avalonia.dev` plus `c1ca7844d0f2062c40c2c9e869a736760f1d0740`.
+- [ ] Pass conflict-marker, unresolved-index, focused cross-lineage Runtime/Controls/LiveSmoke/provenance/parser/catalog proof and commit the parent merge candidate.
+- [ ] Rerun the final serialized 11-file upstream affected aggregate after the `partUpdateInput` caller correction and prove exact upstream cleanliness.
+- [ ] Run focused SidecarEnsure/resolver/gitlink proof and force-provision the exact committed `linux-x64` selected artifact with detached authority receipt.
+- [ ] Run `Risk=RuntimeSidecar`, `Risk=RuntimeLifecycle`, `Risk=RuntimeReconnect`, `Risk=BuildIntegration`, complete all-slow, zero-warning serialized rebuild, and canonical fast proof.
+- [ ] Complete docs/stale-pin/generated-drift/secret/status/history/artifact hygiene, reconcile this ledger, and create the final additive parent QA evidence commit when needed.
+
+### Integration Generation 1 Manual Blocker And Bypass Ledger
+
+| Item | Status | Bypass | Required later disposition |
+| --- | --- | --- | --- |
+| Parent integration merge | semantic resolution in progress in the exclusive assigned worktree | none | commit only after focused proof and conflict/unresolved-index hygiene pass |
+| Final upstream affected aggregate | pending serialized rerun after generated SDK caller correction | none | must pass against exact clean `c1ca7844` tree before artifact proof |
+| Exact current-RID sidecar | pending forced `linux-x64` provision from committed parent gitlink | none | record executable and detached-authority digest/size/mode and run live Runtime proof |
+| Windows UI/ManagedWsl lifecycle | operator-owned and `not run` from WSL | none | report `not run`; no Windows or visual claim |
+| Provider/LLM judgment and GUI launch | not required and not run | none | deterministic fake-provider/artifact proof only; never judge prose |
+| Upstream/parent publication and cleanup | not requested and prohibited for this continuation | none | retain local commits/worktree; separately authorized closeout only |
 
 ## Residual Risks And Accepted Parity Limitations
 
