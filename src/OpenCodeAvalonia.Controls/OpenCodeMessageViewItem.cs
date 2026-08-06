@@ -173,14 +173,17 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
             return;
         }
 
-        var currentByKey = currentBlocks.ToDictionary(block => block.Key, StringComparer.Ordinal);
+        var matchedCurrent = new bool[currentBlocks.Count];
         foreach (var nextBlock in nextBlocks)
         {
-            if (!currentByKey.TryGetValue(nextBlock.Key, out var currentBlock))
+            var currentIndex = FindMatchingBlock(currentBlocks, nextBlock, matchedCurrent);
+            if (currentIndex < 0)
             {
                 continue;
             }
 
+            var currentBlock = currentBlocks[currentIndex];
+            matchedCurrent[currentIndex] = true;
             PreserveExpansion(currentBlock.Reasoning, nextBlock.Reasoning);
             PreserveExpansion(currentBlock.GeneratedContext, nextBlock.GeneratedContext);
             PreserveExpansion(currentBlock.Working, nextBlock.Working);
@@ -200,6 +203,23 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
         }
     }
 
+    private static int FindMatchingBlock(
+        IReadOnlyList<OpenCodeTranscriptBlockViewItem> current,
+        OpenCodeTranscriptBlockViewItem next,
+        bool[] matchedCurrent)
+    {
+        for (var index = 0; index < current.Count; index++)
+        {
+            if (!matchedCurrent[index]
+                && string.Equals(current[index].Key, next.Key, StringComparison.Ordinal))
+            {
+                return index;
+            }
+        }
+
+        return -1;
+    }
+
     private static void PreserveExpansion(
         IOpenCodeExpandableTranscriptDetail? current,
         IOpenCodeExpandableTranscriptDetail? next)
@@ -214,14 +234,33 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
         IReadOnlyList<OpenCodeMessageViewItem> current,
         IReadOnlyList<OpenCodeMessageViewItem> next)
     {
-        var currentById = current.ToDictionary(message => message.Id, StringComparer.Ordinal);
+        var matchedCurrent = new bool[current.Count];
         foreach (var nextMessage in next)
         {
-            if (currentById.TryGetValue(nextMessage.Id, out var currentMessage))
+            var currentIndex = FindMatchingMessage(current, nextMessage, matchedCurrent);
+            if (currentIndex >= 0)
             {
-                PreserveVolatileExpansionState(currentMessage.Blocks, nextMessage.Blocks);
+                matchedCurrent[currentIndex] = true;
+                PreserveVolatileExpansionState(current[currentIndex].Blocks, nextMessage.Blocks);
             }
         }
+    }
+
+    private static int FindMatchingMessage(
+        IReadOnlyList<OpenCodeMessageViewItem> current,
+        OpenCodeMessageViewItem next,
+        bool[] matchedCurrent)
+    {
+        for (var index = 0; index < current.Count; index++)
+        {
+            if (!matchedCurrent[index]
+                && string.Equals(current[index].Id, next.Id, StringComparison.Ordinal))
+            {
+                return index;
+            }
+        }
+
+        return -1;
     }
 
     public void SetRuntimeSourceActions(bool canFork, bool canRevert)

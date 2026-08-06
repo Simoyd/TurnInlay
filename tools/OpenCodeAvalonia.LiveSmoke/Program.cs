@@ -60,7 +60,6 @@ internal static class Program
             profile = LiveSmokeProfile.Prepare(options.SourceProfileRoot, runRoot);
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", "0");
             Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", options.SidecarRoot ?? AppContext.BaseDirectory);
-            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_STREAM_DIAGNOSTICS", "1");
             Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
             Environment.SetEnvironmentVariable("OPENCODE_DISABLE_AUTOUPDATE", "1");
 
@@ -224,8 +223,7 @@ internal static class Program
                 await SubmitCompactionScenarioPromptAsync(options.Prompt, "first-region-prompt-2");
 
                 Console.Error.WriteLine("Creating and verifying the first complete multi-turn compacted region.");
-                await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Compact, cancellationToken);
-                await WaitForSessionReadyAsync(session, cancellationToken);
+                await CompactAndWaitForAuthoritativeCompletionAsync(session, cancellationToken);
                 await uiHost.WaitForCompactionRegionCountAsync(1, cancellationToken);
                 compactionCompleted = true;
                 await CaptureFrameAsync(frames.Count, "first-compaction-collapsed", runRoot, session, control, uiHost, tokens, frames, diagnosticCollector, false, cancellationToken);
@@ -238,8 +236,7 @@ internal static class Program
                 var latestAssistant = await SubmitCompactionScenarioPromptAsync(secondPostCompactionPrompt, "second-region-prompt-2");
 
                 Console.Error.WriteLine("Creating and independently verifying both compacted regions.");
-                await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Compact, cancellationToken);
-                await WaitForSessionReadyAsync(session, cancellationToken);
+                await CompactAndWaitForAuthoritativeCompletionAsync(session, cancellationToken);
                 await uiHost.WaitForCompactionRegionCountAsync(2, cancellationToken);
                 await CaptureFrameAsync(frames.Count, "second-compaction-collapsed", runRoot, session, control, uiHost, tokens, frames, diagnosticCollector, false, cancellationToken);
                 await uiHost.ExpandCompactionRegionAsync(0, [options.SetupPrompt!, options.Prompt], cancellationToken);
@@ -311,8 +308,7 @@ internal static class Program
                 if (options.CompactAfterSetup)
                 {
                     Console.Error.WriteLine("Compacting the target session after setup and before inactive-workspace observation.");
-                    await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Compact, cancellationToken);
-                    await WaitForSessionReadyAsync(session, cancellationToken);
+                    await CompactAndWaitForAuthoritativeCompletionAsync(session, cancellationToken);
                     await uiHost.WaitForCompactionRegionAsync(cancellationToken);
                     compactionCompleted = true;
                     await CaptureFrameAsync(frames.Count, "after-compaction", runRoot, session, control, uiHost, tokens, frames, diagnosticCollector, false, cancellationToken);
@@ -531,8 +527,6 @@ internal static class Program
                 "127.0.0.1",
                 0,
                 PureMode: false,
-                StreamDiagnosticsEnabled: true,
-                StreamDiagnosticsSchemaMarker: OpenCodeRuntimeStreamDiagnostics.SchemaMarker,
                 SidecarEnvironmentRoot: Path.Combine(profile.EnvironmentRoot, "sidecar-state")),
             cancellationToken);
         EnableBackgroundSubagents(launch.StartInfo);
@@ -594,18 +588,139 @@ internal static class Program
             : ((IOpenCodePromptSubmissionSession)session).SubmitAsync(submission, cancellationToken);
     }
 
-    private static async Task WaitForSessionReadyAsync(IOpenCodeSession session, CancellationToken cancellationToken)
+    private static async Task CompactAndWaitForAuthoritativeCompletionAsync(
+        IOpenCodeSession session,
+        CancellationToken cancellationToken)
     {
-        while (session.State != OpenCodeSessionState.Ready || session.IsBusy)
+        var baseline = new LiveSmokeCompactionBaseline(
+            GetCompactionMarkerIds(session),
+            GetCompactionRegionIds(session));
+        await LiveSmokeCompactionCompletion.WaitAsync(
+            baseline,
+            () => new LiveSmokeCompactionSnapshot(
+                session.State,
+                session.IsBusy,
+                GetCompactionMarkerIds(session),
+                GetCompactionRegionIds(session),
+                session.LastError),
+            cancellationToken => ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(
+                OpenCodeRuntimeActionKind.Compact,
+                cancellationToken),
+            handler => session.Changed += handler,
+            handler => session.Changed -= handler,
+            cancellationToken);
+    }
+
+    internal sealed record LiveSmokeCompactionBaseline(
+        IReadOnlySet<string> MarkerIds,
+        IReadOnlySet<string> RegionIds);
+
+    internal sealed record LiveSmokeCompactionObservation(
+        bool ObservedMarker,
+        bool ObservedRegion,
+        bool ObservedRunActivity,
+        bool IsComplete)
+    {
+        internal static LiveSmokeCompactionObservation Empty { get; } = new(false, false, false, false);
+    }
+
+    internal sealed record LiveSmokeCompactionSnapshot(
+        OpenCodeSessionState State,
+        bool IsBusy,
+        IReadOnlySet<string> MarkerIds,
+        IReadOnlySet<string> RegionIds,
+        string? LastError);
+
+    internal static class LiveSmokeCompactionCompletion
+    {
+        internal static async Task WaitAsync(
+            LiveSmokeCompactionBaseline baseline,
+            Func<LiveSmokeCompactionSnapshot> snapshot,
+            Func<CancellationToken, Task> start,
+            Action<EventHandler<OpenCodeSessionChangedEventArgs>> subscribe,
+            Action<EventHandler<OpenCodeSessionChangedEventArgs>> unsubscribe,
+            CancellationToken cancellationToken)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (session.State == OpenCodeSessionState.Faulted)
+            var changed = NewSignal();
+            EventHandler<OpenCodeSessionChangedEventArgs> handler = (_, _) =>
+                Volatile.Read(ref changed).TrySetResult(true);
+            subscribe(handler);
+            try
             {
-                throw new InvalidOperationException(session.LastError ?? "The runtime faulted while waiting for manual compaction to settle.");
+                await start(cancellationToken);
+                var observation = LiveSmokeCompactionObservation.Empty;
+                while (true)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var current = snapshot();
+                    observation = Observe(
+                        baseline,
+                        observation,
+                        current.State,
+                        current.IsBusy,
+                        current.MarkerIds,
+                        current.RegionIds,
+                        current.LastError);
+                    if (observation.IsComplete)
+                    {
+                        return;
+                    }
+
+                    var observed = Volatile.Read(ref changed);
+                    await observed.Task.WaitAsync(cancellationToken);
+                    Interlocked.CompareExchange(ref changed, NewSignal(), observed);
+                }
+            }
+            finally
+            {
+                unsubscribe(handler);
+            }
+        }
+
+        private static TaskCompletionSource<bool> NewSignal()
+        {
+            return new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+
+        internal static LiveSmokeCompactionObservation Observe(
+            LiveSmokeCompactionBaseline baseline,
+            LiveSmokeCompactionObservation previous,
+            OpenCodeSessionState state,
+            bool isBusy,
+            IReadOnlySet<string> markerIds,
+            IReadOnlySet<string> regionIds,
+            string? lastError)
+        {
+            if (state == OpenCodeSessionState.Faulted)
+            {
+                throw new InvalidOperationException(lastError ?? "The runtime faulted while waiting for manual compaction to settle.");
             }
 
-            await Task.Delay(100, cancellationToken);
+            var observedMarker = previous.ObservedMarker || markerIds.Any(id => !baseline.MarkerIds.Contains(id));
+            var observedRegion = previous.ObservedRegion || regionIds.Any(id => !baseline.RegionIds.Contains(id));
+            var observedRunActivity = previous.ObservedRunActivity || state != OpenCodeSessionState.Ready || isBusy;
+            var complete = state == OpenCodeSessionState.Ready
+                && !isBusy
+                && (observedRegion || (observedMarker && observedRunActivity));
+            return new LiveSmokeCompactionObservation(observedMarker, observedRegion, observedRunActivity, complete);
         }
+    }
+
+    private static IReadOnlySet<string> GetCompactionMarkerIds(IOpenCodeSession session)
+    {
+        return session.Messages
+            .Where(static message => message.Parts.OfType<OpenCodeCompactionMessagePart>().Any())
+            .Select(static message => message.Id)
+            .ToHashSet(StringComparer.Ordinal);
+    }
+
+    private static IReadOnlySet<string> GetCompactionRegionIds(IOpenCodeSession session)
+    {
+        return session is IOpenCodeTranscriptHistorySession history
+            ? history.TranscriptBaseline.Regions
+                .Select(static region => $"{region.MarkerId}\n{region.SummaryMessageId}")
+                .ToHashSet(StringComparer.Ordinal)
+            : new HashSet<string>(StringComparer.Ordinal);
     }
 
     private static Task<IOpenCodeSession> StartIdleRuntimeAsync(

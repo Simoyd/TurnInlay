@@ -3008,6 +3008,20 @@ public sealed class MainWindow : Window
                     AllActiveSlotCount: allPanes.Count(candidate => candidate.IsSubagentSlot && string.Equals(candidate.SubagentSourcePaneId, pane.Id, StringComparison.Ordinal) && pane.SubagentPanelsMode == ZellijSampleSubagentPanelsMode.AllActive),
                     MonitorChildCount: allPanes.Count(candidate => string.Equals(candidate.SubagentSourcePaneId, pane.Id, StringComparison.Ordinal) || string.Equals(candidate.ControlledSubagentSourcePaneId, pane.Id, StringComparison.Ordinal))))
                 .ToArray();
+            var liveEventSummaries = allPanes
+                .Select(static pane => pane.Control)
+                .Distinct()
+                .Select(static control => control.ExportLiveEventDiagnosticSummary())
+                .Where(static summary => summary.HasObservations)
+                .ToArray();
+            var liveEvents = new ZellijSampleDiagnosticsLiveEventState(
+                ControlObservationSources: liveEventSummaries.Length,
+                MaxLogicalByteCount: liveEventSummaries.Select(static summary => summary.MaxLogicalByteCount).DefaultIfEmpty().Max(),
+                MaxPhysicalLineByteCount: liveEventSummaries.Select(static summary => summary.MaxPhysicalLineByteCount).DefaultIfEmpty().Max(),
+                EventTypes: CombineDiagnosticPresence(liveEventSummaries, static summary => summary.EventTypes),
+                AcquisitionModes: CombineDiagnosticPresence(liveEventSummaries, static summary => summary.AcquisitionModes),
+                Outcomes: CombineDiagnosticPresence(liveEventSummaries, static summary => summary.Outcomes),
+                TerminalClassifications: CombineDiagnosticPresence(liveEventSummaries, static summary => summary.TerminalClassifications));
 
             var snapshot = new ZellijSampleDiagnosticsSnapshot(
                 Schema: "opencodeavalonia-zellij-samplehost-live-diagnostics.v1",
@@ -3017,11 +3031,12 @@ public sealed class MainWindow : Window
                 PaneInventory: paneInventory,
                 AllActive: allActive,
                 SubagentSources: subagentSources,
+                LiveEvents: liveEvents,
                 Recorder: _diagnostics.CaptureRecorderSnapshot(),
                 Process: CaptureProcessSnapshot(),
                 OmittedSections:
                 [
-                    "runtime global hub subscriber fanout polling and watchdog internals unavailable through sample local observation; no source hook was added in this diagnostics-only pass",
+                    "runtime subscriber fanout polling and watchdog internals unavailable through sample local observation",
                     "raw prompts transcripts draft text payloads paths provider identifiers status text errors and ids intentionally omitted",
                 ]);
             _diagnostics.Increment("snapshot.capture.succeeded");
@@ -3038,6 +3053,17 @@ public sealed class MainWindow : Window
         return values
             .GroupBy(value => ZellijSampleLiveDiagnosticsRecorder.NormalizeLabel(keySelector(value)), StringComparer.Ordinal)
             .ToDictionary(static group => group.Key, static group => group.Count(), StringComparer.Ordinal);
+    }
+
+    private static IReadOnlyList<string> CombineDiagnosticPresence<T>(
+        IEnumerable<T> summaries,
+        Func<T, IReadOnlyList<string>> selector)
+    {
+        return summaries
+            .SelectMany(summary => selector(summary))
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(static value => value, StringComparer.Ordinal)
+            .ToArray();
     }
 
     private static ZellijSampleDiagnosticsProcessSnapshot CaptureProcessSnapshot()
@@ -5262,6 +5288,7 @@ public sealed class MainWindow : Window
             ExecutionTarget = workspace.TargetKind == ZellijSampleWorkspaceTargetKind.WslDistro
                 ? new OpenCodeRuntimeExecutionTarget(OpenCodeRuntimeTargetKind.WslDistro, workspace.Authority, workspace.ServerPath)
                 : null,
+            PrivateSidecarStateRoot = ResolveCurrentRidPrivateSidecarStateRoot(workspace),
             ExistingSessionId = pane.RestoredSessionId,
             RestoreLatestAutosaveOnStart = false,
             PreferredModel = ToModelSelection(sessionRunTarget) ?? (pane.RestoredSessionId is null && includeFreshPreferredModel ? pane.PreferredModel : null),
@@ -5458,6 +5485,7 @@ public sealed class MainWindow : Window
         var loadTask = ZellijSampleModelCatalogLoader.LoadAsync(
             normalizedWorkspace,
             _paneStorageRoot,
+            ResolveCurrentRidPrivateSidecarStateRoot(normalizedWorkspace),
             CreateModelCatalogCapabilityLoaderForTesting(),
             cancellationToken);
         state.LoadTask = loadTask;
@@ -8984,6 +9012,16 @@ public sealed class MainWindow : Window
         return string.IsNullOrWhiteSpace(shellStateRoot)
             ? null
             : Path.Combine(shellStateRoot, "runtime-storage");
+    }
+
+    private string? ResolveCurrentRidPrivateSidecarStateRoot(ZellijSampleWorkspaceReference workspace)
+    {
+        return workspace.AcquisitionKind == OpenCodeRuntimeAcquisitionKind.BuiltInCurrentRid
+               && workspace.TargetKind == ZellijSampleWorkspaceTargetKind.LocalCurrentRid
+               && workspace.ServerEndpoint is null
+               && !string.IsNullOrWhiteSpace(_settings.EnvironmentRoot)
+            ? Path.Combine(_settings.EnvironmentRoot, "sidecar-state")
+            : null;
     }
 
     private bool TrackPaneSessionIdentity(ZellijSamplePane pane)

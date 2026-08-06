@@ -102,20 +102,16 @@ internal sealed record OpenCodeRuntimeDiagnosticSidecarProvenance(
     string ExpectedForkSourceCommit,
     bool StampSourceMatched,
     bool ExecutableHashMatched,
-    string DiagnosticSchemaMarker,
-    bool DiagnosticEnabled,
     string VersionLabel,
     string? LaunchLabel)
 {
-    public static OpenCodeRuntimeDiagnosticSidecarProvenance Unknown(string expectedForkSourceCommit, string diagnosticSchemaMarker, bool diagnosticEnabled) =>
+    public static OpenCodeRuntimeDiagnosticSidecarProvenance Unknown(string expectedForkSourceCommit) =>
         new(
             "unknown",
             OpenCodeRuntimeSidecarResolver.CurrentRuntimeIdentifierLabel,
             expectedForkSourceCommit,
             StampSourceMatched: false,
             ExecutableHashMatched: false,
-            diagnosticSchemaMarker,
-            diagnosticEnabled,
             "unknown",
             null);
 }
@@ -165,7 +161,21 @@ internal sealed record OpenCodeRuntimeDiagnosticEvent(
     double? StateLockWaitMs = null,
     double? StateLockDurationMs = null,
     double? ApplyToNotifyMs = null,
-    bool? ActiveRefreshOverlap = null);
+    bool? ActiveRefreshOverlap = null,
+    long? GlobalEventLogicalByteCount = null,
+    long? GlobalEventPhysicalLineByteCount = null,
+    string? GlobalEventType = null,
+    string? GlobalEventAcquisitionMode = null,
+    string? GlobalEventOutcome = null,
+    string? GlobalEventTerminalClassification = null);
+
+internal sealed record OpenCodeRuntimeGlobalHubDiagnosticFact(
+    long? LogicalByteCount,
+    long? PhysicalLineByteCount,
+    string EventType,
+    string AcquisitionMode,
+    string Outcome,
+    string? TerminalClassification);
 
 internal sealed record OpenCodeRuntimeTaskMetadataTransition(
     long Sequence,

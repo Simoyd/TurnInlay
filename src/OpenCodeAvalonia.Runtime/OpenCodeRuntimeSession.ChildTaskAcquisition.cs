@@ -61,13 +61,13 @@ public sealed partial class OpenCodeRuntimeSession
             result.Add(new OpenCodeChildTaskLifecycle(
                 new OpenCodeSessionReference(
                     string.Empty,
-                    receipt.TaskKey.ParentSessionId,
                     null,
                     null,
                     null,
                     null,
-                    receipt.TaskKey.SourceMessageId,
-                    receipt.TaskKey.ToolCallId),
+                    null,
+                    null,
+                    null),
                 receipt.TaskKey.ParentSessionId,
                 receipt.TaskKey.SourceMessageId,
                 receipt.TaskKey.ToolCallId,
@@ -95,12 +95,12 @@ public sealed partial class OpenCodeRuntimeSession
             : GetVisibleLiveMessages(_liveMessages);
     }
 
-    private OpenCodeSessionChangeKind ReconcileChildTaskAcquisitionQueue()
+    private void ReconcileChildTaskAcquisitionQueue()
     {
         if (_disposed || string.IsNullOrWhiteSpace(SessionId) || _httpClient?.BaseAddress is null)
         {
             CancelAllChildTaskAcquisition();
-            return OpenCodeSessionChangeKind.None;
+            return;
         }
 
         var expectedEventSessionId = SessionId;
@@ -113,10 +113,10 @@ public sealed partial class OpenCodeRuntimeSession
         catch (OperationCanceledException)
         {
             CancelAllChildTaskAcquisition();
-            return OpenCodeSessionChangeKind.None;
+            return;
         }
 
-        var receiptMutation = PruneVerifiedCompletedTaskReceiptsToLiveTasks();
+        _ = PruneVerifiedCompletedTaskReceiptsToLiveTasks();
         var candidates = new List<ChildTaskAcquisitionRequest>();
         var staleReceiptKeys = new HashSet<OpenCodeSessionBoundTaskKey>();
         var eligible = new Dictionary<OpenCodeSessionBoundTaskKey, ChildTaskAcquisitionRequest>();
@@ -170,8 +170,7 @@ public sealed partial class OpenCodeRuntimeSession
 
         if (staleReceiptKeys.Count > 0)
         {
-            receiptMutation = receiptMutation.Combine(RemoveVerifiedCompletedTaskReceipts(
-                (key, _) => staleReceiptKeys.Contains(key)));
+            _ = RemoveVerifiedCompletedTaskReceipts((key, _) => staleReceiptKeys.Contains(key));
         }
 
         foreach (var request in candidates)
@@ -188,7 +187,6 @@ public sealed partial class OpenCodeRuntimeSession
             EnqueueChildTaskAcquisition(request);
         }
 
-        return receiptMutation.VisibleChangeKind;
     }
 
     private bool TryFindLiveTaskTool(
@@ -569,10 +567,9 @@ public sealed partial class OpenCodeRuntimeSession
         }
     }
 
-    private VerifiedCompletedTaskReceiptMutationResult StoreVerifiedCompletedTaskReceipt(
+    private bool StoreVerifiedCompletedTaskReceipt(
         VerifiedCompletedTaskReceipt receipt)
     {
-        VerifiedCompletedTaskReceipt[] snapshot;
         var changed = false;
         lock (_childTaskSchedulerSync)
         {
@@ -582,19 +579,8 @@ public sealed partial class OpenCodeRuntimeSession
                 _verifiedCompletedTaskReceipts[receipt.TaskKey] = receipt;
                 changed = true;
             }
-
-            snapshot = _verifiedCompletedTaskReceipts.Values.ToArray();
         }
-
-        if (!changed)
-        {
-            return default;
-        }
-
-        var visibleProjectionChanged = RebuildChildTaskActivitySummaries(snapshot);
-        return new VerifiedCompletedTaskReceiptMutationResult(
-            ReceiptStateChanged: true,
-            VisibleProjectionChanged: visibleProjectionChanged);
+        return changed;
     }
 
     private void ClearVerifiedCompletedTaskReceipts()
@@ -605,11 +591,10 @@ public sealed partial class OpenCodeRuntimeSession
         }
     }
 
-    private VerifiedCompletedTaskReceiptMutationResult RemoveVerifiedCompletedTaskReceipts(
+    private bool RemoveVerifiedCompletedTaskReceipts(
         Func<OpenCodeSessionBoundTaskKey, VerifiedCompletedTaskReceipt, bool> predicate)
     {
         ArgumentNullException.ThrowIfNull(predicate);
-        VerifiedCompletedTaskReceipt[] snapshot;
         var changed = false;
         lock (_childTaskSchedulerSync)
         {
@@ -620,22 +605,11 @@ public sealed partial class OpenCodeRuntimeSession
             {
                 changed |= _verifiedCompletedTaskReceipts.Remove(key);
             }
-
-            snapshot = _verifiedCompletedTaskReceipts.Values.ToArray();
         }
-
-        if (!changed)
-        {
-            return default;
-        }
-
-        var visibleProjectionChanged = RebuildChildTaskActivitySummaries(snapshot);
-        return new VerifiedCompletedTaskReceiptMutationResult(
-            ReceiptStateChanged: true,
-            VisibleProjectionChanged: visibleProjectionChanged);
+        return changed;
     }
 
-    private VerifiedCompletedTaskReceiptMutationResult PruneVerifiedCompletedTaskReceiptsToLiveTasks()
+    private bool PruneVerifiedCompletedTaskReceiptsToLiveTasks()
     {
         var exactLifecyclesByKey = ExtractChildTaskLifecycles(
                 _liveMessages,
@@ -756,9 +730,9 @@ public sealed partial class OpenCodeRuntimeSession
         try
         {
             EnsureCurrentEventConnectionOwnership(request.ExpectedEventSessionId, request.ConnectionOwnership);
-            await _stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-            try
-            {
+            var commit = await MutatePublicStateAsync(
+                () =>
+                {
                 EnsureCurrentEventConnectionOwnership(request.ExpectedEventSessionId, request.ConnectionOwnership);
                 if (_childTaskParentGeneration != request.ParentGeneration
                     || !TryFindLiveTaskTool(request.TaskKey, out var sourceMessage, out var sourceTool)
@@ -768,7 +742,7 @@ public sealed partial class OpenCodeRuntimeSession
                         request.Description,
                         StringComparison.Ordinal))
                 {
-                    return;
+                    return false;
                 }
 
                 var current = ExtractChildTaskLifecycles(GetChildTaskAcquisitionVisibleMessages(), SessionId, Capabilities.ChildSessions)
@@ -782,7 +756,7 @@ public sealed partial class OpenCodeRuntimeSession
                     || !string.Equals(NormalizeTaskAgent(current[0].OriginAgent), request.Agent, StringComparison.OrdinalIgnoreCase)
                     || CreateTaskRevision(current[0], sourceMessage, sourceTool) != request.Revision)
                 {
-                    return;
+                    return false;
                 }
 
                 var receipt = new VerifiedCompletedTaskReceipt(
@@ -799,26 +773,24 @@ public sealed partial class OpenCodeRuntimeSession
                     CreateTaskSourceRevisionFingerprint(sourceMessage, sourceTool),
                     request.InputClassification,
                     InvocationActivityAuthorized: true);
-                var receiptMutation = StoreVerifiedCompletedTaskReceipt(receipt);
-                if (!receiptMutation.ReceiptStateChanged)
+                var receiptStored = StoreVerifiedCompletedTaskReceipt(receipt);
+                if (!receiptStored)
                 {
-                    return;
+                    return false;
                 }
-
-                visibleChangeKind = receiptMutation.VisibleChangeKind;
-            }
-            finally
-            {
-                _stateLock.Release();
-            }
+                RebuildCombinedState();
+                return true;
+                },
+                cancellationToken).ConfigureAwait(false);
+            visibleChangeKind = commit.ChangeKind;
 
             if (visibleChangeKind != OpenCodeSessionChangeKind.None)
             {
                 EnsureCurrentEventConnectionOwnership(request.ExpectedEventSessionId, request.ConnectionOwnership);
-                NotifyChanged(
+                PublishCommittedProjectionChange(
                     visibleChangeKind,
-                    request.ExpectedEventSessionId,
-                    request.ConnectionOwnership);
+                    request.ConnectionOwnership,
+                    request.ExpectedEventSessionId);
             }
         }
         finally
@@ -1529,23 +1501,6 @@ public sealed partial class OpenCodeRuntimeSession
         string SourceRevisionFingerprint,
         OpenCodeTaskInputClassification InputClassification,
         bool InvocationActivityAuthorized);
-
-    private readonly record struct VerifiedCompletedTaskReceiptMutationResult(
-        bool ReceiptStateChanged,
-        bool VisibleProjectionChanged)
-    {
-        public OpenCodeSessionChangeKind VisibleChangeKind => VisibleProjectionChanged
-            ? OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity
-            : OpenCodeSessionChangeKind.None;
-
-        public VerifiedCompletedTaskReceiptMutationResult Combine(
-            VerifiedCompletedTaskReceiptMutationResult other)
-        {
-            return new VerifiedCompletedTaskReceiptMutationResult(
-                ReceiptStateChanged || other.ReceiptStateChanged,
-                VisibleProjectionChanged || other.VisibleProjectionChanged);
-        }
-    }
 
     private sealed record ChildAggregateMessage(
         string Id,

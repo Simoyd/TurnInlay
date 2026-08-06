@@ -12,7 +12,9 @@ internal sealed class BoundedSemanticObserverLane<T>
     private readonly SemaphoreSlim _signal = new(0);
     private readonly CancellationTokenSource _stop = new();
     private readonly Task _worker;
+    private bool _admissionClosed;
     private bool _stopped;
+    private int _reservations;
 
     public BoundedSemanticObserverLane(
         int capacity,
@@ -41,61 +43,22 @@ internal sealed class BoundedSemanticObserverLane<T>
 
     public void Publish(T notification)
     {
-        _ = PublishCore(notification, waitForDequeue: false);
+        PublishCore(notification);
     }
 
-    public Task PublishAndWaitForDequeueAsync(T notification)
+    public AfterDequeueReservation? PublishAndReserveAfterDequeue(T notification)
     {
-        return PublishCore(notification, waitForDequeue: true);
-    }
-
-    private Task PublishCore(T notification, bool waitForDequeue)
-    {
+        var dequeued = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = false;
-        var dequeued = waitForDequeue
-            ? new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)
-            : null;
         lock (_sync)
         {
-            if (_stopped)
+            if (_admissionClosed || _stopped)
             {
-                dequeued?.TrySetResult();
-                return dequeued?.Task ?? Task.CompletedTask;
+                return null;
             }
 
-            var key = _keySelector(notification);
-            if (_pending.Count >= _capacity)
-            {
-                for (var node = _pending.Last; node is not null; node = node.Previous)
-                {
-                    if (!string.Equals(node.Value.Key, key, StringComparison.Ordinal))
-                    {
-                        continue;
-                    }
-
-                    node.Value.Notification = _merge(node.Value.Notification, notification);
-                    if (dequeued is not null)
-                    {
-                        node.Value.Dequeued.Add(dequeued);
-                    }
-                    return dequeued?.Task ?? Task.CompletedTask;
-                }
-
-                if (_replaceWhenFullWithDifferentKey is not null
-                    && !_replaceWhenFullWithDifferentKey(_pending.First!.Value.Notification, notification))
-                {
-                    dequeued?.TrySetResult();
-                    return dequeued?.Task ?? Task.CompletedTask;
-                }
-
-                CompleteDequeued(_pending.First!.Value);
-                _pending.RemoveFirst();
-                _pending.AddLast(new PendingNotification(key, notification, dequeued));
-                return dequeued?.Task ?? Task.CompletedTask;
-            }
-
-            _pending.AddLast(new PendingNotification(key, notification, dequeued));
-            release = true;
+            _reservations++;
+            release = EnqueueLocked(notification, dequeued);
         }
 
         if (release)
@@ -103,7 +66,50 @@ internal sealed class BoundedSemanticObserverLane<T>
             _signal.Release();
         }
 
-        return dequeued?.Task ?? Task.CompletedTask;
+        return new AfterDequeueReservation(this, dequeued.Task);
+    }
+
+    public AfterDequeueReservation? ReserveAfterPendingDequeue()
+    {
+        var dequeued = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_sync)
+        {
+            if (_admissionClosed || _stopped)
+            {
+                return null;
+            }
+
+            _reservations++;
+            if (_pending.Last is { } pending)
+            {
+                pending.Value.Dequeued.Add(dequeued);
+            }
+            else
+            {
+                dequeued.TrySetResult();
+            }
+        }
+
+        return new AfterDequeueReservation(this, dequeued.Task);
+    }
+
+    private void PublishCore(T notification)
+    {
+        var release = false;
+        lock (_sync)
+        {
+            if (_admissionClosed || _stopped)
+            {
+                return;
+            }
+
+            release = EnqueueLocked(notification, dequeued: null);
+        }
+
+        if (release)
+        {
+            _signal.Release();
+        }
     }
 
     public void Stop()
@@ -115,6 +121,7 @@ internal sealed class BoundedSemanticObserverLane<T>
                 return;
             }
 
+            _admissionClosed = true;
             _stopped = true;
             foreach (var pending in _pending)
             {
@@ -124,6 +131,26 @@ internal sealed class BoundedSemanticObserverLane<T>
         }
 
         _stop.Cancel();
+    }
+
+    public void Complete()
+    {
+        var stopNow = false;
+        lock (_sync)
+        {
+            if (_admissionClosed || _stopped)
+            {
+                return;
+            }
+
+            _admissionClosed = true;
+            stopNow = _pending.Count == 0 && _reservations == 0;
+        }
+
+        if (stopNow)
+        {
+            _stop.Cancel();
+        }
     }
 
     private async Task RunAsync()
@@ -154,10 +181,108 @@ internal sealed class BoundedSemanticObserverLane<T>
                 catch
                 {
                 }
+
+                lock (_sync)
+                {
+                    if (_admissionClosed && _pending.Count == 0 && _reservations == 0)
+                    {
+                        _stopped = true;
+                        return;
+                    }
+                }
             }
         }
         catch (OperationCanceledException) when (_stop.IsCancellationRequested)
         {
+        }
+    }
+
+    private bool EnqueueLocked(T notification, TaskCompletionSource? dequeued)
+    {
+        var key = _keySelector(notification);
+        if (_pending.Count >= _capacity)
+        {
+            for (var node = _pending.Last; node is not null; node = node.Previous)
+            {
+                if (!string.Equals(node.Value.Key, key, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                node.Value.Notification = _merge(node.Value.Notification, notification);
+                if (dequeued is not null)
+                {
+                    node.Value.Dequeued.Add(dequeued);
+                }
+                return false;
+            }
+
+            if (_replaceWhenFullWithDifferentKey is not null
+                && !_replaceWhenFullWithDifferentKey(_pending.First!.Value.Notification, notification))
+            {
+                dequeued?.TrySetResult();
+                return false;
+            }
+
+            CompleteDequeued(_pending.First!.Value);
+            _pending.RemoveFirst();
+            _pending.AddLast(new PendingNotification(key, notification, dequeued));
+            return false;
+        }
+
+        _pending.AddLast(new PendingNotification(key, notification, dequeued));
+        return true;
+    }
+
+    private void FulfillReservation(T notification)
+    {
+        var release = false;
+        var stopNow = false;
+        lock (_sync)
+        {
+            if (_reservations > 0)
+            {
+                _reservations--;
+            }
+
+            if (_stopped)
+            {
+                return;
+            }
+
+            _pending.AddLast(new PendingNotification(
+                _keySelector(notification),
+                notification,
+                dequeued: null));
+            release = true;
+            stopNow = _admissionClosed && _pending.Count == 0 && _reservations == 0;
+        }
+
+        if (release)
+        {
+            _signal.Release();
+        }
+        if (stopNow)
+        {
+            _stop.Cancel();
+        }
+    }
+
+    private void ReleaseReservation()
+    {
+        var stopNow = false;
+        lock (_sync)
+        {
+            if (_reservations > 0)
+            {
+                _reservations--;
+            }
+            stopNow = _admissionClosed && _pending.Count == 0 && _reservations == 0;
+        }
+
+        if (stopNow)
+        {
+            _stop.Cancel();
         }
     }
 
@@ -183,5 +308,35 @@ internal sealed class BoundedSemanticObserverLane<T>
         public T Notification { get; set; }
 
         public List<TaskCompletionSource> Dequeued { get; }
+    }
+
+    internal sealed class AfterDequeueReservation
+    {
+        private readonly BoundedSemanticObserverLane<T> _owner;
+        private int _settled;
+
+        internal AfterDequeueReservation(BoundedSemanticObserverLane<T> owner, Task dequeued)
+        {
+            _owner = owner;
+            Dequeued = dequeued;
+        }
+
+        public Task Dequeued { get; }
+
+        public void Fulfill(T notification)
+        {
+            if (Interlocked.Exchange(ref _settled, 1) == 0)
+            {
+                _owner.FulfillReservation(notification);
+            }
+        }
+
+        public void Release()
+        {
+            if (Interlocked.Exchange(ref _settled, 1) == 0)
+            {
+                _owner.ReleaseReservation();
+            }
+        }
     }
 }

@@ -8,7 +8,7 @@ Accepted for the current pre-RC runtime. This decision narrows the custom-sideca
 
 ## Decision
 
-The built-in runtime accepts exactly one repo-selected stamped development sidecar identity for the current repository state. The selected identity is version `1.16.2-avalonia.dev` at upstream/source commit `fd6c4532ff4e4400ccf4aa2f2cd9a360cc095745`. Release-version-only artifacts, source-launch fallback, ambient executables, arbitrary custom suffixes, and executable-path handoff after verification are unsupported.
+The built-in runtime accepts exactly one repo-selected stamped development sidecar identity for the current repository state. The selected source is local upstream merge commit `991fec4af71712df630d480b7d9cffa0b90fe85f` with version `1.18.13-avalonia.dev`; the compaction lifecycle ledger records its integrated typed-continuity, permission-lifecycle, fresh `linux-x64` forced-build/provenance, Compact/Stop, rejection/Ready, and same-session-successor Runtime acceptance. Component ledgers retain historical evidence for their preceding selected sources. Earlier artifacts are historical only. Release-version-only artifacts, source-launch fallback, ambient executables, arbitrary custom suffixes, and executable-path handoff after verification are unsupported.
 
 Every app-local, override, and managed-WSL artifact must prove the exact source commit, parent gitlink, RID, development version, executable name, executable hash, and required build provenance through a bounded strict-UTF-8 duplicate-safe stamp before process creation. Candidate `--version` execution is not verification authority.
 
@@ -33,4 +33,4 @@ Managed built-in sessions are event-driven through the manager-owned `/global/ev
 - Windows immutable-launch and managed-WSL live proof remain operator-owned platform checkpoints; Linux deterministic proof does not substitute for them.
 - Arbitrary sidecar stdout/stderr is not retained in startup exceptions. Bounded omission markers and structural startup/exit facts replace raw or merely redacted child output.
 - Detached authority receipts are staging outputs, not public release signatures. Signing and public artifact attestation remain future release work.
-- Upstream commit `fd6c4532ff4e4400ccf4aa2f2cd9a360cc095745` remains local-only until authorized publication closeout. Local selected-artifact proof is valid only in the retained assigned worktree until that closeout.
+- Upstream freshness merge `991fec4af71712df630d480b7d9cffa0b90fe85f` remains local-only until authorized publication closeout. Local selected-artifact proof is valid only in the retained assigned worktree until that closeout and remains bound to the exact source/gitlink/pins rather than inferred from publication alone.

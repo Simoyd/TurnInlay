@@ -86,6 +86,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
             var configuration = new OpenCodeRuntimeConfiguration
             {
                 WorkspacePath = workspace,
+                PrivateSidecarStateRoot = GetSidecarEnvironmentRoot(environmentRoot),
                 CreateSessionOnStart = true,
                 RestoreLatestAutosaveOnStart = false,
                 SessionTitle = $"Source cut {managedTopology}",
@@ -194,6 +195,354 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
     [Fact]
     [Trait("Speed", "Slow")]
     [Trait("Risk", "RuntimeSidecar")]
+    public async Task CustomSidecarArtifactExposesNoContextModelAndEffectiveDefault()
+    {
+        var testName = nameof(CustomSidecarArtifactExposesNoContextModelAndEffectiveDefault);
+        _aggregateDeadline.Remaining(testName, AggregateSmokeDeadline);
+        var artifactRoot = GetRequiredArtifactRoot(testName);
+        var workspace = CreateTemporaryWorkspace(testName);
+        var poisonedPathDirectory = CreatePoisonedOpencodeDirectory();
+        var environmentRoot = CreateTemporaryEnvironmentRoot(testName);
+        var originalPath = Environment.GetEnvironmentVariable("PATH");
+        var originalDevLaunch = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH");
+        var originalAssetRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT");
+        var originalUpstreamRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT");
+        var originalConfigContent = Environment.GetEnvironmentVariable("OPENCODE_CONFIG_CONTENT");
+        var originalConfig = Environment.GetEnvironmentVariable("OPENCODE_CONFIG");
+        var originalDisableProjectConfig = Environment.GetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG");
+        var originalEnvironmentRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT");
+        OpenCodeRuntimeSession? runtime = null;
+
+        try
+        {
+            Environment.SetEnvironmentVariable("PATH", poisonedPathDirectory + Path.PathSeparator + RemoveGlobalNpmBin(originalPath));
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", "0");
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", artifactRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", GetSidecarEnvironmentRoot(environmentRoot));
+            WriteProviderCatalogParityConfig(GetSidecarEnvironmentRoot(environmentRoot));
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", null);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", null);
+            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
+
+            _ = await AssertResolvedCustomOverrideSidecarAsync(
+                artifactRoot,
+                poisonedPathDirectory,
+                environmentRoot,
+                testName,
+                AggregateToken);
+            runtime = Assert.IsType<OpenCodeRuntimeSession>(await OpenCodeRuntime.StartSessionAsync(
+                new OpenCodeRuntimeConfiguration
+                {
+                    WorkspacePath = workspace,
+                    PrivateSidecarStateRoot = GetSidecarEnvironmentRoot(environmentRoot),
+                    CreateSessionOnStart = false,
+                    RestoreLatestAutosaveOnStart = false,
+                },
+                GetRuntimeStorageRoot(environmentRoot),
+                cancellationToken: AggregateToken));
+
+            Assert.Equal(OpenCodeRuntimeRouteSupport.Supported, runtime.Capabilities.ProviderCatalogRouteState);
+            Assert.Equal(2, runtime.Capabilities.AvailableModels.Count);
+            Assert.Null(runtime.Capabilities.AvailableModels.Single(model => model.ModelId == "no-context").ContextWindowTokens);
+            Assert.Equal(64_000, runtime.Capabilities.AvailableModels.Single(model => model.ModelId == "known-context").ContextWindowTokens);
+            Assert.Equal(new OpenCodeModelSelection("runtime-catalog", "no-context"), runtime.Capabilities.CurrentModel);
+        }
+        finally
+        {
+            if (runtime is not null)
+            {
+                await runtime.DisposeAsync();
+            }
+
+            Environment.SetEnvironmentVariable("PATH", originalPath);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", originalDevLaunch);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", originalAssetRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", originalUpstreamRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", originalEnvironmentRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", originalConfigContent);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", originalConfig);
+            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", originalDisableProjectConfig);
+            TryDeleteDirectory(poisonedPathDirectory);
+            TryDeleteDirectory(environmentRoot);
+            TryDeleteDirectory(workspace);
+        }
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "RuntimeSidecar")]
+    public async Task CustomSidecarArtifactLoadsProviderFreePersistedTranscriptAbove80MiB()
+    {
+        const int repeatedCharacters = TranscriptSizeParityTestContent.FormerLargeBodyLimitBytes + 4096;
+        const string messageId = "msg_oca_transcript_size_parity";
+        var testName = nameof(CustomSidecarArtifactLoadsProviderFreePersistedTranscriptAbove80MiB);
+        _aggregateDeadline.Remaining(testName, AggregateSmokeDeadline);
+        var artifactRoot = GetRequiredArtifactRoot(testName);
+        var workspace = CreateTemporaryWorkspace(testName);
+        var poisonedPathDirectory = CreatePoisonedOpencodeDirectory();
+        var environmentRoot = CreateTemporaryEnvironmentRoot(testName);
+        var originalPath = Environment.GetEnvironmentVariable("PATH");
+        var originalDevLaunch = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH");
+        var originalAssetRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT");
+        var originalUpstreamRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT");
+        var originalConfigContent = Environment.GetEnvironmentVariable("OPENCODE_CONFIG_CONTENT");
+        var originalConfig = Environment.GetEnvironmentVariable("OPENCODE_CONFIG");
+        var originalDisableProjectConfig = Environment.GetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG");
+        var originalEnvironmentRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT");
+        OpenCodeSidecarLease? lease = null;
+        HttpClient? producerClient = null;
+        OpenCodeRuntimeSession? runtime = null;
+
+        try
+        {
+            Environment.SetEnvironmentVariable("PATH", poisonedPathDirectory + Path.PathSeparator + RemoveGlobalNpmBin(originalPath));
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", "0");
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", artifactRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", GetSidecarEnvironmentRoot(environmentRoot));
+            WriteOpenAICompatibleConfig(GetSidecarEnvironmentRoot(environmentRoot), new Uri("http://127.0.0.1:1/"));
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", null);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", null);
+            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
+
+            var resolvedSidecar = await AssertResolvedCustomOverrideSidecarAsync(
+                artifactRoot,
+                poisonedPathDirectory,
+                environmentRoot,
+                testName,
+                AggregateToken);
+            lease = await OpenCodeSharedSidecarLeaseManager.Shared.AcquireAsync(
+                new OpenCodeSidecarLeaseRequest(
+                    workspace,
+                    "127.0.0.1",
+                    0,
+                    false,
+                    SidecarEnvironmentRoot: GetSidecarEnvironmentRoot(environmentRoot)),
+                AggregateToken);
+            producerClient = CreateSidecarHttpClient(lease.Endpoint, lease.Credentials, workspace);
+            producerClient.Timeout = Timeout.InfiniteTimeSpan;
+
+            using var createResponse = await producerClient.PostAsJsonAsync(
+                "/session",
+                new { title = "Provider-free transcript size parity" },
+                AggregateToken);
+            Assert.Equal(HttpStatusCode.OK, createResponse.StatusCode);
+            using var created = JsonDocument.Parse(await createResponse.Content.ReadAsStringAsync(AggregateToken));
+            var persistedSessionId = created.RootElement.GetProperty("id").GetString();
+            Assert.False(string.IsNullOrWhiteSpace(persistedSessionId));
+
+            using var seedRequest = new HttpRequestMessage(
+                HttpMethod.Post,
+                $"/session/{Uri.EscapeDataString(persistedSessionId!)}/message")
+            {
+                Content = TranscriptSizeParityTestContent.CreateNoReplySeedContent(messageId, repeatedCharacters),
+            };
+            using var seedResponse = await producerClient.SendAsync(
+                seedRequest,
+                HttpCompletionOption.ResponseHeadersRead,
+                AggregateToken);
+            Assert.True(
+                seedResponse.IsSuccessStatusCode,
+                $"Selected sidecar rejected the provider-free persisted transcript seed; status was {(int)seedResponse.StatusCode} {seedResponse.StatusCode}.");
+
+            runtime = Assert.IsType<OpenCodeRuntimeSession>(await OpenCodeRuntime.StartSessionAsync(
+                new OpenCodeRuntimeConfiguration
+                {
+                    WorkspacePath = workspace,
+                    PrivateSidecarStateRoot = GetSidecarEnvironmentRoot(environmentRoot),
+                    ExistingSessionId = persistedSessionId,
+                    CreateSessionOnStart = false,
+                    RestoreLatestAutosaveOnStart = false,
+                },
+                GetRuntimeStorageRoot(environmentRoot),
+                cancellationToken: AggregateToken));
+
+            var installed = Assert.Single(runtime.Messages, message => message.Id == messageId);
+            Assert.Equal(OpenCodeMessageRole.User, installed.Role);
+            TranscriptSizeParityTestContent.AssertPayload(
+                Assert.Single(installed.Parts.OfType<OpenCodeTextMessagePart>()).Text,
+                repeatedCharacters);
+            Assert.Equal(OpenCodeRuntimeAcquisitionKind.BuiltInCurrentRid, runtime.AcquisitionKind);
+            AssertPathComesFromArtifactRoot(resolvedSidecar.ExecutablePath, artifactRoot);
+        }
+        finally
+        {
+            if (runtime is not null)
+            {
+                await runtime.DisposeAsync();
+            }
+            producerClient?.Dispose();
+            if (lease is not null)
+            {
+                await lease.DisposeAsync();
+            }
+            Environment.SetEnvironmentVariable("PATH", originalPath);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", originalDevLaunch);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", originalAssetRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", originalUpstreamRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", originalConfigContent);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", originalConfig);
+            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", originalDisableProjectConfig);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", originalEnvironmentRoot);
+            TryDeleteDirectory(poisonedPathDirectory);
+            TryDeleteDirectory(environmentRoot);
+            TryDeleteDirectory(workspace);
+        }
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "RuntimeSidecar")]
+    public async Task CustomSidecarArtifactAppliesProviderFreeLivePartAbove80MiB()
+    {
+        const int repeatedCharacters = TranscriptSizeParityTestContent.FormerLargeBodyLimitBytes + 4096;
+        const string messageId = "msg_oca_live_event_size_parity";
+        var testName = nameof(CustomSidecarArtifactAppliesProviderFreeLivePartAbove80MiB);
+        _aggregateDeadline.Remaining(testName, AggregateSmokeDeadline);
+        var artifactRoot = GetRequiredArtifactRoot(testName);
+        var workspace = CreateTemporaryWorkspace(testName);
+        var poisonedPathDirectory = CreatePoisonedOpencodeDirectory();
+        var environmentRoot = CreateTemporaryEnvironmentRoot(testName);
+        var originalPath = Environment.GetEnvironmentVariable("PATH");
+        var originalDevLaunch = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH");
+        var originalAssetRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT");
+        var originalUpstreamRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT");
+        var originalConfigContent = Environment.GetEnvironmentVariable("OPENCODE_CONFIG_CONTENT");
+        var originalConfig = Environment.GetEnvironmentVariable("OPENCODE_CONFIG");
+        var originalDisableProjectConfig = Environment.GetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG");
+        var originalEnvironmentRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT");
+        OpenCodeSidecarLease? lease = null;
+        HttpClient? producerClient = null;
+        OpenCodeRuntimeSession? runtime = null;
+
+        try
+        {
+            Environment.SetEnvironmentVariable("PATH", poisonedPathDirectory + Path.PathSeparator + RemoveGlobalNpmBin(originalPath));
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", "0");
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", artifactRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", GetSidecarEnvironmentRoot(environmentRoot));
+            WriteOpenAICompatibleConfig(GetSidecarEnvironmentRoot(environmentRoot), new Uri("http://127.0.0.1:1/"));
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", null);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", null);
+            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
+
+            var resolvedSidecar = await AssertResolvedCustomOverrideSidecarAsync(
+                artifactRoot,
+                poisonedPathDirectory,
+                environmentRoot,
+                testName,
+                AggregateToken);
+            lease = await OpenCodeSharedSidecarLeaseManager.Shared.AcquireAsync(
+                new OpenCodeSidecarLeaseRequest(
+                    workspace,
+                    "127.0.0.1",
+                    0,
+                    false,
+                    SidecarEnvironmentRoot: GetSidecarEnvironmentRoot(environmentRoot)),
+                AggregateToken);
+            producerClient = CreateSidecarHttpClient(lease.Endpoint, lease.Credentials, workspace);
+            producerClient.Timeout = Timeout.InfiniteTimeSpan;
+
+            runtime = Assert.IsType<OpenCodeRuntimeSession>(await OpenCodeRuntime.StartSessionAsync(
+                new OpenCodeRuntimeConfiguration
+                {
+                    WorkspacePath = workspace,
+                    PrivateSidecarStateRoot = GetSidecarEnvironmentRoot(environmentRoot),
+                    CreateSessionOnStart = true,
+                    RestoreLatestAutosaveOnStart = false,
+                },
+                GetRuntimeStorageRoot(environmentRoot),
+                cancellationToken: AggregateToken));
+            Assert.NotNull(GetPrivateField(runtime, "_globalEventSubscription"));
+
+            using var seedResponse = await producerClient.PostAsJsonAsync(
+                $"/session/{Uri.EscapeDataString(runtime.SessionId)}/message",
+                new
+                {
+                    messageID = messageId,
+                    model = new { providerID = "test", modelID = "test-model" },
+                    agent = "build",
+                    noReply = true,
+                    parts = new[] { new { type = "text", text = "live parity seed" } },
+                },
+                AggregateToken);
+            Assert.Equal(HttpStatusCode.OK, seedResponse.StatusCode);
+            using var seeded = JsonDocument.Parse(await seedResponse.Content.ReadAsStringAsync(AggregateToken));
+            var partId = seeded.RootElement.GetProperty("parts")[0].GetProperty("id").GetString();
+            Assert.False(string.IsNullOrWhiteSpace(partId));
+            await WaitUntilAsync(
+                () => runtime.Messages.Any(message => message.Id == messageId),
+                _aggregateDeadline.Remaining(testName + " seed event", TimeSpan.FromSeconds(15)));
+
+            using var updateRequest = new HttpRequestMessage(
+                HttpMethod.Patch,
+                $"/session/{Uri.EscapeDataString(runtime.SessionId)}/message/{Uri.EscapeDataString(messageId)}/part/{Uri.EscapeDataString(partId!)}")
+            {
+                Content = TranscriptSizeParityTestContent.CreateTextPartUpdateContent(
+                    runtime.SessionId,
+                    messageId,
+                    partId!,
+                    repeatedCharacters),
+            };
+            using var updateResponse = await producerClient.SendAsync(
+                updateRequest,
+                HttpCompletionOption.ResponseHeadersRead,
+                AggregateToken);
+            Assert.True(
+                updateResponse.IsSuccessStatusCode,
+                $"Selected sidecar rejected the provider-free live part update; status was {(int)updateResponse.StatusCode} {updateResponse.StatusCode}.");
+
+            await WaitUntilAsync(
+                () => runtime.Messages
+                    .Where(message => message.Id == messageId)
+                    .SelectMany(static message => message.Parts)
+                    .OfType<OpenCodeTextMessagePart>()
+                    .Any(part => part.Text.Length == TranscriptSizeParityTestContent.PayloadSentinel.Length + repeatedCharacters),
+                _aggregateDeadline.Remaining(testName + " live event", TimeSpan.FromSeconds(30)));
+            var installed = Assert.Single(runtime.Messages, message => message.Id == messageId);
+            TranscriptSizeParityTestContent.AssertPayload(
+                Assert.Single(installed.Parts.OfType<OpenCodeTextMessagePart>()).Text,
+                repeatedCharacters);
+            Assert.Contains(runtime.ExportGlobalHubDiagnosticHistory(), fact =>
+                fact.EventType == "message.part.updated"
+                && fact.AcquisitionMode == nameof(OpenCodeRuntimeAcquisitionKind.BuiltInCurrentRid)
+                && fact.LogicalByteCount > TranscriptSizeParityTestContent.FormerLargeBodyLimitBytes
+                && fact.PhysicalLineByteCount > TranscriptSizeParityTestContent.FormerLargeBodyLimitBytes
+                && fact.TerminalClassification is null);
+            Assert.NotEqual(OpenCodeSessionState.Faulted, runtime.State);
+            Assert.Equal(OpenCodeRuntimeAcquisitionKind.BuiltInCurrentRid, runtime.AcquisitionKind);
+            AssertPathComesFromArtifactRoot(resolvedSidecar.ExecutablePath, artifactRoot);
+        }
+        finally
+        {
+            if (runtime is not null)
+            {
+                await runtime.DisposeAsync();
+            }
+            producerClient?.Dispose();
+            if (lease is not null)
+            {
+                await lease.DisposeAsync();
+            }
+            Environment.SetEnvironmentVariable("PATH", originalPath);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", originalDevLaunch);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", originalAssetRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", originalUpstreamRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", originalConfigContent);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", originalConfig);
+            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", originalDisableProjectConfig);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", originalEnvironmentRoot);
+            TryDeleteDirectory(poisonedPathDirectory);
+            TryDeleteDirectory(environmentRoot);
+            TryDeleteDirectory(workspace);
+        }
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "RuntimeSidecar")]
     public async Task CustomSidecarArtifactNormalizesReasoningPartTimingFromFakeProvider()
     {
         _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactNormalizesReasoningPartTimingFromFakeProvider), AggregateSmokeDeadline);
@@ -229,6 +578,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
                 new OpenCodeRuntimeConfiguration
                 {
                     WorkspacePath = repoRoot,
+                    PrivateSidecarStateRoot = GetSidecarEnvironmentRoot(environmentRoot),
                     PreferredModel = new OpenCodeModelSelection("test", "test-model"),
                 },
                 GetRuntimeStorageRoot(environmentRoot), cancellationToken: AggregateToken);
@@ -328,6 +678,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
                 new OpenCodeRuntimeConfiguration
                 {
                     WorkspacePath = workspace,
+                    PrivateSidecarStateRoot = GetSidecarEnvironmentRoot(environmentRoot),
                     CreateSessionOnStart = true,
                     RestoreLatestAutosaveOnStart = false,
                     SessionTitle = "Artifact task parity proof",
@@ -337,6 +688,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
             await RunPumpedTaskParityControlProofAsync(
                 session,
                 script ?? throw new InvalidOperationException("Task parity provider script was not configured."),
+                authenticatedClient ?? throw new InvalidOperationException("Authenticated sidecar client was not created."),
                 freshParentPrompt,
                 resumeParentPrompt);
             await session.DisposeAsync();
@@ -379,6 +731,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
     private async Task RunPumpedTaskParityControlProofAsync(
         IOpenCodeSession session,
         TaskParityProviderScript script,
+        HttpClient sidecarClient,
         string freshParentPrompt,
         string resumeParentPrompt)
     {
@@ -463,6 +816,11 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
             var freshSummary = activitySession.ChildTaskActivitySummaries[freshKey];
             Assert.Equal(1, freshSummary.ToolCallCount);
             Assert.True(freshSummary.Duration is null || freshSummary.Duration >= TimeSpan.Zero);
+            await AssertPersistedToolCallsUniqueAndTerminalAsync(
+                sidecarClient,
+                childSessionId,
+                expectedCount: 1,
+                scenarioCts.Token);
             _ = await ObservePumpedTaskControlStateAsync(
                 host,
                 freshKey,
@@ -548,6 +906,11 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
             var resumedSummary = activitySession.ChildTaskActivitySummaries[resumedKey];
             Assert.Equal(1, resumedSummary.ToolCallCount);
             Assert.True(resumedSummary.Duration is null || resumedSummary.Duration >= TimeSpan.Zero);
+            await AssertPersistedToolCallsUniqueAndTerminalAsync(
+                sidecarClient,
+                childSessionId,
+                expectedCount: 2,
+                scenarioCts.Token);
             Assert.Equal(freshSummary, activitySession.ChildTaskActivitySummaries[freshKey]);
             _ = await ObservePumpedTaskControlStateAsync(
                 host,
@@ -858,6 +1221,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
             var configuration = new OpenCodeRuntimeConfiguration
             {
                 WorkspacePath = repoRoot,
+                PrivateSidecarStateRoot = GetSidecarEnvironmentRoot(environmentRoot),
                 PreferredModel = new OpenCodeModelSelection("test", "test-model"),
             };
 
@@ -956,14 +1320,292 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
     [Fact]
     [Trait("Speed", "Slow")]
     [Trait("Risk", "RuntimeSidecar")]
-    public async Task CustomSidecarArtifactAcceptsActiveRunPromptFollowUpWithFakeProvider()
+    public async Task CustomSidecarArtifactStopsFourExternalReadsAndAdvancesLaterRequests()
     {
-        _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactAcceptsActiveRunPromptFollowUpWithFakeProvider), AggregateSmokeDeadline);
-        var artifactRoot = GetRequiredArtifactRoot(nameof(CustomSidecarArtifactAcceptsActiveRunPromptFollowUpWithFakeProvider));
+        _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactStopsFourExternalReadsAndAdvancesLaterRequests), AggregateSmokeDeadline);
+        var artifactRoot = GetRequiredArtifactRoot(nameof(CustomSidecarArtifactStopsFourExternalReadsAndAdvancesLaterRequests));
+        var workspace = CreateTemporaryWorkspace(nameof(CustomSidecarArtifactStopsFourExternalReadsAndAdvancesLaterRequests));
+        var externalRoot = CreateTemporaryWorkspace(nameof(CustomSidecarArtifactStopsFourExternalReadsAndAdvancesLaterRequests) + "-external");
+        var stopPaths = Enumerable.Range(1, 4)
+            .Select(index => Path.Combine(externalRoot, $"stop-target-{index}.txt"))
+            .ToArray();
+        var advancePaths = Enumerable.Range(1, 2)
+            .Select(index => Path.Combine(externalRoot, $"advance-target-{index}.txt"))
+            .ToArray();
+        var stopSentinels = stopPaths.Select((path, index) => $"STOP_EXECUTION_SENTINEL_{index + 1}_{Guid.NewGuid():N}").ToArray();
+        var advanceSentinels = advancePaths.Select((path, index) => $"ADVANCE_EXECUTION_SENTINEL_{index + 1}_{Guid.NewGuid():N}").ToArray();
+        for (var index = 0; index < stopPaths.Length; index++)
+        {
+            File.WriteAllText(stopPaths[index], stopSentinels[index]);
+        }
+        for (var index = 0; index < advancePaths.Length; index++)
+        {
+            File.WriteAllText(advancePaths[index], advanceSentinels[index]);
+        }
 
-        var workspace = CreateTemporaryWorkspace(nameof(CustomSidecarArtifactAcceptsActiveRunPromptFollowUpWithFakeProvider));
         var poisonedPathDirectory = CreatePoisonedOpencodeDirectory();
-        var environmentRoot = CreateTemporaryEnvironmentRoot(nameof(CustomSidecarArtifactAcceptsActiveRunPromptFollowUpWithFakeProvider));
+        var environmentRoot = CreateTemporaryEnvironmentRoot(nameof(CustomSidecarArtifactStopsFourExternalReadsAndAdvancesLaterRequests));
+        await using var provider = await OpenAICompatibleCaptureServer.StartAsync();
+        var stopPrompt = $"OCA four external reads stop proof {Guid.NewGuid():N}";
+        var advancePrompt = $"OCA two external reads advancement proof {Guid.NewGuid():N}";
+        provider.ConfigureReadPermissionProof(stopPrompt, advancePrompt, stopPaths, advancePaths);
+        var originalPath = Environment.GetEnvironmentVariable("PATH");
+        var originalDevLaunch = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH");
+        var originalAssetRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT");
+        var originalUpstreamRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT");
+        var originalConfigContent = Environment.GetEnvironmentVariable("OPENCODE_CONFIG_CONTENT");
+        var originalConfig = Environment.GetEnvironmentVariable("OPENCODE_CONFIG");
+        var originalDisableProjectConfig = Environment.GetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG");
+        var originalEnvironmentRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT");
+
+        try
+        {
+            Environment.SetEnvironmentVariable("PATH", poisonedPathDirectory + Path.PathSeparator + RemoveGlobalNpmBin(originalPath));
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", "0");
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", artifactRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", GetSidecarEnvironmentRoot(environmentRoot));
+            WriteOpenAICompatibleConfig(GetSidecarEnvironmentRoot(environmentRoot), provider.BaseUri);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", null);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", null);
+            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
+
+            await using var session = await OpenCodeRuntime.StartSessionAsync(new OpenCodeRuntimeConfiguration
+            {
+                WorkspacePath = workspace,
+                PrivateSidecarStateRoot = GetSidecarEnvironmentRoot(environmentRoot),
+                RestoreLatestAutosaveOnStart = false,
+                PreferredModel = new OpenCodeModelSelection("test", "test-model"),
+            }, GetRuntimeStorageRoot(environmentRoot), cancellationToken: AggregateToken);
+            var runtime = Assert.IsType<OpenCodeRuntimeSession>(session);
+
+            await session.SubmitAsync(stopPrompt, AggregateToken);
+            await provider.WaitForRequestBodyAsync(
+                body => body.Contains(stopPrompt, StringComparison.Ordinal),
+                _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactStopsFourExternalReadsAndAdvancesLaterRequests) + " four-read provider", TimeSpan.FromSeconds(60)),
+                AggregateToken);
+            await WaitUntilAsync(
+                () => session.PendingApproval is not null
+                      && session.ToolActivities.Count(activity => activity.ToolName == "read") == 4,
+                _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactStopsFourExternalReadsAndAdvancesLaterRequests) + " four pending", TimeSpan.FromSeconds(30)),
+                () => DescribeSession(session));
+
+            Assert.NotNull(session.PendingApproval);
+            Assert.Equal(4, GetAuthoritativeInteractionRevisionCount(runtime));
+            Assert.DoesNotContain(stopSentinels, sentinel => SessionContainsToolOutput(session, sentinel));
+
+            await session.CancelAsync();
+            await WaitUntilAsync(
+                () => session.PendingApproval is null
+                      && session.PendingQuestion is null
+                      && session.ToolActivities.Count(activity => activity.ToolName == "read") == 4
+                      && session.ToolActivities.Where(activity => activity.ToolName == "read")
+                          .All(activity => activity.Status is OpenCodeToolStatus.Completed or OpenCodeToolStatus.Error),
+                _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactStopsFourExternalReadsAndAdvancesLaterRequests) + " stopped", TimeSpan.FromSeconds(60)),
+                () => DescribeSession(session));
+            Assert.DoesNotContain(stopSentinels, sentinel => SessionContainsToolOutput(session, sentinel));
+
+            await session.SubmitAsync(advancePrompt, AggregateToken);
+            await provider.WaitForRequestBodyAsync(
+                body => body.Contains(advancePrompt, StringComparison.Ordinal),
+                _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactStopsFourExternalReadsAndAdvancesLaterRequests) + " advancement provider", TimeSpan.FromSeconds(60)),
+                AggregateToken);
+            await WaitUntilAsync(
+                () => session.PendingApproval is not null
+                      && GetAuthoritativeInteractionRevisionCount(runtime) == 2,
+                _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactStopsFourExternalReadsAndAdvancesLaterRequests) + " two pending", TimeSpan.FromSeconds(30)),
+                () => DescribeSession(session));
+            var firstRequestId = session.PendingApproval!.RequestId;
+
+            await session.RespondToApprovalAsync(
+                new OpenCodeApprovalDecision(firstRequestId, OpenCodeApprovalReply.Once),
+                AggregateToken);
+
+            Assert.NotNull(session.PendingApproval);
+            Assert.NotEqual(firstRequestId, session.PendingApproval!.RequestId);
+            await WaitUntilAsync(
+                () => SessionContainsToolOutput(session, advanceSentinels[0]),
+                _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactStopsFourExternalReadsAndAdvancesLaterRequests) + " approved read", TimeSpan.FromSeconds(30)),
+                () => DescribeSession(session));
+            Assert.DoesNotContain(stopSentinels, sentinel => SessionContainsToolOutput(session, sentinel));
+            Assert.False(SessionContainsToolOutput(session, advanceSentinels[1]));
+            await session.CancelAsync();
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("PATH", originalPath);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", originalDevLaunch);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", originalAssetRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", originalUpstreamRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", originalConfigContent);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", originalConfig);
+            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", originalDisableProjectConfig);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", originalEnvironmentRoot);
+            TryDeleteDirectory(poisonedPathDirectory);
+            TryDeleteDirectory(workspace);
+            TryDeleteDirectory(externalRoot);
+            TryDeleteDirectory(environmentRoot);
+        }
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "RuntimeSidecar")]
+    public async Task CustomSidecarArtifactRejectsFourExternalReadsAndAdmitsSameSessionSuccessor()
+    {
+        _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactRejectsFourExternalReadsAndAdmitsSameSessionSuccessor), AggregateSmokeDeadline);
+        var artifactRoot = GetRequiredArtifactRoot(nameof(CustomSidecarArtifactRejectsFourExternalReadsAndAdmitsSameSessionSuccessor));
+        var workspace = CreateTemporaryWorkspace(nameof(CustomSidecarArtifactRejectsFourExternalReadsAndAdmitsSameSessionSuccessor));
+        var externalRoot = CreateTemporaryWorkspace(nameof(CustomSidecarArtifactRejectsFourExternalReadsAndAdmitsSameSessionSuccessor) + "-external");
+        var readPaths = Enumerable.Range(1, 4)
+            .Select(index => Path.Combine(externalRoot, $"reject-target-{index}.txt"))
+            .ToArray();
+        var sentinels = readPaths.Select((path, index) => $"REJECT_EXECUTION_SENTINEL_{index + 1}_{Guid.NewGuid():N}").ToArray();
+        for (var index = 0; index < readPaths.Length; index++)
+        {
+            File.WriteAllText(readPaths[index], sentinels[index]);
+        }
+
+        var poisonedPathDirectory = CreatePoisonedOpencodeDirectory();
+        var environmentRoot = CreateTemporaryEnvironmentRoot(nameof(CustomSidecarArtifactRejectsFourExternalReadsAndAdmitsSameSessionSuccessor));
+        await using var provider = await OpenAICompatibleCaptureServer.StartAsync();
+        var rejectPrompt = $"OCA four external reads reject proof {Guid.NewGuid():N}";
+        var successorPrompt = $"OCA same-session successor proof {Guid.NewGuid():N}";
+        provider.ConfigureReadPermissionProof(rejectPrompt, successorPrompt, readPaths, Array.Empty<string>());
+        var originalPath = Environment.GetEnvironmentVariable("PATH");
+        var originalDevLaunch = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH");
+        var originalAssetRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT");
+        var originalUpstreamRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT");
+        var originalConfigContent = Environment.GetEnvironmentVariable("OPENCODE_CONFIG_CONTENT");
+        var originalConfig = Environment.GetEnvironmentVariable("OPENCODE_CONFIG");
+        var originalDisableProjectConfig = Environment.GetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG");
+        var originalEnvironmentRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT");
+
+        try
+        {
+            Environment.SetEnvironmentVariable("PATH", poisonedPathDirectory + Path.PathSeparator + RemoveGlobalNpmBin(originalPath));
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", "0");
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", artifactRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", GetSidecarEnvironmentRoot(environmentRoot));
+            WriteOpenAICompatibleConfig(GetSidecarEnvironmentRoot(environmentRoot), provider.BaseUri);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", null);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", null);
+            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
+
+            await using var session = await OpenCodeRuntime.StartSessionAsync(new OpenCodeRuntimeConfiguration
+            {
+                WorkspacePath = workspace,
+                PrivateSidecarStateRoot = GetSidecarEnvironmentRoot(environmentRoot),
+                RestoreLatestAutosaveOnStart = false,
+                PreferredModel = new OpenCodeModelSelection("test", "test-model"),
+            }, GetRuntimeStorageRoot(environmentRoot), cancellationToken: AggregateToken);
+            var runtime = Assert.IsType<OpenCodeRuntimeSession>(session);
+
+            await session.SubmitAsync(rejectPrompt, AggregateToken);
+            await provider.WaitForRequestBodyAsync(
+                body => body.Contains(rejectPrompt, StringComparison.Ordinal),
+                _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactRejectsFourExternalReadsAndAdmitsSameSessionSuccessor) + " four-read provider", TimeSpan.FromSeconds(60)),
+                AggregateToken);
+            await WaitUntilAsync(
+                () => session.PendingApproval is not null
+                      && session.ToolActivities.Count(activity => activity.ToolName == "read") == 4,
+                _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactRejectsFourExternalReadsAndAdmitsSameSessionSuccessor) + " four pending", TimeSpan.FromSeconds(30)),
+                () => DescribeSession(session));
+
+            var firstRequestId = session.PendingApproval!.RequestId;
+            Assert.Equal(4, GetAuthoritativeInteractionRevisionCount(runtime));
+            Assert.DoesNotContain(sentinels, sentinel => SessionContainsToolOutput(session, sentinel));
+
+            await session.RespondToApprovalAsync(
+                new OpenCodeApprovalDecision(firstRequestId, OpenCodeApprovalReply.Once),
+                AggregateToken);
+
+            Assert.NotNull(session.PendingApproval);
+            Assert.NotEqual(firstRequestId, session.PendingApproval!.RequestId);
+            await WaitUntilAsync(
+                () => GetAuthoritativeInteractionRevisionCount(runtime) == 3
+                      && SessionContainsToolOutput(session, sentinels[0]),
+                _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactRejectsFourExternalReadsAndAdmitsSameSessionSuccessor) + " approved read", TimeSpan.FromSeconds(30)),
+                () => DescribeSession(session));
+            Assert.DoesNotContain(sentinels.Skip(1), sentinel => SessionContainsToolOutput(session, sentinel));
+
+            var rejectedRequestId = session.PendingApproval.RequestId;
+            await session.RespondToApprovalAsync(
+                new OpenCodeApprovalDecision(rejectedRequestId, OpenCodeApprovalReply.Reject),
+                AggregateToken);
+
+            await WaitUntilAsync(
+                () => session.PendingApproval is null
+                      && session.PendingQuestion is null
+                      && session.State == OpenCodeSessionState.Ready
+                      && GetAuthoritativeInteractionRevisionCount(runtime) == 0
+                      && session.ToolActivities.Count(activity => activity.ToolName == "read" && activity.Status == OpenCodeToolStatus.Completed) == 1
+                      && session.ToolActivities.Count(activity => activity.ToolName == "read" && activity.Status == OpenCodeToolStatus.Error) == 3,
+                _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactRejectsFourExternalReadsAndAdmitsSameSessionSuccessor) + " rejected terminal", TimeSpan.FromSeconds(60)),
+                () => DescribeSession(session));
+            Assert.Equal(0, GetAuthoritativeInteractionRevisionCount(runtime));
+            Assert.Contains(session.Messages, message => message.Metadata.FinishReason == "stop");
+            Assert.DoesNotContain(sentinels.Skip(1), sentinel => SessionContainsToolOutput(session, sentinel));
+
+            await session.SubmitAsync(successorPrompt, AggregateToken);
+            await provider.WaitForRequestBodyAsync(
+                body => body.Contains(successorPrompt, StringComparison.Ordinal),
+                _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactRejectsFourExternalReadsAndAdmitsSameSessionSuccessor) + " successor provider", TimeSpan.FromSeconds(60)),
+                AggregateToken);
+            await WaitUntilAsync(
+                () => session.State == OpenCodeSessionState.Ready
+                      && session.Messages.Any(message => message.Parts.OfType<OpenCodeTextMessagePart>()
+                          .Any(part => part.Text.Contains("provider proof reply", StringComparison.Ordinal))),
+                _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactRejectsFourExternalReadsAndAdmitsSameSessionSuccessor) + " successor terminal", TimeSpan.FromSeconds(60)),
+                () => DescribeSession(session));
+            Assert.DoesNotContain(sentinels.Skip(1), sentinel => SessionContainsToolOutput(session, sentinel));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("PATH", originalPath);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", originalDevLaunch);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", originalAssetRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", originalUpstreamRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", originalConfigContent);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", originalConfig);
+            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", originalDisableProjectConfig);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", originalEnvironmentRoot);
+            TryDeleteDirectory(poisonedPathDirectory);
+            TryDeleteDirectory(workspace);
+            TryDeleteDirectory(externalRoot);
+            TryDeleteDirectory(environmentRoot);
+        }
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "RuntimeSidecar")]
+    public Task CustomSidecarArtifactAcceptsActiveRunPromptFollowUpWithFakeProvider()
+    {
+        return RunActiveRunPromptFollowUpProofAsync(
+            nameof(CustomSidecarArtifactAcceptsActiveRunPromptFollowUpWithFakeProvider),
+            includeSecondFollowUp: false);
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "RuntimeSidecar")]
+    public Task CustomSidecarArtifactAcceptsTwoActiveRunPromptFollowUpsWithFakeProvider()
+    {
+        return RunActiveRunPromptFollowUpProofAsync(
+            nameof(CustomSidecarArtifactAcceptsTwoActiveRunPromptFollowUpsWithFakeProvider),
+            includeSecondFollowUp: true);
+    }
+
+    private async Task RunActiveRunPromptFollowUpProofAsync(string testName, bool includeSecondFollowUp)
+    {
+        _aggregateDeadline.Remaining(testName, AggregateSmokeDeadline);
+        var artifactRoot = GetRequiredArtifactRoot(testName);
+
+        var workspace = CreateTemporaryWorkspace(testName);
+        var poisonedPathDirectory = CreatePoisonedOpencodeDirectory();
+        var environmentRoot = CreateTemporaryEnvironmentRoot(testName);
         await using var provider = await OpenAICompatibleCaptureServer.StartAsync();
         var originalPath = Environment.GetEnvironmentVariable("PATH");
         var originalDevLaunch = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH");
@@ -986,39 +1628,41 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
             Environment.SetEnvironmentVariable("OPENCODE_CONFIG", null);
             Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
 
-            _ = await AssertResolvedCustomOverrideSidecarAsync(artifactRoot, poisonedPathDirectory, environmentRoot, nameof(CustomSidecarArtifactAcceptsActiveRunPromptFollowUpWithFakeProvider), AggregateToken);
+            _ = await AssertResolvedCustomOverrideSidecarAsync(artifactRoot, poisonedPathDirectory, environmentRoot, testName, AggregateToken);
 
             await using var session = await OpenCodeRuntime.StartSessionAsync(new OpenCodeRuntimeConfiguration
             {
                 WorkspacePath = workspace,
+                PrivateSidecarStateRoot = GetSidecarEnvironmentRoot(environmentRoot),
                 RestoreLatestAutosaveOnStart = false,
                 PreferredModel = new OpenCodeModelSelection("test", "test-model"),
             }, GetRuntimeStorageRoot(environmentRoot), cancellationToken: AggregateToken);
             var activeRunPromptSession = Assert.IsAssignableFrom<IOpenCodeActiveRunPromptSession>(session);
             var firstPrompt = $"OCA active-run first prompt {Guid.NewGuid():N}";
             var followUpPrompt = $"OCA active-run follow-up prompt {Guid.NewGuid():N}";
+            var secondFollowUpPrompt = $"OCA active-run second follow-up prompt {Guid.NewGuid():N}";
             provider.DelayChatCompletionForBodyContaining(firstPrompt, TimeSpan.FromSeconds(8));
 
             await session.SubmitAsync(firstPrompt, AggregateToken);
 
             await provider.WaitForRequestBodyAsync(
                 body => body.Contains(firstPrompt, StringComparison.Ordinal),
-                _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactAcceptsActiveRunPromptFollowUpWithFakeProvider) + " stage", TimeSpan.FromSeconds(60)), cancellationToken: AggregateToken);
+                _aggregateDeadline.Remaining(testName + " stage", TimeSpan.FromSeconds(60)), cancellationToken: AggregateToken);
             await WaitUntilAsync(
                 () => session.State is OpenCodeSessionState.Running or OpenCodeSessionState.WaitingForTool,
-                _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactAcceptsActiveRunPromptFollowUpWithFakeProvider) + " stage", TimeSpan.FromSeconds(30)),
+                _aggregateDeadline.Remaining(testName + " stage", TimeSpan.FromSeconds(30)),
                 () => DescribeSession(session));
             await WaitUntilAsync(
                 () => session.Messages.Any(message =>
                     message.Role == OpenCodeMessageRole.User
                     && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text.Contains(firstPrompt, StringComparison.Ordinal))),
-                _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactAcceptsActiveRunPromptFollowUpWithFakeProvider) + " stage", TimeSpan.FromSeconds(30)),
+                _aggregateDeadline.Remaining(testName + " stage", TimeSpan.FromSeconds(30)),
                 () => DescribeSession(session));
             Assert.True(session.Capabilities.SupportsActiveRunPromptFollowUp);
             await WaitForSessionConditionAsync(
                 session,
                 () => activeRunPromptSession.CanSubmitActiveRunPrompt,
-                _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactAcceptsActiveRunPromptFollowUpWithFakeProvider) + " stage", TimeSpan.FromSeconds(30)),
+                _aggregateDeadline.Remaining(testName + " stage", TimeSpan.FromSeconds(30)),
                 () => DescribeSession(session));
 
             await activeRunPromptSession.SubmitActiveRunPromptAsync(new OpenCodePromptSubmission(followUpPrompt, Array.Empty<OpenCodePromptAttachment>()));
@@ -1027,14 +1671,42 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
                 () => session.Messages.Any(message =>
                     message.Role == OpenCodeMessageRole.User
                     && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text.Contains(followUpPrompt, StringComparison.Ordinal))),
-                _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactAcceptsActiveRunPromptFollowUpWithFakeProvider) + " stage", TimeSpan.FromSeconds(30)),
+                _aggregateDeadline.Remaining(testName + " stage", TimeSpan.FromSeconds(30)),
                 () => DescribeSession(session));
+
+            if (includeSecondFollowUp)
+            {
+                await WaitForSessionConditionAsync(
+                    session,
+                    () => activeRunPromptSession.CanSubmitActiveRunPrompt,
+                    _aggregateDeadline.Remaining(testName + " stage", TimeSpan.FromSeconds(30)),
+                    () => DescribeSession(session));
+                Assert.NotEqual(OpenCodeSessionState.Ready, session.State);
+                await activeRunPromptSession.SubmitActiveRunPromptAsync(new OpenCodePromptSubmission(secondFollowUpPrompt, Array.Empty<OpenCodePromptAttachment>()));
+                await WaitUntilAsync(
+                    () => session.Messages.Any(message =>
+                        message.Role == OpenCodeMessageRole.User
+                        && message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text.Contains(secondFollowUpPrompt, StringComparison.Ordinal))),
+                    _aggregateDeadline.Remaining(testName + " stage", TimeSpan.FromSeconds(30)),
+                    () => DescribeSession(session));
+            }
+
             var followUpProviderBody = await provider.WaitForRequestBodyAsync(
-                body => body.Contains(followUpPrompt, StringComparison.Ordinal),
-                _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactAcceptsActiveRunPromptFollowUpWithFakeProvider) + " stage", TimeSpan.FromSeconds(60)), cancellationToken: AggregateToken);
+                body => body.Contains(followUpPrompt, StringComparison.Ordinal)
+                    && (!includeSecondFollowUp || body.Contains(secondFollowUpPrompt, StringComparison.Ordinal)),
+                _aggregateDeadline.Remaining(testName + " stage", TimeSpan.FromSeconds(60)), cancellationToken: AggregateToken);
 
             Assert.Contains(followUpPrompt, followUpProviderBody, StringComparison.Ordinal);
-            await WaitUntilAsync(() => session.State == OpenCodeSessionState.Ready, _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactAcceptsActiveRunPromptFollowUpWithFakeProvider) + " stage", TimeSpan.FromSeconds(60)), () => DescribeSession(session));
+            if (includeSecondFollowUp)
+            {
+                Assert.Contains(secondFollowUpPrompt, followUpProviderBody, StringComparison.Ordinal);
+                Assert.True(
+                    followUpProviderBody.IndexOf(followUpPrompt, StringComparison.Ordinal)
+                    < followUpProviderBody.IndexOf(secondFollowUpPrompt, StringComparison.Ordinal));
+                Assert.Equal(1, followUpProviderBody.Split(followUpPrompt, StringSplitOptions.None).Length - 1);
+                Assert.Equal(1, followUpProviderBody.Split(secondFollowUpPrompt, StringSplitOptions.None).Length - 1);
+            }
+            await WaitUntilAsync(() => session.State == OpenCodeSessionState.Ready, _aggregateDeadline.Remaining(testName + " stage", TimeSpan.FromSeconds(60)), () => DescribeSession(session));
         }
         finally
         {
@@ -1057,6 +1729,159 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
 
             TryDeleteDirectory(environmentRoot);
 
+        }
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "RuntimeSidecar")]
+    public async Task CustomSidecarArtifactCompactionReleasesStopAndConvergesAuthoritativeHandoff()
+    {
+        const string testName = nameof(CustomSidecarArtifactCompactionReleasesStopAndConvergesAuthoritativeHandoff);
+        _aggregateDeadline.Remaining(testName, AggregateSmokeDeadline);
+        var artifactRoot = GetRequiredArtifactRoot(testName);
+        var workspace = CreateTemporaryWorkspace(testName);
+        var poisonedPathDirectory = CreatePoisonedOpencodeDirectory();
+        var environmentRoot = CreateTemporaryEnvironmentRoot(testName);
+        await using var provider = await OpenAICompatibleCaptureServer.StartAsync();
+        var originalPath = Environment.GetEnvironmentVariable("PATH");
+        var originalDevLaunch = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH");
+        var originalAssetRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT");
+        var originalUpstreamRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT");
+        var originalConfigContent = Environment.GetEnvironmentVariable("OPENCODE_CONFIG_CONTENT");
+        var originalConfig = Environment.GetEnvironmentVariable("OPENCODE_CONFIG");
+        var originalDisableProjectConfig = Environment.GetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG");
+        var originalEnvironmentRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT");
+
+        try
+        {
+            Environment.SetEnvironmentVariable("PATH", poisonedPathDirectory + Path.PathSeparator + RemoveGlobalNpmBin(originalPath));
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", "0");
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", artifactRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", GetSidecarEnvironmentRoot(environmentRoot));
+            WriteOpenAICompatibleConfig(GetSidecarEnvironmentRoot(environmentRoot), provider.BaseUri);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", null);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", null);
+            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
+
+            _ = await AssertResolvedCustomOverrideSidecarAsync(
+                artifactRoot,
+                poisonedPathDirectory,
+                environmentRoot,
+                testName,
+                AggregateToken);
+            await using var session = await OpenCodeRuntime.StartSessionAsync(
+                new OpenCodeRuntimeConfiguration
+                {
+                    WorkspacePath = workspace,
+                    PrivateSidecarStateRoot = GetSidecarEnvironmentRoot(environmentRoot),
+                    RestoreLatestAutosaveOnStart = false,
+                    PreferredModel = new OpenCodeModelSelection("test", "test-model"),
+                },
+                GetRuntimeStorageRoot(environmentRoot),
+                cancellationToken: AggregateToken);
+            var history = Assert.IsAssignableFrom<IOpenCodeTranscriptHistorySession>(session);
+            var catalog = Assert.IsAssignableFrom<IOpenCodeSessionCatalogSession>(session);
+            var a = $"OCA compact held A {Guid.NewGuid():N}";
+            await session.SubmitAsync(a, AggregateToken);
+            await WaitUntilAsync(
+                () => session.State == OpenCodeSessionState.Ready,
+                _aggregateDeadline.Remaining(testName + " initial", TimeSpan.FromSeconds(60)),
+                () => DescribeSession(session));
+            var baselineMarkers = session.Messages
+                .Where(static message => message.Parts.OfType<OpenCodeCompactionMessagePart>().Any())
+                .Select(static message => message.Id)
+                .ToHashSet(StringComparer.Ordinal);
+            var held = provider.HoldResponses();
+
+            var compact = await ((IOpenCodeRuntimeActionSession)session)
+                .ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Compact, AggregateToken)
+                .WaitAsync(_aggregateDeadline.Remaining(testName + " local start", TimeSpan.FromSeconds(30)));
+            Assert.Equal("Compaction requested.", compact.StatusText);
+            await held.Entered.WaitAsync(_aggregateDeadline.Remaining(testName + " provider entry", TimeSpan.FromSeconds(30)));
+
+            await session.CancelAsync(AggregateToken)
+                .WaitAsync(_aggregateDeadline.Remaining(testName + " abort", TimeSpan.FromSeconds(30)));
+            Assert.False(held.Release.Task.IsCompleted, "Stop must reach /abort while provider completion remains held.");
+            held.Release.TrySetResult();
+
+            await WaitUntilAsync(
+                () => session.State == OpenCodeSessionState.Ready,
+                _aggregateDeadline.Remaining(testName + " compact settle", TimeSpan.FromSeconds(60)),
+                () => DescribeSession(session));
+            await WaitUntilAsync(
+                () => session.Messages.Any(message =>
+                    !baselineMarkers.Contains(message.Id)
+                    && message.Parts.OfType<OpenCodeCompactionMessagePart>().Any()),
+                _aggregateDeadline.Remaining(testName + " stopped marker", TimeSpan.FromSeconds(30)),
+                () => DescribeSession(session));
+            var stoppedMarkers = session.Messages
+                .Where(static message => message.Parts.OfType<OpenCodeCompactionMessagePart>().Any())
+                .Select(static message => message.Id)
+                .ToHashSet(StringComparer.Ordinal);
+            var stoppedRegions = history.TranscriptBaseline.Regions
+                .Select(static region => region.MarkerId)
+                .ToHashSet(StringComparer.Ordinal);
+
+            var completedCompact = await ((IOpenCodeRuntimeActionSession)session)
+                .ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Compact, AggregateToken)
+                .WaitAsync(_aggregateDeadline.Remaining(testName + " completion start", TimeSpan.FromSeconds(30)));
+            Assert.Equal("Compaction requested.", completedCompact.StatusText);
+            await WaitUntilAsync(
+                () => session.State == OpenCodeSessionState.Ready,
+                _aggregateDeadline.Remaining(testName + " completion settle", TimeSpan.FromSeconds(60)),
+                () => DescribeSession(session));
+            await WaitUntilAsync(
+                () => history.TranscriptBaseline.Regions.Any(region => !stoppedRegions.Contains(region.MarkerId)),
+                _aggregateDeadline.Remaining(testName + " region", TimeSpan.FromSeconds(60)),
+                () => DescribeSession(session));
+            var region = Assert.Single(
+                history.TranscriptBaseline.Regions,
+                candidate => !stoppedRegions.Contains(candidate.MarkerId));
+            Assert.DoesNotContain(region.MarkerId, stoppedMarkers);
+            Assert.Contains(session.Messages, message =>
+                message.Id == region.SummaryMessageId
+                && message.Role == OpenCodeMessageRole.Assistant
+                && message.Metadata.IsSummaryMessage
+                && message.Metadata.ParentMessageId == region.MarkerId);
+
+            var b = $"OCA compact later B {Guid.NewGuid():N}";
+            await session.SubmitAsync(b, AggregateToken);
+            await WaitUntilAsync(
+                () => session.Messages.Any(message =>
+                    message.Role == OpenCodeMessageRole.User
+                    && MessageContainsText(message, b)),
+                _aggregateDeadline.Remaining(testName + " B admission", TimeSpan.FromSeconds(30)),
+                () => DescribeSession(session));
+            var bMessage = session.Messages.Single(message =>
+                message.Role == OpenCodeMessageRole.User
+                && MessageContainsText(message, b));
+            await WaitUntilAsync(
+                () => session.Messages.Any(message =>
+                    message.Role == OpenCodeMessageRole.Assistant
+                    && message.Metadata.ParentMessageId == bMessage.Id),
+                _aggregateDeadline.Remaining(testName + " B response", TimeSpan.FromSeconds(60)),
+                () => DescribeSession(session));
+            Assert.Equal(OpenCodeSessionState.Ready, session.State);
+            Assert.Contains(
+                await catalog.ListSessionsAsync(cancellationToken: AggregateToken),
+                item => item.Reference.SessionId == session.SessionId);
+            Assert.Equal(region.MarkerId, Assert.Single(history.TranscriptBaseline.Regions, item => item.MarkerId == region.MarkerId).MarkerId);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("PATH", originalPath);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", originalDevLaunch);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", originalAssetRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", originalUpstreamRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", originalConfigContent);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", originalConfig);
+            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", originalDisableProjectConfig);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", originalEnvironmentRoot);
+            TryDeleteDirectory(poisonedPathDirectory);
+            TryDeleteDirectory(workspace);
+            TryDeleteDirectory(environmentRoot);
         }
     }
 
@@ -1104,6 +1929,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
             runner = await OpenCodeRuntime.StartSessionRunnerAsync(new OpenCodeRuntimeConfiguration
             {
                 WorkspacePath = workspace,
+                PrivateSidecarStateRoot = GetSidecarEnvironmentRoot(environmentRoot),
                 RestoreLatestAutosaveOnStart = false,
                 PreferredModel = new OpenCodeModelSelection("test", "test-model"),
             }, GetRuntimeStorageRoot(environmentRoot), cancellationToken: AggregateToken);
@@ -1221,6 +2047,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
             var configuration = new OpenCodeRuntimeConfiguration
             {
                 WorkspacePath = repoRoot,
+                PrivateSidecarStateRoot = GetSidecarEnvironmentRoot(environmentRoot),
                 CreateSessionOnStart = true,
                 PreferredModel = new OpenCodeModelSelection("test", "test-model"),
             };
@@ -1392,12 +2219,14 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
             var firstConfiguration = new OpenCodeRuntimeConfiguration
             {
                 WorkspacePath = firstWorkspace,
+                PrivateSidecarStateRoot = GetSidecarEnvironmentRoot(environmentRoot),
                 CreateSessionOnStart = true,
                 PreferredModel = new OpenCodeModelSelection("test", "test-model"),
             };
             var secondConfiguration = new OpenCodeRuntimeConfiguration
             {
                 WorkspacePath = secondWorkspace,
+                PrivateSidecarStateRoot = GetSidecarEnvironmentRoot(environmentRoot),
                 CreateSessionOnStart = true,
                 PreferredModel = new OpenCodeModelSelection("test", "test-model"),
             };
@@ -1558,6 +2387,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
             await using (var first = await OpenCodeRuntime.StartSessionAsync(new OpenCodeRuntimeConfiguration
             {
                 WorkspacePath = workspaceRoot,
+                PrivateSidecarStateRoot = GetSidecarEnvironmentRoot(environmentRoot),
                 CreateSessionOnStart = true,
                 RestoreLatestAutosaveOnStart = false,
                 SessionTitle = titleSentinel,
@@ -1598,6 +2428,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
             await using var attached = await OpenCodeRuntime.StartSessionAsync(new OpenCodeRuntimeConfiguration
             {
                 WorkspacePath = workspaceRoot,
+                PrivateSidecarStateRoot = GetSidecarEnvironmentRoot(environmentRoot),
                 ExistingSessionId = createdSessionId,
                 CreateSessionOnStart = false,
                 RestoreLatestAutosaveOnStart = false,
@@ -1681,6 +2512,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
             var configuration = new OpenCodeRuntimeConfiguration
             {
                 WorkspacePath = repoRoot,
+                PrivateSidecarStateRoot = GetSidecarEnvironmentRoot(environmentRoot),
                 RestoreLatestAutosaveOnStart = false,
                 PreferredModel = new OpenCodeModelSelection("test", "test-model"),
             };
@@ -1783,6 +2615,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
             var configuration = new OpenCodeRuntimeConfiguration
             {
                 WorkspacePath = repoRoot,
+                PrivateSidecarStateRoot = GetSidecarEnvironmentRoot(environmentRoot),
                 RestoreLatestAutosaveOnStart = false,
                 PreferredModel = new OpenCodeModelSelection("test", "test-model"),
             };
@@ -1895,6 +2728,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
             var configuration = new OpenCodeRuntimeConfiguration
             {
                 WorkspacePath = repoRoot,
+                PrivateSidecarStateRoot = GetSidecarEnvironmentRoot(environmentRoot),
                 RestoreLatestAutosaveOnStart = false,
                 PreferredModel = new OpenCodeModelSelection("test", "test-model"),
             };
@@ -2001,6 +2835,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
             var configuration = new OpenCodeRuntimeConfiguration
             {
                 WorkspacePath = repoRoot,
+                PrivateSidecarStateRoot = GetSidecarEnvironmentRoot(environmentRoot),
                 RestoreLatestAutosaveOnStart = false,
                 PreferredModel = new OpenCodeModelSelection("test", "test-model"),
             };
@@ -2010,9 +2845,16 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
 
             await session.SubmitAsync(prompt, AggregateToken);
 
-            await provider.WaitForRequestBodyAsync(
-                body => body.Contains(prompt, StringComparison.Ordinal),
-                _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactExposesSemanticTranscriptRows) + " stage", TimeSpan.FromSeconds(60)), cancellationToken: AggregateToken);
+            try
+            {
+                await provider.WaitForRequestBodyAsync(
+                    body => body.Contains(prompt, StringComparison.Ordinal),
+                    _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactExposesSemanticTranscriptRows) + " stage", TimeSpan.FromSeconds(60)), cancellationToken: AggregateToken);
+            }
+            catch (Xunit.Sdk.XunitException exception)
+            {
+                throw new Xunit.Sdk.XunitException($"{exception.Message}; {DescribeSession(session)}");
+            }
             var historySession = Assert.IsAssignableFrom<IOpenCodeTranscriptHistorySession>(session);
             await WaitUntilAsync(() => session.State == OpenCodeSessionState.Ready, _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactExposesSemanticTranscriptRows) + " stage", TimeSpan.FromSeconds(60)));
             await WaitUntilAsync(
@@ -2548,6 +3390,34 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
         }
     }
 
+    private static async Task AssertPersistedToolCallsUniqueAndTerminalAsync(
+        HttpClient client,
+        string sessionId,
+        int expectedCount,
+        CancellationToken cancellationToken)
+    {
+        using var response = await client.GetAsync(
+            $"/session/{Uri.EscapeDataString(sessionId)}/message?limit=100",
+            cancellationToken);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+        var tools = document.RootElement
+            .EnumerateArray()
+            .SelectMany(static message => message.GetProperty("parts").EnumerateArray())
+            .Where(static part => string.Equals(part.GetProperty("type").GetString(), "tool", StringComparison.Ordinal))
+            .Select(static part => new
+            {
+                CallId = part.GetProperty("callID").GetString(),
+                Status = part.GetProperty("state").GetProperty("status").GetString(),
+            })
+            .ToArray();
+
+        Assert.Equal(expectedCount, tools.Length);
+        Assert.All(tools, static tool => Assert.False(string.IsNullOrWhiteSpace(tool.CallId)));
+        Assert.All(tools.GroupBy(static tool => tool.CallId, StringComparer.Ordinal), static group => Assert.Single(group));
+        Assert.DoesNotContain(tools, static tool => tool.Status is "pending" or "running");
+    }
+
     private static async Task AssertMessagePaginationWithoutActiveTaskAsync(
         HttpClient client,
         string scenarioName,
@@ -2641,6 +3511,15 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
         return $"SessionId={session.SessionId}; State={session.State}; Status={session.StatusText}; LastError={session.LastError ?? "<none>"}; Messages={session.Messages.Count}; Tools={session.ToolActivities.Count}";
     }
 
+    private static int GetAuthoritativeInteractionRevisionCount(OpenCodeRuntimeSession session)
+    {
+        var field = typeof(OpenCodeRuntimeSession).GetField(
+            "_interactionRequestRevisions",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        var revisions = Assert.IsAssignableFrom<System.Collections.IDictionary>(field?.GetValue(session));
+        return revisions.Count;
+    }
+
     private static string DescribeSessionWithRefreshTrace(OpenCodeRuntimeSession session)
     {
         var diagnostics = session.ExportDiagnosticSnapshot();
@@ -2697,6 +3576,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
                 {
                     ["name"] = "Test",
                     ["id"] = "test",
+                    ["api"] = new Uri(baseUri, "v1").ToString().TrimEnd('/'),
                     ["env"] = Array.Empty<string>(),
                     ["npm"] = "@ai-sdk/openai-compatible",
                     ["models"] = new Dictionary<string, object?> { ["test-model"] = model },
@@ -2727,6 +3607,54 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
         File.WriteAllText(
             Path.Combine(configDirectory, "opencode.json"),
             BuildOpenAICompatibleConfig(baseUri, buildSteps),
+            Encoding.UTF8);
+    }
+
+    private static void WriteProviderCatalogParityConfig(string sidecarEnvironmentRoot)
+    {
+        var configDirectory = Path.Combine(sidecarEnvironmentRoot, "config");
+        Directory.CreateDirectory(configDirectory);
+        File.WriteAllText(
+            Path.Combine(configDirectory, "opencode.json"),
+            JsonSerializer.Serialize(new Dictionary<string, object?>
+            {
+                ["$schema"] = "https://opencode.ai/config.json",
+                ["enabled_providers"] = new[] { "runtime-catalog" },
+                ["model"] = "runtime-catalog/no-context",
+                ["provider"] = new Dictionary<string, object?>
+                {
+                    ["runtime-catalog"] = new Dictionary<string, object?>
+                    {
+                        ["name"] = "Runtime Catalog",
+                        ["npm"] = "@ai-sdk/openai-compatible",
+                        ["env"] = Array.Empty<string>(),
+                        ["options"] = new Dictionary<string, object?>
+                        {
+                            ["apiKey"] = "fixture-key",
+                            ["baseURL"] = "http://127.0.0.1:1/v1",
+                        },
+                        ["models"] = new Dictionary<string, object?>
+                        {
+                            ["no-context"] = new Dictionary<string, object?>
+                            {
+                                ["name"] = "No Context",
+                                ["reasoning"] = true,
+                                ["tool_call"] = true,
+                            },
+                            ["known-context"] = new Dictionary<string, object?>
+                            {
+                                ["name"] = "Known Context",
+                                ["tool_call"] = true,
+                                ["limit"] = new Dictionary<string, object?>
+                                {
+                                    ["context"] = 64_000,
+                                    ["output"] = 4_096,
+                                },
+                            },
+                        },
+                    },
+                },
+            }),
             Encoding.UTF8);
     }
 
@@ -2923,6 +3851,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
         private TimeSpan _delayedChatCompletionDuration;
         private string? _reasoningBodyNeedle;
         private TaskParityProviderScript? _taskParityScript;
+        private ReadPermissionProviderScript? _readPermissionScript;
 
         private OpenAICompatibleCaptureServer(HttpListener listener, Uri baseUri)
         {
@@ -2999,6 +3928,18 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
             }
 
             return script;
+        }
+
+        public void ConfigureReadPermissionProof(
+            string stopPrompt,
+            string advancePrompt,
+            IReadOnlyList<string> stopPaths,
+            IReadOnlyList<string> advancePaths)
+        {
+            lock (_sync)
+            {
+                _readPermissionScript = new ReadPermissionProviderScript(stopPrompt, advancePrompt, stopPaths, advancePaths);
+            }
         }
 
         public static Task<OpenAICompatibleCaptureServer> StartAsync()
@@ -3173,6 +4114,20 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
                 if (context.Request.HttpMethod.Equals("POST", StringComparison.OrdinalIgnoreCase)
                     && context.Request.Url?.AbsolutePath.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase) == true)
                 {
+                    var readPermissionResponse = ResolveReadPermissionResponse(body);
+                    if (readPermissionResponse is not null)
+                    {
+                        if (readPermissionResponse.ToolCalls is { Count: > 0 } toolCalls)
+                        {
+                            await WriteSseToolCallsAsync(context.Response, toolCalls, _cts.Token).ConfigureAwait(false);
+                        }
+                        else
+                        {
+                            await WriteSseChatCompletionAsync(context.Response, emitReasoning: false, _cts.Token).ConfigureAwait(false);
+                        }
+                        return;
+                    }
+
                     var taskParityResponse = ResolveTaskParityResponse(body);
                     if (taskParityResponse is not null)
                     {
@@ -3245,6 +4200,17 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
             lock (_sync)
             {
                 script = _taskParityScript;
+            }
+
+            return script?.Resolve(body);
+        }
+
+        private ReadPermissionProviderResponse? ResolveReadPermissionResponse(string body)
+        {
+            ReadPermissionProviderScript? script;
+            lock (_sync)
+            {
+                script = _readPermissionScript;
             }
 
             return script?.Resolve(body);
@@ -3370,6 +4336,70 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
                 string.Empty,
             };
             var bytes = Encoding.UTF8.GetBytes(string.Join("\n\n", chunks));
+            response.StatusCode = 200;
+            response.ContentType = "text/event-stream";
+            response.ContentEncoding = Encoding.UTF8;
+            response.ContentLength64 = bytes.Length;
+            await response.OutputStream.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
+            response.Close();
+        }
+
+        private static async Task WriteSseToolCallsAsync(
+            HttpListenerResponse response,
+            IReadOnlyList<ProviderToolCall> calls,
+            CancellationToken cancellationToken)
+        {
+            var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            var roleChunk = JsonSerializer.Serialize(new
+            {
+                id = "chatcmpl-oca-tools",
+                @object = "chat.completion.chunk",
+                created = now,
+                model = "test-model",
+                choices = new[] { new { index = 0, delta = (object)new { role = "assistant" }, finish_reason = (string?)null } },
+            });
+            var toolChunk = JsonSerializer.Serialize(new
+            {
+                id = "chatcmpl-oca-tools",
+                @object = "chat.completion.chunk",
+                created = now,
+                model = "test-model",
+                choices = new[]
+                {
+                    new
+                    {
+                        index = 0,
+                        delta = (object)new
+                        {
+                            tool_calls = calls.Select((call, index) => new
+                            {
+                                index,
+                                id = call.CallId,
+                                type = "function",
+                                function = new { name = call.ToolName, arguments = JsonSerializer.Serialize(call.Arguments) },
+                            }).ToArray(),
+                        },
+                        finish_reason = (string?)null,
+                    },
+                },
+            });
+            var finishChunk = JsonSerializer.Serialize(new
+            {
+                id = "chatcmpl-oca-tools",
+                @object = "chat.completion.chunk",
+                created = now,
+                model = "test-model",
+                choices = new[] { new { index = 0, delta = (object)new { }, finish_reason = "tool_calls" } },
+                usage = new { prompt_tokens = 1, completion_tokens = 1, total_tokens = 2 },
+            });
+            var bytes = Encoding.UTF8.GetBytes(string.Join("\n\n",
+            [
+                $"data: {roleChunk}",
+                $"data: {toolChunk}",
+                $"data: {finishChunk}",
+                "data: [DONE]",
+                string.Empty,
+            ]));
             response.StatusCode = 200;
             response.ContentType = "text/event-stream";
             response.ContentEncoding = Encoding.UTF8;
@@ -3541,4 +4571,70 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
         string? ToolName,
         IReadOnlyDictionary<string, object?>? Arguments,
         Task? WaitForRelease);
+
+    private sealed class ReadPermissionProviderScript(
+        string stopPrompt,
+        string advancePrompt,
+        IReadOnlyList<string> stopPaths,
+        IReadOnlyList<string> advancePaths)
+    {
+        private readonly object _sync = new();
+        private int _stopRequests;
+        private int _advanceRequests;
+
+        public ReadPermissionProviderResponse? Resolve(string body)
+        {
+            lock (_sync)
+            {
+                if (!OffersReadTool(body))
+                {
+                    return null;
+                }
+
+                if (body.Contains(advancePrompt, StringComparison.Ordinal))
+                {
+                    _advanceRequests++;
+                    return _advanceRequests == 1
+                        ? Tools(advancePaths.Select((path, index) => Call($"call_oca_read_advance_{index + 1}", path)).ToArray())
+                        : Text();
+                }
+
+                if (body.Contains(stopPrompt, StringComparison.Ordinal))
+                {
+                    _stopRequests++;
+                    return _stopRequests == 1
+                        ? Tools(stopPaths.Select((path, index) => Call($"call_oca_read_stop_{index + 1}", path)).ToArray())
+                        : Text();
+                }
+
+                return null;
+            }
+        }
+
+        private static bool OffersReadTool(string body)
+        {
+            using var document = JsonDocument.Parse(body);
+            return document.RootElement.TryGetProperty("tools", out var tools)
+                   && tools.ValueKind == JsonValueKind.Array
+                   && tools.EnumerateArray().Any(tool =>
+                       tool.TryGetProperty("function", out var function)
+                       && function.ValueKind == JsonValueKind.Object
+                       && function.TryGetProperty("name", out var name)
+                       && string.Equals(name.GetString(), "read", StringComparison.Ordinal));
+        }
+
+        private static ProviderToolCall Call(string id, string path) =>
+            new(id, "read", new Dictionary<string, object?> { ["filePath"] = path });
+
+        private static ReadPermissionProviderResponse Tools(IReadOnlyList<ProviderToolCall> calls) => new(calls);
+
+        private static ReadPermissionProviderResponse Text() => new(null);
+    }
+
+    private sealed record ProviderToolCall(
+        string CallId,
+        string ToolName,
+        IReadOnlyDictionary<string, object?> Arguments);
+
+    private sealed record ReadPermissionProviderResponse(IReadOnlyList<ProviderToolCall>? ToolCalls);
 }

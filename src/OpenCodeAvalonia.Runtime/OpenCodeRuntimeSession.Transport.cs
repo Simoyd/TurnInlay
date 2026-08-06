@@ -77,12 +77,19 @@ public sealed partial class OpenCodeRuntimeSession
         }
         else
         {
+            var commit = await MutatePublicStateAsync(
+                () =>
+                {
+                    EnsureEventWriteResponseOwnership(writeAdmission);
+                    LastError = errorText;
+                    return true;
+                },
+                cancellationToken).ConfigureAwait(false);
             EnsureEventWriteResponseOwnership(writeAdmission);
-            LastError = errorText;
-            NotifyChanged(
-                OpenCodeSessionChangeKind.Error,
-                writeAdmission.SessionId,
-                writeAdmission.ConnectionOwnership);
+            PublishCommittedProjectionChange(
+                commit.ChangeKind,
+                writeAdmission.ConnectionOwnership,
+                writeAdmission.SessionId);
         }
 
     }
@@ -109,55 +116,265 @@ public sealed partial class OpenCodeRuntimeSession
         }).ConfigureAwait(false);
     }
 
+    private void StartCompactRequest(
+        HttpMethod method,
+        string path,
+        object? body,
+        RuntimeEventWriteAdmission writeAdmission,
+        CancellationToken callerCancellation)
+    {
+        CancellationToken observerAdmission;
+        lock (_compactRequestObserverSync)
+        {
+            if (_compactRequestObserverAdmissionClosed)
+            {
+                throw new InvalidOperationException("The OpenCode Runtime is retiring Compact request observation.");
+            }
+
+            observerAdmission = _compactRequestObserverAdmissionCts.Token;
+        }
+
+        var deadline = new CancellationTokenSource(TransportDeadline, _timeProvider);
+        CancellationTokenSource? lifetime = null;
+        HttpRequestMessage? request = null;
+        try
+        {
+            lifetime = CancellationTokenSource.CreateLinkedTokenSource(
+                callerCancellation,
+                _disposeCts.Token,
+                _mutationAdmissionCts.Token,
+                observerAdmission,
+                deadline.Token);
+            EnsureServerLeaseRunning();
+            request = new HttpRequestMessage(method, path)
+            {
+                Content = body is null ? null : JsonContent.Create(body),
+            };
+
+            Task<HttpResponseMessage> responseTask;
+            lock (_eventLoopSync)
+            {
+                EnsureCurrentEventWritePermitLocked(writeAdmission.SessionId, writeAdmission.ConnectionOwnership);
+                responseTask = _httpClient!.SendAsync(
+                    request,
+                    HttpCompletionOption.ResponseHeadersRead,
+                    lifetime.Token);
+            }
+
+            var observer = ObserveCompactRequestAsync(
+                responseTask,
+                request,
+                deadline,
+                lifetime,
+                observerAdmission,
+                writeAdmission);
+            request = null;
+            lifetime = null;
+            RegisterCompactRequestObserver(observer);
+        }
+        finally
+        {
+            request?.Dispose();
+            lifetime?.Dispose();
+            if (request is not null || lifetime is not null)
+            {
+                deadline.Dispose();
+            }
+        }
+    }
+
+    private async Task ObserveCompactRequestAsync(
+        Task<HttpResponseMessage> responseTask,
+        HttpRequestMessage request,
+        CancellationTokenSource deadline,
+        CancellationTokenSource lifetime,
+        CancellationToken observerAdmission,
+        RuntimeEventWriteAdmission writeAdmission)
+    {
+        HttpResponseMessage? response = null;
+        try
+        {
+            response = await responseTask.ConfigureAwait(false);
+            var statusCode = response.StatusCode;
+            if ((int)statusCode is >= 200 and <= 299)
+            {
+                return;
+            }
+
+            string? body = null;
+            try
+            {
+                body = await ReadBoundedTextAsync(
+                    response.Content,
+                    TransportErrorBodyLimitBytes,
+                    lifetime.Token).ConfigureAwait(false);
+            }
+            catch
+            {
+                // The status is authoritative even when the optional error body is lost.
+            }
+
+            var errorText = CreateCompactRequestErrorText(statusCode, body);
+            await PublishCompactRequestErrorAsync(
+                errorText,
+                writeAdmission,
+                observerAdmission).ConfigureAwait(false);
+        }
+        catch
+        {
+            // No response status is outcome-unknown. Persisted facts and SSE remain authoritative.
+        }
+        finally
+        {
+            response?.Dispose();
+            request.Dispose();
+            lifetime.Dispose();
+            deadline.Dispose();
+        }
+    }
+
+    private string CreateCompactRequestErrorText(HttpStatusCode statusCode, string? body)
+    {
+        var sanitizedBody = OpenCodeSidecarConnectionSecurity.RedactSensitiveText(body, _sidecarCredentials)?.Trim();
+        if (!string.IsNullOrEmpty(sanitizedBody) && sanitizedBody.Length > TransportPublicErrorLimitCharacters)
+        {
+            sanitizedBody = sanitizedBody[..TransportPublicErrorLimitCharacters];
+        }
+
+        return string.IsNullOrEmpty(sanitizedBody)
+            ? string.Format(
+                CultureInfo.InvariantCulture,
+                "OpenCode request failed with status {0}.",
+                (int)statusCode)
+            : string.Format(
+                CultureInfo.InvariantCulture,
+                "OpenCode request failed with status {0}: {1}",
+                (int)statusCode,
+                sanitizedBody);
+    }
+
+    private async Task PublishCompactRequestErrorAsync(
+        string errorText,
+        RuntimeEventWriteAdmission writeAdmission,
+        CancellationToken observerAdmission)
+    {
+        await _eventApplicationLock.WaitAsync(observerAdmission).ConfigureAwait(false);
+        try
+        {
+            await _stateLock.WaitAsync(observerAdmission).ConfigureAwait(false);
+            try
+            {
+                lock (_eventLoopSync)
+                {
+                    EnsureCurrentEventWritePermitLocked(writeAdmission.SessionId, writeAdmission.ConnectionOwnership);
+                    LastError = NormalizeRuntimeOwnedErrorText(errorText);
+                }
+            }
+            finally
+            {
+                _stateLock.Release();
+            }
+
+            NotifyChanged(
+                OpenCodeSessionChangeKind.Error,
+                writeAdmission.SessionId,
+                writeAdmission.ConnectionOwnership);
+        }
+        finally
+        {
+            _eventApplicationLock.Release();
+        }
+    }
+
+    private void RegisterCompactRequestObserver(Task observer)
+    {
+        lock (_compactRequestObserverSync)
+        {
+            _compactRequestObserverDrain = Task.WhenAll(_compactRequestObserverDrain, observer);
+        }
+    }
+
+    // The caller owns _eventApplicationLock so request-error mutation plus notification
+    // either completes before retirement or observes the closed admission.
+    private CompactRequestObserverRetirement RetireCompactRequestObservers()
+    {
+        CancellationTokenSource admission;
+        Task drain;
+        lock (_compactRequestObserverSync)
+        {
+            _compactRequestObserverAdmissionClosed = true;
+            admission = _compactRequestObserverAdmissionCts;
+            drain = _compactRequestObserverDrain;
+        }
+
+        try
+        {
+            admission.Cancel();
+        }
+        catch
+        {
+        }
+        return new CompactRequestObserverRetirement(admission, drain);
+    }
+
+    private void ReplaceCompactRequestObservers(CompactRequestObserverRetirement retirement)
+    {
+        lock (_compactRequestObserverSync)
+        {
+            if (!ReferenceEquals(_compactRequestObserverAdmissionCts, retirement.Admission))
+            {
+                throw new InvalidOperationException("Compact request observer ownership changed during a session transition.");
+            }
+
+            // Keep retired observers in the aggregate drain so a concurrent disposal
+            // cannot tear down transport while an earlier generation is still settling.
+            // New observers still receive only the replacement generation token.
+            _compactRequestObserverDrain = retirement.Drain;
+            _compactRequestObserverAdmissionCts = new CancellationTokenSource();
+            _compactRequestObserverAdmissionClosed = Volatile.Read(ref _disposeStarted) != 0;
+        }
+    }
+
+    private static async Task DrainCompactRequestObserversAsync(CompactRequestObserverRetirement retirement)
+    {
+        try
+        {
+            await retirement.Drain.ConfigureAwait(false);
+        }
+        catch
+        {
+        }
+        finally
+        {
+            retirement.Admission.Dispose();
+        }
+    }
+
+    private sealed record CompactRequestObserverRetirement(CancellationTokenSource Admission, Task Drain);
+
     private async Task<HttpStatusCode> SendAndReturnStatusAsync(
         HttpMethod method,
         string path,
         object? body,
         RuntimeEventWriteAdmission writeAdmission,
+        StagedOperationReceipt dispatchReceipt,
         CancellationToken cancellationToken)
     {
+        var serializedBody = SerializeRequestBody(body);
         return await ExecuteTransportAsync<HttpStatusCode>(cancellationToken, async operationToken =>
         {
             EnsureServerLeaseRunning();
             using var request = new HttpRequestMessage(method, path)
             {
-                Content = body is null ? null : JsonContent.Create(body),
+                Content = CreateSerializedJsonContent(serializedBody),
             };
-            using var response = await SendTransportRequestAsync(request, operationToken, writeAdmission).ConfigureAwait(false);
+            using var response = await SendTransportRequestAsync(request, operationToken, writeAdmission, dispatchReceipt).ConfigureAwait(false);
             EnsureNoRedirect(_httpClient!, request, response, writeAdmission);
             var statusCode = response.StatusCode;
             await EnsureSuccessAsync(response, operationToken, _sidecarCredentials, writeAdmission).ConfigureAwait(false);
             await EnsureBodylessCommitResponseAsync(response, writeAdmission, operationToken).ConfigureAwait(false);
             EnsureEventWriteResponseOwnership(writeAdmission);
             return statusCode;
-        }).ConfigureAwait(false);
-    }
-
-    private async Task<HttpStatusCode?> SendOptionalAndReturnStatusAsync(
-        HttpMethod method,
-        string path,
-        object? body,
-        RuntimeEventWriteAdmission writeAdmission,
-        CancellationToken cancellationToken)
-    {
-        return await ExecuteTransportAsync<HttpStatusCode?>(cancellationToken, async operationToken =>
-        {
-            EnsureServerLeaseRunning();
-            using var request = new HttpRequestMessage(method, path)
-            {
-                Content = body is null ? null : JsonContent.Create(body),
-            };
-            using var response = await SendTransportRequestAsync(request, operationToken, writeAdmission).ConfigureAwait(false);
-            EnsureNoRedirect(_httpClient!, request, response, writeAdmission);
-            if (response.StatusCode == HttpStatusCode.NotFound)
-            {
-                EnsureEventWriteResponseOwnership(writeAdmission);
-                return null;
-            }
-
-            await EnsureSuccessAsync(response, operationToken, writeAdmission).ConfigureAwait(false);
-            EnsureEventWriteResponseOwnership(writeAdmission);
-            return response.StatusCode;
         }).ConfigureAwait(false);
     }
 
@@ -328,7 +545,8 @@ public sealed partial class OpenCodeRuntimeSession
     private async Task<HttpResponseMessage> SendTransportRequestAsync(
         HttpRequestMessage request,
         CancellationToken cancellationToken,
-        RuntimeEventWriteAdmission? writeAdmission = null)
+        RuntimeEventWriteAdmission? writeAdmission = null,
+        StagedOperationReceipt? dispatchReceipt = null)
     {
         var path = request.RequestUri?.OriginalString ?? string.Empty;
         Task<HttpResponseMessage> responseTask;
@@ -343,6 +561,7 @@ public sealed partial class OpenCodeRuntimeSession
                     request,
                     HttpCompletionOption.ResponseHeadersRead,
                     cancellationToken);
+                dispatchReceipt?.MarkDispatched();
             }
         }
         else
@@ -353,6 +572,7 @@ public sealed partial class OpenCodeRuntimeSession
                 request,
                 HttpCompletionOption.ResponseHeadersRead,
                 cancellationToken);
+            dispatchReceipt?.MarkDispatched();
         }
         var response = await responseTask.ConfigureAwait(false);
         try
@@ -393,6 +613,19 @@ public sealed partial class OpenCodeRuntimeSession
             lock (_eventLoopSync)
             {
                 EnsureCurrentEventWritePermitLocked(admission.SessionId, admission.ConnectionOwnership);
+            }
+        }
+    }
+
+    private void EnsureCommittedChangeOwnership(RuntimeEventWriteAdmission admission)
+    {
+        lock (_eventLoopSync)
+        {
+            if (!string.Equals(SessionId, admission.SessionId, StringComparison.Ordinal)
+                || admission.ConnectionOwnership.EventLoopGeneration != _eventLoopGeneration)
+            {
+                throw new InvalidOperationException(
+                    "The committed OpenCode state change belongs to a retired session generation.");
             }
         }
     }
@@ -448,13 +681,7 @@ public sealed partial class OpenCodeRuntimeSession
         RuntimeHttpResponseProfile profile,
         CancellationToken cancellationToken)
     {
-        var mediaType = response.Content.Headers.ContentType?.MediaType;
-        if (string.IsNullOrWhiteSpace(mediaType)
-            || !(string.Equals(mediaType, "application/json", StringComparison.OrdinalIgnoreCase)
-                 || mediaType.EndsWith("+json", StringComparison.OrdinalIgnoreCase)))
-        {
-            throw new InvalidDataException("OpenCode response did not use a JSON content type.");
-        }
+        EnsureJsonResponseContentType(response);
 
         var contentLength = response.Content.Headers.ContentLength;
         if (contentLength.HasValue && contentLength.Value > profile.MaxBytes)
@@ -498,12 +725,61 @@ public sealed partial class OpenCodeRuntimeSession
                 CommentHandling = JsonCommentHandling.Disallow,
                 MaxDepth = profile.MaxDepth,
             });
-            ValidateNoDuplicateResponseJsonProperties(document.RootElement);
-            return document;
+            return ValidateResponseDocument(document);
         }
         catch (DecoderFallbackException ex)
         {
             throw new InvalidDataException("OpenCode response contains invalid UTF-8.", ex);
+        }
+    }
+
+    private static async Task<JsonDocument> ReadCompleteSelectedSidecarTranscriptDocumentAsync(
+        HttpResponseMessage response,
+        CancellationToken cancellationToken)
+    {
+        EnsureJsonResponseContentType(response);
+        var bytes = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            _ = new UTF8Encoding(false, true).GetCharCount(bytes);
+            var document = JsonDocument.Parse(
+                bytes.AsMemory(),
+                new JsonDocumentOptions
+                {
+                    AllowTrailingCommas = false,
+                    CommentHandling = JsonCommentHandling.Disallow,
+                    MaxDepth = int.MaxValue,
+                });
+            return ValidateResponseDocument(document);
+        }
+        catch (DecoderFallbackException ex)
+        {
+            throw new InvalidDataException("OpenCode response contains invalid UTF-8.", ex);
+        }
+    }
+
+    private static void EnsureJsonResponseContentType(HttpResponseMessage response)
+    {
+        var mediaType = response.Content.Headers.ContentType?.MediaType;
+        if (string.IsNullOrWhiteSpace(mediaType)
+            || !(string.Equals(mediaType, "application/json", StringComparison.OrdinalIgnoreCase)
+                 || mediaType.EndsWith("+json", StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new InvalidDataException("OpenCode response did not use a JSON content type.");
+        }
+    }
+
+    private static JsonDocument ValidateResponseDocument(JsonDocument document)
+    {
+        try
+        {
+            ValidateNoDuplicateResponseJsonProperties(document.RootElement);
+            return document;
+        }
+        catch
+        {
+            document.Dispose();
+            throw;
         }
     }
 
@@ -544,6 +820,7 @@ public sealed partial class OpenCodeRuntimeSession
             body,
             _sidecarCredentials,
             writeAdmission: null,
+            dispatchReceipt: null,
             cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
@@ -561,6 +838,26 @@ public sealed partial class OpenCodeRuntimeSession
             body,
             _sidecarCredentials,
             writeAdmission,
+            dispatchReceipt: null,
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<JsonDocument?> SendAndReadOptionalDocumentAsync(
+        HttpMethod method,
+        string path,
+        object? body,
+        RuntimeEventWriteAdmission writeAdmission,
+        StagedOperationReceipt dispatchReceipt,
+        CancellationToken cancellationToken)
+    {
+        return await SendAndReadOptionalDocumentAsync(
+            _httpClient!,
+            method,
+            path,
+            body,
+            _sidecarCredentials,
+            writeAdmission,
+            dispatchReceipt,
             cancellationToken).ConfigureAwait(false);
     }
 
@@ -583,6 +880,7 @@ public sealed partial class OpenCodeRuntimeSession
             null,
             credentials,
             writeAdmission: null,
+            dispatchReceipt: null,
             cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
@@ -593,8 +891,10 @@ public sealed partial class OpenCodeRuntimeSession
         object? body,
         OpenCodeSidecarConnectionCredentials? credentials,
         RuntimeEventWriteAdmission? writeAdmission,
+        StagedOperationReceipt? dispatchReceipt,
         CancellationToken cancellationToken)
     {
+        var serializedBody = SerializeRequestBody(body);
         return await ExecuteTransportAsync(cancellationToken, async operationToken =>
         {
             if (ReferenceEquals(httpClient, _httpClient))
@@ -604,13 +904,13 @@ public sealed partial class OpenCodeRuntimeSession
 
             using var request = new HttpRequestMessage(method, path)
             {
-                Content = body is null ? null : JsonContent.Create(body),
+                Content = CreateSerializedJsonContent(serializedBody),
             };
             using var response = ReferenceEquals(httpClient, _httpClient)
-                ? await SendTransportRequestAsync(request, operationToken, writeAdmission).ConfigureAwait(false)
+                ? await SendTransportRequestAsync(request, operationToken, writeAdmission, dispatchReceipt).ConfigureAwait(false)
                 : await SendUnownedExternalTransportRequestAsync(httpClient, request, operationToken).ConfigureAwait(false);
             EnsureNoRedirect(httpClient, request, response, writeAdmission);
-            if (response.StatusCode == HttpStatusCode.NotFound)
+            if (response.StatusCode == HttpStatusCode.NotFound && dispatchReceipt is null)
             {
                 EnsureEventWriteResponseOwnership(writeAdmission);
                 return null;
@@ -634,6 +934,17 @@ public sealed partial class OpenCodeRuntimeSession
                 throw;
             }
         }).ConfigureAwait(false);
+    }
+
+    private static byte[]? SerializeRequestBody(object? body) =>
+        body is null ? null : JsonSerializer.SerializeToUtf8Bytes(body);
+
+    private static HttpContent? CreateSerializedJsonContent(byte[]? body)
+    {
+        if (body is null) return null;
+        var content = new ByteArrayContent(body);
+        content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
+        return content;
     }
 
     private static async Task<HttpResponseMessage> SendUnownedExternalTransportRequestAsync(
@@ -749,7 +1060,7 @@ public sealed partial class OpenCodeRuntimeSession
     private static RuntimeHttpResponseProfile ResolveResponseProfile(string path)
     {
         var route = path.Split('?', 2)[0];
-        if (route is "/debug/stream-diagnostics" or "/permission" or "/question"
+        if (route is "/permission" or "/question"
             || route.Contains("/context/stage", StringComparison.Ordinal)
             || route.Contains("/todo", StringComparison.Ordinal)
             || route.StartsWith("/find/file", StringComparison.Ordinal))
@@ -801,9 +1112,11 @@ public sealed partial class OpenCodeRuntimeSession
 
     private static void ValidateNoDuplicateResponseJsonProperties(JsonElement element)
     {
-        switch (element.ValueKind)
+        var ancestors = new Stack<ResponseJsonContainerEnumerator>();
+        while (true)
         {
-            case JsonValueKind.Object:
+            ResponseJsonContainerEnumerator children;
+            if (element.ValueKind == JsonValueKind.Object)
             {
                 var names = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var property in element.EnumerateObject())
@@ -812,21 +1125,82 @@ public sealed partial class OpenCodeRuntimeSession
                     {
                         throw new InvalidDataException($"OpenCode response contains duplicate JSON property '{property.Name}'.");
                     }
-
-                    ValidateNoDuplicateResponseJsonProperties(property.Value);
                 }
 
-                break;
+                children = new ResponseJsonContainerEnumerator(element.EnumerateObject());
             }
-            case JsonValueKind.Array:
+            else if (element.ValueKind == JsonValueKind.Array)
             {
-                foreach (var item in element.EnumerateArray())
-                {
-                    ValidateNoDuplicateResponseJsonProperties(item);
-                }
-
-                break;
+                children = new ResponseJsonContainerEnumerator(element.EnumerateArray());
             }
+            else
+            {
+                children = default;
+            }
+
+            if (children.MoveNext(out var child))
+            {
+                ancestors.Push(children);
+                element = child;
+                continue;
+            }
+
+            while (ancestors.TryPop(out var ancestor))
+            {
+                if (ancestor.MoveNext(out child))
+                {
+                    ancestors.Push(ancestor);
+                    element = child;
+                    break;
+                }
+            }
+
+            if (ancestors.Count == 0)
+            {
+                return;
+            }
+        }
+    }
+
+    private struct ResponseJsonContainerEnumerator
+    {
+        private JsonElement.ObjectEnumerator _objectEnumerator;
+        private JsonElement.ArrayEnumerator _arrayEnumerator;
+        private readonly bool _isObject;
+        private readonly bool _hasValue;
+
+        internal ResponseJsonContainerEnumerator(JsonElement.ObjectEnumerator objectEnumerator)
+        {
+            _objectEnumerator = objectEnumerator;
+            _arrayEnumerator = default;
+            _isObject = true;
+            _hasValue = true;
+        }
+
+        internal ResponseJsonContainerEnumerator(JsonElement.ArrayEnumerator arrayEnumerator)
+        {
+            _objectEnumerator = default;
+            _arrayEnumerator = arrayEnumerator;
+            _isObject = false;
+            _hasValue = true;
+        }
+
+        internal bool MoveNext(out JsonElement child)
+        {
+            if (_hasValue && _isObject && _objectEnumerator.MoveNext())
+            {
+                child = _objectEnumerator.Current.Value;
+                return true;
+            }
+
+            if (_hasValue && !_isObject && _arrayEnumerator.MoveNext())
+            {
+                child = _arrayEnumerator.Current;
+                return true;
+            }
+
+            child = default;
+            return false;
         }
     }
 

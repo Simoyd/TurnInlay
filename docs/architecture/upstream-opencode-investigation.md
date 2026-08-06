@@ -1,6 +1,6 @@
 # Upstream OpenCode Investigation
 
-Last updated: 2026-04-28
+Last updated: 2026-08-05
 
 This note captures the concrete findings from step 1 upstream research.
 
@@ -183,6 +183,52 @@ Implication:
 - Todo/task progress is route/event-backed and should remain read-only in OpenCodeAvalonia unless upstream exposes a broader generic task-management contract and this repo makes a separate product-boundary decision.
 - Prompt-to-output projection remains Runtime-owned and fact-derived; app/TUI transcript grouping code still must not be ported into the Avalonia control.
 - Lazy session startup reduces the need for a pre-session readiness upstream seam in the near term, but a runtime-scope capability snapshot would still reduce client-side capability bootstrapping order if upstream adds one later.
+
+### 10. Selected-sidecar historical transcript responses are complete `WithParts` values
+
+Historically verified at then-selected upstream commit `fd6c4532ff4e4400ccf4aa2f2cd9a360cc095745`:
+
+- `packages/opencode/src/server/routes/instance/httpapi/groups/session.ts` declares ordinary message-page success as an array of `SessionV1.WithParts` and exact-message success as one `SessionV1.WithParts`.
+- `packages/opencode/src/server/routes/instance/httpapi/handlers/session.ts` validates an opaque `before` cursor, obtains a complete `MessageV2.page(...)`, and serializes all page items in one JSON response; exact retrieval returns the complete `MessageV2.get(...)` result. Neither route defines a message/response byte, depth, token, property, or node maximum.
+- `packages/opencode/src/cli/cmd/tui/context/sync.tsx` requests and materializes complete 100-message pages.
+- The shared Desktop app path uses `packages/app/src/context/directory-sync.ts` for an initial 80-message page and `packages/app/src/pages/layout.tsx` for 200-message prefetch pages, materializing normal generated-SDK response data rather than a part-range or chunk protocol.
+
+Implication:
+
+- TUI/Desktop code is precedent for complete-page consumption, not product authority for OpenCodeAvalonia UI or shell behavior.
+- For exact `BuiltInCurrentRid` historical ordinary-page and exact-message success responses, the repo-selected sidecar is the compatibility authority. OpenCodeAvalonia keeps its own strict complete validation and typed ownership checks but does not add an aggregate size/complexity profile that can reject an otherwise schema-valid complete selected-sidecar response.
+- OpenCodeAvalonia's fixed 50-message ordinary page is a transport batch with opaque-cursor exhaustion, not a total-history or total-body limit. No adaptive smaller page, truncation, retry-with-less-data, second body store, streamed-part protocol, or upstream source change follows from this precedent.
+- This historical-response finding does not by itself apply to visible-context `noReply`, live SSE envelopes, metadata/catalog, child-task, snapshot, error, Controls presentation, `ManagedWsl`, or host-supplied `ExternalEndpoint` boundaries. The selected live-event precedent is recorded separately below.
+
+### 11. Selected global events are serialized and consumed as complete JSON values
+
+Historically verified at then-selected upstream commit `fd6c4532ff4e4400ccf4aa2f2cd9a360cc095745`:
+
+- `packages/opencode/src/server/routes/instance/httpapi/handlers/global.ts` eagerly subscribes to the global bus, creates one event value, and supplies `JSON.stringify(data)` as the SSE event `data`; it does not define a chunk/part/reference protocol for one logical event.
+- `packages/opencode/src/server/routes/instance/httpapi/groups/global.ts` declares `/global/event` as the typed `GlobalEventSchema`, including complete registered payload properties.
+- `packages/sdk/js/src/v2/gen/core/serverSentEvents.gen.ts` accumulates complete SSE chunks, joins all `data:` lines for one event, parses the resulting JSON value, and only then yields it to the client.
+
+Implication:
+
+- For the exact trusted `BuiltInCurrentRid` acquisition path, the selected sidecar remains the compatibility authority for a complete schema-valid live event. OpenCodeAvalonia retains strict complete UTF-8/SSE/JSON/envelope/duplicate/ownership/routing validation but does not impose its own physical-line, aggregate-event, decoded-code-unit, normalized-memory, or fixed-depth success profile.
+- This is complete-event consumption, not a new chunking, partial-message, body-reference, replay, polling, retry, or fallback protocol. Existing shared-hub subscriber/catalog topology and the sole Runtime reducer remain unchanged.
+- `ManagedWsl`, host-supplied `ExternalEndpoint`, visible-context `noReply` HTTP responses, metadata/catalog, child-task, snapshot, error, and Controls presentation bounds remain independent.
+
+### 12. Permission waits have one Effect owner and one pending-entry settlement owner
+
+Verified at current selected upstream merge `991fec4af71712df630d480b7d9cffa0b90fe85f`, which contains permission-lifecycle integration parent `5d723a91685af30b276268a955576a9a37f39f99`, descending through source `b3b75ad85bd72f47922da996184b27e46a02e531` from v1.18.13 atomic/SDK source `5d9dad8d10c1fa195dcb9d60ccf179aa98a9435f`:
+
+- ordinary, generic MCP, all three MCP-resource callbacks, and reached nested plugin tool callbacks run their exact tool Effect through the callback's existing abort signal; executable ToolRegistry-to-SessionTools proof covers the plugin's nested `ask`, pre-abort, repeated abort, request removal, callback rejection, late-reply NotFound, and absence of post-permission execution;
+- Permission and Question pending maps retain one entry containing the request and its Deferred. Reply/reject/disposal claim or remove that exact entry and settle the Deferred even when observational terminal-event publication is interrupted;
+- rejection-derived tool errors set the processor's existing blocked fact; after tool cleanup, that same cleanup owner persists assistant `finish:"stop"` and completion before `process()` returns `stop`. Blocked rejection has precedence over compaction, while ordinary `tool-calls`, ordinary tool errors, and `continue_loop_on_deny=true` retain continuation behavior;
+- reply events remain observations rather than a second correctness owner, and no EventV2, Runner, processor mirroring, tombstone, timeout, retry, polling, or alternate reducer mechanism is required;
+- production-generated request ids remain the supported model. A removed late/duplicate request is absent or a no-op and cannot act on a successor.
+
+Implication:
+
+- OpenCodeAvalonia Runtime repairs its singular projection from authoritative `/permission` and `/question` route truth after responses and from transcript/status/permission/question truth after Stop. It does not infer waiter completion from SSE or clone upstream pending ownership.
+- Current-RID selected-sidecar proof is required in addition to Bun/source tests because Runtime consumes this exact upstream behavior through the stamped artifact.
+- Exact selected-sidecar proof approves one of four external Reads, rejects the next without Stop, observes one Completed and three Error tools with no unanswered execution, reaches Runtime Ready, and admits a terminal same-session successor.
 
 ## Branch Findings
 

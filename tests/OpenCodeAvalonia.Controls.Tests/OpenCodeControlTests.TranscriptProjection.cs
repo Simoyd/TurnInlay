@@ -687,6 +687,7 @@ public sealed partial class OpenCodeControlTests
 
             window.Show();
             await Task.Delay(100);
+            await WaitForLayoutAsync(2);
 
             var assistant = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "msg-assistant");
             var tool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(assistant)), "Tool");
@@ -3057,11 +3058,12 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitUntilAsync(() => ReadViewModelMessages(control).Count() == 2, TimeSpan.FromSeconds(2));
             var archiveRow = ReadViewModelMessages(control).First();
             var summary = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(archiveRow)), "CompactionSummary");
             InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = summary }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await WaitUntilAsync(() => ReadProperty<IEnumerable<object>>(summary, "Messages").Count() == 5, TimeSpan.FromSeconds(2));
+            await WaitForLayoutAsync(4);
 
             var projected = ReadProperty<IEnumerable<object>>(summary, "Messages").ToArray();
             Assert.Equal("msg-archive-pong-user", ReadProperty<string>(projected[0], "Id"));
@@ -3318,7 +3320,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitUntilAsync(() => ReadViewModelMessages(control).Count() == 3, TimeSpan.FromSeconds(2));
             var topLevelRows = ReadViewModelMessages(control).ToArray();
             Assert.Equal(3, topLevelRows.Length);
             Assert.StartsWith("oca-compacted:", ReadProperty<string>(topLevelRows[0], "Id"), StringComparison.Ordinal);

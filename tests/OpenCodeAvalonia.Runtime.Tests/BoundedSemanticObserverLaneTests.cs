@@ -98,13 +98,15 @@ public sealed class BoundedSemanticObserverLaneTests
     {
         var firstEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var secondDispatched = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var allDispatched = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var observed = new ConcurrentQueue<Notification>();
         var lane = new BoundedSemanticObserverLane<Notification>(
             2,
             static item => item.Key,
             static (_, next) => next,
             item =>
             {
+                observed.Enqueue(item);
                 if (item.Revision == 1)
                 {
                     firstEntered.TrySetResult();
@@ -112,7 +114,10 @@ public sealed class BoundedSemanticObserverLaneTests
                     throw new InvalidOperationException("observer failure");
                 }
 
-                secondDispatched.TrySetResult();
+                if (observed.Count == 3)
+                {
+                    allDispatched.TrySetResult();
+                }
             });
 
         try
@@ -120,12 +125,18 @@ public sealed class BoundedSemanticObserverLaneTests
             lane.Publish(new Notification("first", 1));
             await firstEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
 
-            var dequeued = lane.PublishAndWaitForDequeueAsync(new Notification("second", 2));
-            Assert.False(dequeued.IsCompleted);
+            lane.Publish(new Notification("second", 2));
+            var reservation = lane.ReserveAfterPendingDequeue();
+            Assert.NotNull(reservation);
+            Assert.False(reservation.Dequeued.IsCompleted);
             releaseFirst.TrySetResult();
 
-            await dequeued.WaitAsync(TimeSpan.FromSeconds(3));
-            await secondDispatched.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            await reservation!.Dequeued.WaitAsync(TimeSpan.FromSeconds(3));
+            reservation.Fulfill(new Notification("after-second", 3));
+            await allDispatched.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.Equal(
+                [new Notification("second", 2), new Notification("after-second", 3)],
+                observed.Skip(1));
         }
         finally
         {
@@ -158,14 +169,97 @@ public sealed class BoundedSemanticObserverLaneTests
         {
             lane.Publish(new Notification("first", 1));
             await firstEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
-            var dequeued = lane.PublishAndWaitForDequeueAsync(new Notification("second", 2));
+            var reservation = lane.PublishAndReserveAfterDequeue(new Notification("second", 2));
+            Assert.NotNull(reservation);
 
             lane.Stop();
 
-            await dequeued.WaitAsync(TimeSpan.FromSeconds(3));
+            await reservation!.Dequeued.WaitAsync(TimeSpan.FromSeconds(3));
+            reservation.Release();
             releaseFirst.TrySetResult();
             await Task.Delay(50);
             Assert.Equal([new Notification("first", 1)], observed);
+        }
+        finally
+        {
+            releaseFirst.TrySetResult();
+            lane.Stop();
+        }
+    }
+
+    [Fact]
+    public async Task CompleteDrainsAcceptedSequenceAndRejectsLatePublication()
+    {
+        var observed = new ConcurrentQueue<Notification>();
+        var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var lane = new BoundedSemanticObserverLane<Notification>(
+            4,
+            static item => item.Key,
+            static (_, next) => next,
+            item =>
+            {
+                observed.Enqueue(item);
+                if (observed.Count == 2)
+                {
+                    completed.TrySetResult();
+                }
+            });
+
+        lane.Publish(new Notification("first", 1));
+        lane.Publish(new Notification("second", 2));
+        lane.Complete();
+        lane.Publish(new Notification("late", 3));
+
+        await completed.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal([new Notification("first", 1), new Notification("second", 2)], observed);
+        lane.Stop();
+    }
+
+    [Fact]
+    public async Task ReservationSettlesExactlyOnceAcrossFulfillReleaseAndComplete()
+    {
+        var firstEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reservationSequenceDispatched = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var observed = new ConcurrentQueue<Notification>();
+        var lane = new BoundedSemanticObserverLane<Notification>(
+            2,
+            static item => item.Key,
+            static (_, next) => next,
+            item =>
+            {
+                if (item.Revision == 1)
+                {
+                    firstEntered.TrySetResult();
+                    releaseFirst.Task.GetAwaiter().GetResult();
+                    return;
+                }
+
+                observed.Enqueue(item);
+                if (observed.Count == 2)
+                {
+                    reservationSequenceDispatched.TrySetResult();
+                }
+            });
+
+        try
+        {
+            lane.Publish(new Notification("first", 1));
+            await firstEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            var reservation = lane.PublishAndReserveAfterDequeue(new Notification("reserved", 2));
+            Assert.NotNull(reservation);
+            lane.Complete();
+            releaseFirst.TrySetResult();
+            await reservation!.Dequeued.WaitAsync(TimeSpan.FromSeconds(3));
+
+            reservation.Fulfill(new Notification("after", 3));
+            reservation.Release();
+            reservation.Fulfill(new Notification("duplicate", 4));
+
+            await reservationSequenceDispatched.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.Equal(
+                [new Notification("reserved", 2), new Notification("after", 3)],
+                observed);
         }
         finally
         {

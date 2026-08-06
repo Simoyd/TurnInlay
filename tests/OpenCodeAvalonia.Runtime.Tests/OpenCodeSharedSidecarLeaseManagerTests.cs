@@ -530,6 +530,56 @@ public sealed class OpenCodeSharedSidecarLeaseManagerTests
     }
 
     [Fact]
+    public async Task DistinctPrivateStateRootsUseSeparateProcessesAndLeases()
+    {
+        var factory = new FakeSidecarProcessFactory();
+        var manager = new OpenCodeSharedSidecarLeaseManager(factory);
+        var firstRequest = CreateRequest("workspace-a") with
+        {
+            SidecarEnvironmentRoot = Path.Combine(Path.GetTempPath(), "oca-private-root-a"),
+        };
+        var secondRequest = firstRequest with
+        {
+            SidecarEnvironmentRoot = Path.Combine(Path.GetTempPath(), "oca-private-root-b"),
+        };
+
+        await using var firstLease = await manager.AcquireAsync(firstRequest, CancellationToken.None);
+        await using var secondLease = await manager.AcquireAsync(secondRequest, CancellationToken.None);
+
+        Assert.NotEqual(firstLease.Endpoint, secondLease.Endpoint);
+        Assert.Equal(2, factory.StartCount);
+        Assert.Equal(2, manager.ActiveEntryCount);
+        Assert.Equal(2, factory.Launches.Select(launch => launch.LeaseKey.SidecarEnvironmentRoot).Distinct().Count());
+    }
+
+    [Fact]
+    public async Task EquivalentPrivateStateRootsShareOneProcessAndLeaseIdentity()
+    {
+        var factory = new FakeSidecarProcessFactory();
+        var manager = new OpenCodeSharedSidecarLeaseManager(factory);
+        var canonicalRoot = Path.Combine(Path.GetTempPath(), "oca-private-shared-root");
+        var firstRequest = CreateRequest("workspace-a") with
+        {
+            SidecarEnvironmentRoot = Path.Combine(canonicalRoot, "child", ".."),
+        };
+        var secondRequest = CreateRequest("workspace-b") with
+        {
+            SidecarEnvironmentRoot = canonicalRoot + Path.DirectorySeparatorChar,
+        };
+
+        await using var firstLease = await manager.AcquireAsync(firstRequest, CancellationToken.None);
+        await using var secondLease = await manager.AcquireAsync(secondRequest, CancellationToken.None);
+
+        Assert.Equal(firstLease.Endpoint, secondLease.Endpoint);
+        Assert.Same(firstLease.GlobalEventHub, secondLease.GlobalEventHub);
+        Assert.Equal(1, factory.StartCount);
+        Assert.Equal(1, manager.ActiveEntryCount);
+        Assert.All(
+            factory.Launches,
+            launch => Assert.Equal(Path.GetFullPath(canonicalRoot), launch.LeaseKey.SidecarEnvironmentRoot));
+    }
+
+    [Fact]
     public async Task DifferentPortsStartSeparateProcesses()
     {
         var factory = new FakeSidecarProcessFactory();
@@ -541,24 +591,6 @@ public sealed class OpenCodeSharedSidecarLeaseManagerTests
         Assert.NotEqual(firstLease.Endpoint, secondLease.Endpoint);
         Assert.Equal(2, factory.StartCount);
         Assert.Equal(2, manager.ActiveEntryCount);
-    }
-
-    [Fact]
-    public async Task StreamDiagnosticsLeaseUsesSeparateProcessAndProvenance()
-    {
-        var factory = new FakeSidecarProcessFactory();
-        var manager = new OpenCodeSharedSidecarLeaseManager(factory);
-
-        await using var normalLease = await manager.AcquireAsync(CreateRequest("workspace-a"), CancellationToken.None);
-        await using var diagnosticLease = await manager.AcquireAsync(CreateRequest("workspace-a", streamDiagnosticsEnabled: true), CancellationToken.None);
-
-        Assert.NotEqual(normalLease.Endpoint, diagnosticLease.Endpoint);
-        Assert.Equal(2, factory.StartCount);
-        Assert.False(factory.Launches[0].LeaseKey.StreamDiagnosticsEnabled);
-        Assert.True(factory.Launches[1].LeaseKey.StreamDiagnosticsEnabled);
-        Assert.Equal(OpenCodeRuntimeStreamDiagnostics.SchemaMarker, factory.Launches[1].LeaseKey.StreamDiagnosticsSchemaMarker);
-        Assert.False(normalLease.Provenance!.DiagnosticEnabled);
-        Assert.True(diagnosticLease.Provenance!.DiagnosticEnabled);
     }
 
     [Theory]
@@ -716,15 +748,13 @@ public sealed class OpenCodeSharedSidecarLeaseManagerTests
         await firstLease.DisposeAsync();
     }
 
-    private static OpenCodeSidecarLeaseRequest CreateRequest(string workspace, int port = 0, string hostname = "127.0.0.1", bool streamDiagnosticsEnabled = false)
+    private static OpenCodeSidecarLeaseRequest CreateRequest(string workspace, int port = 0, string hostname = "127.0.0.1")
     {
         return new OpenCodeSidecarLeaseRequest(
             Path.Combine(Path.GetTempPath(), workspace),
             hostname,
             port,
-            PureMode: false,
-            StreamDiagnosticsEnabled: streamDiagnosticsEnabled,
-            StreamDiagnosticsSchemaMarker: OpenCodeRuntimeStreamDiagnostics.SchemaMarker);
+            PureMode: false);
     }
 
     private static OpenCodeSidecarLeaseRequest CreateManagedWslRequest(string linuxWorkspace, string distro)
@@ -737,8 +767,6 @@ public sealed class OpenCodeSharedSidecarLeaseManagerTests
             OpenCodeRuntimeAcquisitionKind.ManagedWsl,
             OpenCodeRuntimeTargetKind.WslDistro,
             distro,
-            StreamDiagnosticsEnabled: false,
-            StreamDiagnosticsSchemaMarker: OpenCodeRuntimeStreamDiagnostics.SchemaMarker,
             ManagedWslStateScope: new OpenCodeManagedWslStateScope("source-dev"));
     }
 
@@ -860,14 +888,13 @@ public sealed class OpenCodeSharedSidecarLeaseManagerTests
                 OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
                 OpenCodeRuntimeSidecarIdentityKind.Dev,
                 OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
-                StreamDiagnosticsEnabled: request.StreamDiagnosticsEnabled,
-                StreamDiagnosticsSchemaMarker: request.StreamDiagnosticsSchemaMarker,
-                "fake-launch-environment");
+                "fake-launch-environment",
+                OpenCodeSharedSidecarLeaseManager.NormalizeSidecarEnvironmentRoot(request));
             var launch = new OpenCodeSidecarLaunch(
                 new ProcessStartInfo("fake-opencode"),
                 "fake sidecar",
                 key,
-                OpenCodeRuntimeDiagnosticSidecarProvenance.Unknown(OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit, request.StreamDiagnosticsSchemaMarker, request.StreamDiagnosticsEnabled),
+                OpenCodeRuntimeDiagnosticSidecarProvenance.Unknown(OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit),
                 OpenCodeSidecarConnectionCredentials.CreateForTesting("fake-user", "fake-password"));
             lock (_sync)
             {

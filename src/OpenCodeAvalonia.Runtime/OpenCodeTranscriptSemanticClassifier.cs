@@ -175,8 +175,7 @@ internal static class OpenCodeTranscriptSemanticClassifier
                     .Select(static part => part.CompactionOwnerMarkerId)
                     .Distinct(StringComparer.Ordinal)
                     .ToArray();
-                if (continuationParts.Any(static part => !part.IsSynthetic)
-                    || owners.Length != 1
+                if (owners.Length != 1
                     || string.IsNullOrWhiteSpace(owners[0])
                     || !string.Equals(owners[0], ownerMarkerId, StringComparison.Ordinal))
                 {

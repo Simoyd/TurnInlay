@@ -30,6 +30,8 @@ public sealed record OpenCodeRuntimeConfiguration
 
     public bool PureMode { get; init; }
 
+    public string? PrivateSidecarStateRoot { get; init; }
+
     public string? PreferredAgent { get; init; }
 
     public OpenCodeModelSelection? PreferredModel { get; init; }
@@ -904,6 +906,8 @@ public sealed record OpenCodeSessionCapabilities
 
     public OpenCodeRuntimeRouteSupport SessionCatalogRouteState { get; init; } = OpenCodeRuntimeRouteSupport.Unknown;
 
+    public OpenCodeRuntimeRouteSupport ProviderCatalogRouteState { get; init; } = OpenCodeRuntimeRouteSupport.Unknown;
+
     public IReadOnlyList<OpenCodeModelOption> AvailableModels { get; init; } = Array.Empty<OpenCodeModelOption>();
 
     public OpenCodeModelSelection? CurrentModel { get; init; }
@@ -952,7 +956,27 @@ public sealed record OpenCodeMessageMetadata(OpenCodeModelSelection? Model, stri
 [JsonDerivedType(typeof(OpenCodeFileMessagePart), "file")]
 [JsonDerivedType(typeof(OpenCodeToolMessagePart), "tool")]
 [JsonDerivedType(typeof(OpenCodeChildSessionMessagePart), "child-session")]
-public abstract record OpenCodeMessagePart;
+public abstract record OpenCodeMessagePart
+{
+    public OpenCodeContinuityProvenance? ServerProvenance { get; init; }
+}
+
+public enum OpenCodeContinuityProvenanceKind
+{
+    CompactionReplay = 0,
+    CompactionContinuation = 1,
+    SubtaskOutput = 2,
+    SubtaskContinuation = 3,
+}
+
+public sealed record OpenCodeContinuityProvenance(
+    OpenCodeContinuityProvenanceKind Kind,
+    string OwnerMessageId)
+{
+    public string? SourceMessageId { get; init; }
+
+    public string? TaskPartId { get; init; }
+}
 
 public sealed record OpenCodeTextMessagePart(string Text, OpenCodeTextFormat Format = OpenCodeTextFormat.PlainText) : OpenCodeMessagePart
 {
@@ -960,28 +984,15 @@ public sealed record OpenCodeTextMessagePart(string Text, OpenCodeTextFormat For
 
     public IReadOnlyDictionary<string, string> Metadata { get; init; } = new Dictionary<string, string>();
 
-    public bool IsCompactionContinue => HasMetadataFlag("compaction_continue");
+    public bool IsCompactionContinue => ServerProvenance?.Kind == OpenCodeContinuityProvenanceKind.CompactionContinuation;
 
-    public bool IsCompactionReplay => HasMetadataFlag("compaction_replay");
+    public bool IsCompactionReplay => ServerProvenance?.Kind == OpenCodeContinuityProvenanceKind.CompactionReplay;
 
-    public string? CompactionReplaySourceMessageId => TryGetMetadataValue("compaction_replay_source_message_id")
-                                                       ?? TryGetMetadataValue("source_message_id");
+    public string? CompactionReplaySourceMessageId => IsCompactionReplay ? ServerProvenance?.SourceMessageId : null;
 
-    public string? CompactionOwnerMarkerId => TryGetMetadataValue("compaction_owner_marker_id");
-
-    private bool HasMetadataFlag(string key)
-    {
-        return Metadata.TryGetValue(key, out var value)
-               && (string.Equals(value, "true", StringComparison.OrdinalIgnoreCase)
-                   || string.Equals(value, "1", StringComparison.Ordinal));
-    }
-
-    private string? TryGetMetadataValue(string key)
-    {
-        return Metadata.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value)
-            ? value
-            : null;
-    }
+    public string? CompactionOwnerMarkerId => IsCompactionContinue || IsCompactionReplay
+        ? ServerProvenance?.OwnerMessageId
+        : null;
 }
 
 public sealed record OpenCodeReasoningMessagePart(string Text, OpenCodeTextFormat Format = OpenCodeTextFormat.PlainText) : OpenCodeMessagePart

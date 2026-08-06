@@ -9,6 +9,38 @@ namespace OpenCodeAvalonia.Runtime.Tests;
 public sealed class OpenCodeSidecarConnectionSecurityTests
 {
     [Fact]
+    public void BuiltInPrivateStateOverrideIsNormalizedAndOwnsLeaseIdentity()
+    {
+        var overrideRoot = Path.Combine(Path.GetTempPath(), "oca-private-state", "..", "oca-private-state", "profile");
+        var request = new OpenCodeSidecarLeaseRequest(
+            Path.GetTempPath(),
+            "localhost",
+            0,
+            PureMode: false,
+            SidecarEnvironmentRoot: $"  {overrideRoot}  ");
+
+        var normalized = OpenCodeSidecarConnectionSecurity.NormalizeBuiltInRequest(request);
+        var alternate = OpenCodeSidecarConnectionSecurity.NormalizeBuiltInRequest(
+            request with { SidecarEnvironmentRoot = Path.Combine(Path.GetTempPath(), "oca-private-state", "other") });
+        var key = OpenCodeSidecarLeaseKeyFactory.Create(
+            normalized,
+            "selected-sidecar",
+            OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
+            OpenCodeRuntimeSidecarIdentityKind.Dev,
+            OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit);
+        var alternateKey = OpenCodeSidecarLeaseKeyFactory.Create(
+            alternate,
+            "selected-sidecar",
+            OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
+            OpenCodeRuntimeSidecarIdentityKind.Dev,
+            OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit);
+
+        Assert.Equal(Path.GetFullPath(overrideRoot), normalized.SidecarEnvironmentRoot);
+        Assert.Equal(normalized.SidecarEnvironmentRoot, key.SidecarEnvironmentRoot);
+        Assert.NotEqual(key, alternateKey);
+    }
+
+    [Fact]
     public async Task ProductionHttpClientDoesNotFollow307OrForwardPostBody()
     {
         using var source = new TcpListener(IPAddress.Loopback, 0);
@@ -231,10 +263,8 @@ public sealed class OpenCodeSidecarConnectionSecurityTests
                 OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
                 OpenCodeRuntimeSidecarIdentityKind.Dev,
                 OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
-                StreamDiagnosticsEnabled: false,
-                StreamDiagnosticsSchemaMarker: OpenCodeRuntimeStreamDiagnostics.SchemaMarker,
                 "credential-echo-test"),
-            OpenCodeRuntimeDiagnosticSidecarProvenance.Unknown(OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit, OpenCodeRuntimeStreamDiagnostics.SchemaMarker, false),
+            OpenCodeRuntimeDiagnosticSidecarProvenance.Unknown(OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit),
             credentials);
 
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(

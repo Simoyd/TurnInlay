@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
+using OpenCodeAvalonia.Core;
 
 namespace OpenCodeAvalonia.Runtime;
 
@@ -74,7 +75,6 @@ internal static class OpenCodeSidecarConnectionSecurity
         "OPENCODE_AVALONIA_MANAGED_WSL_STATE_LAYOUT_VERSION",
         "OPENCODE_AVALONIA_MANAGED_WSL_STATE_ENVIRONMENT_ROOT_HASH",
         "OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT",
-        OpenCodeRuntimeStreamDiagnostics.EnvironmentVariableName,
         "OPENCODE_AVALONIA_UPSTREAM_ROOT",
         "OPENCODE_AVALONIA_WSL_LINUX_SIDECAR_PATH",
         "OPENCODE_AVALONIA_WSL_PACKAGE_ASSET_ROOT",
@@ -98,7 +98,26 @@ internal static class OpenCodeSidecarConnectionSecurity
         {
             Hostname = NormalizeBuiltInHostname(request.Hostname),
             Port = ValidatePort(request.Port),
+            SidecarEnvironmentRoot = request.AcquisitionKind == OpenCodeRuntimeAcquisitionKind.BuiltInCurrentRid
+                ? ResolvePrivateSidecarStateRoot(request.SidecarEnvironmentRoot)
+                : request.SidecarEnvironmentRoot,
         };
+    }
+
+    internal static string ResolvePrivateSidecarStateRoot(string? approvedOverride)
+    {
+        if (!string.IsNullOrWhiteSpace(approvedOverride))
+        {
+            return Path.GetFullPath(approvedOverride.Trim());
+        }
+
+        var privateDataRoot = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (string.IsNullOrWhiteSpace(privateDataRoot))
+        {
+            privateDataRoot = Path.GetTempPath();
+        }
+
+        return Path.GetFullPath(Path.Combine(privateDataRoot, "OpenCodeAvalonia", "sidecar-state"));
     }
 
     public static Uri ValidateBuiltInEndpoint(Uri endpoint, string configuredHostname, int configuredPort)

@@ -45,6 +45,7 @@ public partial class OpenCodeControl
         {
             await EnsureAutomaticStartupAsync().ConfigureAwait(false);
         }
+        var isExactCompactCommand = IsExactEnabledCompactCommand(text);
 
         var restoreSubmittedDraft = false;
         var restoreVersion = 0L;
@@ -56,7 +57,14 @@ public partial class OpenCodeControl
             }
 
             restoreSubmittedDraft = true;
-            ClearSubmittedComposerDraft();
+            if (isExactCompactCommand)
+            {
+                ClearSubmittedComposerCommandText();
+            }
+            else
+            {
+                ClearSubmittedComposerDraft();
+            }
             restoreVersion = _composerDraftVersion;
         });
 
@@ -68,7 +76,17 @@ public partial class OpenCodeControl
         {
             if (restoreSubmittedDraft)
             {
-                await Dispatcher.UIThread.InvokeAsync(() => RestoreSubmittedComposerDraftIfUnchanged(submittedDraft, restoreVersion));
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    if (isExactCompactCommand)
+                    {
+                        RestoreSubmittedComposerCommandTextIfUnchanged(submittedDraft.Text, restoreVersion);
+                    }
+                    else
+                    {
+                        RestoreSubmittedComposerDraftIfUnchanged(submittedDraft, restoreVersion);
+                    }
+                });
             }
             throw;
         }
@@ -88,6 +106,27 @@ public partial class OpenCodeControl
         _composerTextBox.Text = string.Empty;
         ClearComposerAttachments();
         ClearComposerSuggestions();
+        ResetPromptHistoryNavigation();
+    }
+
+    private void ClearSubmittedComposerCommandText()
+    {
+        _composerTextBox.Text = string.Empty;
+        ClearComposerSuggestions();
+        ResetPromptHistoryNavigation();
+    }
+
+    private void RestoreSubmittedComposerCommandTextIfUnchanged(string text, long restoreVersion)
+    {
+        if (_composerDraftVersion != restoreVersion)
+        {
+            return;
+        }
+
+        _composerTextBox.Text = text;
+        _composerTextBox.CaretIndex = text.Length;
+        _composerTextBox.SelectionStart = text.Length;
+        _composerTextBox.SelectionEnd = text.Length;
         ResetPromptHistoryNavigation();
     }
 
@@ -1502,7 +1541,14 @@ public partial class OpenCodeControl
         var submittedDraft = CaptureComposerDraft();
         await RunOnUiThreadAsync(() =>
         {
-            ClearSubmittedComposerDraft();
+            if (IsCompactRuntimeAction(action))
+            {
+                ClearSubmittedComposerCommandText();
+            }
+            else
+            {
+                ClearSubmittedComposerDraft();
+            }
             _composerTextBox.Focus();
         });
         var restoreVersion = _composerDraftVersion;
@@ -1513,9 +1559,32 @@ public partial class OpenCodeControl
         }
         catch
         {
-            await Dispatcher.UIThread.InvokeAsync(() => RestoreSubmittedComposerDraftIfUnchanged(submittedDraft, restoreVersion));
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (IsCompactRuntimeAction(action))
+                {
+                    RestoreSubmittedComposerCommandTextIfUnchanged(submittedDraft.Text, restoreVersion);
+                }
+                else
+                {
+                    RestoreSubmittedComposerDraftIfUnchanged(submittedDraft, restoreVersion);
+                }
+            });
             throw;
         }
+    }
+
+    private bool IsExactEnabledCompactCommand(string text)
+    {
+        return TryParseSlashCommandInput(text, out var commandName, out var arguments)
+            && string.IsNullOrWhiteSpace(arguments)
+            && TryGetEnabledRuntimeActionCommand(commandName, out var option, out _)
+            && IsCompactRuntimeAction(option.Kind);
+    }
+
+    private static bool IsCompactRuntimeAction(OpenCodeRuntimeActionKind action)
+    {
+        return action == OpenCodeRuntimeActionKind.Compact;
     }
 
     private async Task ExecuteSelectedControlBuiltinCommandTransactionAsync(ControlBuiltinCommandKind kind)
