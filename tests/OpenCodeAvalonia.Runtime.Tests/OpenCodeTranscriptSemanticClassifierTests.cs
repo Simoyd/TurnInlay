@@ -1,3 +1,5 @@
+using System.Reflection;
+using System.Text.Json;
 using OpenCodeAvalonia.Core;
 using OpenCodeAvalonia.Runtime;
 
@@ -27,6 +29,63 @@ public sealed class OpenCodeTranscriptSemanticClassifierTests
         Assert.Null(part.CompactionOwnerMarkerId);
         Assert.Null(part.CompactionReplaySourceMessageId);
         Assert.Equal("ordinary metadata remains available", part.Metadata["label"]);
+
+        var message = Message("msg-forged", OpenCodeMessageRole.User, parts: [part]);
+        var row = Assert.Single(OpenCodeTranscriptSemanticClassifier.Classify(
+            [message],
+            PartIds([message]),
+            "msg-marker",
+            null,
+            null,
+            null));
+        Assert.Equal(OpenCodeTranscriptSemanticRowKind.Ordinary, row.Kind);
+        Assert.Same(part, Assert.Single(row.Message.Parts));
+    }
+
+    [Theory]
+    [InlineData("true")]
+    [InlineData("false")]
+    [InlineData("absent")]
+    public void JsonParsedTypedCompactionContinuationIsProtocolOwnedRegardlessOfSyntheticPresentation(string scenario)
+    {
+        object part = scenario switch
+        {
+            "true" => new
+            {
+                type = "text",
+                text = "continue",
+                synthetic = true,
+                serverProvenance = new { type = "compaction-continuation", ownerMessageID = "msg-marker" },
+            },
+            "false" => new
+            {
+                type = "text",
+                text = "continue",
+                synthetic = false,
+                serverProvenance = new { type = "compaction-continuation", ownerMessageID = "msg-marker" },
+            },
+            "absent" => new
+            {
+                type = "text",
+                text = "continue",
+                serverProvenance = new { type = "compaction-continuation", ownerMessageID = "msg-marker" },
+            },
+            _ => throw new InvalidOperationException($"Unknown scenario {scenario}."),
+        };
+        var parsed = Assert.IsType<OpenCodeTextMessagePart>(ParseProtocolMessagePart(part));
+        var message = Message("msg-continuation", OpenCodeMessageRole.User, parts: [parsed]);
+
+        var rows = OpenCodeTranscriptSemanticClassifier.Classify(
+            [message],
+            PartIds([message]),
+            "msg-marker",
+            null,
+            null,
+            null);
+
+        Assert.Equal(scenario == "true", parsed.IsSynthetic);
+        Assert.True(parsed.IsCompactionContinue);
+        Assert.Empty(rows);
     }
 
     [Fact]
@@ -526,6 +585,24 @@ public sealed class OpenCodeTranscriptSemanticClassifierTests
     }
 
     private static OpenCodeTextMessagePart Text(string text) => new(text);
+
+    private static OpenCodeMessagePart ParseProtocolMessagePart(object part)
+    {
+        var method = typeof(OpenCodeRuntimeSession).GetMethod(
+            "TryParseMessagePart",
+            BindingFlags.Static | BindingFlags.NonPublic);
+        Assert.NotNull(method);
+        var arguments = new object?[]
+        {
+            JsonSerializer.SerializeToElement(part),
+            OpenCodeTextFormat.PlainText,
+            "msg-source",
+            null,
+        };
+
+        Assert.True(Assert.IsType<bool>(method.Invoke(null, arguments)));
+        return Assert.IsAssignableFrom<OpenCodeMessagePart>(arguments[3]);
+    }
 
     private static Dictionary<string, List<string>> PartIds(IEnumerable<OpenCodeMessage> messages) =>
         messages.ToDictionary(

@@ -1,13 +1,13 @@
 # Compaction Command Lifecycle Parity And Ordering Plan
 
 Date: 2026-07-28; updated 2026-08-06
-Phase: Plan v8 strategy-generation-6 integration-generation-1 logical-attempt-2 QA repair, exact artifact, validation, and local handoff complete; final additive evidence commit identity is reported externally
-Planning confidence: the coordinator-admitted SUBTRACT route is unchanged; both obsolete metadata-authority reads are removed, all admitted proof gaps are closed, and upstream/parent focused, affected, artifact, risk, all-slow, rebuild, fast, and hygiene gates have passed
-Next action: retain the clean local worktree and commits for separately authorized publication closeout; no push, remote integration, root sync, cleanup, Windows interop, GUI, or provider launch was performed
+Phase: Plan v8 strategy-generation-7 logical-attempt-1 QA repair; upstream repair and aligned parent prevalidation candidate committed, exact artifact/final validation pending
+Planning confidence: investigation barrier 2 admitted a materially different SUBTRACT route that removes writable `synthetic` as a continuity co-authority, aligns legacy read/plugin write typing, and adds three-state causal proof without adding another owner or path
+Next action: provision the exact `linux-x64` artifact, complete risk/all-slow/rebuild/fast/hygiene proof, and reconcile final evidence; publication remains prohibited
 Parent baseline: `c18e80b6bb413d243e25c654f3646c847e16d386`
 Selected upstream baseline/gitlink: `fd6c4532ff4e4400ccf4aa2f2cd9a360cc095745`
-Current selected upstream commit/gitlink: additive QA repair `7572027020a751437d51465831ef4e06a8a37b83` (tree `ab65ede87201de1f7b9a64725615f732b2f9f0d4`) on local branch `avalonia/compaction-lifecycle-ordering`, with parent `bb33ea685b79327f67b06acb1e9f76efc956a661`
-Final upstream proof commits: `93c1dcb654134327ca198f35a1e74440d5bd69c7`, `9d6d26cc91a0921e499556d9f38f00aaf3133f23`, `8eebef0d4195fc50afe6a1a0c25f31cd226cb74f`, historical failed strategy-generation-5 repair `81e6b3591d3bb3c28c925a824d75b1e84e9cb1e9`, selected strategy-generation-6 repair `905ea97fefc62b70433a32ea0bece598acaf76a2`, integration merge `c1ca7844d0f2062c40c2c9e869a736760f1d0740`, additive projection-test repair `bb33ea685b79327f67b06acb1e9f76efc956a661`, and typed-authority/proof repair `7572027020a751437d51465831ef4e06a8a37b83`
+Current selected upstream commit/gitlink: additive strategy-generation-7 repair `86e3fc0b15102e91c9a9006aa0b52871311b15c1` (tree `1f6121fc402a4ecc78fbf139201945945c22322d`) on local branch `avalonia/compaction-lifecycle-ordering`, with parent `7572027020a751437d51465831ef4e06a8a37b83`
+Final upstream proof commits: `93c1dcb654134327ca198f35a1e74440d5bd69c7`, `9d6d26cc91a0921e499556d9f38f00aaf3133f23`, `8eebef0d4195fc50afe6a1a0c25f31cd226cb74f`, historical failed strategy-generation-5 repair `81e6b3591d3bb3c28c925a824d75b1e84e9cb1e9`, selected strategy-generation-6 repair `905ea97fefc62b70433a32ea0bece598acaf76a2`, integration merge `c1ca7844d0f2062c40c2c9e869a736760f1d0740`, additive projection-test repair `bb33ea685b79327f67b06acb1e9f76efc956a661`, typed-authority/proof repair `7572027020a751437d51465831ef4e06a8a37b83`, and synthetic-co-authority/type repair `86e3fc0b15102e91c9a9006aa0b52871311b15c1`
 Plan v8 SHA-256 before final trust-boundary follow-up: `e67c736ef9556e7df65fc36cda2743126e750a6f8e813c29fad712f923dc53ce`
 Parent prevalidation candidate: `302a57c7ad380d7a74a64fd2568cd0969979b1ed`
 Validated parent product/evidence commit: `646b8d2ebcbcfd5f3011114603a27bc8bd0e6ea3` (after lifecycle/test repair `391723f797a823882216c044947db3052eb0afe5`)
@@ -642,3 +642,61 @@ All executable tests, artifact builds, documentation validation, cleanup verific
 | Windows UI/ManagedWsl lifecycle | operator-owned and not run from WSL | none | report `not run`; no Windows/visual claim |
 | Provider/LLM judgment and GUI launch | not required and not run | none | deterministic fixtures/artifact only |
 | Publication, remote integration, root sync, cleanup | prohibited/not requested; local-only gitlink is intentional | none | retain worktree; separately authorized closeout only |
+
+## Strategy Generation 7 QA Repair — Logical Attempt 1
+
+### Failure, Investigation Barrier, And Selected Strategy
+
+- The integration-generation-1 logical-attempt-2 owner canonically claimed the whole packet and proof inventory complete. A subsequent complete review directly disproved the same typed-provenance-only invariant a second time: repaired catalog and Copilot consumers still required writable `synthetic`, the parent transcript classifier had the same co-authority sibling, and the legacy root SDK read type omitted the persisted provenance field.
+- Integration generation 1 therefore retains two counted completion/review disproofs. Lifetime history retains strategy-generation-5's two plugin disproofs, investigation barrier 1, and investigation barrier 2. The coordinator admitted a materially different **SUBTRACT** route as strategy generation 7, logical attempt 1, within-generation counted failures 0; this QA owner applied no independent counter increment or reset.
+- Selected causal signature: four-variant typed `serverProvenance` plus canonical owner/source/task/type/direction links is the sole continuity role/ownership authority. `synthetic` and metadata remain writable presentation/audience data. Public prompt/update and plugin writable surfaces cannot author provenance; trusted update preserves stored provenance. Model projection, compaction catalog, Copilot, parent parser/classifier, fork/export/import/share, and generated read clients consume the typed role. Existing malformed/dangling/cross-session/wrong-target/direction validation remains fail closed; missing provenance remains ordinary.
+- The focused falsifier requires one valid typed compaction continuation with `synthetic` true, false, or absent to remain owner-adjacent in model input, excluded from semantic catalog counts, Copilot agent-initiated, and hidden as parent protocol continuity. Synthetic/metadata without provenance establishes none of those roles.
+- Reduction Check: **not-triggered**. The repair deletes three qualifications/casts, aligns existing type surfaces, and adds causal proof. It introduces no endpoint, protocol, migration, compatibility reader, fallback, state machine, owner, worker, retry, polling, timeout, technical limit, or alternate path.
+
+### Complete Authority And Sibling Closure
+
+- Preserved producers and protected boundaries: four persisted variants; internal compaction/Subtask producers; prompt/create/update provenance exclusion; trusted update preservation; pre/post plugin stripping; model projection; fork/export/import/share; v2 read/input/update types; Runner/lifecycle; parent strict parser; and exact parent/sidecar integration.
+- Repaired co-authority instances: `packages/core/src/session/compaction-region.ts`, GitHub Copilot continuation initiator classification, and `OpenCodeTranscriptSemanticClassifier`. All three now classify from typed continuation provenance regardless of `synthetic` presentation.
+- Repaired generated/type sibling: legacy root SDK TextPart/ToolPart reads expose the same four-variant `ContinuityProvenance` as v2. Legacy/v2 prompt and update inputs remain provenance-free. Plugin `chat.message`, `command.execute.before`, and `experimental.chat.messages.transform` writable parts use the existing provenance-free `MutablePart` projection. Copilot reads the generated field directly without an assertion cast.
+- Production legacy owner-key scans are empty in upstream Core/OpenCode and parent `src/`. Remaining legacy keys are negative fixtures only. Parent synthetic checks that remain are presentation/user-authored/visible-text filters and independently exclude typed protocol roles; they do not establish continuity ownership.
+- Sibling search is complete for the investigation-provided root mechanism: TextPart and ToolPart are the complete persisted/read provenance-bearing part kinds, and no additional production synthetic-qualified continuity consumer was found.
+
+### Upstream Implementation, Earliest Proof, And Failure/Rerun Record
+
+- Upstream additive commit `86e3fc0b15102e91c9a9006aa0b52871311b15c1` (tree `1f6121fc402a4ecc78fbf139201945945c22322d`, parent `7572027020a751437d51465831ef4e06a8a37b83`) records nine changed source/generated/test files on local `avalonia/compaction-lifecycle-ordering`; the tree is clean and local-only.
+- Earliest production-boundary proof passed: compaction catalog `1/1`; generated-v2 public update `1/1`; JSON export/import `1/1`; model/schema `5/5`; Copilot `8/8`. Parent production parser/classifier passed `24/24`.
+- Public update proof persists a completed typed continuation, mutates `synthetic` to false and then omits it through the actual generated v2 endpoint, and verifies preserved stored provenance, owner-adjacent model projection, and unchanged semantic catalog exclusion after each update.
+- Import proof JSON-round-trips valid false/absent continuation variants and verifies typed model adjacency. Existing all-variant fork/export/import/share, malformed discriminator, dangling/cross-session owner, wrong target, invalid direction, and legacy-absence coverage remains in the affected aggregate.
+- The first import extension attempted to mutate and re-import the same persisted identity and correctly failed collision validation. Test-local delete-and-reimport cycles now exercise false and absent JSON variants without weakening collision validation; the exact test then passed.
+- The first OpenCode typecheck found that the expanded endpoint test directly yielded the existing Database service without listing it in the test effect-context union. Adding that existing service node to the test context repaired only harness typing; Core/OpenCode/plugin/SDK/app package typechecks passed.
+- The serialized affected upstream aggregate passed `264` with `2` platform skips and zero failures across Copilot, MessageV2, prompt/A→M→B, compaction/plugin conversion, session/fork/import, generated endpoint, ShareNext, Runner/lifecycle, and processor suites. Post-format MessageV2 plus endpoint rerun passed `65/65`. Reached Core projector/migration proof passed `25/25`.
+- A deliberately broader complete Core run passed `1088` and failed two unrelated CatalogV2 availability tests with Effect interruption; exact-name rerun reproduced both. The task changed neither catalog state/finalization nor those tests, and the directly reached projector/migration set passed. This extra non-required broad result remains recorded rather than being relabeled as task proof or expanding the admitted mechanism.
+- The canonical SDK generator ran twice with identical intended whole-diff digest `ed97ab70f30c213257b0fe0fb95971f8b1ace6e039f86a8eb9f80bad2a5754e9`; it did not erase the frozen legacy read alignment. Prettier initially found two test files, write/check repaired them, and final changed-file formatting passed.
+- The final monorepo typecheck passed `30/30` tasks. Upstream diff whitespace, unresolved index, conflict marker, production co-authority/legacy-key, generated read/write shape, and sanitized secret checks passed before commit.
+- Aligned parent prevalidation passed Runtime compaction/provenance/classifier `43/43`, Controls Composer `74/74`, deterministic LiveSmoke compaction `7/7`, and Runtime-test project compile with zero warnings/errors. The candidate records the exact gitlink, resolver/SidecarEnsure pins, classifier/test repair, current docs/decisions, plan, and routing; its commit identity is reported externally because a commit cannot embed its own SHA.
+
+### Strategy Generation 7 Flat Done Ledger
+
+- [x] Re-read repository/upstream authority and complete designated Plan v8; verify exact clean retained parent/upstream branches, trees, gitlink, and sole sequential ownership.
+- [x] Reconfirm the complete three-instance synthetic co-authority scan plus stale legacy SDK/plugin writable type sibling before mutation.
+- [x] Remove all three synthetic continuity qualifications and the Copilot assertion cast without adding another path or owner.
+- [x] Align legacy Text/Tool read provenance and all plugin writable part outputs while preserving provenance-free prompt/update inputs and runtime strip defenses.
+- [x] Add true/false/absent catalog, model, Copilot, import, generated-endpoint, parent parser/classifier, forged metadata/synthetic, and compile-time generated/plugin shape proof.
+- [x] Regress fork/export/import/share, all four provenance variants, A→M→B, Runner/lifecycle, prompt_async, malicious prompt/compaction conversion, and affected siblings.
+- [x] Pass affected package and monorepo typechecks, two-pass generator stability, formatting, reached Core tests, and upstream hygiene.
+- [x] Create the clean additive upstream strategy-generation-7 commit.
+- [x] Commit aligned parent classifier/tests/gitlink/pins/current docs/plan candidate before provisioning; exact identity is reported externally.
+- [ ] Force-provision and identity-record the exact committed `linux-x64` artifact.
+- [ ] Pass focused parent, SidecarEnsure/resolver/gitlink, RuntimeSidecar, RuntimeLifecycle, RuntimeReconnect, BuildIntegration, all-slow, zero-warning rebuild, canonical fast, and final hygiene proof.
+- [ ] Reconcile exact artifact/failure/evidence ledgers and create the final additive parent handoff commit if needed.
+
+### Strategy Generation 7 Manual Blocker And Bypass Ledger
+
+| Item | Status | Bypass | Required later disposition |
+| --- | --- | --- | --- |
+| Typed continuity authority and generated contract repair | complete and locally committed upstream | none | complete |
+| Upstream proof closure | focused/affected/typecheck/generator/format/hygiene passed; unrelated extra Core failures recorded separately | none | complete |
+| Parent identity and exact current-RID artifact | aligned parent candidate and prevalidation complete; exact artifact pending | none | force-provision and prove exact artifact |
+| Windows UI/ManagedWsl lifecycle | operator-owned and not run from WSL | none | report `not run`; no Windows/visual claim |
+| Provider/LLM judgment and GUI launch | prohibited/not required and not run | none | deterministic fixtures/artifact only |
+| Publication, remote integration, root sync, cleanup | prohibited; local-only gitlink is intentional | none | retain worktree; separately authorized closeout only |
