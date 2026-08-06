@@ -759,3 +759,36 @@ All executable tests, artifact builds, documentation validation, cleanup verific
 - Canonical fast passed Core `36/36`; Runtime `1463` with `8` expected platform/fixture skips; Controls `608/608`; DebugHost `89/89`; Zellij SampleHost `329/329`; LSP Broker `13/13`; deterministic LiveSmoke `30/30`; Controls Shaping `5/5`.
 - No product build or test failed in this continuation after the clean transfer. The first composite final-hygiene command stopped before artifact/hash/secret/history checks because `git check-ignore --quiet` accepts only one pathname; the corrected per-path invocation completed every check and passed without changing candidate content. This command-shape rerun was not a product repair, timeout, transport-tainted result, fallback, or widened limit. The selected causal signature remained valid and the Reduction Check stayed not-triggered.
 - Windows `RuntimeWslLifecycle`, Windows-native UI, interactive UI, real provider/LLM, publication, push, remote integration, protected-root sync, and cleanup were not run or performed, as required.
+
+## Normal Latest-Parent Docs-Only Merge — 2026-08-06
+
+### Frozen Integration And Merge Identity
+
+- The one authorized fetch froze `origin/dev` at `5076e72242061052704c90c77634dd4f5042fa21` (tree `0844f87b7394d8eebce16c509efcb6e081b45cbd`) with recorded upstream gitlink `5d723a91685af30b276268a955576a9a37f39f99`. It is one direct descendant of the prior frozen parent `546f5e4aa3324c2bb5c16aa60b8b1d7cc939145a`; the only commit is `docs: unblock permission worktree cleanup`.
+- The exact frozen delta changes only `plans/2026-08-04-stuck-read-permission-lifecycle-repair-plan.md` by two additions and one deletion. It records the operator-authorized deletion of that task's obsolete local 1.16 upstream branch and the resulting cleanup-unblocked state. The imported status and publication-closeout history agree, and the integration gitlink is unchanged across `546f5e4a..5076e722`.
+- Normal two-parent merge `a428da9df0b76c6841a4a7713a2444d14c0113ce` (tree `c4fbad3feaf0ce4fc1599092980ba7779ed87a81`) has parents `a605996ec7f29c68d6af75137e6644a4d5d898df` and frozen integration tip `5076e72242061052704c90c77634dd4f5042fa21`. Relative to first parent `a605996e`, it changes only that imported permission plan. The selected task gitlink remains `991fec4af71712df630d480b7d9cffa0b90fe85f`; no upstream merge or commit was needed.
+
+### Proof Disposition
+
+- Direct first-parent diff proof reaches no product, test, sample, tool, script, generated, solution, project, pin, resolver, SidecarEnsure, version, gitlink, or artifact-input file. Therefore product build, fast tests, focused product tests, risk groups, all-slow, and artifact rebuild are not applicable to this continuation; their prior results above remain historical evidence for the unchanged product/artifact tree and are not relabeled as newly run.
+- Gitlink, Runtime resolver pin, and SidecarEnsure pin all remain `991fec4af71712df630d480b7d9cffa0b90fe85f`; both operational version constants remain `1.18.13-avalonia.dev`. Rehashing the retained proof artifacts reproduced executable SHA-256 `EA3D7EF16ACB5AB00769A66D89FE8F74E069F9C2B8D81FD12D74DD1A12F58C48` (`180811904`, mode `755`), detached-authority SHA-256 `AD9E4BE2B1A5750DC823B927A41DBC6030017A41AD54B623F5C3C0C94FCADCB7` (`231`, mode `600`), and stamp SHA-256 `9A8D5FBC1C88B7132A68A4793C4DE012BAFA080C1D9859C61536C52770F79787` (`2555`, mode `600`). Receipt fields still agree on version, source/gitlink, `linux-x64`, executable name/hash, and identity hash `733E2BCCA2B49E484A8D0033EC29CEF3B615A54DCD5EFBB0AEBB9BCA969D8A72`.
+- Docs-only whitespace, unresolved-index, narrowed conflict-marker, consistency, known-secret/private-data, artifact identity, and parent/upstream status/history checks passed on the final additive documentation tree. The final additive evidence commit identity is reported externally because a commit cannot embed itself.
+
+### Normal Latest-Parent Flat Done Ledger
+
+- [x] Re-read repository authority, workflow procedure, docs-maintenance route, and the complete designated plan; verify the exact clean parent/upstream transfer and sole sequential ownership.
+- [x] Fetch `origin/dev` once and freeze exact tip/tree/gitlink identities.
+- [x] Prove `546f5e4a..5076e722` is one docs-only commit with unchanged integration gitlink and inspect the complete imported permission-plan delta.
+- [x] Create and inspect normal two-parent merge `a428da9d`, preserving task gitlink `991fec4a` and every locked product mechanism.
+- [x] Prove the first-parent merge delta reaches no product/test/build/gitlink/artifact-input surface and classify product/artifact execution as not applicable.
+- [x] Rehash and identity-check the retained artifact receipts without rebuilding or changing their bytes.
+- [x] Pass final docs-only/current-state hygiene, inspect exact task diff/status/history, commit this additive plan evidence, and verify clean parent/upstream state.
+
+### Normal Latest-Parent Manual Blocker And Bypass Ledger
+
+| Item | Status | Bypass | Required later disposition |
+| --- | --- | --- | --- |
+| Frozen parent integration | exact docs-only tip/tree/gitlink fetched once and merged with normal two-parent history | none | complete |
+| Product/artifact execution | not applicable because direct first-parent diff reaches only the two plan files after this reconciliation; product, test, build, pin, gitlink, and artifact-input trees are unchanged | none | preserve prior proof as historical; do not relabel it |
+| Windows UI/ManagedWsl lifecycle, GUI, provider/LLM | prohibited/not required and not run | none | no Windows, visual, provider, or prose-quality claim |
+| Publication, push, remote integration, protected-root sync, cleanup | prohibited; local-only gitlink and retained worktree remain intentional | none | no push or cleanup; separately authorized closeout only |
