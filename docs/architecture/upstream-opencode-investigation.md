@@ -1,6 +1,6 @@
 # Upstream OpenCode Investigation
 
-Last updated: 2026-08-05
+Last updated: 2026-08-07
 
 This note captures the concrete findings from step 1 upstream research.
 
@@ -216,7 +216,7 @@ Implication:
 
 ### 12. Permission waits have one Effect owner and one pending-entry settlement owner
 
-Verified at current selected upstream commit `1fb6fc040a18c7557512e173f37e8ac97931db40`, which descends through prior selected merge `991fec4af71712df630d480b7d9cffa0b90fe85f`, contains permission-lifecycle integration parent `5d723a91685af30b276268a955576a9a37f39f99`, and integrates exact official `v1.18.14` source `65cf14df16c191f3e9684f0d9a8bae69103ced6d`:
+Verified at current selected upstream commit `6f6ad604f49620bfc95de0e9a420e5fec722b9b8`, whose parent is real merge `9e3564bbcf3ad64e7c02e6cc77706af24b67db4e` of prior selected source `1fb6fc040a18c7557512e173f37e8ac97931db40` and exact official `v1.18.15` source `d7b115f623760e68a4749d16508a9eca350f246f`. The prior selected lineage contains permission-lifecycle integration parent `5d723a91685af30b276268a955576a9a37f39f99`; v1.18.15 adds repeated/orphaned compaction serialization, mtime truncation cleanup, physical chronology/revert/fork predicates, and embedded UI CSP/version behavior without replacing the retained owners:
 
 - ordinary, generic MCP, all three MCP-resource callbacks, and reached nested plugin tool callbacks run their exact tool Effect through the callback's existing abort signal; executable ToolRegistry-to-SessionTools proof covers the plugin's nested `ask`, pre-abort, repeated abort, request removal, callback rejection, late-reply NotFound, and absence of post-permission execution;
 - Permission and Question pending maps retain one entry containing the request and its Deferred. Reply/reject/disposal claim or remove that exact entry and settle the Deferred even when observational terminal-event publication is interrupted;
