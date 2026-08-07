@@ -1,6 +1,6 @@
 # Current State
 
-Last updated: 2026-08-06
+Last updated: 2026-08-07
 
 This note is the shortest durable answer to "what is true right now?" Use it as a live agent dashboard, not as a changelog. Historical implementation detail belongs in dated plans under `plans/`.
 
