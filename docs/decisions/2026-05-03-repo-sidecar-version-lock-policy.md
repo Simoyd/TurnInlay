@@ -4,7 +4,7 @@ Date: 2026-05-03
 
 ## Status
 
-Accepted and narrowed by `docs/decisions/2026-07-16-exact-dev-sidecar-immutable-launch.md`. The selected gitlink and both operational pins now identify local upstream commit `6f6ad604f49620bfc95de0e9a420e5fec722b9b8`; the built-in identity is stamped dev `1.18.15-avalonia.dev`. The v1.18.15 update ledger records the exact-source proof and tracks the pending artifact and live Runtime proof while preceding compaction/permission ledgers remain component evidence. Earlier selected commits, executable hashes, and release identities remain historical rather than current resolver acceptance proof. The policy remains a 1:1 version/source/hash lock, not dynamic sidecar negotiation.
+Accepted and narrowed by `docs/decisions/2026-07-16-exact-dev-sidecar-immutable-launch.md`. The selected gitlink and both operational pins now identify local upstream commit `6f6ad604f49620bfc95de0e9a420e5fec722b9b8`; the built-in identity is stamped dev `1.18.15-avalonia.dev`. The v1.18.15 update ledger records the exact-source, artifact, and live Runtime proof while preceding compaction/permission ledgers remain component evidence. Earlier selected commits, executable hashes, and release identities remain historical rather than current resolver acceptance proof. The policy remains a 1:1 version/source/hash lock, not dynamic sidecar negotiation.
 
 ## Historical Evidence From Earlier Selected Identities
 

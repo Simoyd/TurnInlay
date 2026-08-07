@@ -1,6 +1,6 @@
 # OpenCode 1.18.15 Selected Sidecar Update Plan
 
-**Status:** QA in progress; final upstream source committed and parent artifact candidate being prepared
+**Status:** QA-complete local candidate; coordinator acceptance remains external; publication deferred/not requested
 **Date:** 2026-08-07
 **Outcome:** Update OpenCodeAvalonia's version-locked, custom selected sidecar from OpenCode `1.18.14` to `1.18.15`, preserving the current first-RC current-RID runtime contract and producing exact-source, artifact, focused, broad-validation, documentation, and local handoff evidence.
 
@@ -42,7 +42,7 @@
 ## Applicable Authority
 
 - `AGENTS.md` and the loaded `worktree-flow` procedure.
-- `plans/README.md`, which routes current selected-source authority through the `1.18.14` update ledger until this work lands.
+- `plans/README.md`, which now routes current selected-source authority through this `1.18.15` update ledger on the task branch.
 - Current sidecar policy, version-lock, current-RID, upstream-workspace, and publication decisions under `docs/decisions/`.
 - Current implementation truth and proof routes in `docs/architecture/current-state.md`, `docs/playbooks/agent-workflow-scripts.md`, and `docs/playbooks/test-selection.md`.
 - Source, current callers, tests, selected-source lock/provenance files, and exact upstream history remain ground truth.
@@ -112,7 +112,64 @@
 | Upstream formatting and exact post-format compaction/SDK-next reruns | passed: compaction 56/1/0; SDK-next 5/5 |
 | Upstream commit preflight | one initial read-only shell-quoting syntax error; corrected status/diff/staged/conflict/secret/generated-noise checks passed before additive commit |
 
-The full parent deterministic, forced artifact, live risk, cumulative fast/all-slow, artifact snapshot, and final handoff evidence remains pending below until it is executed against a committed parent candidate that records Q15.
+### Parent candidate and deterministic proof
+
+- Additive aligned parent candidate `90cf5fa80bf3ffe912e3a1b686e9e2f0cd2cff86`, tree `646285e75646da08826fefda157b05770d7f6530`, parent `618b9431fea3b3243c81d8ebf5d5479fb1617607`, records exact gitlink Q15 before artifact production. Its commit contains aligned Runtime/SidecarEnsure pins/help, controlled Runtime/Zellij fixtures, current docs/routing, and this ledger.
+- The first commit attempt stopped safely when `git diff --cached --check` found two inherited trailing-space lines in this plan. Removing those spaces and rerunning the complete staged check produced the additive commit; no hook mutation followed.
+- Provisioning-disabled `dotnet build OpenCodeAvalonia.sln -m:1 -p:OpenCodeAvaloniaEnsureDevSidecar=false -p:OpenCodeAvaloniaPackageManagedWslSidecar=false` passed with 0 warnings and 0 errors.
+- Focused `FullyQualifiedName~SidecarEnsure` passed 350 with one expected Windows-only skip and 0 failures.
+- Complete non-slow reached project proof passed: Runtime 1,463 with eight expected platform/fixture skips; Controls 608; Zellij SampleHost 329; 0 failures. This closes deterministic compaction/source-cut/chronology/provenance/startup/security/session/event/lifecycle/Tool/Task/Permission/Question/provider/retry consumers before live proof.
+
+### Immutable ignored artifact snapshot
+
+All paths below are ignored local QA evidence, not staged release payloads. Provenance is committed parent `90cf5fa8...`, exact gitlink/source Q15, `1.18.15-avalonia.dev`, portable artifact RID `linux-x64`, authoritative workspace `packages/opencode`, a source-workspace-cold forced SidecarEnsure build with retained dependency caches, and Bun `1.3.14`.
+
+| Artifact | Size | Mode | SHA-256 |
+| --- | ---: | ---: | --- |
+| `artifacts/opencode-sidecars/dev/1.18.15-avalonia.dev/linux-x64/runtimes/linux-x64/native/opencode` | 184,064,128 | `0755` | `048281E2C9187BED595CBAEEC4D5CD23EB5CA5CF6293A6D56DA9E9465BB9A8F9` |
+| `artifacts/opencode-sidecars/dev/1.18.15-avalonia.dev/linux-x64/opencode-dev-sidecar.stamp.json` | 2,448 | `0600` | `0DDB9DDCA3FAFECBE890B00A62CF0A17EBF6B45A019064A0C32CBCBCFCF459AA` |
+| `artifacts/sidecar-ensure-cumulative/app/runtimes/linux-x64/native/opencode` | 184,064,128 | `0755` | `048281E2C9187BED595CBAEEC4D5CD23EB5CA5CF6293A6D56DA9E9465BB9A8F9` |
+| `artifacts/sidecar-ensure-cumulative/app/runtimes/linux-x64/native/opencode-dev-sidecar.stamp.json` | 2,558 | `0600` | `B878F44A2F0AC48D9224A358D3A3734970D5C5BEC7F85BE9D8B271B4B1A4586B` |
+| `artifacts/sidecar-ensure-cumulative/app/opencode-dev-sidecar.linux-x64.authority.json` | 231 | `0600` | `89D5EA0299F00B7CF97211391DA48B8E3ECA052F467A4BE8E47B9162F2EAAA71` |
+| `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net10.0/runtimes/linux-x64/native/opencode` | 184,064,128 | `0755` | `048281E2C9187BED595CBAEEC4D5CD23EB5CA5CF6293A6D56DA9E9465BB9A8F9` |
+| `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net10.0/runtimes/linux-x64/native/opencode-dev-sidecar.stamp.json` | 2,571 | `0600` | `96E638FD6870D7417E8EC179B4EFE26C2B014EA2A23FFD5943736662F4756619` |
+| `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net10.0/opencode-dev-sidecar.linux-x64.authority.json` | 231 | `0600` | `89D5EA0299F00B7CF97211391DA48B8E3ECA052F467A4BE8E47B9162F2EAAA71` |
+
+- Cache, cumulative app, and final DebugHost executable bytes are equal. Cumulative and DebugHost detached authorities are equal. All stamps share identity hash `06D7AC5CCFBB542BD034A90659256FFA0CEECEDD77EF1D86E039F656924073CD`; timestamp/path-specific stamp bytes correctly differ while their complete `identity` objects agree.
+- Detached authority schema 1 agrees on version `1.18.15-avalonia.dev`, RID `linux-x64`, source Q15, and executable SHA-256 `048281E2...A8F9`. The cumulative app executable also reported `1.18.15-avalonia.dev` under the canonical packaged binary route.
+- Identity records parent gitlink/upstream Q15, package `1.18.15`, distribution `opencode-linux-x64-baseline`, executable `opencode`, frozen install, and exact dev build commands. Normalization schema 2 records workspace `packages/opencode`, no mutable pins or changed normalized files, source-lock SHA-256 `F418235546178580D1EA6733A29AAC3B826F4BD4FE9A19649929C7320E44B70B`, plan fingerprint `CE96FAED...F1DE`, and normalizer SHA-256 `E071322D...5C37`.
+- Rehashing source/build inputs matched the stamp: root package `90619341...CA`; OpenCode package `185A4B3B...F567`; Bun lock `F4182355...B70B`; build script `C98C0685...F19D`; SidecarEnsure source `82621DF5...BFF`; project `FF04A717...EE4`.
+- `--force` materialized a fresh disposable exact-gitlink workspace and reran frozen install/build, proving source-workspace-cold only. Existing Bun dependency caches were retained, so dependency-cache-cold is not claimed.
+- Two read-only metadata probes initially failed on the stamp's UTF-8 BOM and then on an incorrect top-level hash-key assumption. Corrected BOM-aware/nested-key reads passed and verified all identities/hashes; these were proof-harness diagnostics and did not mutate source, artifact bytes, or candidate state.
+
+### Live, risk-targeted, and cumulative parent validation
+
+| Command / proof | Result |
+| --- | --- |
+| Exact compaction release/convergence plus both source-cut topology cases through the slow helper | passed: 3/3 against the selected artifact |
+| `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=RuntimeSidecar"` | passed: 73/73 |
+| same helper with `Risk=RuntimeLifecycle` | passed: 12/12 |
+| same helper with `Risk=RuntimeReconnect` | passed: 1/1 |
+| same helper with `Risk=BuildIntegration` | passed: 1/1 |
+| `bash scripts/run-fast-tests.sh` | passed: Core 36, Runtime 1,463 plus eight expected skips, Controls 608, DebugHost 89, Zellij 329, LSP Broker 13, deterministic LiveSmoke 30, shaping 5; 2,573 passed total |
+| `bash scripts/run-slow-tests-with-sidecar.sh` | passed: Runtime 37 and Controls 21; 58/58 total |
+| Windows current-RID/package/UI/managed-WSL live and `Risk=RuntimeWslLifecycle` | not run: operator-owned Windows-native boundary |
+| Real-provider response quality, provider accounts, OAuth, and provider UX | not applicable: excluded from this deterministic selected-artifact update |
+
+Every repository watchdog stage passed. No parent production/test repair was required after the committed Q15 alignment. The final docs/ledger change records proof only and does not stale the product/artifact evidence.
+
+### QA starting issues and mechanism closure
+
+- **Target test/docs reconciliation — complete:** upstream target/custom tests are reconciled; parent pins, controlled fixtures, README, current routing, architecture, reference, playbook identity wording, and current-status decision notes identify Q15/`1.18.15-avalonia.dev`; historical identities/hashes remain intact.
+- **Upstream executable closure — complete:** all supplied upstream focused/full/typecheck/generated/build evidence is retained; the noncanonical direct Node probe is correctly classified as a non-acceptance diagnostic.
+- **Exact-gitlink artifact/runtime proof — complete:** committed parent Q15 produced the forced source-workspace-cold selected artifact; stamp/authority/app-local bytes and live Runtime routes agree.
+- **Cumulative validation/docs/commit closure — complete:** deterministic, exact live, reached risk, canonical fast, all-slow, docs, hygiene, artifact classification, and additive local handoff are closed. The final additive docs/ledger commit is the commit containing this completed record; its exact SHA/tree is reported in the QA receipt after Git derives it.
+- **M1 complete:** Q15 has Q and exact official-target ancestry; package/Bun/dev identity, gitlink, both pins/help, fixtures, stamps, authority, executable, and docs are coherent with no stale current fallback/negotiation identity.
+- **M2 complete:** one repeated-compaction textual user message retains text/files/reasoning/tool calls/inputs/results, the adopted 2,000 UTF-16 boundary and marker aggregation, current head/tail/summary/plugin-provenance/catalog/continuity/source-cut/Stop/Runner ownership, and seven-day mtime cleanup semantics.
+- **M3 complete:** one physical-time/UTF-8-ID comparator and `modelTurn` own chronology; terminal-boundary task selection, completed-parent prompt, exact revert/fork boundaries, fail-closed missing boundary, and typed/provenance/attachment/message/part remap all pass.
+- **M4 complete:** custom HttpApi/auth/workspace/global-event/ACP/retry/provider/Runner/Tool/Task/abort/Permission/Question/rejection/Ready/catalog/provenance and target CSP/build-node siblings retain one owner and pass source, deterministic, and selected-artifact proof.
+- **M5 complete:** clean Q15 → committed aligned parent → forced exact-gitlink artifact → stamp/detached authority/app-local immutable launch → live Runtime → current docs/ledger → additive local commits is complete.
+- Same-mechanism sibling search is complete for M1–M5. No unresolved caller, route, lifecycle edge, alternate owner, proof lead, fallback, compatibility shim, dynamic negotiation, or multi-RID promotion remains.
 
 ## Known Mechanism And Work Areas
 
@@ -260,18 +317,18 @@ Repository watchdogs must own timeout diagnosis; caller timeouts must not preemp
 - [x] Synthesize implementation slices, earliest falsification proofs, same-mechanism sibling coverage, and documentation obligations.
 - [x] Reconcile the final plan against the user outcome, repository policy, supported consumers, proof routes, exclusions, and manual ledger.
 - [x] Implementation/QA: create clean local upstream `1.18.15` source commit Q15 with exact target/Q ancestry and complete upstream closure.
-- [ ] Implementation/QA: commit the aligned parent Q15 gitlink/pins, required adaptations, fixtures, and provisional docs.
-- [ ] QA: provision and verify exact current-RID artifact; run focused, fast, risk-targeted slow, and all-slow validation.
-- [ ] QA: commit the final local parent handoff and record deferred publication state.
+- [x] Implementation/QA: commit the aligned parent Q15 gitlink/pins, required adaptations, fixtures, and provisional docs.
+- [x] QA: provision and verify exact current-RID artifact; run focused, fast, risk-targeted slow, and all-slow validation.
+- [x] QA: commit the final local parent handoff and record deferred publication state.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Current state | Required handling |
 | --- | --- | --- |
-| Upstream/parent publication | Not requested; not a local blocker | Retain clean local commits/worktree. Publish only after explicit closeout authorization and the exact gitlink publish gate. |
-| Windows-native validation | Outside this WSL plan execution route | Report `not run` or `blocked on operator validation` if the reached delta makes Windows proof relevant; never use Windows interop. |
-| Provider credentials/accounts | Not currently required | Do not introduce credential-dependent proof unless the exact delta reaches provider behavior that cannot be established safely otherwise; record any genuine proof blocker. |
-| Artifact or tooling failure | None known | No source-only/fake-server bypass may satisfy exact selected-artifact proof; record the affected item as failed, timed out, or blocked. |
+| Upstream/parent publication | Not requested; not a local blocker | Clean local commits and retained worktree are the handoff. Publish only after explicit closeout authorization and the exact gitlink publish gate. |
+| Windows-native validation | Not run; outside this WSL execution route | Operator-owned Windows current-RID/package/UI/managed-WSL lifecycle proof remains separate; no Windows interop was attempted. |
+| Provider credentials/accounts | Not applicable to this deterministic update | No credential-dependent proof, provider/account UX, or real-LLM quality claim was introduced. |
+| Artifact or tooling failure | Closed; exact artifact and runtime proof passed | No source-only/fake-server bypass was used. Metadata parser diagnostics were corrected read-only proof harness issues. |
 
 ## Expansion Options
 
@@ -283,7 +340,7 @@ Repository watchdogs must own timeout diagnosis; caller timeouts must not preemp
 - **Original outcome:** fully represented by exact target/source integration, current parent pin/docs inventory, selected-artifact proof, broad validation, and local upstream-plus-parent handoff.
 - **Mechanism coverage:** M1–M5 cover source producer through merge/transform, persisted session/compaction behavior, Runtime consumers, artifact ownership, failure closure, same-mechanism siblings, and executable proof routes.
 - **Important defaults:** real target merge from Q; one existing chronology/model-turn/boundary owner; integrate only target compaction serialization and truncation semantics not already subsumed; no parent API change unless focused evidence requires it; no compatibility/fallback/multi-RID expansion.
-- **Proof limitations:** official/source evidence was inspected read-only; the assigned submodule is not initialized and no builds, tests, restores, artifact production, or Windows routes ran during planning. Final merge conflicts, Q15, artifact hashes, and all validation results remain implementation/QA evidence.
+- **Proof limitations:** WSL-native exact source/artifact/runtime/cumulative proof is complete. Windows current-RID/package/UI/managed-WSL lifecycle remains operator-owned and not run; real-provider/account/OAuth quality proof is not applicable. Dependency-cache-cold is not claimed because the forced source-workspace-cold build retained existing Bun dependency caches.
 - **Speculative machinery:** none admitted. App/TUI/localization/provider/account/release-distribution work remains outside scope.
-- **Review:** not run — ordinary planning mode.
-- **Exact next primary-agent action:** `implementation` — sequentially take ownership of the retained assigned worktree, initialize only its submodule, execute steps 1–10 through the committed parent candidate, and hand the candidate to `qa` for artifact, cumulative validation, docs/ledger reconciliation, and final local commit-state proof.
+- **Review:** no independent scout review was requested for this continuation; the QA owner inspected the complete candidate/mechanism/proof/commit state directly and does not self-certify coordinator acceptance.
+- **Exact next coordinator action:** inspect the canonical QA receipt and candidate identities; retain the worktree/local branches until a separately authorized publication closeout.
