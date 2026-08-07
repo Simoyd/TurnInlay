@@ -10743,12 +10743,16 @@ public sealed class ZellijSampleHostTests
             selectButton.Focus();
 
             Assert.False(removeButton.IsHoldingForTesting);
+            Assert.False(removeButton.IsTimerEnabledForTesting);
 
             removeButton.BeginHoldForTesting();
+            Assert.True(removeButton.IsTimerEnabledForTesting);
             var buttonParent = Assert.IsAssignableFrom<Panel>(removeButton.Parent);
             buttonParent.Children.Remove(removeButton);
+            await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
 
             Assert.False(removeButton.IsHoldingForTesting);
+            Assert.False(removeButton.IsTimerEnabledForTesting);
             Assert.Equal(2, window.Tabs.Count);
 
             window.Close();
@@ -12860,6 +12864,268 @@ public sealed class ZellijSampleHostTests
     }
 
     [Fact]
+    public async Task HoldToCloseButtonTimerIsDormantUntilValidHoldAndStopsOnCancel()
+    {
+        await _session.Dispatch(() =>
+        {
+            var button = new HoldToCloseButton(TimeSpan.FromMilliseconds(120));
+
+            Assert.False(button.IsTimerEnabledForTesting);
+            Assert.False(button.TryBeginPointerHoldForTesting(isPrimary: false));
+            Assert.False(button.IsHoldingForTesting);
+            Assert.False(button.IsTimerEnabledForTesting);
+
+            Assert.True(button.TryBeginPointerHoldForTesting(isPrimary: true));
+            Assert.True(button.IsHoldingForTesting);
+            Assert.True(button.IsTimerEnabledForTesting);
+
+            button.CancelHoldForTesting();
+            Assert.False(button.IsHoldingForTesting);
+            Assert.False(button.IsTimerEnabledForTesting);
+
+            button.CancelHoldForTesting();
+            Assert.False(button.IsTimerEnabledForTesting);
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task HoldToCloseButtonSynchronousCompletionStopsBeforeReturningAndRaisesOnce()
+    {
+        await _session.Dispatch(() =>
+        {
+            var completionCount = 0;
+            var wasHoldingDuringCompletion = true;
+            var wasTimerEnabledDuringCompletion = true;
+            var button = new HoldToCloseButton(TimeSpan.Zero);
+            button.HoldCompleted += (_, _) =>
+            {
+                completionCount++;
+                wasHoldingDuringCompletion = button.IsHoldingForTesting;
+                wasTimerEnabledDuringCompletion = button.IsTimerEnabledForTesting;
+            };
+
+            button.BeginHoldForTesting();
+
+            Assert.Equal(1, completionCount);
+            Assert.False(wasHoldingDuringCompletion);
+            Assert.False(wasTimerEnabledDuringCompletion);
+            Assert.False(button.IsHoldingForTesting);
+            Assert.False(button.IsTimerEnabledForTesting);
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task HoldToCloseButtonMountedIdleAndActiveDetachLeaveTimerStopped()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var host = new StackPanel();
+            var idleButton = new HoldToCloseButton(TimeSpan.FromSeconds(5));
+            var activeButton = new HoldToCloseButton(TimeSpan.FromSeconds(5));
+            host.Children.Add(idleButton);
+            host.Children.Add(activeButton);
+            var window = new Window { Content = host };
+            window.Show();
+            await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
+
+            Assert.Contains(idleButton, window.GetVisualDescendants());
+            Assert.Contains(activeButton, window.GetVisualDescendants());
+            Assert.False(idleButton.IsTimerEnabledForTesting);
+
+            host.Children.Remove(idleButton);
+            await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
+            Assert.DoesNotContain(idleButton, window.GetVisualDescendants());
+            Assert.False(idleButton.IsTimerEnabledForTesting);
+
+            activeButton.BeginHoldForTesting();
+            Assert.True(activeButton.IsTimerEnabledForTesting);
+            host.Children.Remove(activeButton);
+            await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
+            Assert.DoesNotContain(activeButton, window.GetVisualDescendants());
+            Assert.False(activeButton.IsHoldingForTesting);
+            Assert.False(activeButton.IsTimerEnabledForTesting);
+
+            await CloseShownWindowAndDrainAsync(window);
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task HoldToCloseButtonKeyboardReleaseStopsSpaceAndEnterHoldTimers()
+    {
+        await _session.Dispatch(() =>
+        {
+            var button = new HoldToCloseButton(TimeSpan.FromSeconds(5));
+
+            var spaceDown = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Space };
+            button.RaiseEvent(spaceDown);
+            Assert.True(spaceDown.Handled);
+            Assert.True(button.IsHoldingForTesting);
+            Assert.True(button.IsTimerEnabledForTesting);
+
+            var spaceUp = new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.Space };
+            button.RaiseEvent(spaceUp);
+            Assert.True(spaceUp.Handled);
+            Assert.False(button.IsHoldingForTesting);
+            Assert.False(button.IsTimerEnabledForTesting);
+
+            var enterDown = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter };
+            button.RaiseEvent(enterDown);
+            Assert.True(enterDown.Handled);
+            Assert.True(button.IsTimerEnabledForTesting);
+
+            var ordinaryKeyUp = new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.A };
+            button.RaiseEvent(ordinaryKeyUp);
+            Assert.False(ordinaryKeyUp.Handled);
+            Assert.True(button.IsHoldingForTesting);
+            Assert.True(button.IsTimerEnabledForTesting);
+
+            var enterUp = new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.Enter };
+            button.RaiseEvent(enterUp);
+            Assert.True(enterUp.Handled);
+            Assert.False(button.IsHoldingForTesting);
+            Assert.False(button.IsTimerEnabledForTesting);
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task HoldToCloseButtonWorkspaceHeaderReplacementStopsEveryRetainedTimer()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            window.Show();
+            await WaitForDefaultStartupAsync(window);
+            await WaitForRenderHydrationAsync(window);
+            var retained = new List<HoldToCloseButton>();
+
+            for (var iteration = 0; iteration < 3; iteration++)
+            {
+                var current = window.GetVisualDescendants()
+                    .OfType<HoldToCloseButton>()
+                    .Where(button => AutomationProperties.GetName(button)?.StartsWith("Hold to remove workspace", StringComparison.Ordinal) == true)
+                    .ToArray();
+                Assert.Equal(2, current.Length);
+                Assert.All(current, button => Assert.False(button.IsTimerEnabledForTesting));
+                foreach (var button in current)
+                {
+                    button.BeginHoldForTesting();
+                    Assert.True(button.IsTimerEnabledForTesting);
+                }
+
+                retained.AddRange(current);
+                window.SelectTab(iteration % 2 == 0 ? 1 : 0);
+                await WaitForRenderHydrationAsync(window);
+
+                Assert.All(current, button =>
+                {
+                    Assert.DoesNotContain(button, window.GetVisualDescendants());
+                    Assert.False(button.IsHoldingForTesting);
+                    Assert.False(button.IsTimerEnabledForTesting);
+                });
+            }
+
+            Assert.All(retained, button => Assert.False(button.IsTimerEnabledForTesting));
+            await CloseShownWindowAndDrainAsync(window);
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task HoldToCloseButtonPaneToolbarReplacementStopsRetainedTimer()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            window.Show();
+            await WaitForDefaultStartupAsync(window);
+            await WaitForRenderHydrationAsync(window);
+            var pane = window.Tabs[0].Panes[0];
+            var original = Assert.IsType<HoldToCloseButton>(pane.CurrentCloseButton);
+            Assert.Same(original, pane.Control.ToolbarContent);
+            Assert.False(original.IsTimerEnabledForTesting);
+
+            original.BeginHoldForTesting();
+            Assert.True(original.IsTimerEnabledForTesting);
+            window.SelectTab(1);
+            await WaitForRenderHydrationAsync(window);
+
+            Assert.False(original.IsHoldingForTesting);
+            Assert.False(original.IsTimerEnabledForTesting);
+
+            window.SelectTab(0);
+            await WaitForRenderHydrationAsync(window);
+            var replacement = Assert.IsType<HoldToCloseButton>(pane.CurrentCloseButton);
+            Assert.NotSame(original, replacement);
+            Assert.Same(replacement, pane.Control.ToolbarContent);
+            Assert.False(replacement.IsTimerEnabledForTesting);
+            Assert.False(original.IsTimerEnabledForTesting);
+
+            await CloseShownWindowAndDrainAsync(window);
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task HoldToCloseButtonRepeatedAllActiveTransientTurnoverStopsRetainedTimers()
+    {
+        using var workspace = TemporaryDirectory.Create();
+
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            window.SubagentSlotCreatedForTesting = slot => StubPaneLifecycle(slot);
+            window.AllActiveSubagentPanelGraceDelayForTesting = (_, _) => Task.CompletedTask;
+            window.Show();
+            await WaitForRenderHydrationAsync(window);
+            var source = window.ActiveTab.Panes[0];
+            source.RestoredSessionId = "parent-1";
+            source.Control.Session = new ZellijTestSession("parent-1");
+            Assert.True(await window.ConfigureAllActiveSubagentPanelsForTestingAsync(source.Id));
+            var retained = new List<HoldToCloseButton>();
+
+            for (var iteration = 1; iteration <= 2; iteration++)
+            {
+                var childId = $"child-timer-{iteration}";
+                var messageId = $"msg-timer-{iteration}";
+                var toolId = $"tool-timer-{iteration}";
+                var child = new OpenCodeSessionReference(childId, "parent-1", $"Child {iteration}", null, "agent-a", new OpenCodeModelSelection("provider", "model-a"), messageId, toolId);
+                var running = CreateExactTaskLifecycle(child, "parent-1", messageId, toolId, OpenCodeToolStatus.Running, DateTimeOffset.UtcNow);
+                window.ObserveChildTaskLifecyclesForTesting(source.Id, running);
+                await WaitUntilAsync(() => window.ActiveTab.Panes.Any(pane => string.Equals(pane.SubagentSessionReference?.SessionId, childId, StringComparison.Ordinal)
+                    && pane.IsStarted
+                    && pane.CurrentCloseButton is HoldToCloseButton));
+                var slot = window.ActiveTab.Panes.Single(pane => string.Equals(pane.SubagentSessionReference?.SessionId, childId, StringComparison.Ordinal));
+                var closeButton = Assert.IsType<HoldToCloseButton>(slot.CurrentCloseButton);
+                Assert.False(closeButton.IsTimerEnabledForTesting);
+                closeButton.BeginHoldForTesting();
+                Assert.True(closeButton.IsTimerEnabledForTesting);
+                retained.Add(closeButton);
+
+                window.ObserveChildTaskLifecyclesForTesting(source.Id, running with { Status = OpenCodeToolStatus.Completed });
+                await WaitUntilAsync(() => !window.ActiveTab.Panes.Contains(slot));
+                await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
+                Assert.False(closeButton.IsHoldingForTesting);
+                Assert.False(closeButton.IsTimerEnabledForTesting);
+            }
+
+            Assert.All(retained, button => Assert.False(button.IsTimerEnabledForTesting));
+            await CloseShownWindowAndDrainAsync(window);
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task HoldToCloseButtonHasAutomationNameDurationAndNormalClickDoesNotClose()
     {
         using var workspace = TemporaryDirectory.Create();
@@ -12902,10 +13168,13 @@ public sealed class ZellijSampleHostTests
 
             await WaitUntilAsync(() => completionCount == 1);
 
+            Assert.False(button.IsHoldingForTesting);
+            Assert.False(button.IsTimerEnabledForTesting);
             button.CancelHoldForTesting();
             await Task.Delay(120);
 
             Assert.Equal(1, completionCount);
+            Assert.False(button.IsTimerEnabledForTesting);
             return true;
         }, CancellationToken.None);
     }
@@ -12920,11 +13189,14 @@ public sealed class ZellijSampleHostTests
             button.HoldCompleted += (_, _) => completionCount++;
 
             button.BeginHoldForTesting();
+            Assert.True(button.IsTimerEnabledForTesting);
             await Task.Delay(40);
             button.CancelHoldForTesting();
             await Task.Delay(150);
 
             Assert.Equal(0, completionCount);
+            Assert.False(button.IsHoldingForTesting);
+            Assert.False(button.IsTimerEnabledForTesting);
             return true;
         }, CancellationToken.None);
     }
@@ -12938,12 +13210,15 @@ public sealed class ZellijSampleHostTests
 
             Assert.False(button.TryBeginPointerHoldForTesting(isPrimary: false));
             Assert.False(button.IsHoldingForTesting);
+            Assert.False(button.IsTimerEnabledForTesting);
 
             Assert.True(button.TryBeginPointerHoldForTesting(isPrimary: true));
             Assert.True(button.IsHoldingForTesting);
+            Assert.True(button.IsTimerEnabledForTesting);
 
             button.CancelHoldForTesting();
             Assert.False(button.IsHoldingForTesting);
+            Assert.False(button.IsTimerEnabledForTesting);
             return true;
         }, CancellationToken.None);
     }

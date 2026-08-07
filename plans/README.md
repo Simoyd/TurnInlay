@@ -104,6 +104,7 @@ Upstream publication-first wording in older plans is superseded. Current upstrea
 | Zellij SampleHost prompt draft persistence | `plans/2026-06-15-zellij-prompt-draft-persistence-plan.md` |
 | Zellij SampleHost button density and composer Stop/Send visual cleanup | `plans/2026-05-31-zellij-samplehost-button-density-plan.md` |
 | Zellij SampleHost pane title precedence | `plans/2026-06-09-zellij-pane-title-precedence-plan.md` |
+| Zellij hold-to-close timer lifecycle repair | `plans/2026-08-07-hold-to-close-timer-leak-fix-plan.md` is the active implementation/QA ledger for dormant-outside-hold timer ownership, stop-on-exit/detach behavior, synchronous completion quiescence, and workspace/pane/transient-turnover proof. |
 | Zellij SampleHost persistence/recovery crash-hardening investigation | `plans/2026-05-25-samplehost-persistence-recovery-investigation.md` |
 | Zellij SampleHost startup model catalog selector follow-up | `plans/2026-05-25-samplehost-startup-model-catalog-selector-plan.md`; target-scoped Windows/WSL catalog/default follow-up in `plans/2026-06-04-target-scoped-model-catalog-plan.md` |
 | Control workspace/type-first startup and Zellij startup follow-up | Implemented locally by `plans/2026-05-29-control-workspace-type-first-startup-plan.md`; narrower predecessor `plans/2026-05-29-parallel-catalog-pane-startup-plan.md` is planning evidence for the Zellij catalog/pane-startup sub-slice |

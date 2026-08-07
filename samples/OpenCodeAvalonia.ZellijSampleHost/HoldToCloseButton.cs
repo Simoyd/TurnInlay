@@ -46,7 +46,11 @@ internal sealed class HoldToCloseButton : Button
             VerticalAlignment = VerticalAlignment.Center,
         };
 
-        _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(30), DispatcherPriority.Normal, (_, _) => UpdateHoldProgress());
+        _timer = new DispatcherTimer(DispatcherPriority.Normal)
+        {
+            Interval = TimeSpan.FromMilliseconds(30),
+        };
+        _timer.Tick += (_, _) => UpdateHoldProgress();
         DetachedFromVisualTree += (_, _) => CancelHold();
         LostFocus += (_, _) => CancelHold();
     }
@@ -71,6 +75,8 @@ internal sealed class HoldToCloseButton : Button
     }
 
     internal bool IsHoldingForTesting => _isHolding;
+
+    internal bool IsTimerEnabledForTesting => _timer.IsEnabled;
 
     internal bool TryBeginPointerHoldForTesting(bool isPrimary)
     {
@@ -181,8 +187,8 @@ internal sealed class HoldToCloseButton : Button
 
         _isHolding = true;
         _holdStopwatch.Restart();
-        UpdateHoldProgress();
         _timer.Start();
+        UpdateHoldProgress();
     }
 
     private bool TryBeginPointerHold(bool isPrimary, Action? capturePointer)
@@ -226,12 +232,13 @@ internal sealed class HoldToCloseButton : Button
 
     private void CancelHold()
     {
+        _timer.Stop();
+
         if (!_isHolding)
         {
             return;
         }
 
-        _timer.Stop();
         _holdStopwatch.Reset();
         _isHolding = false;
         _progress = 0;
