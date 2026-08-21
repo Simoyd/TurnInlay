@@ -221,7 +221,7 @@ This is a current-ref investigation snapshot, not the final rewritten-candidate 
 
 - Comprehensive read-only publication/security review `session-id-1191` covered exact candidate `986af55d...`, tree `8847c2a1...`, both merge parents, complete task/base deltas, branch/ref and large-object facts, Q20 ownership evidence, GitHub surfaces, privacy limitations, and the public-alpha correction.
 - The review admitted two direct documentation repairs: anchor every inventory/scanner claim consistently to `986af55d...` and add an explicitly authorized private-integration phase before post-integration refresh/freeze. Both are repaired in the additive ledger successor; no product, scanner, rewrite, ref, or GitHub mutation was authorized by the review.
-- Targeted re-review must close only those two repaired mechanisms before local handoff. Raw scanner reports remain transient, so detector totals are owner evidence; the reviewer independently confirmed topology, ref classes, large-object facts, available/missing gitlink classes, GitHub surfaces, and absence of new raw private material in the candidate delta.
+- Targeted read-only re-review `session-id-1190` verified exact repair candidate `f16866b7...`, tree `84605a8f...`, and closed both admitted mechanisms with no new decision or finding. This additive receipt does not change the evidence anchor, counts, phase order, product tree, scanner classes, refs, or GitHub state. Raw scanner reports remain transient, so detector totals are owner evidence; the comprehensive reviewer independently confirmed topology, ref classes, large-object facts, available/missing gitlink classes, GitHub surfaces, and absence of new raw private material in the candidate delta.
 
 ### Parent Scanner Results
 
@@ -595,6 +595,7 @@ Manual/user-owned actions may include:
 - [x] Scanned the two now-available Q20 custom commits and selected Q20 tree; recorded zero custom-commit GitGuardian incidents and separated five byte-identical official-upstream tree findings from custom-authored evidence.
 - [x] Refreshed parent history/tree scanners, risky filename/large object inventory, email counts, branch/worktree state, and GitHub publication surfaces against integrated task `HEAD`.
 - [x] Completed comprehensive independent publication/security review at `986af55d...`; admitted and directly repaired exact-evidence anchoring plus the missing pre-freeze private-integration owner/phase.
+- [x] Completed targeted independent re-review at `f16866b7...`; both admitted documentation mechanisms are closed for local handoff with no new finding or decision.
 - [ ] Obtain operator dispositions for privacy categories, five divergent custom-fork refs, inherited official-upstream findings, exact rewrite selectors, and non-force remote replacement choreography.
 - [ ] Supply or explicitly decline a custom known-private term list.
 - [ ] Resolve/recover/accept the two unavailable historical gitlinks.
