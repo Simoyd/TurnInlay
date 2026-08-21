@@ -32,7 +32,7 @@
 
 - Publication execution remains blocked until the branch/tag inventory is dispositioned, all publication-intended work is integrated, the rewrite-source branch is frozen, the mandatory large-file rewrite is defined and validated, privacy findings are dispositioned, and final parent/custom-fork scans pass or have explicit accepted limitations.
 - A final publication attestation does not exist. The 2026-07-28 advisory snapshot was not run against the current/frozen final candidate, used no custom known-private term list, and did not complete the GitGuardian submodule-history lane.
-- Latest parent truth is now contained locally: fetched `origin/dev` is `35632fb4...`; this branch merged it as exact two-parent commit `433c7c16...` with pre-merge task tip `1da88524...` first and `origin/dev` second. This branch is three commits ahead and zero behind `origin/dev`, but remains local/unintegrated. Q20 gitlink `66744099...` and merge ancestor `6578e4cf...` are now available, the submodule is clean at the recorded gitlink, and the focused Q20 scan is recorded below.
+- Latest parent truth is now contained locally: fetched `origin/dev` is `35632fb4...`; this branch merged it as exact two-parent commit `433c7c16...` with pre-merge task tip `1da88524...` first and `origin/dev` second. At exact scanner/review anchor `986af55d...`, this branch is four commits ahead and zero behind `origin/dev`, but remains local/unintegrated. Q20 gitlink `66744099...` and merge ancestor `6578e4cf...` are now available, the submodule is clean at the recorded gitlink, and the focused Q20 scan is recorded below.
 - Two retained historical parent gitlinks, `4123ddab...` and `8befb640...`, are also unavailable locally and from the public fork. Their parent history pointers are visible, but their content and historical recursive checkout cannot be attested.
 - Promoting `main` now is intentionally excluded rather than a defect: GitHub still defaults to obsolete `main`, and the user selected final sanitized-candidate promotion as the last branch step before visibility changes.
 - **Rewrite hard stop:** implementation must not begin or continue the rewrite if either relevant repository has any unclassified divergent branch/tag, any publication-intended work remains unintegrated, any registered worktree has unresolved include/discard state, any retained public ref preserves another truth history, or the intended parent rewrite source is not one frozen branch. Every noncontained ref must be integrated through valid Git history or explicitly classified obsolete and removed from the retained/public ref set before admission. This is not a planning blocker; it is an executable predicate that must be reproven immediately before rewrite.
@@ -157,15 +157,15 @@ Current available parent refs contain exactly two commit-metadata addresses:
 | Address | Parent author commits | Parent committer commits | Observed names | Current assessment |
 | --- | ---: | ---: | --- | --- |
 | `siroyd@gmail.com` | 1,149 | 1,149 | `Mr.`, `Simoyd` | Operator-confirmed typo and not the operator's email. Retain unchanged; it is also already present in advertised history of the public fork, including selected ancestry. |
-| `sirnoyd@gmail.com` | 496 | 496 | `Mr. Moyd` | Operator-approved public historical identity. Retain unchanged; it is already present in advertised history of the public fork. |
+| `sirnoyd@gmail.com` | 497 | 497 | `Mr. Moyd` | Operator-approved public historical identity. Retain unchanged; it is already present in advertised history of the public fork. |
 
-The parent counts total all 1,645 commits reachable from integrated task `HEAD`, and author/committer distributions are identical. Outside this publication ledger's approved inventory, current tracked file content contains neither accepted address as personal application data: other email-shaped values are `.invalid` test sentinels, a Git SSH URL, or package/version syntax. Historical patch content likewise yielded only those synthetic/technical forms. This does not establish where else the addresses may exist on the internet; it establishes that both are already reachable through current remote refs of an independently public fork.
+At exact scanner/review anchor `986af55d...`, the parent counts total 1,646 reachable commits, and author/committer distributions are identical. The additive review-remediation successor changes only this ledger; its final tip identity and resulting one-commit approved-address increment belong in the local handoff rather than a self-referential plan hash. Outside this publication ledger's approved inventory, current tracked file content contains neither accepted address as personal application data: other email-shaped values are `.invalid` test sentinels, a Git SSH URL, or package/version syntax. Historical patch content likewise yielded only those synthetic/technical forms. This does not establish where else the addresses may exist on the internet; it establishes that both are already reachable through current remote refs of an independently public fork.
 
 The operator approved retaining both exact addresses, so the rewrite specification must leave commit metadata unchanged unless a later explicit decision supersedes this one. A future migration to a new private/personal address changes future Git configuration and account practice; it does not require rewriting these accepted historical identities.
 
 ## Parent Branch And Single-Rewrite Shape
 
-- Refreshed parent evidence is locally consolidated but not remotely single-truth: `origin/dev 35632fb4...` and stale `origin/main cd564646...` are ancestors of integrated task `HEAD 433c7c16...`; `main` has zero unique commits and is 1,631 commits behind this task tip. Only the protected-root `dev` worktree and this clean task worktree remain registered.
+- Refreshed parent evidence is locally consolidated but not remotely single-truth: `origin/dev 35632fb4...` and stale `origin/main cd564646...` are ancestors of scanner/review anchor `986af55d...`; at that anchor, `main` has zero unique commits and is 1,632 commits behind. Only the protected-root `dev` worktree and this task worktree remain registered.
 - Freeze only after this branch is integrated into the private truth branch, every branch/tag receives an inclusion/discard disposition, and all intended task tips are contained by the final source.
 - Build one frozen rewrite-source branch from final `dev`. For every later branch: already-contained is a no-op, an ancestor may fast-forward, and genuine divergence requires a real two-parent merge when the work is publication-intended.
 - Rewrite that one frozen source while preserving merge topology. At minimum remove the historical ZIP path; add commit-metadata and content replacements only from the approved privacy specification.
@@ -183,7 +183,7 @@ The recommended independent fork audit is not a claim that all official OpenCode
 4. scan the resulting OpenCodeAvalonia-owned commit diffs; and
 5. separately scan each retained custom final tree.
 
-Refreshed fork refs include 18 `avalonia/*` branches. Thirteen are contained by selected `66744099...`; five have unique divergent commits and are recommended obsolete pending operator adoption. The prior exact official-ref boundary produced a 100-commit available custom ownership set; Q20 adds exactly two custom commits relative to Q15 after excluding official target ancestry, and both received focused GitGuardian scanning. Parent `HEAD` history names 87 gitlinks: 85 objects are available, while only the two historical objects remain unavailable.
+Refreshed fork refs include 18 `avalonia/*` branches. Thirteen are contained by selected `66744099...`; five have unique divergent commits and are recommended obsolete pending operator adoption. The prior exact official-ref boundary produced a 100-commit available custom ownership set; Q20 adds exactly two custom commits relative to Q15 after excluding official target ancestry, and both received focused GitGuardian scanning. Parent history at `986af55d...` names 88 distinct gitlinks: 86 objects are available, while only the two historical objects remain unavailable.
 
 Because `Simoyd/opencode` is already public, custom-fork scanning is still necessary hygiene and rotation evidence, but it cannot prevent first exposure of anything already published there. Unchanged official upstream history is an explicit inherited-public-risk boundary unless the operator separately requests a full third-party audit.
 
@@ -208,14 +208,20 @@ This is a current-ref investigation snapshot, not the final rewritten-candidate 
 
 - Available locally: Gitleaks `8.30.1`, TruffleHog `3.95.5`, ggshield `1.51.0` / refreshed GitGuardian quota `5,558` before the latest lanes, `git-filter-repo`, `jq 1.7`, and authenticated GitHub CLI `2.92.0`.
 - No additional scanner/rewrite package installation is required. `git-sizer` remains optional because direct object enumeration found the exact large-blob set.
-- Parent remote branches remain only `dev` and stale default `main`; no parent tags are advertised. Both are contained by integrated task `HEAD`, with no `main`-only commit.
-- Parent snapshot scans now cover integrated task `HEAD 433c7c16...`, including fetched `origin/dev 35632fb4...`, Q20 parent changes, and the publication investigation commits. Q20 submodule source `66744099...` is now available and separately scanned.
+- Parent remote branches remain only `dev` and stale default `main`; no parent tags are advertised. Both are contained by exact scanner/review anchor `986af55d...`, with no `main`-only commit.
+- Parent snapshot scans cover exact commit `986af55dae1b87091141bbaeeede7c321717a3b3`, tree `8847c2a1f527cc62807f279e4a4ac950aa947596`, including fetched `origin/dev 35632fb4...`, Q20 parent changes, and the publication investigation commits. Q20 submodule source `66744099...` is available and separately scanned. The additive review-remediation successor is a ledger-only delta and receives targeted final-tree scanning before handoff.
 
 ### Latest Parent Integration Evidence
 
 - Required divergence handling passed: merge `433c7c1630a25f2af5d01363bc2073aabda384b0` has exact parents `1da88524bd348919da8c516b341a586d6bf90c3b` then `35632fb438de21134f58a31f110b84717082bfe2`; both are ancestors and there were no conflicts.
 - The final task delta from `origin/dev` is limited to this publication ledger and two stale selected-source cells in the public-alpha matrix. The integrated code/doc source pin is internally consistent at `1.18.20-avalonia.dev` / `667440997...` after those cells are corrected in this task candidate.
 - The inherited Q20 ledger records passed exact-source, current-RID artifact/runtime, focused/risk, canonical fast, and all-slow proof. This publication task did not rerun those product suites because the integration produced no product-tree delta relative to the already validated `origin/dev` candidate.
+
+### Independent Hard-Risk Review
+
+- Comprehensive read-only publication/security review `session-id-1191` covered exact candidate `986af55d...`, tree `8847c2a1...`, both merge parents, complete task/base deltas, branch/ref and large-object facts, Q20 ownership evidence, GitHub surfaces, privacy limitations, and the public-alpha correction.
+- The review admitted two direct documentation repairs: anchor every inventory/scanner claim consistently to `986af55d...` and add an explicitly authorized private-integration phase before post-integration refresh/freeze. Both are repaired in the additive ledger successor; no product, scanner, rewrite, ref, or GitHub mutation was authorized by the review.
+- Targeted re-review must close only those two repaired mechanisms before local handoff. Raw scanner reports remain transient, so detector totals are owner evidence; the reviewer independently confirmed topology, ref classes, large-object facts, available/missing gitlink classes, GitHub surfaces, and absence of new raw private material in the candidate delta.
 
 ### Parent Scanner Results
 
@@ -240,7 +246,7 @@ No confirmed parent credential was found. Credential-like syntax remains widespr
 
 ### Custom Fork Delta And Tree Results
 
-- Fork and exact official OpenCode refs/tags were refreshed for the prior complete lane. Integrated parent history contains 87 distinct gitlinks: 85 objects are available; unavailable are only historical objects `4123ddab...` and `8befb640...`.
+- Fork and exact official OpenCode refs/tags were refreshed for the prior complete lane. Integrated parent history at `986af55d...` contains 88 distinct gitlinks: 86 objects are available; unavailable are only historical objects `4123ddab...` and `8befb640...`.
 - The prior available ownership boundary contains 100 commits reachable from historical gitlinks or 17 then-advertised `avalonia/*` branches but not from refreshed official OpenCode heads/tags. Current Q20 contributes exactly two additional custom commits relative to Q15 after official-target subtraction.
 - Custom-commit Gitleaks found one synthetic diagnostics-test `actionToken` fixture; TruffleHog found 0 custom findings; per-commit GitGuardian scans found 0 incidents / 0 occurrences across all 100 available custom commits.
 - Prior selected `6f6ad604...` plus all five divergent branch-tip trees were scanned separately. TruffleHog found 272 unverified and 0 verified rows; Gitleaks found 52 heuristic rows; GitGuardian found 12 incidents. Every GitGuardian tree incident was in an official-upstream path untouched by the then-available 100 custom commits.
@@ -249,7 +255,7 @@ No confirmed parent credential was found. Credential-like syntax remains widespr
 
 ### GitHub Non-Git Surface Results
 
-- Repository remains private with stale default `main`; both advertised branches are unprotected. Relative to integrated task `HEAD`, `main` is 1,631 commits behind with zero unique commits. There are 0 releases, 0 release artifacts, 0 issues/pull requests, 0 deployments, 0 environments, and 0 Pages site; the prior API snapshot also found 0 forks.
+- Repository remains private with stale default `main`; both advertised branches are unprotected. Relative to scanner/review anchor `986af55d...`, `main` is 1,632 commits behind with zero unique commits. There are 0 releases, 0 release artifacts, 0 issues/pull requests, 0 deployments, 0 environments, and 0 Pages site; the prior API snapshot also found 0 forks.
 - There are 54 historical Actions runs and no Actions artifacts. All run logs are unavailable; the newest log endpoint returns HTTP `410`, and every run is older. No external scanner can recover expired GitHub logs unless the operator retained a separate copy.
 - Wiki is enabled, but page content is not exposed through the repository API used here. The operator should verify in the GitHub UI whether any wiki pages exist before visibility changes.
 - Secret-scanning, code-scanning, and Dependabot alert APIs are unavailable in the repository's current configuration. This is not evidence of zero alerts; enable/verify the intended GitHub security settings during authorized public closeout.
@@ -282,18 +288,21 @@ No additional command-line tool must be installed or run externally to finish th
 
 ### Agent Phase Ownership
 
-1. **`build` — final investigation and frozen specification.** Refresh authorized parent/fork refs; resolve worktree/branch/tag inventories; produce the exact email/private-term/large-object/custom-fork finding set; classify the five divergent custom-fork branches with the operator; freeze the single rewrite-source SHA, approved transformation manifest, expected tip-tree delta, commit/topology invariants, scanner routes, rollback handling, and non-force remote choreography. This phase does not rewrite, merge, delete, push, or change visibility.
-2. **`implementation` — candidate construction only after admission.** Reprove the single-truth/no-divergence hard gate, create the authorized isolated rewrite candidate from the frozen source, apply only the frozen transformation manifest while preserving merge topology, and stop at the earliest large-blob/topology falsifier. It creates no public/remote replacement without separate closeout authorization.
-3. **`qa` — exact old/new reconciliation.** Inherit the exact candidate and compare the old and rewritten tip trees. A large-file-only/commit-metadata-only rewrite requires byte-identical tip trees and submodule gitlinks; approved current-content sanitization must equal the frozen path-level delta manifest exactly. QA also proves commit/topology mapping, removed-object unreachability, build/tests, parent/custom-fork scans, and a fresh-clone candidate before accepting it for remote closeout.
-4. **Authorized closeout — still private.** Only after QA acceptance, replace old advertised refs through the approved non-force route, promote the exact candidate to `main` as the final branch step, reverify from an unauthenticated/fresh clone, and then change visibility. This is separate from candidate implementation and QA.
-5. **Operator security-reporting checkpoint.** At implementation handoff and public closeout, surface the manual reminder above. Do not claim `SECURITY.md` reporting readiness until GitHub private vulnerability reporting is enabled/verified and the documented route matches it.
+1. **`build` — current investigation and decision packet.** Refresh authorized parent/fork refs; resolve worktree/branch/tag inventories; produce the exact email/private-term/large-object/custom-fork finding set; and record the operator decisions needed before shared-branch integration. This phase may construct the local task candidate but does not update shared `dev`, rewrite, delete, push, or change visibility.
+2. **Separately authorized private integration closeout — before freeze.** After operator dispositions are recorded, use the repository `worktree-flow` closeout from this task branch while the repository remains private. Re-fetch `origin/dev`, preserve divergent ancestry through the required real merge if it moved, satisfy any changed-gitlink publish gate, validate the resulting task tip, and push only task `HEAD` to `origin/dev`. Prove remote containment; do not rewrite history, replace refs, promote `main`, or change visibility in this phase.
+3. **`build` — post-integration refresh and frozen specification.** From the integrated private truth, refresh parent/fork/GitHub evidence; rerun the changed/full scan lanes; prove every intended branch/tag/worktree disposition; and freeze the single rewrite-source SHA, approved transformation manifest, expected tip-tree delta, commit/topology invariants, scanner routes, rollback handling, and non-force remote choreography. This phase does not rewrite, delete, push, or change visibility.
+4. **`implementation` — rewrite candidate construction only after admission.** Reprove the single-truth/no-divergence hard gate, create the authorized isolated rewrite candidate from the frozen source, apply only the frozen transformation manifest while preserving merge topology, and stop at the earliest large-blob/topology falsifier. It creates no public/remote replacement without separate closeout authorization.
+5. **`qa` — exact old/new reconciliation.** Inherit the exact candidate and compare the old and rewritten tip trees. A large-file-only/commit-metadata-only rewrite requires byte-identical tip trees and submodule gitlinks; approved current-content sanitization must equal the frozen path-level delta manifest exactly. QA also proves commit/topology mapping, removed-object unreachability, build/tests, parent/custom-fork scans, and a fresh-clone candidate before accepting it for remote closeout.
+6. **Authorized rewritten-ref closeout — still private.** Only after QA acceptance, replace old advertised refs through the approved non-force route, promote the exact candidate to `main` as the final branch step, reverify from an unauthenticated/fresh clone, and then change visibility. This is separate from private integration, candidate implementation, and QA.
+7. **Operator security-reporting checkpoint.** At implementation handoff and public closeout, surface the manual reminder above. Do not claim `SECURITY.md` reporting readiness until GitHub private vulnerability reporting is enabled/verified and the documented route matches it.
 
 ### Phase A - Consolidate And Freeze Before Scanning/Rewriting
 
 1. Refresh authorized parent/fork remote evidence while both repositories remain private/public in their current states; inventory every advertised branch/tag, registered worktree, historical parent gitlink, release/artifact surface, and GitHub non-Git surface relevant to visibility.
-2. Resolve uncommitted worktree ownership. Integrate every publication-intended parent branch into `dev` using contained/no-op, ancestor/fast-forward, or real divergent merge semantics. Record explicit abandonment for branches not intended for publication; do not silently omit unique work.
-3. Independently disposition the five currently divergent custom-fork branches and prove every retained selected/historical gitlink is remotely recoverable.
-4. Create one rewrite-source branch from final integrated `dev` and freeze it. No feature, docs, workflow, submodule, or plan additions occur after this barrier without reopening consolidation.
+2. Resolve uncommitted worktree ownership and operator decisions. Under separate private-integration authorization, integrate every publication-intended parent branch into remote `dev` using contained/no-op, ancestor/fast-forward, or real divergent merge semantics. Record explicit abandonment for branches not intended for publication; do not silently omit unique work.
+3. Prove remote `dev` contains this task tip, then return to post-integration investigation. Re-fetch all relevant refs and restart this phase if private `dev` moved after containment proof.
+4. Independently disposition the five currently divergent custom-fork branches and prove every retained selected/historical gitlink is remotely recoverable or explicitly transformed/accepted.
+5. Create one rewrite-source branch from final integrated `dev` and freeze it. No feature, docs, workflow, submodule, or plan additions occur after this barrier without reopening consolidation.
 
 ### Phase B - Pre-Rewrite Discovery And Specification
 
@@ -585,11 +594,13 @@ Manual/user-owned actions may include:
 - [x] Merged fetched `origin/dev 35632fb4...` into this task branch through exact two-parent merge `433c7c16...`, aligned the selected submodule, and proved the resulting branch contains both source tips.
 - [x] Scanned the two now-available Q20 custom commits and selected Q20 tree; recorded zero custom-commit GitGuardian incidents and separated five byte-identical official-upstream tree findings from custom-authored evidence.
 - [x] Refreshed parent history/tree scanners, risky filename/large object inventory, email counts, branch/worktree state, and GitHub publication surfaces against integrated task `HEAD`.
+- [x] Completed comprehensive independent publication/security review at `986af55d...`; admitted and directly repaired exact-evidence anchoring plus the missing pre-freeze private-integration owner/phase.
 - [ ] Obtain operator dispositions for privacy categories, five divergent custom-fork refs, inherited official-upstream findings, exact rewrite selectors, and non-force remote replacement choreography.
 - [ ] Supply or explicitly decline a custom known-private term list.
 - [ ] Resolve/recover/accept the two unavailable historical gitlinks.
-- [ ] Refresh the final integrated refs and freeze one implementation input packet; do not hand off to rewrite implementation while any single-truth admission predicate is unresolved.
-- [ ] Integrate/freeze the final rewrite-source branch under later implementation authorization.
+- [ ] Under separate private-integration closeout authorization, integrate this task tip into remote `dev` and prove containment while the repository remains private.
+- [ ] Return to post-integration build investigation, refresh/rescan the final integrated refs, and freeze one implementation input packet; do not hand off to rewrite implementation while any single-truth admission predicate is unresolved.
+- [ ] Create/freeze the final rewrite-source branch from integrated `dev` under later rewrite-preparation authorization.
 - [ ] Run the pre-rewrite discovery scan after consolidation and explicit execution authorization.
 - [ ] Perform and prove the one-branch history rewrite under explicit authorization.
 - [ ] Run the final complete scan against the exact rewritten candidate.
@@ -600,7 +611,7 @@ Manual/user-owned actions may include:
 ## Manual Blocker And Bypass Ledger
 
 - The prior sidecar-upgrade planning deferral is lifted for publication planning. Actual scan, integration, rewrite, remote deletion/recreation, and visibility operations remain unrequested implementation/closeout work.
-- Latest `origin/dev` and Q20 are consolidated into clean task `HEAD 433c7c16...`; this task branch remains three commits ahead of and zero behind `origin/dev`, so it must still reach the private truth branch before freeze.
+- Latest `origin/dev` and Q20 are consolidated at exact scanner/review anchor `986af55d...`, which is four commits ahead of and zero behind `origin/dev`; the additive ledger-only review repair remains on this task branch. A separately authorized private-integration closeout must make remote `dev` contain the final task tip before post-integration refresh/freeze.
 - The selected custom fork has five observed divergent custom branches with unique commits. Current-authority review recommends all five obsolete, but only the operator can adopt that disposition and later authorize ref deletion.
 - Two historical gitlink objects remain unavailable in this task submodule and from the public fork. They need recovery or explicit limitation/transformation; Q20 objects are available, remotely reachable, and scanned.
 - One-branch rewriting requires old ref replacement to prevent old-object exposure. Force-push remains prohibited; the exact temporary-ref/default-branch/delete-recreate choreography requires explicit destructive authorization and fresh remote evidence.
