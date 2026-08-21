@@ -1,6 +1,6 @@
 # OpenCode v1.18.20 Selected Sidecar Update Plan
 
-**Status:** Implementation-ready draft (unversioned)  
+**Status:** QA in progress — upstream closure complete; parent artifact/runtime/cumulative proof pending
 **Date:** 2026-08-21  
 **Outcome:** Update OpenCodeAvalonia's version-locked custom sidecar from the currently selected OpenCode source to `1.18.20`, preserving repo-owned patches and producing exact-source, current-RID artifact, runtime, validation, documentation, and local handoff evidence.
 
@@ -56,6 +56,23 @@
 - Q15 and the target diverge from merge base `325529761beb79a004de6d86e48b8db69cf4eba3`: target-only `140` commits, Q15-only `89`; neither contains the other. Repository policy therefore requires a real merge.
 - The official v1.18.15→v1.18.20 direct-tree comparison changes `231` paths. Current Q15 changes `178` paths relative to v1.18.15, with `16` overlapping paths. Five likely textual conflicts and one silent semantic conflict are identified below; actual conflict output remains implementation evidence.
 - No production protocol/schema/client/generated SDK source delta was found; package/version manifests changed. Current generated/drift checks remain required because the custom selected lineage owns HttpApi output.
+
+## QA Execution Evidence
+
+### Established implementation identities
+
+- Inherited parent candidate: `0ccbed79cbc51716ed057d63802fd144d3829d2b`, tree `2fb9001ba0dbb0308d44071417edc3e9f96868a1`, parent/stable baseline `f1734c38ee6dc2cc1fa4c84378ff2828e6b34df3`.
+- Required upstream merge: `6578e4cfce5a68a34aea36973ecbba4b747e5373`, tree `022c8229cc27ccbe69396d5a3fd88e1b6497fa8b`, exact parents Q15 then official target.
+- Final upstream source after additive QA reconciliation: `66744099780f2a379219f23a4eb972e73a91a00f`, tree `ae1f54f87c6bb875e71a0c0df62da03d54cc5663`, parent `6578e4cf...`, branch `avalonia/opencode-1-18-20`; Q15, exact target, and the required merge are ancestors. Publication is not requested.
+- Parent gitlink, Runtime resolver, SidecarEnsure source pin/help, controlled current fixtures, and current docs are being aligned to final source `667440997...` and `1.18.20-avalonia.dev` before artifact production.
+
+### Upstream QA results
+
+- WSL-native Bun was found through the repository-approved `$HOME/.bun/bin/bun` probe and reported exact version `1.3.14`; no tool installation or Windows fallback was used.
+- The earliest compaction/Codex falsifier initially stopped before tests because `@opentui/solid/preload` was absent. `bun install --frozen-lockfile --ignore-scripts` passed with 4,715 packages and no lock drift; the immediate rerun passed 82 with one skip.
+- Focused lifecycle proof first exposed two deterministic inherited test defects: one `MessageV2.parts` call passed only a message ID, and one pre-target assertion still expected a terminal child error to be projected as completed. QA corrected those assertions and added explicit default WebSocket initial-attempt plus retries 1–5/same-request HTTP fallback proof. All three exact reruns passed; consolidated M3 passed 420 with one skip, M4 passed 813, Core-focused passed 128, and target app/stats tests passed 47.
+- OpenCode typecheck passed; full tests passed 3,379 with 22 skips and one todo; strict HttpApi coverage/auth/effect each passed 216 with no failures, skips, missing, or extra cases. Client generation/typecheck/tests passed 16, legacy SDK build/drift/typecheck/tests passed 1, SDK-next typecheck/tests passed 5, Core migration/typecheck/tests passed 1,101, and root typecheck passed 30/30 tasks. `script/build-node.ts` passed. The exact custom-version source build passed current and baseline `linux-x64` version smokes at `1.18.20-avalonia.dev`; ABI-specific musl output is built but not host-smoked by the canonical script.
+- One client command attempt scoped the Bun path only to the outer command, so its nested shell could not resolve Bun; exporting the same approved path repaired the harness and the complete route passed. Prettier found one changed test line needing repository formatting; after formatting, all three exact repaired tests passed again. No production repair, generated drift, lock drift, migration drift, alternate retry owner, or Reduction Check trigger resulted.
 
 ## Official Delta And Retained-Owner Disposition
 
@@ -171,8 +188,9 @@ Repository watchdogs own timeout diagnosis; do not preempt them with narrower ca
 - [x] Audit exact `v1.18.20` identity, ancestry, release delta, conflict forecast, and retained-patch overlap.
 - [x] Finalize mechanism ownership, implementation sequence, earliest falsifier, acceptance predicates, and validation matrix.
 - [x] Reconcile the plan against the user outcome, repo authority, same-mechanism siblings, proof routes, exclusions, and speculative-scope guardrails.
-- [ ] Implementation owner creates and commits the upstream candidate.
-- [ ] Implementation owner records the gitlink/version and updates affected parent source/tests/docs.
+- [x] Implementation owner creates and commits the upstream candidate.
+- [x] Implementation owner records the provisional gitlink/version in the inherited parent candidate.
+- [x] QA commits additive upstream test reconciliation and aligns the final gitlink/version/current fixtures/docs before artifact proof.
 - [ ] QA verifies exact-source current-RID artifact/runtime behavior and required focused/broad suites.
 - [ ] QA reconciles docs, blockers, commit state, and local handoff evidence.
 
@@ -180,14 +198,14 @@ Repository watchdogs own timeout diagnosis; do not preempt them with narrower ca
 
 | Item | State | Required handling | Bypass status |
 | --- | --- | --- | --- |
-| Upstream `v1.18.20` exact ref/commit | Verified for planning as `7248bc1964b13fa67e601733f89ee9dc6dfa0563` | Reverify by explicit official-tag fetch before merge | No bypass permitted |
+| Upstream `v1.18.20` exact ref/commit | Verified as `7248bc1964b13fa67e601733f89ee9dc6dfa0563`; final source `667440997...` retains Q15-first/target-second merge ancestry | Preserve exact ancestry and final local branch | No bypass used |
 | Current-RID custom sidecar artifact proof | Not yet run | Build/provision from the exact committed gitlink and verify provenance/runtime use | Source-only or fake-server proof is not a bypass |
 | Upstream and parent publication | Not requested | Retain local branches/worktree and commits; publish only on later explicit authorization | Deferred closeout, not a local blocker |
 | Windows-native validation | Not run | Operator-owned separate Windows context if required by final acceptance | WSL-to-Windows interop prohibited |
 
-## Immediate Next Planning Action
+## Immediate Next QA Action
 
-Hand this plan and its allocated worktree to the implementation owner. The first implementation action is workspace/submodule preflight and exact-target acquisition; no product source has been changed during planning.
+Commit the aligned final parent gitlink/pins/fixtures/current docs, run parent deterministic proof, then force the source-workspace-cold exact-gitlink current-RID artifact before live/risk/cumulative validation.
 
 ## Expansion Options
 
@@ -198,6 +216,6 @@ Hand this plan and its allocated worktree to the implementation owner. The first
 
 - **Synthesis:** complete for exact lineage, M1–M5 producer-to-consumer ownership, release-delta dispositions, same-mechanism siblings, parent identity consumers, artifact handoff, failure behavior, and focused/broad proof.
 - **Important defaults:** real Q15-first/target-second merge; preserve GPT-5.6 limits; adopt target compaction and finite retry semantics under current owners; no protocol/API, fallback, compatibility, multi-RID, provider-account, or product-UI expansion.
-- **Proof limitations:** no merge, install, build, test, artifact production, or runtime proof was run during planning. Final conflict output, Q20 SHA/tree, generated drift, artifact hashes/sizes, and executable outcomes remain implementation/QA evidence.
-- **Review:** not run — ordinary planning mode.
-- **Exact next primary-agent action:** `implementation` in `/home/operator/source/repos/worktrees/opencode-1-18-20-plan` on `ai/opencode-1-18-20-plan`, beginning with implementation-sequence steps 1–5 and stopping broad work if the earliest falsifier fails.
+- **Proof limitations:** upstream source, focused/full/generated/migration/build proof is complete. Parent deterministic, forced artifact, live Runtime, risk-targeted, cumulative, final docs, artifact snapshot, and clean parent handoff proof remain pending.
+- **Review:** implementation review was transferred as QA starting issues; canonical QA is in progress.
+- **Exact next primary-agent action:** continue QA in `/home/operator/source/repos/worktrees/opencode-1-18-20-plan` on `ai/opencode-1-18-20-plan` with the aligned parent commit and implementation-sequence steps 11–14.
