@@ -32,7 +32,7 @@
 
 - Publication execution remains blocked until the branch/tag inventory is dispositioned, all publication-intended work is integrated, the rewrite-source branch is frozen, the mandatory large-file rewrite is defined and validated, privacy findings are dispositioned, and final parent/custom-fork scans pass or have explicit accepted limitations.
 - A final publication attestation does not exist. The 2026-07-28 advisory snapshot was not run against the current/frozen final candidate, used no custom known-private term list, and did not complete the GitGuardian submodule-history lane.
-- Current parent truth is moving: refreshed `origin/dev` is `f4f10eac...`, while active `ai/opencode-1-18-20-plan` is one `origin/dev` commit behind and four task commits ahead at `57144238...`. Its selected local-only gitlink `66744099...` and merge ancestor `6578e4cf...` are not available from the public fork or this task's submodule and were not scanned.
+- Current parent truth is moving: refreshed `origin/dev` is `f4f10eac...`, while active `ai/opencode-1-18-20-plan` is one `origin/dev` commit behind and five task commits ahead at `00155653...`. Its selected local-only gitlink `66744099...` and merge ancestor `6578e4cf...` are not available from the public fork or this task's submodule and were not scanned.
 - Two retained historical parent gitlinks, `4123ddab...` and `8befb640...`, are also unavailable locally and from the public fork. Their parent history pointers are visible, but their content and historical recursive checkout cannot be attested.
 - Promoting `main` now is intentionally excluded rather than a defect: GitHub still defaults to obsolete `main`, and the user selected final sanitized-candidate promotion as the last branch step before visibility changes.
 - **Rewrite hard stop:** implementation must not begin or continue the rewrite if either relevant repository has any unclassified divergent branch/tag, any publication-intended work remains unintegrated, any registered worktree has unresolved include/discard state, any retained public ref preserves another truth history, or the intended parent rewrite source is not one frozen branch. Every noncontained ref must be integrated through valid Git history or explicitly classified obsolete and removed from the retained/public ref set before admission. This is not a planning blocker; it is an executable predicate that must be reproven immediately before rewrite.
@@ -163,7 +163,7 @@ The operator approved retaining both exact addresses, so the rewrite specificati
 
 ## Parent Branch And Single-Rewrite Shape
 
-- Refreshed parent evidence is not yet single-truth: `origin/main` remains an ancestor of `origin/dev` with zero `main`-only commits, but active Q20 is one `origin/dev` commit behind and four task commits ahead. This publication-plan branch also carries the investigation record until committed/integrated.
+- Refreshed parent evidence is not yet single-truth: `origin/main` remains an ancestor of `origin/dev` with zero `main`-only commits, but active Q20 is one `origin/dev` commit behind and five task commits ahead. This publication-plan investigation is committed locally but not integrated.
 - Freeze only after every registered worktree and branch receives an inclusion/discard disposition, Q20 integrates current `origin/dev` through the required Git route, and all intended task tips are contained by the final source.
 - Build one frozen rewrite-source branch from final `dev`. For every later branch: already-contained is a no-op, an ancestor may fast-forward, and genuine divergence requires a real two-parent merge when the work is publication-intended.
 - Rewrite that one frozen source while preserving merge topology. At minimum remove the historical ZIP path; add commit-metadata and content replacements only from the approved privacy specification.
@@ -207,7 +207,7 @@ This is a current-ref investigation snapshot, not the final rewritten-candidate 
 - Available locally: Gitleaks `8.30.1`, TruffleHog `3.95.5`, ggshield `1.51.0` / GitGuardian quota `7,908`, `git-filter-repo`, `jq 1.7`, and authenticated GitHub CLI `2.92.0`.
 - No additional scanner/rewrite package installation is required. `git-sizer` remains optional because direct object enumeration found the exact large-blob set.
 - Parent remote branches remain only `dev` and stale default `main`; no parent tags are advertised. `main` is contained by `dev` with no main-only commit.
-- Parent snapshot scans include refreshed `origin/dev f4f10eac...` and currently visible Q20 parent commits through `57144238...`; they cannot include unavailable Q20 submodule bytes.
+- Parent snapshot scans include refreshed `origin/dev f4f10eac...` and currently visible Q20 parent commits through `00155653...`; the final additive Q20 docs delta independently produced zero Gitleaks, TruffleHog, and GitGuardian findings. These scans still cannot include unavailable Q20 submodule bytes.
 
 ### Parent Scanner Results
 
@@ -587,7 +587,7 @@ Manual/user-owned actions may include:
 ## Manual Blocker And Bypass Ledger
 
 - The prior sidecar-upgrade planning deferral is lifted for publication planning. Actual scan, integration, rewrite, remote deletion/recreation, and visibility operations remain unrequested implementation/closeout work.
-- Current parent work is not consolidated: active Q20 is one `origin/dev` commit behind/four task commits ahead and this publication-plan branch carries the investigation plan. Both must reach the final integrated truth before freeze.
+- Current parent work is not consolidated: active Q20 is one `origin/dev` commit behind/five task commits ahead and this publication-plan branch carries the committed investigation plan. Both must reach the final integrated truth before freeze.
 - The selected custom fork has five observed divergent custom branches with unique commits. Current-authority review recommends all five obsolete, but only the operator can adopt that disposition and later authorize ref deletion.
 - Two historical and two current-Q20 gitlink objects are unavailable in this task submodule. Historical objects need recovery or explicit limitation/transformation; current Q20 objects need active-owner handoff before focused scan.
 - One-branch rewriting requires old ref replacement to prevent old-object exposure. Force-push remains prohibited; the exact temporary-ref/default-branch/delete-recreate choreography requires explicit destructive authorization and fresh remote evidence.
