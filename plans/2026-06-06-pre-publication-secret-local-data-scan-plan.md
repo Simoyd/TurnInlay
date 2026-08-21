@@ -1,15 +1,63 @@
 # Pre-Publication Secret And Local-Data Scan Plan
 
+**Planning state:** Build-investigation handoff candidate, refreshed 2026-08-21; current parent/custom-fork scans and publication-surface discovery are recorded below, but the rewrite remains blocked by moving Q20 work, branch/object dispositions, private-term input, and final-candidate freeze.
+
+## Reactivated User Outcome And Constraints
+
+- Prepare OpenCodeAvalonia for public source visibility only after the intended code/documentation changes are complete.
+- Keep `dev` as the working integration authority during preparation. Promote the final sanitized candidate to `main` only as the last branch step before changing repository visibility.
+- Remove large historical files through one deliberate history rewrite rather than independently rewriting multiple branches.
+- Before that rewrite, inventory the branches and tags that could carry publication-intended work, retain already-contained sources as no-ops, fast-forward ancestor cases, and integrate divergent publication-intended tips through real two-parent merges into one rewrite-source branch. Do not use cherry-pick, squash, rebase, manual replay, or silent branch omission as an integration substitute.
+- After successful integration, rewrite only the frozen rewrite-source branch. Old refs that retain pre-rewrite objects must not remain exposed by the public repository; remote ref deletion/retention is a separately verified destructive closeout step, not an automatic consequence of rewriting one branch.
+- Preserve sanitized reporting. The user's permission to discuss privacy categories in this session does not authorize printing credential values, raw scanner output, or unnecessary personal data.
+
+## Initial Reactivation Scope And Exclusions
+
+- In scope for planning: privacy-category detail; parent and upstream-fork ownership boundaries; branch/ref inventory and integration predicates; large-file/history rewrite proof; final scanner and publication sequencing.
+- Provisionally recommended upstream scope: scan OpenCodeAvalonia-owned commits/diffs and final selected trees in the `Simoyd/opencode` fork independently from the parent repository. Treat unchanged official OpenCode history as inherited already-public history unless a separate full-upstream audit is explicitly requested.
+- Completed in the build investigation: refreshed parent/fork/official refs; parent history/tree scans; available custom-fork commit and retained-tree scans; local-path/session/risky-file/large-object discovery; GitHub branch/release/issue/PR/Actions/artifact/deployment/environment discovery; and scanner/tool readiness.
+- Still excluded: integrating branches, reading another active writer's local-only submodule objects, rewriting history, deleting refs/tags, changing the GitHub default branch, changing visibility, rotating credentials, or enabling GitHub settings.
+- Open investigation inputs: operator private terms; final Q20 source/gitlink after its active owner finishes; disposition of five obsolete-candidate fork branches and two unavailable historical gitlinks; final path/session privacy posture; and the exact non-force remote replacement choreography.
+- Immediate next action: obtain those dispositions/inputs, integrate all intended work, then rerun the focused changed-candidate lanes and freeze the exact rewrite source/specification before implementation.
+
 ## Decisions for Review
 
-- Current decision required: none. On 2026-07-28 the user explicitly deferred publication-secret work until after the planned sidecar upgrade and subsequent refactoring.
-- Before future publication, the operator must still choose the public default-branch shape, whether repository-local identity/path/execution-plan history is acceptable, whether to retain the historical executable archive, and whether the already-public upstream fork receives a complete independent scan or an explicit inherited-risk acceptance.
+- Locked by the user on 2026-08-21: make all intended changes before the public transition; keep final `main` promotion until the end; remove large historical files; consolidate publication-intended branch history before performing one rewrite.
+- Locked by the user on 2026-08-21: existing email exposure is low concern and does not by itself require commit-metadata rewriting. First inventory exact repository email addresses and their roles; retain them if the operator confirms they are already-public/acceptable. A future separate personal email migration is outside this repository plan.
+- Email disposition resolved on 2026-08-21: retain both historical addresses unchanged. `siroyd@gmail.com` is a typo and is not the operator's email; `sirnoyd@gmail.com` is the operator-approved, already-public address. Do not add email-address replacement to the rewrite specification.
+- Locked workflow direction: use a dedicated `build` investigation phase to freeze evidence and the rewrite specification; only then hand a frozen candidate/specification to `implementation`; hand the exact rewritten candidate to `qa` for old-vs-new tree/history/proof reconciliation before any remote replacement or visibility change.
+- Still for review: which privacy categories require removal versus explicit acceptance; the exact branch/tag inclusion set; whether custom fork history is scanned as the recommended OpenCodeAvalonia-owned delta/final-tree boundary or with a broader full-fork history scan; and the exact old-ref deletion/retention set after rewrite validation.
 
 ## Blockers
 
-- Scan execution is intentionally deferred. Do not resume from this plan until the user reauthorizes it after the sidecar upgrade and refactoring and names the intended publication candidate.
-- A final publication attestation does not exist. The 2026-07-28 advisory snapshot was useful but was not run against a frozen final candidate, used no custom known-private term list, and did not complete the GitGuardian submodule-history lane.
-- A visibility change is unsafe as a blind operation while GitHub still defaults to the obsolete `main` branch rather than the current `dev` authority.
+- Publication execution remains blocked until the branch/tag inventory is dispositioned, all publication-intended work is integrated, the rewrite-source branch is frozen, the mandatory large-file rewrite is defined and validated, privacy findings are dispositioned, and final parent/custom-fork scans pass or have explicit accepted limitations.
+- A final publication attestation does not exist. The 2026-07-28 advisory snapshot was not run against the current/frozen final candidate, used no custom known-private term list, and did not complete the GitGuardian submodule-history lane.
+- Current parent truth is moving: refreshed `origin/dev` is `f4f10eac...`, while active `ai/opencode-1-18-20-plan` is one `origin/dev` commit behind and four task commits ahead at `57144238...`. Its selected local-only gitlink `66744099...` and merge ancestor `6578e4cf...` are not available from the public fork or this task's submodule and were not scanned.
+- Two retained historical parent gitlinks, `4123ddab...` and `8befb640...`, are also unavailable locally and from the public fork. Their parent history pointers are visible, but their content and historical recursive checkout cannot be attested.
+- Promoting `main` now is intentionally excluded rather than a defect: GitHub still defaults to obsolete `main`, and the user selected final sanitized-candidate promotion as the last branch step before visibility changes.
+- **Rewrite hard stop:** implementation must not begin or continue the rewrite if either relevant repository has any unclassified divergent branch/tag, any publication-intended work remains unintegrated, any registered worktree has unresolved include/discard state, any retained public ref preserves another truth history, or the intended parent rewrite source is not one frozen branch. Every noncontained ref must be integrated through valid Git history or explicitly classified obsolete and removed from the retained/public ref set before admission. This is not a planning blocker; it is an executable predicate that must be reproven immediately before rewrite.
+- No technical blocker prevents continued read-only planning. Exact branch/tag and privacy dispositions remain evidence/decision work, not permission to integrate, rewrite, delete, push, or change visibility.
+
+## Human Decisions
+
+- **Recommended privacy default:** do not rewrite commit emails merely because they are non-noreply. Inventory them and retain operator-confirmed public/acceptable addresses. Normalize genuinely machine/user-specific path tokens and actual plan/session identifiers; retain public repository-owner references, generic cross-platform path examples, synthetic test identifiers, and synthetic sample-local domains.
+- **Plan-history posture:** choose between targeted sanitization of retained plan history (recommended) and removing historical plan/session evidence wholesale. The latter reduces correlation risk but discards useful engineering provenance and requires a broader tree/history contract.
+- **Custom fork divergent refs:** refreshed evidence still finds exactly five divergent `avalonia/*` branches. Comprehensive current-authority review recommends `obsolete-delete-ref-after-proof` for all five: old `/turns` seam, overflow replay based on that deleted seam, diagnostic-only local build probe, superseded v1.14 staged-context lineage, and retired stream-root diagnostics. This is a recommendation, not operator adoption or deletion authority.
+- **Unavailable historical gitlinks:** choose either to recover/scan/make `4123ddab...` and `8befb640...` remotely recoverable, or explicitly accept their unavailable-content limitation / place an approved transformation in the rewrite manifest. Current evidence cannot silently choose.
+- **Remote rewritten-ref choreography:** current policy forbids force-push. Execution therefore needs explicit authorization for a private, verified temporary sanitized ref plus non-force delete/recreate or equivalent GitHub branch-rename/default-branch choreography for old `dev` and final `main`.
+
+## End-Of-Implementation Operator Reminder
+
+At the end of implementation/QA and again during public-visibility closeout, explicitly remind the operator to establish a private security-reporting inbox through GitHub:
+
+1. Open the repository on GitHub.
+2. Open **Settings**.
+3. Open **Security → Code security and analysis**.
+4. Enable **Private vulnerability reporting** when GitHub makes that setting available for the repository's visibility/state.
+5. Verify that the private reporting route is actually available before claiming the security-reporting documentation is complete.
+6. Finalize or verify `SECURITY.md` directs suspected vulnerabilities to GitHub's private vulnerability reporting feature, tells reporters not to open a public issue, and honestly states that the project is maintained on a best-effort basis with no guaranteed response or remediation timeline.
+
+This is an operator-owned external GitHub setting. Agents must not enable it without separate external-mutation authorization. It does not block investigation, source/document preparation, branch consolidation, history rewrite, or QA; it blocks the final public-security-reporting readiness claim until the setting and matching `SECURITY.md` route agree.
 
 ## Intent
 
@@ -83,6 +131,60 @@ This is evidence of no confirmed parent-history secret from these scanners, not 
 - Public-source safety is not yet attestable because the candidate is not frozen, the submodule GitGuardian lane is incomplete, privacy/history decisions remain open, and GitHub's default branch is stale.
 - Release readiness is a separate later workstream and is not implied by completing this plan.
 
+## 2026-08-21 Privacy Posture Detail
+
+The privacy question is broader than credentials. Current evidence distinguishes the following categories; counts are advisory snapshots and must be refreshed on the frozen candidate.
+
+| Category | Current evidence | Public-risk interpretation | Recommended disposition |
+| --- | --- | --- | --- |
+| Maintainer-local paths and local user/machine tokens | Hundreds of current/history paths, concentrated in workflow and planning documentation | Usually not a secret, but can disclose a local account name, checkout layout, machine naming, or private filesystem conventions | Normalize genuinely identifying values during current-tree edits plus the single rewrite; retain generic path examples and any exact private operator path still deliberately required by non-public workflow only outside the public contract. |
+| Git author/committer identity | All current commits carry non-noreply metadata; no `.mailmap` exists | Normal Git provenance; the operator currently considers established public email exposure low concern | Inventory exact addresses and roles, then retain those explicitly accepted. Rewrite commit metadata only if an address is rejected; `.mailmap` alone changes display, not stored commit bytes. |
+| Agent/session identifiers | Common in plans; smaller numbers occur in source/tests/samples | Opaque ids are not credentials, but actual run ids can correlate internal sessions and operational history; synthetic ids may be necessary fixtures | Remove or replace actual plan/run identifiers; retain clearly synthetic source/test identifiers that prove product behavior. |
+| Plan, prompt, transcript, and incident prose | Primarily under `plans/`, with smaller docs/test representation | Filenames alone do not prove raw conversations, but detailed execution records can expose internal workflow, exact prompts, provider/account facts, local paths, or decision chronology | Keep useful engineering plans only after targeted private-term and manual category review; remove raw prompt/output/account material rather than assuming an opaque id makes it safe. |
+| Historical archive/binary | One removed 48,134,041-byte ZIP contains one 140,639,744-byte uncompressed executable | No scanner-confirmed secret, but it is unnecessary history weight and creates provenance/redistribution risk | Mandatory removal across rewritten history. Do not extract or execute it as part of the rewrite. |
+| Customer/internal terms | No customer/tenant evidence was established; sample-local domain patterns appear synthetic | Absence is unproven because no operator-supplied private-term list has been used | Run a path-only known-private-term history check using operator-supplied names/domains/machines/projects before the rewrite specification freezes. |
+| Credential/config syntax | Prior parent scanners found heuristic or unverified fixtures, no confirmed credential | Syntax in code/tests/docs is not itself a secret; a verified credential remains urgent even if history will later be rewritten | On any confirmed hit, rotate/revoke first, then include removal in the rewrite. Never treat rewriting as credential invalidation. |
+| Ignored local artifacts | Development checkouts may contain archives, build output, screenshots, logs, or copied runtime binaries | Ignored files are not published by a visibility toggle, but may contain sensitive evidence and make final scans noisy | Use a clean candidate for publication proof and separately classify/delete only authorized local artifacts; never infer tracked-history safety from ignored status. |
+
+Recommended current posture is **targeted sanitization**, not wholesale removal of engineering history: scrub actual personal/machine/session values and raw sensitive prose; preserve generic technical examples, synthetic fixtures, public account/repository references, and useful sanitized plans.
+
+### Exact Email Inventory
+
+Current available parent refs contain exactly two commit-metadata addresses:
+
+| Address | Parent author commits | Parent committer commits | Observed names | Current assessment |
+| --- | ---: | ---: | --- | --- |
+| `siroyd@gmail.com` | 1,149 | 1,149 | `Mr.`, `Simoyd` | Operator-confirmed typo and not the operator's email. Retain unchanged; it is also already present in advertised history of the public fork, including selected ancestry. |
+| `sirnoyd@gmail.com` | 486 | 486 | `Mr. Moyd` | Operator-approved public historical identity. Retain unchanged; it is already present in advertised history of the public fork, though not selected `6f6ad604...` ancestry. |
+
+The parent counts total all 1,635 current commits, and author/committer distributions are identical. Current tracked file content contains neither accepted address as a literal: the email-shaped values found there are `.invalid` test sentinels, a Git SSH URL, or package/version syntax. Historical patch content likewise yielded only those synthetic/technical forms. This does not establish where else the addresses may exist on the internet; it establishes that both are already reachable through current remote refs of an independently public fork.
+
+The operator approved retaining both exact addresses, so the rewrite specification must leave commit metadata unchanged unless a later explicit decision supersedes this one. A future migration to a new private/personal address changes future Git configuration and account practice; it does not require rewriting these accepted historical identities.
+
+## Parent Branch And Single-Rewrite Shape
+
+- Refreshed parent evidence is not yet single-truth: `origin/main` remains an ancestor of `origin/dev` with zero `main`-only commits, but active Q20 is one `origin/dev` commit behind and four task commits ahead. This publication-plan branch also carries the investigation record until committed/integrated.
+- Freeze only after every registered worktree and branch receives an inclusion/discard disposition, Q20 integrates current `origin/dev` through the required Git route, and all intended task tips are contained by the final source.
+- Build one frozen rewrite-source branch from final `dev`. For every later branch: already-contained is a no-op, an ancestor may fast-forward, and genuine divergence requires a real two-parent merge when the work is publication-intended.
+- Rewrite that one frozen source while preserving merge topology. At minimum remove the historical ZIP path; add commit-metadata and content replacements only from the approved privacy specification.
+- Rewriting one branch does not make old objects disappear while pre-rewrite branches/tags remain advertised. After proof and separate destructive authorization, old public-facing refs must be deleted/recreated or otherwise replaced while the repository is still private. Private rollback evidence must have an explicit owner, location, retention period, and destruction decision; do not leave a remote backup branch that becomes public accidentally.
+
+## Upstream Fork Scan Boundary
+
+Yes: the parent and `upstream/opencode` need separate treatment. A parent Git commit stores only the submodule URL and one gitlink commit id; it does not embed or scan the fork's tree/history.
+
+The recommended independent fork audit is not a claim that all official OpenCode history is this repository's responsibility. It should:
+
+1. freeze authoritative official OpenCode refs/tags;
+2. identify custom commits reachable from the final selected gitlink, retained `avalonia/*` refs, and historical gitlinks that remain in rewritten parent history;
+3. subtract commits proven reachable from official upstream;
+4. scan the resulting OpenCodeAvalonia-owned commit diffs; and
+5. separately scan each retained custom final tree.
+
+Refreshed fork refs include 17 `avalonia/*` branches. Twelve are contained by selected `6f6ad604...`; five have unique divergent commits and are recommended obsolete pending operator adoption. Refreshed official refs enabled an exact 100-commit available custom ownership set. Parent history currently names 87 gitlinks; 83 objects were available for ownership/scanning, while two historical and two active Q20 objects remain unavailable in this task submodule.
+
+Because `Simoyd/opencode` is already public, custom-fork scanning is still necessary hygiene and rotation evidence, but it cannot prevent first exposure of anything already published there. Unchanged official upstream history is an explicit inherited-public-risk boundary unless the operator separately requests a full third-party audit.
+
 ## Current Tool Readiness Snapshot
 
 Read-only readiness checks before this plan found the minimum tool stack available in WSL; the same minimum versions/routes were reconfirmed on 2026-07-28:
@@ -96,9 +198,66 @@ Read-only readiness checks before this plan found the minimum tool stack availab
 
 Optional tools were still missing at readiness-check time and are not blockers for the minimum scan: `detect-secrets`, `pre-commit`, `git-sizer`, `git-secrets`, `bfg`, `git-lfs`, `docker`, and `java`.
 
+## 2026-08-21 Build Investigation Snapshot
+
+This is a current-ref investigation snapshot, not the final rewritten-candidate attestation. Raw scanner reports remained transient outside the repository and are not committed.
+
+### Tool And Candidate Evidence
+
+- Available locally: Gitleaks `8.30.1`, TruffleHog `3.95.5`, ggshield `1.51.0` / GitGuardian quota `7,908`, `git-filter-repo`, `jq 1.7`, and authenticated GitHub CLI `2.92.0`.
+- No additional scanner/rewrite package installation is required. `git-sizer` remains optional because direct object enumeration found the exact large-blob set.
+- Parent remote branches remain only `dev` and stale default `main`; no parent tags are advertised. `main` is contained by `dev` with no main-only commit.
+- Parent snapshot scans include refreshed `origin/dev f4f10eac...` and currently visible Q20 parent commits through `57144238...`; they cannot include unavailable Q20 submodule bytes.
+
+### Parent Scanner Results
+
+| Scope/tool | Sanitized result | Classification |
+| --- | --- | --- |
+| History / Gitleaks | 6 `generic-api-key` findings | Opaque agent/session ids and high-entropy planning prose in four plan files; no credential. |
+| History / TruffleHog | 4 unverified URI findings; 0 verified | Two deliberate loopback-with-userinfo security fixtures represented across historical lines. |
+| History / ggshield | 0 incidents / 0 occurrences | No GitGuardian parent-history finding. One 1.26 MiB historical Markdown plan was skipped by ggshield's fixed 1 MiB content ceiling, but Gitleaks/TruffleHog and direct object/path inspection covered the candidate class. |
+| Current task tree / Gitleaks | 4 `generic-api-key` findings | Same plan/session-id heuristic class. |
+| Current task tree / TruffleHog | 2 unverified URI findings; 0 verified | Same loopback test fixtures. |
+
+No confirmed parent credential was found. Credential-like syntax remains widespread in code/tests/docs, but the independent scanners classified only the rows above.
+
+### Parent Private-Data And Large-Object Results
+
+- Default path-only history checks reach hundreds of operational/local-path files and hundreds of plan/session-id files. These are privacy-policy candidates, not credential findings; the bulk is workflow paths, generic platform examples, tests, and historical plans.
+- No operator-provided private customer/project/domain/machine term list was available, so that semantic search remains the one content-discovery input scanners cannot infer.
+- Historical risky-filename enumeration found exactly one path: `src/OpenCodeAvalonia.Runtime/runtimes/win-x64/native/opencode-windows-x64-baseline.zip`.
+- Exact object enumeration found only two blobs at least 1 MiB: the mandatory-removal ZIP (`48,134,041` bytes) and retained Markdown plan `plans/2026-07-17-event-runtime-liveness-repair-max-confidence-plan.md` (`1,266,239` bytes).
+- Therefore the currently approved rewrite transformation remains **ZIP-path removal only**. Emails remain unchanged. Local path/session/plan sanitization is not approved until the operator dispositions are explicit.
+
+### Custom Fork Delta And Tree Results
+
+- Fork and exact official OpenCode refs/tags were refreshed into an isolated proof namespace. Parent history now contains 87 distinct gitlinks: 83 objects are available; unavailable are two historical v1.16-era objects plus current local-only Q20 objects `6578e4cf...` and `66744099...`.
+- The available ownership boundary contains 100 commits reachable from historical gitlinks or 17 `avalonia/*` branches but not from refreshed official OpenCode heads/tags.
+- Custom-commit Gitleaks found one synthetic diagnostics-test `actionToken` fixture; TruffleHog found 0 custom findings; per-commit GitGuardian scans found 0 incidents / 0 occurrences across all 100 available custom commits.
+- Selected `6f6ad604...` plus all five divergent branch-tip trees were scanned separately. TruffleHog found 272 unverified and 0 verified rows; Gitleaks found 52 heuristic rows; GitGuardian found 12 incidents. Every GitGuardian tree incident is in an official-upstream path untouched by any of the 100 custom commits. This is inherited already-public upstream risk, not OpenCodeAvalonia-authored secret evidence.
+- The five divergent branches are current-authority-superseded/diagnostic-only as recorded under Human Decisions. The active Q20 custom tree remains outside this result until its owner finishes and transfers/publishes the exact objects.
+
+### GitHub Non-Git Surface Results
+
+- Repository remains private with stale default `main`; branches are unprotected. There are 0 releases, 0 release artifacts, 0 issues, 0 pull requests, 0 deployments, 0 environments, 0 Pages site, and 0 forks.
+- There are 54 historical Actions runs and no Actions artifacts. All run logs are unavailable; the newest log endpoint returns HTTP `410`, and every run is older. No external scanner can recover expired GitHub logs unless the operator retained a separate copy.
+- Wiki is enabled, but page content is not exposed through the repository API used here. The operator should verify in the GitHub UI whether any wiki pages exist before visibility changes.
+- Secret-scanning, code-scanning, and Dependabot alert APIs are unavailable in the repository's current configuration. This is not evidence of zero alerts; enable/verify the intended GitHub security settings during authorized public closeout.
+
+### What Still Requires Human Or External Input
+
+No additional command-line tool must be installed or run externally to finish the automated investigation. Remaining non-agent inputs/actions are:
+
+1. **Private-term list:** provide names/domains/machine names/customer/project terms in-memory or through a temporary noncommitted file; this agent can run the path-only history search.
+2. **Branch intent:** adopt/reject the recommended obsolete disposition for the five divergent fork refs and wait for Q20/publication-plan work to reach one integrated truth.
+3. **Unavailable historical objects:** recover the two old gitlink objects from an old clone/backup, or explicitly accept/transform their unavailable-content history limitation.
+4. **Current Q20 objects:** let the active Q20 owner finish and hand off/publish `66744099...` ancestry; then rerun the focused custom-delta/final-tree scan.
+5. **GitHub UI checks:** inspect the wiki, later enable Private Vulnerability Reporting plus secret scanning/push protection as available, and verify `SECURITY.md` matches the real private route.
+6. **Adjacent public-doc proof:** the landed public-alpha plan records a Windows/native-PowerShell parser confirmation because WSL-native `pwsh` is unavailable. This is not a secrets-investigation tool requirement, but it remains a separate pre-publication operator checkpoint.
+
 ## Safety Rules For The Future Scan
 
-1. Run only after the user explicitly reauthorizes the scan following the planned sidecar upgrade/refactoring and names or confirms the intended publication checkout.
+1. Build investigation scanning was reauthorized on 2026-08-21 and is recorded above. Run the final attestation only after all intended work is integrated and the rewritten publication checkout is frozen.
 2. Do not fetch or mutate refs unless the user explicitly authorizes refreshing remote refs for the audit.
 3. Keep scan output transient. Prefer stdout through redaction/sanitization pipelines over files.
 4. If a scanner cannot be made to emit sanitized output, stop and ask the user to run that scanner locally or approve a temporary outside-repo report path.
@@ -111,11 +270,46 @@ Optional tools were still missing at readiness-check time and are not blockers f
 
 ## Execution Plan
 
+### Agent Phase Ownership
+
+1. **`build` — final investigation and frozen specification.** Refresh authorized parent/fork refs; resolve worktree/branch/tag inventories; produce the exact email/private-term/large-object/custom-fork finding set; classify the five divergent custom-fork branches with the operator; freeze the single rewrite-source SHA, approved transformation manifest, expected tip-tree delta, commit/topology invariants, scanner routes, rollback handling, and non-force remote choreography. This phase does not rewrite, merge, delete, push, or change visibility.
+2. **`implementation` — candidate construction only after admission.** Reprove the single-truth/no-divergence hard gate, create the authorized isolated rewrite candidate from the frozen source, apply only the frozen transformation manifest while preserving merge topology, and stop at the earliest large-blob/topology falsifier. It creates no public/remote replacement without separate closeout authorization.
+3. **`qa` — exact old/new reconciliation.** Inherit the exact candidate and compare the old and rewritten tip trees. A large-file-only/commit-metadata-only rewrite requires byte-identical tip trees and submodule gitlinks; approved current-content sanitization must equal the frozen path-level delta manifest exactly. QA also proves commit/topology mapping, removed-object unreachability, build/tests, parent/custom-fork scans, and a fresh-clone candidate before accepting it for remote closeout.
+4. **Authorized closeout — still private.** Only after QA acceptance, replace old advertised refs through the approved non-force route, promote the exact candidate to `main` as the final branch step, reverify from an unauthenticated/fresh clone, and then change visibility. This is separate from candidate implementation and QA.
+5. **Operator security-reporting checkpoint.** At implementation handoff and public closeout, surface the manual reminder above. Do not claim `SECURITY.md` reporting readiness until GitHub private vulnerability reporting is enabled/verified and the documented route matches it.
+
+### Phase A - Consolidate And Freeze Before Scanning/Rewriting
+
+1. Refresh authorized parent/fork remote evidence while both repositories remain private/public in their current states; inventory every advertised branch/tag, registered worktree, historical parent gitlink, release/artifact surface, and GitHub non-Git surface relevant to visibility.
+2. Resolve uncommitted worktree ownership. Integrate every publication-intended parent branch into `dev` using contained/no-op, ancestor/fast-forward, or real divergent merge semantics. Record explicit abandonment for branches not intended for publication; do not silently omit unique work.
+3. Independently disposition the five currently divergent custom-fork branches and prove every retained selected/historical gitlink is remotely recoverable.
+4. Create one rewrite-source branch from final integrated `dev` and freeze it. No feature, docs, workflow, submodule, or plan additions occur after this barrier without reopening consolidation.
+
+### Phase B - Pre-Rewrite Discovery And Specification
+
+1. Run the parent history/tree scanners and private-data checks below against the frozen source to find the complete transformation set. Supply the known-private term list or explicitly accept that limitation.
+2. Run the custom-fork delta/final-tree scan using the ownership boundary above. Rotate/revoke any confirmed credential before history work.
+3. Freeze one reviewable rewrite specification: exact large-file paths/blob identities, approved content replacements/removals, approved commit-metadata mapping, merge-topology preservation, expected final tree, and rollback retention/destruction handling.
+
+### Phase C - One Rewrite And Earliest Falsification Proof
+
+1. Rewrite only the isolated frozen rewrite-source branch under explicit implementation authorization; preserve merge topology and do not publish it over existing refs yet.
+2. Earliest falsifier: prove the historical ZIP path/blob is unreachable from every candidate ref and that expected merge parents/topology remain coherent. Stop before broad scan/validation if either predicate fails.
+3. Prove final-tree equivalence except approved privacy edits, exact selected gitlink identity/reachability, approved commit-metadata mapping, no old source refs in the candidate namespace, and ordinary repository build/test validation on the exact rewritten tree.
+
+### Phase D - Final Scan, Private Ref Replacement, And Public Transition
+
+1. Run the complete sanitized parent and custom-fork scan against the exact rewritten candidate. Repeat after any remediation.
+2. Push the candidate first to a temporary private verification ref. A fresh clone must reproduce the expected history/tree/submodule state before any old ref is removed.
+3. Under separate destructive authorization, replace old `dev` without force, verify exact equality to the scanned candidate, and remove temporary/backup remote refs that would expose old history. Audit advertised heads/tags and separately review hidden PR refs, forks, releases, Actions artifacts, packages, issues, and wiki content.
+4. As the final branch step, replace/promote `main` to the exact already-scanned candidate and restore it as GitHub's default branch. Verify `main`, `dev`, and the intended publication SHA agree.
+5. Change visibility only after an unauthenticated front-door and recursive-submodule preflight proves the intended sanitized refs and documentation are canonical. Enable public security/community settings separately.
+
 ### Phase 0 - Preflight
 
 Run from the selected publication checkout.
 
-Activation gate: confirm that the sidecar-upgrade/refactoring deferral is over, the user has reauthorized this work, the publication candidate is frozen, and the intended GitHub default branch is named. If any condition is absent, stop without scanning.
+Activation gate: planning has been reactivated, but scan execution remains later work. Confirm that all intended changes and branch/fork dispositions are complete, the rewrite-source or post-rewrite candidate is frozen for the applicable scan stage, and the intended final GitHub branch choreography is recorded. If any condition is absent, stop without scanning.
 
 ```bash
 git rev-parse --show-toplevel
@@ -363,14 +557,42 @@ Manual/user-owned actions may include:
 - [x] Recorded the sanitized 2026-07-28 parent-history, working-tree, submodule, GitHub-front-door, privacy, binary-history, and release-readiness advisory snapshot.
 - [x] Reverified that the advisory scan left the parent and initialized submodule clean after removing scanner-owned transient state.
 - [x] Recorded the user's explicit deferral until after the sidecar upgrade and refactoring.
-- [ ] Run the scan after final pre-publication merges and explicit user authorization.
+- [x] Reactivated publication planning after the selected sidecar upgrade reached QA-complete current authority.
+- [x] Recorded the user's final-`main`, all-changes-first, one-rewrite, and mandatory large-file-removal decisions.
+- [x] Completed a fresh read-only privacy, parent-ref, historical-large-object, and custom-fork boundary investigation from currently available refs.
+- [x] Recorded that email addresses are inventory/approval items rather than default rewrite targets, and that future personal-email migration is outside repository scope.
+- [x] Inventoried the exact two parent commit-metadata addresses, proved that neither appears as personal tracked-content data, and established that both already occur in currently advertised history of the public upstream fork.
+- [x] Recorded the operator's final email disposition: typo `siroyd@gmail.com` and approved public `sirnoyd@gmail.com` both remain unchanged.
+- [x] Added the required end-of-implementation/public-closeout reminder to enable and verify GitHub Private Vulnerability Reporting and align `SECURITY.md` with that real private route.
+- [x] Recorded the `build` investigation → `implementation` rewrite candidate → `qa` old/new reconciliation → separately authorized closeout workflow.
+- [x] Refreshed parent/fork/official refs and scanner/tool readiness; no required external scanner installation remains.
+- [x] Re-ran sanitized parent history/tree scans across current visible parent refs; no confirmed parent secret was found.
+- [x] Completed exact risky-filename/large-object discovery and confirmed the ZIP is the sole mandatory-removal binary path.
+- [x] Built the 100-commit available custom-fork ownership set and completed Gitleaks, TruffleHog, and per-commit GitGuardian custom-delta scans.
+- [x] Scanned selected plus five divergent custom-fork trees and separated inherited official-upstream findings from custom-authored evidence.
+- [x] Audited available GitHub branches/releases/issues/PRs/Actions/artifacts/deployments/environments/Pages/security-API posture and recorded inaccessible/manual surfaces.
+- [x] Completed independent five-branch intent review; all five are recommended obsolete pending operator adoption.
+- [ ] Obtain operator dispositions for privacy categories, dirty planning worktrees, five divergent custom-fork refs, exact rewrite selectors, and non-force remote replacement choreography.
+- [ ] Supply or explicitly decline a custom known-private term list.
+- [ ] Resolve/recover/accept the two unavailable historical gitlinks and scan the final Q20 custom source after its active owner finishes.
+- [ ] Refresh the final integrated refs and freeze one implementation input packet; do not hand off to rewrite implementation while any single-truth admission predicate is unresolved.
+- [ ] Integrate/freeze the final rewrite-source branch under later implementation authorization.
+- [ ] Run the pre-rewrite discovery scan after consolidation and explicit execution authorization.
+- [ ] Perform and prove the one-branch history rewrite under explicit authorization.
+- [ ] Run the final complete scan against the exact rewritten candidate.
 - [ ] Classify scanner/local-data findings with sanitized output only.
 - [ ] Decide and perform any manual remediation after findings, if any.
+- [ ] Replace private remote refs, promote exact candidate to `main`, and change visibility only under separate closeout authorization.
 
 ## Manual Blocker And Bypass Ledger
 
-- Scan execution is blocked by user instruction until the sidecar upgrade and refactoring are complete, more work is merged as intended, and the user explicitly reauthorizes the final scan.
+- The prior sidecar-upgrade planning deferral is lifted for publication planning. Actual scan, integration, rewrite, remote deletion/recreation, and visibility operations remain unrequested implementation/closeout work.
+- Current parent work is not consolidated: active Q20 is one `origin/dev` commit behind/four task commits ahead and this publication-plan branch carries the investigation plan. Both must reach the final integrated truth before freeze.
+- The selected custom fork has five observed divergent custom branches with unique commits. Current-authority review recommends all five obsolete, but only the operator can adopt that disposition and later authorize ref deletion.
+- Two historical and two current-Q20 gitlink objects are unavailable in this task submodule. Historical objects need recovery or explicit limitation/transformation; current Q20 objects need active-owner handoff before focused scan.
+- One-branch rewriting requires old ref replacement to prevent old-object exposure. Force-push remains prohibited; the exact temporary-ref/default-branch/delete-recreate choreography requires explicit destructive authorization and fresh remote evidence.
 - No persistent report files are intentionally planned. This is a safety choice, not an evidence-preservation route.
 - Custom known-private terms are optional and user-owned; if not supplied, the scan will rely on default path/content patterns and scanner detectors.
-- Submodule scanning requires an initialized/fetchable `upstream/opencode` checkout or separate user authorization to initialize/scan it; the GitGuardian lane also needs a bounded cache-isolated route and enough time/quota to complete.
+- Custom-fork scanning requires initialized/fetchable official and fork evidence, complete retained historical gitlink objects, a frozen ownership baseline, and a bounded cache-isolated GitGuardian route with enough time/quota.
 - Real secret rotation/revocation, GitHub security settings, and any history rewrite are manual follow-up decisions and are not part of the automated scan itself.
+- GitHub Private Vulnerability Reporting remains an operator-owned external setting. Its absence does not block repository investigation/rewrite/QA, but it blocks the final security-reporting readiness claim and must be surfaced at implementation handoff and public closeout.
