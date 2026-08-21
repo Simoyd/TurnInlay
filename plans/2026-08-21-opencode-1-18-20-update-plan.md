@@ -1,7 +1,7 @@
 # OpenCode v1.18.20 Selected Sidecar Update Plan
 
-**Status:** QA in progress — upstream closure complete; parent artifact/runtime/cumulative proof pending
-**Date:** 2026-08-21  
+**Status:** QA complete — exact source, current-RID artifact/runtime, cumulative validation, docs, and local handoff closed
+**Date:** 2026-08-21
 **Outcome:** Update OpenCodeAvalonia's version-locked custom sidecar from the currently selected OpenCode source to `1.18.20`, preserving repo-owned patches and producing exact-source, current-RID artifact, runtime, validation, documentation, and local handoff evidence.
 
 ## Decisions for Review
@@ -64,7 +64,7 @@
 - Inherited parent candidate: `0ccbed79cbc51716ed057d63802fd144d3829d2b`, tree `2fb9001ba0dbb0308d44071417edc3e9f96868a1`, parent/stable baseline `f1734c38ee6dc2cc1fa4c84378ff2828e6b34df3`.
 - Required upstream merge: `6578e4cfce5a68a34aea36973ecbba4b747e5373`, tree `022c8229cc27ccbe69396d5a3fd88e1b6497fa8b`, exact parents Q15 then official target.
 - Final upstream source after additive QA reconciliation: `66744099780f2a379219f23a4eb972e73a91a00f`, tree `ae1f54f87c6bb875e71a0c0df62da03d54cc5663`, parent `6578e4cf...`, branch `avalonia/opencode-1-18-20`; Q15, exact target, and the required merge are ancestors. Publication is not requested.
-- Parent gitlink, Runtime resolver, SidecarEnsure source pin/help, controlled current fixtures, and current docs are being aligned to final source `667440997...` and `1.18.20-avalonia.dev` before artifact production.
+- Aligned parent candidate `82420c2006e9b41d34484fe0ed0004cef44063b3`, tree `decbe06cc9ec1ca908978914ceb0760f23b99981`, parent `0ccbed79...`, records final gitlink `667440997...`, Runtime resolver, SidecarEnsure source pin/help, controlled current fixtures, and provisional current docs before artifact production.
 
 ### Upstream QA results
 
@@ -73,6 +73,26 @@
 - Focused lifecycle proof first exposed two deterministic inherited test defects: one `MessageV2.parts` call passed only a message ID, and one pre-target assertion still expected a terminal child error to be projected as completed. QA corrected those assertions and added explicit default WebSocket initial-attempt plus retries 1–5/same-request HTTP fallback proof. All three exact reruns passed; consolidated M3 passed 420 with one skip, M4 passed 813, Core-focused passed 128, and target app/stats tests passed 47.
 - OpenCode typecheck passed; full tests passed 3,379 with 22 skips and one todo; strict HttpApi coverage/auth/effect each passed 216 with no failures, skips, missing, or extra cases. Client generation/typecheck/tests passed 16, legacy SDK build/drift/typecheck/tests passed 1, SDK-next typecheck/tests passed 5, Core migration/typecheck/tests passed 1,101, and root typecheck passed 30/30 tasks. `script/build-node.ts` passed. The exact custom-version source build passed current and baseline `linux-x64` version smokes at `1.18.20-avalonia.dev`; ABI-specific musl output is built but not host-smoked by the canonical script.
 - One client command attempt scoped the Bun path only to the outer command, so its nested shell could not resolve Bun; exporting the same approved path repaired the harness and the complete route passed. Prettier found one changed test line needing repository formatting; after formatting, all three exact repaired tests passed again. No production repair, generated drift, lock drift, migration drift, alternate retry owner, or Reduction Check trigger resulted.
+
+### Parent artifact, runtime, and cumulative QA results
+
+- Parent deterministic proof against committed `82420c...` passed before continuation: focused SidecarEnsure 350 with one expected Windows-only skip, Runtime non-slow 1,463 with eight expected skips, Controls non-slow 608, and Zellij 336. Fourteen pre-commit provenance failures were resolved by recording the final gitlink in `82420c...`; no source repair was needed.
+- Forced SidecarEnsure passed from committed parent `HEAD` through the documented route. It used exact `HEAD:upstream/opencode` source `667440997...`, a fresh disposable tracked-source workspace, frozen `bun install --frozen-lockfile --ignore-scripts`, Bun `1.3.14`, and build command `OPENCODE_VERSION=1.18.20-avalonia.dev bun run build --single --baseline --skip-install`. This proves source-workspace-cold behavior with retained dependency caches; dependency-cache-cold is not claimed.
+- The stamp records identity hash `F852050DD83D437F1B9251C53D72BB6D7BB232D6A9F9B0EE0EC7D4DC929BCDDD`, package `1.18.20`, portable artifact RID `linux-x64`, distribution `opencode-linux-x64-baseline`, executable `opencode`, authoritative workspace `packages/opencode`, source-lock/Bun-lock SHA-256 `D5B3FA40CA652A124F708A745416281D0917DDB0DC14CB4283E3C44F7C64B2AC`, plan fingerprint `CE96FAEDCBC818ADF075E49F2D9899A6BFA5406EFE313292B2281AB9C003F1DE`, normalizer SHA-256 `E071322DCDDD6A6F4102207D879A115F67C884EF0D26CCAD0307CB81AE4D5C37`, no mutable pins, and no changed normalized files. The selected checkout, `bun.lock`, parent gitlink, and upstream branch remained clean/aligned.
+- Cache, cumulative, and DebugHost app-local executables are byte-identical: 184,850,560 bytes, mode `0755`, SHA-256 `46E432E2D925D6664CD2BF369F426E9580D6C77C34F9B6510C25C30FB46F7666`; each reports `1.18.20-avalonia.dev`. Cumulative and DebugHost detached authorities are 231 bytes, mode `0600`, SHA-256 `D5BC4B20E1054CCC0D0DB2E4008864276A6B407361BAAADEACE23310631531C9` and agree on version/source/RID/executable hash.
+- Cache stamp: 2,444 bytes, mode `0600`, SHA-256 `E2C09E9EA70E2E0EB2DF152004EE1925888AA2B6A7CDB58C7725AAC8D9601688`. Cumulative app-local stamp: 2,552 bytes, mode `0600`, SHA-256 `33A4364B3F5487AF81113C09253EB381FA799455882B11C929652D8D48D9C016`. DebugHost app-local stamp: 2,565 bytes, mode `0600`, SHA-256 `8D89F7F6A99C00B7C20EA41C88F952516FC7F13F7D3DD6D44A9A2C10C64C3438`. Stamp bytes differ only because app-local paths/copy metadata differ; their identity and executable facts agree.
+- Selected-artifact focused proof passed 5/5: source-cut/convergence in managed and advanced event topologies, Compact/Stop authoritative handoff, Task receipt/resume/isolation/pagination, and provider-runtime no-context/default catalog behavior. Upstream focused proof remains the exact terminal-child-error/resumable-ID test owner; no dedicated parent test duplicates that upstream error-text assertion.
+- Required risk groups passed: `Risk=RuntimeSidecar` 73/73, `Risk=RuntimeLifecycle` 12/12, and `Risk=BuildIntegration` 1/1. `Risk=RuntimeReconnect` was not reached because parent event/transport ownership did not change. `Risk=RuntimeWslLifecycle` and Windows package/UI/managed-WSL validation were not run from WSL and remain operator-owned.
+- Canonical `bash scripts/run-fast-tests.sh` passed 2,580 with eight expected skips (2,588 total). Canonical `bash scripts/run-slow-tests-with-sidecar.sh` passed 58/58: Runtime 37 and Controls 21. No parent production/test repair, fallback, generated drift, lock drift, migration drift, or Reduction Check trigger resulted.
+
+### Mechanism closure
+
+- **M1 complete:** exact target and Q15 ancestry, required merge parents, final upstream tree, parent gitlink/pins, package/dev identity, executable bytes, stamps, detached authorities, and current docs agree.
+- **M2 complete:** upstream focused/full proof plus selected-artifact source-cut, compaction/Stop, transcript-convergence, catalog, and cumulative suites close the one-owner compaction/history path.
+- **M3 complete:** terminal child Task errors and resumable identity, finite five-retry policy, deterministic WebSocket initial attempt/retries 1–5/same-request HTTP fallback, retained permission/question/abort/rejection/Ready owners, selected-artifact Task lifecycle, and broad Runtime proof pass without another retry/reconnect owner.
+- **M4 complete:** GPT-5.6 remains `500k/372k/128k`; target and retained provider/workspace/Core/HttpApi/proxy/catalog/provenance siblings pass with no generated protocol/client migration drift.
+- **M5 complete:** clean committed upstream → committed parent gitlink/pins → forced exact-gitlink source-workspace-cold artifact → stamp/detached authority/app-local immutable launch → live/risk/cumulative proof → current docs/ledger/local commits is closed.
+- Terminal Subtraction Set remains `none`; final scans found no obsolete compatibility, official/ambient/cache/source-launch, negotiation, multi-RID, duplicate retry/reconnect, or stale current Q15 production/test/current-doc dependency.
 
 ## Official Delta And Retained-Owner Disposition
 
@@ -109,27 +129,27 @@
 
 ### M1 — Exact lineage and selected identity
 
-**Flow:** official tag/commit → Q15 plus official target real merge → clean local Q20 → parent gitlink and Runtime/SidecarEnsure pins → stamp/detached authority/executable → app-local selected artifact.  
+**Flow:** official tag/commit → Q15 plus official target real merge → clean local Q20 → parent gitlink and Runtime/SidecarEnsure pins → stamp/detached authority/executable → app-local selected artifact.
 **Acceptance:** Q15 and exact target are both ancestors of Q20; the merge has the recorded tips as its two parents; package/dev identity is `1.18.20` / `1.18.20-avalonia.dev`; gitlink, both pins, artifact source/RID/name/hash, and loaded bytes agree. Wrong ancestry, target parent confusion, configured-remote mutation, stale identity, source-only proof, or fake-server substitution fails.
 
 ### M2 — Compaction/history and physical ownership
 
-**Flow:** persisted physical history → one physical-time/UTF-8-ID/model-turn order owner → target conversation/prior-summary and plugin-context transformation → all-fitting `15,000`-token tail → provenance-safe one-message model input with `2,000`-unit tool-result boundary → compact status/catalog/continuity → Runtime source cut and transcript convergence.  
+**Flow:** persisted physical history → one physical-time/UTF-8-ID/model-turn order owner → target conversation/prior-summary and plugin-context transformation → all-fitting `15,000`-token tail → provenance-safe one-message model input with `2,000`-unit tool-result boundary → compact status/catalog/continuity → Runtime source cut and transcript convergence.
 **Acceptance:** target prompt/tail/request-metadata cases and all retained repeated-compaction, previous-summary, physical chronology, plugin stripping, typed provenance, catalog, source-cut, Stop, and Runner cases pass under one owner; no second ordering, summary, replay, or continuity path is added.
 
 ### M3 — Task, retry, and terminal lifecycle
 
-**Flow:** atomic Task admission → child session execution → target terminal child assistant/tool error classification and resumable task ID → existing Tool/Task/Permission/Question/abort/blocked-rejection/Ready owners; provider/stream errors separately enter one finite five-retry policy and terminal processor path.  
+**Flow:** atomic Task admission → child session execution → target terminal child assistant/tool error classification and resumable task ID → existing Tool/Task/Permission/Question/abort/blocked-rejection/Ready owners; provider/stream errors separately enter one finite five-retry policy and terminal processor path.
 **Acceptance:** target terminal child failures propagate without losing task identity; ordinary tool failures, permission/question one-winner settlement, callback abort, blocked `finish:"stop"`, Ready publication, and one Runner/successor remain coherent. Retry attempt/jitter/cap/classification and WebSocket fallback pass without creating parent SSE reconnect semantics.
 
 ### M4 — Provider, workspace, and Core siblings
 
-**Flow:** target dependency/provider transforms and connected-provider rules → retained custom `/provider/runtime` catalog/default/context owner → parent catalog consumers; target workspace/config and Core projector/headers/metadata flow through existing custom routing/proxy and typed provenance.  
+**Flow:** target dependency/provider transforms and connected-provider rules → retained custom `/provider/runtime` catalog/default/context owner → parent catalog consumers; target workspace/config and Core projector/headers/metadata flow through existing custom routing/proxy and typed provenance.
 **Acceptance:** GPT-5.6 OAuth remains `500k/372k/128k`; target residency and provider cases pass; custom compact provider runtime, auth/workspace/global-event/ACP/proxy behavior remains covered; no protocol/schema/client-source drift or parent API change is introduced without reached evidence.
 
 ### M5 — Trusted artifact intake and handoff
 
-**Flow:** clean committed Q20 → committed parent gitlink/pins → SidecarEnsure disposable exact-gitlink tracked source and frozen install → current portable artifact-RID executable → stamp/detached authority → immutable app-local launch → live Runtime/Controls proof → docs and clean local commits.  
+**Flow:** clean committed Q20 → committed parent gitlink/pins → SidecarEnsure disposable exact-gitlink tracked source and frozen install → current portable artifact-RID executable → stamp/detached authority → immutable app-local launch → live Runtime/Controls proof → docs and clean local commits.
 **Acceptance:** old cache, unsupported RID, wrong version/source/RID/name/hash/provenance, mutable path handoff, or uncommitted-gitlink build fails closed. Local publication is not required; retained worktree/branches preserve local-only gitlink state.
 
 ## Implementation Sequence And Gates
@@ -191,21 +211,21 @@ Repository watchdogs own timeout diagnosis; do not preempt them with narrower ca
 - [x] Implementation owner creates and commits the upstream candidate.
 - [x] Implementation owner records the provisional gitlink/version in the inherited parent candidate.
 - [x] QA commits additive upstream test reconciliation and aligns the final gitlink/version/current fixtures/docs before artifact proof.
-- [ ] QA verifies exact-source current-RID artifact/runtime behavior and required focused/broad suites.
-- [ ] QA reconciles docs, blockers, commit state, and local handoff evidence.
+- [x] QA verifies exact-source current-RID artifact/runtime behavior and required focused/broad suites.
+- [x] QA reconciles docs, blockers, commit state, and local handoff evidence.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | State | Required handling | Bypass status |
 | --- | --- | --- | --- |
 | Upstream `v1.18.20` exact ref/commit | Verified as `7248bc1964b13fa67e601733f89ee9dc6dfa0563`; final source `667440997...` retains Q15-first/target-second merge ancestry | Preserve exact ancestry and final local branch | No bypass used |
-| Current-RID custom sidecar artifact proof | Not yet run | Build/provision from the exact committed gitlink and verify provenance/runtime use | Source-only or fake-server proof is not a bypass |
+| Current-RID custom sidecar artifact proof | Passed from committed parent `82420c...`; exact cache/cumulative/DebugHost bytes, stamps, detached authorities, version, source, RID, build inputs, focused live, risks, fast, and all-slow agree | Preserve the ignored local artifact snapshot only as validation evidence; rebuild for a later selected source | No bypass used; source-workspace-cold proven, dependency-cache-cold not claimed |
 | Upstream and parent publication | Not requested | Retain local branches/worktree and commits; publish only on later explicit authorization | Deferred closeout, not a local blocker |
 | Windows-native validation | Not run | Operator-owned separate Windows context if required by final acceptance | WSL-to-Windows interop prohibited |
 
-## Immediate Next QA Action
+## Final Local Handoff
 
-Commit the aligned final parent gitlink/pins/fixtures/current docs, run parent deterministic proof, then force the source-workspace-cold exact-gitlink current-RID artifact before live/risk/cumulative validation.
+No QA implementation or validation action remains. The additive final docs/ledger commit is the local task-branch handoff tip; retain this worktree and local upstream branch because publication was not requested and the selected gitlink remains local-only.
 
 ## Expansion Options
 
@@ -216,6 +236,6 @@ Commit the aligned final parent gitlink/pins/fixtures/current docs, run parent d
 
 - **Synthesis:** complete for exact lineage, M1–M5 producer-to-consumer ownership, release-delta dispositions, same-mechanism siblings, parent identity consumers, artifact handoff, failure behavior, and focused/broad proof.
 - **Important defaults:** real Q15-first/target-second merge; preserve GPT-5.6 limits; adopt target compaction and finite retry semantics under current owners; no protocol/API, fallback, compatibility, multi-RID, provider-account, or product-UI expansion.
-- **Proof limitations:** upstream source, focused/full/generated/migration/build proof is complete. Parent deterministic, forced artifact, live Runtime, risk-targeted, cumulative, final docs, artifact snapshot, and clean parent handoff proof remain pending.
-- **Review:** implementation review was transferred as QA starting issues; canonical QA is in progress.
-- **Exact next primary-agent action:** continue QA in `/home/operator/source/repos/worktrees/opencode-1-18-20-plan` on `ai/opencode-1-18-20-plan` with the aligned parent commit and implementation-sequence steps 11–14.
+- **Proof limitations:** source-workspace-cold is proven with retained dependency caches; dependency-cache-cold is not claimed. Windows package/UI/managed-WSL lifecycle is not run from WSL. Real provider/account/OAuth response quality, publication, release signing, and multi-RID support are excluded.
+- **Review:** implementation review concerns and QA starting issues are closed by upstream deterministic WebSocket initial-attempt/retries/fallback coverage, exact artifact/live proof, complete risk/cumulative validation, and final whole-unit gap checks. No independent comprehensive scout review is claimed by this owner.
+- **Exact next primary-agent action:** preserve the clean local parent/upstream handoff and review the canonical receipt; publish/integrate only on later explicit authorization.
