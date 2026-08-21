@@ -9,7 +9,7 @@
     <PackageVersion>$(OpenCodeAvaloniaPackageVersion)</PackageVersion>
     <Authors>OpenCodeAvalonia contributors</Authors>
     <Company>OpenCodeAvalonia contributors</Company>
-    <Description>Control-first OpenCode-backed ADE framework foundation for Avalonia/.NET hosts.</Description>
+    <Description>Experimental alpha OpenCode-backed Avalonia/.NET control and runtime foundation for education and evaluation.</Description>
     <PackageTags>opencode;avalonia;ai;developer-tools;ade;dotnet</PackageTags>
     <PackageProjectUrl>https://github.com/Simoyd/OpenCodeAvalonia</PackageProjectUrl>
     <RepositoryUrl>https://github.com/Simoyd/OpenCodeAvalonia</RepositoryUrl>

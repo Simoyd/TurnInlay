@@ -2,6 +2,29 @@
 
 This note records the current pre-release packaging and validation stance.
 
+> **Not release-ready.** OpenCodeAvalonia is a buggy, security-unaudited alpha for education and evaluation. Existing controls and focused evidence are engineering safeguards, not a security or fitness guarantee. See `docs/reference/alpha-status-and-known-limitations.md`.
+
+## Current Evidence Summary
+
+| Surface | Current evidence | Honest conclusion |
+| --- | --- | --- |
+| Current release branch/commit | None designated | A working branch or local commit is not a release identity. Any authorized publication must record the exact commit and prove that the public default branch contains it. |
+| CI | Manual-only `workflow_dispatch`; no automatic push/PR gate | No CI-backed current release-quality claim. |
+| Product tests | Deterministic, headless/fake, selected-artifact, and risk-focused subsets | Useful engineering evidence, not broad usability or security proof. |
+| Current-RID sidecar | Local selected development artifact, commonly with fake/deterministic provider | Does not prove real-provider quality, release packaging, or multi-platform support. |
+| Windows desktop/package | Source and focused tests plus incomplete operator checkpoints | `implemented-unvalidated`; no release claim. |
+| Managed Ubuntu WSL | Source/fake/headless evidence; live Windows+WSL proof incomplete | `implemented-unvalidated`; no support claim. |
+| Accessibility | Partial automated evidence; manual platform checks missing | Incomplete and unclaimed. |
+| Release artifacts | Local/manual, unsigned, unattested previews | No public release-grade artifact exists from these routes. |
+
+## Pre-Publication Operator Checklist
+
+- Record the exact approved documentation/package commit. A branch name, working tree, plan status, or local validation result is not a publication identity.
+- Verify that GitHub's public default branch contains that exact commit before changing repository visibility or directing evaluators to the repository. The 2026-08-21 audit found GitHub defaulting to stale `main` while `origin/main` was an ancestor of `origin/dev`; do not publish with only stale `main` carrying the public front door.
+- Enable GitHub Private Vulnerability Reporting and verify that the repository's **Security → Advisories → Report a vulnerability** route is available before relying on `SECURITY.md` publicly.
+- At the exact publication commit, regenerate the product NuGet packages and inspect their description, MIT license metadata, and packed root README for the alpha/security/support warning.
+- Keep release, visibility, default-branch, merge, and push actions in their separately authorized closeout. This documentation unit does not perform them.
+
 ## Execution Boundary
 
 WSL agents use only applicable WSL-native Linux routes, such as the repository's `.sh` packaging and native `.NET` validation commands. Windows `.cmd` routes, Windows-oriented `.ps1` routes, Windows package/lifecycle/UI proof, Windows provider launchers, and Windows-hosted CI are operator-owned in a separate Windows-native context. A request for Windows evidence made in a WSL thread does not authorize interop or CI dispatch; the WSL agent records the checkpoint as `not run` or `blocked on operator validation`.
@@ -22,7 +45,7 @@ WSL agents use only applicable WSL-native Linux routes, such as the repository's
 - First RC preserves RID-aware resolver/provenance seams for future multi-RID packaging, but it does not publish, download, bundle, validate, or claim a complete multi-RID sidecar matrix.
 - The one-step Debug sample sidecar workflow is a development convenience and proof path, not release artifact distribution.
 - Local current-RID sidecar proof can validate the selected app-local or override artifact against fake-provider runtime routes. It does not create CI, multi-RID, release packaging, signing, download, or real provider-quality evidence.
-- Same-workspace and cross-workspace shared sidecar leasing, manager-owned `/global/event` fanout, coherent compact `/provider/runtime` plus `/agent`/`/command` bootstrap facts, route-backed session catalog/navigation facts, focused request/event/session/directory isolation, sidecar startup/connection security, tool/action visibility, and local snapshot truth/persistence proof are implemented for the compatible built-in path. The compact provider route retains selectable rows with unknown context as null Runtime metadata, preserves known positive context, reports one nullable effective default, and publishes valid-empty/unsupported/unknown route state without exposing provider configuration. Advanced external endpoints retain `/provider`. Broader shared-topology release claims still require composer reproof, post-parity sample/smoke proof, and Windows/current-RID closeout work units; real provider auth, OAuth, account/config mutation, credential storage, and provider-settings claims remain unclaimed and manual-QA-gated. Local current-RID proof for the integrated path must show multiple built-in sessions sharing one validated custom sidecar process, one global event stream, coherent current capability facts, route-backed session lifecycle/catalog behavior, no premature process teardown, and no cross-session or cross-directory leakage.
+- Source and focused tests exist for shared leasing, global-event fanout, bootstrap, catalog/navigation, isolation, startup safeguards, tools/actions, and snapshot/persistence paths. This is mixed `E1`–`E3` evidence, not proof that the integrated product is usable, secure, or release-ready.
 
 ## CI
 - `.github/workflows/ci.yml` is temporarily manual-only through `workflow_dispatch`; it does not run automatically for push or pull request events.
@@ -38,11 +61,11 @@ WSL agents use only applicable WSL-native Linux routes, such as the repository's
 - Published multi-RID custom sidecar releases, checksum/signature policy, and release cache/download identity remain future release work and are not required for the first single/current-RID RC. The built-in resolver does not currently accept release-version-only artifacts.
 
 ## V0 Alpha Tech-Demo Stance
-- A manual/local v0 alpha tech-demo package is acceptable before final WU11/RC closeout if it is labeled as a pre-release/manual-review artifact and does not claim release-candidate readiness.
+- A manual/local v0 alpha tech-demo may be produced only as an explicitly pre-release, manual-review artifact. It remains security-unaudited and must not imply release-candidate readiness.
 - The minimum package-side evidence for that checkpoint is: release build/pack at the exact package commit, product package inspection, extracted app/demo artifact inspection when the demo includes a runnable app, package-facing notes/README wording, current-RID sidecar provenance for the demo path, and the safe automated test/risk evidence available at that commit.
 - The first pre-release tech-demo must cover the extracted self-hosting scenario routed through `plans/2026-05-31-pre-release-self-hosting-isolation-plan.md`: running the packaged EXE directly from an app/demo copy installed or extracted outside the source checkout can target the WSL OpenCodeAvalonia repo path while keeping package-owned shell state and derived runtime storage separate from source-run/debug-run state; `run-windows.cmd` from PowerShell against the WSL source directory remains a separate source-checkout route.
 - The user/operator owns the demo acceptance pass: sidecar-security conversation, extracted-folder-to-WSL-repo manual smoke, DebugHost/SampleHost manual smoke, provider/demo-account setup safety, clean demo state, and review of screenshots/logs/diagnostics/snapshots/autosaves/shell-state files for secrets or local-path leakage.
-- HTTP/SSE between the host and built-in managed sidecar is acceptable for a local alpha demo only under the current built-in protections: loopback-only endpoint validation, generated Basic auth on runtime HTTP/SSE requests, selected custom current-RID sidecar artifact proof, fail-closed unsafe endpoint/auth behavior, and no host-provided arbitrary `ServerEndpoint` demo path.
+- HTTP/SSE is present on the local built-in path with intended loopback, generated-auth, selected-artifact, and fail-closed controls. The design remains experimental and security-unaudited; these controls do not make the transport “safe” or acceptable for sensitive/production use.
 - Alpha notes must say the demo uses a local exact stamped development current-RID sidecar artifact and must not imply public release-artifact availability.
 - Direct packaged Zellij SampleHost launches read `opencodeavalonia-package.json` next to the executable and require a valid marker `installId`; missing, blank, unsafe, `source-dev`, or Windows-reserved install IDs fail closed instead of falling back to `main`. Valid markers use `%LOCALAPPDATA%/OpenCodeAvalonia/<install-id>/` on Windows or the non-Windows local-app-data `opencodeavalonia/<install-id>/` root for shell state, environment metadata, derived runtime storage, and current-RID sidecar config/data/cache/state plus plugin metadata roots. Source/dev launches default to `%LOCALAPPDATA%/OpenCodeAvalonia/source-dev/` on Windows or `opencodeavalonia/source-dev/` under non-Windows local app data. Release-profile package markers reject ambient development sidecar override variables unless the artifact is explicitly marked as a dev-snapshot route.
 - Managed Ubuntu WSL package assets use the same runtime asset tree as current-RID app-local sidecars: `runtimes/linux-x64/native/`. Zellij current-RID catalog bootstrap and pane startup both use the metadata-owned Windows/source-dev or package `<EnvironmentRoot>/sidecar-state`; a custom shell-state path changes shell persistence/runtime storage only and cannot redirect the sidecar profile. Managed WSL remains separate: runner startup source-tests prove the runtime requires the versioned environment storage root before provisioning, uses the Windows package/source-dev environment root only to resolve a safe environment label, computes mutable OpenCode state under the WSL user's native `$HOME/.local/state/opencodeavalonia/<environment-label>/sidecar-state/`, rejects `/mnt`/DrvFS/9p-like resolved ancestors or final state-root placement, verifies native `config`, `data`, `cache`, `state`, and `locks` children, preserves the distro user's normal `HOME`/XDG/tool environment, and exports only `OPENCODE_AVALONIA_ENVIRONMENT_ROOT` before launching `opencode`. Managed WSL runner runtime/log metadata, WSL dev-build/sidecar caches, and active non-Windows host app-data/runtime roots use the Linux/non-Windows `opencodeavalonia` root. Windows/current-RID roots remain under the metadata-owned Windows environment root such as `%LOCALAPPDATA%/OpenCodeAvalonia/<label>/sidecar-state/`; no migration copies old Linux roots during this pre-release iteration. Live Windows direct-versus-embedded current-RID and Windows-hosted managed-WSL catalog comparisons remain manual/not run until a Windows-native operator runs and records them; a request in a WSL thread never authorizes that interop route.
@@ -56,7 +79,7 @@ WSL agents use only applicable WSL-native Linux routes, such as the repository's
 - Bundled sidecar distribution.
 - Complete multi-RID sidecar publication or validation.
 - Release-grade sidecar checksum/signature policy.
-- Full accessibility validation across supported operating systems.
+- Full accessibility validation across any claimed operating-system matrix.
 - Desktop-native IPC, PTY terminal, editor, browser, file-viewer, updater, or window-control parity in the reusable control.
 - Embedded terminal, editor, browser, or file-viewer surfaces as OpenCodeAvalonia repo-owned product or sample-host work; external opens remain delegated to host apps or the operating system.
 

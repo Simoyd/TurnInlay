@@ -1,5 +1,7 @@
 # Desktop Parity Seams
 
+> This is a source/seam classification reference, not evidence that the listed paths are usable or supported. OpenCodeAvalonia is a security-unaudited alpha; functional status is authoritative only in `docs/reference/alpha-status-and-known-limitations.md`.
+
 This reference captures the current seam-level parity posture between OpenCode Desktop and OpenCodeAvalonia. It is intentionally concise and decision-oriented so future work can survive context compaction without re-litigating the same transport and shell boundaries.
 
 ## Mental Model

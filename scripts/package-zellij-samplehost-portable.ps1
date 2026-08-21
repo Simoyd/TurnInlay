@@ -460,7 +460,7 @@ $marker = [ordered]@{
     runtimeIdentifier = $RuntimeIdentifier
     sidecarIdentity = $sidecarIdentity
     allowDevOverrides = [bool]$AllowDevOverrides
-    validationCaveats = "local/manual alpha artifact; CI not run by this script; checksums are corruption evidence, not signing or attestation"
+    validationCaveats = "buggy security-unaudited local/manual alpha artifact for education/evaluation only; CI not run by this script; checksums are corruption evidence, not signing or attestation"
 }
 $marker | ConvertTo-Json -Depth 5 | Set-Content -Encoding UTF8 (Join-Path $publishRoot "opencodeavalonia-package.json")
 
@@ -471,6 +471,10 @@ $readme = @"
 # OpenCodeAvalonia Zellij SampleHost Portable Package
 
 Local/manual alpha framework-dependent portable ZIP for direct extracted-folder review. It is not an installer, signed release, attested artifact, SBOM, or public release-candidate claim.
+
+**Warning:** This is a buggy, incomplete, security-unaudited alpha for education and evaluation only. Substantial portions were AI-assisted and have not received comprehensive human review or end-to-end validation. Some major features are known broken or unusable; many secondary features are unavailable or unclassified. Do not use it with sensitive data, in production, or for critical workflows. No support or response-time commitment is provided. Use at your own risk under the included MIT License.
+
+Source presence, checksums, and packaging success do not prove feature usability, provider quality, platform support, or security. Review the repository's `docs/reference/alpha-status-and-known-limitations.md` and `SECURITY.md` before evaluation.
 
 - App version: $appVersion
 - Commit: $commit

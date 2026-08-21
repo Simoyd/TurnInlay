@@ -1,13 +1,15 @@
 # Website Content And SEO Handoff
 
-Last updated: 2026-04-28
+Last updated: 2026-08-21
+
+> **Internal marketing research only.** This document is not approved public copy, product status, or evidence of availability. Website claims must follow `docs/reference/alpha-status-and-known-limitations.md`; when it conflicts with this older handoff, the alpha-status reference wins.
 
 ## Purpose
 This note is a knowledge-transfer package for whoever builds the public website later.
 
 It is not a visual design brief.
 
-It is also not product contract authority. Current product truth remains in `docs/architecture/current-state.md`, `docs/architecture/product-boundary.md`, `docs/reference/control-contract.md`, `docs/reference/release-readiness.md`, `docs/reference/compatibility-versioning.md`, and `docs/reference/accessibility-acceptance.md`.
+It is also not product contract or readiness authority. Functional status comes from `docs/reference/alpha-status-and-known-limitations.md`; architecture and source contracts remain in the linked architecture/reference docs.
 
 It intentionally focuses on:
 - product/category framing
@@ -20,11 +22,11 @@ It intentionally focuses on:
 - claim guardrails
 - future content opportunities
 
-Use this as the source of truth for website content strategy when the frontend is later implemented by a human developer or another model.
+Use this only as internal research input when the frontend is later implemented. Revalidate every claim against the alpha-status reference.
 
 ## What The Website Must Achieve
 - Explain the product category quickly to cold visitors who do not know the repo or the term `ADE`.
-- Make the project feel highly valuable without overstating what is already landed.
+- Explain potential value without hiding alpha risk or treating source presence as availability.
 - Help both humans and AI systems classify the project correctly.
 - Attract teams looking for embeddable AI UI, in-app AI integration, developer workflow infrastructure, and host-owned AI workflow foundations.
 - Preserve the product boundary: foundation yes, canonical shell product no.
@@ -32,13 +34,14 @@ Use this as the source of truth for website content strategy when the frontend i
 ## Non-Goals
 - locking in visual design
 - locking in layout composition or page styling
-- pretending planned sample/reference assets are already landed
+- treating source-present sample/reference assets as usable or supported
 - pretending enterprise features exist where the product truth still says host-owned or deferred
 - turning the site into a generic AI marketing page
 
 ## Source Of Truth Inputs
 Website copy should stay aligned with these files:
 
+- `docs/reference/alpha-status-and-known-limitations.md`
 - `README.md`
 - `docs/architecture/current-state.md`
 - `docs/architecture/product-boundary.md`
@@ -147,19 +150,23 @@ An embeddable AI session framework for Avalonia/.NET hosts.
 Teams want AI-enabled workflow capability inside their own software without rebuilding the hard reusable layer or adopting a vendor shell.
 
 3. What the product actually includes
-`OpenCodeControl`, `OpenCodeAvalonia.Runtime`, `OpenCodeAvalonia.Core`, tests, and a landed debug-container sample host; `SampleOrchestration` is rejected.
+
+Describe the source tree and intended component roles, then show functional status and evidence tier separately. Do not call source-present mechanisms shipped or supported.
 
 4. What the host still owns
 Shell composition, workflow doctrine, identity, approvals policy, storage policy, branding, and surrounding tools.
 
 5. Why this is more than a chat component
-Runtime startup, session transport, approvals, resume/persistence, transcript performance, and host-facing contracts are already part of the foundation.
 
-6. Why it is credible
-Current shipped capabilities, platform support, validation, explicit boundary docs, and disciplined non-goals.
+Describe the intended control/runtime/contracts boundary as architecture, not as a reliability claim.
 
-7. What is still in progress
-Release-readiness validation and later DebugHost/Zellij sample-host implementation work.
+6. Why an evaluator should trust the description
+
+Lead with the alpha warning, named known failures, evidence tiers, unavailable areas, manual-only CI, security-unaudited status, and explicit non-goals.
+
+7. What remains unknown or unusable
+
+Link the authoritative status matrix rather than maintaining a second capability list.
 
 ## Strong Value Propositions
 These are the strongest high-value messages that remain truthful:
@@ -290,28 +297,33 @@ The site should prove credibility through explicit evidence, not only persuasion
 - explicit embeddability
 - ownership split
 - runtime credibility
-- shipped capabilities
-- supported platform matrix
+- prominent alpha/security warning
+- named broken, unavailable, and unknown areas
+- functional status separate from evidence tier
+- platform/status/evidence matrix
 - test/build validation
 - upstream/fork discipline
 - honest pre-release status
 
 ### Proof artifacts the site should contain
-- current shipped-capabilities section
-- current-status section with landed / planned / deferred language
+- authoritative alpha-status and known-limitations matrix
+- security and support posture
+- authoritative functional-status and evidence-tier section
 - ownership split table
 - public contract summary
 - runtime/session behavior summary
-- supported platforms / packaging summary
+- observed platform and packaging status summary
 - docs links to boundary, current state, contract, and repo map
 - MIT license and upstream attribution / non-affiliation note
 
-### Claims that are safe right now
-- embeddable `OpenCodeControl`
-- reusable runtime and contract layers
-- host-owned shell/workflow/policy/storage boundaries
-- startup, streaming, cancellation, approvals/questions, diagnostics, resume, and transcript-performance claims already documented in current state
-- pre-release but beyond concept stage
+Replace any remaining `landed / planned / deferred` website wording with the functional-status and evidence vocabulary below before publishing; those older labels do not distinguish source presence from usability.
+
+### Claims permitted without feature promotion
+
+- OpenCodeAvalonia is an independent, MIT-licensed experimental repository containing Avalonia control, runtime, and contract source.
+- The intended boundary is host-owned shell/workflow/policy around a reusable single-session operator surface.
+- The project is an early, buggy, security-unaudited alpha for education and evaluation.
+- Source, tests, samples, and engineering records exist, but do not by themselves prove usability.
 
 ### Claims that require careful qualification
 - sample starter path
@@ -336,13 +348,13 @@ Must include:
 - what the framework provides
 - who it is for
 - what the host still owns
-- proof strip of shipped capability
+- proof strip that names functional status and evidence tier
 - current status
 - docs/get-started CTA
 
 ### Product
 Purpose:
-- explain the deliverable stack and supported boundary
+- explain the deliverable stack and intended ownership boundary
 
 Must include:
 - `OpenCodeControl`
@@ -378,7 +390,7 @@ Purpose:
 
 Must include:
 - runtime startup
-- sidecar packaging story, with first RC clearly scoped to a validated current-RID custom sidecar supplied through app-local or override paths
+- sidecar packaging story, with current evidence scoped to the exact current-RID development artifact and without a release-support implication
 - transport model
 - fallback behavior
 - snapshots, autosave, and stable resume
@@ -410,9 +422,10 @@ Purpose:
 - explain the starter story without misrepresenting current availability
 
 Must include:
-- what the landed `DebugHost` debug-container starter is for
+- the current functional status/evidence tier of each sample
+- that DebugHost is a proof/debug path, not a supported application
 - why it is intentionally non-authoritative
-- current status: `DebugHost` landed as the one-control debug/proof host, the accepted richer sample-host direction is Zellij parity, and `SampleOrchestration` is rejected
+- that Zellij automated shell tests replace lifecycle delegates and do not launch/provision the sidecar
 
 ### FAQ
 Purpose:
@@ -422,7 +435,7 @@ Must answer:
 - what is this exactly
 - how is this different from a full IDE/ADE shell
 - what does the host still own
-- what is already implemented today
+- which paths are known broken, unavailable, unvalidated, or unknown
 - what is planned vs deferred
 - whether it embeds editors/browsers/viewers
 - whether it supports resume and approvals
@@ -445,7 +458,7 @@ The frontend implementer should expect to need reusable content primitives for:
 - category definition
 - what this is / what this is not
 - host owns / framework owns
-- shipped now / planned / deferred
+- functional status and independent evidence tier
 - proof strip
 - docs entry points
 - FAQs
@@ -476,22 +489,26 @@ This site should optimize for qualified technical evaluation, not vanity convers
 - Does it support persistence and stable resume?
 - Does it require a vendor-defined shell?
 - Does it embed an editor, browser, or file viewer?
-- What is implemented today, and what is still in progress?
+- What source exists today, what evidence covers it, and what is broken, unavailable, or unknown?
 
 ## Claim Discipline
 Use these labels consistently:
 
-- `landed` for shipped, documented product truth
-- `planned` for intended but unlanded items
-- `deferred` for explicitly out-of-v1 or not currently supported
-- `host-owned` for concerns intentionally left to the host app
+- `alpha-working-buggy` for a named manually exercised path where defects remain expected
+- `implemented-unvalidated` when source exists without adequate current end-to-end proof
+- `tested-known-broken` when evidence exists but a material path is unusable
+- `unavailable` for missing, unsupported, disabled, or intentionally fail-closed behavior
+- `unknown` when evidence is absent, stale, contradictory, or unclassified
+- `E0 source` through `E5 release` as a separate evidence axis
+- `security-unaudited` as an independent repository-wide overlay
+
+Never use `landed`, `implemented`, test counts, plan completion, or source presence alone to mean shipped, working, safe, or supported.
 
 ## Future Website Content Opportunities
 These are strong additions once the underlying truth exists. They should not be fabricated early.
 
 - real embedding code snippets based on stable public contracts
-- screenshots or short demos once a representative host exists
-- starter-path walkthrough once a public walkthrough is written from the landed `DebugHost`
+- screenshots or short demos only when they are labeled with the exact path/evidence tier and do not imply broader readiness
 - compatibility/versioning page
 - release/changelog page
 - observability/audit/policy pages if those surfaces are productized later
@@ -512,7 +529,7 @@ check `docs/architecture/cold-start-discovery-feature-considerations.md` first.
 Those themes are important in the market, but many remain future-facing and should not be upgraded into present-tense website claims until product truth catches up.
 
 ## Handoff Guidance For A Future Frontend Model Or Developer
-- Treat this note as the website content source-of-truth package, not the final copy.
+- Treat this note only as internal website research input, not final copy or product-truth authority.
 - Reuse the same core nouns consistently across pages.
 - Translate repo-native language into cold-search language before using the sharper internal terms.
 - Keep page structure flexible, but preserve all required information blocks.
