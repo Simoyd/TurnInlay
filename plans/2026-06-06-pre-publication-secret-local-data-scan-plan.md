@@ -250,7 +250,7 @@ This is a current-ref investigation snapshot, not the final rewritten-candidate 
 - Comprehensive read-only decision-recording review `session-id-1189` covered exact candidate `e55d9afe...`, tree `e521391c...`, and the complete user-disposition delta. It independently reproduced the 18-branch contained/divergent split and 88/86/2 gitlink inventory, confirmed the gitlink and non-force rewrite explanations, and admitted two bounded wording repairs: remove unapproved broad prose-deletion authority and reconcile private-integration plus branch-disposition ledgers.
 - Both decision-recording findings are directly repaired in additive candidate `09dff2ab...`, tree `aecc7d8c...`. Targeted read-only re-review `session-id-1188` closed the sanitization-boundary and authority-ledger mechanisms with no new finding or decision; its receipt adds no execution authority and does not change the decision semantics.
 - Comprehensive read-only private-integration handoff review `session-id-1187` covered exact candidate `92999d11...`, tree `d29fefcf...`, the accepted missing-object limitation, narrowed privacy selectors, all 18 fork refs, the five divergent-ref table, selected-Q20 retention, parent-versus-fork cleanup, authorized private integration, and human-only final closeout. It independently confirmed the fork topology/no-merge conclusion and admitted two direct plan reconciliations: remove stale agent-operated closeout authority and narrow two residual privacy clauses.
-- Both private-integration review findings are repaired in the additive successor. Targeted re-review is required only for the phase-ownership and privacy-selector mechanisms before the normal private `dev` push.
+- Both private-integration review findings are repaired in additive candidate `152346f2...`, tree `b3f4828f...`. Targeted read-only re-review `session-id-1186` closed the phase-ownership and privacy-selector mechanisms with no new finding or decision and accepted the candidate for the authorized normal private `dev` integration gates.
 
 ### Parent Scanner Results
 
@@ -632,6 +632,7 @@ Manual/user-owned actions may include:
 - [x] Recorded operator ownership of the final force-push to parent `main`, parent-ref deletion, visibility change, and post-closeout review; agents stop at exact rewritten-candidate handoff.
 - [x] Classified all five divergent fork refs in plain language; none contains current publication-intended work requiring merge.
 - [x] Completed comprehensive independent private-integration handoff review at `92999d11...`; directly repaired stale closeout-authority and privacy-selector wording before push.
+- [x] Completed targeted independent re-review at `152346f2...`; both private-integration findings are closed and the normal non-force private-`dev` route is accepted subject to execution-time gates.
 - [ ] Freeze exact path/session selector instances from the final integrated source under the narrowed targeted-sanitization categories.
 - [ ] Under the supplied private-integration closeout authorization, integrate this task tip into remote `dev` and prove containment while the repository remains private.
 - [ ] Return to post-integration build investigation, refresh/rescan the final integrated refs, and freeze one implementation input packet; do not hand off to rewrite implementation while any single-truth admission predicate is unresolved.
