@@ -1,5 +1,7 @@
 # Transcript Projection Reference
 
+> This documents current source-level projection rules, not reliability or release fitness. OpenCodeAvalonia is a security-unaudited alpha; consult `docs/reference/alpha-status-and-known-limitations.md` for functional status and known failures.
+
 This reference is the current agent route for transcript rendering, semantic timeline projection, and compact-history behavior. It keeps detailed projection rules out of dashboard and plan-index docs.
 
 ## Authority

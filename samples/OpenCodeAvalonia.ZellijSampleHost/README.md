@@ -1,8 +1,13 @@
 # OpenCodeAvalonia Zellij Sample Host
 
+> [!WARNING]
+> **Experimental alpha sample — education and evaluation only.** This shell is buggy, incomplete, security-unaudited, and not a supported application. Many behaviors are source-present without real lifecycle/sidecar proof; other parity, recovery, provider, and platform paths are unavailable or unknown. Do not use it with sensitive data or for production/critical workflows. There is no support or response-time commitment. See [Alpha Status And Known Limitations](../../docs/reference/alpha-status-and-known-limitations.md), [Security](../../SECURITY.md), and [Support](../../SUPPORT.md).
+
 This non-packable sample demonstrates host-owned Zellij-style shell composition around real `OpenCodeControl` instances.
 
-Current first pass:
+## Source-Present Experimental First Pass
+
+The following catalogue describes source and intended sample behavior. It does not assert that every item is usable. Automated shell tests replace pane lifecycle delegates and do not launch or provision the sidecar; consult the status reference before relying on a path.
 
 - ordinary sample tabs with per-tab workspace paths
 - compact workspace bar controls with top-tab/left-rail workspace header toggling, workspace-tab context menus ordered as rename/path/default-model actions, hold-`X` workspace removal inside tab chrome, and a compact `+` add-workspace control
@@ -48,7 +53,7 @@ To create the local/manual alpha portable ZIP from Windows, prefer the `.cmd` pa
 & "\\wsl.localhost\Ubuntu-24.04\home\operator\source\repos\OpenCodeAvalonia\scripts\package-zellij-samplehost-portable.cmd" main -Channel local-alpha
 ```
 
-The first argument is the required release ID/profile label used in the package marker and mutable state root; it must be a safe lowercase directory segment. The wrapper is headless, forwards all arguments to `package-zellij-samplehost-portable.ps1`, and uses process-scoped `powershell.exe -ExecutionPolicy Bypass`; it does not launch the sample host GUI. The package is a framework-dependent extracted-folder ZIP: it keeps direct `.exe` launch and app-local sidecar layouts, but the target Windows machine must already have the .NET 10 x64 Runtime or SDK installed. Unless `-SkipSidecarEnsure` is explicit, the PowerShell route fails before package marker/ZIP creation if the release ID is missing/invalid or if restore, clean, publish, SidecarEnsure, the app-local Windows sidecar, the managed Ubuntu WSL package assets, or framework-dependent package validation fail or are missing.
+The first argument is the required release ID/profile label used in the package marker and mutable state root; it must be a safe lowercase directory segment. The wrapper is headless, forwards all arguments to `package-zellij-samplehost-portable.ps1`, and uses process-scoped `powershell.exe -ExecutionPolicy Bypass`; it does not launch the sample host GUI. The package is a framework-dependent extracted-folder ZIP: it keeps direct `.exe` launch and app-local sidecar layouts, but the target Windows machine must already have the .NET 10 x64 Runtime or SDK installed. `-SkipSidecarEnsure` is rejected and cannot produce a portable package.
 
 Manual provider setup uses OpenCode's own TUI/CLI through separate operator launchers rather than SampleHost or `OpenCodeControl` provider UI. From the source checkout, run `opencode-dev-windows.cmd` or `opencode-dev-wsl.cmd` only after `run-windows.cmd` has staged the repo-selected custom artifacts and the `OpenCodeAvalonia.OpenCodeLauncher.exe` helper into the Windows-local source-dev artifact directory; the provider launchers execute that staged helper directly and do not build it from source at launch time. Portable packages include `opencode-package-windows.cmd` and `opencode-package-wsl.cmd` next to `opencodeavalonia-package.json`; they require that marker and never fall back to `source-dev`. No-argument launch opens the OpenCode TUI in an isolated profile-owned home/cwd. Raw CLI arguments require the explicit `-Cli` switch. Close SampleHost before configuring providers for the same profile unless a future lock is added.
 

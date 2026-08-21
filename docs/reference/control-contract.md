@@ -2,6 +2,8 @@
 
 This document captures the current host-facing contract for the reusable Avalonia control.
 
+> This is a source/API contract reference, not a guarantee that a feature is reliable, available, secure, or supported on a particular platform. The API is unstable and the project is a security-unaudited alpha. Consult `docs/reference/alpha-status-and-known-limitations.md` for functional status.
+
 ## Core Rule
 Host apps should be able to consume one black-box control without needing raw OpenCode runtime objects or a directly managed session object for the normal embedding path.
 
@@ -9,7 +11,7 @@ An internal or advanced session adapter may still wrap a CLI client, agent runti
 
 The public integration surface should stay small and evented. A custom ADE should be able to subscribe to control signals, provide inputs, and handle external actions without the control embedding editors, browsers, or viewers itself.
 
-If upstream OpenCode code needs new integration seams, those seams should live at a generic runtime or session layer rather than inside Avalonia-specific code. The goal is to keep fork diff disciplined while still enabling a clean supported integration and future non-Avalonia controls.
+If upstream OpenCode code needs new integration seams, those seams should live at a generic runtime or session layer rather than inside Avalonia-specific code. The goal is to keep fork diff disciplined while still enabling a clean integration and future non-Avalonia controls.
 
 See `docs/reference/transcript-projection.md`, `docs/reference/accessibility-acceptance.md`, `docs/reference/compatibility-versioning.md`, and `docs/reference/release-readiness.md` for current transcript rendering, pre-release quality, compatibility, and packaging posture.
 
@@ -27,7 +29,7 @@ See `docs/reference/transcript-projection.md`, `docs/reference/accessibility-acc
 Rejected boundaries remain rejected here too: do not create `SampleOrchestration`, embed editor/browser/file-viewer/PTY surfaces in `OpenCodeControl` or bundled sample hosts, expose managed built-in sidecar endpoint/auth/process internals, or add host tool-control/provider-credential ownership without an explicit future decision.
 
 ## Current Public Contract Snapshot
-This snapshot is the current implementation authority for host-facing control/runtime behavior. Detailed transcript rendering and compaction projection rules live in `docs/reference/transcript-projection.md`. Later sections labeled as planned or forward-looking are design notes, not public API promises; if a planned name conflicts with this snapshot, this snapshot wins.
+This snapshot inventories the current source-level host surface. Detailed transcript rendering and compaction projection rules live in `docs/reference/transcript-projection.md`. Later sections labeled as planned or forward-looking are design notes, not public API promises. Neither source presence nor this inventory establishes runtime fitness.
 
 Current public control inputs on `OpenCodeControl`:
 - `StartupMode`, defaulting to `OpenCodeControlStartupMode.Automatic`. `Automatic` is the normal bare-control path: the control resolves a workspace, starts the built-in runtime in the background after visual attachment, and lets the first prompt/command await that startup. `HostManaged` preserves the explicit host startup path for DebugHost, Zellij SampleHost panes, and advanced hosts that own startup/retry policy.
@@ -427,7 +429,7 @@ The power-user control additions are tracked through `plans/2026-04-25-unified-p
 - `ResetAsync()` clears the active binding and disposes the session only when the control owns it.
 - Switching modes must not happen through silent mutation or silent active-session replacement.
 
-The sections below remain useful as forward contract direction, but the snapshot above is the current implementation authority. Do not treat planned names in the following sections as shipped public API unless they also appear in the current snapshot; agents optimizing current behavior should prefer the snapshot and linked reference docs before these planned notes.
+The sections below remain useful as forward contract direction. Do not treat planned names in the following sections as current source API unless they also appear in the snapshot above; do not treat either category as proof of usability.
 
 ## Planned Control Inputs
 - `RuntimeConfiguration` or equivalent startup settings for the built-in OpenCode-backed path, with `workspace path` as the primary required input and additional runtime options as optional overrides

@@ -1,6 +1,6 @@
 # Plans Index
 
-Plans are dated execution records. They are not automatically current authority after later work lands.
+Plans are dated engineering execution records. They are not automatically current authority after later work lands, and their “implemented,” “completed,” “validated,” or “landed” language is not evidence that a public feature is usable, supported, secure, or release-ready. Public functional status lives in `docs/reference/alpha-status-and-known-limitations.md`.
 
 Upstream publication-first wording in older plans is superseded. Current upstream tasks commit the clean upstream change locally, record it in a local parent candidate, finish all parent work and required sidecar proof, validate, and create the local parent handoff without publication. Lack of push authority/credentials/reachability is not a local blocker; use `AGENTS.md` and `docs/decisions/2026-04-28-upstream-submodule-task-branch-publication.md` before following any historical instruction that says a gitlink must be published before the local parent commit or build/test.
 

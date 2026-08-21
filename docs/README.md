@@ -2,9 +2,14 @@
 
 This index is the agent-facing entry point for repo docs. It keeps current authority separate from historical execution records and routes agents by operating mode before they read deep archive material.
 
+Public evaluators should start with `README.md` and `docs/reference/alpha-status-and-known-limitations.md`. This index, `current-state.md`, plans, decisions, and playbooks are contributor/agent material and must not be used as product-readiness evidence.
+
 ## Start Here
 | Need | Read |
 | --- | --- |
+| Public alpha status, known failures, and evidence tiers | `docs/reference/alpha-status-and-known-limitations.md` |
+| Security reporting and unaudited posture | `SECURITY.md` |
+| Best-effort/no-SLA support posture | `SUPPORT.md` |
 | Compact agent/contributor operating contract | `AGENTS.md` |
 | Reusable protected-root/task-worktree/merge workflow | `worktree-flow` skill plus repo-specific parameters in `AGENTS.md` |
 | Repo helper-script caveats and command side effects | `docs/playbooks/agent-workflow-scripts.md` |
@@ -36,10 +41,10 @@ When docs disagree, use this order:
 1. `AGENTS.md` for the compact operating contract: mode choice, WSL repo parameters, write boundaries, branch/worktree authority, non-negotiable workflow gates, completion integrity, and final handoff rules. Use the `worktree-flow` skill for reusable Git procedure.
 2. `docs/decisions/` for locked product, runtime, sidecar, and process policy.
 3. `docs/architecture/product-boundary.md` for the normative product-vs-sample and host-vs-control split.
-4. `docs/architecture/current-state.md` for live implementation truth and current gaps.
+4. `docs/architecture/current-state.md` for contributor source/mechanism state and current engineering gaps, not public feature readiness.
 5. `docs/reference/control-contract.md` for host-facing API and lifecycle contracts.
 6. `plans/README.md` for current plan routing and historical-plan warnings.
-7. Dated plans as execution evidence only, unless a current authority routes to one.
+7. Dated plans as engineering execution evidence only, unless a current authority routes to one; never use plan completion language as proof of product usability.
 
 ## Agent Mode Routes
 

@@ -2,6 +2,8 @@
 
 This note is the short wayfinding guide for the current repository layout. It is not a plan archive; use `plans/README.md` for current and historical execution records.
 
+This map describes path roles and test intent. It does not claim that a component works or that a test project proves product fitness. Public functional status is in `docs/reference/alpha-status-and-known-limitations.md`.
+
 ## Top-Level Layout
 
 | Area | Purpose |
@@ -11,6 +13,8 @@ This note is the short wayfinding guide for the current repository layout. It is
 | `README.md` | Public front door and quick build/run path |
 | `LICENSE` | MIT license |
 | `NOTICE` | Upstream OpenCode attribution and non-affiliation notice |
+| `SECURITY.md` | Security-unaudited posture and GitHub Private Vulnerability Reporting route |
+| `SUPPORT.md` | Best-effort/no-SLA support posture |
 | `Directory.Build.props` | Shared .NET build properties for repo projects |
 | `.gitattributes` | WSL-first LF line-ending and binary-file policy; add CRLF exceptions only after a concrete Windows tool requirement is proven |
 | `.gitignore` | Ignored build, tooling, and local artifact outputs |
@@ -28,7 +32,7 @@ This note is the short wayfinding guide for the current repository layout. It is
 | `scripts/` | Repo-local helper scripts, including measured tests, legacy current-RID dev sidecar preparation, local/manual alpha portable Zellij SampleHost packaging for PowerShell-capable and WSL/Linux validation routes, guarded agent workflow phases, and merge-closeout recovery |
 | `tools/` | Repo-owned non-product console tools, including the .NET current-RID dev sidecar ensure tool, opt-in UI snapshot vision runner, manual real-provider headless smoke runner, and write-mode C# LSP broker |
 | `src/` | Product code |
-| `samples/` | Debug/proof and sample-host code; the landed DebugHost is separate from the early richer Zellij sample host |
+| `samples/` | Debug/proof and sample-host code; the DebugHost is separate from the early richer Zellij sample host |
 | `tests/` | Automated verification |
 | `upstream/opencode/` | Forked OpenCode submodule used for inspection and additive generic runtime seams |
 | `artifacts/` | Ignored repo-local generated sidecar/cache outputs; not a source or handoff directory |
@@ -48,14 +52,14 @@ This note is the short wayfinding guide for the current repository layout. It is
 | `tools/OpenCodeAvalonia.UiSnapshots` | Non-packable UI snapshot vision runner that uses tool-local sanitized fixtures, Avalonia.Headless, Skia rendered-frame capture, manifest output, and a self-contained gallery under ignored `.ui-snapshots/` for opt-in visual review |
 | `tools/OpenCodeAvalonia.LiveSmoke` | Non-packable manual real-provider observation runner that requires one explicit prompt, copies propagated source-dev config/auth into an ignored run-local environment, verifies an exact live agent/model/variant catalog selection, submits once through the repo-selected custom sidecar, captures periodic real-control Avalonia.Headless frames plus bounded redacted runtime/task/child-state evidence, and never treats response content or model behavior as acceptance criteria |
 | `tools/OpenCodeAvalonia.LspBroker` | Non-packable repo-local C# LSP broker for write-mode task-worktree semantic queries through a loopback/token worker keyed by canonical root, solution, and resolved `csharp-ls` identity |
-| `tests/OpenCodeAvalonia.Core.Tests` | Contract and model coverage |
-| `tests/OpenCodeAvalonia.Controls.Tests` | Headless control behavior, transcript, composer, lifecycle, and UI projection coverage; `OpenCodeControlTests` is split into focused partial files with shared fixtures/helpers |
+| `tests/OpenCodeAvalonia.Core.Tests` | Contract and model tests |
+| `tests/OpenCodeAvalonia.Controls.Tests` | Headless control, transcript, composer, lifecycle, and UI projection tests; `OpenCodeControlTests` is split into focused partial files with shared fixtures/helpers |
 | `tests/OpenCodeAvalonia.Controls.Shaping.Tests` | Isolated Avalonia.Headless + Skia proof split between package-controlled real Inter shaping for objective/default-ignorable/distinct-typeface/BiDi integration and a deterministic real `ShapedBuffer`/`ShapedTextRun` multi-character cluster formatted by Avalonia and consumed by production collapse, without replacing the canonical Controls test host backend |
-| `tests/OpenCodeAvalonia.Runtime.Tests` | Runtime, sidecar identity, fail-closed behavior, fake-server, persistence, visible-context, transcript convergence/catalog/current-seam behavior, and live custom-sidecar proof coverage |
-| `tests/OpenCodeAvalonia.DebugHost.Tests` | Debug-host composition, configuration, external-open, visible-context, autosave, host-owned navigation, layout/accessibility metadata, and debug diagnostics proof coverage |
+| `tests/OpenCodeAvalonia.Runtime.Tests` | Runtime, sidecar identity, fail-closed behavior, fake-server, persistence, visible-context, transcript convergence/catalog/current-seam, and selected custom-sidecar tests |
+| `tests/OpenCodeAvalonia.DebugHost.Tests` | Debug-host composition, configuration, external-open, visible-context, autosave, host-owned navigation, layout/accessibility metadata, and debug diagnostics tests |
 | `tests/OpenCodeAvalonia.ZellijSampleHost.Tests` | Headless parser, layout-engine, settings, sample-shell composition, default seeded startup with test lifecycle delegates, default shell-state persistence/recovery/quarantine/reset/no-state proof, close-shutdown, managed WSL picker/retarget proof, and pending-operation button proof for the early Zellij sample host without launching or provisioning the sidecar |
-| `tests/OpenCodeAvalonia.LspBroker.Tests` | Fast unit/fake-server-style coverage for broker path guards, command parsing, state identity, loopback/token security, JSON-RPC framing, LSP initialize payloads, server-request policy, document sync, and output formatting |
-| `tests/OpenCodeAvalonia.LiveSmoke.Tests` | Deterministic no-provider coverage for Live Smoke option bounds, required prompt parsing, exact target fail-closed checks, operational completion rules, and private run-local profile copying |
+| `tests/OpenCodeAvalonia.LspBroker.Tests` | Fast unit/fake-server-style tests for broker path guards, command parsing, state identity, loopback/token security, JSON-RPC framing, LSP initialize payloads, server-request policy, document sync, and output formatting |
+| `tests/OpenCodeAvalonia.LiveSmoke.Tests` | Deterministic no-provider tests for Live Smoke option bounds, required prompt parsing, exact target fail-closed checks, operational completion rules, and private run-local profile copying |
 
 Rejected/not-present paths: `samples/OpenCodeAvalonia.SampleHost`, `samples/OpenCodeAvalonia.SampleOrchestration`, `tests/OpenCodeAvalonia.SampleHost.Tests`, and `tests/OpenCodeAvalonia.SampleOrchestration.Tests` are not current projects or path-map entries. Do not recreate the old `SampleHost` path, and do not create sample orchestration from historical canonical-layout plans or future sample-host work. Common runtime/session/control integration belongs under `src/`, not a layered sample project. Narrow shared sample UI helpers may live under `samples/OpenCodeAvalonia.SampleHostCommon` only when they remain lifecycle-neutral picker/demo support.
 
@@ -83,8 +87,9 @@ Rejected/not-present paths: `samples/OpenCodeAvalonia.SampleHost`, `samples/Open
 
 | Path | Purpose |
 | --- | --- |
+| `docs/reference/alpha-status-and-known-limitations.md` | Authoritative public functional-status, known-limitations, and evidence-tier matrix |
 | `docs/README.md` | Agent-facing docs index, mode routes, authority hierarchy, docs-shape guidance, and first-RC guardrails |
-| `docs/architecture/current-state.md` | Short live-state dashboard and current gaps |
+| `docs/architecture/current-state.md` | Contributor/agent source-mechanism dashboard and current engineering gaps; not readiness evidence |
 | `docs/architecture/product-boundary.md` | Normative product-vs-sample boundary |
 | `docs/architecture/repo-map.md` | This file |
 | `docs/architecture/task-metadata-drop-bug.md` | Proven live upstream/custom-sidecar task metadata race evidence, non-goals, and fix-shape guidance |
