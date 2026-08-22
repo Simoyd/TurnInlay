@@ -1,5 +1,14 @@
 {
   "$schema": "https://opencode.ai/config.json",
+  "permission": {
+    "bash": {
+      "*": "deny",
+      "bash scripts/agent-local-exec.sh": "allow",
+      "bash scripts/agent-local-exec.sh *": "allow"
+    },
+    "webfetch": "deny",
+    "websearch": "deny"
+  },
   "lsp": {
     "csharp": {
       "command": ["csharp-ls"],

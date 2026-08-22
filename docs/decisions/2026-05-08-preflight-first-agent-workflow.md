@@ -2,6 +2,8 @@
 
 Date: 2026-05-08
 
+Supersession note, 2026-08-22: preflight-first safety remains, but every remote-backed allocation, publication, closeout, and cleanup rule below is superseded by `docs/decisions/2026-08-22-dev-local-only-agent-workflow.md`.
+
 WSL migration note, 2026-05-15: this decision remains the safety rationale for preflight-first operation. The reusable operational procedure now lives in the `worktree-flow` skill, and current OpenCodeAvalonia WSL parameters live in `AGENTS.md`.
 
 ## Decision

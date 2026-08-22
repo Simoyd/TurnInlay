@@ -3,6 +3,8 @@
 Date: 2026-04-28
 Status: Accepted; local-completion boundary clarified 2026-07-20
 
+Supersession note, 2026-08-22: publication and remote reachability are no longer agent operations. `docs/decisions/2026-08-22-dev-local-only-agent-workflow.md` permits local upstream/parent commits but blocks changed-gitlink integration and cleanup until local object retention is proven. The publication procedure below is historical only.
+
 ## Quick Rule
 If an OpenCodeAvalonia task needs an upstream OpenCode source change, commit it on a clean local task-scoped `avalonia/...` branch, record that gitlink in a local parent candidate, and build/test locally without publication. When the user later authorizes merge-to-dev or says bare `push it`, validate first, automatically publish or verify every outgoing gitlink on the exact safe `Simoyd/opencode` task branch, then update parent `origin/dev`. Never push the parent `ai/...` branch for bare `push it`.
 

@@ -11,7 +11,7 @@ Public evaluators should start with `README.md` and `docs/reference/alpha-status
 | Security reporting and unaudited posture | `SECURITY.md` |
 | Best-effort/no-SLA support posture | `SUPPORT.md` |
 | Compact agent/contributor operating contract | `AGENTS.md` |
-| Reusable protected-root/task-worktree/merge workflow | `worktree-flow` skill plus repo-specific parameters in `AGENTS.md` |
+| Local-only protected-root/task-worktree/integration workflow | `AGENTS.md`, `docs/decisions/2026-08-22-dev-local-only-agent-workflow.md`, and the generic principles of `worktree-flow` excluding its remote steps |
 | Repo helper-script caveats and command side effects | `docs/playbooks/agent-workflow-scripts.md` |
 | Build, test, and sample run path | `README.md` |
 | Test selection and timing | `docs/playbooks/test-selection.md` |
@@ -52,8 +52,8 @@ When docs disagree, use this order:
 | --- | --- | --- | --- |
 | Read-only review or investigation | `AGENTS.md`, then this file | Area docs plus `plans/README.md` for historical cautions | No |
 | Normal write task | `AGENTS.md`, load `worktree-flow`, `docs/architecture/current-state.md` | Relevant architecture/reference docs, active plan when required by `AGENTS.md`, and `docs/playbooks/docs-maintenance.md` for docs edits | Only in the assigned WSL task worktree |
-| Upstream OpenCode task | `AGENTS.md`, load `worktree-flow`, `docs/architecture/current-state.md` | `docs/decisions/2026-04-24-upstream-opencode-update-workspace-policy.md`, `docs/decisions/2026-04-27-upstream-runtime-artifact-intake-gate.md`, and `docs/decisions/2026-04-28-upstream-submodule-task-branch-publication.md`; complete upstream plus parent work and local validation before any publication request | Only in the task worktree and its initialized submodule checkout; a local-only gitlink is valid in the retained worktree and is not a local commit blocker |
-| Merge or push closeout | `AGENTS.md` and `worktree-flow` | `docs/playbooks/agent-workflow-scripts.md`, `docs/decisions/2026-05-08-preflight-first-agent-workflow.md`, and the active plan validation evidence | Only through the preflight closeout workflow |
+| Upstream OpenCode task | `AGENTS.md`, `docs/architecture/current-state.md` | `docs/decisions/2026-08-22-dev-local-only-agent-workflow.md` and the runtime artifact intake gate | Only in the retained task worktree using already-local objects; changed-gitlink integration/cleanup is blocked |
+| Local `dev_local` closeout | `AGENTS.md` | `docs/playbooks/agent-workflow-scripts.md`, the 2026-08-22 decision, and active validation evidence | Guarded protected-root fast-forward only; no remote operation |
 | Product-boundary review | `docs/architecture/product-boundary.md` | `docs/reference/control-contract.md`, `docs/reference/transcript-projection.md`, and `docs/architecture/current-state.md` | No unless implementation was requested |
 | Historical plan lookup | `plans/README.md` | The dated plan only after checking current route and hazard notes | No unless implementation was requested |
 

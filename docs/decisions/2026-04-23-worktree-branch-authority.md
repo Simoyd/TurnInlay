@@ -2,6 +2,8 @@
 
 Date: 2026-04-23
 
+Supersession note, 2026-08-22: `docs/decisions/2026-08-22-dev-local-only-agent-workflow.md` replaces the remote-backed allocation, closeout, root-sync, and cleanup rules below. `dev_local` is now the local-only authority and agents never contact a remote. Retain this record as historical rationale.
+
 Supersession note, 2026-05-15: the reusable protected-root/task-worktree/merge/cleanup procedure now lives in the `worktree-flow` skill. Current OpenCodeAvalonia WSL-specific parameters live in `AGENTS.md`: protected root `/home/operator/source/repos/OpenCodeAvalonia`, task worktree parent `/home/operator/source/repos/worktrees`, integration authority `origin/dev`, and task branches `ai/<slug>`. Windows paths below are historical for the earlier Windows-hosted workflow unless explicitly called out as Windows-only cleanup context.
 
 ## Decision

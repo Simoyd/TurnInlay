@@ -17,15 +17,15 @@ This is a prompting skill, not new product authority. Repo files remain the sour
 ## Required Repo Guardrails
 - Tell the assignee to read `AGENTS.md` in full first and reread it after every compact, compaction, resume, or context loss.
 - Tell the assignee that the prompt is procedural only and does not replace repo authority.
-- For write work, require the assignee to load `worktree-flow` and use the thread's exclusive WSL task worktree under `/home/operator/source/repos/worktrees`, created from fetched `origin/dev` when needed.
+- For write work, require the thread's exclusive WSL task worktree under `/home/operator/source/repos/worktrees`, created from current local `dev_local` through the repository helper when needed.
 - Forbid edits in the protected root checkout, another workspace, `main`, or `dev`.
 - Forbid out-of-repo mutations even if the user authorizes them.
 - Require docs updates in the same turn when repo truth changes.
 - Require validation according to `docs/playbooks/test-selection.md`.
 - Require the active plan to include the `Manual Blocker And Bypass Ledger` from `docs/decisions/2026-04-28-manual-blocker-and-bypass-ledger.md` when the proportional planning triggers in `AGENTS.md` require a plan.
 - Require a local task-branch commit for completed write work unless a safe commit is blocked.
-- For upstream work, require the assignee to continue from the local `upstream/opencode` commit through the local parent candidate, complete parent implementation/docs/tests, required sidecar proof, final validation, and local parent handoff. Lack of publication authority, credentials, network access, or reachability is not a local blocker.
-- Forbid task-branch pushes and merges to `origin/dev` unless explicitly authorized.
+- For upstream work, use already-local objects, complete local upstream/parent commits and offline proof, then retain the worktree; changed-gitlink closeout/cleanup is blocked.
+- Forbid every agent remote operation. A bare `push it` means local closeout into `dev_local`.
 - Require the final response to end with one single-sentence state line naming quality/state and where the work lives.
 
 ## Phase Pattern
@@ -55,11 +55,11 @@ Before substantive work, read AGENTS.md in full, load `worktree-flow`, then read
 
 This prompt is procedural only. It does not replace repo authority. Derive exact implementation details, sequencing, acceptance criteria, validation, docs updates, and deferrals from current repo state and the referenced files.
 
-Use the thread's assigned exclusive WSL task worktree. If this thread has no assigned task worktree yet, fetch and create one under /home/operator/source/repos/worktrees from fetched origin/dev using `worktree-flow`. Do not edit in the protected root checkout, another agent's worktree, or directly on main/dev. Do not mutate files outside this repo's authorized checkout or the assigned task worktree, even if asked. If external mutation is required, report Blocked and provide a prompt for a separate outside-repo operator.
+Use the thread's assigned exclusive WSL task worktree. If none exists, create one under /home/operator/source/repos/worktrees from local dev_local through the repository helper. Never fetch or contact a remote. Do not edit the protected root, another worktree, or paths outside this repository.
 
 For broad/cross-cutting/multi-phase work, named hard-risk boundaries, multiple writers or branch integration, upstream/runtime sidecar or artifact work, releases, explicit durable-plan requests, or tasks with real manual blockers/bypasses, create or update a dated active implementation plan under plans/ with a flat done ledger covering requested scope, docs, validation, and task-branch handoff, plus a Manual Blocker And Bypass Ledger. Ordinary bounded work may use a lightweight acceptance/done check. Keep required ledgers current through every phase. Every substantive status report must say whether the manual blocker/bypass ledger is clear or name the open resource/decision/fallback items. Do not report Complete, Done, or No problems unless the Completion Integrity Gate passes against the user request, active plan or lightweight ledger, docs, validation output, git state, and manual blocker/bypass ledger when required.
 
-If the work changes upstream OpenCode, do not stop after making the upstream commit and do not wait for a push. Record the clean local gitlink in parent HEAD, finish all parent code/docs/tests and required current-RID sidecar proof, run final local validation, and commit the parent handoff while retaining the assigned worktree. For OpenCodeAvalonia, generic local-only-gitlink prohibitions guard remote integration only; absent publication authority/credentials/reachability is not a local-phase blocker.
+If the work changes upstream OpenCode, record the clean local gitlink in parent HEAD, finish parent code/docs/tests and offline current-RID proof, commit the parent handoff, and retain the assigned worktree. Remote publication is prohibited and changed-gitlink local closeout/cleanup is blocked.
 
 You must use <N> gpt-5.5 xhigh review agents in each phase below only when the user explicitly asks for repeated phase coverage. Choose `scout` for a bounded evidence gap/light review and `investigate` for deep/comprehensive/root-cause/max-confidence or hard-risk review; `xhigh` describes reasoning intent, not role. Do not assign implementation writes to read-only review lanes. For write-capable parallel implementation, use separate agent threads with separate task worktrees and task branches, each with a bounded file scope and its own ledger state. Those branches may be temporarily broken while work is in progress, but each handoff must be committed/validated, incomplete, or blocked. The coordinating agent remains responsible for synthesis, implementation decisions, branch integration, docs, validation, commits, manual blocker/bypass reconciliation, and final completion integrity. Subagent findings are evidence, not completion proof.
 
@@ -139,7 +139,7 @@ Agent 4: Review public API and product-boundary risks.
 Agent 5: Review validation output and identify missing required proof.
 Agent 6: Review git state, generated files, secrets risk, unrelated changes, and safe commit readiness.
 
-Integrate the Phase 6 findings. Reconcile the manual blocker/bypass ledger. Run the Completion Integrity Gate. Commit the final completed state to the local task branch unless a safe commit is blocked by secrets, unrelated user changes, unresolved conflicts, or out-of-scope files. Do not push the task branch. Do not merge to origin/dev unless the user explicitly asks for merge-to-dev or says push it after your task-branch commit.
+Integrate the Phase 6 findings. Reconcile the ledger and Completion Integrity Gate. Commit the final state locally. Never push; a later bare `push it` invokes only the guarded local `dev_local` closeout.
 
 Final reporting must include the branch, worktree, commit hash if committed, validation status, completed scope, incomplete or blocked items if any, and the required one-sentence final state line naming the quality/state and where the work lives.
 ```

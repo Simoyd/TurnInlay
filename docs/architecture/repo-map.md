@@ -19,6 +19,7 @@ This map describes path roles and test intent. It does not claim that a componen
 | `.gitattributes` | WSL-first LF line-ending and binary-file policy; add CRLF exceptions only after a concrete Windows tool requirement is proven |
 | `.gitignore` | Ignored build, tooling, and local artifact outputs |
 | `.gitmodules` | Records the `upstream/opencode` submodule path and remote |
+| `opencode.json` / `.opencode/plugin/` | Project-only deny-first agent permissions and pre-execution remote guard; never global OpenCode configuration |
 | `run-windows.cmd` | Windows launcher for the Zellij sample host from the WSL checkout; side-effecting because it can run the .NET sidecar ensure tool and copy the dev sidecar |
 | `debug-windows.cmd` | Windows launcher for DebugHost with diagnostics enabled from the WSL checkout; side-effecting because it can run the .NET sidecar ensure tool and copy the dev sidecar |
 | `opencode-dev-windows.cmd` / `opencode-dev-wsl.cmd` | Manual/operator source-dev OpenCode provider-setup launchers; side-effecting interactive TUI/CLI routes that direct-exec repo-selected custom artifacts only |
@@ -29,7 +30,7 @@ This map describes path roles and test intent. It does not claim that a componen
 | `docs/playbooks/` | Repeatable operating procedures, including the write-mode C# LSP broker route |
 | `docs/reference/` | Host-facing contracts, release posture, compatibility, and acceptance criteria |
 | `plans/` | Dated execution records and gap ledgers; see `plans/README.md` before relying on an old plan |
-| `scripts/` | Repo-local helper scripts, including measured tests, legacy current-RID dev sidecar preparation, local/manual alpha portable Zellij SampleHost packaging for PowerShell-capable and WSL/Linux validation routes, guarded agent workflow phases, and merge-closeout recovery |
+| `scripts/` | Repo-local helper scripts, including measured tests, offline sidecar routes, packaging, the no-egress agent executor, and local `dev_local` allocation/closeout/cleanup guards |
 | `tools/` | Repo-owned non-product console tools, including the .NET current-RID dev sidecar ensure tool, opt-in UI snapshot vision runner, manual real-provider headless smoke runner, and write-mode C# LSP broker |
 | `src/` | Product code |
 | `samples/` | Debug/proof and sample-host code; the DebugHost is separate from the early richer Zellij sample host |
