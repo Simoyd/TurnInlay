@@ -257,7 +257,7 @@ oca_is_known_disposable_artifact() {
 
 oca_collect_cleanup_artifacts() {
   local root="$1" prefix="$2" ignore_submodules="$3" entry code path relative full
-  local -a args=(status --porcelain=v1 -z --ignored --untracked-files=normal)
+  local -a args=(status --porcelain=v1 -z --ignored --untracked-files=all)
   [ "$ignore_submodules" = yes ] && args+=(--ignore-submodules=all)
   while IFS= read -r -d '' entry; do
     code="${entry:0:2}"
@@ -338,6 +338,8 @@ oca_assert_known_cleanup_artifact_safe() {
   target="$canonical_root/$relative"
   [ -e "$target" ] || [ -L "$target" ] \
     || oca_fail "Classified cleanup path disappeared before deletion: $display"
+  [ ! -L "$target" ] \
+    || oca_fail "Symbolic-link cleanup target blocks deletion of $display."
   parent_physical="$(cd -- "${target%/*}" && pwd -P)" \
     || oca_fail "Unable to resolve cleanup parent for $display."
   case "$parent_physical" in

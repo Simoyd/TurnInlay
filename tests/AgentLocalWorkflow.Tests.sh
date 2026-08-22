@@ -18,7 +18,7 @@ cp "$repo_root/scripts/agent-start-task-worktree.sh" "$fixture/scripts/"
 cp "$repo_root/scripts/agent-closeout-dev-local.sh" "$fixture/scripts/"
 cp "$repo_root/scripts/agent-cleanup-task-worktree.sh" "$fixture/scripts/"
 printf 'base\n' > "$fixture/state.txt"
-printf 'artifacts/\nTestResults/\n.vs/\n.idea/\ncoverage/\n**/bin/\n**/obj/\nupstream/opencode/node_modules/\n' > "$fixture/.gitignore"
+printf 'artifacts/\nTestResults/\n.vs/\n.idea/\ncoverage/\n**/bin/\n**/obj/\nupstream/opencode/node_modules/\nupstream/opencode/.bun/\nupstream/opencode/.turbo/\nupstream/opencode/.cache/\nupstream/opencode/dist/\n' > "$fixture/.gitignore"
 git -C "$fixture" add .
 git -C "$fixture" commit --quiet -m base
 
@@ -27,6 +27,28 @@ start_task() {
   (cd "$fixture" && bash scripts/agent-start-task-worktree.sh "$slug" "$worktrees") >/dev/null
   git -C "$worktrees/OpenCodeAvalonia-$slug" config user.name "Local Workflow Tests"
   git -C "$worktrees/OpenCodeAvalonia-$slug" config user.email "workflow-tests@example.invalid"
+}
+
+commit_task_change() {
+  local root="$1" name="$2"
+  printf '%s\n' "$name" > "$root/$name.txt"
+  git -C "$root" add "$name.txt"
+  git -C "$root" commit --quiet -m "$name"
+}
+
+advance_dev() {
+  local name="$1"
+  printf '%s\n' "$name" > "$fixture/$name.txt"
+  git -C "$fixture" add "$name.txt"
+  git -C "$fixture" commit --quiet -m "$name"
+}
+
+expect_closeout_block() {
+  local root="$1" label="$2"
+  if (cd "$root" && bash scripts/agent-closeout-dev-local.sh --validation-evidence fixture) >/dev/null 2>&1; then
+    printf 'Unsafe closeout was not blocked: %s\n' "$label" >&2
+    exit 1
+  fi
 }
 
 start_task first
@@ -62,35 +84,138 @@ fi
 
 start_task divergence
 divergence="$worktrees/OpenCodeAvalonia-divergence"
-printf 'task\n' > "$divergence/task.txt"
-git -C "$divergence" add task.txt
-git -C "$divergence" commit --quiet -m task
-printf 'dev\n' > "$fixture/dev.txt"
-git -C "$fixture" add dev.txt
-git -C "$fixture" commit --quiet -m dev
+commit_task_change "$divergence" task
+advance_dev dev
 (cd "$divergence" && bash scripts/agent-closeout-dev-local.sh --prepare-divergence) >/dev/null
 test -f "$(git -C "$divergence" rev-parse --git-path MERGE_HEAD)"
 git -C "$divergence" commit --quiet -m 'merge dev_local into task'
 [ "$(git -C "$divergence" rev-list --parents -n 1 HEAD | wc -w)" -eq 3 ]
+commit_task_change "$divergence" after-merge
 (cd "$divergence" && bash scripts/agent-closeout-dev-local.sh --validation-evidence fixture) >/dev/null
 
-start_task cleanup-known
-cleanup_known="$worktrees/OpenCodeAvalonia-cleanup-known"
-(cd "$cleanup_known" && bash scripts/agent-closeout-dev-local.sh --validation-evidence fixture) >/dev/null
-mkdir -p "$cleanup_known/artifacts/live-smoke" "$cleanup_known/src/Generated/bin"
-printf 'private\n' > "$cleanup_known/artifacts/live-smoke/evidence.txt"
-printf 'generated\n' > "$cleanup_known/src/Generated/bin/output.txt"
-unknown="$cleanup_known/unknown.txt"
+advance_dev dev-second
+commit_task_change "$divergence" task-second
+(cd "$divergence" && bash scripts/agent-closeout-dev-local.sh --prepare-divergence) >/dev/null
+git -C "$divergence" commit --quiet -m 'merge second dev_local advancement'
+commit_task_change "$divergence" after-second-merge
+(cd "$divergence" && bash scripts/agent-closeout-dev-local.sh --validation-evidence fixture) >/dev/null
+
+start_task aborted-merge
+aborted_merge="$worktrees/OpenCodeAvalonia-aborted-merge"
+commit_task_change "$aborted_merge" aborted-task
+advance_dev aborted-dev
+(cd "$aborted_merge" && bash scripts/agent-closeout-dev-local.sh --prepare-divergence) >/dev/null
+git -C "$aborted_merge" merge --abort
+expect_closeout_block "$aborted_merge" 'aborted prepared merge'
+
+start_task rebased
+rebased="$worktrees/OpenCodeAvalonia-rebased"
+commit_task_change "$rebased" rebase-task
+advance_dev rebase-dev
+(cd "$rebased" && bash scripts/agent-closeout-dev-local.sh --prepare-divergence) >/dev/null
+git -C "$rebased" merge --abort
+git -C "$rebased" rebase dev_local >/dev/null
+expect_closeout_block "$rebased" 'rebased incorporation'
+
+start_task squashed
+squashed="$worktrees/OpenCodeAvalonia-squashed"
+commit_task_change "$squashed" squash-task
+advance_dev squash-dev
+(cd "$squashed" && bash scripts/agent-closeout-dev-local.sh --prepare-divergence) >/dev/null
+git -C "$squashed" merge --abort
+git -C "$squashed" merge --squash dev_local >/dev/null
+git -C "$squashed" commit --quiet -m 'squashed dev_local incorporation'
+expect_closeout_block "$squashed" 'squashed incorporation'
+
+start_task cherry-picked
+cherry_picked="$worktrees/OpenCodeAvalonia-cherry-picked"
+commit_task_change "$cherry_picked" cherry-task
+advance_dev cherry-dev
+(cd "$cherry_picked" && bash scripts/agent-closeout-dev-local.sh --prepare-divergence) >/dev/null
+cherry_dev="$(git -C "$cherry_picked" config --get branch.ai/cherry-picked.oca-dev-local-pending-dev)"
+git -C "$cherry_picked" merge --abort
+git -C "$cherry_picked" cherry-pick "$cherry_dev" >/dev/null
+expect_closeout_block "$cherry_picked" 'cherry-picked incorporation'
+
+start_task replacement
+replacement="$worktrees/OpenCodeAvalonia-replacement"
+commit_task_change "$replacement" replacement-task
+advance_dev replacement-dev
+(cd "$replacement" && bash scripts/agent-closeout-dev-local.sh --prepare-divergence) >/dev/null
+replacement_task="$(git -C "$replacement" config --get branch.ai/replacement.oca-dev-local-pending-task)"
+replacement_tree="$(git -C "$replacement" write-tree)"
+git -C "$replacement" merge --abort
+replacement_commit="$(printf 'single-parent replacement\n' | git -C "$replacement" commit-tree "$replacement_tree" -p "$replacement_task")"
+git -C "$replacement" reset --hard "$replacement_commit" >/dev/null
+expect_closeout_block "$replacement" 'single-parent replacement'
+
+start_task wrong-parent
+wrong_parent="$worktrees/OpenCodeAvalonia-wrong-parent"
+commit_task_change "$wrong_parent" wrong-parent-task
+advance_dev wrong-parent-dev
+(cd "$wrong_parent" && bash scripts/agent-closeout-dev-local.sh --prepare-divergence) >/dev/null
+wrong_task="$(git -C "$wrong_parent" config --get branch.ai/wrong-parent.oca-dev-local-pending-task)"
+wrong_dev="$(git -C "$wrong_parent" config --get branch.ai/wrong-parent.oca-dev-local-pending-dev)"
+wrong_tree="$(git -C "$wrong_parent" write-tree)"
+git -C "$wrong_parent" merge --abort
+wrong_commit="$(printf 'wrong-parent-order merge\n' | git -C "$wrong_parent" commit-tree "$wrong_tree" -p "$wrong_dev" -p "$wrong_task")"
+git -C "$wrong_parent" reset --hard "$wrong_commit" >/dev/null
+expect_closeout_block "$wrong_parent" 'wrong-parent-order merge'
+
+start_task unrecorded
+unrecorded="$worktrees/OpenCodeAvalonia-unrecorded"
+commit_task_change "$unrecorded" unrecorded-task
+advance_dev unrecorded-dev
+git -C "$unrecorded" merge --no-ff --no-edit dev_local >/dev/null
+expect_closeout_block "$unrecorded" 'unrecorded merge incorporation'
+
+start_task stale-preparation
+stale_preparation="$worktrees/OpenCodeAvalonia-stale-preparation"
+commit_task_change "$stale_preparation" stale-task
+advance_dev stale-dev-one
+(cd "$stale_preparation" && bash scripts/agent-closeout-dev-local.sh --prepare-divergence) >/dev/null
+git -C "$stale_preparation" commit --quiet -m 'merge stale dev_local tip'
+advance_dev stale-dev-two
+expect_closeout_block "$stale_preparation" 'stale prepared merge after dev_local advanced again'
+
+start_task cleanup-unknown
+cleanup_unknown="$worktrees/OpenCodeAvalonia-cleanup-unknown"
+(cd "$cleanup_unknown" && bash scripts/agent-closeout-dev-local.sh --validation-evidence fixture) >/dev/null
+mkdir -p "$cleanup_unknown/artifacts/live-smoke"
+printf 'private\n' > "$cleanup_unknown/artifacts/live-smoke/evidence.txt"
+unknown="$cleanup_unknown/unknown.txt"
 printf 'unknown\n' > "$unknown"
-if (cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$cleanup_known" ai/cleanup-known) >/dev/null 2>&1; then
+if (cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$cleanup_unknown" ai/cleanup-unknown) >/dev/null 2>&1; then
   printf 'Unknown cleanup artifact was not blocked.\n' >&2
   exit 1
 fi
 test -f "$unknown"
-[ ! -e "$cleanup_known/artifacts/live-smoke" ]
-rm "$unknown"
-(cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$cleanup_known" ai/cleanup-known) >/dev/null
-[ ! -e "$cleanup_known" ]
+[ ! -e "$cleanup_unknown/artifacts/live-smoke" ]
+
+start_task cleanup-symlink
+cleanup_symlink="$worktrees/OpenCodeAvalonia-cleanup-symlink"
+(cd "$cleanup_symlink" && bash scripts/agent-closeout-dev-local.sh --validation-evidence fixture) >/dev/null
+external_artifacts="$test_root/external-artifacts"
+mkdir -p "$external_artifacts"
+printf 'keep\n' > "$external_artifacts/keep.txt"
+ln -s "$external_artifacts" "$cleanup_symlink/artifacts"
+if (cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$cleanup_symlink" ai/cleanup-symlink) >/dev/null 2>&1; then
+  printf 'Symbolic-link cleanup target was not blocked.\n' >&2
+  exit 1
+fi
+test -f "$external_artifacts/keep.txt"
+test -L "$cleanup_symlink/artifacts"
+
+start_task cleanup-nested-git
+cleanup_nested_git="$worktrees/OpenCodeAvalonia-cleanup-nested-git"
+(cd "$cleanup_nested_git" && bash scripts/agent-closeout-dev-local.sh --validation-evidence fixture) >/dev/null
+mkdir -p "$cleanup_nested_git/coverage/nested"
+git init --quiet --initial-branch=main "$cleanup_nested_git/coverage/nested"
+if (cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$cleanup_nested_git" ai/cleanup-nested-git) >/dev/null 2>&1; then
+  printf 'Nested Git cleanup content was not blocked.\n' >&2
+  exit 1
+fi
+test -e "$cleanup_nested_git/coverage/nested/.git"
 
 submodule_seed="$test_root/submodule-seed"
 submodule_remote="$test_root/submodule-remote.git"
@@ -103,6 +228,34 @@ git -C "$submodule_seed" commit --quiet -m upstream
 git clone --quiet --bare "$submodule_seed" "$submodule_remote"
 git -C "$fixture" -c protocol.file.allow=always submodule add --quiet "$submodule_remote" upstream/opencode
 git -C "$fixture" commit --quiet -m 'add upstream fixture'
+
+start_task cleanup-known
+cleanup_known="$worktrees/OpenCodeAvalonia-cleanup-known"
+git -C "$cleanup_known" -c protocol.file.allow=always submodule update --init --quiet upstream/opencode
+git -C "$cleanup_known/upstream/opencode" config protocol.file.allow always
+(cd "$cleanup_known" && bash scripts/agent-closeout-dev-local.sh --validation-evidence fixture) >/dev/null
+mkdir -p \
+  "$cleanup_known/artifacts/cache" \
+  "$cleanup_known/TestResults/run" \
+  "$cleanup_known/.vs/state" \
+  "$cleanup_known/.idea/state" \
+  "$cleanup_known/coverage/report" \
+  "$cleanup_known/src/Generated/bin" \
+  "$cleanup_known/src/Generated/obj" \
+  "$cleanup_known/upstream/opencode/node_modules/pkg" \
+  "$cleanup_known/upstream/opencode/.bun/cache" \
+  "$cleanup_known/upstream/opencode/.turbo/cache" \
+  "$cleanup_known/upstream/opencode/.cache/data" \
+  "$cleanup_known/upstream/opencode/dist/out"
+for path in \
+  artifacts/cache/item TestResults/run/item .vs/state/item .idea/state/item coverage/report/item \
+  src/Generated/bin/item src/Generated/obj/item upstream/opencode/node_modules/pkg/item \
+  upstream/opencode/.bun/cache/item upstream/opencode/.turbo/cache/item \
+  upstream/opencode/.cache/data/item upstream/opencode/dist/out/item; do
+  printf 'generated\n' > "$cleanup_known/$path"
+done
+(cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$cleanup_known" ai/cleanup-known) >/dev/null
+[ ! -e "$cleanup_known" ]
 
 start_task initialized-clean
 initialized_clean="$worktrees/OpenCodeAvalonia-initialized-clean"
@@ -128,6 +281,19 @@ if (cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$initialized_u
 fi
 test -d "$initialized_unrecoverable"
 git -C "$fixture" show-ref --verify --quiet refs/heads/ai/initialized-unrecoverable
+
+start_task cleanup-tracked-live-smoke
+cleanup_tracked="$worktrees/OpenCodeAvalonia-cleanup-tracked-live-smoke"
+mkdir -p "$cleanup_tracked/artifacts/live-smoke"
+printf 'tracked\n' > "$cleanup_tracked/artifacts/live-smoke/evidence.txt"
+git -C "$cleanup_tracked" add -f artifacts/live-smoke/evidence.txt
+git -C "$cleanup_tracked" commit --quiet -m 'tracked live smoke fixture'
+(cd "$cleanup_tracked" && bash scripts/agent-closeout-dev-local.sh --validation-evidence fixture) >/dev/null
+if (cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$cleanup_tracked" ai/cleanup-tracked-live-smoke) >/dev/null 2>&1; then
+  printf 'Tracked Live Smoke content was not blocked.\n' >&2
+  exit 1
+fi
+test -f "$cleanup_tracked/artifacts/live-smoke/evidence.txt"
 
 for script in agent-workflow-local.sh agent-start-task-worktree.sh agent-closeout-dev-local.sh agent-cleanup-task-worktree.sh; do
   if grep -Eq 'git([^\n]*[[:space:]])(push|remote[[:space:]]+(add|set-url|remove|rename)|tag[[:space:]]+-d)' "$repo_root/scripts/$script"; then

@@ -1,6 +1,6 @@
 # Dev-Local Workflow Scope Correction Plan
 
-**Status:** Source implementation candidate; canonical QA validation and review pending
+**Status:** QA-repaired and canonically validated local candidate; fresh targeted hard-risk re-review pending
 **Date:** 2026-08-22
 **Outcome:** Correct the overbuilt local-only workflow candidate so agents integrate through local `dev_local` and do not mutate remotes while retaining normal Bash, web, C# LSP, build/test/commit, dependency-read, recovery, submodule, and cleanup capabilities.
 
@@ -15,7 +15,7 @@
 
 ## Blockers
 
-- none.
+- A fresh independent targeted review of the final QA repair is required for the workflow-policy, merge-provenance, cleanup/filesystem, and publication-boundary hard-risk seams. The prior cumulative implementation review covered `c2a9b93ec`, not the additive QA source/test changes.
 
 ## User Outcome And Constraints
 
@@ -138,6 +138,21 @@ The pivot removes the implicated deny plugin, Bash/LSP/web denial, no-egress own
 - The selected route is the smallest history-preserving correction: subtract the seven overbuilt commits, preserve `495809e7f`, reuse established guards, and add only the local `dev_local` behavior the user requested.
 - No speculative compatibility, custom tool, local object store, host firewall, new retry/timeout/capacity limit, or alternate closeout algorithm entered acceptance.
 
+## QA Reconciliation And Validation
+
+- QA repaired three reached production defects without changing the selected owner or strategy: cleanup now enumerates complete ignored/untracked paths before classification; known cleanup targets that are symbolic links fail closed; and successful/no-op local closeout advances branch-scoped verified provenance to the contained task tip so a later `dev_local` advance can require and accept another prepared exact merge.
+- The focused shell test now proves exact ordered two-parent merges, later additive commits, repeated `dev_local` advancement, and rejection of aborted, rebased, squashed, cherry-picked, single-parent replacement, wrong-parent-order, unrecorded, and stale incorporation. It also proves base/final gitlink behavior; mixed deletion/rescan for every known category; unknown, symbolic-link/escape, nested-Git, and tracked-content refusal; dedicated Live Smoke ordering; clean initialized-submodule removal; one eligible Git-managed force attempt; and unrecoverable-branch retention.
+- Documentation reconciliation narrowed `AGENTS.md` to one normal WSL allocation algorithm while retaining native Git only as the same guarded operation when current authority explicitly permits it.
+- `bash tests/AgentLocalWorkflow.Tests.sh`: `passed` on the final repaired source before plan-only evidence updates.
+- Shell parser check for the four WSL scripts and focused test: `passed`.
+- Native Linux `pwsh` workflow suite and parser: `not run` because native `pwsh` is unavailable and installation is prohibited. Windows PowerShell 5.1/native Windows CI: `not run`; operator-owned. Static source/call and CI wiring inspection: `passed`.
+- `opencode.json` JSON shape and published schema validation: `passed` against schema SHA-256 `c5de4f6feddbbdfece59821bbe33933eb454e839d58cd906d9fb6f69a586f7bb` (38,773 bytes). Fresh OpenCode `1.18.20` `debug config --pure` resolution: `passed`, with exact `csharp-ls`, no deny plugin, and no Bash/web/LSP permission denial. The current long-running session still requires quit/restart before relying on project-config activation.
+- Representative local Bash and native `csharp-ls 0.24.0.0`: `passed`. Focused repository policy: `passed` 1/1. LSP broker: `passed` 13/13.
+- `bash scripts/run-fast-tests.sh`: `passed` with 2,580 passed and 8 expected platform skips: Core 36; Runtime 1,463 passed/8 skipped; Controls 608; DebugHost 89; Zellij 336; LSP Broker 13; LiveSmoke 30; shaping 5. Restore emitted NU1900 vulnerability-feed availability warnings only.
+- Product slow tests: `not applicable`; QA repairs remain confined to workflow scripts/tests/docs and final excluded product/Runtime/SidecarEnsure/gitlink equality is required below.
+- Configured external Git remote mutation, local `dev_local` integration, protected-root sync, and task-worktree cleanup: `not run` and prohibited for this QA assignment. Disposable local repositories/file remotes were used only by deterministic tests.
+- Docs maintenance and final equality/status/history proof are recorded by the final QA commit receipt; any post-plan mutation requires affected proof to be refreshed.
+
 ## Flat Done Ledger
 
 - [done] Captured the clarified no-remote-mutation outcome and preserved basic development capabilities.
@@ -148,19 +163,21 @@ The pivot removes the implicated deny plugin, Bash/LSP/web denial, no-egress own
 - [done] Implemented the configuration, local Git metadata, WSL workflow, final-gitlink, cleanup, restored operator capability, test/CI wiring, and current-authority source candidate.
 - [done] Removed the deny plugin, policy test, mandatory execution wrapper, project denial configuration, and live authority dependencies; retained historical evidence only through explicit supersession routing.
 - [done] Constructed the required additive local task-branch source handoff represented by this ledger revision; no remote closeout or cleanup was performed.
-- [pending] QA must reconcile the operationally changed tests/docs/CI, run focused and canonical validation, obtain the targeted hard-risk review, and repair any admitted finding additively.
+- [done] QA reconciled the operationally changed tests/docs/CI, repaired the reached cleanup and repeated-merge defects, expanded focused proof, and ran canonical validation.
+- [pending] Obtain a fresh targeted independent hard-risk review of the final additive QA repair; the prior cumulative review applies only through `c2a9b93ec`.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | State | Bypass | Completion effect |
 | --- | --- | --- | --- |
-| OpenCode restart after config changes | required operator activation | none; current process is not activation proof | Blocks claiming changed Bash/LSP/web configuration active |
+| OpenCode restart after config changes | fresh subprocess proof passed; current session restart still required | none; the running session is not activation proof | Does not block the validated candidate; blocks claiming this existing session activated the project config |
 | Parent remote metadata restoration | resolved local evidence | no external query; use the trusted repository identity and standard fetch refspec | Does not block implementation |
-| Windows-native workflow test execution | operator-owned when required | no WSL-to-Windows interop | Report `not run`/`blocked`; retain cross-platform static or Linux proof separately |
+| Native PowerShell and Windows-native workflow test execution | native Linux `pwsh` unavailable; Windows routes operator-owned | no install and no WSL-to-Windows interop | Native `pwsh` and Windows PowerShell 5.1 are `not run`; shell/static/CI proof remains separate |
 | Configured external remote mutation during correction | prohibited | none; disposable local file-remotes are test fixtures only | Any configured external mutation is a workflow failure and cannot satisfy proof |
 | Product/SidecarEnsure/upstream change discovered | out of scope | subtract the change; do not validate it as accepted scope | Blocks clean correction handoff until final equality is restored |
 | Custom structured tool or host/global hardening | excluded expansion | none | Does not block this reasonable-effort correction |
-| Canonical workflow/config proof and hard-risk review | pending QA ownership | implementation ran source-only diagnostics, not semantic tests | Source candidate may be handed to QA but is not validated or accepted |
+| Canonical workflow/config proof | passed under QA | no bypass; local disposable fixtures only | Does not block local candidate |
+| Fresh targeted hard-risk review | pending independent owner | prior cumulative review ended at `c2a9b93ec`; QA cannot self-certify independence | Blocks final review closure, not the additive local QA commit |
 
 ## Expansion Options
 

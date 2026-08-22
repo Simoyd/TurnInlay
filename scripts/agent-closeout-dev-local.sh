@@ -71,6 +71,7 @@ oca_assert_final_gitlink_unchanged "$task_root" "$dev_tip" "$task_tip"
 
 if git -C "$task_root" merge-base --is-ancestor "$task_tip" "$dev_tip"; then
   [ "$mode" = closeout ] || oca_fail "Task tip is already contained by dev_local; divergence preparation is not applicable."
+  oca_advance_verified_dev_local_merge "$task_root" "$task_branch" "$task_tip"
   printf 'Task tip is already contained by local dev_local; no integration was needed.\n'
   exit 0
 fi
@@ -97,4 +98,5 @@ fi
 git -C "$dev_root" merge --ff-only "$task_tip"
 [ "$(git -C "$dev_root" rev-parse HEAD)" = "$task_tip" ] \
   || oca_fail "Protected-root fast-forward did not reach the expected task tip."
+oca_advance_verified_dev_local_merge "$task_root" "$task_branch" "$task_tip"
 printf 'Local closeout advanced dev_local to %s. Validation evidence: %s. No remote was mutated.\n' "$task_tip" "$evidence"
