@@ -1,6 +1,6 @@
 # Dev-Local-Only Agent Workflow Policy Plan
 
-**Status:** Implemented; final hard-risk review pending
+**Status:** Paused after provisional implementation and hard-risk review; remediation pending
 **Date:** 2026-08-22
 **Outcome:** Replace remote-backed agent integration with a strictly local workflow: every task worktree starts from local `dev_local`, every completed task integrates only into local `dev_local`, the protected root fast-forwards to `dev_local` after successful local integration, and agents never contact or mutate any Git remote.
 
@@ -129,7 +129,8 @@
 - [done] Made SidecarEnsure require already-local upstream inputs and use offline Bun installation.
 - [done] Reconciled current policy/docs/test surfaces and removed current remote-backed routing.
 - [done] Validated project OpenCode config loading, local-only shell syntax/workflow, test-route scripts, focused SidecarEnsure behavior, and the canonical fast suite inside the no-egress executor.
-- [pending] Freeze the provisional commit, run the required targeted hard-risk review, remediate accepted findings, and finalize the local handoff.
+- [done] Froze provisional implementation commit `8e5c5b90e56314e018882147592ea75526768975` and completed targeted hard-risk review.
+- [pending] Remediate the accepted review findings before any local `dev_local` closeout.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -142,6 +143,11 @@
 | Remote access during implementation or validation | prohibited | none | Any attempted contact is a policy failure; remote state can never satisfy proof |
 | Human publication workflow | out of scope | none | Does not block local-only agent integration |
 | Global OpenCode/host configuration change | prohibited | none | Never perform it; project-local deny mode remains the safe result |
+| Project plugin bootstrap and unsandboxed LSP startup | accepted review finding | none | Move the guard outside `.opencode` bootstrap and route/disable LSP before acceptance |
+| Bash prefix exception permits outer-shell composition | accepted review finding | none | Replace with structured argv execution or disable executable shell access |
+| Cold SidecarEnsure build still has remote-default generation | accepted review finding | none | Fail before cold build or provide authoritative local inputs before acceptance |
+| Endpoint-only gitlink comparison | accepted review finding | none | Reject any outgoing-history gitlink change, including change-then-restore |
+| Cleanup lacks exact worktree/branch binding and ignored-artifact classification | accepted review finding | none | Add both guards and deterministic fixtures before cleanup is accepted |
 
 ## Validation Evidence
 
@@ -160,4 +166,13 @@
 
 ## Next Primary-Agent Action
 
-Create the provisional local task commit, run targeted independent review of the no-egress guard, protected-root fast-forward mechanics, and retained-worktree upstream limitation, then remediate and finalize the local commit handoff without remote contact.
+Resume from provisional commit `8e5c5b90e`. Remediate review findings `REMOTE-01` and `IR-P1-01` through `IR-P1-04`, rerun focused and canonical offline validation, then request targeted re-review. Do not integrate into `dev_local`, clean up the worktree, contact a remote, or modify global OpenCode/host configuration before that work is complete.
+
+## Paused Handoff
+
+- Review receipts: `review-dbfa8cf2631e` (execution boundary) and `review-6821b3d042a1` (comprehensive integration/offline lifecycle).
+- Current candidate: provisional commit `8e5c5b90e56314e018882147592ea75526768975` on `ai/post-closeout-summary`.
+- Passed proof: project config load; local workflow/no-egress fixture; route-script fixture; focused SidecarEnsure tests; canonical fast suite (2,583 passed, 8 platform skips).
+- Blocked proof: `Risk=RuntimeSidecar` because required Bun dependencies were absent from the local cache; the no-egress namespace prevented external acquisition.
+- Remote state: no remote operation was run. Repo-local `remote.origin` configuration was removed; stale remote-tracking refs were not used as authority.
+- Completion state: not ready for local closeout because the accepted review findings above remain open.
