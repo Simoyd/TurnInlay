@@ -1,6 +1,6 @@
 # Dev-Local-Only Agent Workflow Policy Plan
 
-**Status:** Narrowed remediation validated; remediation commit and targeted re-review pending
+**Status:** Targeted proof repairs validated; additive commit and re-review pending
 **Date:** 2026-08-22
 **Outcome:** Replace remote-backed agent integration with a strictly local workflow: every task worktree starts from local `dev_local`, every completed task integrates only into local `dev_local`, the protected root fast-forwards to `dev_local` after successful local integration, and agents never contact or mutate any Git remote.
 
@@ -129,7 +129,9 @@
 - [done] Remediated plugin/LSP and Bash-prefix findings by disabling Bash/LSP and deleting the project plugin.
 - [done] Added outgoing-history gitlink rejection plus exact cleanup worktree/branch and ignored-artifact guards with deterministic fixtures.
 - [done] Ran the final canonical fast suite on the narrowed candidate: 2,582 passed, 8 expected platform skips, 0 failures.
-- [pending] Freeze the remediation commit and complete targeted hard-risk re-review before local `dev_local` closeout.
+- [done] Froze remediation commit `0f498649efdf9d05ef37e05ca826a81322271c99` and completed targeted review `review-67f6a9ebdd05`; accepted two focused proof findings.
+- [done] Added executable deny-hook proof plus uncontained/initialized-submodule cleanup fixtures and ran affected validation successfully.
+- [pending] Create the additive proof commit and request targeted re-review.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -146,6 +148,8 @@
 | Bash prefix exception permits outer-shell composition | resolved | none | Bash denied entirely; no prefix exception or custom tool remains |
 | Endpoint-only gitlink comparison | resolved | none | Every outgoing commit tree is checked against the `dev_local` gitlink |
 | Cleanup lacks exact worktree/branch binding and ignored-artifact classification | resolved | none | Exact registered pair required; ignored artifacts block cleanup |
+| Deny hook behavior and absence of custom tools lack executable proof | resolved | none | Node harness invokes four denied tools, permits `read`, and verifies no custom `tool` export |
+| Uncontained and initialized-submodule cleanup guards lack deterministic fixtures | resolved | none | No-remote fixtures prove rejection with retained worktrees/branches and unchanged `dev_local` |
 
 ## Validation Evidence
 
@@ -153,6 +157,9 @@
 - `passed`: shell syntax plus `tests/AgentLocalWorkflow.Tests.sh`; local allocation/closeout, outgoing-history gitlink rejection, cleanup identity/artifact guards, and loopback-only namespace proof.
 - `passed`: focused `RepositoryPolicyTests`; 3 passed with expected NU1900 warnings because the no-egress namespace made vulnerability-feed access unavailable.
 - `passed`: final canonical fast suite inside `agent-local-exec.sh`; 2,582 passed, 8 expected platform skips, 0 failures, with expected NU1900 warnings because the no-egress namespace made vulnerability-feed access unavailable.
+- `passed`: updated `tests/AgentLocalWorkflow.Tests.sh`, including deny-hook invocation and uncontained/initialized-submodule cleanup rejection.
+- `passed`: standalone `node --experimental-strip-types tests/OpenCodePolicy.Tests.mjs`.
+- `passed`: focused `RepositoryPolicyTests` after proof repair; 3 passed.
 - `pending`: final diff/agreement checks and targeted re-review.
 
 ## Expansion Options
@@ -162,7 +169,7 @@
 
 ## Next Primary-Agent Action
 
-Run final diff/agreement checks, create the local remediation commit, then request targeted re-review of project-config denial, outgoing-history gitlink rejection, and cleanup ownership/artifact guards. Do not integrate into `dev_local`, clean up the worktree, contact a remote, or modify global OpenCode/host configuration before that work is complete.
+Create the additive proof commit and request re-review of the two findings from `review-67f6a9ebdd05` only. Do not integrate into `dev_local`, clean up the worktree, contact a remote, or modify global OpenCode/host configuration before that work is complete.
 
 ## Prior Review Handoff
 

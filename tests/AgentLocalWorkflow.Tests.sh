@@ -16,7 +16,7 @@ cp "$repo_root/scripts/agent-start-task-worktree.sh" "$fixture/scripts/"
 cp "$repo_root/scripts/agent-closeout-dev-local.sh" "$fixture/scripts/"
 cp "$repo_root/scripts/agent-cleanup-task-worktree.sh" "$fixture/scripts/"
 printf 'base\n' > "$fixture/state.txt"
-printf 'artifacts/\n' > "$fixture/.gitignore"
+printf 'artifacts/\nupstream/opencode/\n' > "$fixture/.gitignore"
 git -C "$fixture" add .
 git -C "$fixture" commit --quiet -m base
 
@@ -54,6 +54,24 @@ if (cd "$gitlink_history" && bash scripts/agent-closeout-dev-local.sh --validati
   exit 1
 fi
 [ "$(git -C "$fixture" rev-parse dev_local)" = "$dev_before_rejected_closeout" ]
+if (cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$gitlink_history" ai/gitlink-history) >/dev/null 2>&1; then
+  printf 'Cleanup accepted a task tip that was not contained by dev_local.\n' >&2
+  exit 1
+fi
+[ -d "$gitlink_history" ]
+git -C "$fixture" show-ref --verify --quiet refs/heads/ai/gitlink-history
+[ "$(git -C "$fixture" rev-parse dev_local)" = "$dev_before_rejected_closeout" ]
+
+mkdir -p "$first/upstream/opencode"
+printf 'gitdir: retained-for-test\n' > "$first/upstream/opencode/.git"
+if (cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$first" ai/first) >/dev/null 2>&1; then
+  printf 'Cleanup accepted a worktree with an initialized upstream/opencode checkout.\n' >&2
+  exit 1
+fi
+[ -d "$first" ]
+git -C "$fixture" show-ref --verify --quiet refs/heads/ai/first
+rm -f "$first/upstream/opencode/.git"
+rmdir "$first/upstream/opencode" "$first/upstream"
 
 if (cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$second" ai/first) >/dev/null 2>&1; then
   printf 'Cleanup accepted a mismatched task branch.\n' >&2
@@ -87,5 +105,6 @@ if bash "$repo_root/scripts/agent-local-exec.sh" git fetch >/dev/null 2>&1; then
   exit 1
 fi
 bash "$repo_root/scripts/agent-local-exec.sh" bash -c 'test -z "$(ip route show default)"; test "$(ip -o link show | wc -l)" -eq 1; ip -o link show | grep -q " lo:"'
+bash "$repo_root/scripts/agent-local-exec.sh" node --experimental-strip-types "$repo_root/tests/OpenCodePolicy.Tests.mjs"
 
 printf 'Local-only allocation, closeout, metadata, and no-egress checks passed.\n'
