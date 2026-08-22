@@ -1,6 +1,6 @@
 # Dev-Local-Only Agent Workflow Policy Plan
 
-**Status:** Final targeted proof correction validated; commit and re-review pending
+**Status:** Implemented, validated, and independently reviewed; local task-branch handoff ready
 **Date:** 2026-08-22
 **Outcome:** Replace remote-backed agent integration with a strictly local workflow: every task worktree starts from local `dev_local`, every completed task integrates only into local `dev_local`, the protected root fast-forwards to `dev_local` after successful local integration, and agents never contact or mutate any Git remote.
 
@@ -15,7 +15,7 @@
 
 ## Blockers
 
-- Restart is required before the changed project configuration is active. After restart, executable agent work is intentionally blocked until a separately requested structured execution tool exists. Canonical upstream-object retention remains a fail-closed changed-gitlink limitation.
+- OpenCode restart remains the operator activation step for the changed project configuration. After restart, executable agent work is intentionally blocked until a separately requested structured execution tool exists. Canonical upstream-object retention remains a fail-closed changed-gitlink limitation.
 
 ## User Outcome And Constraints
 
@@ -133,7 +133,7 @@
 - [done] Added executable deny-hook proof plus uncontained/initialized-submodule cleanup fixtures and ran affected validation successfully.
 - [done] Created additive proof commit `72ac93ee98fdca2d6d7cf979a925627d6cd269e0`; targeted re-review `review-bc28a388d181` accepted one shadowed-fixture finding.
 - [done] Made the initialized-submodule fixture assert its dedicated guard and reran the workflow harness successfully.
-- [pending] Commit the final proof correction and request final targeted re-review.
+- [done] Committed final proof correction `70f46883e9d1efd65809541a0a401c244b73eb9a`; targeted re-review `review-d10215c73830` verified `RR-01` clean with no findings.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -164,7 +164,8 @@
 - `passed`: standalone `node --experimental-strip-types tests/OpenCodePolicy.Tests.mjs`.
 - `passed`: focused `RepositoryPolicyTests` after proof repair; 3 passed.
 - `passed`: final `tests/AgentLocalWorkflow.Tests.sh` after guard-specific initialized-submodule assertion.
-- `pending`: final diff/agreement checks and targeted re-review.
+- `passed`: final targeted re-review `review-d10215c73830`; no findings within `RR-01` coverage.
+- `passed`: final diff/agreement checks and unresolved-conflict scan.
 
 ## Expansion Options
 
@@ -173,7 +174,7 @@
 
 ## Next Primary-Agent Action
 
-Commit the guard-specific initialized-submodule fixture, then request final re-review of `RR-01` from `review-bc28a388d181` only. Do not integrate into `dev_local`, clean up the worktree, contact a remote, or modify global OpenCode/host configuration before that work is complete.
+Preserve the local task-branch handoff. Do not integrate into `dev_local`, clean up the worktree, or contact a remote without a separate authorized local-closeout request. Quit and restart OpenCode before relying on the changed project configuration.
 
 ## Prior Review Handoff
 
