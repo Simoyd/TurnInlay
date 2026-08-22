@@ -64,12 +64,21 @@ git -C "$fixture" show-ref --verify --quiet refs/heads/ai/gitlink-history
 
 mkdir -p "$first/upstream/opencode"
 printf 'gitdir: retained-for-test\n' > "$first/upstream/opencode/.git"
-if (cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$first" ai/first) >/dev/null 2>&1; then
+initialized_output=""
+if initialized_output="$(cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$first" ai/first 2>&1)"; then
   printf 'Cleanup accepted a worktree with an initialized upstream/opencode checkout.\n' >&2
   exit 1
 fi
+case "$initialized_output" in
+  *"Initialized upstream/opencode cleanup remains blocked"*) ;;
+  *)
+    printf 'Cleanup did not reject through the initialized upstream/opencode guard.\n' >&2
+    exit 1
+    ;;
+esac
 [ -d "$first" ]
 git -C "$fixture" show-ref --verify --quiet refs/heads/ai/first
+[ "$(git -C "$fixture" rev-parse dev_local)" = "$dev_before_rejected_closeout" ]
 rm -f "$first/upstream/opencode/.git"
 rmdir "$first/upstream/opencode" "$first/upstream"
 

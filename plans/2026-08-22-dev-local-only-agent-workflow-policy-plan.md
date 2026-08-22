@@ -1,6 +1,6 @@
 # Dev-Local-Only Agent Workflow Policy Plan
 
-**Status:** Targeted proof repairs validated; additive commit and re-review pending
+**Status:** Final targeted proof correction validated; commit and re-review pending
 **Date:** 2026-08-22
 **Outcome:** Replace remote-backed agent integration with a strictly local workflow: every task worktree starts from local `dev_local`, every completed task integrates only into local `dev_local`, the protected root fast-forwards to `dev_local` after successful local integration, and agents never contact or mutate any Git remote.
 
@@ -131,7 +131,9 @@
 - [done] Ran the final canonical fast suite on the narrowed candidate: 2,582 passed, 8 expected platform skips, 0 failures.
 - [done] Froze remediation commit `0f498649efdf9d05ef37e05ca826a81322271c99` and completed targeted review `review-67f6a9ebdd05`; accepted two focused proof findings.
 - [done] Added executable deny-hook proof plus uncontained/initialized-submodule cleanup fixtures and ran affected validation successfully.
-- [pending] Create the additive proof commit and request targeted re-review.
+- [done] Created additive proof commit `72ac93ee98fdca2d6d7cf979a925627d6cd269e0`; targeted re-review `review-bc28a388d181` accepted one shadowed-fixture finding.
+- [done] Made the initialized-submodule fixture assert its dedicated guard and reran the workflow harness successfully.
+- [pending] Commit the final proof correction and request final targeted re-review.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -150,6 +152,7 @@
 | Cleanup lacks exact worktree/branch binding and ignored-artifact classification | resolved | none | Exact registered pair required; ignored artifacts block cleanup |
 | Deny hook behavior and absence of custom tools lack executable proof | resolved | none | Node harness invokes four denied tools, permits `read`, and verifies no custom `tool` export |
 | Uncontained and initialized-submodule cleanup guards lack deterministic fixtures | resolved | none | No-remote fixtures prove rejection with retained worktrees/branches and unchanged `dev_local` |
+| Initialized-submodule fixture can be rejected by the later ignored-artifact guard | resolved | none | Fixture asserts the dedicated error plus retained worktree/branch and unchanged `dev_local` |
 
 ## Validation Evidence
 
@@ -160,6 +163,7 @@
 - `passed`: updated `tests/AgentLocalWorkflow.Tests.sh`, including deny-hook invocation and uncontained/initialized-submodule cleanup rejection.
 - `passed`: standalone `node --experimental-strip-types tests/OpenCodePolicy.Tests.mjs`.
 - `passed`: focused `RepositoryPolicyTests` after proof repair; 3 passed.
+- `passed`: final `tests/AgentLocalWorkflow.Tests.sh` after guard-specific initialized-submodule assertion.
 - `pending`: final diff/agreement checks and targeted re-review.
 
 ## Expansion Options
@@ -169,7 +173,7 @@
 
 ## Next Primary-Agent Action
 
-Create the additive proof commit and request re-review of the two findings from `review-67f6a9ebdd05` only. Do not integrate into `dev_local`, clean up the worktree, contact a remote, or modify global OpenCode/host configuration before that work is complete.
+Commit the guard-specific initialized-submodule fixture, then request final re-review of `RR-01` from `review-bc28a388d181` only. Do not integrate into `dev_local`, clean up the worktree, contact a remote, or modify global OpenCode/host configuration before that work is complete.
 
 ## Prior Review Handoff
 
