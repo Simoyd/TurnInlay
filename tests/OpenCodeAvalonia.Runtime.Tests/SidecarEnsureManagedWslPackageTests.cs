@@ -1406,8 +1406,8 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
             ResetProgramTestHooks();
         }
 
-        Assert.DoesNotContain(strictRunner.Requests, IsGitSubmoduleOrStatusCommand);
-        Assert.Contains("checkout is not locally initialized with required build inputs", error.ToString(), StringComparison.Ordinal);
+        Assert.Contains(strictRunner.Requests, IsGitSubmoduleOrStatusCommand);
+        Assert.Contains("checkout is missing package.json or bun.lock after submodule initialization", error.ToString(), StringComparison.Ordinal);
         Assert.Equal(0, strictRunner.BuildCopyCount);
     }
 
@@ -2914,7 +2914,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
                 && request.Arguments.Contains("install", StringComparer.Ordinal))
             {
                 Assert.True(PrepareVerificationCount > 0, "Bun install ran before normalized WSL materialization verification.");
-                Assert.Equal(["install", "--offline", "--frozen-lockfile", "--ignore-scripts"], request.Arguments.TakeLast(4));
+                Assert.Equal(["install", "--frozen-lockfile", "--ignore-scripts"], request.Arguments.TakeLast(3));
                 InstallCommandCount++;
                 return Success(string.Empty);
             }

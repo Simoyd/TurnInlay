@@ -53,7 +53,7 @@ This index routes agents to current durable decisions. Decision records are hist
 | Is sample orchestration allowed? | No; use `docs/decisions/2026-05-02-sample-orchestration-rejected.md` and `docs/decisions/2026-05-02-sample-common-code-product-boundary.md` |
 | Which starter host owns a behavior? | `docs/decisions/2026-05-02-debug-host-and-zellij-sample-host-split.md` and current sample-host plans routed by `plans/README.md` |
 | Is a Desktop/TUI feature product scope or host shell scope? | `docs/decisions/2026-05-03-desktop-parity-seam-decisions.md` and `docs/reference/desktop-parity-seams.md` |
-| How does an upstream OpenCode source edit complete? | Use already-local objects, commit the upstream-plus-parent unit, validate offline, and retain the worktree. Agents never publish; changed-gitlink closeout/cleanup remains blocked under the 2026-08-22 decision. |
+| How does an upstream OpenCode source edit complete? | Use already-local objects, commit the upstream-plus-parent unit, run only locally contained validation available to the authorized context, and retain the worktree. Agents never publish; changed-gitlink closeout/cleanup remains blocked under the 2026-08-22 decision. |
 
 ## Agent Rules
 

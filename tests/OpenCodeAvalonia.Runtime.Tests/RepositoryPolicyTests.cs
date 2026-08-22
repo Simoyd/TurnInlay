@@ -47,9 +47,14 @@ public sealed class RepositoryPolicyTests
 
         Assert.Equal("deny", permission.GetProperty("webfetch").GetString());
         Assert.Equal("deny", permission.GetProperty("websearch").GetString());
-        var bash = permission.GetProperty("bash");
-        Assert.Equal("deny", bash.GetProperty("*").GetString());
-        Assert.Equal("allow", bash.GetProperty("bash scripts/agent-local-exec.sh *").GetString());
+        Assert.Equal("deny", permission.GetProperty("bash").GetString());
+        Assert.Equal("deny", permission.GetProperty("lsp").GetString());
+        Assert.False(config.RootElement.GetProperty("lsp").GetBoolean());
+
+        var plugin = Assert.Single(config.RootElement.GetProperty("plugin").EnumerateArray());
+        Assert.Equal("./tools/OpenCodeAvalonia.OpenCodePolicy/deny-agent-execution.ts", plugin.GetString());
+        var guard = File.ReadAllText(Path.Combine(repoRoot, "tools", "OpenCodeAvalonia.OpenCodePolicy", "deny-agent-execution.ts"));
+        Assert.Contains("[\"bash\", \"lsp\", \"webfetch\", \"websearch\"]", guard, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -69,16 +74,6 @@ public sealed class RepositoryPolicyTests
         Assert.False(File.Exists(Path.Combine(repoRoot, "scripts", "agent-merge-to-dev.ps1")));
         Assert.False(File.Exists(Path.Combine(repoRoot, "scripts", "agent-merge-to-dev-fastpath.ps1")));
         Assert.False(File.Exists(Path.Combine(repoRoot, "scripts", "agent-recover-merge-closeout.ps1")));
-    }
-
-    [Fact]
-    public void SidecarEnsureUsesOnlyLocalSourceAndOfflineDependencyInstallation()
-    {
-        var repoRoot = ResolveRepoRoot();
-        var source = File.ReadAllText(Path.Combine(repoRoot, "tools", "OpenCodeAvalonia.SidecarEnsure", "Program.cs"));
-
-        Assert.DoesNotContain("[\"submodule\", \"update\", \"--init\"", source, StringComparison.Ordinal);
-        Assert.Contains("\"install\", \"--offline\", \"--frozen-lockfile\", \"--ignore-scripts\"", source, StringComparison.Ordinal);
     }
 
     private static string ResolveRepoRoot()

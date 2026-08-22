@@ -29,10 +29,10 @@ The remote-capable `scripts/agent-*.ps1` workflow stack is removed. Current work
 
 | Script or route | Purpose | Allowed mode | Main side effects / caveats |
 | --- | --- | --- | --- |
-| `scripts/agent-local-exec.sh` | Run an agent command in a loopback-only network namespace | All write-mode execution | Fails closed when the existing namespace capability is unavailable and rejects direct network clients/remote Git verbs. |
+| `scripts/agent-local-exec.sh` | Run a command in a loopback-only network namespace | Separately authorized native/operator proof | Not exposed through current project OpenCode permissions; fails closed when the existing namespace capability is unavailable and rejects direct network clients/remote Git verbs. |
 | `scripts/agent-start-task-worktree.sh` | Create `ai/<slug>` from local `dev_local` | Task start from protected root | Requires clean local-only metadata and the no-wait integration lock. |
-| `scripts/agent-closeout-dev-local.sh` | Fast-forward protected-root `dev_local` | Validated local closeout | Requires validation evidence, clean ancestry, unchanged gitlink, and no remote configuration. |
-| `scripts/agent-cleanup-task-worktree.sh` | Remove a contained task worktree/branch | Post-closeout cleanup | Initialized submodules and unknown dirt block cleanup. |
+| `scripts/agent-closeout-dev-local.sh` | Fast-forward protected-root `dev_local` | Validated local closeout | Requires validation evidence, clean ancestry, no outgoing-history gitlink change, and no remote configuration. |
+| `scripts/agent-cleanup-task-worktree.sh` | Remove a contained task worktree/branch | Post-closeout cleanup | Requires exact registered path/branch identity; initialized submodules, unknown dirt, and ignored artifacts block cleanup. |
 | `scripts/agent-workflow-local.sh` | Shared local guards | Sourced only | Provides clean-state, local-metadata, root-discovery, and lock functions. |
 | `scripts/dotnet-test-measured.ps1` | Measure bounded `dotnet test` elapsed time | Write-mode validation only | Defaults to the canonical fast selection with an 8-minute process-tree deadline and 90-second VSTest per-test deadline with hang dumps disabled; `-TimeoutSeconds` is for known focused routes. |
 | `scripts/run-fast-tests.sh` | Canonical supervised fast suite from WSL/Linux | Write-mode validation only | Runs the exact solution `Speed!=Slow` selection with an 8-minute process-group deadline and 90-second VSTest per-test deadline with hang dumps disabled. |
@@ -43,14 +43,14 @@ If a script reports `[agent-workflow:blocked]`, treat it as either a real workfl
 
 ## Native WSL Start/Commit Shape
 
-When this thread has no assigned task worktree and write mode is allowed, run from the protected root on `dev_local`:
+The project configuration denies OpenCode shell and LSP execution. In a separately authorized native/operator context, task allocation from the protected root on `dev_local` uses:
 
 ```bash
 bash scripts/agent-local-exec.sh bash scripts/agent-start-task-worktree.sh \
   <slug> /home/operator/source/repos/worktrees
 ```
 
-Then run all reads, edits, validation, docs updates, and commits from that task worktree. Before committing, review status, diff, staged scope, unresolved conflicts, secret-looking files, unrelated changes, generated noise, and validation state. Commit with native Git only after the same safety checks that a helper would enforce.
+This documented command does not grant an OpenCode permission exception. All task work remains in that worktree. Before committing, review status, diff, staged scope, unresolved conflicts, secret-looking files, unrelated changes, generated noise, and validation state.
 
 ## Upstream OpenCode Work
 
@@ -89,10 +89,6 @@ bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=RuntimeSidecar"
 
 Under the named preflight watchdog, the helper resolves the current .NET RID from `dotnet --info` (`RID:`), normalizes distro-specific Linux RIDs such as `ubuntu.24.04-x64` to the portable artifact RID used by SidecarEnsure/runtime resolver (`linux-x64` or `linux-arm64`), and falls back to a narrow `uname` portable OS/architecture map when the .NET RID is unavailable. It then builds `samples/OpenCodeAvalonia.DebugHost/OpenCodeAvalonia.DebugHost.csproj` in Debug with `OpenCodeAvaloniaEnsureDevSidecar=true` and `OpenCodeAvaloniaPackageManagedWslSidecar=false`, verifies the exact stamped development executable under `samples/OpenCodeAvalonia.DebugHost/bin/<Configuration>/net10.0/runtimes/<portable-artifact-rid>/native`, and checks executable permission for non-Windows RIDs. The native directory becomes `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` for the test step; the helper defensively clears the removed legacy source-launch environment. Runtime launch still performs bounded duplicate-safe stamp verification and immutable one-shot byte binding immediately before process creation. The test step also passes `OpenCodeAvaloniaEnsureDevSidecar=false` and `OpenCodeAvaloniaPackageManagedWslSidecar=false` to avoid re-running sidecar ensure through solution builds.
 
-Network provisioning is unavailable to agents. `upstream/opencode`, the parent-selected objects, Bun, and all dependency caches must already exist locally; SidecarEnsure runs `bun install --offline` and fails before acquisition when an input is missing. It may still populate repo-local sidecar and app-local build outputs. Do not replace blocked exact-artifact proof with fake sidecars, unrelated executables, official sidecars, or source-only proof.
-
-When source build inputs contain canonical direct GitHub workspace dependencies, SidecarEnsure still requires the immutable lock-selected commit and valid SRI, but `bun install --offline --frozen-lockfile --ignore-scripts` may use only local cache state. Unsupported, ambiguous, or missing local evidence fails before Bun.
-
 Managed WSL packages use manifest schema 2. Selected-source builds carry exact `normalized-selected-source` provenance; an explicit trusted raw executable carries `explicit-prebuilt`. Schema 1 packages are stale and require repackaging, and package reuse, runtime installation, and resolver stamps require matching schema-2 provenance.
 
 ## Local Closeout To `dev_local`
@@ -103,6 +99,8 @@ Managed WSL packages use manifest schema 2. Selected-source builds carry exact `
 - True divergence is merged with `--no-ff` in the task worktree and revalidated; conflicts are never resolved in the protected root.
 - The repository-common integration lock is no-wait and has no automatic stale-lock reclamation.
 - Changed `upstream/opencode` gitlinks block closeout and cleanup pending canonical local retention proof.
+- Closeout rejects a gitlink change anywhere in outgoing history, including a change later restored at the endpoint.
+- Cleanup requires the exact registered task path/branch pair and blocks on every ignored artifact rather than deleting unclassified content.
 - Cleanup uses only local `dev_local` containment and never contacts a remote.
 
 For docs-only changes that do not alter code/build/test/runtime/public contracts, use `docs/playbooks/docs-maintenance.md` and record why product build/tests are not applicable. For code/runtime changes, use `docs/playbooks/test-selection.md`.

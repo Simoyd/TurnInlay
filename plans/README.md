@@ -2,7 +2,7 @@
 
 Plans are dated engineering execution records. They are not automatically current authority after later work lands, and their “implemented,” “completed,” “validated,” or “landed” language is not evidence that a public feature is usable, supported, secure, or release-ready. Public functional status lives in `docs/reference/alpha-status-and-known-limitations.md`.
 
-All remote-backed agent workflow wording in older plans is superseded. Agents never contact a remote; local `dev_local` is the sole integration authority. Upstream tasks use already-local objects, commit local upstream/parent changes, validate offline, and retain changed-gitlink worktrees. Use `AGENTS.md` and `docs/decisions/2026-08-22-dev-local-only-agent-workflow.md` before following historical fetch/push/publication instructions.
+All remote-backed agent workflow wording in older plans is superseded. Agents never contact a remote; local `dev_local` is the sole integration authority. Upstream tasks use already-local objects, commit local upstream/parent changes, run only locally contained validation available to the authorized context, and retain changed-gitlink worktrees. Current project permissions deny shell/LSP execution and expose no custom structured tool after restart. Use `AGENTS.md` and `docs/decisions/2026-08-22-dev-local-only-agent-workflow.md` before following historical fetch/push/publication instructions.
 
 ## Current Routing
 | Area | Current file |

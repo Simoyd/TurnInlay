@@ -32,7 +32,7 @@ public sealed class SidecarEnsureNativeBunWorkspaceTests : IDisposable
         Assert.Equal(FakeRepo.ParentGitlink, archive.Arguments[^1]);
         Assert.Equal(repo.UpstreamRoot, archive.WorkingDirectory);
         var install = Assert.Single(runner.InstallRequests);
-        Assert.Equal(["install", "--offline", "--frozen-lockfile", "--ignore-scripts"], install.Arguments);
+        Assert.Equal(["install", "--frozen-lockfile", "--ignore-scripts"], install.Arguments);
         Assert.NotEqual(repo.UpstreamRoot, install.WorkingDirectory);
         Assert.StartsWith(Path.Combine(repo.Root, "artifacts", "opencode-sidecars", "dev", "native-build-inputs"), install.WorkingDirectory, StringComparison.Ordinal);
         Assert.Equal(0, runner.NormalizationVisibleAtInstallFailures);
@@ -319,7 +319,7 @@ public sealed class SidecarEnsureNativeBunWorkspaceTests : IDisposable
                     return Task.FromResult(Success("1.3.14\n"));
                 }
 
-                if (request.Arguments.SequenceEqual(["install", "--offline", "--frozen-lockfile", "--ignore-scripts"], StringComparer.Ordinal))
+                if (request.Arguments.SequenceEqual(["install", "--frozen-lockfile", "--ignore-scripts"], StringComparer.Ordinal))
                 {
                     Order.Add("install");
                     InstallRequests.Add(request);

@@ -31,17 +31,7 @@ oca_assert_local_only_metadata "$dev_root"
 
 task_tip="$(git -C "$task_root" rev-parse HEAD)"
 dev_tip="$(git -C "$dev_root" rev-parse dev_local)"
-dev_gitlink=""
-task_gitlink=""
-if git -C "$dev_root" cat-file -e 'dev_local:upstream/opencode' 2>/dev/null; then
-  dev_gitlink="$(git -C "$dev_root" rev-parse 'dev_local:upstream/opencode')"
-fi
-if git -C "$task_root" cat-file -e 'HEAD:upstream/opencode' 2>/dev/null; then
-  task_gitlink="$(git -C "$task_root" rev-parse 'HEAD:upstream/opencode')"
-fi
-if [ "$dev_gitlink" != "$task_gitlink" ]; then
-  oca_fail "Changed upstream/opencode gitlinks require a separately proven canonical local object owner; retain this task worktree."
-fi
+oca_assert_no_outgoing_gitlink_changes "$task_root" "$dev_tip" "$task_tip"
 
 if git -C "$task_root" merge-base --is-ancestor "$task_tip" "$dev_tip"; then
   printf 'Task tip is already contained by local dev_local; no integration was needed.\n'

@@ -11,7 +11,7 @@ For helper-script caveats and recovery notes, use `docs/playbooks/agent-workflow
 | Mode | Allowed | Forbidden |
 | --- | --- | --- |
 | Read-only investigation/review | File inspection and read-only Git status/diff style checks from an authorized checkout | Fetch, build, test, restore, submodule init, sidecar setup, worktree creation, docs edits, plan writes, staging, commit, push, merge, cleanup |
-| Normal write task | Use this thread's assigned WSL task worktree under `/home/operator/source/repos/worktrees`, update code/docs/plans, validate, commit locally | Editing protected root, sharing another task worktree, writing outside repo/worktree, pushing task branch by default |
+| Normal write task | Use this thread's assigned WSL task worktree under `/home/operator/source/repos/worktrees`; current OpenCode shell/LSP execution is blocked after restart | Editing protected root, sharing another task worktree, writing outside repo/worktree, pushing task branch by default, bypassing project permissions |
 | Upstream OpenCode write task | Use already-local upstream objects, make local upstream/parent commits, validate offline, and retain the worktree | Fetch/init from URL, publication, or changed-gitlink closeout/cleanup |
 | Local closeout | After validation, fast-forward the protected root's local `dev_local` through the guarded helper | Any remote operation, force/ref update, protected-root conflict resolution, or changed-gitlink closeout |
 
@@ -37,6 +37,8 @@ The old Windows checkout and `/mnt/c/...` view are not supported active dev work
 6. Create/update a dated plan with a flat done ledger and `Manual Blocker And Bypass Ledger` when required by `AGENTS.md`.
 7. For workflow-policy edits, apply the risk-triggered review rule from `AGENTS.md`: use one read-only lane per distinct hard-risk/evidence seam, honor explicit user-requested counts, and record triggered review evidence in the required active plan.
 8. Edit only inside the assigned task worktree, update durable docs with behavior changes, validate honestly, and commit completed work to the local task branch.
+
+Current project permissions expose no shell, LSP, or custom structured execution route after restart. Command-dependent allocation, validation, and commit work is therefore blocked in OpenCode until a separately requested structured route exists; native/operator use of the local helpers does not create an agent exception.
 
 For upstream work, a clean local upstream commit must be recorded in parent `HEAD`; then finish the parent unit, required sidecar proof, validation, and local handoff commit. Retain the worktree because changed-gitlink integration/cleanup is blocked and publication is prohibited.
 

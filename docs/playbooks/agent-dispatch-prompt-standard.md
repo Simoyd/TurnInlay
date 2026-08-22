@@ -16,7 +16,7 @@ Dispatch prompts are procedural scaffolding, not product or workflow authority. 
 - Read-only work performs no mutation, build/test, package restore, submodule setup, worktree creation, commit, integration, or cleanup.
 - Write work uses the thread's exclusive WSL task worktree under `/home/operator/source/repos/worktrees`, created from current local `dev_local` through the repository helper when needed.
 - Agents never contact or mutate a remote. Do not request fetch, pull, push, clone, `ls-remote`, remote APIs/CI, submodule acquisition, or indirect repository-backed package acquisition.
-- Agent shell commands run only through `scripts/agent-local-exec.sh`. Missing project guard or existing host namespace capability blocks executable work; never modify global OpenCode or host configuration.
+- Current project permissions deny shell and LSP execution and expose no custom structured execution tool. Treat executable agent work as blocked after restart; `scripts/agent-local-exec.sh` is only a separately authorized native/operator proof route. Never modify global OpenCode or host configuration.
 - Do not edit the protected root, another worktree, or a local integration branch during implementation. The only protected-root mutation is guarded fast-forward closeout into `dev_local` after validation.
 - A bare `push it` means local closeout into `dev_local`; it never means `git push`.
 - Upstream source tasks use already-local objects, commit upstream and parent changes locally, validate offline, and retain the worktree. Changed-gitlink closeout/cleanup is blocked until canonical local retention is proven.
@@ -51,7 +51,7 @@ You own <work unit>.
 
 Read AGENTS.md, the active plan, current decisions, and relevant code first. This prompt is procedural only.
 
-Use the thread's assigned exclusive task worktree. If none exists, create it from local dev_local through the repository local-only helper. Never fetch or contact a remote. Run executable commands only through scripts/agent-local-exec.sh. Do not modify global OpenCode/host configuration or any path outside this repository.
+Use the thread's assigned exclusive task worktree. Never fetch or contact a remote. Current project permissions expose no executable agent route after restart, so report command-dependent work as blocked rather than bypassing policy. Do not modify global OpenCode/host configuration or any path outside this repository.
 
 Work the unit end to end, keep docs and the required ledger current, run the strongest honest offline validation, and commit the completed result locally. If upstream/opencode changes, retain the worktree and report changed-gitlink closeout/cleanup as blocked.
 

@@ -24,6 +24,7 @@ This is a prompting skill, not new product authority. Repo files remain the sour
 - Require validation according to `docs/playbooks/test-selection.md`.
 - Require the active plan to include the `Manual Blocker And Bypass Ledger` from `docs/decisions/2026-04-28-manual-blocker-and-bypass-ledger.md` when the proportional planning triggers in `AGENTS.md` require a plan.
 - Require a local task-branch commit for completed write work unless a safe commit is blocked.
+- Record that current project permissions deny shell and LSP execution and expose no custom structured tool; after restart, command-dependent agent work is blocked rather than routed around the policy.
 - For upstream work, use already-local objects, complete local upstream/parent commits and offline proof, then retain the worktree; changed-gitlink closeout/cleanup is blocked.
 - Forbid every agent remote operation. A bare `push it` means local closeout into `dev_local`.
 - Require the final response to end with one single-sentence state line naming quality/state and where the work lives.
@@ -55,7 +56,7 @@ Before substantive work, read AGENTS.md in full, load `worktree-flow`, then read
 
 This prompt is procedural only. It does not replace repo authority. Derive exact implementation details, sequencing, acceptance criteria, validation, docs updates, and deferrals from current repo state and the referenced files.
 
-Use the thread's assigned exclusive WSL task worktree. If none exists, create one under /home/operator/source/repos/worktrees from local dev_local through the repository helper. Never fetch or contact a remote. Do not edit the protected root, another worktree, or paths outside this repository.
+Use the thread's assigned exclusive WSL task worktree. Never fetch or contact a remote. Current project permissions expose no executable agent route after restart; report command-dependent allocation, validation, and commit work as blocked rather than bypassing policy. Do not edit the protected root, another worktree, or paths outside this repository.
 
 For broad/cross-cutting/multi-phase work, named hard-risk boundaries, multiple writers or branch integration, upstream/runtime sidecar or artifact work, releases, explicit durable-plan requests, or tasks with real manual blockers/bypasses, create or update a dated active implementation plan under plans/ with a flat done ledger covering requested scope, docs, validation, and task-branch handoff, plus a Manual Blocker And Bypass Ledger. Ordinary bounded work may use a lightweight acceptance/done check. Keep required ledgers current through every phase. Every substantive status report must say whether the manual blocker/bypass ledger is clear or name the open resource/decision/fallback items. Do not report Complete, Done, or No problems unless the Completion Integrity Gate passes against the user request, active plan or lightweight ledger, docs, validation output, git state, and manual blocker/bypass ledger when required.
 

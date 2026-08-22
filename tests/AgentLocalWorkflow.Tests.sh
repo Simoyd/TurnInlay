@@ -14,7 +14,9 @@ git -C "$fixture" config user.email "workflow-tests@example.invalid"
 cp "$repo_root/scripts/agent-workflow-local.sh" "$fixture/scripts/"
 cp "$repo_root/scripts/agent-start-task-worktree.sh" "$fixture/scripts/"
 cp "$repo_root/scripts/agent-closeout-dev-local.sh" "$fixture/scripts/"
+cp "$repo_root/scripts/agent-cleanup-task-worktree.sh" "$fixture/scripts/"
 printf 'base\n' > "$fixture/state.txt"
+printf 'artifacts/\n' > "$fixture/.gitignore"
 git -C "$fixture" add .
 git -C "$fixture" commit --quiet -m base
 
@@ -38,6 +40,41 @@ git -C "$second" add second.txt
 git -C "$second" commit --quiet -m second
 (cd "$second" && bash scripts/agent-closeout-dev-local.sh --validation-evidence fixture) >/dev/null
 [ "$(git -C "$fixture" rev-parse dev_local)" = "$(git -C "$second" rev-parse HEAD)" ]
+
+(cd "$fixture" && bash scripts/agent-start-task-worktree.sh gitlink-history "$worktrees") >/dev/null
+gitlink_history="$worktrees/OpenCodeAvalonia-gitlink-history"
+mkdir -p "$gitlink_history/upstream"
+git -C "$gitlink_history" update-index --add --cacheinfo "160000,$(git -C "$fixture" rev-parse HEAD),upstream/opencode"
+git -C "$gitlink_history" commit --quiet -m 'temporary gitlink change'
+git -C "$gitlink_history" rm --quiet --cached upstream/opencode
+git -C "$gitlink_history" commit --quiet -m 'restore gitlink endpoint'
+dev_before_rejected_closeout="$(git -C "$fixture" rev-parse dev_local)"
+if (cd "$gitlink_history" && bash scripts/agent-closeout-dev-local.sh --validation-evidence fixture) >/dev/null 2>&1; then
+  printf 'Change-then-restore gitlink history was not rejected.\n' >&2
+  exit 1
+fi
+[ "$(git -C "$fixture" rev-parse dev_local)" = "$dev_before_rejected_closeout" ]
+
+if (cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$second" ai/first) >/dev/null 2>&1; then
+  printf 'Cleanup accepted a mismatched task branch.\n' >&2
+  exit 1
+fi
+mkdir "$second/nested"
+if (cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$second/nested" ai/second) >/dev/null 2>&1; then
+  printf 'Cleanup accepted a path that was not the exact registered worktree root.\n' >&2
+  exit 1
+fi
+rmdir "$second/nested"
+mkdir -p "$second/artifacts"
+printf 'generated\n' > "$second/artifacts/generated.txt"
+if (cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$second" ai/second) >/dev/null 2>&1; then
+  printf 'Cleanup accepted an unclassified ignored artifact.\n' >&2
+  exit 1
+fi
+rm -f "$second/artifacts/generated.txt"
+rmdir "$second/artifacts"
+(cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$second" ai/second) >/dev/null
+[ ! -e "$second" ]
 
 if git -C "$fixture" config --get-regexp '^remote\.' >/dev/null 2>&1; then
   printf 'Fixture unexpectedly configured a remote.\n' >&2

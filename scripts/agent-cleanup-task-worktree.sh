@@ -20,6 +20,8 @@ dev_root="$(oca_repo_root)"
 oca_assert_clean "$dev_root"
 oca_assert_local_only_metadata "$dev_root"
 [ -d "$task_root" ] || oca_fail "Task worktree does not exist."
+task_root="$(cd -- "$task_root" && pwd -P)"
+oca_assert_registered_worktree_branch "$dev_root" "$task_root" "$task_branch"
 oca_assert_clean "$task_root"
 
 oca_acquire_lock "$dev_root"
@@ -29,6 +31,7 @@ git -C "$dev_root" merge-base --is-ancestor "$task_tip" dev_local \
 if [ -e "$task_root/upstream/opencode/.git" ]; then
   oca_fail "Initialized upstream/opencode cleanup remains blocked until canonical local object retention is proven."
 fi
+oca_assert_no_ignored_artifacts "$task_root"
 
 git -C "$dev_root" worktree remove "$task_root"
 git -C "$dev_root" worktree prune

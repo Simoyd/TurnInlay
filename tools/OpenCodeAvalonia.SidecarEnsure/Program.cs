@@ -186,7 +186,18 @@ internal static class Program
             WriteStep("--force specified; skipping app-local/cache fast paths.");
         }
 
-        RequireInitializedUpstreamCheckout(upstreamRoot);
+        WriteStep("Ensuring upstream/opencode submodule is initialized at the parent-recorded gitlink.");
+        await InvokeGitAsync(
+            git,
+            ["submodule", "update", "--init", "--", "upstream/opencode"],
+            repoRoot,
+            failureMessage: "Unable to initialize or update upstream/opencode.").ConfigureAwait(false);
+
+        if (!File.Exists(Path.Combine(upstreamRoot, "package.json"))
+            || !File.Exists(Path.Combine(upstreamRoot, "bun.lock")))
+        {
+            Fail("The upstream/opencode checkout is missing package.json or bun.lock after submodule initialization.");
+        }
 
         var trackedChanges = await InvokeGitTextAsync(
             git,
@@ -210,7 +221,7 @@ internal static class Program
             "Unable to read upstream/opencode HEAD.").ConfigureAwait(false);
         if (!string.Equals(parentGitlink, upstreamCommit, StringComparison.Ordinal))
         {
-            Fail($"upstream/opencode HEAD '{upstreamCommit}' does not match the gitlink recorded by parent HEAD '{parentGitlink}'. Align the checkout from locally retained objects before building; agent workflows never fetch submodule content.");
+            Fail($"upstream/opencode HEAD '{upstreamCommit}' does not match the gitlink recorded by parent HEAD '{parentGitlink}'. If the upstream commit is the intended clean local candidate, commit the updated parent gitlink locally before building; remote publication is not required. Otherwise run git submodule update --init upstream/opencode.");
         }
 
         var buildInputProof = await CreateStrictSidecarBuildInputProofAsync(
@@ -490,7 +501,7 @@ internal static class Program
             WriteStep("--force specified; skipping managed WSL default cache fast path.");
         }
 
-        WriteStep("Verifying the locally provisioned upstream/opencode checkout for managed WSL package source validation.");
+        WriteStep("Ensuring upstream/opencode submodule is initialized at the parent-recorded gitlink for managed WSL package source validation.");
         await EnsureUpstreamCheckoutMatchesParentGitlinkAsync(git, repoRoot, upstreamRoot, parentGitlink).ConfigureAwait(false);
 
         var buildInputProof = await CreateStrictSidecarBuildInputProofAsync(
@@ -530,7 +541,17 @@ internal static class Program
 
     private static async Task EnsureUpstreamCheckoutMatchesParentGitlinkAsync(GitTool git, string repoRoot, string upstreamRoot, string parentGitlink)
     {
-        RequireInitializedUpstreamCheckout(upstreamRoot);
+        await InvokeGitAsync(
+            git,
+            ["submodule", "update", "--init", "--", "upstream/opencode"],
+            repoRoot,
+            failureMessage: "Unable to initialize or update upstream/opencode for managed WSL sidecar auto-build.").ConfigureAwait(false);
+
+        if (!File.Exists(Path.Combine(upstreamRoot, "package.json"))
+            || !File.Exists(Path.Combine(upstreamRoot, "bun.lock")))
+        {
+            Fail("The upstream/opencode checkout is missing package.json or bun.lock after submodule initialization.");
+        }
 
         var trackedChanges = await InvokeGitTextAsync(
             git,
@@ -549,16 +570,7 @@ internal static class Program
             "Unable to read upstream/opencode HEAD for managed WSL sidecar auto-build.").ConfigureAwait(false);
         if (!string.Equals(parentGitlink, upstreamCommit, StringComparison.Ordinal))
         {
-            Fail($"upstream/opencode HEAD '{upstreamCommit}' does not match the gitlink recorded by parent HEAD '{parentGitlink}'. Align the checkout from locally retained objects before building; agent workflows never fetch submodule content.");
-        }
-    }
-
-    private static void RequireInitializedUpstreamCheckout(string upstreamRoot)
-    {
-        if (!File.Exists(Path.Combine(upstreamRoot, "package.json"))
-            || !File.Exists(Path.Combine(upstreamRoot, "bun.lock")))
-        {
-            Fail("The upstream/opencode checkout is not locally initialized with required build inputs. Provision it from locally retained objects before running SidecarEnsure; agent workflows never clone or fetch it.");
+            Fail($"upstream/opencode HEAD '{upstreamCommit}' does not match the gitlink recorded by parent HEAD '{parentGitlink}'. If the upstream commit is the intended clean local candidate, commit the updated parent gitlink locally before building; remote publication is not required. Otherwise run git submodule update --init upstream/opencode.");
         }
     }
 
@@ -643,7 +655,7 @@ internal static class Program
         await InvokeWslAsync(
             wslPath,
             selectedDistro,
-            ["--cd", sourceRoot, "--exec", bunTool.Path, "install", "--offline", "--frozen-lockfile", "--ignore-scripts"],
+            ["--cd", sourceRoot, "--exec", bunTool.Path, "install", "--frozen-lockfile", "--ignore-scripts"],
             TimeSpan.FromSeconds(WslBuildTimeoutSeconds),
             "Bun dependency install failed inside the managed WSL build workspace.",
             redactDisplay: true,
@@ -2676,7 +2688,7 @@ internal static class Program
 
     private static string GetInstallCommand()
     {
-        return "bun install --offline --frozen-lockfile --ignore-scripts";
+        return "bun install --frozen-lockfile --ignore-scripts";
     }
 
     private static string GetBuildCommand(string devVersion)
@@ -3072,7 +3084,7 @@ internal static class Program
         };
         await InvokeToolAsync(
             bunPath,
-            ["install", "--offline", "--frozen-lockfile", "--ignore-scripts"],
+            ["install", "--frozen-lockfile", "--ignore-scripts"],
             bunBuildRoot,
             bunEnvironment,
             failureMessage: "Bun dependency install failed.").ConfigureAwait(false);

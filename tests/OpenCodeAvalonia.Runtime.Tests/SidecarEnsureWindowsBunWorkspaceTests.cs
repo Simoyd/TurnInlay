@@ -1008,7 +1008,7 @@ public sealed class SidecarEnsureWindowsBunWorkspaceTests : IDisposable
                 MaterializedDirectoryLinkObserved = File.Exists(materializedDirectoryAsset)
                     && !File.GetAttributes(materializedDirectoryAsset).HasFlag(FileAttributes.ReparsePoint)
                     && File.ReadAllBytes(materializedDirectoryAsset).AsSpan().SequenceEqual(new byte[] { 0xde, 0xad, 0xbe, 0xef });
-                if (!request.Arguments.SequenceEqual(["install", "--offline", "--frozen-lockfile", "--ignore-scripts"], StringComparer.Ordinal)
+                if (!request.Arguments.SequenceEqual(["install", "--frozen-lockfile", "--ignore-scripts"], StringComparer.Ordinal)
                     || !WorkspaceIsExactlyNormalized(request.WorkingDirectory))
                 {
                     InvalidInstallWorkspaceCount++;

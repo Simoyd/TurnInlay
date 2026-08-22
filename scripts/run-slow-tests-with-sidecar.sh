@@ -31,9 +31,7 @@ Options:
 
 Any arguments after -- are appended to the dotnet test command.
 
-Provisioning is strictly offline: upstream/opencode and every Bun dependency must
-already exist locally. The helper never initializes/fetches a submodule or downloads
-dependencies. It ensures Bun is reachable by first honoring bun on
+Before provisioning, the helper ensures Bun is reachable by first honoring bun on
 PATH, then probing common non-interactive WSL/user install locations:
 BUN_INSTALL/bin/bun, HOME/.bun/bin/bun, HOME/.local/share/bun/bin/bun,
 /usr/local/bin/bun, and /opt/bun/bin/bun. When a fallback executable is found,
