@@ -38,4 +38,8 @@ git -C "$root" worktree add -b "$branch" "$target" "$base"
 oca_assert_registered_worktree_branch "$root" "$target" "$branch"
 oca_assert_clean "$target"
 oca_assert_no_upstream "$target" "$branch"
+if ! oca_initialize_dev_local_provenance "$target" "$branch" "$base"; then
+  oca_clear_dev_local_provenance "$target" "$branch"
+  oca_fail "Task worktree exists, but exact dev_local merge provenance could not be initialized; allocation is incomplete."
+fi
 printf 'Created %s at %s from local dev_local %s. No remote was mutated.\n' "$branch" "$target" "$base"

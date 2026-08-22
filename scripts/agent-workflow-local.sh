@@ -41,6 +41,9 @@ oca_assert_clean() {
     || oca_fail "Worktree is not clean: $root"
   [ -z "$(git -C "$root" diff --name-only --diff-filter=U)" ] \
     || oca_fail "Worktree has unresolved conflicts: $root"
+  if git -C "$root" rev-parse --verify --quiet MERGE_HEAD >/dev/null; then
+    oca_fail "Worktree has an active merge: $root"
+  fi
 }
 
 oca_assert_tracked_clean() {
@@ -49,6 +52,9 @@ oca_assert_tracked_clean() {
     || oca_fail "Worktree has tracked changes: $root"
   [ -z "$(git -C "$root" diff --name-only --diff-filter=U)" ] \
     || oca_fail "Worktree has unresolved conflicts: $root"
+  if git -C "$root" rev-parse --verify --quiet MERGE_HEAD >/dev/null; then
+    oca_fail "Worktree has an active merge: $root"
+  fi
 }
 
 oca_acquire_lock() {
@@ -102,6 +108,123 @@ oca_assert_registered_worktree_branch() {
     || oca_fail "Task path and branch are not registered as the same worktree."
 }
 
+oca_dev_local_provenance_key() {
+  local branch="$1" field="$2"
+  printf 'branch.%s.oca-dev-local-%s\n' "$branch" "$field"
+}
+
+oca_clear_dev_local_provenance() {
+  local root="$1" branch="$2" field key
+  for field in base verified pending-task pending-dev; do
+    key="$(oca_dev_local_provenance_key "$branch" "$field")"
+    git -C "$root" config --local --unset-all "$key" >/dev/null 2>&1 || true
+  done
+}
+
+oca_assert_dev_local_provenance_absent() {
+  local root="$1" branch="$2" field key
+  for field in base verified pending-task pending-dev; do
+    key="$(oca_dev_local_provenance_key "$branch" "$field")"
+    if git -C "$root" config --local --get-all "$key" >/dev/null 2>&1; then
+      oca_fail "Stale dev_local merge provenance remains for $branch."
+    fi
+  done
+}
+
+oca_initialize_dev_local_provenance() {
+  local root="$1" branch="$2" base="$3" field key resolved
+  resolved="$(git -C "$root" rev-parse "$base^{commit}" 2>/dev/null)" || return 1
+  [ "$resolved" = "$base" ] || return 1
+  for field in base verified pending-task pending-dev; do
+    key="$(oca_dev_local_provenance_key "$branch" "$field")"
+    if git -C "$root" config --local --get-all "$key" >/dev/null 2>&1; then
+      return 1
+    fi
+  done
+  git -C "$root" config --local \
+    "$(oca_dev_local_provenance_key "$branch" base)" "$base" || return 1
+  if ! git -C "$root" config --local \
+    "$(oca_dev_local_provenance_key "$branch" verified)" "$base"; then
+    oca_clear_dev_local_provenance "$root" "$branch"
+    return 1
+  fi
+}
+
+oca_read_required_dev_local_provenance() {
+  local root="$1" branch="$2" field="$3" key
+  local -a values=()
+  key="$(oca_dev_local_provenance_key "$branch" "$field")"
+  mapfile -t values < <(git -C "$root" config --local --get-all "$key" 2>/dev/null || true)
+  [ "${#values[@]}" -eq 1 ] \
+    || oca_fail "Missing or ambiguous $field dev_local merge provenance for $branch."
+  [ -n "${values[0]}" ] \
+    || oca_fail "Empty $field dev_local merge provenance for $branch."
+  printf '%s\n' "${values[0]}"
+}
+
+oca_read_optional_dev_local_provenance() {
+  local root="$1" branch="$2" field="$3" key
+  local -a values=()
+  key="$(oca_dev_local_provenance_key "$branch" "$field")"
+  mapfile -t values < <(git -C "$root" config --local --get-all "$key" 2>/dev/null || true)
+  [ "${#values[@]}" -le 1 ] \
+    || oca_fail "Ambiguous $field dev_local merge provenance for $branch."
+  [ "${#values[@]}" -eq 0 ] || printf '%s\n' "${values[0]}"
+}
+
+oca_assert_exact_commit_identity() {
+  local root="$1" value="$2" label="$3" resolved
+  resolved="$(git -C "$root" rev-parse "$value^{commit}" 2>/dev/null)" \
+    || oca_fail "$label does not name a retained commit."
+  [ "$resolved" = "$value" ] \
+    || oca_fail "$label is not an exact commit identity."
+}
+
+oca_record_pending_dev_local_merge() {
+  local root="$1" branch="$2" task_tip="$3" dev_tip="$4" task_key dev_key
+  task_key="$(oca_dev_local_provenance_key "$branch" pending-task)"
+  dev_key="$(oca_dev_local_provenance_key "$branch" pending-dev)"
+  if git -C "$root" config --local --get-all "$task_key" >/dev/null 2>&1 \
+    || git -C "$root" config --local --get-all "$dev_key" >/dev/null 2>&1; then
+    oca_fail "Pending dev_local merge provenance already exists for $branch."
+  fi
+  git -C "$root" config --local "$task_key" "$task_tip" \
+    || oca_fail "Unable to record the pending task merge parent."
+  if ! git -C "$root" config --local "$dev_key" "$dev_tip"; then
+    git -C "$root" config --local --unset-all "$task_key" >/dev/null 2>&1 || true
+    oca_fail "Unable to record the pending dev_local merge parent."
+  fi
+}
+
+oca_find_exact_first_parent_merge() {
+  local root="$1" tip="$2" expected_task="$3" expected_dev="$4" commit
+  local -a parents=()
+  while IFS= read -r commit; do
+    read -r -a parents <<< "$(git -C "$root" rev-list --parents -n 1 "$commit")"
+    if [ "${#parents[@]}" -eq 3 ] \
+      && [ "${parents[1]}" = "$expected_task" ] \
+      && [ "${parents[2]}" = "$expected_dev" ]; then
+      printf '%s\n' "$commit"
+      return 0
+    fi
+  done < <(git -C "$root" rev-list --first-parent "$tip")
+  return 1
+}
+
+oca_advance_verified_dev_local_merge() {
+  local root="$1" branch="$2" dev_tip="$3" field key
+  git -C "$root" config --local \
+    "$(oca_dev_local_provenance_key "$branch" verified)" "$dev_tip" \
+    || oca_fail "Unable to advance verified dev_local merge provenance."
+  for field in pending-task pending-dev; do
+    key="$(oca_dev_local_provenance_key "$branch" "$field")"
+    git -C "$root" config --local --unset-all "$key" >/dev/null 2>&1 || true
+    if git -C "$root" config --local --get-all "$key" >/dev/null 2>&1; then
+      oca_fail "Unable to clear verified pending dev_local merge provenance."
+    fi
+  done
+}
+
 oca_gitlink_at() {
   local root="$1" commit="$2"
   git -C "$root" ls-tree "$commit" -- upstream/opencode 2>/dev/null \
@@ -133,16 +256,19 @@ oca_is_known_disposable_artifact() {
 }
 
 oca_collect_cleanup_artifacts() {
-  local root="$1" prefix="$2" ignore_submodules="$3" entry code path full
+  local root="$1" prefix="$2" ignore_submodules="$3" entry code path relative full
   local -a args=(status --porcelain=v1 -z --ignored --untracked-files=normal)
   [ "$ignore_submodules" = yes ] && args+=(--ignore-submodules=all)
   while IFS= read -r -d '' entry; do
     code="${entry:0:2}"
     case "$code" in '??'|'!!') ;; *) continue ;; esac
     path="${entry:3}"
-    full="$prefix$path"
+    relative="${path%/}"
+    full="$prefix$relative"
     if oca_is_known_disposable_artifact "$full"; then
       OCA_KNOWN_ARTIFACTS+=("$full")
+      OCA_KNOWN_ARTIFACT_ROOTS+=("$root")
+      OCA_KNOWN_ARTIFACT_PATHS+=("$relative")
     else
       OCA_UNKNOWN_ARTIFACTS+=("$full")
     fi
@@ -172,6 +298,8 @@ oca_remove_live_smoke_evidence() {
 oca_assert_cleanup_artifacts_safe() {
   local task_root="$1" submodule_root="$2"
   OCA_KNOWN_ARTIFACTS=()
+  OCA_KNOWN_ARTIFACT_ROOTS=()
+  OCA_KNOWN_ARTIFACT_PATHS=()
   OCA_UNKNOWN_ARTIFACTS=()
   oca_collect_cleanup_artifacts "$task_root" "" yes
   if [ -n "$submodule_root" ]; then
@@ -183,6 +311,83 @@ oca_assert_cleanup_artifacts_safe() {
     printf '\n' >&2
     exit 1
   fi
+}
+
+oca_assert_known_cleanup_artifact_safe() {
+  local root="$1" relative="$2" display="$3" canonical_root current target parent_physical
+  local index
+  local -a components=()
+  oca_is_known_disposable_artifact "$display" \
+    || oca_fail "Cleanup classification changed for $display."
+  case "$relative" in
+    ''|/*|.|./*|*/.|*/./*|..|../*|*/..|*/../*)
+      oca_fail "Unsafe cleanup path was classified: $display"
+      ;;
+  esac
+  canonical_root="$(cd -- "$root" && pwd -P)" \
+    || oca_fail "Cleanup root is no longer accessible: $root"
+  IFS='/' read -r -a components <<< "$relative"
+  current="$canonical_root"
+  for ((index = 0; index < ${#components[@]} - 1; index++)); do
+    current="$current/${components[index]}"
+    [ ! -L "$current" ] \
+      || oca_fail "Symbolic-link traversal blocks cleanup of $display."
+    [ -d "$current" ] \
+      || oca_fail "Cleanup parent is not a directory for $display."
+  done
+  target="$canonical_root/$relative"
+  [ -e "$target" ] || [ -L "$target" ] \
+    || oca_fail "Classified cleanup path disappeared before deletion: $display"
+  parent_physical="$(cd -- "${target%/*}" && pwd -P)" \
+    || oca_fail "Unable to resolve cleanup parent for $display."
+  case "$parent_physical" in
+    "$canonical_root"|"$canonical_root"/*) ;;
+    *) oca_fail "Cleanup path escapes its worktree: $display" ;;
+  esac
+  [ -z "$(git -C "$canonical_root" ls-files -- "$relative")" ] \
+    || oca_fail "Tracked files block cleanup of $display."
+  if [ "$display" = artifacts ] \
+    && { [ -e "$canonical_root/artifacts/live-smoke" ] || [ -L "$canonical_root/artifacts/live-smoke" ]; }; then
+    oca_fail "Live Smoke evidence reappeared after its dedicated cleanup step."
+  fi
+  case "$display" in
+    artifacts/live-smoke|artifacts/live-smoke/*)
+      oca_fail "Live Smoke evidence may only use its dedicated cleanup step."
+      ;;
+  esac
+  if [ -d "$target" ] && [ ! -L "$target" ]; then
+    if find -P "$target" -name .git -print -quit | grep -q .; then
+      oca_fail "Nested Git metadata blocks cleanup of $display."
+    fi
+  fi
+}
+
+oca_remove_known_cleanup_artifacts() {
+  local index root relative display target
+  if [ "${#OCA_KNOWN_ARTIFACTS[@]}" -ne "${#OCA_KNOWN_ARTIFACT_ROOTS[@]}" ] \
+    || [ "${#OCA_KNOWN_ARTIFACTS[@]}" -ne "${#OCA_KNOWN_ARTIFACT_PATHS[@]}" ]; then
+    oca_fail "Cleanup artifact classification state is inconsistent."
+  fi
+  for ((index = 0; index < ${#OCA_KNOWN_ARTIFACTS[@]}; index++)); do
+    oca_assert_known_cleanup_artifact_safe \
+      "${OCA_KNOWN_ARTIFACT_ROOTS[index]}" \
+      "${OCA_KNOWN_ARTIFACT_PATHS[index]}" \
+      "${OCA_KNOWN_ARTIFACTS[index]}"
+  done
+  for ((index = 0; index < ${#OCA_KNOWN_ARTIFACTS[@]}; index++)); do
+    root="$(cd -- "${OCA_KNOWN_ARTIFACT_ROOTS[index]}" && pwd -P)"
+    relative="${OCA_KNOWN_ARTIFACT_PATHS[index]}"
+    display="${OCA_KNOWN_ARTIFACTS[index]}"
+    target="$root/$relative"
+    if [ -L "$target" ] || [ ! -d "$target" ]; then
+      rm -f -- "$target"
+    else
+      rm -rf --one-file-system -- "$target"
+    fi
+    if [ -e "$target" ] || [ -L "$target" ]; then
+      oca_fail "Known cleanup artifact remains after exact-path deletion: $display"
+    fi
+  done
 }
 
 oca_assert_submodule_branches_recoverable() {

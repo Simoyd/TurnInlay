@@ -42,6 +42,10 @@ if [ -e "$task_root/upstream/opencode/.git" ]; then
     || oca_fail "upstream/opencode has tracked changes; retain the task worktree."
 fi
 oca_assert_cleanup_artifacts_safe "$task_root" "$submodule_root"
+oca_remove_known_cleanup_artifacts
+oca_assert_cleanup_artifacts_safe "$task_root" "$submodule_root"
+[ "${#OCA_KNOWN_ARTIFACTS[@]}" -eq 0 ] \
+  || oca_fail "Known cleanup artifacts remain after exact-path deletion and rescan."
 
 if [ "$had_initialized_submodule" = yes ]; then
   oca_assert_submodule_branches_recoverable "$submodule_root"
@@ -65,4 +69,6 @@ if git -C "$dev_root" worktree list --porcelain | grep -Fqx "worktree $task_root
 fi
 git -C "$dev_root" worktree prune
 git -C "$dev_root" branch -d "$task_branch"
+oca_clear_dev_local_provenance "$dev_root" "$task_branch"
+oca_assert_dev_local_provenance_absent "$dev_root" "$task_branch"
 printf 'Removed contained local task worktree and branch %s. No remote was mutated.\n' "$task_branch"
