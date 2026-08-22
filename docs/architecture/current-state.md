@@ -1,6 +1,6 @@
 # Current State
 
-Last updated: 2026-08-21
+Last updated: 2026-08-22
 
 This is a contributor/agent mechanism dashboard, not public product-readiness evidence. “Implemented,” test results, and source-present behavior below describe engineering state only; they do not establish usability, support, security, or release fitness. Public functional status lives in `docs/reference/alpha-status-and-known-limitations.md`. Historical implementation detail belongs in dated plans under `plans/`.
 
@@ -16,6 +16,15 @@ When docs disagree, use this order:
 6. `docs/reference/transcript-projection.md` for current transcript and compaction projection rules.
 7. `plans/README.md` for current plan routing and historical-plan warnings.
 8. Dated plans as execution evidence only, unless a current authority explicitly routes to one.
+
+## Publication History State
+
+- The 2026-08-22 branch closeout made sanitized commit `bb71c64c6ab911ec7ff37d8ab98725d1ef016208` the exact remote `main` and `dev` tip and the remote default `HEAD`; the parent remote advertised no tags at verification time.
+- The sanitized history preserves the frozen source topology and publication-intended product content while removing the historical runtime ZIP and normalizing the approved maintainer-local paths and concrete execution identifiers. It retains the selected `upstream/opencode` gitlink at `66744099780f2a379219f23a4eb972e73a91a00f`.
+- Final custom-fork ownership proof classified all 178 OpenCode files added or modified relative to official `v1.18.20`: one bounded TruffleHog pass found no findings, and one fully redacted Gitleaks pass found one synthetic generated-code heuristic rather than an assigned credential. The earlier successful parent GitGuardian result was explicitly accepted for the final two-Markdown-file candidate delta without another quota-consuming run; this is bounded evidence, not a claim that no secret can exist.
+- The post-freeze private operational branch contains rewrite specifications, QA receipts, and ignored proof artifacts only; it has no publication-intended source, test, configuration, runtime, script, or product-documentation change absent from the sanitized candidate. Do not merge that branch into current history. Future agents use this file and `plans/README.md` for status rather than inspecting the private branch.
+- Cleanup or retention of other contained refs in the separate OpenCode fork remains outside this parent-repository branch snapshot; retain a public ref that reaches selected gitlink `66744099...`.
+- This branch/ref snapshot does not establish repository visibility, GitHub security/wiki/settings, Windows-native validation, or post-closeout public-surface review. Verify those operator-owned surfaces separately before making claims about public or release readiness.
 
 ## Product Truth
 
