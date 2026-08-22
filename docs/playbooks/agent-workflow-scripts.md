@@ -2,7 +2,7 @@
 
 Use this playbook for repo-specific helper-script side effects, caveats, and blocked-output reporting. It is not the generic Git workflow authority.
 
-Use `worktree-flow` only for generic protected-root and task-worktree principles. OpenCodeAvalonia's local-only rules in `AGENTS.md` and the 2026-08-22 decision supersede every generic fetch, push, publication, and remote closeout step.
+For protected-root, exclusive task-worktree, task-branch commit, integration, cleanup, and handoff principles, load `worktree-flow`. Use `AGENTS.md` and the WSL shell helpers below for this repo's local-`dev_local` route. Ordinary agents may read/fetch remotes but must not mutate them.
 
 ## Current WSL Workflow Parameters
 
@@ -25,16 +25,21 @@ An already-installed WSL-native `pwsh` is permitted only when a current repo rou
 
 ## Helper Script Status
 
-The remote-capable `scripts/agent-*.ps1` workflow stack is removed. Current workflow helpers are WSL-native shell scripts and contain no remote mode.
+The `scripts/agent-*.ps1` helpers were created as guard wrappers for the earlier Windows-path workflow. Some current helper defaults still name the retired `C:\Users\operator\source\repos\...` paths, so treat them as helper implementations with side effects, not as read-only probes, not as current WSL defaults, and not as the source of generic procedure.
+
+WSL agents use `agent-start-task-worktree.sh`, normal native Git commits, `agent-closeout-dev-local.sh`, and `agent-cleanup-task-worktree.sh`. The restored `.ps1` helpers preserve established reusable/operator capability; remote-mutating publication and recovery entry points are operator-owned and never implicit agent authority. A `.ps1` helper is eligible from WSL only under an already-installed native `pwsh` and a current route that permits it; never launch Windows PowerShell through interop.
 
 | Script or route | Purpose | Allowed mode | Main side effects / caveats |
 | --- | --- | --- | --- |
-| `scripts/agent-local-exec.sh` | Run a command in a loopback-only network namespace | Separately authorized native/operator proof | Not exposed through current project OpenCode permissions; fails closed when the existing namespace capability is unavailable and rejects direct network clients/remote Git verbs. |
-| `scripts/agent-start-task-worktree.sh` | Create `ai/<slug>` from local `dev_local` | Task start from protected root | Requires clean local-only metadata and the no-wait integration lock. |
-| `scripts/agent-closeout-dev-local.sh` | Fast-forward protected-root `dev_local` | Validated local closeout | Requires validation evidence, clean ancestry, no outgoing-history gitlink change, and no remote configuration. |
-| `scripts/agent-cleanup-task-worktree.sh` | Remove a contained task worktree/branch | Post-closeout cleanup | Requires exact registered path/branch identity; initialized submodules, unknown dirt, and ignored artifacts block cleanup. |
-| `scripts/agent-workflow-local.sh` | Shared local guards | Sourced only | Provides clean-state, local-metadata, root-discovery, and lock functions. |
-| `tests/OpenCodePolicy.Tests.mjs` | Invoke the explicit deny-only OpenCode guard | Native/operator deterministic proof | Uses local Node type stripping to load the project TypeScript guard; proves four denied tools reject, a harmless tool is unaffected, and no custom tool is exported. |
+| `scripts/agent-start-task-worktree.sh` | Create a WSL task worktree/branch from local `dev_local` | Ordinary agent write-task start | Uses the shared local lock, exact path/registration/branch checks, clean state, and no remote operation. |
+| `scripts/agent-closeout-dev-local.sh` | Prepare divergence or fast-forward local `dev_local` | Explicitly authorized local closeout | Divergence preparation runs a real `--no-ff --no-commit` merge in the task branch; final closeout requires clean state, final gitlink equality, and `dev_local` ancestry. It never pushes. |
+| `scripts/agent-cleanup-task-worktree.sh` | Remove a contained local task worktree | Explicitly authorized post-closeout cleanup | Requires exact ownership, tracked cleanliness, local containment, classified artifacts, and fresh read-only recoverability proof before deinitializing a clean submodule. Unknown artifacts block. |
+| `scripts/agent-start-task-worktree.ps1` | Historical/operator Windows-path task worktree creation | Operator-owned when its path/remote model is explicitly selected | Fetches remote refs and creates a branch/worktree; it is not the ordinary WSL agent route. |
+| `scripts/agent-commit-task.ps1` | Guarded local task-branch commit | Write task handoff only | Stages requested paths or all changes and creates a local commit. Never use from protected root, `dev`, `main`, unresolved conflicts, secrets, or unrelated changes. |
+| `scripts/agent-opencode-submodule.ps1` | Initialize/prepare/publish/verify `upstream/opencode` task state | Local preparation when selected; publication operator-owned | Local implementation does not require `PublishCurrent`; every publication action needs separate operator authority. Source reachability is not runtime sidecar proof. |
+| `scripts/agent-merge-to-dev.ps1` | Established remote publication closeout | Operator-owned remote mutation only | Can publish upstream/parent refs and synchronize/clean up under its historical guarded model; ordinary agents must not invoke it. |
+| `scripts/agent-merge-to-dev-fastpath.ps1` | Established prepared remote publication closeout | Operator-owned remote mutation only | Preserves the strict non-force remote path but is not an ordinary agent closeout. |
+| `scripts/agent-recover-merge-closeout.ps1` | Established interrupted remote-closeout recovery | Operator-owned remote mutation/recovery only | May fetch/publish/synchronize under explicit operator authority; ordinary agents use neither this path nor implicit recovery. |
 | `scripts/dotnet-test-measured.ps1` | Measure bounded `dotnet test` elapsed time | Write-mode validation only | Defaults to the canonical fast selection with an 8-minute process-tree deadline and 90-second VSTest per-test deadline with hang dumps disabled; `-TimeoutSeconds` is for known focused routes. |
 | `scripts/run-fast-tests.sh` | Canonical supervised fast suite from WSL/Linux | Write-mode validation only | Runs the exact solution `Speed!=Slow` selection with an 8-minute process-group deadline and 90-second VSTest per-test deadline with hang dumps disabled. |
 | `scripts/test-watchdog.sh` | Shared WSL/Linux phase watchdog primitive | Sourced by test-route scripts only | Sends TERM to the owned command process group at the named deadline, escalates to KILL after 15 seconds, and returns stage-qualified nonzero status. |
@@ -44,18 +49,17 @@ If a script reports `[agent-workflow:blocked]`, treat it as either a real workfl
 
 ## Native WSL Start/Commit Shape
 
-The project configuration denies OpenCode shell and LSP execution. In a separately authorized native/operator context, task allocation from the protected root on `dev_local` uses:
+When this thread has no assigned task worktree and write mode is allowed, the current WSL-native shape is:
 
 ```bash
-bash scripts/agent-local-exec.sh bash scripts/agent-start-task-worktree.sh \
-  <slug> /home/operator/source/repos/worktrees
+bash scripts/agent-start-task-worktree.sh <slug> /home/operator/source/repos/worktrees
 ```
 
-This documented command does not grant an OpenCode permission exception. All task work remains in that worktree. Before committing, review status, diff, staged scope, unresolved conflicts, secret-looking files, unrelated changes, generated noise, and validation state.
+Then run all reads, edits, validation, docs updates, and commits from that task worktree. Before committing, review status, diff, staged scope, unresolved conflicts, secret-looking files, unrelated changes, generated noise, and validation state. Commit with native Git only after the same safety checks that a helper would enforce.
 
 ## Upstream OpenCode Work
 
-Upstream work starts from the assigned parent task worktree and may use only an already-initialized local `upstream/opencode` checkout. Agents never initialize or update it from a URL. Create local upstream and parent commits, then retain the task worktree.
+Upstream work still starts from the assigned parent OpenCodeAvalonia task worktree. Initialize or update `upstream/opencode` inside that task worktree only. If upstream source edits are needed, create a clean local commit on a task-scoped `avalonia/...` branch, update the parent gitlink and aligned pins/docs, and create a local parent candidate before SidecarEnsure validation because SidecarEnsure reads `HEAD:upstream/opencode`. Do not publish merely to unlock build/test. Retain the assigned worktree while its gitlink is local-only.
 
 The local completion order is mandatory:
 
@@ -64,9 +68,11 @@ The local completion order is mandatory:
 3. finish all required parent implementation, callers/contracts, tests, docs, and plan state;
 4. build/prove the current-RID custom sidecar when the parent runtime consumes the upstream change;
 5. run final local validation and create the parent task-branch handoff commit;
-6. retain the worktree; changed-gitlink closeout and cleanup are blocked until canonical local object retention is proven.
+6. retain the worktree and report publication as `not requested` while the gitlink remains local-only.
 
-Publication, credentials, and remote reachability are never agent concerns because all agent remote contact is prohibited. A local gitlink is still not runtime artifact proof.
+Do not stop between steps 1 and 5 because publication has not been authorized or because credentials, network access, or remote reachability are unavailable. Those are closeout concerns only. In this repo, generic unpublished-gitlink commit checks guard parent remote integration; they do not prohibit the local parent candidate or local handoff commit required for exact-gitlink validation.
+
+Publishing an upstream `avalonia/...` branch for gitlink fetchability is operator-owned and requires separate explicit authority. Ordinary local closeout compares only the base `dev_local` and final task-tip gitlinks: changed-then-restored history is acceptable, while a final changed gitlink retains the worktree and requires an operator publication/durability handoff. A reachable upstream source commit is not live sidecar artifact proof.
 
 ## Bounded Fast Suite Helper
 
@@ -90,19 +96,29 @@ bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=RuntimeSidecar"
 
 Under the named preflight watchdog, the helper resolves the current .NET RID from `dotnet --info` (`RID:`), normalizes distro-specific Linux RIDs such as `ubuntu.24.04-x64` to the portable artifact RID used by SidecarEnsure/runtime resolver (`linux-x64` or `linux-arm64`), and falls back to a narrow `uname` portable OS/architecture map when the .NET RID is unavailable. It then builds `samples/OpenCodeAvalonia.DebugHost/OpenCodeAvalonia.DebugHost.csproj` in Debug with `OpenCodeAvaloniaEnsureDevSidecar=true` and `OpenCodeAvaloniaPackageManagedWslSidecar=false`, verifies the exact stamped development executable under `samples/OpenCodeAvalonia.DebugHost/bin/<Configuration>/net10.0/runtimes/<portable-artifact-rid>/native`, and checks executable permission for non-Windows RIDs. The native directory becomes `OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT` for the test step; the helper defensively clears the removed legacy source-launch environment. Runtime launch still performs bounded duplicate-safe stamp verification and immutable one-shot byte binding immediately before process creation. The test step also passes `OpenCodeAvaloniaEnsureDevSidecar=false` and `OpenCodeAvaloniaPackageManagedWslSidecar=false` to avoid re-running sidecar ensure through solution builds.
 
+Cold provisioning can initialize/update `upstream/opencode`, require the parent gitlink to match, require Git and Bun, run `bun install` and the OpenCode sidecar build, use external package/cache state, populate `artifacts/opencode-sidecars/...`, and write app-local DebugHost `bin/`/`obj/` outputs. SidecarEnsure and the slow-suite helper first honor a runnable native `bun` on `PATH`; when non-interactive shell PATH omits Bun, SidecarEnsure resolves an existing install from `$BUN_INSTALL/bin/bun`, the user `.bun/bin` or `.local/share/bun/bin` directory, then the bounded system list (`/usr/local/bin`, `/usr/bin`, `/opt/bun/bin`, plus `/opt/homebrew/bin` on macOS or `/home/linuxbrew/.linuxbrew/bin` on Linux). Unsafe relative/control-containing roots, PATHEXT script shims, and non-executable candidates are ignored, allowing a valid lower-precedence installation to be selected. Ordinary MSBuild-triggered SidecarEnsure therefore does not require callers to patch PATH for a standard existing installation. Neither route downloads Bun or mutates shell profiles. Report missing Bun after those checks, unavailable caches/network/package dependencies, unsupported current RID, submodule failures, gitlink mismatch, or missing/non-executable app-local sidecar as `blocked` unless the task explicitly scopes a different proof route. Do not replace this route with fake sidecars, unrelated executables, official sidecars, or source-only proof when claiming live `Risk=RuntimeSidecar` validation.
+
+When source build inputs contain canonical direct GitHub workspace dependencies with mutable refs, SidecarEnsure derives one plan from Bun text lock v1 and requires an immutable lock-selected commit plus valid SRI. It applies the plan only to an exact-gitlink disposable tracked-source workspace/archive, verifies the normalized inputs, and keeps `bun install --frozen-lockfile --ignore-scripts`; unsupported or ambiguous relevant evidence fails before Bun. Native, Windows copied-workspace, and managed WSL archive routes use the same plan and stamp identity. A forced fresh disposable workspace proves **source-workspace-cold** behavior only; call it **dependency-cache-cold** only when the dependency cache was separately isolated and proven empty.
+
 Managed WSL packages use manifest schema 2. Selected-source builds carry exact `normalized-selected-source` provenance; an explicit trusted raw executable carries `explicit-prebuilt`. Schema 1 packages are stale and require repackaging, and package reuse, runtime installation, and resolver stamps require matching schema-2 provenance.
 
 ## Local Closeout To `dev_local`
 
-- `push it` means local closeout; agents never execute `git push`.
-- Final validation completes before closeout and is supplied to `agent-closeout-dev-local.sh`.
-- Equal/already-contained tips are no-ops. A task-ahead tip fast-forwards the clean protected root on `dev_local`.
-- True divergence is merged with `--no-ff` in the task worktree and revalidated; conflicts are never resolved in the protected root.
-- The repository-common integration lock is no-wait and has no automatic stale-lock reclamation.
-- Changed `upstream/opencode` gitlinks block closeout and cleanup pending canonical local retention proof.
-- Closeout rejects a gitlink change anywhere in outgoing history, including a change later restored at the endpoint.
-- Cleanup requires the exact registered task path/branch pair and blocks on every ignored artifact rather than deleting unclassified content.
-- Cleanup uses only local `dev_local` containment and never contacts a remote.
+Ordinary agents use one local integration algorithm:
+
+- closeout requires explicit authority or a bare `push it` after the agent created the task-branch commit; validation remains a prerequisite owned by the active QA/closeout lane
+- `dev_local` and `ai/*` have no upstream; project remote metadata exists for ordinary reads/fetches, not implicit publication
+- exact task path, Git worktree registration, branch binding, shared common Git directory, clean tracked/full state as applicable, conflict absence, and the shared local lock are mandatory
+- compare only the gitlink selected by base `dev_local` and final task tip; intermediate change-then-restore history is not a blocker, while a final difference requires operator publication/durability handoff
+- equal/already-contained tips are no-ops; a task tip descending from `dev_local` fast-forwards the protected root with `merge --ff-only`
+- true divergence is prepared only in the task worktree with a real `merge --no-ff --no-commit`; preserve the active merge, resolve/commit it, obtain final proof, and retry local closeout
+- no ordinary agent helper pushes, mutates remote refs/tags/releases/APIs, or invokes the operator PowerShell publication/recovery paths
+- cleanup requires local `dev_local` containment, exact ownership, tracked cleanliness, no conflicts, and classification of all untracked/ignored content; known disposable categories are `artifacts`, `TestResults`, `.vs`, `.idea`, `coverage`, nested `bin`/`obj`, and upstream build/cache directories, while unknown content blocks
+- after containment and clean tracked state, delete only ignored untracked `artifacts/live-smoke/` through exact-path guarded deletion; never target the `artifacts` parent or follow descendant links, and nested Git metadata blocks deletion
+- before deinitializing a clean initialized submodule, clear the workflow-owned proof namespace, fetch all configured origin heads through the read-only route, and prove every local branch tip reachable from that fresh set; otherwise retain the worktree
+- if normal Git removal refuses an otherwise eligible worktree that had an initialized clean submodule, one `git worktree remove --force` attempt is allowed; never repeat it for locks or use raw recursive deletion
+
+The restored PowerShell publication, fast-path, submodule, and recovery helpers remain available only to an explicitly authorized operator route. They are not a second ordinary agent closeout algorithm.
 
 For docs-only changes that do not alter code/build/test/runtime/public contracts, use `docs/playbooks/docs-maintenance.md` and record why product build/tests are not applicable. For code/runtime changes, use `docs/playbooks/test-selection.md`.
 
@@ -171,7 +187,7 @@ When a script or native workflow step fails, copy the useful blocked output into
 - task branch and task worktree
 - parent commit or dirty state
 - submodule branch/commit and remote when relevant
-- whether validation, push, root sync, or cleanup was attempted
+- whether validation, local closeout, operator publication, or cleanup was attempted
 - next honest action
 
 Do not continue manually past a failed guard unless the manual/native step is the documented way to satisfy the named precondition and every safety invariant has already been checked.
@@ -182,5 +198,5 @@ Carry these fields into status/final reporting when relevant:
 
 - local handoff: task branch, task worktree, commit hash, remaining status, validation evidence, and manual blocker/bypass ledger state
 - upstream submodule work: upstream branch, upstream commit, parent branch, parent commit, gitlink reachability, sidecar proof state, and validation evidence
-- local closeout: final `dev_local` commit, validation evidence, protected-root result, cleanup result, and whether the local task branch/worktree were removed
-- blocked handoff: blocked stage, reason, command/working directory when present, branch/worktree, dirty state, push/root-sync/cleanup attempt state, next honest action, and whether any partial work is committed
+- local closeout: final `dev_local` commit, validation evidence, final gitlink state, cleanup result, and whether the local task branch/worktree were removed
+- blocked handoff: blocked stage, reason, command/working directory when present, branch/worktree, dirty state, local-closeout/operator-publication/cleanup attempt state, next honest action, and whether any partial work is committed

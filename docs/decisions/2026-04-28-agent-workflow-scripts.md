@@ -2,11 +2,11 @@
 
 Date: 2026-04-28
 
-Supersession note, 2026-08-22: the remote-capable PowerShell workflow stack described below was removed. Current local-only WSL helpers and authority are documented by `docs/decisions/2026-08-22-dev-local-only-agent-workflow.md` and `docs/playbooks/agent-workflow-scripts.md`.
-
 Supersession note, 2026-05-08: this decision is narrowed by `docs/decisions/2026-05-08-preflight-first-agent-workflow.md`. Scripts remain supported guard helpers, but agents should evaluate documented preconditions before invoking them and must not run monolithic scripts as probes for expected failure.
 
 WSL migration note, 2026-05-15: reusable protected-root/task-worktree/merge/cleanup procedure now lives in the `worktree-flow` skill, and current WSL repo parameters live in `AGENTS.md`. Historical helper-script behavior may still reflect Windows-path assumptions; WSL agents should prefer native `worktree-flow` Git steps unless a helper has been validated for the current path model.
+
+Correction note, 2026-08-22: current WSL agents use the local `dev_local` shell helpers documented in `docs/playbooks/agent-workflow-scripts.md`. The restored PowerShell remote publication/recovery helpers remain operator-owned capability and do not authorize agent remote mutation. Historical `origin/dev` agent-closeout wording below is superseded.
 
 ## Decision
 

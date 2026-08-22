@@ -2,7 +2,7 @@
 
 Date: 2026-04-24
 
-Supersession note, 2026-08-22: local upstream/parent commit and artifact-proof principles remain useful, but every publication, remote reachability, fetch, and remote closeout rule below is superseded by `docs/decisions/2026-08-22-dev-local-only-agent-workflow.md`. Changed-gitlink worktrees remain local and retained.
+Correction note, 2026-08-22: local implementation and parent commits remain unchanged, but ordinary agent integration now targets local `dev_local`. A final changed gitlink blocks that local closeout with an operator publication/durability handoff; intermediate changed-then-restored history does not. Publication language below is operator-owned, not implicit agent authority.
 
 ## Decision
 Requests to update upstream OpenCode are still OpenCodeAvalonia write tasks. They must start in this repo's assigned exclusive task worktree and must end with a commit on this repo's task branch that records the upstream update through the `upstream/opencode` gitlink plus any required docs or plan notes.

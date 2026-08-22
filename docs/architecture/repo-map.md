@@ -19,7 +19,6 @@ This map describes path roles and test intent. It does not claim that a componen
 | `.gitattributes` | WSL-first LF line-ending and binary-file policy; add CRLF exceptions only after a concrete Windows tool requirement is proven |
 | `.gitignore` | Ignored build, tooling, and local artifact outputs |
 | `.gitmodules` | Records the `upstream/opencode` submodule path and remote |
-| `opencode.json` / `tools/OpenCodeAvalonia.OpenCodePolicy` | Project-only deny-first shell/LSP/web permissions plus an explicit deny-only guard outside `.opencode`; never global OpenCode configuration |
 | `run-windows.cmd` | Windows launcher for the Zellij sample host from the WSL checkout; side-effecting because it can run the .NET sidecar ensure tool and copy the dev sidecar |
 | `debug-windows.cmd` | Windows launcher for DebugHost with diagnostics enabled from the WSL checkout; side-effecting because it can run the .NET sidecar ensure tool and copy the dev sidecar |
 | `opencode-dev-windows.cmd` / `opencode-dev-wsl.cmd` | Manual/operator source-dev OpenCode provider-setup launchers; side-effecting interactive TUI/CLI routes that direct-exec repo-selected custom artifacts only |
@@ -30,11 +29,11 @@ This map describes path roles and test intent. It does not claim that a componen
 | `docs/playbooks/` | Repeatable operating procedures, including the write-mode C# LSP broker route |
 | `docs/reference/` | Host-facing contracts, release posture, compatibility, and acceptance criteria |
 | `plans/` | Dated execution records and gap ledgers; see `plans/README.md` before relying on an old plan |
-| `scripts/` | Repo-local helper scripts, including measured tests, sidecar routes, packaging, the no-egress agent executor, and local `dev_local` allocation/closeout/cleanup guards |
+| `scripts/` | Repo-local helper scripts, including measured tests, legacy current-RID dev sidecar preparation, local/manual alpha portable Zellij SampleHost packaging, ordinary WSL local-`dev_local` allocation/closeout/cleanup, guarded local commits, and operator-owned PowerShell publication/recovery |
 | `tools/` | Repo-owned non-product console tools, including the .NET current-RID dev sidecar ensure tool, opt-in UI snapshot vision runner, manual real-provider headless smoke runner, and write-mode C# LSP broker |
 | `src/` | Product code |
 | `samples/` | Debug/proof and sample-host code; the DebugHost is separate from the early richer Zellij sample host |
-| `tests/` | Automated verification |
+| `tests/` | Automated verification, including Windows PowerShell workflow guards and Linux local-`dev_local` workflow-policy checks |
 | `upstream/opencode/` | Forked OpenCode submodule used for inspection and additive generic runtime seams |
 | `artifacts/` | Ignored repo-local generated sidecar/cache outputs; not a source or handoff directory |
 
@@ -53,7 +52,6 @@ This map describes path roles and test intent. It does not claim that a componen
 | `tools/OpenCodeAvalonia.UiSnapshots` | Non-packable UI snapshot vision runner that uses tool-local sanitized fixtures, Avalonia.Headless, Skia rendered-frame capture, manifest output, and a self-contained gallery under ignored `.ui-snapshots/` for opt-in visual review |
 | `tools/OpenCodeAvalonia.LiveSmoke` | Non-packable manual real-provider observation runner that requires one explicit prompt, copies propagated source-dev config/auth into an ignored run-local environment, verifies an exact live agent/model/variant catalog selection, submits once through the repo-selected custom sidecar, captures periodic real-control Avalonia.Headless frames plus bounded redacted runtime/task/child-state evidence, and never treats response content or model behavior as acceptance criteria |
 | `tools/OpenCodeAvalonia.LspBroker` | Non-packable repo-local C# LSP broker for write-mode task-worktree semantic queries through a loopback/token worker keyed by canonical root, solution, and resolved `csharp-ls` identity |
-| `tools/OpenCodeAvalonia.OpenCodePolicy` | Project-config-loaded deny-only OpenCode guard for Bash, LSP, and web tools; it exposes no custom execution tool |
 | `tests/OpenCodeAvalonia.Core.Tests` | Contract and model tests |
 | `tests/OpenCodeAvalonia.Controls.Tests` | Headless control, transcript, composer, lifecycle, and UI projection tests; `OpenCodeControlTests` is split into focused partial files with shared fixtures/helpers |
 | `tests/OpenCodeAvalonia.Controls.Shaping.Tests` | Isolated Avalonia.Headless + Skia proof split between package-controlled real Inter shaping for objective/default-ignorable/distinct-typeface/BiDi integration and a deterministic real `ShapedBuffer`/`ShapedTextRun` multi-character cluster formatted by Avalonia and consumed by production collapse, without replacing the canonical Controls test host backend |

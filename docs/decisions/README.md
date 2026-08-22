@@ -6,16 +6,18 @@ This index routes agents to current durable decisions. Decision records are hist
 
 | Area | Current decision |
 | --- | --- |
-| Worktree, integration, remote prohibition, and protected-root authority | `docs/decisions/2026-08-22-dev-local-only-agent-workflow.md` plus current parameters in `AGENTS.md`; older remote-backed decisions are historical |
+| Worktree and branch authority | Current WSL repo parameters in `AGENTS.md` plus reusable procedure in the `worktree-flow` skill; durable policy record in `docs/decisions/2026-04-23-worktree-branch-authority.md`, narrowed by the preflight-first workflow and this WSL migration |
+| Agent integration and remote-mutation boundary | `docs/decisions/2026-08-22-dev-local-only-agent-workflow.md`: local `dev_local` integration, normal read/fetch/Bash/web/LSP capability, and no agent remote mutation |
+| Historical remote `dev` and operator publication/root sync | `docs/decisions/2026-04-23-remote-dev-and-root-fast-forward.md` plus the operator-owned PowerShell routes; not ordinary agent authority |
 | No out-of-repo writes | `docs/decisions/2026-04-27-no-out-of-repo-writes.md` |
 | Completion integrity | `docs/decisions/2026-04-27-agent-completion-integrity-gate.md`, implemented by `AGENTS.md` |
 | Manual blocker and bypass ledger | `docs/decisions/2026-04-28-manual-blocker-and-bypass-ledger.md` |
 | Manual QA acceptance checkpoints | `docs/decisions/2026-04-28-manual-qa-acceptance-checkpoints.md` |
 | Avalonia Developer Tools | Prohibited by `docs/decisions/2026-07-17-no-avalonia-devtools.md`; supersedes the temporary DEBUG-only support decision and restores the repository-wide exclusion |
-| Agent workflow preflight and helper scripts | `docs/decisions/2026-08-22-dev-local-only-agent-workflow.md`; the preflight-first and PowerShell helper decisions are historical rationale |
+| Agent workflow preflight and helper scripts | `docs/decisions/2026-05-08-preflight-first-agent-workflow.md`, narrowing `docs/decisions/2026-04-28-agent-workflow-scripts.md` |
 | Proportional review/planning and purpose-based agent routing | `docs/decisions/2026-07-12-proportional-workflow-coordination-and-purpose-routing.md` |
 | Windows task-worktree cleanup | `docs/decisions/2026-04-28-windows-submodule-worktree-cleanup.md` as Windows-only historical/platform cleanup guidance, not the WSL default workflow |
-| Upstream submodule local completion and retained-worktree boundary | `docs/decisions/2026-08-22-dev-local-only-agent-workflow.md` and the runtime artifact intake gate |
+| Upstream submodule local completion and deferred publication process | `docs/decisions/2026-04-28-upstream-submodule-task-branch-publication.md` |
 | Baseline agent policy history | `docs/decisions/2026-04-30-agent-baseline-policy-tweaks.md`, narrowed by the proportional-workflow decision |
 | Philosophy and workflow hardening history | `docs/decisions/2026-05-01-philosophy-and-agent-workflow-hardening.md`, narrowed by the proportional-workflow decision |
 | Future-consideration promotion gate | `docs/decisions/2026-05-02-future-consideration-promotion-gate.md` |
@@ -53,7 +55,7 @@ This index routes agents to current durable decisions. Decision records are hist
 | Is sample orchestration allowed? | No; use `docs/decisions/2026-05-02-sample-orchestration-rejected.md` and `docs/decisions/2026-05-02-sample-common-code-product-boundary.md` |
 | Which starter host owns a behavior? | `docs/decisions/2026-05-02-debug-host-and-zellij-sample-host-split.md` and current sample-host plans routed by `plans/README.md` |
 | Is a Desktop/TUI feature product scope or host shell scope? | `docs/decisions/2026-05-03-desktop-parity-seam-decisions.md` and `docs/reference/desktop-parity-seams.md` |
-| How does an upstream OpenCode source edit complete? | Use already-local objects, commit the upstream-plus-parent unit, run only locally contained validation available to the authorized context, and retain the worktree. Agents never publish; changed-gitlink closeout/cleanup remains blocked under the 2026-08-22 decision. |
+| Does an upstream OpenCode source edit need publication before parent implementation/build/test? | No. Complete and locally commit the upstream-plus-parent unit from the retained assigned worktree first; use `docs/decisions/2026-04-28-upstream-submodule-task-branch-publication.md` for the local-completion/closeout boundary and `docs/decisions/2026-04-27-upstream-runtime-artifact-intake-gate.md` for runtime-consuming proof. Publication reachability is required only for authorized remote closeout. |
 
 ## Agent Rules
 

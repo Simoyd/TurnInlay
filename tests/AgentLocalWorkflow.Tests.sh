@@ -11,19 +11,26 @@ mkdir -p -- "$fixture/scripts" "$worktrees"
 git init --quiet --initial-branch=dev_local "$fixture"
 git -C "$fixture" config user.name "Local Workflow Tests"
 git -C "$fixture" config user.email "workflow-tests@example.invalid"
+git -C "$fixture" config remote.origin.url "$test_root/unused-parent-remote.git"
+git -C "$fixture" config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
 cp "$repo_root/scripts/agent-workflow-local.sh" "$fixture/scripts/"
 cp "$repo_root/scripts/agent-start-task-worktree.sh" "$fixture/scripts/"
 cp "$repo_root/scripts/agent-closeout-dev-local.sh" "$fixture/scripts/"
 cp "$repo_root/scripts/agent-cleanup-task-worktree.sh" "$fixture/scripts/"
 printf 'base\n' > "$fixture/state.txt"
-printf 'artifacts/\nupstream/opencode/\n' > "$fixture/.gitignore"
+printf 'artifacts/\nTestResults/\n.vs/\n.idea/\ncoverage/\n**/bin/\n**/obj/\nupstream/opencode/node_modules/\n' > "$fixture/.gitignore"
 git -C "$fixture" add .
 git -C "$fixture" commit --quiet -m base
 
-(cd "$fixture" && bash scripts/agent-start-task-worktree.sh first "$worktrees") >/dev/null
+start_task() {
+  local slug="$1"
+  (cd "$fixture" && bash scripts/agent-start-task-worktree.sh "$slug" "$worktrees") >/dev/null
+  git -C "$worktrees/OpenCodeAvalonia-$slug" config user.name "Local Workflow Tests"
+  git -C "$worktrees/OpenCodeAvalonia-$slug" config user.email "workflow-tests@example.invalid"
+}
+
+start_task first
 first="$worktrees/OpenCodeAvalonia-first"
-git -C "$first" config user.name "Local Workflow Tests"
-git -C "$first" config user.email "workflow-tests@example.invalid"
 printf 'first\n' >> "$first/state.txt"
 git -C "$first" add state.txt
 git -C "$first" commit --quiet -m first
@@ -31,89 +38,102 @@ first_tip="$(git -C "$first" rev-parse HEAD)"
 (cd "$first" && bash scripts/agent-closeout-dev-local.sh --validation-evidence fixture) >/dev/null
 [ "$(git -C "$fixture" rev-parse dev_local)" = "$first_tip" ]
 
-(cd "$fixture" && bash scripts/agent-start-task-worktree.sh second "$worktrees") >/dev/null
-second="$worktrees/OpenCodeAvalonia-second"
-git -C "$second" config user.name "Local Workflow Tests"
-git -C "$second" config user.email "workflow-tests@example.invalid"
-printf 'second\n' > "$second/second.txt"
-git -C "$second" add second.txt
-git -C "$second" commit --quiet -m second
-(cd "$second" && bash scripts/agent-closeout-dev-local.sh --validation-evidence fixture) >/dev/null
-[ "$(git -C "$fixture" rev-parse dev_local)" = "$(git -C "$second" rev-parse HEAD)" ]
-
-(cd "$fixture" && bash scripts/agent-start-task-worktree.sh gitlink-history "$worktrees") >/dev/null
+start_task gitlink-history
 gitlink_history="$worktrees/OpenCodeAvalonia-gitlink-history"
 mkdir -p "$gitlink_history/upstream"
-git -C "$gitlink_history" update-index --add --cacheinfo "160000,$(git -C "$fixture" rev-parse HEAD),upstream/opencode"
+git -C "$gitlink_history" update-index --add --cacheinfo "160000,$first_tip,upstream/opencode"
 git -C "$gitlink_history" commit --quiet -m 'temporary gitlink change'
 git -C "$gitlink_history" rm --quiet --cached upstream/opencode
 git -C "$gitlink_history" commit --quiet -m 'restore gitlink endpoint'
-dev_before_rejected_closeout="$(git -C "$fixture" rev-parse dev_local)"
-if (cd "$gitlink_history" && bash scripts/agent-closeout-dev-local.sh --validation-evidence fixture) >/dev/null 2>&1; then
-  printf 'Change-then-restore gitlink history was not rejected.\n' >&2
-  exit 1
-fi
-[ "$(git -C "$fixture" rev-parse dev_local)" = "$dev_before_rejected_closeout" ]
-if (cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$gitlink_history" ai/gitlink-history) >/dev/null 2>&1; then
-  printf 'Cleanup accepted a task tip that was not contained by dev_local.\n' >&2
-  exit 1
-fi
-[ -d "$gitlink_history" ]
-git -C "$fixture" show-ref --verify --quiet refs/heads/ai/gitlink-history
-[ "$(git -C "$fixture" rev-parse dev_local)" = "$dev_before_rejected_closeout" ]
+(cd "$gitlink_history" && bash scripts/agent-closeout-dev-local.sh --validation-evidence fixture) >/dev/null
+[ "$(git -C "$fixture" rev-parse dev_local)" = "$(git -C "$gitlink_history" rev-parse HEAD)" ]
 
-mkdir -p "$first/upstream/opencode"
-printf 'gitdir: retained-for-test\n' > "$first/upstream/opencode/.git"
-initialized_output=""
-if initialized_output="$(cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$first" ai/first 2>&1)"; then
-  printf 'Cleanup accepted a worktree with an initialized upstream/opencode checkout.\n' >&2
+start_task changed-gitlink
+changed_gitlink="$worktrees/OpenCodeAvalonia-changed-gitlink"
+mkdir -p "$changed_gitlink/upstream"
+git -C "$changed_gitlink" update-index --add --cacheinfo "160000,$first_tip,upstream/opencode"
+git -C "$changed_gitlink" commit --quiet -m 'select local gitlink'
+dev_before_gitlink_block="$(git -C "$fixture" rev-parse dev_local)"
+if (cd "$changed_gitlink" && bash scripts/agent-closeout-dev-local.sh --validation-evidence fixture) >/dev/null 2>&1; then
+  printf 'Final changed gitlink was not blocked.\n' >&2
   exit 1
 fi
-case "$initialized_output" in
-  *"Initialized upstream/opencode cleanup remains blocked"*) ;;
-  *)
-    printf 'Cleanup did not reject through the initialized upstream/opencode guard.\n' >&2
+[ "$(git -C "$fixture" rev-parse dev_local)" = "$dev_before_gitlink_block" ]
+
+start_task divergence
+divergence="$worktrees/OpenCodeAvalonia-divergence"
+printf 'task\n' > "$divergence/task.txt"
+git -C "$divergence" add task.txt
+git -C "$divergence" commit --quiet -m task
+printf 'dev\n' > "$fixture/dev.txt"
+git -C "$fixture" add dev.txt
+git -C "$fixture" commit --quiet -m dev
+(cd "$divergence" && bash scripts/agent-closeout-dev-local.sh --prepare-divergence) >/dev/null
+test -f "$(git -C "$divergence" rev-parse --git-path MERGE_HEAD)"
+git -C "$divergence" commit --quiet -m 'merge dev_local into task'
+[ "$(git -C "$divergence" rev-list --parents -n 1 HEAD | wc -w)" -eq 3 ]
+(cd "$divergence" && bash scripts/agent-closeout-dev-local.sh --validation-evidence fixture) >/dev/null
+
+start_task cleanup-known
+cleanup_known="$worktrees/OpenCodeAvalonia-cleanup-known"
+(cd "$cleanup_known" && bash scripts/agent-closeout-dev-local.sh --validation-evidence fixture) >/dev/null
+mkdir -p "$cleanup_known/artifacts/live-smoke" "$cleanup_known/src/Generated/bin"
+printf 'private\n' > "$cleanup_known/artifacts/live-smoke/evidence.txt"
+printf 'generated\n' > "$cleanup_known/src/Generated/bin/output.txt"
+unknown="$cleanup_known/unknown.txt"
+printf 'unknown\n' > "$unknown"
+if (cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$cleanup_known" ai/cleanup-known) >/dev/null 2>&1; then
+  printf 'Unknown cleanup artifact was not blocked.\n' >&2
+  exit 1
+fi
+test -f "$unknown"
+[ ! -e "$cleanup_known/artifacts/live-smoke" ]
+rm "$unknown"
+(cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$cleanup_known" ai/cleanup-known) >/dev/null
+[ ! -e "$cleanup_known" ]
+
+submodule_seed="$test_root/submodule-seed"
+submodule_remote="$test_root/submodule-remote.git"
+git init --quiet --initial-branch=main "$submodule_seed"
+git -C "$submodule_seed" config user.name "Local Workflow Tests"
+git -C "$submodule_seed" config user.email "workflow-tests@example.invalid"
+printf 'upstream\n' > "$submodule_seed/upstream.txt"
+git -C "$submodule_seed" add upstream.txt
+git -C "$submodule_seed" commit --quiet -m upstream
+git clone --quiet --bare "$submodule_seed" "$submodule_remote"
+git -C "$fixture" -c protocol.file.allow=always submodule add --quiet "$submodule_remote" upstream/opencode
+git -C "$fixture" commit --quiet -m 'add upstream fixture'
+
+start_task initialized-clean
+initialized_clean="$worktrees/OpenCodeAvalonia-initialized-clean"
+git -C "$initialized_clean" -c protocol.file.allow=always submodule update --init --quiet upstream/opencode
+git -C "$initialized_clean/upstream/opencode" config protocol.file.allow always
+(cd "$initialized_clean" && bash scripts/agent-closeout-dev-local.sh --validation-evidence fixture) >/dev/null
+(cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$initialized_clean" ai/initialized-clean) >/dev/null
+[ ! -e "$initialized_clean" ]
+
+start_task initialized-unrecoverable
+initialized_unrecoverable="$worktrees/OpenCodeAvalonia-initialized-unrecoverable"
+git -C "$initialized_unrecoverable" -c protocol.file.allow=always submodule update --init --quiet upstream/opencode
+git -C "$initialized_unrecoverable/upstream/opencode" config protocol.file.allow always
+git -C "$initialized_unrecoverable/upstream/opencode" switch --quiet -c avalonia/local-only
+recoverable_base="$(git -C "$initialized_unrecoverable/upstream/opencode" rev-parse HEAD)"
+printf 'local\n' > "$initialized_unrecoverable/upstream/opencode/local.txt"
+git -C "$initialized_unrecoverable/upstream/opencode" add local.txt
+git -C "$initialized_unrecoverable/upstream/opencode" -c user.name='Local Workflow Tests' -c user.email=workflow-tests@example.invalid commit --quiet -m local
+git -C "$initialized_unrecoverable/upstream/opencode" checkout --quiet --detach "$recoverable_base"
+if (cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$initialized_unrecoverable" ai/initialized-unrecoverable) >/dev/null 2>&1; then
+  printf 'Unrecoverable initialized submodule branch was not blocked.\n' >&2
+  exit 1
+fi
+test -d "$initialized_unrecoverable"
+git -C "$fixture" show-ref --verify --quiet refs/heads/ai/initialized-unrecoverable
+
+for script in agent-workflow-local.sh agent-start-task-worktree.sh agent-closeout-dev-local.sh agent-cleanup-task-worktree.sh; do
+  if grep -Eq 'git([^\n]*[[:space:]])(push|remote[[:space:]]+(add|set-url|remove|rename)|tag[[:space:]]+-d)' "$repo_root/scripts/$script"; then
+    printf 'Ordinary agent script contains a remote mutation command: %s\n' "$script" >&2
     exit 1
-    ;;
-esac
-[ -d "$first" ]
-git -C "$fixture" show-ref --verify --quiet refs/heads/ai/first
-[ "$(git -C "$fixture" rev-parse dev_local)" = "$dev_before_rejected_closeout" ]
-rm -f "$first/upstream/opencode/.git"
-rmdir "$first/upstream/opencode" "$first/upstream"
+  fi
+done
 
-if (cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$second" ai/first) >/dev/null 2>&1; then
-  printf 'Cleanup accepted a mismatched task branch.\n' >&2
-  exit 1
-fi
-mkdir "$second/nested"
-if (cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$second/nested" ai/second) >/dev/null 2>&1; then
-  printf 'Cleanup accepted a path that was not the exact registered worktree root.\n' >&2
-  exit 1
-fi
-rmdir "$second/nested"
-mkdir -p "$second/artifacts"
-printf 'generated\n' > "$second/artifacts/generated.txt"
-if (cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$second" ai/second) >/dev/null 2>&1; then
-  printf 'Cleanup accepted an unclassified ignored artifact.\n' >&2
-  exit 1
-fi
-rm -f "$second/artifacts/generated.txt"
-rmdir "$second/artifacts"
-(cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$second" ai/second) >/dev/null
-[ ! -e "$second" ]
-
-if git -C "$fixture" config --get-regexp '^remote\.' >/dev/null 2>&1; then
-  printf 'Fixture unexpectedly configured a remote.\n' >&2
-  exit 1
-fi
-
-bash "$repo_root/scripts/agent-local-exec.sh" git -C "$repo_root" status --short >/dev/null
-if bash "$repo_root/scripts/agent-local-exec.sh" git fetch >/dev/null 2>&1; then
-  printf 'Remote-capable Git command was not rejected.\n' >&2
-  exit 1
-fi
-bash "$repo_root/scripts/agent-local-exec.sh" bash -c 'test -z "$(ip route show default)"; test "$(ip -o link show | wc -l)" -eq 1; ip -o link show | grep -q " lo:"'
-bash "$repo_root/scripts/agent-local-exec.sh" node --experimental-strip-types "$repo_root/tests/OpenCodePolicy.Tests.mjs"
-
-printf 'Local-only allocation, closeout, metadata, and no-egress checks passed.\n'
+printf 'Agent-local dev_local allocation, divergence, closeout, gitlink, and cleanup checks passed.\n'

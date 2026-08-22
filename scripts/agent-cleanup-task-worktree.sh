@@ -15,25 +15,54 @@ task_branch="$2"
 case "$task_branch" in ai/*) ;; *) oca_fail "Cleanup branch must be ai/*." ;; esac
 
 dev_root="$(oca_repo_root)"
-[ "$(git -C "$dev_root" branch --show-current)" = "dev_local" ] \
+[ "$(git -C "$dev_root" branch --show-current)" = dev_local ] \
   || oca_fail "Cleanup must run from the protected root on dev_local."
+oca_assert_registered_worktree_branch "$dev_root" "$dev_root" dev_local
 oca_assert_clean "$dev_root"
-oca_assert_local_only_metadata "$dev_root"
+oca_assert_parent_metadata "$dev_root"
 [ -d "$task_root" ] || oca_fail "Task worktree does not exist."
 task_root="$(cd -- "$task_root" && pwd -P)"
 oca_assert_registered_worktree_branch "$dev_root" "$task_root" "$task_branch"
-oca_assert_clean "$task_root"
+oca_assert_no_upstream "$task_root" "$task_branch"
 
 oca_acquire_lock "$dev_root"
+oca_assert_registered_worktree_branch "$dev_root" "$task_root" "$task_branch"
+oca_assert_tracked_clean "$task_root"
 task_tip="$(git -C "$task_root" rev-parse HEAD)"
 git -C "$dev_root" merge-base --is-ancestor "$task_tip" dev_local \
   || oca_fail "Task tip is not contained by local dev_local."
-if [ -e "$task_root/upstream/opencode/.git" ]; then
-  oca_fail "Initialized upstream/opencode cleanup remains blocked until canonical local object retention is proven."
-fi
-oca_assert_no_ignored_artifacts "$task_root"
 
-git -C "$dev_root" worktree remove "$task_root"
+oca_remove_live_smoke_evidence "$task_root"
+submodule_root=""
+had_initialized_submodule=no
+if [ -e "$task_root/upstream/opencode/.git" ]; then
+  submodule_root="$task_root/upstream/opencode"
+  had_initialized_submodule=yes
+  [ -z "$(git -C "$submodule_root" status --short --untracked-files=no)" ] \
+    || oca_fail "upstream/opencode has tracked changes; retain the task worktree."
+fi
+oca_assert_cleanup_artifacts_safe "$task_root" "$submodule_root"
+
+if [ "$had_initialized_submodule" = yes ]; then
+  oca_assert_submodule_branches_recoverable "$submodule_root"
+  git -C "$task_root" submodule deinit -f -- upstream/opencode
+fi
+
+if ! git -C "$dev_root" worktree remove "$task_root"; then
+  if [ "$had_initialized_submodule" != yes ]; then
+    oca_fail "Normal Git worktree removal failed; force is not authorized for this worktree."
+  fi
+  [ -d "$task_root" ] || oca_fail "Worktree path disappeared after failed normal removal; inspect registration before retrying."
+  oca_assert_registered_worktree_branch "$dev_root" "$task_root" "$task_branch"
+  oca_assert_clean "$task_root"
+  git -C "$dev_root" worktree remove --force "$task_root" \
+    || oca_fail "The single Git-managed force-removal attempt failed; retain registration and report the blocker."
+fi
+
+[ ! -e "$task_root" ] || oca_fail "Task worktree path remains after Git removal."
+if git -C "$dev_root" worktree list --porcelain | grep -Fqx "worktree $task_root"; then
+  oca_fail "Task worktree registration remains after Git removal."
+fi
 git -C "$dev_root" worktree prune
 git -C "$dev_root" branch -d "$task_branch"
-printf 'Removed contained local task worktree and branch %s.\n' "$task_branch"
+printf 'Removed contained local task worktree and branch %s. No remote was mutated.\n' "$task_branch"

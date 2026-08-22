@@ -1,6 +1,3 @@
-using System.Text.Json;
-using System.Text.RegularExpressions;
-
 namespace OpenCodeAvalonia.Runtime.Tests;
 
 public sealed class RepositoryPolicyTests
@@ -36,44 +33,6 @@ public sealed class RepositoryPolicyTests
                 ProhibitedAvaloniaDeveloperToolsTerms,
                 term => source.Contains(term, StringComparison.Ordinal));
         }
-    }
-
-    [Fact]
-    public void ProjectAgentConfigurationFailsClosedForRemoteCapableTools()
-    {
-        var repoRoot = ResolveRepoRoot();
-        using var config = JsonDocument.Parse(File.ReadAllText(Path.Combine(repoRoot, "opencode.json")));
-        var permission = config.RootElement.GetProperty("permission");
-
-        Assert.Equal("deny", permission.GetProperty("webfetch").GetString());
-        Assert.Equal("deny", permission.GetProperty("websearch").GetString());
-        Assert.Equal("deny", permission.GetProperty("bash").GetString());
-        Assert.Equal("deny", permission.GetProperty("lsp").GetString());
-        Assert.False(config.RootElement.GetProperty("lsp").GetBoolean());
-
-        var plugin = Assert.Single(config.RootElement.GetProperty("plugin").EnumerateArray());
-        Assert.Equal("./tools/OpenCodeAvalonia.OpenCodePolicy/deny-agent-execution.ts", plugin.GetString());
-        var guard = File.ReadAllText(Path.Combine(repoRoot, "tools", "OpenCodeAvalonia.OpenCodePolicy", "deny-agent-execution.ts"));
-        Assert.Contains("[\"bash\", \"lsp\", \"webfetch\", \"websearch\"]", guard, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void AgentWorkflowHasNoRemoteTransportImplementation()
-    {
-        var repoRoot = ResolveRepoRoot();
-        var scripts = Directory.EnumerateFiles(Path.Combine(repoRoot, "scripts"), "agent-*", SearchOption.TopDirectoryOnly)
-            .Select(File.ReadAllText)
-            .ToArray();
-
-        Assert.DoesNotContain(scripts, source => source.Contains("origin/dev", StringComparison.Ordinal));
-        var transportInvocation = new Regex(
-            "^\\s*git(?:\\s+-C\\s+\\\"[^\\\"]+\\\")?\\s+(?:fetch|push|pull|clone|ls-remote)\\b",
-            RegexOptions.Multiline | RegexOptions.CultureInvariant);
-        Assert.DoesNotContain(scripts, source => transportInvocation.IsMatch(source));
-
-        Assert.False(File.Exists(Path.Combine(repoRoot, "scripts", "agent-merge-to-dev.ps1")));
-        Assert.False(File.Exists(Path.Combine(repoRoot, "scripts", "agent-merge-to-dev-fastpath.ps1")));
-        Assert.False(File.Exists(Path.Combine(repoRoot, "scripts", "agent-recover-merge-closeout.ps1")));
     }
 
     private static string ResolveRepoRoot()

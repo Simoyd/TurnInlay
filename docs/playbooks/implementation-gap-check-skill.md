@@ -27,10 +27,10 @@ This is a prompting skill, not product authority. Repo docs, plans, code, tests,
 ## Required Repo Guardrails
 - Read `AGENTS.md` in full first and reread it after every compact, compaction, resume, or context loss.
 - In read-only review mode, do not mutate files and do not create a task worktree solely for the review.
-- In durable gap-ledger mode, use the assigned exclusive WSL task worktree. If none exists, create one under `/home/operator/source/repos/worktrees` from current local `dev_local` through the repository helper.
+- In durable gap-ledger mode, load `worktree-flow` and use the thread's assigned exclusive WSL task worktree. If none exists, create one under `/home/operator/source/repos/worktrees` from local `dev_local`.
 - Do not edit in the protected root checkout, another agent's worktree, or directly on `main`/`dev` when in durable gap-ledger mode.
 - Do not mutate files outside the repo or assigned worktree.
-- Agents never fetch or contact a remote. Review the current local checkout/ref; durable work may merge current local `dev_local` into the task branch when divergence requires it.
+- In read-only review mode, do not fetch; state the reviewed checkout/ref if known and call out freshness as a residual risk. In durable gap-ledger mode, compare with current local `dev_local` and prepare any true divergence as a real two-parent task-branch merge before reviewing landed work. Ordinary reads/fetches may inform evidence, but they do not change integration authority.
 - Keep all durable findings under `plans/` or `docs/`; avoid stray top-level notes. In read-only review mode, keep findings in the response only.
 - Commit resulting docs to the local task branch after validation in durable gap-ledger mode unless a safe commit is blocked.
 - Do not push or merge unless explicitly authorized.
@@ -62,7 +62,7 @@ Get latest code in this thread's assigned task worktree only if this is durable 
 
 Before substantive work, read AGENTS.md in full, load `worktree-flow`, and follow repo authority. After every compact, compaction, resume, or context loss, reread AGENTS.md in full. This prompt is procedural only and does not replace repo authority.
 
-Use only current local `dev_local` as integration authority. Never fetch or contact a remote. Do not edit in the protected root, another workspace, or local integration branch, and do not mutate paths outside this repository.
+In durable gap-ledger/write mode, compare the assigned branch with local `dev_local` and, when they truly diverge, prepare and retain a real two-parent merge in the task worktree before reviewing. In read-only mode, do not fetch; inspect the current checkout and report freshness risk. Do not edit in the protected root checkout, another workspace, main, or `dev_local`. Do not mutate files outside the repo or assigned worktree. Remote reads/fetches are allowed in write mode; remote mutation is operator-owned.
 
 Dispatch only the read-only review lanes justified by named evidence gaps or hard-risk seams. Use `scout` for one bounded question and `investigate` for deep/comprehensive/root-cause/max-confidence or hard-risk coverage. Include requested model/reasoning intent separately when the tool exposes those controls. Possible lane scopes are runtime seams, locked incomplete work, docs truth, validation evidence, control/API/sample boundaries, and artifact provenance; omit irrelevant lanes and do not impose a fixed count without explicit user direction or distinct recorded risks.
 
