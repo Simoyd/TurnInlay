@@ -1,6 +1,6 @@
 # Dev-Local-Only Agent Workflow Policy Plan
 
-**Status:** Paused after provisional implementation and hard-risk review; remediation pending
+**Status:** Paused for scope correction; narrowed handoff recorded
 **Date:** 2026-08-22
 **Outcome:** Replace remote-backed agent integration with a strictly local workflow: every task worktree starts from local `dev_local`, every completed task integrates only into local `dev_local`, the protected root fast-forwards to `dev_local` after successful local integration, and agents never contact or mutate any Git remote.
 
@@ -176,3 +176,12 @@ Resume from provisional commit `8e5c5b90e`. Remediate review findings `REMOTE-01
 - Blocked proof: `Risk=RuntimeSidecar` because required Bun dependencies were absent from the local cache; the no-egress namespace prevented external acquisition.
 - Remote state: no remote operation was run. Repo-local `remote.origin` configuration was removed; stale remote-tracking refs were not used as authority.
 - Completion state: not ready for local closeout because the accepted review findings above remain open.
+
+## Scope Clarification Handoff
+
+- Intended scope is limited to repository workflow policy/docs, project-local OpenCode configuration, and the local `dev_local` worktree/integration workflow.
+- SidecarEnsure production changes, SidecarEnsure-focused test changes, and slow-route offline behavior are unnecessary scope expansion and must be reverted before final handoff.
+- A custom structured execution tool was review-proposed only and is not implemented; do not add one without a new explicit user request.
+- Keep only review repairs that directly protect the project configuration or local `dev_local` allocation/integration/cleanup mechanics.
+- `dev_local` has not been advanced. The provisional implementation and both status commits remain only on `ai/post-closeout-summary`.
+- Next action: revert the SidecarEnsure/test expansion, reconcile the narrowed policy/config/local-workflow diff, validate that narrowed candidate, and commit locally without remote contact.
