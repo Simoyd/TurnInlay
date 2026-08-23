@@ -92,7 +92,7 @@ public sealed partial class OpenCodeControlTests
             };
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             var textBlocks = window.GetVisualDescendants().OfType<TextBlock>().Where(block => block.IsVisible).ToArray();
             var reasoningText = Assert.Single(textBlocks.Where(block => Equals(block.Text, "Thought")).Take(1));
@@ -128,7 +128,7 @@ public sealed partial class OpenCodeControlTests
             };
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             var indicator = window.GetVisualDescendants()
                 .OfType<Border>()
@@ -176,7 +176,7 @@ public sealed partial class OpenCodeControlTests
             Assert.NotEqual(initialDots, indicatorDots.Text);
 
             await fakeSession.CancelAsync();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             Assert.False(indicator.IsVisible);
 
@@ -562,7 +562,7 @@ public sealed partial class OpenCodeControlTests
             };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var retryButtons = window.GetVisualDescendants()
                 .OfType<Button>()
@@ -604,7 +604,7 @@ public sealed partial class OpenCodeControlTests
             };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var retryButtons = window.GetVisualDescendants()
                 .OfType<Button>()
@@ -1482,7 +1482,7 @@ public sealed partial class OpenCodeControlTests
             };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
             var transcriptScrollViewer = control.FindControl<ScrollViewer>("TranscriptScrollViewer");
@@ -1531,7 +1531,7 @@ public sealed partial class OpenCodeControlTests
             };
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
             Assert.NotNull(transcript);
@@ -2358,7 +2358,7 @@ Safe paragraph.
             };
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
             Assert.NotNull(transcript);
@@ -2494,7 +2494,7 @@ Safe paragraph.
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
             Assert.NotNull(transcript);
@@ -2603,7 +2603,7 @@ Safe paragraph.
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var message = Assert.Single(ReadViewModelMessages(control));
             var block = Assert.Single(ReadTranscriptBlocks(message));
@@ -2633,7 +2633,7 @@ Safe paragraph.
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var message = Assert.Single(ReadViewModelMessages(control));
             Assert.Empty(ReadTranscriptBlocks(message));
@@ -2662,11 +2662,11 @@ Safe paragraph.
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
             Assert.DoesNotContain("Response opened. No visible Content.", VisibleText(window));
 
             await fakeSession.CancelAsync();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var message = Assert.Single(ReadViewModelMessages(control));
             var block = Assert.Single(ReadTranscriptBlocks(message));
@@ -2695,11 +2695,11 @@ Safe paragraph.
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
             Assert.DoesNotContain("Response opened. No visible Content.", VisibleText(window));
 
             fakeSession.AppendAssistantMessage("msg-next", "Future response");
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var messages = ReadViewModelMessages(control).ToArray();
             Assert.Equal(2, messages.Length);
@@ -2731,7 +2731,7 @@ Safe paragraph.
             };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             Assert.True(approvalControl.FindControl<Border>("ApprovalCard")!.IsVisible);
             Assert.True(questionControl.FindControl<Border>("QuestionCard")!.IsVisible);
@@ -2763,7 +2763,7 @@ Safe paragraph.
             };
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
             Assert.NotNull(transcript);
@@ -2818,7 +2818,7 @@ Safe paragraph.
             control.MessageInvoked += (_, args) => invokedActions.Add(args.Action);
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             foreach (var (content, expectedText, expectedAction) in new[]
                      {
@@ -2832,7 +2832,7 @@ Safe paragraph.
                     .FirstOrDefault(candidate => candidate.IsVisible && Equals(candidate.Content, content));
                 Assert.NotNull(button);
                 button!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-                await Task.Delay(75);
+                await WaitForLayoutAsync(4);
 
                 Assert.NotNull(window.Clipboard);
                 Assert.Equal(expectedText, await window.Clipboard!.TryGetTextAsync());
@@ -3033,7 +3033,7 @@ Safe paragraph.
             };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
             Assert.NotNull(transcript);
@@ -3043,7 +3043,7 @@ Safe paragraph.
             Assert.False(ReadBoolProperty(Assert.Single(ReadProperty<IEnumerable<object>>(Assert.Single((IEnumerable<object>)transcript!.ItemsSource!), "ToolSegments")), "IsExpanded"));
 
             toolToggle!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
             Assert.True(toolToggle.Focus());
             await WaitUntilAsync(() => toolToggle.IsFocused, TimeSpan.FromSeconds(2));
 
@@ -3052,7 +3052,7 @@ Safe paragraph.
             Assert.True(ReadBoolProperty(toolSegment, "IsExpanded"));
 
             fakeSession.UpdateToolOnlyOutput("AudioTunePipeline\nBlazorApp1\nOpenCodeAvalonia");
-            await Task.Delay(150);
+            await WaitForLayoutAsync(4);
 
             message = Assert.Single((IEnumerable<object>)transcript.ItemsSource!);
             toolSegment = Assert.Single(ReadProperty<IEnumerable<object>>(message, "ToolSegments"));
@@ -3066,7 +3066,7 @@ Safe paragraph.
             Assert.True(externalFocus.Focus());
             await WaitUntilAsync(() => externalFocus.IsFocused, TimeSpan.FromSeconds(2));
             fakeSession.UpdateToolOnlyOutput("A second source-only refresh");
-            await Task.Delay(150);
+            await WaitForLayoutAsync(4);
             Assert.True(externalFocus.IsFocused);
 
             window.Close();
@@ -3158,13 +3158,13 @@ Safe paragraph.
             };
 
             exportWindow.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var toolToggle = FindToolDetailToggle(exportWindow, "bash");
             Assert.NotNull(toolToggle);
 
             toolToggle!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var snapshot = await exportControl.ExportSessionSnapshotAsync();
             var detailState = Assert.Single(snapshot.TranscriptPresentationState!.DetailExpansionStates);
@@ -3190,7 +3190,7 @@ Safe paragraph.
 
             importWindow.Show();
             await importControl.ImportSessionSnapshotAsync(snapshot);
-            await Task.Delay(150);
+            await WaitForLayoutAsync(4);
 
             var importedToggle = FindToolDetailToggle(importWindow, "bash");
             Assert.NotNull(importedToggle);
@@ -3228,12 +3228,12 @@ Safe paragraph.
             };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var toolToggle = FindToolDetailToggle(window, "bash");
             Assert.NotNull(toolToggle);
             toolToggle!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var message = Assert.Single(ReadViewModelMessages(control));
             var toolSegment = Assert.Single(ReadProperty<IEnumerable<object>>(message, "ToolSegments"));
@@ -3258,7 +3258,7 @@ Safe paragraph.
             };
 
             await Assert.ThrowsAsync<InvalidDataException>(() => control.ImportSessionSnapshotAsync(snapshot));
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             message = Assert.Single(ReadViewModelMessages(control));
             toolSegment = Assert.Single(ReadProperty<IEnumerable<object>>(message, "ToolSegments"));
@@ -3291,7 +3291,7 @@ Safe paragraph.
             control.MessageInvoked += (_, args) => invokedActions.Add(args.Action);
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var copyCodeButton = window.GetVisualDescendants()
                 .OfType<Button>()
@@ -3299,7 +3299,7 @@ Safe paragraph.
 
             Assert.NotNull(copyCodeButton);
             copyCodeButton!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             Assert.NotNull(window.Clipboard);
             var clipboardText = await window.Clipboard!.TryGetTextAsync();
@@ -3330,7 +3330,7 @@ Safe paragraph.
             };
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
             Assert.NotNull(transcript);
@@ -3371,7 +3371,7 @@ Safe paragraph.
             };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var codeContentOwner = window.GetVisualDescendants()
                 .OfType<SelectableCodeBlockText>()
@@ -3412,12 +3412,12 @@ Safe paragraph.
             control.MessageInvoked += (_, args) => invoked = args;
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var message = Assert.Single(ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages"));
             var openButton = new Button { CommandParameter = ReadProperty<object>(message, "PrimaryExternalTarget") };
             InvokeNonPublicHandler(control, "OnOpenExternalClick", openButton, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             Assert.NotNull(raisedRequest);
             Assert.Equal(OpenCodeExternalOpenKind.Url, raisedRequest!.Kind);
@@ -3501,12 +3501,12 @@ Safe paragraph.
             control.ExternalOpenRequested += (_, args) => raised = args;
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var message = Assert.Single(ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages"));
             var openButton = new Button { CommandParameter = ReadProperty<object>(message, "PrimaryExternalTarget") };
             InvokeNonPublicHandler(control, "OnOpenExternalClick", openButton, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             Assert.NotNull(raised);
             Assert.True(raised!.HandledByHostBridge);
@@ -3846,12 +3846,12 @@ Safe paragraph.
             var defaultOpens = CaptureDefaultExternalOpens(control);
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var message = Assert.Single(ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages"));
             var openButton = new Button { CommandParameter = ReadProperty<object>(message, "PrimaryExternalTarget") };
             InvokeNonPublicHandler(control, "OnOpenExternalClick", openButton, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var defaultOpen = Assert.Single(defaultOpens);
             Assert.Equal(OpenCodeExternalOpenKind.Url, defaultOpen.Kind);
@@ -4023,12 +4023,12 @@ Safe paragraph.
             control.ExternalOpenRequested += (_, args) => raised = args;
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var message = Assert.Single(ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages"));
             var openButton = new Button { CommandParameter = ReadProperty<object>(message, "PrimaryExternalTarget") };
             InvokeNonPublicHandler(control, "OnOpenExternalClick", openButton, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             Assert.NotNull(raised);
             Assert.False(raised!.HandledByHostBridge);
@@ -4076,15 +4076,15 @@ Safe paragraph.
             control.ExternalOpenRequested += (_, args) => requests.Add(args.Request);
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
             var toolToggle = FindToolDetailToggle(window, "bash");
             Assert.NotNull(toolToggle);
             toolToggle!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
             foreach (var button in window.GetVisualDescendants().OfType<Button>().Where(button => button.IsVisible && (Equals(button.Content, "Open") || Equals(button.Content, "path"))).ToArray())
             {
                 button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-                await Task.Delay(50);
+                await WaitForLayoutAsync(4);
             }
 
             Assert.Contains(requests, request => request.SourceSurface == "FilePart" && request.MessageId == "msg-rich" && request.DisplayContext == "README.md");

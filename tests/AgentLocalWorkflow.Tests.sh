@@ -100,8 +100,33 @@ git -C "$early_submodule_rebase_root" show-ref --verify --quiet refs/heads/ai/ea
 [ "$early_gitlink" = "$(git -C "$early_submodule_rebase_repo" rev-parse HEAD)" ]
 [ -z "$(git -C "$early_submodule_rebase_worktree" status --short --untracked-files=no --ignore-submodules=untracked)" ]
 [ -z "$(git -C "$early_submodule_rebase_repo" status --short --untracked-files=no)" ]
+
+start_task early-contained-changed-gitlink
+early_changed_cleanup="$worktrees/OpenCodeAvalonia-early-contained-changed-gitlink"
+early_changed_base="$(git -C "$early_changed_cleanup" config --get branch.ai/early-contained-changed-gitlink.oca-dev-local-base)"
+early_changed_verified="$(git -C "$early_changed_cleanup" config --get branch.ai/early-contained-changed-gitlink.oca-dev-local-verified)"
+mkdir -p "$early_changed_cleanup/upstream" "$early_changed_cleanup/artifacts/live-smoke" "$early_changed_cleanup/coverage/known"
+git -C "$early_changed_cleanup" update-index --add --cacheinfo "160000,$early_changed_base,upstream/opencode"
+git -C "$early_changed_cleanup" commit --quiet -m 'select changed cleanup gitlink'
+early_changed_tip="$(git -C "$early_changed_cleanup" rev-parse HEAD)"
+early_changed_gitlink="$(git -C "$early_changed_cleanup" rev-parse HEAD:upstream/opencode)"
+printf 'private\n' > "$early_changed_cleanup/artifacts/live-smoke/evidence.txt"
+printf 'known\n' > "$early_changed_cleanup/coverage/known/sentinel.txt"
+git -C "$fixture" merge --quiet --ff-only "$early_changed_tip"
+if (cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$early_changed_cleanup" ai/early-contained-changed-gitlink) >/dev/null 2>&1; then
+  printf 'Direct cleanup accepted a contained final changed gitlink.\n' >&2
+  exit 1
+fi
+test -f "$early_changed_cleanup/artifacts/live-smoke/evidence.txt"
+test -f "$early_changed_cleanup/coverage/known/sentinel.txt"
+git -C "$fixture" worktree list --porcelain | grep -Fqx "worktree $early_changed_cleanup"
+git -C "$fixture" show-ref --verify --quiet refs/heads/ai/early-contained-changed-gitlink
+[ "$early_changed_gitlink" = "$(git -C "$early_changed_cleanup" rev-parse HEAD:upstream/opencode)" ]
+[ "$early_changed_base" = "$(git -C "$early_changed_cleanup" config --get branch.ai/early-contained-changed-gitlink.oca-dev-local-base)" ]
+[ "$early_changed_verified" = "$(git -C "$early_changed_cleanup" config --get branch.ai/early-contained-changed-gitlink.oca-dev-local-verified)" ]
+git -C "$fixture" reset --quiet --hard "$early_changed_base"
 if [ "$#" -eq 1 ]; then
-  printf 'Earliest falsifier passed: initialized-submodule rebase-merge state preserved all destructive targets.\n'
+  printf 'Earliest falsifiers passed: operation state and direct contained changed-gitlink cleanup preserved all destructive targets.\n'
   exit 0
 fi
 
@@ -192,6 +217,18 @@ require_order(
     'worktree prune',
     'branch -d "$task_branch"',
 )
+require_order(
+    bash_cleanup,
+    "Bash cleanup final-gitlink gate",
+    'base="$(oca_read_required_dev_local_provenance "$task_root" "$task_branch" base)"',
+    'oca_assert_final_gitlink_unchanged "$task_root" "$base" "$task_tip"',
+    'oca_remove_live_smoke_evidence "$task_root"',
+    'oca_remove_known_cleanup_artifacts',
+    'submodule deinit -f -- upstream/opencode',
+    'worktree remove "$task_root"',
+    'worktree prune',
+    'branch -d "$task_branch"',
+)
 if bash_cleanup.rfind('oca_assert_cleanup_operation_state "$task_root"', 0, bash_cleanup.find('worktree remove --force')) < bash_cleanup.find('worktree remove "$task_root"'):
     raise SystemExit("Bash guarded-force removal does not reconsume operation state.")
 
@@ -210,6 +247,18 @@ remove_end = powershell.find("function Confirm-WorkflowProtectedRootSubmoduleAft
 remove_body = powershell[remove_start:remove_end]
 require_order(remove_body, "PowerShell normal worktree removal", 'Assert-WorkflowCleanupOperationState $TaskRoot "cleanup-worktree-operation-state"', '"worktree", "remove", $TaskRoot')
 require_order(remove_body, "PowerShell guarded-force removal", 'Assert-WorkflowCleanupOperationState $TaskRoot "cleanup-worktree-force-operation-state"', '"worktree", "remove", "--force", $TaskRoot')
+outcome_start = powershell.find("function Get-WorkflowWorktreeRemovalOutcome")
+outcome_end = powershell.find("function Remove-WorkflowTaskWorktree", outcome_start)
+if '"worktree", "prune"' in powershell[outcome_start:outcome_end]:
+    raise SystemExit("PowerShell removal-outcome inspection must not prune absent registered worktree metadata.")
+recovery = (root / "scripts/agent-recover-merge-closeout.ps1").read_text(encoding="utf-8")
+require_order(
+    recovery,
+    "PowerShell recovery explicit prune",
+    '$removal = Remove-WorkflowTaskWorktree $Root $CoordinatorRoot $hadInitializedSubmodule',
+    'Complete-WorkflowTaskWorktreeRemovalAttempt $removal',
+    'Invoke-WorkflowGit @("worktree", "prune")',
+)
 PY
 
 for entry in "${OCA_GIT_OPERATION_ENTRIES[@]}"; do
@@ -601,6 +650,45 @@ fi
 test -d "$initialized_unrecoverable"
 git -C "$fixture" show-ref --verify --quiet refs/heads/ai/initialized-unrecoverable
 
+start_task cleanup-gitlink-restored
+cleanup_gitlink_restored="$worktrees/OpenCodeAvalonia-cleanup-gitlink-restored"
+cleanup_gitlink_base="$(git -C "$cleanup_gitlink_restored" rev-parse HEAD:upstream/opencode)"
+git -C "$cleanup_gitlink_restored" update-index --cacheinfo "160000,$first_tip,upstream/opencode"
+git -C "$cleanup_gitlink_restored" commit --quiet -m 'temporary cleanup gitlink change'
+git -C "$cleanup_gitlink_restored" update-index --cacheinfo "160000,$cleanup_gitlink_base,upstream/opencode"
+git -C "$cleanup_gitlink_restored" commit --quiet -m 'restore cleanup gitlink endpoint'
+(cd "$cleanup_gitlink_restored" && bash scripts/agent-closeout-dev-local.sh --validation-evidence fixture) >/dev/null
+(cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$cleanup_gitlink_restored" ai/cleanup-gitlink-restored) >/dev/null
+[ ! -e "$cleanup_gitlink_restored" ]
+
+start_task cleanup-missing-base
+cleanup_missing_base="$worktrees/OpenCodeAvalonia-cleanup-missing-base"
+(cd "$cleanup_missing_base" && bash scripts/agent-closeout-dev-local.sh --validation-evidence fixture) >/dev/null
+mkdir -p "$cleanup_missing_base/artifacts/live-smoke"
+printf 'private\n' > "$cleanup_missing_base/artifacts/live-smoke/evidence.txt"
+git -C "$cleanup_missing_base" config --unset-all branch.ai/cleanup-missing-base.oca-dev-local-base
+if (cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$cleanup_missing_base" ai/cleanup-missing-base) >/dev/null 2>&1; then
+  printf 'Cleanup accepted missing allocation-base provenance.\n' >&2
+  exit 1
+fi
+test -f "$cleanup_missing_base/artifacts/live-smoke/evidence.txt"
+git -C "$fixture" worktree list --porcelain | grep -Fqx "worktree $cleanup_missing_base"
+git -C "$fixture" show-ref --verify --quiet refs/heads/ai/cleanup-missing-base
+
+start_task cleanup-invalid-base
+cleanup_invalid_base="$worktrees/OpenCodeAvalonia-cleanup-invalid-base"
+(cd "$cleanup_invalid_base" && bash scripts/agent-closeout-dev-local.sh --validation-evidence fixture) >/dev/null
+mkdir -p "$cleanup_invalid_base/coverage/known"
+printf 'known\n' > "$cleanup_invalid_base/coverage/known/sentinel.txt"
+git -C "$cleanup_invalid_base" config branch.ai/cleanup-invalid-base.oca-dev-local-base not-an-exact-commit
+if (cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$cleanup_invalid_base" ai/cleanup-invalid-base) >/dev/null 2>&1; then
+  printf 'Cleanup accepted invalid allocation-base provenance.\n' >&2
+  exit 1
+fi
+test -f "$cleanup_invalid_base/coverage/known/sentinel.txt"
+git -C "$fixture" worktree list --porcelain | grep -Fqx "worktree $cleanup_invalid_base"
+git -C "$fixture" show-ref --verify --quiet refs/heads/ai/cleanup-invalid-base
+
 start_task cleanup-tracked-live-smoke
 cleanup_tracked="$worktrees/OpenCodeAvalonia-cleanup-tracked-live-smoke"
 mkdir -p "$cleanup_tracked/artifacts/live-smoke"
@@ -613,6 +701,40 @@ if (cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$cleanup_track
   exit 1
 fi
 test -f "$cleanup_tracked/artifacts/live-smoke/evidence.txt"
+
+start_task cleanup-contained-changed-gitlink
+cleanup_contained_changed="$worktrees/OpenCodeAvalonia-cleanup-contained-changed-gitlink"
+git -C "$cleanup_contained_changed" -c protocol.file.allow=always submodule update --init --quiet upstream/opencode
+cleanup_contained_submodule="$cleanup_contained_changed/upstream/opencode"
+git -C "$cleanup_contained_submodule" switch --quiet -c avalonia/cleanup-contained-changed
+printf 'local\n' > "$cleanup_contained_submodule/local.txt"
+git -C "$cleanup_contained_submodule" add local.txt
+git -C "$cleanup_contained_submodule" -c user.name='Local Workflow Tests' -c user.email=workflow-tests@example.invalid commit --quiet -m local
+git -C "$cleanup_contained_changed" add upstream/opencode
+git -C "$cleanup_contained_changed" commit --quiet -m 'select final changed cleanup gitlink'
+cleanup_contained_tip="$(git -C "$cleanup_contained_changed" rev-parse HEAD)"
+cleanup_contained_gitlink="$(git -C "$cleanup_contained_changed" rev-parse HEAD:upstream/opencode)"
+cleanup_contained_base="$(git -C "$cleanup_contained_changed" config --get branch.ai/cleanup-contained-changed-gitlink.oca-dev-local-base)"
+cleanup_contained_verified="$(git -C "$cleanup_contained_changed" config --get branch.ai/cleanup-contained-changed-gitlink.oca-dev-local-verified)"
+mkdir -p "$cleanup_contained_changed/coverage/known"
+printf 'known\n' > "$cleanup_contained_changed/coverage/known/sentinel.txt"
+git -C "$fixture" merge --quiet --ff-only "$cleanup_contained_tip"
+if (cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$cleanup_contained_changed" ai/cleanup-contained-changed-gitlink) >/dev/null 2>&1; then
+  printf 'Direct cleanup accepted a contained final changed gitlink with an initialized submodule.\n' >&2
+  exit 1
+fi
+test -f "$cleanup_contained_changed/artifacts/live-smoke/evidence.txt"
+test -f "$cleanup_contained_changed/coverage/known/sentinel.txt"
+test -e "$cleanup_contained_submodule/.git"
+git -C "$fixture" worktree list --porcelain | grep -Fqx "worktree $cleanup_contained_changed"
+git -C "$fixture" show-ref --verify --quiet refs/heads/ai/cleanup-contained-changed-gitlink
+[ "$cleanup_contained_gitlink" = "$(git -C "$cleanup_contained_changed" rev-parse HEAD:upstream/opencode)" ]
+[ "$cleanup_contained_gitlink" = "$(git -C "$cleanup_contained_submodule" rev-parse HEAD)" ]
+[ "$cleanup_contained_base" = "$(git -C "$cleanup_contained_changed" config --get branch.ai/cleanup-contained-changed-gitlink.oca-dev-local-base)" ]
+[ "$cleanup_contained_verified" = "$(git -C "$cleanup_contained_changed" config --get branch.ai/cleanup-contained-changed-gitlink.oca-dev-local-verified)" ]
+[ -z "$(git -C "$cleanup_contained_changed" status --short --untracked-files=no --ignore-submodules=untracked)" ]
+[ -z "$(git -C "$cleanup_contained_submodule" status --short --untracked-files=no)" ]
+[ -z "$(git -C "$cleanup_contained_submodule" for-each-ref --format='%(refname)' refs/agent-workflow/origin-heads)" ]
 
 new_lifecycle_repo() {
   local name="$1"

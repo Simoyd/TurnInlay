@@ -99,6 +99,11 @@ Assert-True (-not $workflowCommonText.Contains('rev-parse", "--verify", "--quiet
 Assert-True ($workflowCommonText.Contains('Assert-WorkflowCleanupOperationState $repoRoot "$Stage-operation-state"')) "Direct Live Smoke cleanup must consume the aggregate operation predicate before deletion."
 Assert-True ($workflowCommonText.Contains('Assert-WorkflowCleanupOperationState $TaskRoot "cleanup-worktree-operation-state"')) "Direct worktree removal must consume the aggregate operation predicate before normal removal."
 Assert-True ($workflowCommonText.Contains('Assert-WorkflowCleanupOperationState $TaskRoot "cleanup-worktree-force-operation-state"')) "Guarded force removal must reconsume the aggregate operation predicate."
+$outcomeStart = $workflowCommonText.IndexOf("function Get-WorkflowWorktreeRemovalOutcome", [System.StringComparison]::Ordinal)
+$outcomeEnd = $workflowCommonText.IndexOf("function Remove-WorkflowTaskWorktree", $outcomeStart, [System.StringComparison]::Ordinal)
+Assert-True ($outcomeStart -ge 0 -and $outcomeEnd -gt $outcomeStart) "PowerShell removal-outcome source boundary was not found."
+$outcomeText = $workflowCommonText.Substring($outcomeStart, $outcomeEnd - $outcomeStart)
+Assert-True (-not $outcomeText.Contains('"worktree", "prune"')) "Removal-outcome inspection must not prune absent registered worktree metadata."
 
 $mergeCloseoutText = Get-Content -LiteralPath (Join-Path $repoRoot "scripts/agent-merge-to-dev.ps1") -Raw
 $fastPathText = Get-Content -LiteralPath (Join-Path $repoRoot "scripts/agent-merge-to-dev-fastpath.ps1") -Raw
@@ -106,6 +111,10 @@ $recoveryText = Get-Content -LiteralPath (Join-Path $repoRoot "scripts/agent-rec
 Assert-True ($mergeCloseoutText.Contains('Assert-WorkflowCleanupOperationState $TaskRoot "cleanup-operation-state"')) "Normal operator closeout must consume aggregate parent/submodule operation state before cleanup."
 Assert-True ($fastPathText.Contains('Assert-WorkflowCleanupOperationState $TaskRoot "cleanup-operation-state"')) "Fast-path operator closeout must consume aggregate parent/submodule operation state before cleanup."
 Assert-True ($recoveryText.Contains('Assert-WorkflowCleanupOperationState $Root "recovery-operation-state"')) "Recovery closeout must consume aggregate parent/submodule operation state before cleanup."
+$recoveryRemovalIndex = $recoveryText.IndexOf('$removal = Remove-WorkflowTaskWorktree $Root $CoordinatorRoot $hadInitializedSubmodule', [System.StringComparison]::Ordinal)
+$recoveryPruneIndex = $recoveryText.IndexOf('Invoke-WorkflowGit @("worktree", "prune")', [System.StringComparison]::Ordinal)
+Assert-True ($recoveryRemovalIndex -ge 0 -and $recoveryPruneIndex -gt $recoveryRemovalIndex) "Recovery may prune only after the guarded worktree-removal route."
+Assert-True ($recoveryText.Contains("verifying prior Git-managed removal postconditions without pruning")) "Absent-path recovery must report non-pruning postcondition inspection."
 
 $ciWorkflowText = Get-Content -LiteralPath (Join-Path $repoRoot ".github/workflows/ci.yml") -Raw
 Assert-True ($ciWorkflowText.Contains("./scripts/dotnet-test-measured.ps1 OpenCodeAvalonia.sln")) "Windows manual CI must route the fast suite through the bounded measured PowerShell wrapper."
@@ -843,6 +852,12 @@ try {
     Assert-True (-not $residualOutcome.StillRegistered) "Unregistered physical residual was incorrectly reported as registered."
     Remove-Item -LiteralPath $residualRoot
 
+    $alreadyAbsentRoot = Join-Path $cleanupWorktreeParent "already-absent"
+    $alreadyAbsentOutcome = Get-WorkflowWorktreeRemovalOutcome $successfulGitResult $alreadyAbsentRoot $cleanupSuperproject $false
+    Assert-True $alreadyAbsentOutcome.Removed "An absent path with no retained registration was not classified as a completed prior guarded removal."
+    Assert-True ($alreadyAbsentOutcome.PathStillExists -eq $false) "Absent unregistered outcome incorrectly reported a physical path."
+    Assert-True ($alreadyAbsentOutcome.StillRegistered -eq $false) "Absent unregistered outcome incorrectly reported retained registration."
+
     $initializedLockedRoot = Join-Path $cleanupWorktreeParent "initialized-locked"
     Invoke-TestGit $cleanupSuperproject @("worktree", "add", "--quiet", "-b", "ai/initialized-locked", $initializedLockedRoot) | Out-Null
     Invoke-TestGit $initializedLockedRoot @("-c", "protocol.file.allow=always", "submodule", "update", "--init", "--", "upstream/opencode") | Out-Null
@@ -878,17 +893,28 @@ try {
 
     $staleRegistrationRoot = Join-Path $cleanupWorktreeParent "stale-registration"
     Invoke-TestGit $cleanupSuperproject @("worktree", "add", "--quiet", "-b", "ai/stale-registration", $staleRegistrationRoot) | Out-Null
-    Invoke-TestGit $cleanupSuperproject @("worktree", "lock", "--reason", "workflow-test", $staleRegistrationRoot) | Out-Null
+    $staleRegistrationTip = Invoke-TestGit $staleRegistrationRoot @("rev-parse", "HEAD")
+    $staleRegistrationAdmin = Invoke-TestGit $staleRegistrationRoot @("rev-parse", "--path-format=absolute", "--git-dir")
+    $staleOperationPath = Invoke-TestGit $staleRegistrationRoot @("rev-parse", "--path-format=absolute", "--git-path", "rebase-merge")
+    New-Item -ItemType Directory -Path $staleOperationPath -Force | Out-Null
+    [System.IO.File]::WriteAllText((Join-Path $staleOperationPath "head-name"), "refs/heads/ai/stale-registration")
+    Get-ChildItem -LiteralPath $staleRegistrationAdmin -Force -Recurse | ForEach-Object { $_.LastWriteTimeUtc = [DateTime]::UtcNow.AddDays(-120) }
+    (Get-Item -LiteralPath $staleRegistrationAdmin).LastWriteTimeUtc = [DateTime]::UtcNow.AddDays(-120)
+    Invoke-TestGit $cleanupSuperproject @("config", "gc.worktreePruneExpire", "now") | Out-Null
     Remove-Item -LiteralPath $staleRegistrationRoot -Recurse -Force
     $staleRegistrationResult = Get-WorkflowWorktreeRemovalOutcome $successfulGitResult $staleRegistrationRoot $cleanupSuperproject $false
     Assert-True (-not $staleRegistrationResult.Removed) "An absent path with retained worktree registration was incorrectly classified as removed."
     Assert-True ($staleRegistrationResult.PathStillExists -eq $false) "Stale-registration fixture unexpectedly retained its physical path."
-    Assert-True $staleRegistrationResult.StillRegistered "Locked stale worktree registration was unexpectedly pruned."
+    Assert-True $staleRegistrationResult.StillRegistered "Aged operation-bearing worktree registration was unexpectedly pruned."
+    Assert-True (Test-Path -LiteralPath $staleOperationPath) "Absent-path outcome inspection removed recognized operation provenance."
+    Assert-True (Test-WorkflowRegisteredWorktree $cleanupSuperproject $staleRegistrationRoot) "Absent-path outcome inspection removed worktree registration."
+    Assert-True (Test-WorkflowGitSuccess @("show-ref", "--verify", "--quiet", "refs/heads/ai/stale-registration") $cleanupSuperproject) "Absent-path outcome inspection removed the task branch."
+    Assert-Equal $staleRegistrationTip (Invoke-TestGit $cleanupSuperproject @("rev-parse", "refs/heads/ai/stale-registration")) "Absent-path outcome inspection changed task-branch provenance."
     Assert-Throws {
         Complete-WorkflowTaskWorktreeRemovalAttempt $staleRegistrationResult $staleRegistrationRoot $cleanupSuperproject $cleanupWorktreeParent "cleanup-worktree-remove" $cleanupSubmoduleSource | Out-Null
     } "Stale worktree registration must block cleanup completion and branch deletion."
-    Invoke-TestGit $cleanupSuperproject @("worktree", "unlock", $staleRegistrationRoot) | Out-Null
     Invoke-TestGit $cleanupSuperproject @("worktree", "prune", "--expire", "now") | Out-Null
+    Invoke-TestGit $cleanupSuperproject @("config", "--unset-all", "gc.worktreePruneExpire") | Out-Null
 
     $forceIneligibleRoot = Join-Path $cleanupWorktreeParent "force-ineligible"
     Invoke-TestGit $cleanupSuperproject @("worktree", "add", "--quiet", "-b", "ai/force-ineligible", $forceIneligibleRoot) | Out-Null

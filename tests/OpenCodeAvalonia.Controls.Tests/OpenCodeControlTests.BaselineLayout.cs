@@ -42,7 +42,7 @@ public sealed partial class OpenCodeControlTests
             };
 
             window.Show();
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
             FlyoutBase.ShowAttachedFlyout(control.FindControl<Button>("SessionMenuButton")!);
             await WaitForLayoutAsync(2);
 
@@ -528,7 +528,7 @@ public sealed partial class OpenCodeControlTests
             };
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
             await WaitForLayoutAsync(2);
 
             var panel = control.FindControl<Button>("TaskProgressPanel");
@@ -773,14 +773,14 @@ public sealed partial class OpenCodeControlTests
             };
 
             window.Show();
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             var title = control.FindControl<TextBlock>("HeaderTitleTextBlock");
             Assert.NotNull(title);
             Assert.Equal("Inspect Repository Setup", title!.Text);
 
             fakeSession.UpdateTitle("Generated Build Fix Title");
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             Assert.Equal("Generated Build Fix Title", title.Text);
 
@@ -810,14 +810,14 @@ public sealed partial class OpenCodeControlTests
             };
 
             window.Show();
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             var title = control.FindControl<TextBlock>("HeaderTitleTextBlock");
             Assert.NotNull(title);
             Assert.Equal("Pinned Host Title", title!.Text);
 
             fakeSession.UpdateTitle("Another Generated Title");
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             Assert.Equal("Pinned Host Title", title.Text);
 
@@ -851,7 +851,7 @@ public sealed partial class OpenCodeControlTests
             };
 
             window.Show();
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             var toolbarPresenter = control.FindControl<ContentPresenter>("ToolbarPresenter");
             var detailPresenter = control.FindControl<ContentPresenter>("ToolbarDetailPresenter");
@@ -1331,7 +1331,7 @@ public sealed partial class OpenCodeControlTests
             };
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             var runTargetButton = control.FindControl<Button>("RunTargetButton");
             Assert.NotNull(runTargetButton);
@@ -1353,7 +1353,7 @@ public sealed partial class OpenCodeControlTests
             var anthropicProvider = ((IEnumerable<object>)providerPicker.ItemsSource!)
                 .Single(item => ReadProperty<string>(item, "ProviderId") == "anthropic");
             providerPicker.SelectedItem = anthropicProvider;
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             Assert.Equal("anthropic", fakeSession.Capabilities.CurrentModel!.ProviderId);
             var filteredModels = ((IEnumerable<object>)modelPicker.ItemsSource!).ToArray();
@@ -1414,7 +1414,7 @@ public sealed partial class OpenCodeControlTests
             };
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             var runTargetButton = control.FindControl<Button>("RunTargetButton");
             Assert.NotNull(runTargetButton);
@@ -1475,7 +1475,7 @@ public sealed partial class OpenCodeControlTests
             };
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             var runTargetButton = control.FindControl<Button>("RunTargetButton");
             Assert.NotNull(runTargetButton);
@@ -1529,7 +1529,7 @@ public sealed partial class OpenCodeControlTests
             };
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             var runTargetButton = control.FindControl<Button>("RunTargetButton");
             Assert.NotNull(runTargetButton);
@@ -1589,7 +1589,7 @@ public sealed partial class OpenCodeControlTests
             };
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             var runTargetButton = control.FindControl<Button>("RunTargetButton");
             Assert.NotNull(runTargetButton);
@@ -1646,7 +1646,7 @@ public sealed partial class OpenCodeControlTests
             };
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             var runTargetButton = control.FindControl<Button>("RunTargetButton");
             Assert.NotNull(runTargetButton);
@@ -1722,7 +1722,7 @@ public sealed partial class OpenCodeControlTests
             };
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             var runTargetButton = control.FindControl<Button>("RunTargetButton");
             Assert.NotNull(runTargetButton);
@@ -1784,7 +1784,7 @@ public sealed partial class OpenCodeControlTests
             };
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             var runTargetButton = control.FindControl<Button>("RunTargetButton");
             Assert.NotNull(runTargetButton);

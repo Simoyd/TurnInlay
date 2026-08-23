@@ -342,7 +342,7 @@ public sealed partial class OpenCodeControlTests
             }
             await WaitUntilAsync(() => copy.IsFocused, TimeSpan.FromSeconds(2));
             copy.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await Task.Delay(25);
+            await WaitForLayoutAsync(4);
             Assert.True(reasoning.IsExpanded);
             Assert.NotNull(window.Clipboard);
             Assert.Equal(source, await window.Clipboard!.TryGetTextAsync());

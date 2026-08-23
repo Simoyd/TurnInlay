@@ -459,25 +459,6 @@ function Get-WorkflowWorktreeRemovalOutcome {
     }
     $stillRegistered = $registration.Registered
 
-    if ($pathStillExists -eq $false -and $registration.Succeeded -and $stillRegistered) {
-        try {
-            $git = Resolve-WorkflowGit
-            $pruneResult = Invoke-WorkflowNativeResult $git @("-c", "core.safecrlf=false", "worktree", "prune") $CoordinatorRoot
-            if ($pruneResult.ExitCode -ne 0) {
-                $inspectionErrors += "Command '$($pruneResult.Command)' exited $($pruneResult.ExitCode): $($pruneResult.Output)"
-            }
-        }
-        catch {
-            $inspectionErrors += $_.Exception.Message
-        }
-
-        $registration = Get-WorkflowRegisteredWorktreeState $CoordinatorRoot $TaskRoot
-        if (-not $registration.Succeeded) {
-            $inspectionErrors += $registration.Error
-        }
-        $stillRegistered = $registration.Registered
-    }
-
     return [pscustomobject]@{
         Removed = ($inspectionErrors.Count -eq 0 -and $pathStillExists -eq $false -and $registration.Succeeded -and $stillRegistered -eq $false)
         UsedForce = $UsedForce

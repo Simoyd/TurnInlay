@@ -44,7 +44,7 @@ public sealed partial class OpenCodeControlTests
             var window = CreateSelectableTextWindow(block);
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
             await WaitForLayoutAsync(3);
 
             Assert.Null(block.Text);
@@ -83,7 +83,7 @@ public sealed partial class OpenCodeControlTests
             var window = CreateSelectableTextWindow(block);
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
             await WaitForLayoutAsync(3);
 
             var runs = block.Inlines!.OfType<Run>().ToArray();
@@ -160,7 +160,7 @@ public sealed partial class OpenCodeControlTests
             var window = CreateSelectableTextWindow(block);
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
             await WaitForLayoutAsync(3);
 
             Assert.Empty(block.GetSourceGapVisualHeightsForTesting());
@@ -217,7 +217,7 @@ public sealed partial class OpenCodeControlTests
             var window = CreateSelectableTextWindow(block);
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
             await WaitForLayoutAsync(3);
 
             Assert.Empty(block.GetSourceGapVisualHeightsForTesting());
@@ -276,7 +276,7 @@ public sealed partial class OpenCodeControlTests
             var window = CreateSelectableTextWindow(block);
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
             await WaitForLayoutAsync(3);
 
             Assert.Equal([9], block.GetSourceGapVisualHeightsForTesting().Select(static value => (int)Math.Round(value)).ToArray());
@@ -315,7 +315,7 @@ public sealed partial class OpenCodeControlTests
             var window = CreateSelectableTextWindow(block);
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
             await WaitForLayoutAsync(3);
 
             var visualGaps = block.GetVisualGapHeightsForTesting();
@@ -380,7 +380,7 @@ public sealed partial class OpenCodeControlTests
             var window = CreateSelectableTextWindow(block);
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
             await WaitForLayoutAsync(3);
 
             Assert.Equal(OpenCodeMarkdownVisualSpacing.HeadingLineHeight, block.LineHeight);
@@ -412,7 +412,7 @@ public sealed partial class OpenCodeControlTests
             var window = CreateSelectableTextWindow(block);
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
             await WaitForLayoutAsync(3);
 
             Assert.Equal(OpenCodeMarkdownVisualSpacing.HeadingLineHeight, island.RichProseLineHeight);
@@ -438,7 +438,7 @@ public sealed partial class OpenCodeControlTests
             var window = CreateSelectableTextWindow(block);
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
             await WaitForLayoutAsync(3);
 
             Assert.Equal([9], block.GetSourceGapVisualHeightsForTesting().Select(static value => (int)Math.Round(value)).ToArray());
@@ -468,7 +468,7 @@ public sealed partial class OpenCodeControlTests
             var window = CreateSelectableTextWindow(block);
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
             await WaitForLayoutAsync(3);
 
             var runs = block.Inlines!.OfType<Run>().ToArray();
@@ -495,7 +495,7 @@ public sealed partial class OpenCodeControlTests
             var window = CreateSelectableTextWindow(block);
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
             await WaitForLayoutAsync(3);
 
             Assert.True(block.TextLayout.TextLines.Count > 2, $"Expected wrapped H1 plus body lines. Lines={FormatLineMetrics(block)}.");
@@ -552,7 +552,7 @@ public sealed partial class OpenCodeControlTests
             var window = CreateSelectableTextWindow(block);
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
             await WaitForLayoutAsync(3);
 
             Assert.Null(block.Text);
@@ -616,7 +616,7 @@ public sealed partial class OpenCodeControlTests
             var window = CreateSelectableTextWindow(block);
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
             await WaitForLayoutAsync(3);
 
             const string expectedText = "Plain link label tail.";
@@ -677,7 +677,7 @@ public sealed partial class OpenCodeControlTests
             var window = CreateSelectableTextWindow(block);
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
             await WaitForLayoutAsync(3);
 
             const string expectedText = "Alpha same filler words force wrap before same tail";
@@ -741,7 +741,7 @@ public sealed partial class OpenCodeControlTests
             var window = CreateSelectableTextWindow(block);
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
             await WaitForLayoutAsync(3);
 
             Assert.Equal("First\nSecond", NormalizeNewlines(ReadSelectableText(block)));
@@ -838,7 +838,7 @@ public sealed partial class OpenCodeControlTests
             };
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
             await WaitForLayoutAsync(3);
 
             var startIndex = expectedText.IndexOf("This paragraph", StringComparison.Ordinal);
@@ -887,7 +887,7 @@ public sealed partial class OpenCodeControlTests
             var window = CreateSelectableTextWindow(block);
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
             await WaitForLayoutAsync(3);
 
             const string expectedText = "Plain link label tail.";
@@ -931,7 +931,7 @@ public sealed partial class OpenCodeControlTests
 
             var window = CreateSelectableTextWindow(block);
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
             await WaitForLayoutAsync(3);
 
             await AssertNativeDragSelectionAsync(window, block, text, "PlainStart", "PlainEnd", expectedWrapped: true);
@@ -958,7 +958,7 @@ public sealed partial class OpenCodeControlTests
             const string text = "RichStart wraps through alpha beta gamma delta epsilon zeta eta theta RichBody continues through iota kappa lambda RichEnd tail";
             var window = CreateSelectableTextWindow(block);
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
             await WaitForLayoutAsync(3);
 
             await AssertNativeDragSelectionAsync(window, block, text, "RichStart", "RichEnd", expectedWrapped: true);
@@ -985,7 +985,7 @@ public sealed partial class OpenCodeControlTests
             const string text = "HeadKey BodyAlpha wraps through beta gamma delta epsilon zeta eta theta BodyOmega tail";
             var window = CreateSelectableTextWindow(block);
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
             await WaitForLayoutAsync(3);
 
             await AssertNativeDragSelectionAsync(window, block, text, "HeadKey", "BodyOmega", expectedWrapped: true);
@@ -1012,7 +1012,7 @@ public sealed partial class OpenCodeControlTests
             const string text = "BigHead BigBody wraps through beta gamma delta epsilon zeta eta theta BigOmega tail";
             var window = CreateSelectableTextWindow(block);
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
             await WaitForLayoutAsync(3);
 
             await AssertNativeDragSelectionAsync(window, block, text, "BigHead", "BigOmega", expectedWrapped: true);
@@ -1041,7 +1041,7 @@ public sealed partial class OpenCodeControlTests
             const string text = "• ListAlpha wraps through beta gamma delta epsilon zeta eta theta ListOmega tail";
             var window = CreateSelectableTextWindow(block);
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
             await WaitForLayoutAsync(3);
 
             await AssertNativeDragSelectionAsync(window, block, text, "•", "ListOmega", expectedWrapped: true);

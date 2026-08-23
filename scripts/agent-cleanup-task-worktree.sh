@@ -31,6 +31,11 @@ oca_assert_tracked_clean "$task_root"
 task_tip="$(git -C "$task_root" rev-parse HEAD)"
 git -C "$dev_root" merge-base --is-ancestor "$task_tip" dev_local \
   || oca_fail "Task tip is not contained by local dev_local."
+base="$(oca_read_required_dev_local_provenance "$task_root" "$task_branch" base)"
+oca_assert_exact_commit_identity "$task_root" "$base" "Recorded task base"
+git -C "$task_root" merge-base --is-ancestor "$base" "$task_tip" \
+  || oca_fail "Task tip does not descend from its recorded dev_local allocation base."
+oca_assert_final_gitlink_unchanged "$task_root" "$base" "$task_tip"
 
 submodule_root=""
 had_initialized_submodule=no

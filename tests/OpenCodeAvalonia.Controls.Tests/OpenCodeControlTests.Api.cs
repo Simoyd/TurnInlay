@@ -305,7 +305,7 @@ public sealed partial class OpenCodeControlTests
 
             var firstWindow = new Window { Content = control };
             firstWindow.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
             Assert.Same(control, session.TranscriptPresentationOwner);
             Assert.Equal(1, session.TranscriptPresentationAttachCallCount);
 
@@ -313,20 +313,20 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal(OpenCodeCompactionRegionBodyStatus.Complete, session.SelectedCompactionRegion.Status);
 
             firstWindow.Content = null;
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
             Assert.Null(session.TranscriptPresentationOwner);
             Assert.Equal(1, session.TranscriptPresentationDetachCallCount);
             Assert.Equal(OpenCodeCompactionRegionBodyStatus.None, session.SelectedCompactionRegion.Status);
 
             var secondWindow = new Window { Content = control };
             secondWindow.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
             Assert.Same(control, session.TranscriptPresentationOwner);
             Assert.Equal(2, session.TranscriptPresentationAttachCallCount);
 
             secondWindow.Close();
             firstWindow.Close();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
             Assert.Null(session.TranscriptPresentationOwner);
             Assert.Equal(2, session.TranscriptPresentationDetachCallCount);
             await session.DisposeAsync();
@@ -479,7 +479,7 @@ public sealed partial class OpenCodeControlTests
                 ChildSessions = [child],
             };
             session.RaiseChanged(OpenCodeSessionChangeKind.Children);
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             var published = Assert.Single(observed.Where(items => items.Count == 1));
             Assert.Same(child, Assert.Single(published));
@@ -504,14 +504,14 @@ public sealed partial class OpenCodeControlTests
                 ChildSessions = [new OpenCodeSessionReference("child-1", "parent-1", "Old", null, "agent-a", new OpenCodeModelSelection("provider", "model-a"), "msg-1", null)],
             };
             session.RaiseChanged(OpenCodeSessionChangeKind.Children);
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             session.Capabilities = session.Capabilities with
             {
                 ChildSessions = [new OpenCodeSessionReference("child-1", "parent-1", "New", null, "agent-b", new OpenCodeModelSelection("provider", "model-b"), "msg-1", null)],
             };
             session.RaiseChanged(OpenCodeSessionChangeKind.Children);
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             Assert.Equal(2, observed.Count(items => items.Count == 1));
             var latest = Assert.Single(observed.Last());
@@ -598,7 +598,7 @@ public sealed partial class OpenCodeControlTests
 
             session.ChildTaskLifecycles = [lifecycle];
             session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             var published = Assert.Single(observed.Where(items => items.Count == 1));
             Assert.Same(lifecycle, Assert.Single(published));
@@ -626,7 +626,7 @@ public sealed partial class OpenCodeControlTests
 
             session.ChildTaskLifecycles = lifecycles;
             session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             var published = Assert.Single(observed.Where(items => items.Count == 3));
             Assert.Equal(["child-1", "child-2", "child-3"], published.Select(item => item.ChildSession.SessionId).ToArray());
@@ -650,11 +650,11 @@ public sealed partial class OpenCodeControlTests
 
             session.ChildTaskLifecycles = [lifecycle];
             session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             session.ChildTaskLifecycles = [lifecycle with { Timestamp = lifecycle.Timestamp.AddSeconds(30) }];
             session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             Assert.Equal(1, observed.Count(items => items.Count == 1));
             Assert.Equal(lifecycle.Timestamp, Assert.Single(control.ChildTaskLifecycles).Timestamp);
@@ -676,7 +676,7 @@ public sealed partial class OpenCodeControlTests
 
             session.ChildTaskLifecycles = [lifecycle];
             session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             var propertySnapshot = control.ChildTaskLifecycles;
             Assert.NotNull(eventSnapshot);
@@ -713,21 +713,21 @@ public sealed partial class OpenCodeControlTests
 
             session.Messages = [CreateTaskMessage("msg-task", "tool-1", OpenCodeToolStatus.Running, "Explore", "{\"prompt\":\"inspect\"}", null, null)];
             session.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
             Assert.Empty(started);
             Assert.Empty(control.SessionBoundTasks);
 
             session.Messages = [CreateTaskMessage("msg-task", "tool-1", OpenCodeToolStatus.Pending, "Explore", "{\"prompt\":\"inspect\"}", null, null)];
             session.ChildTaskLifecycles = [runningLifecycle with { Status = OpenCodeToolStatus.Pending }];
             session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
             Assert.Empty(started);
             Assert.Equal(OpenCodeToolStatus.Pending, Assert.Single(control.SessionBoundTasks).Status);
 
             session.Messages = [CreateTaskMessage("msg-task", "tool-1", OpenCodeToolStatus.Running, "Explore", "{\"prompt\":\"inspect\"}", null, null)];
             session.ChildTaskLifecycles = [runningLifecycle];
             session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             var startedTask = Assert.Single(started);
             Assert.Equal("parent-1", startedTask.ParentSessionId);
@@ -741,7 +741,7 @@ public sealed partial class OpenCodeControlTests
             session.Messages = [CreateTaskMessage("msg-task", "tool-1", OpenCodeToolStatus.Completed, "Explore", "{\"prompt\":\"inspect\"}", "done", null)];
             session.ChildTaskLifecycles = [runningLifecycle with { Status = OpenCodeToolStatus.Completed }];
             session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             var finishedTask = Assert.Single(finished);
             Assert.Equal(OpenCodeToolStatus.Completed, finishedTask.Status);
@@ -769,7 +769,7 @@ public sealed partial class OpenCodeControlTests
             control.TaskFinished += (_, args) => finished.Add(args.Task);
             control.Session = session;
             session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             Assert.Empty(started);
             Assert.Equal(OpenCodeToolStatus.Pending, Assert.Single(control.SessionBoundTasks).Status);
@@ -793,7 +793,7 @@ public sealed partial class OpenCodeControlTests
                 },
             ];
             session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             Assert.Empty(started);
             Assert.Empty(finished);
@@ -806,7 +806,7 @@ public sealed partial class OpenCodeControlTests
             SetAnyProperty(authorizedLifecycle, "InvocationActivityAuthorized", true);
             session.ChildTaskLifecycles = [authorizedLifecycle];
             session.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             var authorized = Assert.Single(control.SessionBoundTasks);
             Assert.Equal(summary, authorized.ActivitySummary);
@@ -832,7 +832,7 @@ public sealed partial class OpenCodeControlTests
             session.Messages = [CreateTaskMessage("msg-task", "tool-1", OpenCodeToolStatus.Running, "Work", "input", null, null)];
             session.ChildTaskLifecycles = [running];
             session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             session.Messages = [CreateTaskMessage("msg-task", "tool-1", OpenCodeToolStatus.Completed, "Work", "input", "done", null)];
             session.ChildTaskLifecycles =
@@ -846,7 +846,7 @@ public sealed partial class OpenCodeControlTests
                 },
             ];
             session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             Assert.Single(started);
             var completed = Assert.Single(finished);
@@ -878,7 +878,7 @@ public sealed partial class OpenCodeControlTests
                     [new OpenCodeChildSessionMessagePart(new OpenCodeSessionReference(sentinel, "parent-1", null, null, null, null, null, null))]),
             ];
             var control = new OpenCodeControl { Session = session };
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             var diagnostics = await control.ExportDiagnosticSnapshotAsync(new OpenCodeDiagnosticCaptureOptions());
             var childPart = Assert.Single(Assert.Single(diagnostics.Messages).Parts);
@@ -921,7 +921,7 @@ public sealed partial class OpenCodeControlTests
             control.TaskStarted += (_, args) => started.Add(args.Task);
             control.Session = session;
             session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             var exact = Assert.Single(control.SessionBoundTasks);
             Assert.True(exact.CanNavigate);
@@ -930,22 +930,22 @@ public sealed partial class OpenCodeControlTests
 
             session.ChildTaskLifecycles = [lifecycle with { Authority = OpenCodeTaskBindingAuthority.Inferred }];
             session.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
             Assert.Empty(control.SessionBoundTasks);
 
             session.ChildTaskLifecycles = [lifecycle with { OriginBackground = true }];
             session.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
             Assert.Empty(control.SessionBoundTasks);
 
             session.ChildTaskLifecycles = [lifecycle with { InputClassification = OpenCodeTaskInputClassification.Supplied }];
             session.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
             Assert.Empty(control.SessionBoundTasks);
 
             session.ChildTaskLifecycles = [lifecycle with { InputClassification = OpenCodeTaskInputClassification.Unknown }];
             session.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
             Assert.Equal(OpenCodeTaskInputClassification.Fresh, Assert.Single(control.SessionBoundTasks).InputClassification);
 
             session.Messages =
@@ -964,7 +964,7 @@ public sealed partial class OpenCodeControlTests
             ];
             session.ChildTaskLifecycles = [lifecycle with { InputAgentProvenance = OpenCodeTaskInputAgentProvenance.Malformed }];
             session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
             Assert.Empty(control.SessionBoundTasks);
 
             await control.ResetAsync();
@@ -1053,12 +1053,12 @@ public sealed partial class OpenCodeControlTests
             session.Messages = [CreateTaskMessage("msg-task", "tool-1", OpenCodeToolStatus.Running, "First", "input", null, null)];
             session.ChildTaskLifecycles = [lifecycle];
             session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             session.Messages = [CreateTaskMessage("msg-task", "tool-1", OpenCodeToolStatus.Running, "Second", "input", null, null)];
             session.ChildTaskLifecycles = [lifecycle with { ChildSession = child with { Title = "Child updated" } }];
             session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             Assert.Single(started);
             Assert.Equal("Second", Assert.Single(control.SessionBoundTasks).Title);
@@ -1084,22 +1084,22 @@ public sealed partial class OpenCodeControlTests
             session.Messages = [CreateTaskMessage("msg-task", "tool-1", OpenCodeToolStatus.Running, "First", "input", null, null)];
             session.ChildTaskLifecycles = [lifecycle];
             session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             session.ChildTaskLifecycles = [];
             session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
             Assert.Empty(control.SessionBoundTasks);
 
             session.Messages = [CreateTaskMessage("msg-task", "tool-1", OpenCodeToolStatus.Running, "Restored", "input", null, null)];
             session.ChildTaskLifecycles = [lifecycle with { ChildSession = child with { Title = "Child restored" } }];
             session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             session.Messages = [CreateTaskMessage("msg-task", "tool-1", OpenCodeToolStatus.Completed, "Restored", "input", "done", null)];
             session.ChildTaskLifecycles = [lifecycle with { Status = OpenCodeToolStatus.Completed }];
             session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             Assert.Single(started);
             Assert.Single(finished);
@@ -1132,7 +1132,7 @@ public sealed partial class OpenCodeControlTests
                 CreateExactTaskLifecycle(childFirstInTranscript, "parent-1", "msg-z", "tool-z", OpenCodeToolStatus.Running, timestamp),
             ];
             session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             Assert.Equal(["child-first", "child-later"], control.SessionBoundTasks.Select(task => task.ChildSession.SessionId).ToArray());
             Assert.Equal(["child-first", "child-later"], started.Select(task => task.ChildSession.SessionId).ToArray());
@@ -1199,7 +1199,7 @@ public sealed partial class OpenCodeControlTests
             };
 
             var control = new OpenCodeControl { Session = session };
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             var viewModel = Assert.IsType<OpenCodeControlViewModel>(control.DataContext);
             Assert.Empty(control.SessionBoundTasks);
@@ -1234,7 +1234,7 @@ public sealed partial class OpenCodeControlTests
             };
 
             var control = new OpenCodeControl { Session = session };
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             var viewModel = Assert.IsType<OpenCodeControlViewModel>(control.DataContext);
             var publicTask = Assert.Single(control.SessionBoundTasks);
@@ -1267,7 +1267,7 @@ public sealed partial class OpenCodeControlTests
                 ChildSessions = [running.Child, completed.Child, errored.Child, rawOnly],
             };
             var control = new OpenCodeControl { Session = session };
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             var viewModel = Assert.IsType<OpenCodeControlViewModel>(control.DataContext);
             Assert.Equal(["child-1", "child-2", "child-3", "child-raw"], control.ChildSessions.Select(reference => reference.SessionId).Order(StringComparer.Ordinal).ToArray());
@@ -1297,7 +1297,7 @@ public sealed partial class OpenCodeControlTests
                 ChildSessions = [running.Child],
             };
             var control = new OpenCodeControl { Session = session };
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             var viewModel = Assert.IsType<OpenCodeControlViewModel>(control.DataContext);
             Assert.Equal("child-1", Assert.Single(viewModel.ActiveToolActivityChips).ChildSession!.SessionId);
@@ -1305,7 +1305,7 @@ public sealed partial class OpenCodeControlTests
             session.Messages = [CreateTaskMessage("msg-task-1", "tool-task-1", OpenCodeToolStatus.Completed, "Running child", "input-1", "done", null)];
             session.ChildTaskLifecycles = [running.Lifecycle with { Status = OpenCodeToolStatus.Completed }];
             session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             Assert.Empty(viewModel.ActiveToolActivityChips);
             Assert.Equal(["child-1"], control.ChildSessions.Select(reference => reference.SessionId).ToArray());
@@ -1335,7 +1335,7 @@ public sealed partial class OpenCodeControlTests
                 Content = control,
             };
             window.Show();
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
             await OpenSessionMenuAsync(control);
 
             var viewModel = Assert.IsType<OpenCodeControlViewModel>(control.DataContext);
@@ -1368,7 +1368,7 @@ public sealed partial class OpenCodeControlTests
             control.SessionNavigationRequested += (_, args) => request = args.Request;
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
             await OpenSessionMenuAsync(control);
 
             var items = control.FindControl<ItemsControl>("ToolActivityItems");
@@ -1377,7 +1377,7 @@ public sealed partial class OpenCodeControlTests
             Assert.True(chip.CanOpenChildSession);
             var open = new Button { CommandParameter = chip.ChildSession };
             InvokeNonPublicHandler(control, "OnChildSessionClick", open, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             Assert.NotNull(request);
             Assert.Equal("child-1", request!.Target.SessionId);
@@ -1399,7 +1399,7 @@ public sealed partial class OpenCodeControlTests
             var control = new OpenCodeControl { Session = session };
             OpenCodeSessionNavigationRequest? request = null;
             control.SessionNavigationRequested += (_, args) => request = args.Request;
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             var viewModel = Assert.IsType<OpenCodeControlViewModel>(control.DataContext);
             var chip = Assert.Single(viewModel.ActiveToolActivityChips);
@@ -1430,7 +1430,7 @@ public sealed partial class OpenCodeControlTests
                 ChildSessions = [child],
             };
             var control = new OpenCodeControl { Session = session };
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             var viewModel = Assert.IsType<OpenCodeControlViewModel>(control.DataContext);
             Assert.Empty(control.SessionBoundTasks);
@@ -1462,7 +1462,7 @@ public sealed partial class OpenCodeControlTests
                 },
             ]);
             var control = new OpenCodeControl { Session = session };
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             var viewModel = Assert.IsType<OpenCodeControlViewModel>(control.DataContext);
             Assert.Equal(2, viewModel.ActiveToolActivityChips.Count);
@@ -1480,7 +1480,7 @@ public sealed partial class OpenCodeControlTests
         {
             var session = FakeSession.CreateToolOnlyTranscript(OpenCodeToolStatus.Running);
             var control = new OpenCodeControl { Session = session };
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             var viewModel = Assert.IsType<OpenCodeControlViewModel>(control.DataContext);
             var chip = Assert.Single(viewModel.ActiveToolActivityChips);
@@ -1501,7 +1501,7 @@ public sealed partial class OpenCodeControlTests
             var session = FakeSession.CreateReady("parent-1");
             session.Messages = [running.Message];
             var control = new OpenCodeControl { Session = session };
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             var viewModel = Assert.IsType<OpenCodeControlViewModel>(control.DataContext);
             Assert.False(Assert.Single(viewModel.ActiveToolActivityChips).CanOpenChildSession);
@@ -1513,7 +1513,7 @@ public sealed partial class OpenCodeControlTests
                 ChildSessions = [running.Child],
             };
             session.RaiseChanged(OpenCodeSessionChangeKind.Children);
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             var chip = Assert.Single(viewModel.ActiveToolActivityChips);
             Assert.True(chip.CanOpenChildSession);
@@ -1521,7 +1521,7 @@ public sealed partial class OpenCodeControlTests
 
             session.ChildTaskLifecycles = [];
             session.RaiseChanged(OpenCodeSessionChangeKind.Children);
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             chip = Assert.Single(viewModel.ActiveToolActivityChips);
             Assert.False(chip.CanOpenChildSession);
@@ -1688,7 +1688,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Content = control, Width = 900, Height = 700 };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             Assert.False(IsEffectivelyVisible(control.FindControl<TextBox>("ComposerTextBox")!));
             Assert.False(IsEffectivelyVisible(control.FindControl<Button>("AttachButton")!));
@@ -1723,7 +1723,7 @@ public sealed partial class OpenCodeControlTests
             var approvalWindow = new Window { Content = approvalControl, Width = 900, Height = 700 };
 
             approvalWindow.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             Assert.False(IsEffectivelyVisible(approvalControl.FindControl<TextBox>("ComposerTextBox")!));
             Assert.True(IsEffectivelyVisible(approvalControl.FindControl<Border>("ApprovalCard")!));
@@ -1747,7 +1747,7 @@ public sealed partial class OpenCodeControlTests
             var questionWindow = new Window { Content = questionControl, Width = 900, Height = 700 };
 
             questionWindow.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             Assert.False(IsEffectivelyVisible(questionControl.FindControl<TextBox>("ComposerTextBox")!));
             Assert.True(IsEffectivelyVisible(questionControl.FindControl<Border>("QuestionCard")!));
@@ -1783,7 +1783,7 @@ public sealed partial class OpenCodeControlTests
             };
             var window = new Window { Content = control, Width = 900, Height = 700 };
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             Assert.False(IsEffectivelyVisible(control.FindControl<Border>("ApprovalCard")!));
             Assert.False(IsEffectivelyVisible(control.FindControl<Button>("ApprovalCopyDebugInfoButton")!));
@@ -1795,7 +1795,7 @@ public sealed partial class OpenCodeControlTests
             Assert.Null(session.LastApprovalDecision);
 
             session.ReplacePendingQuestion("question-monitor");
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             Assert.False(IsEffectivelyVisible(control.FindControl<Border>("QuestionCard")!));
             Assert.Equal(0, bridge.QuestionRequestCount);
@@ -1830,7 +1830,7 @@ public sealed partial class OpenCodeControlTests
             };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             Assert.True(IsEffectivelyVisible(control.FindControl<Border>("ApprovalCard")!));
             Assert.True(IsEffectivelyVisible(control.FindControl<Button>("ApprovalCopyDebugInfoButton")!));
@@ -1879,7 +1879,7 @@ public sealed partial class OpenCodeControlTests
                 }
             };
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             Assert.False(IsEffectivelyVisible(control.FindControl<Border>("ApprovalCard")!));
             Assert.False(IsEffectivelyVisible(control.FindControl<TextBox>("ComposerTextBox")!));
@@ -1937,12 +1937,12 @@ public sealed partial class OpenCodeControlTests
             var approvalControl = new OpenCodeControl { Session = approvalSession };
             var approvalWindow = new Window { Content = approvalControl, Width = 900, Height = 700 };
             approvalWindow.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             Assert.True(IsEffectivelyVisible(approvalControl.FindControl<Border>("ApprovalCard")!));
 
             approvalControl.InteractionMode = OpenCodeControlInteractionMode.Monitor;
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             Assert.False(IsEffectivelyVisible(approvalControl.FindControl<Border>("ApprovalCard")!));
             Assert.False(IsEffectivelyVisible(approvalControl.FindControl<TextBox>("ComposerTextBox")!));
@@ -1954,12 +1954,12 @@ public sealed partial class OpenCodeControlTests
             var questionControl = new OpenCodeControl { Session = questionSession };
             var questionWindow = new Window { Content = questionControl, Width = 900, Height = 700 };
             questionWindow.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             Assert.True(IsEffectivelyVisible(questionControl.FindControl<Border>("QuestionCard")!));
 
             questionControl.InteractionMode = OpenCodeControlInteractionMode.Monitor;
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             Assert.False(IsEffectivelyVisible(questionControl.FindControl<Border>("QuestionCard")!));
             Assert.False(IsEffectivelyVisible(questionControl.FindControl<TextBox>("ComposerTextBox")!));
@@ -1990,7 +1990,7 @@ public sealed partial class OpenCodeControlTests
             approvalControl.InteractionMode = OpenCodeControlInteractionMode.Monitor;
             Assert.True(approvalBridge.LastApprovalCancellationToken.IsCancellationRequested);
             approvalBridge.CompleteApproval(new OpenCodeApprovalDecision("approval-bridge-monitor", OpenCodeApprovalReply.Once));
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             Assert.Null(approvalSession.LastApprovalDecision);
 
@@ -2009,7 +2009,7 @@ public sealed partial class OpenCodeControlTests
             questionControl.InteractionMode = OpenCodeControlInteractionMode.Monitor;
             Assert.True(questionBridge.LastQuestionCancellationToken.IsCancellationRequested);
             questionBridge.CompleteQuestion(new OpenCodeQuestionResponse("question-bridge-monitor", [["continue"]]));
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             Assert.Null(questionSession.LastQuestionResponse);
             return true;

@@ -603,7 +603,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var messages = ReadViewModelMessages(control).ToArray();
             Assert.DoesNotContain(messages, message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
@@ -641,7 +641,7 @@ public sealed partial class OpenCodeControlTests
                 new OpenCodeTodoItem("Inspect task progress", OpenCodeTodoStatus.Completed, OpenCodeTodoPriority.High),
                 new OpenCodeTodoItem("Run controls tests", OpenCodeTodoStatus.InProgress, OpenCodeTodoPriority.Medium),
             ]);
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var updatedMessages = ReadViewModelMessages(control).ToArray();
             Assert.DoesNotContain(updatedMessages, message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
@@ -686,7 +686,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
             await WaitForLayoutAsync(2);
 
             var assistant = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "msg-assistant");
@@ -736,7 +736,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var assistant = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "msg-assistant");
             var tool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(assistant)), "Tool");
@@ -783,7 +783,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var priorAssistant = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "msg-todo-old");
             var tool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(priorAssistant)), "Tool");
@@ -835,7 +835,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var messages = ReadViewModelMessages(control).ToArray();
             var genericTool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(Assert.Single(messages, message => ReadProperty<string>(message, "Id") == "msg-generic"))), "Tool");
@@ -887,14 +887,14 @@ public sealed partial class OpenCodeControlTests
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window { Width = 900, Height = 700, Content = control };
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var top = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(
                 Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "msg-top"))), "Tool");
             var workingMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-working:", StringComparison.Ordinal));
             var working = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(workingMessage)), "Working");
             InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = working }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
             var nestedMessage = Assert.Single(ReadProperty<IEnumerable<object>>(working, "Messages"));
             var nested = ReadProperty<object>(Assert.Single(ReadProperty<IEnumerable<object>>(nestedMessage, "Blocks")), "Tool");
 
@@ -937,7 +937,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var messages = ReadViewModelMessages(control).ToArray();
             Assert.DoesNotContain(messages, message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
@@ -974,7 +974,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var messages = ReadViewModelMessages(control).ToArray();
             Assert.Equal(["msg-user-1", "msg-todo-1", "msg-user-2", "msg-todo-2"], messages.Select(message => ReadProperty<string>(message, "Id")).ToArray());
@@ -1023,7 +1023,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
             Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
 
             fakeSession.Messages =
@@ -1032,13 +1032,13 @@ public sealed partial class OpenCodeControlTests
                 CreateTestMessage("msg-user-2", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Second turn")]),
             ];
             fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var staleTurnMessages = ReadViewModelMessages(control).ToArray();
             Assert.DoesNotContain(staleTurnMessages, message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
 
             fakeSession.SetTodoItemsForTest([new OpenCodeTodoItem("Fresh second-turn todo", OpenCodeTodoStatus.Pending, OpenCodeTodoPriority.Medium)]);
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
 
@@ -1071,7 +1071,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             fakeSession.Messages =
             [
@@ -1079,17 +1079,17 @@ public sealed partial class OpenCodeControlTests
                 CreateTestMessage("msg-user-2", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Second turn")]),
             ];
             fakeSession.SetTodoItemsForTest([new OpenCodeTodoItem("Second gated todo", OpenCodeTodoStatus.Pending, OpenCodeTodoPriority.Medium)]);
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
             Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
 
             control.FeatureToggles = OpenCodeFeatureToggles.Default with { ShowTaskProgress = false };
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
             Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
 
             fakeSession.Capabilities = fakeSession.Capabilities with { SupportsTaskProgress = false };
             control.FeatureToggles = OpenCodeFeatureToggles.Default;
             fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Capabilities);
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
             Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
 
             window.Close();
@@ -1120,7 +1120,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
             Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
 
             fakeSession.Messages =
@@ -1129,7 +1129,7 @@ public sealed partial class OpenCodeControlTests
                 CreateTestMessage("msg-follow-up", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Steer this run")]),
             ];
             fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var messages = ReadViewModelMessages(control).ToArray();
             var followUp = Assert.Single(messages, message => ReadProperty<string>(message, "Id") == "msg-follow-up");
@@ -1167,7 +1167,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
             Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
 
             fakeSession.SetStateForTest(OpenCodeSessionState.WaitingForTool, "Using tools");
@@ -1178,7 +1178,7 @@ public sealed partial class OpenCodeControlTests
                 CreateTestMessage("msg-todo-write", OpenCodeMessageRole.Assistant, [new OpenCodeToolMessagePart("call-todo", "todowrite", OpenCodeToolStatus.Running, "Update todos", null, null)]),
             ];
             fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var messages = ReadViewModelMessages(control).ToArray();
             Assert.DoesNotContain(messages, message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
@@ -1218,7 +1218,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var messages = ReadViewModelMessages(control).ToArray();
             Assert.DoesNotContain(messages, message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
@@ -1259,7 +1259,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var messages = ReadViewModelMessages(control).ToArray();
             Assert.Equal("msg-start", ReadProperty<string>(messages[0], "Id"));
@@ -1304,7 +1304,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var messages = ReadViewModelMessages(control).ToArray();
             var rowIds = messages.Select(message => ReadProperty<string>(message, "Id")).ToArray();
@@ -1349,12 +1349,12 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
             Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
             Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-activity:", StringComparison.Ordinal));
 
             await control.ResetAsync();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
             Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
             Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-activity:", StringComparison.Ordinal));
 
@@ -1362,7 +1362,7 @@ public sealed partial class OpenCodeControlTests
             otherSession.Messages = [CreateTestMessage("msg-other", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Other session")])];
             otherSession.Capabilities = otherSession.Capabilities with { SupportsTaskProgress = true };
             control.Session = otherSession;
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-todos:", StringComparison.Ordinal));
             Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-activity:", StringComparison.Ordinal));
@@ -1388,14 +1388,14 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
             Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-activity:", StringComparison.Ordinal));
 
             fakeSession.SetToolActivitiesForTest(
             [
                 new OpenCodeToolActivity("call-bash", "bash", OpenCodeToolStatus.Running, "Checking repo", "git status --short", DateTimeOffset.UtcNow),
             ]);
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-activity:", StringComparison.Ordinal));
 
@@ -1403,11 +1403,11 @@ public sealed partial class OpenCodeControlTests
             [
                 new OpenCodeToolActivity("call-bash", "bash", OpenCodeToolStatus.Running, "Checking repo", "dotnet test", DateTimeOffset.UtcNow.AddSeconds(1)),
             ]);
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
             Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-activity:", StringComparison.Ordinal));
 
             fakeSession.CompleteToolActivities();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
             Assert.DoesNotContain(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id").StartsWith("oca-activity:", StringComparison.Ordinal));
 
             window.Close();
@@ -1805,7 +1805,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var messages = ReadViewModelMessages(control).ToArray();
             var emptyAssistant = Assert.Single(messages, message => ReadProperty<string>(message, "Id") == "msg-empty");
@@ -1853,7 +1853,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var taskMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "msg-task");
             var taskTool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(taskMessage)), "Tool");
@@ -1867,7 +1867,7 @@ public sealed partial class OpenCodeControlTests
                 fakeSession.ChildTaskLifecycles[0] with { ChildSession = fakeSession.ChildTaskLifecycles[0].ChildSession with { SourceToolCallId = "other-call" } },
             ];
             fakeSession.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
             taskMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "msg-task");
             taskTool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(taskMessage)), "Tool");
             Assert.Equal("Tool — task: Review implementation — Running", ReadProperty<string>(taskTool, "Header"));
@@ -2493,7 +2493,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var taskMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "msg-task");
             var taskTool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(taskMessage)), "Tool");
@@ -2512,7 +2512,7 @@ public sealed partial class OpenCodeControlTests
                 [new OpenCodeSessionBoundTaskKey("parent-session", "msg-task", "call-task")] = new("bash\nhelper\u0001", OpenCodeToolStatus.Running, completeLongActivityTitle, now.AddMilliseconds(1)),
             };
             fakeSession.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             taskMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "msg-task");
             taskTool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(taskMessage)), "Tool");
@@ -2541,7 +2541,7 @@ public sealed partial class OpenCodeControlTests
                 [new OpenCodeSessionBoundTaskKey("parent-session", "msg-task", "call-task")] = new("bash", OpenCodeToolStatus.Completed, "Finished should hide", now.AddMilliseconds(2)),
             };
             fakeSession.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             taskMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "msg-task");
             taskTool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(taskMessage)), "Tool");
@@ -2557,7 +2557,7 @@ public sealed partial class OpenCodeControlTests
                 },
             };
             fakeSession.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             taskMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "msg-task");
             taskTool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(taskMessage)), "Tool");
@@ -2573,7 +2573,7 @@ public sealed partial class OpenCodeControlTests
                 },
             };
             fakeSession.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             taskMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "msg-task");
             taskTool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(taskMessage)), "Tool");
@@ -2589,7 +2589,7 @@ public sealed partial class OpenCodeControlTests
                 },
             };
             fakeSession.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             taskMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "msg-task");
             taskTool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(taskMessage)), "Tool");
@@ -2605,7 +2605,7 @@ public sealed partial class OpenCodeControlTests
                 },
             };
             fakeSession.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             taskMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "msg-task");
             taskTool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(taskMessage)), "Tool");
@@ -2641,7 +2641,7 @@ public sealed partial class OpenCodeControlTests
                 fakeSession.ChildTaskLifecycles[0] with { Status = OpenCodeToolStatus.Completed },
             ];
             fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             taskMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "msg-task");
             taskTool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(taskMessage)), "Tool");
@@ -2674,7 +2674,7 @@ public sealed partial class OpenCodeControlTests
                 ]),
             ];
             fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             taskMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == "msg-task");
             taskTool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(taskMessage)), "Tool");
@@ -2707,7 +2707,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
             var initialMessages = ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages").ToArray();
             Assert.Equal(2, initialMessages.Length);
             var archiveRow = initialMessages[0];
@@ -2724,7 +2724,7 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal(descriptor, ReadProperty<OpenCodeCompactionRegionDescriptor>(compaction, "Descriptor"));
             Assert.Empty(ReadProperty<IEnumerable<object>>(compaction, "Messages"));
             await fakeSession.SelectCompactionRegionAsync(descriptor);
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             Assert.NotNull(fakeSession.LastSelectedRegionDescriptor);
             Assert.Equal("marker-1", fakeSession.LastSelectedRegionDescriptor!.MarkerId);
@@ -2774,7 +2774,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var ids = ReadViewModelMessages(control).Select(message => ReadProperty<string>(message, "Id")).ToArray();
             Assert.Contains(visible.Id, ids);
@@ -2803,7 +2803,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
             var regionRow = ReadViewModelMessages(control).First();
             var regionBlock = Assert.Single(ReadTranscriptBlocks(regionRow));
             var summary = ReadProperty<object>(regionBlock, "CompactionSummary");
@@ -3435,7 +3435,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
             var archiveRows = ReadViewModelMessages(control).Take(2).ToArray();
             var firstSummary = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(archiveRows[0])), "CompactionSummary");
             var secondSummary = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(archiveRows[1])), "CompactionSummary");
@@ -3446,7 +3446,7 @@ public sealed partial class OpenCodeControlTests
             await WaitUntilAsync(() => fakeSession.CompactionRegionLoadCallCount == 2, TimeSpan.FromSeconds(2));
             await WaitUntilAsync(() => ReadProperty<IEnumerable<object>>(secondSummary, "Messages").Count() == 2, TimeSpan.FromSeconds(2));
             releaseFirst.TrySetResult();
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             Assert.Empty(ReadProperty<IEnumerable<object>>(firstSummary, "Messages"));
             await control.DrainPresentationAsync();
@@ -3752,7 +3752,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var messages = ReadViewModelMessages(control).ToArray();
             Assert.Equal(3, messages.Length);
@@ -3811,7 +3811,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var messages = ReadViewModelMessages(control).ToArray();
             Assert.Equal(3, messages.Length);
@@ -3838,7 +3838,7 @@ public sealed partial class OpenCodeControlTests
             Assert.DoesNotContain("intermediate tool output", visibleText);
 
             InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", new Button { CommandParameter = working }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Border>(), border =>
                 border.IsVisible
                 && AutomationProperties.GetName(border) == "Working transcript detail region");
@@ -3871,7 +3871,7 @@ public sealed partial class OpenCodeControlTests
                 string.Equals(ReadProperty<string>(detail, "Label"), "Cwd", StringComparison.Ordinal)
                 && string.Equals(ReadProperty<string>(detail, "Value"), "C:\\workspace", StringComparison.Ordinal));
             InvokeNonPublicHandler(control, "OnToolDetailToggleClick", new Button { CommandParameter = hiddenTool }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
             Assert.Contains(window.GetVisualDescendants().OfType<Button>(), button =>
                 IsEffectivelyVisible(button)
                 && AutomationProperties.GetName(button) == "Copy tool output");
@@ -3940,7 +3940,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var messages = ReadViewModelMessages(control).ToArray();
             Assert.Equal(4, messages.Length);
@@ -4015,7 +4015,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var ids = ReadViewModelMessages(control)
                 .Select(message => ReadProperty<string>(message, "Id"))
@@ -4087,7 +4087,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var followUp = ReadViewModelMessages(control).Single(message => ReadProperty<string>(message, "Id") == "msg-follow-up");
             Assert.True(ReadBoolProperty(followUp, "IsQueued"));
@@ -4132,7 +4132,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var followUp = ReadViewModelMessages(control).Single(message => ReadProperty<string>(message, "Id") == "msg-follow-up");
             Assert.True(ReadBoolProperty(followUp, "IsQueued"));
@@ -4161,7 +4161,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
             Assert.Contains("Queued", VisibleText(window));
 
             fakeSession.Messages =
@@ -4204,7 +4204,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
             Assert.Contains("Queued", VisibleText(window));
 
             fakeSession.Messages =
@@ -4258,7 +4258,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
             Assert.Contains("Queued", VisibleText(window));
 
             fakeSession.Messages =
@@ -4295,7 +4295,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var prompt = Assert.Single(ReadViewModelMessages(control));
             Assert.False(ReadBoolProperty(prompt, "IsQueued"));
@@ -4349,7 +4349,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var messages = ReadViewModelMessages(control);
             var collectionActions = new List<NotifyCollectionChangedAction>();
@@ -4365,7 +4365,7 @@ public sealed partial class OpenCodeControlTests
             await WaitUntilAsync(
                 () => ReadViewModelMessages(control).Select(message => ReadProperty<string>(message, "Id")).Any(id => id.StartsWith("oca-working:", StringComparison.Ordinal)),
                 TimeSpan.FromSeconds(2));
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var ids = ReadViewModelMessages(control).Select(message => ReadProperty<string>(message, "Id")).ToArray();
             Assert.Equal(3, ids.Length);
@@ -4426,7 +4426,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             fakeSession.Messages =
             [
@@ -4462,7 +4462,7 @@ public sealed partial class OpenCodeControlTests
                 ("msg-second-tool", OpenCodeTranscriptSemanticRowKind.Working, "msg-second-user"),
                 ("msg-second-final", OpenCodeTranscriptSemanticRowKind.Final, "msg-second-user"));
             fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Capabilities);
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var messages = ReadViewModelMessages(control).ToArray();
             var workingMessages = messages
@@ -4528,7 +4528,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var messages = ReadViewModelMessages(control).ToArray();
             var workingMessageId = Assert.Single(messages
@@ -4576,7 +4576,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var messages = ReadViewModelMessages(control).ToArray();
             Assert.Single(messages.Where(message => ReadProperty<string>(message, "Id").StartsWith("oca-working:", StringComparison.Ordinal)));
@@ -4614,7 +4614,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var messages = ReadViewModelMessages(control).ToArray();
             Assert.DoesNotContain(messages, message => ReadProperty<string>(message, "Id").StartsWith("oca-working:", StringComparison.Ordinal));
@@ -4663,7 +4663,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var messages = ReadViewModelMessages(control).ToArray();
             Assert.Equal(["msg-start", "msg-tool", "msg-final"], messages.Select(message => ReadProperty<string>(message, "Id")).ToArray());
@@ -4704,7 +4704,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var messages = ReadViewModelMessages(control).ToArray();
             Assert.Equal(2, messages.Length);
@@ -4774,7 +4774,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var visibleText = window.GetVisualDescendants()
                 .OfType<TextBlock>()
@@ -4820,7 +4820,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var visibleText = window.GetVisualDescendants()
                 .OfType<TextBlock>()
@@ -4864,7 +4864,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var messages = ReadViewModelMessages(control).ToArray();
             Assert.Equal(2, messages.Length);
@@ -4878,7 +4878,7 @@ public sealed partial class OpenCodeControlTests
 
             fakeSession.TranscriptBaseline = new OpenCodeTranscriptBaseline([]);
             fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             messages = ReadViewModelMessages(control).ToArray();
             Assert.DoesNotContain(messages, message => ReadProperty<string>(message, "Id").StartsWith("oca-compacted:", StringComparison.Ordinal));
@@ -5151,7 +5151,7 @@ public sealed partial class OpenCodeControlTests
             };
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
             await OpenSessionMenuAsync(control);
 
             var status = control.FindControl<TextBlock>("StatusTextBlock");
@@ -5183,7 +5183,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var messages = ReadViewModelMessages(control).ToArray();
             Assert.Equal(4, messages.Length);
@@ -5243,7 +5243,7 @@ public sealed partial class OpenCodeControlTests
 
             window.Show();
             await control.ImportSessionSnapshotAsync(snapshot);
-            await Task.Delay(150);
+            await WaitForLayoutAsync(4);
 
             var archiveMessage = ReadViewModelMessages(control).Single(message => ReadProperty<string>(message, "Id").StartsWith("oca-compacted:", StringComparison.Ordinal));
             var compacted = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(archiveMessage)), "CompactionSummary");
@@ -5282,21 +5282,21 @@ public sealed partial class OpenCodeControlTests
             var exportWindow = new Window { Width = 900, Height = 700, Content = exportControl };
 
             exportWindow.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var exportWorkingMessage = ReadViewModelMessages(exportControl).Single(message => ReadProperty<string>(message, "Id").StartsWith("oca-working:", StringComparison.Ordinal));
             var exportWorking = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(exportWorkingMessage)), "Working");
             InvokeNonPublicHandler(exportControl, "OnTranscriptDetailToggleClick", new Button { CommandParameter = exportWorking }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
             Assert.True(ReadProperty<bool>(exportWorking, "IsExpanded"));
             var exportNestedMessage = Assert.Single(ReadProperty<IEnumerable<object>>(exportWorking, "Messages"));
             var exportNestedTool = ReadProperty<object>(Assert.Single(ReadProperty<IEnumerable<object>>(exportNestedMessage, "Blocks")), "Tool");
             InvokeNonPublicHandler(exportControl, "OnToolDetailToggleClick", new Button { CommandParameter = exportNestedTool }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
             Assert.True(ReadProperty<bool>(exportNestedTool, "IsExpanded"));
 
             exportSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
             exportWorkingMessage = ReadViewModelMessages(exportControl).Single(message => ReadProperty<string>(message, "Id").StartsWith("oca-working:", StringComparison.Ordinal));
             exportWorking = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(exportWorkingMessage)), "Working");
             Assert.True(ReadProperty<bool>(exportWorking, "IsExpanded"));
@@ -5323,7 +5323,7 @@ public sealed partial class OpenCodeControlTests
             importWindow.Show();
             await importControl.ImportSessionSnapshotAsync(snapshot);
             importSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
-            await Task.Delay(150);
+            await WaitForLayoutAsync(4);
 
             var importedWorkingMessage = ReadViewModelMessages(importControl).Single(message => ReadProperty<string>(message, "Id").StartsWith("oca-working:", StringComparison.Ordinal));
             var importedWorking = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(importedWorkingMessage)), "Working");
@@ -5625,17 +5625,17 @@ public sealed partial class OpenCodeControlTests
             var exportControl = new OpenCodeControl { Session = exportSession };
             var exportWindow = new Window { Width = 900, Height = 700, Content = exportControl };
             exportWindow.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var exportDetails = ReadDetails(exportControl);
             InvokeNonPublicHandler(exportControl, "OnTranscriptDetailToggleClick", new Button { CommandParameter = exportDetails.GeneratedContext }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             InvokeNonPublicHandler(exportControl, "OnToolDetailToggleClick", new Button { CommandParameter = exportDetails.Tool }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
             Assert.True(ReadProperty<bool>(exportDetails.GeneratedContext, "IsExpanded"));
             Assert.True(ReadProperty<bool>(exportDetails.Tool, "IsExpanded"));
 
             exportSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
             exportDetails = ReadDetails(exportControl);
             Assert.True(ReadProperty<bool>(exportDetails.GeneratedContext, "IsExpanded"));
             Assert.True(ReadProperty<bool>(exportDetails.Tool, "IsExpanded"));
@@ -5660,7 +5660,7 @@ public sealed partial class OpenCodeControlTests
             var importWindow = new Window { Width = 900, Height = 700, Content = importControl };
             importWindow.Show();
             await importControl.ImportSessionSnapshotAsync(snapshot with { TranscriptPresentationState = importedState });
-            await Task.Delay(150);
+            await WaitForLayoutAsync(4);
 
             var importDetails = ReadDetails(importControl);
             Assert.True(ReadProperty<bool>(importDetails.GeneratedContext, "IsExpanded"));

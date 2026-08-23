@@ -42,6 +42,8 @@ The repository includes root-level `Directory.Build.rsp` and repo-wide `BuildInP
 
 The dedicated Controls shaping test project uses Avalonia.Headless with the Skia drawing backend plus test-only `Avalonia.Fonts.Inter` 12.0.1, `.WithInterFont()`, and collection-qualified `fonts:Inter#Inter`. Proof is intentionally split: package-controlled real Inter shaping covers exhaustive objective ranking, zero-glyph/default-ignorable content, Regular/Bold distinct-typeface multi-run seams, inherited RTL, and mixed BiDi; a deterministic real `ShapedBuffer`/`ShapedTextRun` source formatted by Avalonia covers an explicit multi-character cluster through the production collapse consumer. This keeps both platform shaping integration and cluster-boundary behavior independent from host font inventories without asserting that a particular package font forms a particular ligature. Both are noninteractive headless proof; they do not replace snapshot inspection or operator-owned Windows UI validation.
 
+Headless UI readiness uses deterministic dispatcher/layout barriers owned by the test fixture before in-delegate assertions. Fixed delays remain only when elapsed time, animation sampling, dwell behavior, or a polling cadence is the behavior under test; do not use sleeps as layout/render/event readiness substitutes.
+
 In WSL, use the native shell when elapsed wall-clock time is needed:
 
 ```bash

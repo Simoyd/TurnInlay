@@ -1657,7 +1657,7 @@ public sealed partial class OpenCodeControlTests
             };
 
             window.Show();
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             Assert.False(control.HasRecordedUserMessage);
             Assert.Equal(0, changes);
@@ -1673,14 +1673,14 @@ public sealed partial class OpenCodeControlTests
                     OpenCodeMessageActionAvailability.None))
                 .ToArray();
             fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             Assert.True(control.HasRecordedUserMessage);
             Assert.Equal(1, changes);
 
             fakeSession.Messages = Array.Empty<OpenCodeMessage>();
             fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             Assert.False(control.HasRecordedUserMessage);
             Assert.Equal(2, changes);
@@ -1761,7 +1761,7 @@ public sealed partial class OpenCodeControlTests
             BindOwnedSession(control, ownedSession);
             control.SetDraftText("draft text");
             window.Show();
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
             Assert.True(control.HasRecordedUserMessage);
             var scrollViewer = GetTranscriptScrollViewer(control);
             InvokeNonPublicHandler(control, "BeginTranscriptUserScrollInput");
@@ -1773,7 +1773,7 @@ public sealed partial class OpenCodeControlTests
             SetNonPublicField(control, "_hasPendingTranscriptDetailAnchorPoint", true);
 
             await control.ResetAsync();
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
             await OpenSessionMenuAsync(control);
 
             var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
@@ -1853,7 +1853,7 @@ public sealed partial class OpenCodeControlTests
             BindOwnedSession(control, ownedSession);
             control.SetDraftText("draft text");
             window.Show();
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
             Assert.True(control.HasRecordedUserMessage);
             var scrollViewer = GetTranscriptScrollViewer(control);
             InvokeNonPublicHandler(control, "BeginTranscriptUserScrollInput");
@@ -1865,7 +1865,7 @@ public sealed partial class OpenCodeControlTests
             SetNonPublicField(control, "_hasPendingTranscriptDetailAnchorPoint", true);
 
             await control.ShutdownAsync();
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
             await OpenSessionMenuAsync(control);
 
             var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
@@ -1982,7 +1982,7 @@ public sealed partial class OpenCodeControlTests
             control.HostBridge = null;
             control.Session = secondSession;
             hostBridge.CompleteApproval(new OpenCodeApprovalDecision("approval-a", OpenCodeApprovalReply.Once));
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             Assert.Null(firstSession.LastApprovalDecision);
             Assert.Null(secondSession.LastApprovalDecision);
@@ -2016,7 +2016,7 @@ public sealed partial class OpenCodeControlTests
             control.HostBridge = null;
             control.Session = secondSession;
             hostBridge.CompleteQuestion(new OpenCodeQuestionResponse("question-a", [["continue"]]));
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             Assert.Null(firstSession.LastQuestionResponse);
             Assert.Null(secondSession.LastQuestionResponse);
@@ -2070,7 +2070,7 @@ public sealed partial class OpenCodeControlTests
 
             BindOwnedSession(control, ownedSession);
             window.Show();
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
             await OpenSessionMenuAsync(control);
 
             var toolItems = control.FindControl<ItemsControl>("ToolActivityItems");
@@ -2103,7 +2103,7 @@ public sealed partial class OpenCodeControlTests
             };
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
             await OpenSessionMenuAsync(control);
 
             var toolItems = control.FindControl<ItemsControl>("ToolActivityItems");
@@ -2112,7 +2112,7 @@ public sealed partial class OpenCodeControlTests
             Assert.True(toolItems.IsVisible);
 
             fakeSession.CompleteToolActivities();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             Assert.Empty((IEnumerable<object>)toolItems.ItemsSource!);
             Assert.False(toolItems.IsVisible);
@@ -2141,7 +2141,7 @@ public sealed partial class OpenCodeControlTests
             };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
             await OpenSessionMenuAsync(control);
 
             var toolItems = control.FindControl<ItemsControl>("ToolActivityItems");
@@ -2514,7 +2514,7 @@ public sealed partial class OpenCodeControlTests
 
             control.Session = fakeSession;
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             Assert.Equal(1, approvalEvents);
             Assert.True(handledByHostBridge.HasValue);
@@ -2554,7 +2554,7 @@ public sealed partial class OpenCodeControlTests
             control.Session = fakeSession;
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             Assert.Equal(1, approvalEvents);
             Assert.Equal(1, hostBridge.ApprovalRequestCount);
@@ -2562,13 +2562,13 @@ public sealed partial class OpenCodeControlTests
             fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
             fakeSession.RaiseChanged(OpenCodeSessionChangeKind.State);
             fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Approval);
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             Assert.Equal(1, approvalEvents);
             Assert.Equal(1, hostBridge.ApprovalRequestCount);
 
             fakeSession.ReplacePendingApproval("approval-2");
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             Assert.Equal(2, approvalEvents);
             Assert.Equal(2, hostBridge.ApprovalRequestCount);
@@ -2732,7 +2732,7 @@ public sealed partial class OpenCodeControlTests
             Assert.NotNull(questionButton);
             questionButton!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             hostBridge.CompleteQuestion(new OpenCodeQuestionResponse("question-child-transition", [["continue"]]));
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             Assert.Null(session.LastQuestionResponse);
             Assert.Null(session.LastRoutedQuestionResponse);
@@ -2785,7 +2785,7 @@ public sealed partial class OpenCodeControlTests
             Assert.NotNull(approvalButton);
             approvalButton!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             hostBridge.CompleteApproval(new OpenCodeApprovalDecision("approval-child-transition", OpenCodeApprovalReply.Once));
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             Assert.Null(session.LastApprovalDecision);
             Assert.Null(session.LastRoutedApprovalDecision);
@@ -2871,7 +2871,7 @@ public sealed partial class OpenCodeControlTests
             control.Session = fakeSession;
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             Assert.Equal(1, questionEvents);
             Assert.Equal(1, hostBridge.QuestionRequestCount);
@@ -2879,13 +2879,13 @@ public sealed partial class OpenCodeControlTests
             fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
             fakeSession.RaiseChanged(OpenCodeSessionChangeKind.State);
             fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Question);
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             Assert.Equal(1, questionEvents);
             Assert.Equal(1, hostBridge.QuestionRequestCount);
 
             fakeSession.ReplacePendingQuestion("question-2");
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             Assert.Equal(2, questionEvents);
             Assert.Equal(2, hostBridge.QuestionRequestCount);
@@ -2924,10 +2924,10 @@ public sealed partial class OpenCodeControlTests
             };
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             fakeSession.ApplyCombinedTranscriptAndApprovalChange("msg-combined", "combined update", "approval-combined");
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             var transcript = control.FindControl<ItemsRepeater>("TranscriptItems");
             var approvalCard = control.FindControl<Border>("ApprovalCard");

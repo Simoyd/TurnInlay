@@ -146,13 +146,13 @@ function Remove-RecoveryResidualDirectory {
     $absentResult = [pscustomobject]@{
         ExitCode = 0
         Output = "residual task directory already absent"
-        Command = "git worktree prune"
+        Command = "inspect prior Git-managed removal postconditions"
         WorkingDirectory = $CoordinatorRoot
     }
     $absence = Get-WorkflowWorktreeRemovalOutcome $absentResult $Root $CoordinatorRoot $false
     $rootVerification = Complete-WorkflowTaskWorktreeRemovalAttempt $absence $Root $ProtectedRoot $WorktreeParent "recovery-residual-postcondition"
     return [pscustomobject]@{
-        Cleanup = "residual task directory already absent; pruned metadata"
+        Cleanup = "residual task directory already absent after prior guarded removal"
         RootVerification = $rootVerification
     }
 }
@@ -168,17 +168,17 @@ function Remove-RecoveryWorktree {
     )
 
     if (-not (Test-Path -LiteralPath $Root -PathType Container)) {
-        Write-WorkflowStep "Task worktree path is already absent; pruning metadata only."
+        Write-WorkflowStep "Task worktree path is already absent; verifying prior Git-managed removal postconditions without pruning."
         $absentResult = [pscustomobject]@{
             ExitCode = 0
             Output = "task worktree path already absent"
-            Command = "git worktree prune"
+            Command = "inspect prior Git-managed removal postconditions"
             WorkingDirectory = $CoordinatorRoot
         }
         $absence = Get-WorkflowWorktreeRemovalOutcome $absentResult $Root $CoordinatorRoot $false
         $rootVerification = Complete-WorkflowTaskWorktreeRemovalAttempt $absence $Root $ProtectedRoot $WorktreeParent "recovery-absent-postcondition"
         return [pscustomobject]@{
-            Cleanup = "already absent; pruned metadata"
+            Cleanup = "already absent after prior guarded removal"
             RootVerification = $rootVerification
         }
     }

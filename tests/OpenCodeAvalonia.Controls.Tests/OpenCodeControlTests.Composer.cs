@@ -680,7 +680,7 @@ public sealed partial class OpenCodeControlTests
             };
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             var attachButton = control.FindControl<Button>("AttachButton");
             var runTargetButton = control.FindControl<Button>("RunTargetButton");
@@ -1302,7 +1302,7 @@ public sealed partial class OpenCodeControlTests
             };
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             var agentPicker = control.FindControl<ComboBox>("AgentPicker");
             var runTargetButton = control.FindControl<Button>("RunTargetButton");
@@ -1318,7 +1318,7 @@ public sealed partial class OpenCodeControlTests
                 .Cast<OpenCodeAgentOption>()
                 .Single(agent => agent.Name == "plan");
             agentPicker.SelectedItem = planAgent;
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             Assert.Equal("plan", fakeSession.LastSelectedAgent);
             var agentPoint = agentPicker.TranslatePoint(new Point(0, 0), control);
@@ -1471,7 +1471,7 @@ public sealed partial class OpenCodeControlTests
             composer!.Text = "/review branch";
             composer.CaretIndex = composer.Text.Length;
             InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             Assert.NotNull(fakeSession.LastCommandInvocation);
             Assert.Equal("review", fakeSession.LastCommandInvocation!.Name);
@@ -1481,7 +1481,7 @@ public sealed partial class OpenCodeControlTests
             composer.Text = "!dotnet test";
             composer.CaretIndex = composer.Text.Length;
             InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             Assert.NotNull(fakeSession.LastShellCommandInvocation);
             Assert.Equal("dotnet test", fakeSession.LastShellCommandInvocation!.Command);
@@ -1513,11 +1513,11 @@ public sealed partial class OpenCodeControlTests
             Assert.NotNull(composer);
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             composer!.Text = "@OpenCodeControl";
             composer.CaretIndex = composer.Text.Length;
-            await Task.Delay(200);
+            await WaitForLayoutAsync(4);
 
             var suggestions = control.FindControl<ItemsControl>("ComposerSuggestionItems");
             var suggestionCard = control.FindControl<Border>("ComposerSuggestionCard");
@@ -1546,7 +1546,7 @@ public sealed partial class OpenCodeControlTests
             composer.Text = $"Ask @explore to inspect {composer.Text}";
             composer.CaretIndex = composer.Text.Length;
             InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             Assert.NotNull(fakeSession.LastPromptSubmission);
             Assert.Contains(fakeSession.LastPromptSubmission!.Parts, part => part is OpenCodePromptAgentMentionPart agent && agent.AgentName == "explore");
@@ -1582,10 +1582,10 @@ public sealed partial class OpenCodeControlTests
             var composer = control.FindControl<TextBox>("ComposerTextBox");
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
             composer!.Text = "/";
             composer.CaretIndex = composer.Text.Length;
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             var suggestions = control.FindControl<ItemsControl>("ComposerSuggestionItems");
             var rows = ((IEnumerable<object>)suggestions!.ItemsSource!).ToArray();
@@ -1628,10 +1628,10 @@ public sealed partial class OpenCodeControlTests
             var composer = control.FindControl<TextBox>("ComposerTextBox");
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
             composer!.Text = "/sum";
             composer.CaretIndex = composer.Text.Length;
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             var suggestions = control.FindControl<ItemsControl>("ComposerSuggestionItems");
             var rows = ((IEnumerable<object>)suggestions!.ItemsSource!).ToArray();
@@ -1642,7 +1642,7 @@ public sealed partial class OpenCodeControlTests
             Assert.Contains("/summarize", ReadStringProperty(rows[0], "MetadataText"), StringComparison.OrdinalIgnoreCase);
 
             InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             Assert.Equal(OpenCodeRuntimeActionKind.Compact, fakeSession.LastRuntimeAction);
             Assert.Null(fakeSession.LastCommandInvocation);
@@ -1673,7 +1673,7 @@ public sealed partial class OpenCodeControlTests
             var suggestionCard = control.FindControl<Border>("ComposerSuggestionCard");
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
             composer!.Text = "/compact";
             composer.CaretIndex = composer.Text.Length;
             AddComposerAttachmentsForTest(control, [new OpenCodePromptAttachment("file:///C:/repo/runtime-action.md", "text/markdown", "runtime-action.md")]);
@@ -1730,7 +1730,7 @@ public sealed partial class OpenCodeControlTests
             var suggestionCard = control.FindControl<Border>("ComposerSuggestionCard");
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
             composer!.Text = "/compact";
             composer.CaretIndex = composer.Text.Length;
             AddComposerAttachmentsForTest(control, [new OpenCodePromptAttachment("file:///C:/repo/submitted.md", "text/markdown", "submitted.md")]);
@@ -1780,7 +1780,7 @@ public sealed partial class OpenCodeControlTests
             var attachments = control.FindControl<ItemsControl>("ComposerAttachmentItems")!;
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
             composer!.Text = "/compac";
             composer.CaretIndex = composer.Text.Length;
             AddComposerAttachmentsForTest(control, [new OpenCodePromptAttachment("file:///C:/repo/tab.md", "text/markdown", "tab.md")]);
@@ -1877,7 +1877,7 @@ public sealed partial class OpenCodeControlTests
             control.ErrorRaised += (_, args) => errors.Add(args.Message);
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
             composer!.Text = "/compact";
             composer.CaretIndex = composer.Text.Length;
             AddComposerAttachmentsForTest(control, [new OpenCodePromptAttachment("file:///C:/repo/runtime-action.md", "text/markdown", "runtime-action.md")]);
@@ -2001,7 +2001,7 @@ public sealed partial class OpenCodeControlTests
             composer.CaretIndex = composer.Text.Length;
 
             InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
             composer.Text = "keep this newer draft";
             composer.CaretIndex = composer.Text.Length;
 
@@ -2058,11 +2058,11 @@ public sealed partial class OpenCodeControlTests
 
             window.Show();
             await control.StartAsync();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
             composer!.Text = "/";
             composer.CaretIndex = composer.Text.Length;
             AddComposerAttachmentsForTest(control, [new OpenCodePromptAttachment($"file:///{workspace.Path}/README.md", "text/markdown", "README.md")]);
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             var rows = ((IEnumerable<object>)suggestions!.ItemsSource!).ToArray();
             var newRow = rows.Single(row => ReadStringProperty(row, "Shortcut") == "/new");
@@ -2075,7 +2075,7 @@ public sealed partial class OpenCodeControlTests
             composer.CaretIndex = composer.Text.Length;
             InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
             await WaitUntilAsync(() => firstSession.StartNewConversationAsyncCallCount == 1, TimeSpan.FromSeconds(2));
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             Assert.Equal("ses-existing", startConfigurations[0].ExistingSessionId);
             Assert.Single(startConfigurations);
@@ -2261,7 +2261,7 @@ public sealed partial class OpenCodeControlTests
 
             composer!.Text = "/";
             composer.CaretIndex = composer.Text.Length;
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             var rows = ((IEnumerable<object>)suggestions!.ItemsSource!).ToArray();
             Assert.DoesNotContain(rows, row => ReadStringProperty(row, "Shortcut") == "/disabled");
@@ -2271,7 +2271,7 @@ public sealed partial class OpenCodeControlTests
             composer.Text = "/new";
             composer.CaretIndex = composer.Text.Length;
             InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             Assert.Equal("/new", fakeSession.LastSubmittedText);
             Assert.Null(fakeSession.LastCommandInvocation);
@@ -2279,7 +2279,7 @@ public sealed partial class OpenCodeControlTests
             composer.Text = "/notacommand hello";
             composer.CaretIndex = composer.Text.Length;
             InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             Assert.Equal("/notacommand hello", fakeSession.LastSubmittedText);
             Assert.Null(fakeSession.LastCommandInvocation);
@@ -2287,7 +2287,7 @@ public sealed partial class OpenCodeControlTests
             composer.Text = "/redo";
             composer.CaretIndex = composer.Text.Length;
             InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             Assert.Equal("/redo", fakeSession.LastSubmittedText);
             Assert.Null(fakeSession.LastCommandInvocation);
@@ -2296,7 +2296,7 @@ public sealed partial class OpenCodeControlTests
             composer.Text = "/compact now";
             composer.CaretIndex = composer.Text.Length;
             InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             Assert.Equal("/compact now", fakeSession.LastSubmittedText);
             Assert.Null(fakeSession.LastRuntimeAction);
@@ -2305,13 +2305,13 @@ public sealed partial class OpenCodeControlTests
             composer.Text = "/disabled still prompt";
             composer.CaretIndex = composer.Text.Length;
             InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
             Assert.Equal("/disabled still prompt", fakeSession.LastSubmittedText);
 
             composer.Text = "!dotnet test";
             composer.CaretIndex = composer.Text.Length;
             InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
             Assert.Equal("!dotnet test", fakeSession.LastSubmittedText);
             Assert.Null(fakeSession.LastShellCommandInvocation);
 
@@ -2345,7 +2345,7 @@ public sealed partial class OpenCodeControlTests
             var attachments = control.FindControl<ItemsControl>("ComposerAttachmentItems")!;
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
             composer!.Focus();
             composer.Text = "keep populated draft";
             AddComposerAttachmentsForTest(control, [new OpenCodePromptAttachment("file:///C:/repo/palette.md", "text/markdown", "palette.md")]);
@@ -2364,7 +2364,7 @@ public sealed partial class OpenCodeControlTests
 
             var compactRow = rows.Single(row => ReadStringProperty(row, "Title") == "Compact session");
             InvokeNonPublicHandler(control, "OnCommandPaletteItemClick", new Button { CommandParameter = compactRow }, new Avalonia.Interactivity.RoutedEventArgs());
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             Assert.Equal(OpenCodeRuntimeActionKind.Compact, fakeSession.LastRuntimeAction);
             Assert.Null(fakeSession.LastCommandInvocation);
@@ -2410,7 +2410,7 @@ public sealed partial class OpenCodeControlTests
             var palette = control.FindControl<Border>("CommandPaletteCard");
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             composer!.Focus();
             var composerKey = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.P, KeyModifiers = KeyModifiers.Control };
@@ -2419,7 +2419,7 @@ public sealed partial class OpenCodeControlTests
             Assert.True(palette!.IsVisible);
 
             control.FindControl<Button>("CloseCommandPaletteButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await Task.Delay(25);
+            await WaitForLayoutAsync(4);
             Assert.False(palette.IsVisible);
 
             var controlKey = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.P, KeyModifiers = KeyModifiers.Control };
@@ -2443,7 +2443,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
             control.FindControl<Button>("CommandPaletteButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
 
             var rows = ((IEnumerable<object>)control.FindControl<ItemsControl>("CommandPaletteItems")!.ItemsSource!).ToArray();
@@ -2476,7 +2476,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             var palette = control.FindControl<Border>("CommandPaletteCard");
             var paletteItems = control.FindControl<ItemsControl>("CommandPaletteItems");
@@ -2515,7 +2515,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             control.FindControl<Button>("CommandPaletteButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             var palette = control.FindControl<Border>("CommandPaletteCard");
@@ -2525,12 +2525,12 @@ public sealed partial class OpenCodeControlTests
             Assert.True(ReadBoolProperty(retryRow, "IsEnabled"));
 
             control.InteractionMode = OpenCodeControlInteractionMode.Monitor;
-            await Task.Delay(25);
+            await WaitForLayoutAsync(4);
 
             Assert.False(palette!.IsVisible);
             InvokeNonPublicHandler(control, "OnCommandPaletteItemClick", new Button { CommandParameter = focusRow }, new Avalonia.Interactivity.RoutedEventArgs());
             InvokeNonPublicHandler(control, "OnCommandPaletteItemClick", new Button { CommandParameter = retryRow }, new Avalonia.Interactivity.RoutedEventArgs());
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             Assert.False(palette.IsVisible);
             Assert.Equal(0, fakeSession.RetryLastTurnAsyncCallCount);
@@ -2566,10 +2566,10 @@ public sealed partial class OpenCodeControlTests
             var hintCard = control.FindControl<Border>("ComposerCommandHintCard");
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
             composer!.Text = "/rev";
             composer.CaretIndex = composer.Text.Length;
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             var rows = ((IEnumerable<object>)suggestions!.ItemsSource!).ToArray();
             Assert.Single(rows);
@@ -2579,7 +2579,7 @@ public sealed partial class OpenCodeControlTests
 
             composer.Text = "/review   branch\nwith context";
             composer.CaretIndex = composer.Text.Length;
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             Assert.True(hintCard!.IsVisible);
             var tab = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Tab };
@@ -2587,7 +2587,7 @@ public sealed partial class OpenCodeControlTests
             Assert.False(tab.Handled);
 
             InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             Assert.NotNull(fakeSession.LastCommandInvocation);
             Assert.Equal("review", fakeSession.LastCommandInvocation!.Name);
@@ -2610,7 +2610,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             var fallback = control.FindControl<Button>("CommandPaletteButton");
             Assert.NotNull(fallback);
@@ -2624,7 +2624,7 @@ public sealed partial class OpenCodeControlTests
 
             var cancelRow = rows.Single(row => ReadStringProperty(row, "Title") == "Stop current run");
             InvokeNonPublicHandler(control, "OnCommandPaletteItemClick", new Button { CommandParameter = cancelRow }, new Avalonia.Interactivity.RoutedEventArgs());
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             Assert.Equal(1, fakeSession.CancelAsyncCallCount);
             Assert.Null(fakeSession.LastCommandInvocation);
@@ -2646,7 +2646,7 @@ public sealed partial class OpenCodeControlTests
             var composer = control.FindControl<TextBox>("ComposerTextBox");
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
             AddComposerAttachmentsForTest(control, new[]
             {
                 new OpenCodePromptAttachment("data:image/png;base64,AA==", "image/png", "clip.png"),
@@ -3030,7 +3030,7 @@ public sealed partial class OpenCodeControlTests
             composer.CaretIndex = composer.Text.Length;
 
             InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
             startupRelease.SetResult();
             await WaitUntilAsync(() => fakeSession.LastCommandInvocation is not null, TimeSpan.FromSeconds(2));
 
@@ -3086,7 +3086,7 @@ public sealed partial class OpenCodeControlTests
             composer.CaretIndex = composer.Text.Length;
 
             InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
             startupRelease.SetResult();
             await WaitUntilAsync(() => fakeSession.LastRuntimeAction == OpenCodeRuntimeActionKind.Compact, TimeSpan.FromSeconds(2));
             await WaitUntilAsync(() => composer.Text == string.Empty, TimeSpan.FromSeconds(2));
@@ -3118,7 +3118,7 @@ public sealed partial class OpenCodeControlTests
             var attachmentItems = control.FindControl<ItemsControl>("ComposerAttachmentItems");
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             fakeSession.SubmitException = new InvalidOperationException("prompt failed");
             AddComposerAttachmentsForTest(control, [new OpenCodePromptAttachment("file:///C:/repo/a.txt", "text/plain", "a.txt")]);
@@ -3201,7 +3201,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             Assert.True(control.FindControl<Border>("ApprovalCard")!.IsVisible);
             Assert.False(IsEffectivelyVisible(control.FindControl<Button>("ApprovalCopyDebugInfoButton")!));
@@ -3237,7 +3237,7 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal(OpenCodeApprovalReply.Once, fakeSession.LastApprovalDecision!.Reply);
 
             fakeSession.ReplacePendingApproval("approval-b");
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
             Assert.True(control.FindControl<Border>("ApprovalCard")!.IsVisible);
             Assert.Equal("Manage approvals (2)", ReadStringProperty(control.DataContext!, "ApprovalManageMenuText"));
             Assert.Equal("1 pending, 1 decided", ReadStringProperty(control.DataContext!, "ApprovalSummaryText"));
@@ -3285,7 +3285,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             var copyButton = control.FindControl<Button>("ApprovalCopyDebugInfoButton")!;
             Assert.True(IsEffectivelyVisible(copyButton));
@@ -3385,7 +3385,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             control.FindControl<Button>("ApprovalCopyDebugInfoButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await WaitUntilAsync(() => !string.IsNullOrWhiteSpace(copied), TimeSpan.FromSeconds(2));
@@ -3449,7 +3449,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             control.FindControl<Button>("ApprovalCopyDebugInfoButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await WaitUntilAsync(() => !string.IsNullOrWhiteSpace(copied), TimeSpan.FromSeconds(2));
@@ -3495,7 +3495,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
             var staleRequest = Assert.IsType<OpenCodeApprovalRequest>(control.FindControl<Button>("ApprovalOnceButton")!.CommandParameter);
 
             fakeSession.ReplacePendingApproval("approval-new");
@@ -3505,7 +3505,7 @@ public sealed partial class OpenCodeControlTests
             InvokeNonPublicHandler(control, "OnApprovalAlwaysClick", new Button { CommandParameter = staleRequest }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             InvokeNonPublicHandler(control, "OnApprovalRejectClick", new Button { CommandParameter = staleRequest }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             InvokeNonPublicHandler(control, "OnApprovalCopyDebugInfoClick", new Button { CommandParameter = staleRequest }, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             Assert.Null(fakeSession.LastApprovalDecision);
             Assert.Equal(0, fakeSession.ApprovalDecisionCount);
@@ -3532,7 +3532,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 980, Height = 740, Content = control };
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
             await WaitUntilAsync(() => ReadStringProperty(control.DataContext!, "ApprovalManageMenuText") == "Manage approvals (106)", TimeSpan.FromSeconds(2));
             Assert.Null(control.FindControl<Button>("ApprovalsButton"));
 
@@ -3614,7 +3614,7 @@ public sealed partial class OpenCodeControlTests
             var suggestions = control.FindControl<Border>("ComposerSuggestionCard");
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             Assert.True(questionCard!.IsVisible);
             Assert.False(composer!.IsVisible);
@@ -3626,21 +3626,21 @@ public sealed partial class OpenCodeControlTests
             composer.Text = "/review should not submit";
             composer.CaretIndex = composer.Text.Length;
             InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
             Assert.Null(fakeSession.LastCommandInvocation);
             Assert.Equal(0, fakeSession.SubmitAsyncCallCount);
             Assert.False(suggestions!.IsVisible);
 
             var submitQuestion = control.FindControl<Button>("QuestionSubmitButton");
             InvokeNonPublicHandler(control, "OnQuestionSubmitClick", submitQuestion, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
             Assert.NotNull(fakeSession.LastQuestionResponse);
 
             fakeSession.ReplacePendingQuestion("question-2");
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
             var rejectQuestion = control.FindControl<Button>("QuestionRejectButton");
             InvokeNonPublicHandler(control, "OnQuestionRejectClick", rejectQuestion, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
             Assert.Null(fakeSession.PendingQuestion);
 
             window.Close();
@@ -3664,11 +3664,11 @@ public sealed partial class OpenCodeControlTests
             var suggestions = control.FindControl<Border>("ComposerSuggestionCard");
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
             AddComposerAttachmentsForTest(control, [new OpenCodePromptAttachment("file:///C:/repo/context.md", "text/markdown", "context.md")]);
             composer!.Text = "/rev";
             composer.CaretIndex = composer.Text.Length;
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             Assert.True(composer.IsVisible);
             Assert.True(attachButton!.IsVisible);
@@ -3677,7 +3677,7 @@ public sealed partial class OpenCodeControlTests
             Assert.True(suggestions!.IsVisible);
 
             fakeSession.ReplacePendingQuestion("question-transition");
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             Assert.True(control.FindControl<Border>("QuestionCard")!.IsVisible);
             Assert.False(composer.IsVisible);
@@ -3742,7 +3742,7 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             Assert.True(control.FindControl<Border>("QuestionCard")!.IsVisible);
             Assert.Empty(ReadProperty<IEnumerable<object>>(control.DataContext!, "ApprovalReviewItems"));
@@ -3756,7 +3756,7 @@ public sealed partial class OpenCodeControlTests
             var dismissSession = FakeSession.CreateWithQuestion("session-dismiss", "question-dismiss");
             await control.ResetAsync();
             control.Session = dismissSession;
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
             var dismissButton = control.FindControl<Button>("QuestionRejectButton");
             dismissButton!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await WaitForLayoutAsync(2);
@@ -3808,7 +3808,7 @@ public sealed partial class OpenCodeControlTests
             var composer = control.FindControl<TextBox>("ComposerTextBox");
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
             composer!.Text = "@missing";
             composer.CaretIndex = composer.Text.Length;
 
@@ -3837,12 +3837,12 @@ public sealed partial class OpenCodeControlTests
             control.SessionNavigationRequested += (_, args) => request = args.Request;
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
             var message = Assert.Single(ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages"));
             var childBlock = ReadTranscriptBlocks(message).Single(block => string.Equals(ReadEnumName(block, "Kind"), "ChildSession", StringComparison.Ordinal));
             var open = new Button { CommandParameter = ReadProperty<object>(childBlock, "ChildSession") };
             InvokeNonPublicHandler(control, "OnChildSessionClick", open, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             Assert.NotNull(request);
             Assert.Equal("ses-child", request!.Target.SessionId);
@@ -3874,7 +3874,7 @@ public sealed partial class OpenCodeControlTests
             control.SessionNavigationRequested += (_, args) => request = args.Request;
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => button.IsVisible && Equals(button.Content, "Fork"));
 
             var composer = control.FindControl<TextBox>("ComposerTextBox");
@@ -3882,7 +3882,7 @@ public sealed partial class OpenCodeControlTests
             composer!.Text = "/fork";
             composer.CaretIndex = composer.Text.Length;
             InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             Assert.Equal(OpenCodeRuntimeActionKind.Fork, fakeSession.LastRuntimeAction);
             Assert.Null(fakeSession.LastRuntimeActionSourceMessageId);
@@ -3952,9 +3952,9 @@ public sealed partial class OpenCodeControlTests
             control.ExternalOpenRequested += (_, _) => externalOpenRequests++;
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
             await control.ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Share);
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             Assert.Null(fakeSession.LastRuntimeAction);
             Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && string.Equals(block.Text, "Publish share link?", StringComparison.Ordinal));
@@ -3962,7 +3962,7 @@ public sealed partial class OpenCodeControlTests
             var confirm = window.GetVisualDescendants().OfType<Button>().FirstOrDefault(button => button.IsVisible && Equals(button.Content, "Publish and copy"));
             Assert.NotNull(confirm);
             confirm!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await Task.Delay(150);
+            await WaitForLayoutAsync(4);
 
             Assert.Equal(OpenCodeRuntimeActionKind.Share, fakeSession.LastRuntimeAction);
             Assert.Equal("https://share.example/new", copied);
@@ -3993,14 +3993,14 @@ public sealed partial class OpenCodeControlTests
             control.ExternalOpenRequested += (_, _) => externalOpenRequests++;
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
             await control.ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Share);
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             var cancel = window.GetVisualDescendants().OfType<Button>().FirstOrDefault(button => button.IsVisible && Equals(button.Content, "Cancel"));
             Assert.NotNull(cancel);
             cancel!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             Assert.Null(fakeSession.LastRuntimeAction);
             Assert.Equal(0, externalOpenRequests);
@@ -4036,9 +4036,9 @@ public sealed partial class OpenCodeControlTests
             control.ExternalOpenRequested += (_, _) => externalOpenRequests++;
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
             await control.ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Share);
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             Assert.Null(fakeSession.LastRuntimeAction);
             Assert.Equal("https://share.example/existing", copied);
@@ -4070,9 +4070,9 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Width = 900, Height = 700, Content = control };
 
             window.Show();
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
             await control.ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Share);
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             Assert.Equal(OpenCodeRuntimeActionKind.Share, fakeSession.LastRuntimeAction);
             Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text?.Contains("clipboard copy failed", StringComparison.OrdinalIgnoreCase) == true);
@@ -4097,12 +4097,12 @@ public sealed partial class OpenCodeControlTests
             var window = new Window { Content = control };
 
             window.Show();
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             var button = control.FindControl<Button>("ApprovalOnceButton");
             Assert.NotNull(button);
             button!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await Task.Delay(50);
+            await WaitForLayoutAsync(4);
 
             Assert.NotNull(fakeSession.LastApprovalDecision);
             Assert.Equal(OpenCodeApprovalReply.Once, fakeSession.LastApprovalDecision!.Reply);
@@ -4673,7 +4673,7 @@ public sealed partial class OpenCodeControlTests
 
             var enter = CreateEnterKeyArgs(KeyModifiers.None);
             InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, enter);
-            await Task.Delay(100);
+            await WaitForLayoutAsync(4);
 
             Assert.True(enter.Handled);
             Assert.Equal(1, fakeSession.SubmitAsyncCallCount);
@@ -4857,7 +4857,7 @@ public sealed partial class OpenCodeControlTests
             control.SetDraftText("Blocked prompt");
 
             window.Show();
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             var submitButton = control.FindControl<Button>("SubmitButton");
             var composer = control.FindControl<TextBox>("ComposerTextBox");
@@ -4867,7 +4867,7 @@ public sealed partial class OpenCodeControlTests
             Assert.False(submitButton!.IsEnabled);
 
             InvokeNonPublicHandler(control, "OnSubmitClick", submitButton, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await Task.Delay(75);
+            await WaitForLayoutAsync(4);
 
             Assert.Single(errors);
             Assert.Contains("Running", errors[0], StringComparison.Ordinal);
