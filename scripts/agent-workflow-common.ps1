@@ -6,6 +6,20 @@ $script:AgentWorkflowDefaultProtectedRoot = "C:\Users\operator\source\repos\Open
 $script:AgentWorkflowDefaultParentRemote = "https://github.com/Simoyd/OpenCodeAvalonia.git"
 $script:AgentWorkflowDefaultSubmoduleRemote = "https://github.com/Simoyd/opencode.git"
 $script:AgentWorkflowRemoteProofNamespace = "refs/agent-workflow/origin-heads"
+$script:WorkflowGitOperationEntries = @(
+    "MERGE_HEAD",
+    "MERGE_AUTOSTASH",
+    "rebase-merge",
+    "rebase-apply",
+    "CHERRY_PICK_HEAD",
+    "sequencer",
+    "REVERT_HEAD",
+    "BISECT_LOG",
+    "BISECT_START",
+    "NOTES_MERGE_PARTIAL",
+    "NOTES_MERGE_REF",
+    "NOTES_MERGE_WORKTREE"
+)
 
 function Write-WorkflowStep {
     param([string]$Message)
@@ -521,6 +535,7 @@ function Remove-WorkflowTaskWorktree {
         }
 
         Write-WorkflowStep "Normal removal refused a clean registered worktree that had an initialized submodule; retrying once with Git-managed force removal."
+        Assert-WorkflowCleanupOperationState $TaskRoot "cleanup-worktree-force-operation-state"
         $usedForce = $true
         $lastResult = Invoke-WorkflowNativeResult $git (@("-c", "core.safecrlf=false", "worktree", "remove", "--force", $TaskRoot)) $CoordinatorRoot -StayInWorkingDirectory
         return Get-WorkflowWorktreeRemovalOutcome $lastResult $TaskRoot $CoordinatorRoot $true
@@ -886,9 +901,43 @@ function Assert-WorkflowNoOperationInProgress {
         [string]$Stage = "operation-state"
     )
 
-    if (Test-WorkflowGitSuccess @("rev-parse", "--verify", "--quiet", "MERGE_HEAD") $RepoRoot) {
-        Stop-Workflow $Stage "Repository has an active merge; cleanup must preserve it." @{
-            repoRoot = $RepoRoot
+    foreach ($entry in $script:WorkflowGitOperationEntries) {
+        $operationPath = Invoke-WorkflowGit @("rev-parse", "--path-format=absolute", "--git-path", $entry) $RepoRoot $Stage "Unable to resolve Git operation state."
+        if ([string]::IsNullOrWhiteSpace($operationPath) -or
+            $operationPath.Contains("`n") -or
+            $operationPath.Contains("`r") -or
+            -not [System.IO.Path]::IsPathRooted($operationPath)) {
+            Stop-Workflow $Stage "Git returned an invalid operation-state path." @{
+                repoRoot = $RepoRoot
+                operationEntry = $entry
+            }
+        }
+
+        $operationParent = [System.IO.Path]::GetDirectoryName($operationPath)
+        $operationLeaf = [System.IO.Path]::GetFileName($operationPath)
+        try {
+            $present = $false
+            foreach ($candidate in [System.IO.Directory]::EnumerateFileSystemEntries(
+                    $operationParent,
+                    $operationLeaf,
+                    [System.IO.SearchOption]::TopDirectoryOnly)) {
+                $present = $true
+                break
+            }
+        }
+        catch {
+            Stop-Workflow $Stage "Unable to inspect Git operation state without following links." @{
+                repoRoot = $RepoRoot
+                operationEntry = $entry
+                error = $_.Exception.Message
+            }
+        }
+
+        if ($present) {
+            Stop-Workflow $Stage "Repository has Git operation state that must be preserved for operator resolution." @{
+                repoRoot = $RepoRoot
+                operationEntry = $entry
+            }
         }
     }
 }

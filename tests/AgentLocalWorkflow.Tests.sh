@@ -2,6 +2,10 @@
 set -euo pipefail
 
 repo_root="$(cd -- "${BASH_SOURCE[0]%/*}/.." && pwd)"
+if [ "$#" -gt 1 ] || { [ "$#" -eq 1 ] && [ "$1" != --early-falsifier-only ]; }; then
+  printf 'Usage: bash tests/AgentLocalWorkflow.Tests.sh [--early-falsifier-only]\n' >&2
+  exit 2
+fi
 test_root="$(mktemp -d)"
 trap 'rm -rf -- "$test_root"' EXIT
 
@@ -50,6 +54,223 @@ expect_closeout_block() {
     exit 1
   fi
 }
+
+early_submodule_rebase_seed="$test_root/early-submodule-seed"
+early_submodule_rebase_remote="$test_root/early-submodule-remote.git"
+early_submodule_rebase_root="$test_root/early-submodule-root"
+early_submodule_rebase_worktree="$worktrees/OpenCodeAvalonia-early-submodule-rebase"
+mkdir -p "$early_submodule_rebase_seed" "$early_submodule_rebase_root/scripts"
+git init --quiet --initial-branch=main "$early_submodule_rebase_seed"
+git -C "$early_submodule_rebase_seed" config user.name "Local Workflow Tests"
+git -C "$early_submodule_rebase_seed" config user.email "workflow-tests@example.invalid"
+printf 'upstream\n' > "$early_submodule_rebase_seed/upstream.txt"
+git -C "$early_submodule_rebase_seed" add upstream.txt
+git -C "$early_submodule_rebase_seed" commit --quiet -m upstream
+git clone --quiet --bare "$early_submodule_rebase_seed" "$early_submodule_rebase_remote"
+git init --quiet --initial-branch=dev_local "$early_submodule_rebase_root"
+git -C "$early_submodule_rebase_root" config user.name "Local Workflow Tests"
+git -C "$early_submodule_rebase_root" config user.email "workflow-tests@example.invalid"
+git -C "$early_submodule_rebase_root" config remote.origin.url "$test_root/unused-early-parent-remote.git"
+git -C "$early_submodule_rebase_root" config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
+cp "$repo_root/scripts/agent-workflow-local.sh" "$early_submodule_rebase_root/scripts/"
+cp "$repo_root/scripts/agent-cleanup-task-worktree.sh" "$early_submodule_rebase_root/scripts/"
+printf 'artifacts/\ncoverage/\n' > "$early_submodule_rebase_root/.gitignore"
+git -C "$early_submodule_rebase_root" -c protocol.file.allow=always submodule add --quiet "$early_submodule_rebase_remote" upstream/opencode
+git -C "$early_submodule_rebase_root" add .
+git -C "$early_submodule_rebase_root" commit --quiet -m base
+git -C "$early_submodule_rebase_root" worktree add --quiet -b ai/early-submodule-rebase "$early_submodule_rebase_worktree"
+git -C "$early_submodule_rebase_worktree" -c protocol.file.allow=always submodule update --init --quiet upstream/opencode
+early_submodule_rebase_repo="$early_submodule_rebase_worktree/upstream/opencode"
+early_rebase_marker="$(git -C "$early_submodule_rebase_repo" rev-parse --path-format=absolute --git-path rebase-merge)"
+mkdir -p "$early_rebase_marker" "$early_submodule_rebase_worktree/artifacts/live-smoke" "$early_submodule_rebase_worktree/coverage/known"
+printf 'private\n' > "$early_submodule_rebase_worktree/artifacts/live-smoke/evidence.txt"
+printf 'known\n' > "$early_submodule_rebase_worktree/coverage/known/sentinel.txt"
+early_gitlink="$(git -C "$early_submodule_rebase_worktree" rev-parse HEAD:upstream/opencode)"
+if (cd "$early_submodule_rebase_root" && bash scripts/agent-cleanup-task-worktree.sh "$early_submodule_rebase_worktree" ai/early-submodule-rebase) >/dev/null 2>&1; then
+  printf 'Clean-index initialized-submodule rebase-merge state was not blocked before destruction.\n' >&2
+  exit 1
+fi
+test -d "$early_rebase_marker"
+test -f "$early_submodule_rebase_worktree/artifacts/live-smoke/evidence.txt"
+test -f "$early_submodule_rebase_worktree/coverage/known/sentinel.txt"
+test -d "$early_submodule_rebase_worktree/upstream/opencode"
+git -C "$early_submodule_rebase_root" worktree list --porcelain | grep -Fqx "worktree $early_submodule_rebase_worktree"
+git -C "$early_submodule_rebase_root" show-ref --verify --quiet refs/heads/ai/early-submodule-rebase
+[ "$early_gitlink" = "$(git -C "$early_submodule_rebase_worktree" rev-parse HEAD:upstream/opencode)" ]
+[ "$early_gitlink" = "$(git -C "$early_submodule_rebase_repo" rev-parse HEAD)" ]
+[ -z "$(git -C "$early_submodule_rebase_worktree" status --short --untracked-files=no --ignore-submodules=untracked)" ]
+[ -z "$(git -C "$early_submodule_rebase_repo" status --short --untracked-files=no)" ]
+if [ "$#" -eq 1 ]; then
+  printf 'Earliest falsifier passed: initialized-submodule rebase-merge state preserved all destructive targets.\n'
+  exit 0
+fi
+
+rm -rf -- "$early_rebase_marker"
+
+source "$repo_root/scripts/agent-workflow-local.sh"
+
+create_operation_entry() {
+  local operation_repo="$1" entry="$2" operation_path
+  operation_path="$(git -C "$operation_repo" rev-parse --path-format=absolute --git-path "$entry")"
+  case "$entry" in
+    rebase-merge|rebase-apply|sequencer|NOTES_MERGE_WORKTREE)
+      mkdir -p -- "$operation_path"
+      ;;
+    *)
+      mkdir -p -- "${operation_path%/*}"
+      printf 'fixture\n' > "$operation_path"
+      ;;
+  esac
+  printf '%s\n' "$operation_path"
+}
+
+assert_cleanup_operation_rejected() {
+  local task_root="$1" label="$2"
+  if (oca_assert_cleanup_operation_state "$task_root") >/dev/null 2>&1; then
+    printf 'Cleanup operation state was not rejected: %s\n' "$label" >&2
+    exit 1
+  fi
+}
+
+assert_direct_operation_rejected() {
+  local operation_repo="$1" label="$2"
+  if (oca_assert_no_git_operation_in_progress "$operation_repo") >/dev/null 2>&1; then
+    printf 'Git operation state was not rejected: %s\n' "$label" >&2
+    exit 1
+  fi
+}
+
+assert_operation_entries_absent() {
+  local operation_repo="$1" entry operation_path
+  for entry in "${OCA_GIT_OPERATION_ENTRIES[@]}"; do
+    operation_path="$(git -C "$operation_repo" rev-parse --path-format=absolute --git-path "$entry")"
+    if [ -e "$operation_path" ] || [ -L "$operation_path" ]; then
+      printf 'Completed Git operation retained primary entry %s in %s.\n' "$entry" "$operation_repo" >&2
+      exit 1
+    fi
+  done
+  oca_assert_no_git_operation_in_progress "$operation_repo"
+}
+
+python3 - "$repo_root" <<'PY'
+import pathlib
+import re
+import sys
+
+expected = [
+    "MERGE_HEAD", "MERGE_AUTOSTASH", "rebase-merge", "rebase-apply",
+    "CHERRY_PICK_HEAD", "sequencer", "REVERT_HEAD", "BISECT_LOG",
+    "BISECT_START", "NOTES_MERGE_PARTIAL", "NOTES_MERGE_REF",
+    "NOTES_MERGE_WORKTREE",
+]
+root = pathlib.Path(sys.argv[1])
+bash = (root / "scripts/agent-workflow-local.sh").read_text(encoding="utf-8")
+powershell = (root / "scripts/agent-workflow-common.ps1").read_text(encoding="utf-8")
+bash_block = re.search(r"OCA_GIT_OPERATION_ENTRIES=\(\n(.*?)\n\)", bash, re.S)
+ps_block = re.search(r"\$script:WorkflowGitOperationEntries = @\(\n(.*?)\n\)", powershell, re.S)
+if bash_block is None or ps_block is None:
+    raise SystemExit("Operation-entry source declarations were not found.")
+bash_entries = [line.strip() for line in bash_block.group(1).splitlines() if line.strip()]
+ps_entries = re.findall(r'"([A-Za-z0-9_-]+)"', ps_block.group(1))
+if bash_entries != expected or ps_entries != expected:
+    raise SystemExit(f"Bash/PowerShell operation entries differ: bash={bash_entries!r} powershell={ps_entries!r}")
+
+def require_order(text: str, label: str, *needles: str) -> None:
+    positions = [text.find(needle) for needle in needles]
+    if -1 in positions or positions != sorted(positions):
+        raise SystemExit(f"Destructive caller order is not guarded for {label}: {positions!r}")
+
+bash_cleanup = (root / "scripts/agent-cleanup-task-worktree.sh").read_text(encoding="utf-8")
+require_order(
+    bash_cleanup,
+    "Bash cleanup",
+    'oca_assert_cleanup_operation_state "$task_root"',
+    'oca_remove_live_smoke_evidence "$task_root"',
+    'oca_remove_known_cleanup_artifacts',
+    'submodule deinit -f -- upstream/opencode',
+    'worktree remove "$task_root"',
+    'worktree prune',
+    'branch -d "$task_branch"',
+)
+if bash_cleanup.rfind('oca_assert_cleanup_operation_state "$task_root"', 0, bash_cleanup.find('worktree remove --force')) < bash_cleanup.find('worktree remove "$task_root"'):
+    raise SystemExit("Bash guarded-force removal does not reconsume operation state.")
+
+for relative, guard, live, deinit, remove, prune, branch in [
+    ("scripts/agent-merge-to-dev.ps1", 'Assert-WorkflowCleanupOperationState $TaskRoot "cleanup-operation-state"', 'Remove-WorkflowLiveSmokeEvidence $TaskRoot', 'submodule", "deinit"', 'Remove-WorkflowTaskWorktree $TaskRoot', 'worktree", "prune"', 'branch", "-d"'),
+    ("scripts/agent-merge-to-dev-fastpath.ps1", 'Assert-WorkflowCleanupOperationState $TaskRoot "cleanup-operation-state"', 'Remove-WorkflowLiveSmokeEvidence $TaskRoot', 'submodule", "deinit"', 'Remove-WorkflowTaskWorktree $TaskRoot', 'worktree", "prune"', 'branch", "-d"'),
+    ("scripts/agent-recover-merge-closeout.ps1", 'Assert-WorkflowCleanupOperationState $Root "recovery-operation-state"', 'Remove-WorkflowLiveSmokeEvidence $Root', 'submodule", "deinit"', 'Remove-WorkflowTaskWorktree $Root', 'worktree", "prune"', 'branch", "-d"'),
+]:
+    require_order((root / relative).read_text(encoding="utf-8"), relative, guard, live, deinit, remove, prune, branch)
+
+live_start = powershell.find("function Remove-WorkflowLiveSmokeEvidence")
+live_end = powershell.find("function Assert-WorkflowCleanupArtifactsSafe", live_start)
+require_order(powershell[live_start:live_end], "PowerShell direct Live Smoke", "Assert-WorkflowCleanupOperationState", "[System.IO.Directory]::Delete")
+remove_start = powershell.find("function Remove-WorkflowTaskWorktree")
+remove_end = powershell.find("function Confirm-WorkflowProtectedRootSubmoduleAfterCleanup", remove_start)
+remove_body = powershell[remove_start:remove_end]
+require_order(remove_body, "PowerShell normal worktree removal", 'Assert-WorkflowCleanupOperationState $TaskRoot "cleanup-worktree-operation-state"', '"worktree", "remove", $TaskRoot')
+require_order(remove_body, "PowerShell guarded-force removal", 'Assert-WorkflowCleanupOperationState $TaskRoot "cleanup-worktree-force-operation-state"', '"worktree", "remove", "--force", $TaskRoot')
+PY
+
+for entry in "${OCA_GIT_OPERATION_ENTRIES[@]}"; do
+  parent_operation_path="$(create_operation_entry "$early_submodule_rebase_worktree" "$entry")"
+  assert_cleanup_operation_rejected "$early_submodule_rebase_worktree" "linked parent $entry"
+  if [ ! -e "$parent_operation_path" ] && [ ! -L "$parent_operation_path" ]; then
+    printf 'Linked-parent operation entry was not preserved: %s\n' "$entry" >&2
+    exit 1
+  fi
+  test -f "$early_submodule_rebase_worktree/artifacts/live-smoke/evidence.txt"
+  test -f "$early_submodule_rebase_worktree/coverage/known/sentinel.txt"
+  test -d "$early_submodule_rebase_worktree/upstream/opencode"
+  git -C "$early_submodule_rebase_root" worktree list --porcelain | grep -Fqx "worktree $early_submodule_rebase_worktree"
+  git -C "$early_submodule_rebase_root" show-ref --verify --quiet refs/heads/ai/early-submodule-rebase
+  [ "$early_gitlink" = "$(git -C "$early_submodule_rebase_worktree" rev-parse HEAD:upstream/opencode)" ]
+  [ -z "$(git -C "$early_submodule_rebase_worktree" status --short --untracked-files=no --ignore-submodules=untracked)" ]
+  [ -z "$(git -C "$early_submodule_rebase_repo" status --short --untracked-files=no)" ]
+  rm -rf -- "$parent_operation_path"
+
+  submodule_operation_path="$(create_operation_entry "$early_submodule_rebase_repo" "$entry")"
+  assert_cleanup_operation_rejected "$early_submodule_rebase_worktree" "initialized submodule $entry"
+  if [ ! -e "$submodule_operation_path" ] && [ ! -L "$submodule_operation_path" ]; then
+    printf 'Initialized-submodule operation entry was not preserved: %s\n' "$entry" >&2
+    exit 1
+  fi
+  test -f "$early_submodule_rebase_worktree/artifacts/live-smoke/evidence.txt"
+  test -f "$early_submodule_rebase_worktree/coverage/known/sentinel.txt"
+  test -d "$early_submodule_rebase_worktree/upstream/opencode"
+  git -C "$early_submodule_rebase_root" worktree list --porcelain | grep -Fqx "worktree $early_submodule_rebase_worktree"
+  git -C "$early_submodule_rebase_root" show-ref --verify --quiet refs/heads/ai/early-submodule-rebase
+  [ "$early_gitlink" = "$(git -C "$early_submodule_rebase_worktree" rev-parse HEAD:upstream/opencode)" ]
+  [ "$early_gitlink" = "$(git -C "$early_submodule_rebase_repo" rev-parse HEAD)" ]
+  [ -z "$(git -C "$early_submodule_rebase_worktree" status --short --untracked-files=no --ignore-submodules=untracked)" ]
+  [ -z "$(git -C "$early_submodule_rebase_repo" status --short --untracked-files=no)" ]
+  rm -rf -- "$submodule_operation_path"
+done
+
+for negative_entry in ORIG_HEAD FETCH_HEAD; do
+  negative_path="$(git -C "$early_submodule_rebase_worktree" rev-parse --path-format=absolute --git-path "$negative_entry")"
+  git -C "$early_submodule_rebase_worktree" rev-parse HEAD > "$negative_path"
+done
+negative_path="$(git -C "$early_submodule_rebase_worktree" rev-parse --path-format=absolute --git-path COMMIT_EDITMSG)"
+printf 'negative control\n' > "$negative_path"
+printf 'stash control\n' >> "$early_submodule_rebase_worktree/.gitignore"
+git -C "$early_submodule_rebase_worktree" stash push --quiet -m operation-negative-control
+git -C "$early_submodule_rebase_worktree" show-ref --verify --quiet refs/stash
+oca_assert_cleanup_operation_state "$early_submodule_rebase_worktree"
+test -f "$early_submodule_rebase_worktree/artifacts/live-smoke/evidence.txt"
+test -f "$early_submodule_rebase_worktree/coverage/known/sentinel.txt"
+
+parent_rebase_marker="$(create_operation_entry "$early_submodule_rebase_worktree" rebase-merge)"
+if (cd "$early_submodule_rebase_root" && bash scripts/agent-cleanup-task-worktree.sh "$early_submodule_rebase_worktree" ai/early-submodule-rebase) >/dev/null 2>&1; then
+  printf 'Linked-parent rebase-merge state was not blocked by end-to-end cleanup.\n' >&2
+  exit 1
+fi
+test -d "$parent_rebase_marker"
+test -f "$early_submodule_rebase_worktree/artifacts/live-smoke/evidence.txt"
+test -f "$early_submodule_rebase_worktree/coverage/known/sentinel.txt"
+git -C "$early_submodule_rebase_root" worktree list --porcelain | grep -Fqx "worktree $early_submodule_rebase_worktree"
+git -C "$early_submodule_rebase_root" show-ref --verify --quiet refs/heads/ai/early-submodule-rebase
+rm -rf -- "$parent_rebase_marker"
 
 start_task first
 first="$worktrees/OpenCodeAvalonia-first"
@@ -393,6 +614,170 @@ if (cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$cleanup_track
 fi
 test -f "$cleanup_tracked/artifacts/live-smoke/evidence.txt"
 
+new_lifecycle_repo() {
+  local name="$1"
+  lifecycle_repo="$test_root/lifecycle-$name"
+  mkdir -p "$lifecycle_repo"
+  git init --quiet --initial-branch=main "$lifecycle_repo"
+  git -C "$lifecycle_repo" config user.name "Local Workflow Tests"
+  git -C "$lifecycle_repo" config user.email "workflow-tests@example.invalid"
+  printf 'base\n' > "$lifecycle_repo/state.txt"
+  git -C "$lifecycle_repo" add state.txt
+  git -C "$lifecycle_repo" commit --quiet -m base
+}
+
+for lifecycle_action in commit abort quit; do
+  new_lifecycle_repo "merge-$lifecycle_action"
+  lifecycle_head="$(git -C "$lifecycle_repo" rev-parse HEAD)"
+  lifecycle_tree="$(git -C "$lifecycle_repo" rev-parse 'HEAD^{tree}')"
+  lifecycle_other="$(printf 'same-tree merge %s\n' "$lifecycle_action" | git -C "$lifecycle_repo" commit-tree "$lifecycle_tree" -p "$lifecycle_head")"
+  git -C "$lifecycle_repo" merge --quiet --no-ff --no-commit "$lifecycle_other"
+  assert_direct_operation_rejected "$lifecycle_repo" "real merge $lifecycle_action"
+  case "$lifecycle_action" in
+    commit) git -C "$lifecycle_repo" commit --quiet -m 'complete merge' ;;
+    abort) git -C "$lifecycle_repo" merge --abort ;;
+    quit) git -C "$lifecycle_repo" merge --quit ;;
+  esac
+  assert_operation_entries_absent "$lifecycle_repo"
+done
+
+for lifecycle_action in continue abort quit; do
+  new_lifecycle_repo "rebase-$lifecycle_action"
+  lifecycle_base="$(git -C "$lifecycle_repo" rev-parse HEAD)"
+  printf 'second\n' > "$lifecycle_repo/second.txt"
+  git -C "$lifecycle_repo" add second.txt
+  git -C "$lifecycle_repo" commit --quiet -m second
+  if git -C "$lifecycle_repo" rebase --force-rebase --exec false "$lifecycle_base" >/dev/null 2>&1; then
+    printf 'Real rebase fixture unexpectedly completed before %s control.\n' "$lifecycle_action" >&2
+    exit 1
+  fi
+  test -d "$(git -C "$lifecycle_repo" rev-parse --path-format=absolute --git-path rebase-merge)"
+  assert_direct_operation_rejected "$lifecycle_repo" "real rebase $lifecycle_action"
+  git -C "$lifecycle_repo" rebase --"$lifecycle_action" >/dev/null
+  assert_operation_entries_absent "$lifecycle_repo"
+done
+
+prepare_am_lifecycle() {
+  local name="$1"
+  new_lifecycle_repo "$name"
+  lifecycle_base="$(git -C "$lifecycle_repo" rev-parse HEAD)"
+  git -C "$lifecycle_repo" switch --quiet -c patch
+  printf 'patch\n' > "$lifecycle_repo/state.txt"
+  git -C "$lifecycle_repo" add state.txt
+  git -C "$lifecycle_repo" commit --quiet -m patch
+  lifecycle_patch="$test_root/$name.patch"
+  git -C "$lifecycle_repo" format-patch --quiet -1 --stdout HEAD > "$lifecycle_patch"
+  git -C "$lifecycle_repo" switch --quiet main
+  printf 'target\n' > "$lifecycle_repo/state.txt"
+  git -C "$lifecycle_repo" add state.txt
+  git -C "$lifecycle_repo" commit --quiet -m target
+  if git -C "$lifecycle_repo" am "$lifecycle_patch" >/dev/null 2>&1; then
+    printf 'Real git-am fixture unexpectedly completed.\n' >&2
+    exit 1
+  fi
+}
+
+for lifecycle_action in continue abort quit; do
+  prepare_am_lifecycle "am-$lifecycle_action"
+  test -d "$(git -C "$lifecycle_repo" rev-parse --path-format=absolute --git-path rebase-apply)"
+  assert_direct_operation_rejected "$lifecycle_repo" "real git am $lifecycle_action"
+  if [ "$lifecycle_action" = continue ]; then
+    printf 'resolved\n' > "$lifecycle_repo/state.txt"
+    git -C "$lifecycle_repo" add state.txt
+  fi
+  git -C "$lifecycle_repo" am --"$lifecycle_action" >/dev/null
+  assert_operation_entries_absent "$lifecycle_repo"
+done
+
+prepare_cherry_pick_lifecycle() {
+  local name="$1"
+  new_lifecycle_repo "$name"
+  git -C "$lifecycle_repo" switch --quiet -c source
+  printf 'source\n' > "$lifecycle_repo/state.txt"
+  git -C "$lifecycle_repo" add state.txt
+  git -C "$lifecycle_repo" commit --quiet -m source
+  lifecycle_source="$(git -C "$lifecycle_repo" rev-parse HEAD)"
+  git -C "$lifecycle_repo" switch --quiet main
+  printf 'target\n' > "$lifecycle_repo/state.txt"
+  git -C "$lifecycle_repo" add state.txt
+  git -C "$lifecycle_repo" commit --quiet -m target
+  if git -C "$lifecycle_repo" cherry-pick "$lifecycle_source" >/dev/null 2>&1; then
+    printf 'Real cherry-pick fixture unexpectedly completed.\n' >&2
+    exit 1
+  fi
+}
+
+for lifecycle_action in continue abort quit; do
+  prepare_cherry_pick_lifecycle "cherry-pick-$lifecycle_action"
+  assert_direct_operation_rejected "$lifecycle_repo" "real cherry-pick $lifecycle_action"
+  if [ "$lifecycle_action" = continue ]; then
+    printf 'resolved\n' > "$lifecycle_repo/state.txt"
+    git -C "$lifecycle_repo" add state.txt
+  fi
+  git -C "$lifecycle_repo" cherry-pick --"$lifecycle_action" >/dev/null
+  assert_operation_entries_absent "$lifecycle_repo"
+done
+
+prepare_revert_lifecycle() {
+  local name="$1"
+  new_lifecycle_repo "$name"
+  printf 'revert-me\n' > "$lifecycle_repo/state.txt"
+  git -C "$lifecycle_repo" add state.txt
+  git -C "$lifecycle_repo" commit --quiet -m revert-me
+  lifecycle_revert="$(git -C "$lifecycle_repo" rev-parse HEAD)"
+  printf 'later\n' > "$lifecycle_repo/state.txt"
+  git -C "$lifecycle_repo" add state.txt
+  git -C "$lifecycle_repo" commit --quiet -m later
+  if git -C "$lifecycle_repo" revert "$lifecycle_revert" >/dev/null 2>&1; then
+    printf 'Real revert fixture unexpectedly completed.\n' >&2
+    exit 1
+  fi
+}
+
+for lifecycle_action in continue abort quit; do
+  prepare_revert_lifecycle "revert-$lifecycle_action"
+  assert_direct_operation_rejected "$lifecycle_repo" "real revert $lifecycle_action"
+  if [ "$lifecycle_action" = continue ]; then
+    printf 'resolved\n' > "$lifecycle_repo/state.txt"
+    git -C "$lifecycle_repo" add state.txt
+  fi
+  git -C "$lifecycle_repo" revert --"$lifecycle_action" >/dev/null
+  assert_operation_entries_absent "$lifecycle_repo"
+done
+
+new_lifecycle_repo bisect-reset
+lifecycle_good="$(git -C "$lifecycle_repo" rev-parse HEAD)"
+printf 'bad\n' > "$lifecycle_repo/bad.txt"
+git -C "$lifecycle_repo" add bad.txt
+git -C "$lifecycle_repo" commit --quiet -m bad
+git -C "$lifecycle_repo" bisect start HEAD "$lifecycle_good" >/dev/null
+assert_direct_operation_rejected "$lifecycle_repo" "real bisect reset"
+git -C "$lifecycle_repo" bisect reset >/dev/null
+assert_operation_entries_absent "$lifecycle_repo"
+
+for lifecycle_action in commit abort; do
+  new_lifecycle_repo "notes-merge-$lifecycle_action"
+  git -C "$lifecycle_repo" notes --ref=local add -m local HEAD
+  git -C "$lifecycle_repo" notes --ref=remote add -m remote HEAD
+  if git -C "$lifecycle_repo" notes --ref=local merge refs/notes/remote >/dev/null 2>&1; then
+    printf 'Real notes-merge fixture unexpectedly completed.\n' >&2
+    exit 1
+  fi
+  assert_direct_operation_rejected "$lifecycle_repo" "real notes merge $lifecycle_action"
+  if [ "$lifecycle_action" = commit ]; then
+    notes_worktree="$(git -C "$lifecycle_repo" rev-parse --path-format=absolute --git-path NOTES_MERGE_WORKTREE)"
+    notes_object="$(git -C "$lifecycle_repo" rev-parse HEAD)"
+    printf 'resolved\n' > "$notes_worktree/$notes_object"
+    git -C "$lifecycle_repo" notes --ref=local merge --commit >/dev/null
+  else
+    git -C "$lifecycle_repo" notes --ref=local merge --abort >/dev/null
+    notes_worktree="$(git -C "$lifecycle_repo" rev-parse --path-format=absolute --git-path NOTES_MERGE_WORKTREE)"
+  fi
+  assert_direct_operation_rejected "$lifecycle_repo" "Git 2.43 retained notes worktree after $lifecycle_action"
+  rmdir -- "$notes_worktree"
+  assert_operation_entries_absent "$lifecycle_repo"
+done
+
 for script in agent-workflow-local.sh agent-start-task-worktree.sh agent-closeout-dev-local.sh agent-cleanup-task-worktree.sh; do
   if grep -Eq 'git([^\n]*[[:space:]])(push|remote[[:space:]]+(add|set-url|remove|rename)|tag[[:space:]]+-d)' "$repo_root/scripts/$script"; then
     printf 'Ordinary agent script contains a remote mutation command: %s\n' "$script" >&2
@@ -400,4 +785,4 @@ for script in agent-workflow-local.sh agent-start-task-worktree.sh agent-closeou
   fi
 done
 
-printf 'Agent-local dev_local allocation, divergence, closeout, gitlink, and cleanup checks passed.\n'
+printf 'Agent-local workflow checks passed, including 24 exact operation-entry role cases, 18 real lifecycle controls, 4 negative controls, and parent/submodule destructive-caller preservation.\n'

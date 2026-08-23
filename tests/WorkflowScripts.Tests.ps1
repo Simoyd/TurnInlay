@@ -79,6 +79,33 @@ Assert-True (-not $mergeScriptText.Contains('Invoke-WorkflowNative "dotnet" @("t
 $workflowCommonText = Get-Content -LiteralPath (Join-Path $repoRoot "scripts/agent-workflow-common.ps1") -Raw
 Assert-True ($workflowCommonText.Contains('status --porcelain=v1 -z --ignored --untracked-files=all')) "PowerShell cleanup discovery must use complete NUL-delimited porcelain enumeration."
 Assert-True (-not $workflowCommonText.Contains('"--untracked-files=normal"')) "PowerShell cleanup discovery must not retain parent-collapsing normal untracked enumeration."
+$expectedOperationEntries = @(
+    "MERGE_HEAD",
+    "MERGE_AUTOSTASH",
+    "rebase-merge",
+    "rebase-apply",
+    "CHERRY_PICK_HEAD",
+    "sequencer",
+    "REVERT_HEAD",
+    "BISECT_LOG",
+    "BISECT_START",
+    "NOTES_MERGE_PARTIAL",
+    "NOTES_MERGE_REF",
+    "NOTES_MERGE_WORKTREE"
+)
+Assert-Equal ($expectedOperationEntries -join "|") ($script:WorkflowGitOperationEntries -join "|") "PowerShell operation-entry matrix differs from the reviewed Git 2.43/core inventory."
+Assert-True ($workflowCommonText.Contains('rev-parse", "--path-format=absolute", "--git-path", $entry')) "PowerShell operation inspection must resolve every entry through the repository's actual Git path."
+Assert-True (-not $workflowCommonText.Contains('rev-parse", "--verify", "--quiet", "MERGE_HEAD"')) "PowerShell cleanup must not retain a localized MERGE_HEAD-only predicate."
+Assert-True ($workflowCommonText.Contains('Assert-WorkflowCleanupOperationState $repoRoot "$Stage-operation-state"')) "Direct Live Smoke cleanup must consume the aggregate operation predicate before deletion."
+Assert-True ($workflowCommonText.Contains('Assert-WorkflowCleanupOperationState $TaskRoot "cleanup-worktree-operation-state"')) "Direct worktree removal must consume the aggregate operation predicate before normal removal."
+Assert-True ($workflowCommonText.Contains('Assert-WorkflowCleanupOperationState $TaskRoot "cleanup-worktree-force-operation-state"')) "Guarded force removal must reconsume the aggregate operation predicate."
+
+$mergeCloseoutText = Get-Content -LiteralPath (Join-Path $repoRoot "scripts/agent-merge-to-dev.ps1") -Raw
+$fastPathText = Get-Content -LiteralPath (Join-Path $repoRoot "scripts/agent-merge-to-dev-fastpath.ps1") -Raw
+$recoveryText = Get-Content -LiteralPath (Join-Path $repoRoot "scripts/agent-recover-merge-closeout.ps1") -Raw
+Assert-True ($mergeCloseoutText.Contains('Assert-WorkflowCleanupOperationState $TaskRoot "cleanup-operation-state"')) "Normal operator closeout must consume aggregate parent/submodule operation state before cleanup."
+Assert-True ($fastPathText.Contains('Assert-WorkflowCleanupOperationState $TaskRoot "cleanup-operation-state"')) "Fast-path operator closeout must consume aggregate parent/submodule operation state before cleanup."
+Assert-True ($recoveryText.Contains('Assert-WorkflowCleanupOperationState $Root "recovery-operation-state"')) "Recovery closeout must consume aggregate parent/submodule operation state before cleanup."
 
 $ciWorkflowText = Get-Content -LiteralPath (Join-Path $repoRoot ".github/workflows/ci.yml") -Raw
 Assert-True ($ciWorkflowText.Contains("./scripts/dotnet-test-measured.ps1 OpenCodeAvalonia.sln")) "Windows manual CI must route the fast suite through the bounded measured PowerShell wrapper."
@@ -727,6 +754,55 @@ try {
     Invoke-TestGit $cleanupTaskRoot @("-c", "protocol.file.allow=always", "submodule", "update", "--init", "--", "upstream/opencode") | Out-Null
     $cleanupTaskSubmodule = Join-Path $cleanupTaskRoot "upstream/opencode"
     Assert-True (Test-Path -LiteralPath (Join-Path $cleanupTaskSubmodule ".git")) "Cleanup fixture submodule was not initialized."
+    $cleanupGitlinkBeforeOperations = Invoke-TestGit $cleanupTaskRoot @("rev-parse", "HEAD:upstream/opencode")
+    $operationSentinelRoot = Join-Path $cleanupTaskRoot "artifacts/live-smoke"
+    $knownArtifactSentinelRoot = Join-Path $cleanupTaskRoot "coverage/known"
+    New-Item -ItemType Directory -Path $operationSentinelRoot, $knownArtifactSentinelRoot -Force | Out-Null
+    [System.IO.File]::WriteAllText((Join-Path $operationSentinelRoot "evidence.txt"), "private")
+    [System.IO.File]::WriteAllText((Join-Path $knownArtifactSentinelRoot "sentinel.txt"), "known")
+
+    foreach ($operationEntry in $expectedOperationEntries) {
+        foreach ($operationRole in @("parent", "submodule")) {
+            $operationRepo = if ($operationRole -eq "parent") { $cleanupTaskRoot } else { $cleanupTaskSubmodule }
+            $operationPath = Invoke-TestGit $operationRepo @("rev-parse", "--path-format=absolute", "--git-path", $operationEntry)
+            if ($operationEntry -in @("rebase-merge", "rebase-apply", "sequencer", "NOTES_MERGE_WORKTREE")) {
+                New-Item -ItemType Directory -Path $operationPath -Force | Out-Null
+            }
+            else {
+                New-Item -ItemType Directory -Path ([System.IO.Path]::GetDirectoryName($operationPath)) -Force | Out-Null
+                [System.IO.File]::WriteAllText($operationPath, "fixture")
+            }
+
+            Assert-Throws {
+                Assert-WorkflowCleanupOperationState $cleanupTaskRoot "fixture-$operationRole-$operationEntry" | Out-Null
+            } "Operation entry '$operationEntry' in $operationRole repository did not block aggregate cleanup."
+            Assert-True (Test-Path -LiteralPath $operationPath) "Operation rejection removed '$operationEntry' from the $operationRole repository."
+            Assert-True (Test-Path -LiteralPath (Join-Path $operationSentinelRoot "evidence.txt")) "Operation rejection removed the Live Smoke sentinel."
+            Assert-True (Test-Path -LiteralPath (Join-Path $knownArtifactSentinelRoot "sentinel.txt")) "Operation rejection removed the known-artifact sentinel."
+            Assert-True (Test-WorkflowRegisteredWorktree $cleanupSuperproject $cleanupTaskRoot) "Operation rejection removed worktree registration."
+            Assert-True (Test-WorkflowGitSuccess @("show-ref", "--verify", "--quiet", "refs/heads/ai/cleanup-fixture") $cleanupSuperproject) "Operation rejection removed the task branch."
+            Assert-Equal $cleanupGitlinkBeforeOperations (Invoke-TestGit $cleanupTaskRoot @("rev-parse", "HEAD:upstream/opencode")) "Operation rejection changed the parent gitlink."
+            Assert-Equal "" (Invoke-TestGit $cleanupTaskRoot @("status", "--short", "--untracked-files=no", "--ignore-submodules=untracked")) "Operation marker changed parent tracked status."
+            Assert-Equal "" (Invoke-TestGit $cleanupTaskSubmodule @("status", "--short", "--untracked-files=no")) "Operation marker changed submodule tracked status."
+            Remove-Item -LiteralPath $operationPath -Recurse -Force
+        }
+    }
+
+    foreach ($negativeEntry in @("ORIG_HEAD", "FETCH_HEAD")) {
+        $negativePath = Invoke-TestGit $cleanupTaskRoot @("rev-parse", "--path-format=absolute", "--git-path", $negativeEntry)
+        [System.IO.File]::WriteAllText($negativePath, (Invoke-TestGit $cleanupTaskRoot @("rev-parse", "HEAD")) + [Environment]::NewLine)
+    }
+    $negativeMessagePath = Invoke-TestGit $cleanupTaskRoot @("rev-parse", "--path-format=absolute", "--git-path", "COMMIT_EDITMSG")
+    [System.IO.File]::WriteAllText($negativeMessagePath, "negative control")
+    Add-Content -LiteralPath (Join-Path $cleanupTaskRoot "state.txt") -Value "stash control"
+    Invoke-TestGit $cleanupTaskRoot @("stash", "push", "--quiet", "-m", "operation-negative-control") | Out-Null
+    Assert-True (Test-WorkflowGitSuccess @("show-ref", "--verify", "--quiet", "refs/stash") $cleanupTaskRoot) "Negative-control fixture did not create an ordinary stash ref."
+    Assert-WorkflowCleanupOperationState $cleanupTaskRoot "fixture-negative-operation-controls"
+    Assert-True (Test-Path -LiteralPath (Join-Path $operationSentinelRoot "evidence.txt")) "Negative controls removed the Live Smoke sentinel."
+    Assert-True (Test-Path -LiteralPath (Join-Path $knownArtifactSentinelRoot "sentinel.txt")) "Negative controls removed the known-artifact sentinel."
+
+    Remove-Item -LiteralPath (Join-Path $cleanupTaskRoot "artifacts") -Recurse -Force
+    Remove-Item -LiteralPath (Join-Path $cleanupTaskRoot "coverage") -Recurse -Force
     $cleanupSubmoduleTree = Invoke-TestGit $cleanupTaskSubmodule @("rev-parse", "HEAD^{tree}")
     $cleanupSubmoduleHead = Invoke-TestGit $cleanupTaskSubmodule @("rev-parse", "HEAD")
     $cleanupSubmoduleOther = "same-tree merge fixture" | & git -C $cleanupTaskSubmodule -c user.name="Workflow Script Tests" -c user.email="workflow-tests@example.invalid" commit-tree $cleanupSubmoduleTree -p $cleanupSubmoduleHead

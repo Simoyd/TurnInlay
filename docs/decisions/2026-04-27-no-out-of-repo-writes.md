@@ -11,7 +11,7 @@ The old user-permission override is removed. A user request, approval, or instru
 
 Allowed mutation targets are limited to this repository's authorized checkout, the current thread's assigned task worktree, and submodule checkouts under that assigned worktree when the upstream-update workflow explicitly applies. Creating, using, and removing the current thread's assigned Git worktree under `/home/operator/source/repos/worktrees` remains allowed because that directory is the repo's WSL task-worktree boundary.
 
-The protected root checkout may only be mutated by the narrow root-sync operations already listed in the merge-to-`origin/dev` workflow. It must not be used for normal feature or fix edits.
+The protected root checkout may only be mutated by the guarded local `dev_local` closeout route after explicit authority, validation, and ancestor-safe containment proof. It must not be used for normal feature or fix edits.
 
 If requested work genuinely requires an out-of-repo mutation, the repo agent must stop, report `Blocked`, name the external path or resource when known, explain why it cannot perform the write, and provide a concise prompt that the user can give to a separate outside-repo agent or operator.
 

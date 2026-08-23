@@ -1,5 +1,20 @@
 #!/usr/bin/env bash
 
+OCA_GIT_OPERATION_ENTRIES=(
+  MERGE_HEAD
+  MERGE_AUTOSTASH
+  rebase-merge
+  rebase-apply
+  CHERRY_PICK_HEAD
+  sequencer
+  REVERT_HEAD
+  BISECT_LOG
+  BISECT_START
+  NOTES_MERGE_PARTIAL
+  NOTES_MERGE_REF
+  NOTES_MERGE_WORKTREE
+)
+
 oca_fail() {
   printf '[agent-workflow:blocked] %s\n' "$1" >&2
   exit 1
@@ -35,15 +50,37 @@ oca_assert_parent_metadata() {
   oca_assert_no_upstream "$root" dev_local
 }
 
+oca_assert_no_git_operation_in_progress() {
+  local root="$1" entry path
+  for entry in "${OCA_GIT_OPERATION_ENTRIES[@]}"; do
+    path="$(git -C "$root" rev-parse --path-format=absolute --git-path "$entry" 2>/dev/null)" \
+      || oca_fail "Unable to resolve Git operation state for $root."
+    case "$path" in
+      /*) ;;
+      *) oca_fail "Git returned a non-absolute operation path for $root." ;;
+    esac
+    if [ -e "$path" ] || [ -L "$path" ]; then
+      oca_fail "Repository has Git operation state '$entry'; preserve it for operator resolution: $root"
+    fi
+  done
+}
+
+oca_assert_cleanup_operation_state() {
+  local task_root="$1" submodule_root
+  submodule_root="$task_root/upstream/opencode"
+  oca_assert_no_git_operation_in_progress "$task_root"
+  if [ -e "$submodule_root/.git" ] || [ -L "$submodule_root/.git" ]; then
+    oca_assert_no_git_operation_in_progress "$submodule_root"
+  fi
+}
+
 oca_assert_clean() {
   local root="$1"
   [ -z "$(git -C "$root" status --short)" ] \
     || oca_fail "Worktree is not clean: $root"
   [ -z "$(git -C "$root" diff --name-only --diff-filter=U)" ] \
     || oca_fail "Worktree has unresolved conflicts: $root"
-  if git -C "$root" rev-parse --verify --quiet MERGE_HEAD >/dev/null; then
-    oca_fail "Worktree has an active merge: $root"
-  fi
+  oca_assert_no_git_operation_in_progress "$root"
 }
 
 oca_assert_tracked_clean() {
@@ -52,9 +89,7 @@ oca_assert_tracked_clean() {
     || oca_fail "Worktree has tracked changes: $root"
   [ -z "$(git -C "$root" diff --name-only --diff-filter=U)" ] \
     || oca_fail "Worktree has unresolved conflicts: $root"
-  if git -C "$root" rev-parse --verify --quiet MERGE_HEAD >/dev/null; then
-    oca_fail "Worktree has an active merge: $root"
-  fi
+  oca_assert_no_git_operation_in_progress "$root"
 }
 
 oca_acquire_lock() {

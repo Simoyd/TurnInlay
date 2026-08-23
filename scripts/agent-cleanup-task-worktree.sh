@@ -39,18 +39,22 @@ if [ -e "$task_root/upstream/opencode/.git" ]; then
   had_initialized_submodule=yes
   oca_assert_tracked_clean "$submodule_root"
 fi
+oca_assert_cleanup_operation_state "$task_root"
 oca_remove_live_smoke_evidence "$task_root"
 oca_assert_cleanup_artifacts_safe "$task_root" "$submodule_root"
+oca_assert_cleanup_operation_state "$task_root"
 oca_remove_known_cleanup_artifacts
 oca_assert_cleanup_artifacts_safe "$task_root" "$submodule_root"
 [ "${#OCA_KNOWN_ARTIFACTS[@]}" -eq 0 ] \
   || oca_fail "Known cleanup artifacts remain after exact-path deletion and rescan."
 
 if [ "$had_initialized_submodule" = yes ]; then
+  oca_assert_cleanup_operation_state "$task_root"
   oca_assert_submodule_branches_recoverable "$submodule_root"
   git -C "$task_root" submodule deinit -f -- upstream/opencode
 fi
 
+oca_assert_cleanup_operation_state "$task_root"
 if ! git -C "$dev_root" worktree remove "$task_root"; then
   if [ "$had_initialized_submodule" != yes ]; then
     oca_fail "Normal Git worktree removal failed; force is not authorized for this worktree."
@@ -58,6 +62,7 @@ if ! git -C "$dev_root" worktree remove "$task_root"; then
   [ -d "$task_root" ] || oca_fail "Worktree path disappeared after failed normal removal; inspect registration before retrying."
   oca_assert_registered_worktree_branch "$dev_root" "$task_root" "$task_branch"
   oca_assert_clean "$task_root"
+  oca_assert_cleanup_operation_state "$task_root"
   git -C "$dev_root" worktree remove --force "$task_root" \
     || oca_fail "The single Git-managed force-removal attempt failed; retain registration and report the blocker."
 fi

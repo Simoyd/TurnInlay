@@ -45,6 +45,18 @@ Use this playbook when repo docs become noisy, stale, or contradictory.
 - When review is triggered, record scopes, task/session identifiers when available, synthesis, flat done ledger, and `Manual Blocker And Bypass Ledger` in the required active dated plan before editing. Honor explicit user-requested lane counts.
 - Preserve merge-conflict branch-intent investigation, protected-root/publication constraints, one initial review wave, direct owner remediation, and targeted re-review unless a named material invalidation requires a cumulative pass.
 
+### Finite Current-Authority Graph Review
+
+For workflow-policy maintenance, review a finite authority graph instead of treating a named-file or zero-string scan as closure:
+
+1. Start at `AGENTS.md`, `.github/copilot-instructions.md`, `docs/README.md`, `docs/architecture/current-state.md`, `docs/architecture/repo-map.md`, `docs/decisions/README.md`, `plans/README.md`, and the active dated plan.
+2. Follow every current workflow edge from those roots, including the manual blocker/checkpoint decisions, out-of-repo boundary, upstream local-completion decisions, workflow/dispatch/docs-maintenance playbooks, current integration decision, and external `worktree-flow` precedence edge. Do not traverse unrelated product/release detail merely because an index links to it.
+3. Inspect semantic matches by category: identity (`origin/dev`, remote `dev`, `dev_local`); start/acquisition (fetch/fetched, remote-tracking, branch/worktree source); mutation (push, publication, `PublishCurrent`, refs, tags, releases, APIs, parent push); closeout (bare `push it`, merge-to-dev, root sync, fast-forward); cleanup (remote/local containment and post-push behavior); and ownership (ordinary agent, operator-only, historical/superseded, product/release-only, unrelated).
+4. Classify every reached match as `active ordinary`, `active operator-only`, `explicitly historical/corrected`, `product/release-only`, or `unrelated`. Historical and operator-only matches are expected evidence; do not delete them globally.
+5. Closure requires zero unscoped `active ordinary` remote-mutation or remote-integration routes. Record the reached node inventory, classifications, repairs, and any excluded historical/product branches in the active plan.
+
+This is a direct semantic review method, not a subjective Markdown test, wording scorecard, or requirement to query an LLM.
+
 ## First-RC Sidecar Wording
 Use this canonical wording when relevant:
 

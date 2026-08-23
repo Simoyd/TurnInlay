@@ -43,9 +43,9 @@ Clean completion wording is allowed only when the ledger is clear or every non-c
 ## Parallel Implementation Rule
 Read-only subagents may share the coordinator's current repo state for audits.
 
-Write-capable implementation agents must not share a worktree. Real parallel implementation requires separate agent threads, each with its own task worktree and task branch from fetched `origin/dev`, a bounded file scope, a required active-plan ledger entry, validation expectations, and a local commit. Those branches may be temporarily broken while the agent works, but the handoff must not claim completion until the branch is validated, documented, and committed or explicitly reported as incomplete/blocked.
+Write-capable implementation agents must not share a worktree. Real parallel implementation requires separate agent threads, each with its own task worktree and task branch from the current local `dev_local`, a bounded file scope, a required active-plan ledger entry, validation expectations, and a local commit. Those branches may be temporarily broken while the agent works, but the handoff must not claim completion until the branch is validated, documented, and committed or explicitly reported as incomplete/blocked.
 
-The coordinator owns integration. It must review each implementation branch, reconcile conflicts, rerun required validation, and update the manual blocker/bypass ledger before any merge-to-`origin/dev`.
+The coordinator owns integration. It must review each implementation branch, reconcile conflicts, rerun required validation, and update the manual blocker/bypass ledger before any explicitly authorized guarded closeout to local `dev_local`.
 
 ## Rationale
 This repo has repeatedly hit layered-work failure modes where an agent made a reasonable local fallback, source-only proof, fake fixture, or docs note because the real runtime artifact, sidecar workflow, or manual validation boundary was not available yet. The fallback was useful, but later agents could mistake it for completion.

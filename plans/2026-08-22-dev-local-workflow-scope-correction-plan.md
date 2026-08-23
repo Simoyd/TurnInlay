@@ -1,6 +1,6 @@
 # Dev-Local Workflow Scope Correction Plan
 
-**Status:** Logical QA attempt 2 repaired and canonically validated local candidate; fresh targeted hard-risk re-review pending
+**Status:** Strategy-generation-2 logical-attempt-1 executable-mechanism QA candidate validated for additive local handoff; independent review pending
 **Date:** 2026-08-22
 **Outcome:** Correct the overbuilt local-only workflow candidate so agents integrate through local `dev_local` and do not mutate remotes while retaining normal Bash, web, C# LSP, build/test/commit, dependency-read, recovery, submodule, and cleanup capabilities.
 
@@ -140,27 +140,63 @@ The coordinator's attempt-2 Reduction Check keeps that selected causal model. Di
 - The selected route is the smallest history-preserving correction: subtract the seven overbuilt commits, preserve `495809e7f`, reuse established guards, and add only the local `dev_local` behavior the user requested.
 - No speculative compatibility, custom tool, local object store, host firewall, new retry/timeout/capacity limit, or alternate closeout algorithm entered acceptance.
 
+## Strategy-Generation-2 Barrier And Failure State
+
+- Stable baseline: local `dev_local` `bb71c64c6ab911ec7ff37d8ab98725d1ef016208`.
+- Strategy generation 1 has two lifetime counted canonical-claim/review failure pairs. Pair 1 starts from the canonical claim at `296fb4dacf6dbf3389b06e570cb25dc5cde00082`; pair 2 ends at frozen candidate `6db3775ff7f57857ffdf47e75cdb32cbbec9be2a`. Both reviews disproved the same two implicated mechanisms: documentation-authority closure was manifestation/file based rather than graph closed, and cleanup operation state was localized to `MERGE_HEAD` rather than generic per-repository Git-owned state. Lifetime counted failures are `2`.
+- ROOT-CAUSE barrier 1's comprehensive attempt was incomplete and returned no canonical receipt. Completed specialist coverage slices were **documentation authority**, **Git operation state**, and **least-route/proof**; identifiers remain coordinator-held.
+- The coordinator-synthesized canonical barrier outcome is `materially-different`. Strategy generation is `2`, within-generation failure count is `0`, and this is logical attempt `1`. No counter increment is independently applied by QA.
+- Generation-2 selected causal signature: (1) documentation truth is a finite current-authority graph whose workflow matches are ownership-classified; (2) cleanup truth is one generic exact-Git-path predicate per retained language, aggregated across parent and initialized submodule and consumed before destruction; (3) proof is organized by semantic family × repository role × destructive caller/preservation.
+- Reduction Check: `not-triggered`. The earliest focused falsifier passed without changing ownership/order/synchronization assumptions or adding an alternate mechanism.
+
+## Documentation Authority Closure Inventory
+
+The finite graph was traversed from the required roots and each current workflow edge. Semantic matches were classified across identity, start/acquisition, mutation, closeout, cleanup, and ownership; closure means no unscoped active-ordinary remote route.
+
+| Reached nodes | Classification and disposition |
+| --- | --- |
+| `AGENTS.md`, `.github/copilot-instructions.md`, `docs/README.md`, `docs/architecture/current-state.md`, `docs/architecture/repo-map.md`, `docs/decisions/README.md`, `plans/README.md`, this active plan | Active ordinary routing consistently selects local `dev_local`, local task branches, no agent remote mutation, guarded local closeout, and operator-owned remote publication/recovery. Publication-history and product/release matches are classified product/release-only. |
+| `docs/decisions/2026-08-22-dev-local-only-agent-workflow.md` | Active ordinary source of current integration/cleanup truth; operator PowerShell capability is explicitly operator-only. |
+| `docs/decisions/2026-04-27-no-out-of-repo-writes.md` | Active ordinary protected-root edge repaired from merge-to-`origin/dev` wording to guarded local `dev_local` closeout. Historical Windows path examples remain explicitly historical. |
+| `docs/decisions/2026-04-28-manual-blocker-and-bypass-ledger.md`, `docs/decisions/2026-04-28-manual-qa-acceptance-checkpoints.md`, `docs/decisions/2026-04-27-agent-completion-integrity-gate.md` | Active ordinary ledger/checkpoint/completion policy; parallel allocation and coordinator integration were repaired to local `dev_local`. Manual evidence cannot override workflow authority. |
+| `docs/decisions/2026-04-23-worktree-branch-authority.md`, `docs/decisions/2026-04-23-remote-dev-and-root-fast-forward.md`, `docs/decisions/2026-04-28-agent-workflow-scripts.md`, `docs/decisions/2026-05-08-preflight-first-agent-workflow.md`, `docs/decisions/2026-04-28-windows-submodule-worktree-cleanup.md` | Current correction/supersession headers classify retained `origin/dev`, fetched-start, remote closeout, and Windows cleanup bodies as explicitly historical or operator-only; none is ordinary current authority. |
+| `docs/decisions/2026-04-24-upstream-opencode-update-workspace-policy.md`, `docs/decisions/2026-04-28-upstream-submodule-task-branch-publication.md` | Active ordinary local-completion portions require local upstream-plus-parent completion; all publication/push/remote-containment bodies are explicitly operator-only historical closeout context under the 2026-08-22 correction notes. |
+| `docs/decisions/2026-07-12-proportional-workflow-coordination-and-purpose-routing.md`, `docs/decisions/2026-04-30-agent-baseline-policy-tweaks.md`, `docs/decisions/2026-05-01-philosophy-and-agent-workflow-hardening.md` | Active proportional safety/ownership rules; fixed-count and superseded workflow segments are explicitly historical. No ordinary remote integration route. |
+| `docs/decisions/2026-05-02-future-consideration-promotion-gate.md`, `docs/playbooks/future-consideration-promotion-gate.md` | Active non-promotion rule with older ask-gated behavior explicitly superseded; remote/product examples are unrelated to ordinary integration. |
+| `docs/playbooks/agent-workflow-scripts.md`, `docs/playbooks/agent-dispatch-prompt-standard.md`, `docs/playbooks/codex-workflow.md`, `docs/playbooks/head-down-implementation-skill.md`, `docs/playbooks/implementation-gap-check-skill.md`, `docs/playbooks/docs-maintenance.md`, `docs/playbooks/test-selection.md` | Active ordinary local workflow/test guidance; remote PowerShell routes are explicitly operator-only and historical examples are labeled. Docs maintenance now records this finite graph and semantic-token classification method without a wording test or scorecard. |
+| External `worktree-flow` skill | Reusable precedence edge only; `AGENTS.md` and the current 2026-08-22 decision own repository-specific local `dev_local` parameters. |
+
+Targeted scans found ten retained old-route phrases. Every one is under an explicit correction/supersession or Windows-only/operator context. The two previously unscoped active-ordinary lines were repaired. Final closure: zero active-ordinary remote integration or mutation routes.
+
+## Git Operation-State Closure Inventory
+
+| Family | Exact Git-owned entries | Role/caller closure |
+| --- | --- | --- |
+| Merge | `MERGE_HEAD`, `MERGE_AUTOSTASH` | Linked parent and initialized submodule; clean/full preflight plus all cleanup callers. |
+| Merge/apply rebase and `git am` | `rebase-merge`, `rebase-apply` | Linked parent and initialized submodule; real continue/abort/quit lifecycle proof. |
+| Cherry-pick/revert | `CHERRY_PICK_HEAD`, `REVERT_HEAD`, `sequencer` | Linked parent and initialized submodule; real continue/abort/quit lifecycle proof. |
+| Bisect | `BISECT_LOG`, `BISECT_START` | Linked parent and initialized submodule; real reset lifecycle proof. |
+| Notes merge | `NOTES_MERGE_PARTIAL`, `NOTES_MERGE_REF`, `NOTES_MERGE_WORKTREE` | Linked parent and initialized submodule; real commit/abort proof. Git 2.43 retains an empty worktree directory after the Git command; the lone recognized entry remains blocked until explicit operator resolution and is never auto-deleted. |
+
+- Bash and PowerShell resolve every entry through that repository's actual absolute `--git-path`; resolution/inspection errors fail closed, and presence inspection does not follow the operation entry.
+- Bash `oca_assert_clean` and `oca_assert_tracked_clean` reuse the same per-repository predicate. `oca_assert_cleanup_operation_state` aggregates the parent and initialized `upstream/opencode`. PowerShell `Assert-WorkflowNoOperationInProgress` is generic and `Assert-WorkflowCleanupOperationState` is semantically identical at the aggregate boundary.
+- Caller closure is complete before Live Smoke deletion, known-artifact deletion/worktree removal, submodule deinit, normal/force worktree removal, pruning, and branch deletion in WSL cleanup and PowerShell normal/fastpath/recovery/direct Live Smoke/direct removal. Source-order assertions prove the shared guard precedes each destructive sequence; force removal rechecks.
+- Rejection preserves operation entries, Live Smoke and known-artifact sentinels, parent/submodule paths and tracked cleanliness, worktree registration, task branch, merge provenance, and unchanged gitlink. Negative controls prove `ORIG_HEAD`, `FETCH_HEAD`, `COMMIT_EDITMSG`, and an ordinary stash ref do not block.
+- The inventory targets repository-supported Git 2.43/core families. It does not claim hostile attestation/TOCTOU resistance or universal future-Git coverage; future supported-Git changes require inventory review rather than a runtime version gate.
+
 ## QA Reconciliation And Validation
 
-- Logical QA attempt 1 made a canonical completion claim at `296fb4dacf6dbf3389b06e570cb25dc5cde00082`; the complete three-scope review wave directly disproved its documentation and cleanup claims. This counts once in strategy generation 1. This consolidated repair is logical QA attempt 2; no independent counter increment is applied here.
-- `WF-QA-01` is repaired across the complete current sibling set: the dispatch template no longer instructs agents to publish or close to remote `origin/dev`, its final-state example is local, current-state no longer presents remote publication as the normal current mechanism, and Live Smoke cleanup wording now uses local `dev_local` containment. Explicitly historical decision bodies/correction notes and required operator-only publication/recovery capability remain.
-- `QA-CLEAN-01` is repaired before destructive action in every supported route: WSL checks the initialized submodule with the shared tracked-clean/`MERGE_HEAD` guard before Live Smoke deletion; PowerShell merge, fast-path, recovery, direct Live Smoke, and worktree-removal paths share parent/submodule operation-state checks. A clean-index active submodule merge retains the merge, branch, submodule, Live Smoke evidence, and worktree.
-- `QA-CLEAN-02` is repaired consistently: dedicated WSL and PowerShell Live Smoke cleanup rejects and retains a linked/reparse target or descendant before deletion, preserves external targets, and retains exact containment, tracked-content, and nested-Git refusal.
-- `QA-CLEAN-03` is repaired with one PowerShell discovery algorithm: `Get-WorkflowCleanupArtifacts` reads `git status --porcelain=v1 -z --ignored --untracked-files=all` bytes, decodes strict UTF-8, preserves exact nested paths, and classifies complete `bin`/`obj`, known, mixed unknown, nested-Git, and link/reparse evidence without a finite discovery limit.
-- `QA-CLEAN-04` focused proof now includes WSL Live Smoke target/descendant symlink retention, clean-index initialized-submodule active-merge retention, and test-owned PATH interception that rematerializes a known artifact immediately before the source-of-truth rescan and proves removal blocks. PowerShell deterministic source adds complete nested `bin`/`obj`, mixed known/unknown, nested Git, symlink, root/descendant reparse, and clean-index active-submodule merge cases; CI still executes it under PowerShell 7 and Windows PowerShell 5.1.
-- `QA-CLEAN-05` is documented as a restrictive operating assumption: cleanup assumes no hostile concurrent filesystem replacement between checks and path-based deletion. Object-bound/attested deletion hardening is excluded and not claimed.
-- `U-01` provenance is resolved without another network request. The initial Python schema transport attempt received HTTP 403. A subsequent normal read-only HTTP client retrieval of the same authoritative schema succeeded; the bytes were SHA-256 `c5de4f6feddbbdfece59821bbe33933eb454e839d58cd906d9fb6f69a586f7bb`, size 38,773, and schema validation passed. This is a resolved first-client transport failure followed by fresh successful authoritative proof, not an unknown schema result.
-- Review synthesis is complete for the terminated three-scope wave: **merge/publication** found stale current publication instructions while preserving exact ordered two-parent/local authority behavior; **cleanup/filesystem/submodule** found clean-index merge deletion, Live Smoke link/reparse, and PowerShell path-collapse defects; **proof/docs/commit closure** found missing focused cases, the undocumented cooperative-filesystem assumption, and incomplete ledger/provenance. All admitted findings are consolidated above. Coordinator-held review task identifiers are intentionally not copied. Fresh targeted re-review remains pending.
-- Mechanism closure inventory is complete: parent/submodule operation-state cleanliness; WSL/PowerShell complete path discovery; exact known categories; general and Live Smoke link/reparse/nested-Git/tracked/containment guards; deletion consumption and residual rescan; submodule fresh recoverability/deinit/normal removal/one-force/no raw deletion; branch provenance ordering; current normal/operator docs; terminal subtraction; config/tests/CI; and excluded source/gitlink/history/status.
-- `bash tests/AgentLocalWorkflow.Tests.sh`: `passed` on the final script/test candidate, including every new focused scenario and all retained merge/gitlink/known/mixed/unknown/force semantics.
-- `bash -n` for the four WSL scripts and focused shell test: `passed`. ShellCheck for those five files: `passed`.
-- PowerShell cleanup source-shape and CI wiring inspection: `passed`. Native Linux `pwsh` execution/parser: `not run` because `pwsh` is unavailable and installation is prohibited. Windows PowerShell 5.1/native Windows CI: `not run`; operator-owned. No executable PowerShell pass is claimed locally.
-- `opencode.json` JSON shape and published schema validation remains `passed` from the fresh unchanged-config receipt above. Fresh OpenCode `1.18.20` `debug config --pure` resolution remains `passed`, with exact `csharp-ls`, no deny plugin, and no Bash/web/LSP permission denial. The current long-running session still requires quit/restart before relying on project-config activation.
-- Representative local Bash and native `csharp-ls 0.24.0.0` remain `passed`. Focused repository policy remains `passed` 1/1. LSP broker remains `passed` 13/13; these unchanged receipts were not rerun.
+- Documentation authority closure: `passed`; exact remaining stale ordinary lines repaired, complete graph classified, zero active-ordinary remote routes.
+- Earliest focused falsifier: `passed`; initialized-submodule clean-index `rebase-merge` blocked before any destructive action while all preservation evidence remained.
+- `bash tests/AgentLocalWorkflow.Tests.sh`: `passed`; 24 exact operation-entry role cases, 18 real lifecycle controls, 4 negative controls, Bash/PowerShell matrix parity, caller ordering, and every retained merge/gitlink/known/mixed/unknown/link/enumeration/rescan/force scenario.
+- `bash -n` for four WSL scripts and the focused test: `passed`. ShellCheck for the same five files: `passed`.
+- PowerShell deterministic source and CI wiring: `passed` by source inspection and cross-language parity/order assertions. Native Linux `pwsh` execution/parser: `not run` because `pwsh` is unavailable and installation is prohibited. Windows PowerShell 5.1/native Windows CI: `not run`; operator-owned. No executable local PowerShell pass is claimed.
 - `bash scripts/run-fast-tests.sh`: `passed` with 2,580 passed and 8 expected platform skips: Core 36; Runtime 1,463 passed/8 skipped; Controls 608; DebugHost 89; Zellij 336; LSP Broker 13; LiveSmoke 30; shaping 5. Restore emitted NU1900 vulnerability-feed availability warnings only.
-- Product slow tests: `not applicable`; QA repairs remain confined to workflow scripts/tests/docs and final product/Runtime/sample/SidecarEnsure/slow-route/gitlink equality with `dev_local` passed.
-- Docs maintenance, conflict/deleted-path/current stale-route scans, `git diff --check`, CI routing agreement, local metadata/no-upstream checks, and `git fsck --no-dangling --no-progress`: `passed`. Remaining remote-publication matches are explicitly historical/operator-only decision bodies under current correction notes.
-- Configured external Git remote contact/mutation, local `dev_local` integration, protected-root sync, and actual task-worktree cleanup: `not run` and prohibited for this QA assignment. Disposable local repositories/file remotes were used only by deterministic tests.
+- Exact excluded equality against `dev_local` `bb71c64c6ab911ec7ff37d8ab98725d1ef016208` for `src`, samples, SidecarEnsure, Runtime tests, the slow route, `opencode.json`, and `upstream/opencode`: `passed`. Product slow tests: `not applicable` because those product/runtime/artifact surfaces are equal.
+- Docs maintenance, conflict/deleted-path/stale-route classification, `git diff --check`, CI routing, local metadata/no-upstream/provenance checks, submodule status, and `git fsck --no-dangling --no-progress`: `passed` before ledger capture and repeated after final plan edits/commit as required.
+- Configured external Git remote contact/mutation, local `dev_local` integration, protected-root sync, actual task closeout/cleanup, OpenCode current-session restart, native PowerShell, and Windows interop: `not run` under this assignment. Disposable local repositories/file remotes were deterministic fixtures only.
+- Previous `WF-QA-01`, `QA-CLEAN-01` through `QA-CLEAN-05`, and `U-01` remain closed by inherited candidate proof plus this generation-2 reproof. Generation-2 admitted items A (authority graph), B (generic predicate), C (family/role/caller matrix), D (barrier ledger), and E (exclusions/operating envelope) are complete.
+- Pending independent executable-mechanism review is the next coordinator action. This plan does not name its own future additive commit SHA and does not self-certify review acceptance.
 
 ## Flat Done Ledger
 
@@ -173,11 +209,12 @@ The coordinator's attempt-2 Reduction Check keeps that selected causal model. Di
 - [done] Removed the deny plugin, policy test, mandatory execution wrapper, project denial configuration, and live authority dependencies; retained historical evidence only through explicit supersession routing.
 - [done] Constructed the required additive local task-branch source handoff represented by this ledger revision; no remote closeout or cleanup was performed.
 - [done] QA reconciled the operationally changed tests/docs/CI, repaired the reached cleanup and repeated-merge defects, expanded focused proof, and ran canonical validation.
-- [done] Recorded one counted attempt-1 QA completion-claim/review disproof in strategy generation 1 and completed consolidated logical QA attempt 2 without changing strategy.
+- [done] Preserved two lifetime counted generation-1 canonical-claim/review failure pairs across documentation-authority closure and cleanup Git-operation state; recorded barrier 1's incomplete comprehensive attempt, completed specialist scope coverage, `materially-different` outcome, and generation-2 logical-attempt-1 state with within-generation count 0.
 - [done] Repaired `WF-QA-01`, `QA-CLEAN-01`, `QA-CLEAN-02`, `QA-CLEAN-03`, `QA-CLEAN-04`, `QA-CLEAN-05`, and `U-01` across their complete reached sibling sets.
 - [done] Closed the parent/submodule operation, complete discovery, category, link/reparse/nested-Git/tracked/containment, deletion/rescan, recoverability/deinit/removal/force, provenance/order, docs, terminal-subtraction, CI, equality, and status inventory.
-- [done] Recorded the three completed review scope labels and consolidated synthesis without copying coordinator-held task identifiers.
-- [pending] Obtain a fresh targeted independent hard-risk review of the final additive QA repair; the prior cumulative review applies only through `c2a9b93ec`.
+- [done] Closed the finite authority graph, generic Bash/PowerShell operation predicate, exact family×role matrix, destructive-caller ordering, preservation/negative controls, and required validation/equality/metadata inventories.
+- [done] Recorded the completed barrier specialist scope labels and consolidated synthesis without copying coordinator-held task identifiers.
+- [pending] Obtain independent executable-mechanism review of the generation-2 additive QA candidate.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -191,14 +228,12 @@ The coordinator's attempt-2 Reduction Check keeps that selected causal model. Di
 | Custom structured tool or host/global hardening | excluded expansion | none | Does not block this reasonable-effort correction |
 | Canonical workflow/config proof | passed under QA | no bypass; local disposable fixtures only | Does not block local candidate |
 | Hostile concurrent filesystem replacement | excluded operating model | no object-bound attestation fallback | Cleanup is supported only under the documented cooperative-filesystem assumption |
-| Fresh targeted hard-risk review | pending independent owner | prior cumulative review ended at `c2a9b93ec`; QA cannot self-certify independence | Next coordinator phase; does not block the additive local QA commit or this QA completion packet |
+| Independent executable-mechanism review | pending independent owner | QA cannot self-certify independence | Next coordinator phase; does not block the additive local QA commit or this QA completion packet |
 
 ## Expansion Options
 
-- Adversarial zero-egress enforcement only after a new explicit security requirement demonstrates repository-only no-mutation guards are insufficient.
-- Canonical local submodule object storage only if current changed-gitlink work must integrate and survive cleanup without any publication/read reachability.
-- Host firewall or global OpenCode changes only under a separately authorized host-security task.
+None. Zero-egress, hostile attestation/TOCTOU, universal future-Git guarantees, custom tools/services/manifests, retries/fallbacks/limits, compatibility paths, local object stores, and host/global hardening remain rejected and unpromoted.
 
 ## Next Primary-Agent Action
 
-`Coordinator`: dispatch the fresh targeted hard-risk re-review against the exact committed attempt-2 candidate. Do not activate config claims without an OpenCode restart, mutate the configured external remote, integrate into `dev_local`, or clean up the worktree without separate authority.
+`Coordinator`: dispatch independent executable-mechanism review against the exact generation-2 additive commit. After a clean review, assign at most one plan-only receipt reconciliation; do not create a review-of-review loop. Do not activate config claims without an OpenCode restart, mutate the configured external remote, integrate into `dev_local`, or clean up the worktree without separate authority.
