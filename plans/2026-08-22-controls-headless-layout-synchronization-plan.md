@@ -1,6 +1,6 @@
 # Controls Headless Layout Synchronization Plan
 
-**Status:** QA execution proved for additive local handoff; independent targeted review pending
+**Status:** QA execution complete on the additive repair candidate; coordinator-owned independent final review pending
 **Date:** 2026-08-22
 **Outcome:** Replace layout-readiness sleeps in Avalonia headless Controls tests with deterministic dispatcher/layout synchronization, preserve tests that intentionally measure time, and unblock the canonical fast suite without changing product behavior.
 
@@ -18,7 +18,7 @@
 
 ## Blockers
 
-- none. The inherited workflow-policy repair remained intact and passed combined canonical proof with this Controls migration. Independent targeted review is the next coordinator-owned phase, not an owner blocker.
+- none for QA execution or local handoff. Coordinator-owned independent final review remains pending and is not self-certified here.
 
 ## User Outcome And Constraints
 
@@ -84,7 +84,6 @@
 3. **Test readiness owner:** the existing Controls-local `WaitForLayoutAsync` owns deterministic Render/Background handoff before in-delegate assertions.
 4. **Caller classification:** all literal-delay callers are closed as readiness, intentional elapsed behavior, or deadline polling.
 5. **Proof:** demonstrate cold exact tests, reached same-fixture siblings, complete affected Controls tests, and canonical fast stability without retries.
-6. **Workflow dependency:** once Controls proof passes, resume the preserved workflow QA candidate, commit additively, and continue its pending targeted review.
 
 ## Resolved Investigation Questions
 
@@ -137,7 +136,6 @@ Any other literal `Task.Delay` remaining in `tests/OpenCodeAvalonia.Controls.Tes
 5. **Audit the terminal test shape.** Directly inspect every remaining `Task.Delay` under `tests/OpenCodeAvalonia.Controls.Tests`; the exact terminal set is 11 elapsed-time calls plus two polling calls from the retained manifest. Preserve `PublishHeadlessInputState`, `WaitUntilAsync`, and `WaitForInitialTranscriptFollowAsync` ownership.
 6. **Reconcile guidance and ledgers.** Add concise headless-readiness guidance to `docs/playbooks/test-selection.md`; update this plan with execution evidence; update the workflow correction plan to resolve its Controls blocker once canonical proof passes.
 7. **Run focused and broad proof.** Run the exact failures, Controls fast project, canonical fast suite, and both reached slow risk groups. A failure does not authorize increasing passes, sleeps, timeouts, or retries; diagnose the specific readiness consumer and revise the plan if the selected owner is insufficient.
-8. **Construct the additive QA handoff.** After all required proof passes, stage the preserved workflow repair, Controls migration, both plans, and directly affected guidance as one coherent dependency-unblocking QA commit. Do not push, integrate into `dev_local`, or clean up. Return to the workflow plan's pending targeted review.
 
 ## Earliest Falsifiers
 
@@ -181,17 +179,12 @@ Use exact result labels: `passed`, `failed`, `timed out`, `not run`, `blocked`, 
 
 ## QA Execution And Validation
 
-- Terminal subtraction: `passed`; the first Controls mutation deleted all 341 readiness-only delays before any replacement or documentation edit. Static audit then found exactly the required 13 retained delays: one thinking-dot animation sample, one unresolved-startup hold, one initial-follow delay, eight unread-input dwell/timer calls, and two polling cadences.
-- Exact transformation: `passed`; each of the eight reached files is byte-for-byte equal to its inherited content with only the 341 classified delay statements changed in place to `await WaitForLayoutAsync(4);`. Per-file replacement counts are API 63, BaselineLayout 16, Composer 85, Lifecycle 24, Reasoning 1, SelectableTextBlockCharacterization 22, TranscriptProjection 86, and TranscriptRendering 44.
-- Earliest cold falsifiers: `passed`; `ReasoningTraceRendersBeforeAssistantOutput` and `ThinkingIndicatorShowsInsideActiveAssistantMessageWithSideCopyAction` each passed 1/1 through the canonical fast helper. The latter retained real animation sampling and used the barrier after cancel.
-- Representative non-show/geometry proof: `passed`; `SelectableRichProseTextRendersHeadingAndBodyInlinesWithoutTextFallback` and `ComposerExecutesSlashAndShellCommandsThroughRuntimeSeams` passed 2/2 without changing `PublishHeadlessInputState` or adding render-tick ownership.
-- One initial full Controls run `failed` 18/608 because low-context bulk patch application moved some barrier lines to earlier identical statements. Reduction Check was `not-triggered`: the selected owner had already passed every representative falsifier, and exact source comparison proved a local placement defect with no mechanism expansion. The candidate was reconciled to the exact original-site transformation; all 18 exact failures then passed 18/18 and the full Controls fast project passed 608/608.
-- Preserved workflow proof: `passed`; `bash tests/AgentLocalWorkflow.Tests.sh`, Bash syntax, ShellCheck, PowerShell source/parity assertions, and CI routing passed. Native Linux `pwsh` and Windows-native execution are `not run` because PowerShell is unavailable and Windows remains operator-owned.
-- Canonical fast: `passed`; 2,580 passed and 8 expected platform skips, including Controls 608/608.
-- Sidecar-backed slow risk proof: `passed`; current `linux-x64` sidecar provisioning succeeded, `Risk=TranscriptRendering` passed 126/126, and `Risk=ControlRichSurface` passed 38/38.
-- Fresh sequential QA continuation proof: `passed`; exact canonical-helper reruns passed 1/1 for each original cold falsifier and 1/1 for each named geometry/command representative, the focused Controls project passed 608/608, the canonical fast suite passed 2,580 with 8 expected platform skips, and the two reached slow groups again passed 126/126 and 38/38 after current-RID sidecar provisioning.
-- Fresh terminal audit: `passed`; exact baseline-to-worktree comparison found only the 341 in-place delay-to-barrier replacements across the eight files (63/16/85/24/1/22/86/44), all 13 retained calls match the duration/owner manifest, specialized owner files remain byte-equal to inherited `HEAD`, and excluded product/runtime/sample/SidecarEnsure/config/gitlink surfaces remain equal to `dev_local`.
-- Controls strategy state remains generation 1 / logical attempt 1 / zero counted canonical completion-review failures. The inherited baseline failure and the repaired implementation-time placement defect are evidence within this attempt, not independently counted claim/review pairs.
+- Provisional QA commit `fbc1085827945f29e6d8754d5e86c69640b1c653` contained the exact migration but its proof/docs closure was invalidated by barrier-2 workflow-fixture and ledger findings. Barrier 2 found no distinct viable production/test-synchronization route; the user explicitly authorized direct same-strategy fixture/ledger repair and renewed execution. Prior reported test results were treated as unusable.
+- Terminal inventory: `passed`. Exact source-position comparison against parent `1629b3d8fb554bc5e1d377b418ac2693039b9264` proves only 341 in-place readiness-delay replacements across the eight files: API 63, BaselineLayout 16, Composer 85, Lifecycle 24, Reasoning 1, SelectableTextBlockCharacterization 22, TranscriptProjection 86, and TranscriptRendering 44. Exactly 13 `Task.Delay` calls remain: two 25 ms polling cadences, two 80 ms and six 180 ms dwell/timer checks, two 100 ms elapsed observations, and one 125 ms initial-follow delay.
+- Focused execution: `passed`. `ReasoningTraceRendersBeforeAssistantOutput`, `ThinkingIndicatorShowsInsideActiveAssistantMessageWithSideCopyAction`, `SelectableRichProseTextRendersHeadingAndBodyInlinesWithoutTextFallback`, and `ComposerExecutesSlashAndShellCommandsThroughRuntimeSeams` passed 4/4 through `scripts/run-fast-tests.sh`; the full Controls fast project passed 608/608.
+- Broad execution: `passed`. Canonical fast passed 2,580 with eight expected platform skips. Sidecar-aware `Risk=TranscriptRendering` passed 126/126 and `Risk=ControlRichSurface` passed 38/38. Current-RID sidecar provisioning passed; NU1900 feed-availability warnings were non-failing.
+- Scope/equality: `passed`. No product/shared-harness/new-helper/retry/timeout/skip/retag/Developer-Tools change exists. `src`, samples, SidecarEnsure, Runtime tests, slow helper, `opencode.json`, and final gitlink remain equal to `dev_local` `bb71c64c6ab911ec7ff37d8ab98725d1ef016208`; final gitlink remains `66744099780f2a379219f23a4eb972e73a91a00f`.
+- Workflow dependency: `passed` after repairing `RC2-01`; early and full workflow harnesses reached terminal success. `.opencode/` remains a present ignored unknown/tool-owned cleanup blocker only and was not inspected or deleted. Native PowerShell/Windows/current-session reload remain unclaimed. This ledger revision is part of the additive local QA successor; exact commit identity and postcommit proof belong in the handoff receipt. Independent final review remains coordinator-owned.
 
 ## Flat Done Ledger
 
@@ -202,35 +195,24 @@ Use exact result labels: `passed`, `failed`, `timed out`, `not run`, `blocked`, 
 - [done] Selected the existing Controls-local layout barrier as the smallest ownership hypothesis and recorded first cold, adjacent, post-mutation, geometry, and command-state falsifiers.
 - [done] Classified all 92 non-75/100 ms waits and expanded the closed readiness migration from 260 to 341 sites.
 - [done] Defined the exact migration, retained-delay manifest, proof gates, slow-risk coverage, documentation, additive commit, and workflow-resumption route.
-- [done] Preserved and reinspected the inherited ten-path workflow repair and this designated plan before mutation.
-- [done] Deleted all 341 readiness delays as the first Controls mutation and proved the exact 13-call retained manifest.
-- [done] Proved the two cold falsifiers plus representative geometry and command/event consumers before completing the migration.
-- [done] Replaced every classified original readiness site with the existing four-pass layout barrier and proved exact source-position equality across all eight files.
-- [done] Diagnosed and repaired the implementation-time placement-only test failures without changing the selected owner, passes, shared harness, product, polling, retries, or timing limits.
-- [done] Passed all 18 exact prior failures, focused Controls 608/608, preserved workflow proof, canonical fast 2,580 passed/8 skipped, TranscriptRendering 126/126, and ControlRichSurface 38/38.
-- [done] Added durable headless-readiness guidance and resolved the workflow plan's Controls proof blocker.
-- [done] Fresh sequential QA ownership reread the complete plan/diff, reclosed the 341/13 inventory, reran every required focused/fast/slow route, and completed final equality, metadata, docs, conflict, secret, generated-artifact, submodule, and fsck audits without source repair.
-- [pending] Obtain coordinator-owned independent targeted review after the additive local QA commit.
+- [done] Preserved `fbc108582` and barrier-2 history, accepted the user-authorized no-distinct-route repair, and treated all earlier execution claims as stale.
+- [done] Reproved the exact 341/13 inventory and confirmed source-position equality with no product/shared-harness/helper/retry/timeout/DevTools expansion.
+- [done] Renewed both original cold falsifiers, representative geometry/command proof, Controls 608/608, canonical 2,580/8, TranscriptRendering 126/126, and ControlRichSurface 38/38.
+- [done] Reconciled workflow proof, exclusions, ignored-state limitations, and coordinator final-review-pending truth for the additive local handoff.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | State | Bypass | Completion effect |
 | --- | --- | --- | --- |
-| Existing dirty workflow candidate | preserved and combined-proof complete | none; it was not reset, stashed, discarded, or partially committed | Included in the coherent additive local QA handoff |
 | Native PowerShell/Windows workflow proof | outside this Controls mechanism | no WSL interoperability | Does not substitute for Controls headless proof; retain prior `not run` status |
 | Current OpenCode session restart | unrelated existing workflow limitation | none | Does not block planning or Controls tests |
 | Fixed-delay replacement | classification complete | no unclassified blanket replacement | Completion requires exactly the retained 11 elapsed and two polling waits |
-| Product behavior change | provisionally excluded | no test-only product workaround | Any reached production defect requires explicit plan revision and authority trace before implementation |
-| Sidecar-backed slow validation | passed for both reached Controls risk groups | no source-only substitution | Does not block local handoff |
+| Product behavior change | excluded and equality-proven | no test-only product workaround | No product defect was reached; any future evidence would require separate authority |
+| Ignored `.opencode/` directory | retained unknown/tool-owned state; contents not inspected | no deletion or general disposable classification | Does not block QA; blocks eventual cleanup pending later explicit disposition |
+| Independent final review | coordinator-owned and pending | QA owner does not self-certify independence | Candidate is ready for review after local commit/postcommit proof |
 
 ## Expansion Options
 
 - Strengthen the Controls-local barrier with a forced headless render tick only if a focused geometry/input falsifier proves Render/Background turns insufficient.
 - Change linked `SharedHeadlessTestSession` only if evidence reaches multiple test projects; that would require all-slow validation and a plan revision.
 - Product behavior repair only if deterministic synchronization still exposes a real current assertion failure independent of scheduling.
-
-## Review And Next Primary-Agent Action
-
-- **Review:** not run — independent targeted review remains coordinator-owned after the additive commit.
-- **Synthesis:** QA execution and combined proof are complete; no unresolved mechanism, scope, or validation question remains.
-- **Next primary-agent action:** after local commit construction, dispatch independent targeted review of the Controls closure and the preserved workflow findings.

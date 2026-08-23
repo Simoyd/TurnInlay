@@ -73,23 +73,40 @@ git -C "$early_submodule_rebase_root" config user.email "workflow-tests@example.
 git -C "$early_submodule_rebase_root" config remote.origin.url "$test_root/unused-early-parent-remote.git"
 git -C "$early_submodule_rebase_root" config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
 cp "$repo_root/scripts/agent-workflow-local.sh" "$early_submodule_rebase_root/scripts/"
+cp "$repo_root/scripts/agent-start-task-worktree.sh" "$early_submodule_rebase_root/scripts/"
 cp "$repo_root/scripts/agent-cleanup-task-worktree.sh" "$early_submodule_rebase_root/scripts/"
 printf 'artifacts/\ncoverage/\n' > "$early_submodule_rebase_root/.gitignore"
 git -C "$early_submodule_rebase_root" -c protocol.file.allow=always submodule add --quiet "$early_submodule_rebase_remote" upstream/opencode
 git -C "$early_submodule_rebase_root" add .
 git -C "$early_submodule_rebase_root" commit --quiet -m base
-git -C "$early_submodule_rebase_root" worktree add --quiet -b ai/early-submodule-rebase "$early_submodule_rebase_worktree"
+(cd "$early_submodule_rebase_root" && bash scripts/agent-start-task-worktree.sh early-submodule-rebase "$worktrees") >/dev/null
 git -C "$early_submodule_rebase_worktree" -c protocol.file.allow=always submodule update --init --quiet upstream/opencode
 early_submodule_rebase_repo="$early_submodule_rebase_worktree/upstream/opencode"
+early_submodule_rebase_base="$(git -C "$early_submodule_rebase_worktree" config --get branch.ai/early-submodule-rebase.oca-dev-local-base)"
+early_submodule_rebase_verified="$(git -C "$early_submodule_rebase_worktree" config --get branch.ai/early-submodule-rebase.oca-dev-local-verified)"
 early_rebase_marker="$(git -C "$early_submodule_rebase_repo" rev-parse --path-format=absolute --git-path rebase-merge)"
 mkdir -p "$early_rebase_marker" "$early_submodule_rebase_worktree/artifacts/live-smoke" "$early_submodule_rebase_worktree/coverage/known"
 printf 'private\n' > "$early_submodule_rebase_worktree/artifacts/live-smoke/evidence.txt"
 printf 'known\n' > "$early_submodule_rebase_worktree/coverage/known/sentinel.txt"
 early_gitlink="$(git -C "$early_submodule_rebase_worktree" rev-parse HEAD:upstream/opencode)"
-if (cd "$early_submodule_rebase_root" && bash scripts/agent-cleanup-task-worktree.sh "$early_submodule_rebase_worktree" ai/early-submodule-rebase) >/dev/null 2>&1; then
+early_cleanup_output=""
+if early_cleanup_output="$(cd "$early_submodule_rebase_root" && bash scripts/agent-cleanup-task-worktree.sh "$early_submodule_rebase_worktree" ai/early-submodule-rebase 2>&1)"; then
   printf 'Clean-index initialized-submodule rebase-merge state was not blocked before destruction.\n' >&2
   exit 1
 fi
+case "$early_cleanup_output" in
+  *"Repository has Git operation state 'rebase-merge'"*) ;;
+  *)
+    printf 'Initialized-submodule fixture did not reach the intended operation-state blocker: %s\n' "$early_cleanup_output" >&2
+    exit 1
+    ;;
+esac
+case "$early_cleanup_output" in
+  *provenance*)
+    printf 'Initialized-submodule fixture was rejected by provenance instead of operation state: %s\n' "$early_cleanup_output" >&2
+    exit 1
+    ;;
+esac
 test -d "$early_rebase_marker"
 test -f "$early_submodule_rebase_worktree/artifacts/live-smoke/evidence.txt"
 test -f "$early_submodule_rebase_worktree/coverage/known/sentinel.txt"
@@ -98,6 +115,8 @@ git -C "$early_submodule_rebase_root" worktree list --porcelain | grep -Fqx "wor
 git -C "$early_submodule_rebase_root" show-ref --verify --quiet refs/heads/ai/early-submodule-rebase
 [ "$early_gitlink" = "$(git -C "$early_submodule_rebase_worktree" rev-parse HEAD:upstream/opencode)" ]
 [ "$early_gitlink" = "$(git -C "$early_submodule_rebase_repo" rev-parse HEAD)" ]
+[ "$early_submodule_rebase_base" = "$(git -C "$early_submodule_rebase_worktree" config --get branch.ai/early-submodule-rebase.oca-dev-local-base)" ]
+[ "$early_submodule_rebase_verified" = "$(git -C "$early_submodule_rebase_worktree" config --get branch.ai/early-submodule-rebase.oca-dev-local-verified)" ]
 [ -z "$(git -C "$early_submodule_rebase_worktree" status --short --untracked-files=no --ignore-submodules=untracked)" ]
 [ -z "$(git -C "$early_submodule_rebase_repo" status --short --untracked-files=no)" ]
 
@@ -701,6 +720,8 @@ if (cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$cleanup_track
   exit 1
 fi
 test -f "$cleanup_tracked/artifacts/live-smoke/evidence.txt"
+git -C "$fixture" rm --quiet artifacts/live-smoke/evidence.txt
+git -C "$fixture" commit --quiet -m 'restore untracked Live Smoke fixture state'
 
 start_task cleanup-contained-changed-gitlink
 cleanup_contained_changed="$worktrees/OpenCodeAvalonia-cleanup-contained-changed-gitlink"
@@ -718,6 +739,8 @@ cleanup_contained_base="$(git -C "$cleanup_contained_changed" config --get branc
 cleanup_contained_verified="$(git -C "$cleanup_contained_changed" config --get branch.ai/cleanup-contained-changed-gitlink.oca-dev-local-verified)"
 mkdir -p "$cleanup_contained_changed/coverage/known"
 printf 'known\n' > "$cleanup_contained_changed/coverage/known/sentinel.txt"
+mkdir -p "$cleanup_contained_changed/artifacts/live-smoke"
+printf 'private\n' > "$cleanup_contained_changed/artifacts/live-smoke/evidence.txt"
 git -C "$fixture" merge --quiet --ff-only "$cleanup_contained_tip"
 if (cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$cleanup_contained_changed" ai/cleanup-contained-changed-gitlink) >/dev/null 2>&1; then
   printf 'Direct cleanup accepted a contained final changed gitlink with an initialized submodule.\n' >&2
