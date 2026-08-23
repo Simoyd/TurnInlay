@@ -76,6 +76,9 @@ function New-TestCommit {
 $mergeScriptText = Get-Content -LiteralPath (Join-Path $repoRoot "scripts/agent-merge-to-dev.ps1") -Raw
 Assert-True ($mergeScriptText.Contains('Invoke-WorkflowNative "pwsh" @("-NoLogo", "-NoProfile", "-File", $measuredTestScript')) "Default merge validation must route the fast suite through the bounded measured PowerShell wrapper."
 Assert-True (-not $mergeScriptText.Contains('Invoke-WorkflowNative "dotnet" @("test", "OpenCodeAvalonia.sln", "--filter", "Speed!=Slow", "-m:1")')) "Default merge validation must not retain the raw unbounded full fast-suite invocation."
+$workflowCommonText = Get-Content -LiteralPath (Join-Path $repoRoot "scripts/agent-workflow-common.ps1") -Raw
+Assert-True ($workflowCommonText.Contains('status --porcelain=v1 -z --ignored --untracked-files=all')) "PowerShell cleanup discovery must use complete NUL-delimited porcelain enumeration."
+Assert-True (-not $workflowCommonText.Contains('"--untracked-files=normal"')) "PowerShell cleanup discovery must not retain parent-collapsing normal untracked enumeration."
 
 $ciWorkflowText = Get-Content -LiteralPath (Join-Path $repoRoot ".github/workflows/ci.yml") -Raw
 Assert-True ($ciWorkflowText.Contains("./scripts/dotnet-test-measured.ps1 OpenCodeAvalonia.sln")) "Windows manual CI must route the fast suite through the bounded measured PowerShell wrapper."
@@ -157,6 +160,72 @@ try {
     Assert-Throws {
         Assert-WorkflowExpectedSubmoduleRemote "https://example.invalid/not-approved.git" | Out-Null
     } "Automatic publication must not accept an arbitrary caller-selected upstream remote."
+
+    $cleanupEnumerationRepo = Join-Path $testRoot "cleanup-enumeration"
+    New-Item -ItemType Directory -Path $cleanupEnumerationRepo | Out-Null
+    & git init --quiet --initial-branch=task $cleanupEnumerationRepo
+    if ($LASTEXITCODE -ne 0) {
+        throw "Unable to initialize cleanup enumeration test repository."
+    }
+    Invoke-TestGit $cleanupEnumerationRepo @("config", "user.name", "Workflow Script Tests") | Out-Null
+    Invoke-TestGit $cleanupEnumerationRepo @("config", "user.email", "workflow-tests@example.invalid") | Out-Null
+    [System.IO.File]::WriteAllText(
+        (Join-Path $cleanupEnumerationRepo ".gitignore"),
+        "artifacts/`ncoverage/`n**/bin/`n**/obj/`n")
+    Invoke-TestGit $cleanupEnumerationRepo @("add", "--", ".gitignore") | Out-Null
+    Invoke-TestGit $cleanupEnumerationRepo @("commit", "--quiet", "-m", "base") | Out-Null
+    $nestedBin = Join-Path $cleanupEnumerationRepo "src/Generated/bin/deep/cache.bin"
+    $nestedObj = Join-Path $cleanupEnumerationRepo "tests/Generated/obj/deep/cache.obj"
+    $knownArtifact = Join-Path $cleanupEnumerationRepo "artifacts/cache/deep/item.bin"
+    $unknownArtifact = Join-Path $cleanupEnumerationRepo "unknown/deep/keep.txt"
+    New-Item -ItemType Directory -Path (Split-Path -Parent $nestedBin), (Split-Path -Parent $nestedObj), (Split-Path -Parent $knownArtifact), (Split-Path -Parent $unknownArtifact) -Force | Out-Null
+    [System.IO.File]::WriteAllText($nestedBin, "bin")
+    [System.IO.File]::WriteAllText($nestedObj, "obj")
+    [System.IO.File]::WriteAllText($knownArtifact, "artifact")
+    [System.IO.File]::WriteAllText($unknownArtifact, "unknown")
+    $enumeratedArtifacts = @(Get-WorkflowCleanupArtifacts $cleanupEnumerationRepo)
+    Assert-True ($enumeratedArtifacts -contains "src/Generated/bin/deep/cache.bin") "Cleanup discovery collapsed or omitted a nested bin path."
+    Assert-True ($enumeratedArtifacts -contains "tests/Generated/obj/deep/cache.obj") "Cleanup discovery collapsed or omitted a nested obj path."
+    Assert-True ($enumeratedArtifacts -contains "artifacts/cache/deep/item.bin") "Cleanup discovery collapsed or omitted a nested artifacts path."
+    Assert-True ($enumeratedArtifacts -contains "unknown/deep/keep.txt") "Cleanup discovery collapsed or omitted a nested unknown path."
+    Assert-Throws {
+        Assert-WorkflowCleanupArtifactsSafe $cleanupEnumerationRepo | Out-Null
+    } "Mixed known and unknown nested cleanup paths must retain the unknown blocker."
+    Remove-Item -LiteralPath (Join-Path $cleanupEnumerationRepo "unknown") -Recurse -Force
+    $knownSummary = Assert-WorkflowCleanupArtifactsSafe $cleanupEnumerationRepo
+    Assert-True ($knownSummary.Contains("src/Generated/bin/deep/cache.bin")) "Known nested bin classification lost its exact path."
+    Assert-True ($knownSummary.Contains("tests/Generated/obj/deep/cache.obj")) "Known nested obj classification lost its exact path."
+
+    $nestedCleanupGit = Join-Path $cleanupEnumerationRepo "coverage/nested"
+    New-Item -ItemType Directory -Path $nestedCleanupGit -Force | Out-Null
+    & git init --quiet --initial-branch=main $nestedCleanupGit
+    if ($LASTEXITCODE -ne 0) {
+        throw "Unable to initialize nested cleanup Git fixture."
+    }
+    Assert-Throws {
+        Assert-WorkflowCleanupArtifactsSafe $cleanupEnumerationRepo | Out-Null
+    } "Nested Git metadata below a known cleanup category must fail closed."
+    Remove-Item -LiteralPath $nestedCleanupGit -Recurse -Force
+
+    $cleanupLinkTarget = Join-Path $testRoot "cleanup-enumeration-external"
+    New-Item -ItemType Directory -Path $cleanupLinkTarget | Out-Null
+    [System.IO.File]::WriteAllText((Join-Path $cleanupLinkTarget "keep.txt"), "keep")
+    $cleanupLink = Join-Path $cleanupEnumerationRepo "coverage/external-link"
+    $cleanupLinkCreated = $false
+    try {
+        [System.IO.Directory]::CreateSymbolicLink($cleanupLink, $cleanupLinkTarget) | Out-Null
+        $cleanupLinkCreated = $true
+    }
+    catch {
+        Write-Host "[workflow-tests:skip] General cleanup link proof unavailable: $($_.Exception.Message)"
+    }
+    if ($cleanupLinkCreated) {
+        Assert-Throws {
+            Assert-WorkflowCleanupArtifactsSafe $cleanupEnumerationRepo | Out-Null
+        } "A link below a known cleanup category must fail closed."
+        Assert-True (Test-Path -LiteralPath (Join-Path $cleanupLinkTarget "keep.txt")) "General cleanup link inspection touched its external target."
+        Remove-Item -LiteralPath $cleanupLink
+    }
 
     $publicationFixture = Join-Path $testRoot "upstream-publication"
     $upstreamRemote = Join-Path $publicationFixture "upstream-remote.git"
@@ -491,6 +560,15 @@ try {
     Invoke-TestGit $evidenceCleanupRepo @("reset", "--quiet", "HEAD", "--", "tracked-dirty.txt") | Out-Null
     Remove-Item -LiteralPath (Join-Path $evidenceCleanupRepo "tracked-dirty.txt")
 
+    if ($evidenceSymlinkCreated) {
+        Assert-Throws {
+            Remove-WorkflowLiveSmokeEvidence $evidenceCleanupRepo | Out-Null
+        } "A Live Smoke descendant symbolic link must preserve the complete evidence tree."
+        Assert-True (Test-Path -LiteralPath $liveSmokeRoot) "Descendant-link rejection removed the Live Smoke evidence root."
+        Assert-True (Test-Path -LiteralPath $externalMarker) "Descendant-link rejection touched external evidence content."
+        Remove-Item -LiteralPath (Join-Path $liveSmokeRoot "external-link")
+    }
+
     $unknownArtifact = Join-Path $evidenceCleanupRepo "unknown.txt"
     [System.IO.File]::WriteAllText($unknownArtifact, "block later cleanup")
     $evidenceCleanupResult = Remove-WorkflowLiveSmokeEvidence $evidenceCleanupRepo
@@ -519,10 +597,13 @@ try {
         Write-Host "[workflow-tests:skip] Live Smoke root-link proof unavailable: $($_.Exception.Message)"
     }
     if ($rootEvidenceSymlinkCreated) {
-        Assert-Equal "deleted ignored repo-owned sensitive evidence: artifacts/live-smoke" (Remove-WorkflowLiveSmokeEvidence $evidenceCleanupRepo) "Root-link Live Smoke cleanup reported the wrong result."
-        Assert-True (-not (Test-Path -LiteralPath $liveSmokeRoot)) "Live Smoke root link was not removed."
-        Assert-True (Test-Path -LiteralPath $externalMarker) "Live Smoke cleanup followed a root symbolic link outside the task worktree."
-        Assert-True (Test-Path -LiteralPath $otherArtifact) "Root-link Live Smoke cleanup removed an artifact sibling."
+        Assert-Throws {
+            Remove-WorkflowLiveSmokeEvidence $evidenceCleanupRepo | Out-Null
+        } "A Live Smoke root symbolic link must fail closed."
+        Assert-True (Test-Path -LiteralPath $liveSmokeRoot) "Root-link rejection removed the Live Smoke link."
+        Assert-True (Test-Path -LiteralPath $externalMarker) "Root-link rejection touched external evidence content."
+        Assert-True (Test-Path -LiteralPath $otherArtifact) "Root-link rejection removed an artifact sibling."
+        Remove-Item -LiteralPath $liveSmokeRoot
     }
 
     Remove-Item -LiteralPath $unknownArtifact
@@ -646,6 +727,19 @@ try {
     Invoke-TestGit $cleanupTaskRoot @("-c", "protocol.file.allow=always", "submodule", "update", "--init", "--", "upstream/opencode") | Out-Null
     $cleanupTaskSubmodule = Join-Path $cleanupTaskRoot "upstream/opencode"
     Assert-True (Test-Path -LiteralPath (Join-Path $cleanupTaskSubmodule ".git")) "Cleanup fixture submodule was not initialized."
+    $cleanupSubmoduleTree = Invoke-TestGit $cleanupTaskSubmodule @("rev-parse", "HEAD^{tree}")
+    $cleanupSubmoduleHead = Invoke-TestGit $cleanupTaskSubmodule @("rev-parse", "HEAD")
+    $cleanupSubmoduleOther = "same-tree merge fixture" | & git -C $cleanupTaskSubmodule -c user.name="Workflow Script Tests" -c user.email="workflow-tests@example.invalid" commit-tree $cleanupSubmoduleTree -p $cleanupSubmoduleHead
+    if ($LASTEXITCODE -ne 0) {
+        throw "Unable to create clean-index active-merge submodule fixture."
+    }
+    Invoke-TestGit $cleanupTaskSubmodule @("merge", "--quiet", "--no-ff", "--no-commit", $cleanupSubmoduleOther.Trim()) | Out-Null
+    Assert-Equal "" (Invoke-TestGit $cleanupTaskSubmodule @("status", "--short")) "Active-merge submodule fixture must have a clean index."
+    Assert-Throws {
+        Assert-WorkflowCleanupOperationState $cleanupTaskRoot "fixture-cleanup-operation-state" | Out-Null
+    } "Clean-index initialized-submodule active merge must block cleanup."
+    Assert-True (Test-WorkflowGitSuccess @("rev-parse", "--verify", "--quiet", "MERGE_HEAD") $cleanupTaskSubmodule) "Operation-state rejection removed active submodule merge provenance."
+    Invoke-TestGit $cleanupTaskSubmodule @("merge", "--abort") | Out-Null
     Invoke-TestGit $cleanupTaskRoot @("submodule", "deinit", "-f", "--", "upstream/opencode") | Out-Null
 
     $cleanupResult = Remove-WorkflowTaskWorktree $cleanupTaskRoot $cleanupSuperproject $true
@@ -774,20 +868,29 @@ try {
         }
         $junctions.Add($junctionEvidenceLink)
 
-        Assert-Equal "deleted ignored repo-owned sensitive evidence: artifacts/live-smoke" (Remove-WorkflowLiveSmokeEvidence $junctionEvidenceRepo) "Published Live Smoke junction cleanup reported the wrong result."
-        Assert-True (-not (Test-Path -LiteralPath $junctionEvidencePath)) "Published Live Smoke junction evidence was not removed."
-        Assert-True (Test-Path -LiteralPath $junctionExternalMarker) "Live Smoke cleanup followed a junction outside the task worktree."
-        Assert-True (Test-Path -LiteralPath $junctionSiblingArtifact) "Live Smoke junction cleanup removed an artifact sibling."
+        Assert-Throws {
+            Remove-WorkflowLiveSmokeEvidence $junctionEvidenceRepo | Out-Null
+        } "A Live Smoke descendant junction must fail closed."
+        Assert-True (Test-Path -LiteralPath $junctionEvidencePath) "Descendant-junction rejection removed the Live Smoke evidence root."
+        Assert-True (Test-Path -LiteralPath $junctionExternalMarker) "Descendant-junction rejection touched the external target."
+        Assert-True (Test-Path -LiteralPath $junctionSiblingArtifact) "Descendant-junction rejection removed an artifact sibling."
+        & cmd /c rmdir $junctionEvidenceLink | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            throw "Unable to remove the descendant junction fixture after rejection proof."
+        }
+        Remove-Item -LiteralPath $junctionEvidencePath -Recurse -Force
 
         & cmd /c mklink /J $junctionEvidencePath $junctionExternalTarget | Out-Null
         if ($LASTEXITCODE -ne 0) {
             throw "Unable to create Live Smoke root-junction test fixture."
         }
         $junctions.Add($junctionEvidencePath)
-        Assert-Equal "deleted ignored repo-owned sensitive evidence: artifacts/live-smoke" (Remove-WorkflowLiveSmokeEvidence $junctionEvidenceRepo) "Root-junction Live Smoke cleanup reported the wrong result."
-        Assert-True (-not (Test-Path -LiteralPath $junctionEvidencePath)) "Live Smoke root junction was not removed."
-        Assert-True (Test-Path -LiteralPath $junctionExternalMarker) "Live Smoke cleanup followed a root junction outside the task worktree."
-        Assert-True (Test-Path -LiteralPath $junctionSiblingArtifact) "Root-junction Live Smoke cleanup removed an artifact sibling."
+        Assert-Throws {
+            Remove-WorkflowLiveSmokeEvidence $junctionEvidenceRepo | Out-Null
+        } "A Live Smoke root junction must fail closed."
+        Assert-True (Test-Path -LiteralPath $junctionEvidencePath) "Root-junction rejection removed the junction."
+        Assert-True (Test-Path -LiteralPath $junctionExternalMarker) "Root-junction rejection touched the external target."
+        Assert-True (Test-Path -LiteralPath $junctionSiblingArtifact) "Root-junction rejection removed an artifact sibling."
 
         $worktreeParent = Join-Path $testRoot "worktrees"
         $protectedRoot = Join-Path $testRoot "protected"

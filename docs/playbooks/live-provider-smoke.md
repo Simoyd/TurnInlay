@@ -15,7 +15,7 @@ Candidate B implementation/QA closure does not require a provider invocation. It
 - The default source profile is `~/.local/state/opencodeavalonia/source-dev`. It must already contain propagated `sidecar-state/config/opencode.json` and `sidecar-state/data/auth.json`.
 - Source config/auth are read-only inputs. Each run copies operational config content and auth into a unique metadata-owned environment under ignored `artifacts/live-smoke/`; auth contents are never printed and Unix auth mode is owner read/write.
 - The run-local profile disables project config so the selected source profile remains the configuration authority for the proof.
-- Do not stage or share generated evidence without reviewing it. Screenshots and `evidence.json` can contain prompt/assistant text. Successful push closeout automatically deletes the assigned task worktree's entire ignored `artifacts/live-smoke/` tree after remote containment; retain nothing by default and deliberately export only reviewed evidence that the operator explicitly needs before closeout.
+- Do not stage or share generated evidence without reviewing it. Screenshots and `evidence.json` can contain prompt/assistant text. After local `dev_local` containment, separately authorized cleanup deletes the assigned task worktree's entire ignored `artifacts/live-smoke/` tree only when exact-path, tracked-content, nested-Git, and link/reparse guards pass; retain nothing by default and deliberately export only reviewed evidence that the operator explicitly needs before cleanup.
 
 ## Authorized Run
 

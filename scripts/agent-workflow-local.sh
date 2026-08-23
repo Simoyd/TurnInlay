@@ -280,11 +280,15 @@ oca_remove_live_smoke_evidence() {
   local artifacts="$task_root/artifacts" evidence="$task_root/artifacts/live-smoke"
   [ -e "$evidence" ] || [ -L "$evidence" ] || return 0
   [ ! -L "$artifacts" ] || oca_fail "artifacts is a symbolic link; refusing Live Smoke cleanup."
+  [ ! -L "$evidence" ] || oca_fail "artifacts/live-smoke is a symbolic link; refusing Live Smoke cleanup."
   git -C "$task_root" check-ignore --quiet -- artifacts/live-smoke \
     || oca_fail "artifacts/live-smoke is not ignored; refusing automatic deletion."
   [ -z "$(git -C "$task_root" ls-files -- artifacts/live-smoke)" ] \
     || oca_fail "Tracked files exist under artifacts/live-smoke."
   if [ -d "$evidence" ] && [ ! -L "$evidence" ]; then
+    if find -P "$evidence" -mindepth 1 -type l -print -quit | grep -q .; then
+      oca_fail "A symbolic link below artifacts/live-smoke blocks Live Smoke cleanup."
+    fi
     if find -P "$evidence" -name .git -print -quit | grep -q .; then
       oca_fail "Nested Git metadata blocks Live Smoke cleanup."
     fi

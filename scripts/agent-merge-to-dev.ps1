@@ -113,6 +113,8 @@ function Remove-CompletedTaskWorktree {
         }
     }
 
+    Assert-WorkflowCleanupOperationState $TaskRoot "cleanup-operation-state"
+
     $rootCleanupReadiness = Assert-WorkflowProtectedRootReadyForCleanup $ProtectedRoot "cleanup-protected-root"
     Write-WorkflowStep "Protected-root cleanup readiness: $rootCleanupReadiness"
 

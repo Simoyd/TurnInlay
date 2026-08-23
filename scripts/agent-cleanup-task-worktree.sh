@@ -32,15 +32,14 @@ task_tip="$(git -C "$task_root" rev-parse HEAD)"
 git -C "$dev_root" merge-base --is-ancestor "$task_tip" dev_local \
   || oca_fail "Task tip is not contained by local dev_local."
 
-oca_remove_live_smoke_evidence "$task_root"
 submodule_root=""
 had_initialized_submodule=no
 if [ -e "$task_root/upstream/opencode/.git" ]; then
   submodule_root="$task_root/upstream/opencode"
   had_initialized_submodule=yes
-  [ -z "$(git -C "$submodule_root" status --short --untracked-files=no)" ] \
-    || oca_fail "upstream/opencode has tracked changes; retain the task worktree."
+  oca_assert_tracked_clean "$submodule_root"
 fi
+oca_remove_live_smoke_evidence "$task_root"
 oca_assert_cleanup_artifacts_safe "$task_root" "$submodule_root"
 oca_remove_known_cleanup_artifacts
 oca_assert_cleanup_artifacts_safe "$task_root" "$submodule_root"

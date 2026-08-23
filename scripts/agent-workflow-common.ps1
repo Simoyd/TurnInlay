@@ -492,6 +492,7 @@ function Remove-WorkflowTaskWorktree {
     $usedForce = $false
 
     try {
+        Assert-WorkflowCleanupOperationState $TaskRoot "cleanup-worktree-operation-state"
         $git = Resolve-WorkflowGit
         $normalArguments = @("-c", "core.safecrlf=false", "worktree", "remove", $TaskRoot)
         for ($attempt = 0; $attempt -le $RetryCount; $attempt++) {
@@ -773,12 +774,59 @@ function Get-WorkflowTrackedStatusShort {
 function ConvertTo-WorkflowStatusRelativePath {
     param([string]$Path)
 
-    $trimmed = $Path.Trim()
-    if ($trimmed.StartsWith('"') -and $trimmed.EndsWith('"') -and $trimmed.Length -ge 2) {
-        $trimmed = $trimmed.Substring(1, $trimmed.Length - 2)
+    return $Path.Replace('\', '/').TrimStart('/')
+}
+
+function Invoke-WorkflowGitStatusBytes {
+    param(
+        [string]$RepoRoot,
+        [string]$Stage,
+        [switch]$IgnoreSubmodules
+    )
+
+    $git = Resolve-WorkflowGit
+    $arguments = "-c core.safecrlf=false status --porcelain=v1 -z --ignored --untracked-files=all"
+    if ($IgnoreSubmodules) {
+        $arguments += " --ignore-submodules=all"
     }
 
-    return $trimmed.Replace('\', '/').TrimStart('/')
+    $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+    $startInfo.FileName = $git
+    $startInfo.Arguments = $arguments
+    $startInfo.WorkingDirectory = $RepoRoot
+    $startInfo.UseShellExecute = $false
+    $startInfo.CreateNoWindow = $true
+    $startInfo.RedirectStandardOutput = $true
+    $startInfo.RedirectStandardError = $true
+
+    $process = New-Object System.Diagnostics.Process
+    $process.StartInfo = $startInfo
+    $stdout = New-Object System.IO.MemoryStream
+    try {
+        if (-not $process.Start()) {
+            Stop-Workflow $Stage "Unable to start Git cleanup artifact enumeration." @{
+                workingDirectory = $RepoRoot
+            }
+        }
+        $stdoutCopy = $process.StandardOutput.BaseStream.CopyToAsync($stdout)
+        $stderrRead = $process.StandardError.ReadToEndAsync()
+        $process.WaitForExit()
+        $stdoutCopy.GetAwaiter().GetResult()
+        $stderr = $stderrRead.GetAwaiter().GetResult()
+        if ($process.ExitCode -ne 0) {
+            Stop-Workflow $Stage "Unable to inspect ignored/untracked cleanup artifacts." @{
+                command = "$git $arguments"
+                workingDirectory = $RepoRoot
+                exitCode = $process.ExitCode
+                output = $stderr
+            }
+        }
+        return ,$stdout.ToArray()
+    }
+    finally {
+        $stdout.Dispose()
+        $process.Dispose()
+    }
 }
 
 function Get-WorkflowCleanupArtifacts {
@@ -789,14 +837,20 @@ function Get-WorkflowCleanupArtifacts {
         [switch]$IgnoreSubmodules
     )
 
-    $arguments = @("status", "--short", "--ignored", "--untracked-files=normal")
-    if ($IgnoreSubmodules) {
-        $arguments += "--ignore-submodules=all"
+    [byte[]]$statusBytes = Invoke-WorkflowGitStatusBytes $RepoRoot $Stage -IgnoreSubmodules:$IgnoreSubmodules
+    if ($statusBytes.Length -eq 0) {
+        return @()
     }
 
-    $status = Invoke-WorkflowGit $arguments $RepoRoot $Stage "Unable to inspect ignored/untracked cleanup artifacts."
-    if ([string]::IsNullOrWhiteSpace($status)) {
-        return @()
+    $utf8 = [System.Text.UTF8Encoding]::new($false, $true)
+    try {
+        $status = $utf8.GetString($statusBytes)
+    }
+    catch {
+        Stop-Workflow $Stage "Git cleanup artifact enumeration returned non-UTF-8 path data." @{
+            workingDirectory = $RepoRoot
+            error = $_.Exception.Message
+        }
     }
 
     $prefix = ConvertTo-WorkflowStatusRelativePath $PathPrefix
@@ -805,18 +859,18 @@ function Get-WorkflowCleanupArtifacts {
     }
 
     $artifacts = @()
-    foreach ($line in ($status -split "`r?`n")) {
-        if ($line.Length -lt 4) {
+    foreach ($entry in $status.Split([char]0)) {
+        if ($entry.Length -lt 4) {
             continue
         }
 
-        $code = $line.Substring(0, 2)
+        $code = $entry.Substring(0, 2)
         if ($code -ne "??" -and $code -ne "!!") {
             continue
         }
 
-        $relative = ConvertTo-WorkflowStatusRelativePath $line.Substring(3)
-        if ([string]::IsNullOrWhiteSpace($relative)) {
+        $relative = (ConvertTo-WorkflowStatusRelativePath $entry.Substring(3)).TrimEnd('/')
+        if ($relative.Length -eq 0) {
             continue
         }
 
@@ -824,6 +878,130 @@ function Get-WorkflowCleanupArtifacts {
     }
 
     return $artifacts
+}
+
+function Assert-WorkflowNoOperationInProgress {
+    param(
+        [string]$RepoRoot,
+        [string]$Stage = "operation-state"
+    )
+
+    if (Test-WorkflowGitSuccess @("rev-parse", "--verify", "--quiet", "MERGE_HEAD") $RepoRoot) {
+        Stop-Workflow $Stage "Repository has an active merge; cleanup must preserve it." @{
+            repoRoot = $RepoRoot
+        }
+    }
+}
+
+function Assert-WorkflowCleanupOperationState {
+    param(
+        [string]$TaskRoot,
+        [string]$Stage = "cleanup-operation-state"
+    )
+
+    Assert-WorkflowNoOperationInProgress $TaskRoot $Stage
+    $submoduleRoot = Get-WorkflowSubmodulePath $TaskRoot
+    if (Test-Path -LiteralPath (Join-Path $submoduleRoot ".git")) {
+        Assert-WorkflowNoOperationInProgress $submoduleRoot "$Stage-submodule"
+    }
+}
+
+function Assert-WorkflowCleanupArtifactPathSafe {
+    param(
+        [string]$TaskRoot,
+        [string]$RelativePath,
+        [string]$Stage = "cleanup-artifact-path"
+    )
+
+    $relative = (ConvertTo-WorkflowStatusRelativePath $RelativePath).TrimEnd('/')
+    if ($relative.Length -eq 0 -or [System.IO.Path]::IsPathRooted($relative)) {
+        Stop-Workflow $Stage "Cleanup artifact path is not a safe relative path." @{
+            artifact = $RelativePath
+        }
+    }
+
+    $components = $relative.Split('/')
+    $current = ConvertTo-FullPath $TaskRoot
+    $targetAttributes = $null
+    foreach ($component in $components) {
+        if ($component.Length -eq 0 -or $component -eq "." -or $component -eq "..") {
+            Stop-Workflow $Stage "Cleanup artifact path contains an unsafe component." @{
+                artifact = $RelativePath
+            }
+        }
+        if ([string]::Equals($component, ".git", [System.StringComparison]::OrdinalIgnoreCase)) {
+            Stop-Workflow $Stage "Nested Git repository metadata blocks cleanup." @{
+                artifact = $RelativePath
+            }
+        }
+
+        $current = Join-Path $current $component
+        try {
+            $attributes = [System.IO.File]::GetAttributes($current)
+        }
+        catch {
+            Stop-Workflow $Stage "Unable to inspect a classified cleanup artifact path." @{
+                artifact = $RelativePath
+                currentPath = $current
+                error = $_.Exception.Message
+            }
+        }
+        if (($attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
+            Stop-Workflow $Stage "A link or reparse point blocks cleanup." @{
+                artifact = $RelativePath
+                reparsePath = $current
+            }
+        }
+        $targetAttributes = $attributes
+    }
+
+    if (($targetAttributes -band [System.IO.FileAttributes]::Directory) -ne 0) {
+        $pending = New-Object System.Collections.Stack
+        $pending.Push($current)
+        while ($pending.Count -gt 0) {
+            $directoryPath = [string]$pending.Pop()
+            try {
+                $children = [System.IO.Directory]::GetFileSystemEntries($directoryPath)
+            }
+            catch {
+                Stop-Workflow $Stage "Unable to inspect a classified cleanup artifact directory." @{
+                    artifact = $RelativePath
+                    currentPath = $directoryPath
+                    error = $_.Exception.Message
+                }
+            }
+            foreach ($childPath in $children) {
+                if ([string]::Equals(
+                        [System.IO.Path]::GetFileName($childPath),
+                        ".git",
+                        [System.StringComparison]::OrdinalIgnoreCase)) {
+                    Stop-Workflow $Stage "Nested Git repository metadata blocks cleanup." @{
+                        artifact = $RelativePath
+                        nestedGitPath = $childPath
+                    }
+                }
+                try {
+                    $childAttributes = [System.IO.File]::GetAttributes($childPath)
+                }
+                catch {
+                    Stop-Workflow $Stage "Unable to inspect a classified cleanup artifact entry." @{
+                        artifact = $RelativePath
+                        currentPath = $childPath
+                        error = $_.Exception.Message
+                    }
+                }
+                if (($childAttributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
+                    Stop-Workflow $Stage "A link or reparse point blocks cleanup." @{
+                        artifact = $RelativePath
+                        reparsePath = $childPath
+                    }
+                }
+                if (($childAttributes -band [System.IO.FileAttributes]::Directory) -ne 0) {
+                    $pending.Push($childPath)
+                }
+            }
+        }
+    }
 }
 
 function Test-WorkflowKnownDisposableArtifact {
@@ -903,6 +1081,8 @@ function Remove-WorkflowLiveSmokeEvidence {
             actualGitRoot = $repoRoot
         }
     }
+
+    Assert-WorkflowCleanupOperationState $repoRoot "$Stage-operation-state"
 
     $status = Get-WorkflowTrackedStatusShort $repoRoot
     if (-not [string]::IsNullOrWhiteSpace($status)) {
@@ -1012,13 +1192,21 @@ function Remove-WorkflowLiveSmokeEvidence {
                 }
 
                 if (($childAttributes -band $reparsePoint) -ne 0) {
-                    continue
+                    Stop-Workflow $Stage "A link or reparse point below Live Smoke evidence blocks cleanup." @{
+                        evidencePath = $evidencePath
+                        reparsePath = $childPath
+                    }
                 }
 
                 if (($childAttributes -band $directory) -ne 0) {
                     $pending.Push($childPath)
                 }
             }
+        }
+    }
+    else {
+        Stop-Workflow $Stage "Live Smoke evidence target is a link or reparse point; refusing cleanup." @{
+            evidencePath = $evidencePath
         }
     }
 
@@ -1057,6 +1245,7 @@ function Assert-WorkflowCleanupArtifactsSafe {
     $known = @()
     foreach ($artifact in $artifacts) {
         if (Test-WorkflowKnownDisposableArtifact $artifact) {
+            Assert-WorkflowCleanupArtifactPathSafe $TaskRoot $artifact "$Stage-path"
             $known += $artifact
         }
         else {

@@ -114,9 +114,10 @@ Ordinary agents use one local integration algorithm:
 - true divergence is prepared only in the task worktree with a real `merge --no-ff --no-commit`; preserve the active merge, resolve/commit it, obtain final proof, and retry local closeout
 - no ordinary agent helper pushes, mutates remote refs/tags/releases/APIs, or invokes the operator PowerShell publication/recovery paths
 - cleanup requires local `dev_local` containment, exact ownership, tracked cleanliness, no conflicts, and classification of all untracked/ignored content; known disposable categories are `artifacts`, `TestResults`, `.vs`, `.idea`, `coverage`, nested `bin`/`obj`, and upstream build/cache directories, while unknown content blocks
-- after containment and clean tracked state, delete only ignored untracked `artifacts/live-smoke/` through exact-path guarded deletion; never target the `artifacts` parent or follow descendant links, and nested Git metadata blocks deletion
+- after containment and clean tracked state, delete only ignored untracked `artifacts/live-smoke/` through exact-path guarded deletion; reject the target or any descendant link/reparse point, never target the `artifacts` parent, and block on nested Git metadata
 - before deinitializing a clean initialized submodule, clear the workflow-owned proof namespace, fetch all configured origin heads through the read-only route, and prove every local branch tip reachable from that fresh set; otherwise retain the worktree
 - if normal Git removal refuses an otherwise eligible worktree that had an initialized clean submodule, one `git worktree remove --force` attempt is allowed; never repeat it for locks or use raw recursive deletion
+- cleanup assumes no hostile concurrent filesystem replacement between its checks and path-based deletion; object-bound/attested deletion hardening is an excluded expansion, not a claimed guarantee
 
 The restored PowerShell publication, fast-path, submodule, and recovery helpers remain available only to an explicitly authorized operator route. They are not a second ordinary agent closeout algorithm.
 

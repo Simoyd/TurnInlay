@@ -221,6 +221,8 @@ function Remove-RecoveryWorktree {
         }
     }
 
+    Assert-WorkflowCleanupOperationState $Root "recovery-operation-state"
+
     $rootCleanupReadiness = Assert-WorkflowProtectedRootReadyForCleanup $ProtectedRoot "recovery-protected-root"
     Write-WorkflowStep "Recovery protected-root cleanup readiness: $rootCleanupReadiness"
 

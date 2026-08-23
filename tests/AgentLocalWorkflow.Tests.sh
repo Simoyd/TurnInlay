@@ -206,6 +206,40 @@ fi
 test -f "$external_artifacts/keep.txt"
 test -L "$cleanup_symlink/artifacts"
 
+start_task cleanup-live-smoke-target-link
+cleanup_live_smoke_target_link="$worktrees/OpenCodeAvalonia-cleanup-live-smoke-target-link"
+(cd "$cleanup_live_smoke_target_link" && bash scripts/agent-closeout-dev-local.sh --validation-evidence fixture) >/dev/null
+external_live_smoke_target="$test_root/external-live-smoke-target"
+mkdir -p "$external_live_smoke_target"
+printf 'keep\n' > "$external_live_smoke_target/keep.txt"
+mkdir -p "$cleanup_live_smoke_target_link/artifacts"
+ln -s "$external_live_smoke_target" "$cleanup_live_smoke_target_link/artifacts/live-smoke"
+if (cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$cleanup_live_smoke_target_link" ai/cleanup-live-smoke-target-link) >/dev/null 2>&1; then
+  printf 'Live Smoke target symbolic link was not blocked.\n' >&2
+  exit 1
+fi
+test -L "$cleanup_live_smoke_target_link/artifacts/live-smoke"
+test -f "$external_live_smoke_target/keep.txt"
+git -C "$fixture" show-ref --verify --quiet refs/heads/ai/cleanup-live-smoke-target-link
+
+start_task cleanup-live-smoke-descendant-link
+cleanup_live_smoke_descendant_link="$worktrees/OpenCodeAvalonia-cleanup-live-smoke-descendant-link"
+(cd "$cleanup_live_smoke_descendant_link" && bash scripts/agent-closeout-dev-local.sh --validation-evidence fixture) >/dev/null
+external_live_smoke_descendant="$test_root/external-live-smoke-descendant"
+mkdir -p "$external_live_smoke_descendant"
+printf 'keep\n' > "$external_live_smoke_descendant/keep.txt"
+mkdir -p "$cleanup_live_smoke_descendant_link/artifacts/live-smoke/run"
+printf 'private\n' > "$cleanup_live_smoke_descendant_link/artifacts/live-smoke/run/evidence.txt"
+ln -s "$external_live_smoke_descendant" "$cleanup_live_smoke_descendant_link/artifacts/live-smoke/run/external"
+if (cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$cleanup_live_smoke_descendant_link" ai/cleanup-live-smoke-descendant-link) >/dev/null 2>&1; then
+  printf 'Live Smoke descendant symbolic link was not blocked.\n' >&2
+  exit 1
+fi
+test -L "$cleanup_live_smoke_descendant_link/artifacts/live-smoke/run/external"
+test -f "$cleanup_live_smoke_descendant_link/artifacts/live-smoke/run/evidence.txt"
+test -f "$external_live_smoke_descendant/keep.txt"
+git -C "$fixture" show-ref --verify --quiet refs/heads/ai/cleanup-live-smoke-descendant-link
+
 start_task cleanup-nested-git
 cleanup_nested_git="$worktrees/OpenCodeAvalonia-cleanup-nested-git"
 (cd "$cleanup_nested_git" && bash scripts/agent-closeout-dev-local.sh --validation-evidence fixture) >/dev/null
@@ -216,6 +250,47 @@ if (cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$cleanup_neste
   exit 1
 fi
 test -e "$cleanup_nested_git/coverage/nested/.git"
+
+start_task cleanup-residual-rescan
+cleanup_residual_rescan="$worktrees/OpenCodeAvalonia-cleanup-residual-rescan"
+(cd "$cleanup_residual_rescan" && bash scripts/agent-closeout-dev-local.sh --validation-evidence fixture) >/dev/null
+mkdir -p "$cleanup_residual_rescan/coverage/report"
+printf 'generated\n' > "$cleanup_residual_rescan/coverage/report/original.txt"
+reappear_bin="$test_root/reappear-bin"
+mkdir -p "$reappear_bin"
+cat > "$reappear_bin/git" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+matches=no
+if [ "${1:-}" = -C ] && [ "${2:-}" = "$OCA_REAPPEAR_ROOT" ]; then
+  for argument in "$@"; do
+    [ "$argument" != --porcelain=v1 ] || matches=yes
+  done
+fi
+if [ "$matches" = yes ]; then
+  count=0
+  [ ! -f "$OCA_REAPPEAR_COUNT" ] || read -r count < "$OCA_REAPPEAR_COUNT"
+  count=$((count + 1))
+  printf '%s\n' "$count" > "$OCA_REAPPEAR_COUNT"
+  if [ "$count" -eq 2 ]; then
+    mkdir -p "$OCA_REAPPEAR_ROOT/coverage/reappeared"
+    printf 'residual\n' > "$OCA_REAPPEAR_ROOT/coverage/reappeared/residual.txt"
+  fi
+fi
+exec "$OCA_REAL_GIT" "$@"
+EOF
+chmod +x "$reappear_bin/git"
+if (cd "$fixture" && env \
+    PATH="$reappear_bin:$PATH" \
+    OCA_REAL_GIT="$(command -v git)" \
+    OCA_REAPPEAR_ROOT="$cleanup_residual_rescan" \
+    OCA_REAPPEAR_COUNT="$test_root/reappear-count" \
+    bash scripts/agent-cleanup-task-worktree.sh "$cleanup_residual_rescan" ai/cleanup-residual-rescan) >/dev/null 2>&1; then
+  printf 'Residual artifact reappearing before the source-of-truth rescan was not blocked.\n' >&2
+  exit 1
+fi
+test -f "$cleanup_residual_rescan/coverage/reappeared/residual.txt"
+git -C "$fixture" show-ref --verify --quiet refs/heads/ai/cleanup-residual-rescan
 
 submodule_seed="$test_root/submodule-seed"
 submodule_remote="$test_root/submodule-remote.git"
@@ -264,6 +339,29 @@ git -C "$initialized_clean/upstream/opencode" config protocol.file.allow always
 (cd "$initialized_clean" && bash scripts/agent-closeout-dev-local.sh --validation-evidence fixture) >/dev/null
 (cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$initialized_clean" ai/initialized-clean) >/dev/null
 [ ! -e "$initialized_clean" ]
+
+start_task initialized-active-merge
+initialized_active_merge="$worktrees/OpenCodeAvalonia-initialized-active-merge"
+git -C "$initialized_active_merge" -c protocol.file.allow=always submodule update --init --quiet upstream/opencode
+git -C "$initialized_active_merge/upstream/opencode" config protocol.file.allow always
+(cd "$initialized_active_merge" && bash scripts/agent-closeout-dev-local.sh --validation-evidence fixture) >/dev/null
+active_submodule="$initialized_active_merge/upstream/opencode"
+active_tree="$(git -C "$active_submodule" rev-parse 'HEAD^{tree}')"
+active_head="$(git -C "$active_submodule" rev-parse HEAD)"
+active_other="$(printf 'same-tree merge fixture\n' | git -C "$active_submodule" -c user.name='Local Workflow Tests' -c user.email=workflow-tests@example.invalid commit-tree "$active_tree" -p "$active_head")"
+git -C "$active_submodule" merge --quiet --no-ff --no-commit "$active_other"
+[ -z "$(git -C "$active_submodule" status --short)" ]
+test -f "$(git -C "$active_submodule" rev-parse --git-path MERGE_HEAD)"
+mkdir -p "$initialized_active_merge/artifacts/live-smoke"
+printf 'private\n' > "$initialized_active_merge/artifacts/live-smoke/evidence.txt"
+if (cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$initialized_active_merge" ai/initialized-active-merge) >/dev/null 2>&1; then
+  printf 'Clean-index initialized-submodule active merge was not blocked.\n' >&2
+  exit 1
+fi
+test -f "$(git -C "$active_submodule" rev-parse --git-path MERGE_HEAD)"
+test -f "$initialized_active_merge/artifacts/live-smoke/evidence.txt"
+test -d "$initialized_active_merge/upstream/opencode"
+git -C "$fixture" show-ref --verify --quiet refs/heads/ai/initialized-active-merge
 
 start_task initialized-unrecoverable
 initialized_unrecoverable="$worktrees/OpenCodeAvalonia-initialized-unrecoverable"
