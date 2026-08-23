@@ -33,13 +33,28 @@ function Assert-True {
 function Assert-Throws {
     param(
         [scriptblock]$Action,
+        [string[]]$ExpectedFragments,
+        [string[]]$ForbiddenFragments = @(),
         [string]$Message
     )
 
+    $captured = @()
     try {
-        & $Action
+        & $Action *>&1 | ForEach-Object { $captured += $_.ToString() }
     }
     catch {
+        $captured += $_.Exception.Message
+        $text = $captured -join [Environment]::NewLine
+        foreach ($fragment in $ExpectedFragments) {
+            if (-not $text.Contains($fragment)) {
+                throw "$Message Expected diagnostic fragment '$fragment' was absent. Captured: $text"
+            }
+        }
+        foreach ($fragment in $ForbiddenFragments) {
+            if ($text.Contains($fragment)) {
+                throw "$Message Competing diagnostic fragment '$fragment' was present. Captured: $text"
+            }
+        }
         return
     }
 
@@ -168,7 +183,7 @@ try {
 
     Assert-Throws {
         Get-WorkflowAncestryRelationship $ancestryRepo "missing-task-ref" "origin/dev" | Out-Null
-    } "Missing refs must fail closed."
+    } @("ancestry-classification", "Unable to resolve task ref 'missing-task-ref'") @() "Missing refs must fail closed."
 
     $decisionCases = @(
         @{ Relationship = "Equal"; ShouldPush = $false; RequiresPublicationProof = $true; RequiresValidation = $false; StopForDivergence = $false },
@@ -186,16 +201,16 @@ try {
 
     Assert-Throws {
         Assert-WorkflowChangedGitlinkProofState $false "NotApplicable" "0123456789012345678901234567890123456789" | Out-Null
-    } "Changed gitlink with omitted proof posture must fail closed."
+    } @("sidecar-proof", "requires an explicitly supplied -SidecarProofState") @() "Changed gitlink with omitted proof posture must fail closed."
     Assert-Equal "NotApplicable" (Assert-WorkflowChangedGitlinkProofState $true "NotApplicable" "0123456789012345678901234567890123456789") "Explicit non-runtime posture should be accepted."
     Assert-Equal "Proven" (Assert-WorkflowChangedGitlinkProofState $true "Proven" "0123456789012345678901234567890123456789") "Explicit proven posture should be accepted."
     Assert-Equal "CapabilityGated" (Assert-WorkflowChangedGitlinkProofState $true "CapabilityGated" "0123456789012345678901234567890123456789") "Explicit capability-gated posture should be accepted."
     Assert-Throws {
         Assert-WorkflowChangedGitlinkProofState $true "Blocked" "0123456789012345678901234567890123456789" | Out-Null
-    } "Blocked sidecar posture must fail closed."
+    } @("sidecar-proof", "has blocked sidecar proof") @() "Blocked sidecar posture must fail closed."
     Assert-Throws {
         Assert-WorkflowExpectedSubmoduleRemote "https://example.invalid/not-approved.git" | Out-Null
-    } "Automatic publication must not accept an arbitrary caller-selected upstream remote."
+    } @("submodule-remote-authority", "pinned to the configured Simoyd/opencode fork") @() "Automatic publication must not accept an arbitrary caller-selected upstream remote."
 
     $cleanupEnumerationRepo = Join-Path $testRoot "cleanup-enumeration"
     New-Item -ItemType Directory -Path $cleanupEnumerationRepo | Out-Null
@@ -226,7 +241,7 @@ try {
     Assert-True ($enumeratedArtifacts -contains "unknown/deep/keep.txt") "Cleanup discovery collapsed or omitted a nested unknown path."
     Assert-Throws {
         Assert-WorkflowCleanupArtifactsSafe $cleanupEnumerationRepo | Out-Null
-    } "Mixed known and unknown nested cleanup paths must retain the unknown blocker."
+    } @("cleanup-artifacts", "Unknown untracked or ignored artifacts are present") @("Nested Git repository metadata", "link or reparse point") "Mixed known and unknown nested cleanup paths must retain the unknown blocker."
     Remove-Item -LiteralPath (Join-Path $cleanupEnumerationRepo "unknown") -Recurse -Force
     $knownSummary = Assert-WorkflowCleanupArtifactsSafe $cleanupEnumerationRepo
     Assert-True ($knownSummary.Contains("src/Generated/bin/deep/cache.bin")) "Known nested bin classification lost its exact path."
@@ -240,7 +255,7 @@ try {
     }
     Assert-Throws {
         Assert-WorkflowCleanupArtifactsSafe $cleanupEnumerationRepo | Out-Null
-    } "Nested Git metadata below a known cleanup category must fail closed."
+    } @("cleanup-artifacts-path", "Nested Git repository metadata blocks cleanup") @("Unknown untracked or ignored artifacts") "Nested Git metadata below a known cleanup category must fail closed."
     Remove-Item -LiteralPath $nestedCleanupGit -Recurse -Force
 
     $cleanupLinkTarget = Join-Path $testRoot "cleanup-enumeration-external"
@@ -258,7 +273,7 @@ try {
     if ($cleanupLinkCreated) {
         Assert-Throws {
             Assert-WorkflowCleanupArtifactsSafe $cleanupEnumerationRepo | Out-Null
-        } "A link below a known cleanup category must fail closed."
+        } @("cleanup-artifacts-path", "A link or reparse point blocks cleanup") @("Unknown untracked or ignored artifacts") "A link below a known cleanup category must fail closed."
         Assert-True (Test-Path -LiteralPath (Join-Path $cleanupLinkTarget "keep.txt")) "General cleanup link inspection touched its external target."
         Remove-Item -LiteralPath $cleanupLink
     }
@@ -299,7 +314,7 @@ try {
     Invoke-TestGit $upstreamSeed @("config", "--add", "remote.origin.pushurl", $unauthorizedRemoteUri) | Out-Null
     Assert-Throws {
         Publish-WorkflowUpstreamCommit $upstreamSeed $upstreamBase "avalonia/authority-fixture" $upstreamRemoteUri "fixture-alternate-pushurl" | Out-Null
-    } "An alternate effective push URL must block before upstream publication."
+    } @("fixture-alternate-pushurl-push-authority", "effective origin push destination is not the one pinned") @() "An alternate effective push URL must block before upstream publication."
     Assert-True (-not (Test-WorkflowGitSuccess @("show-ref", "--verify", "--quiet", "refs/heads/avalonia/authority-fixture") $unauthorizedRemote)) "Alternate push URL received an unauthorized upstream branch."
     Invoke-TestGit $upstreamSeed @("config", "--unset-all", "remote.origin.pushurl") | Out-Null
 
@@ -307,27 +322,27 @@ try {
     Invoke-TestGit $upstreamSeed @("config", "--add", "remote.origin.pushurl", $unauthorizedRemoteUri) | Out-Null
     Assert-Throws {
         Assert-WorkflowRemotePushAuthority $upstreamSeed $upstreamRemoteUri "fixture-multiple-pushurls" | Out-Null
-    } "Multiple effective push URLs must block publication."
+    } @("fixture-multiple-pushurls", "effective origin push destination is not the one pinned") @() "Multiple effective push URLs must block publication."
     Invoke-TestGit $upstreamSeed @("config", "--unset-all", "remote.origin.pushurl") | Out-Null
 
     $pushInsteadOfKey = "url.$unauthorizedRemoteUri.pushInsteadOf"
     Invoke-TestGit $upstreamSeed @("config", $pushInsteadOfKey, $upstreamRemoteUri) | Out-Null
     Assert-Throws {
         Assert-WorkflowRemotePushAuthority $upstreamSeed $upstreamRemoteUri "fixture-push-instead-of" | Out-Null
-    } "pushInsteadOf rewriting must block publication to a different effective destination."
+    } @("fixture-push-instead-of", "effective origin push destination is not the one pinned") @() "pushInsteadOf rewriting must block publication to a different effective destination."
     Invoke-TestGit $upstreamSeed @("config", "--unset-all", $pushInsteadOfKey) | Out-Null
 
     Invoke-TestGit $upstreamSeed @("config", "remote.origin.mirror", "true") | Out-Null
     Assert-Throws {
         Assert-WorkflowRemotePushAuthority $upstreamSeed $upstreamRemoteUri "fixture-mirror-push" | Out-Null
-    } "Mirror push configuration must block exact-ref publication."
+    } @("fixture-mirror-push", "Git push configuration could widen an exact workflow refspec") @("effective origin push destination is not the one pinned") "Mirror push configuration must block exact-ref publication."
     Invoke-TestGit $upstreamSeed @("config", "--unset-all", "remote.origin.mirror") | Out-Null
 
     Invoke-TestGit $upstreamSeed @("tag", "-a", "authority-leak", "-m", "must not publish") | Out-Null
     Invoke-TestGit $upstreamSeed @("config", "push.followTags", "true") | Out-Null
     Assert-Throws {
         Publish-WorkflowUpstreamCommit $upstreamSeed $upstreamBase "avalonia/authority-fixture" $upstreamRemoteUri "fixture-follow-tags" | Out-Null
-    } "Follow-tags configuration must block before exact upstream publication."
+    } @("fixture-follow-tags-push-authority", "Git push configuration could widen an exact workflow refspec") @("effective origin push destination is not the one pinned") "Follow-tags configuration must block before exact upstream publication."
     Assert-True (-not (Test-WorkflowGitSuccess @("show-ref", "--verify", "--quiet", "refs/tags/authority-leak") $upstreamRemote)) "Follow-tags configuration leaked an annotated tag to the approved remote."
     Invoke-TestGit $upstreamSeed @("config", "--unset-all", "push.followTags") | Out-Null
     Invoke-TestGit $upstreamSeed @("tag", "-d", "authority-leak") | Out-Null
@@ -417,18 +432,18 @@ try {
     Assert-Equal "exact branch clean and contained by origin/dev" (Assert-WorkflowRecoveryPublicationReady $recoveryTask "ai/recovery-fixture" $parentTask $parentCandidate "fixture-recovery-ready") "Registered contained clean recovery task was not accepted."
     Assert-Throws {
         Assert-WorkflowRecoveryPublicationReady $recoveryTask "ai/wrong-branch" $parentTask $parentCandidate "fixture-recovery-wrong-branch" | Out-Null
-    } "Recovery publication must reject a task worktree on the wrong branch."
+    } @("fixture-recovery-wrong-branch", "Recovery task branch does not match the requested branch") @("not a registered worktree", "tracked changes") "Recovery publication must reject a task worktree on the wrong branch."
     [System.IO.File]::WriteAllText((Join-Path $recoveryTask "recovery-dirty.txt"), "dirty")
     Invoke-TestGit $recoveryTask @("add", "--", "recovery-dirty.txt") | Out-Null
     Assert-Throws {
         Assert-WorkflowRecoveryPublicationReady $recoveryTask "ai/recovery-fixture" $parentTask $parentCandidate "fixture-recovery-dirty" | Out-Null
-    } "Recovery publication must reject tracked task-worktree changes."
+    } @("fixture-recovery-dirty", "Recovery task worktree has tracked changes") @("not a registered worktree", "does not match the requested branch") "Recovery publication must reject tracked task-worktree changes."
     Invoke-TestGit $recoveryTask @("reset", "--hard", $parentCandidate) | Out-Null
     New-TestCommit $recoveryTask "recovery-uncontained.txt" "recovery-uncontained" | Out-Null
     $upstreamRefsBeforeRejectedRecovery = Invoke-TestGit $upstreamRemote @("show-ref")
     Assert-Throws {
         Assert-WorkflowRecoveryPublicationReady $recoveryTask "ai/recovery-fixture" $parentTask $parentCandidate "fixture-recovery-uncontained" | Out-Null
-    } "Recovery publication must reject a task HEAD not contained by origin/dev."
+    } @("fixture-recovery-uncontained", "Recovery task HEAD is not contained by origin/dev") @("tracked changes", "does not match the requested branch") "Recovery publication must reject a task HEAD not contained by origin/dev."
     Assert-Equal $upstreamRefsBeforeRejectedRecovery (Invoke-TestGit $upstreamRemote @("show-ref")) "Rejected recovery preflight changed upstream remote refs."
     Invoke-TestGit $recoveryTask @("reset", "--hard", $parentCandidate) | Out-Null
 
@@ -438,14 +453,14 @@ try {
     $upstreamRefsBeforeStandaloneRecovery = Invoke-TestGit $upstreamRemote @("show-ref")
     Assert-Throws {
         Assert-WorkflowRecoveryPublicationReady $standaloneRecoveryTask "ai/recovery-standalone" $parentTask $parentCandidate "fixture-recovery-standalone" | Out-Null
-    } "A same-shaped standalone repository must not receive recovery publication authority."
+    } @("fixture-recovery-standalone", "not a registered worktree of the protected-root coordinator") @("tracked changes", "not contained by origin/dev") "A same-shaped standalone repository must not receive recovery publication authority."
     Assert-Equal $upstreamRefsBeforeStandaloneRecovery (Invoke-TestGit $upstreamRemote @("show-ref")) "Rejected standalone recovery preflight changed upstream remote refs."
 
     Invoke-TestGit $parentTask @("rm", "--cached", "-f", "--", "upstream/opencode") | Out-Null
     Invoke-TestGit $parentTask @("commit", "--quiet", "-m", "remove final gitlink fixture") | Out-Null
     Assert-Throws {
         Ensure-WorkflowOutgoingSubmoduleGitlinksPublished $parentTask $upstreamRemoteUri $null $parentCandidate "HEAD" "fixture-final-gitlink-removal" | Out-Null
-    } "Final removal must not discard gitlinks selected by outgoing parent history."
+    } @("fixture-final-gitlink-removal", "final parent commit removes upstream/opencode") @("uncommitted tracked changes", "assigned submodule checkout does not match") "Final removal must not discard gitlinks selected by outgoing parent history."
     Invoke-TestGit $parentTask @("reset", "--hard", $parentCandidate) | Out-Null
 
     Invoke-TestGit $upstreamSeed @("switch", "--quiet", "-C", "avalonia/unrelated", $upstreamBase) | Out-Null
@@ -457,7 +472,7 @@ try {
     Invoke-TestGit $parentTask @("commit", "--quiet", "-m", "restore final related gitlink") | Out-Null
     Assert-Throws {
         Ensure-WorkflowOutgoingSubmoduleGitlinksPublished $parentTask $upstreamRemoteUri $null $parentCandidate "HEAD" "fixture-published-unrelated-lineage" | Out-Null
-    } "An already-published unrelated intermediate gitlink must still fail lineage review."
+    } @("fixture-published-unrelated-lineage", "outgoing gitlink is not an ancestor of the final parent-recorded upstream commit") @("uncommitted tracked changes", "final parent commit removes") "An already-published unrelated intermediate gitlink must still fail lineage review."
     Invoke-TestGit $parentTask @("reset", "--hard", $parentCandidate) | Out-Null
 
     $wrongBranchRoot = Join-Path $publicationFixture "protected-root-wrong-branch"
@@ -470,10 +485,10 @@ try {
     $wrongBranchSubmoduleHead = Invoke-TestGit $wrongBranchSubmodule @("rev-parse", "HEAD")
     Assert-Throws {
         Assert-WorkflowProtectedRootReadyForCleanup $wrongBranchRoot "fixture-wrong-branch-cleanup-readiness" | Out-Null
-    } "A non-dev protected root must block task-worktree cleanup."
+    } @("fixture-wrong-branch-cleanup-readiness", "Protected root must be clean on local dev") @("not an ancestor of origin/dev") "A non-dev protected root must block task-worktree cleanup."
     Assert-Throws {
         Confirm-WorkflowProtectedRootSubmoduleAfterCleanup $wrongBranchRoot "fixture-wrong-branch-post-cleanup" $upstreamRemoteUri | Out-Null
-    } "Post-cleanup verification must not repair a non-dev protected root."
+    } @("fixture-wrong-branch-post-cleanup", "Protected root must be clean on local dev") @("not an ancestor of origin/dev") "Post-cleanup verification must not repair a non-dev protected root."
     Assert-Equal $wrongBranchSubmoduleHead (Invoke-TestGit $wrongBranchSubmodule @("rev-parse", "HEAD")) "Wrong-branch post-cleanup verification mutated the protected-root submodule."
 
     $wrongBranchUninitializedRoot = Join-Path $publicationFixture "protected-root-wrong-branch-uninitialized"
@@ -481,7 +496,7 @@ try {
     Invoke-TestGit $wrongBranchUninitializedRoot @("switch", "--quiet", "-c", "other") | Out-Null
     Assert-Throws {
         Confirm-WorkflowProtectedRootSubmoduleAfterCleanup $wrongBranchUninitializedRoot "fixture-wrong-branch-uninitialized-post-cleanup" $upstreamRemoteUri | Out-Null
-    } "Post-cleanup verification must not initialize a non-dev protected-root submodule."
+    } @("fixture-wrong-branch-uninitialized-post-cleanup", "Protected root must be clean on local dev") @("not an ancestor of origin/dev") "Post-cleanup verification must not initialize a non-dev protected-root submodule."
     Assert-True (-not (Test-Path -LiteralPath (Join-Path (Join-Path $wrongBranchUninitializedRoot "upstream/opencode") ".git"))) "Wrong-branch post-cleanup verification initialized the protected-root submodule."
 
     $divergentDevRoot = Join-Path $publicationFixture "protected-root-divergent-dev"
@@ -497,7 +512,7 @@ try {
     $divergentDevSubmoduleHead = Invoke-TestGit $divergentDevSubmodule @("rev-parse", "HEAD")
     Assert-Throws {
         Confirm-WorkflowProtectedRootSubmoduleAfterCleanup $divergentDevRoot "fixture-divergent-dev-post-cleanup" $upstreamRemoteUri | Out-Null
-    } "Post-cleanup verification must not align a clean non-ancestor local dev root."
+    } @("fixture-divergent-dev-post-cleanup", "Protected root local dev is not an ancestor of origin/dev") @("must be clean on local dev") "Post-cleanup verification must not align a clean non-ancestor local dev root."
     Assert-Equal $divergentDevSubmoduleHead (Invoke-TestGit $divergentDevSubmodule @("rev-parse", "HEAD")) "Non-ancestor post-cleanup verification mutated an initialized protected-root submodule."
 
     $divergentDevUninitializedRoot = Join-Path $publicationFixture "protected-root-divergent-dev-uninitialized"
@@ -508,7 +523,7 @@ try {
     New-TestCommit $divergentDevUninitializedRoot "local-divergence.txt" "local-divergence" | Out-Null
     Assert-Throws {
         Confirm-WorkflowProtectedRootSubmoduleAfterCleanup $divergentDevUninitializedRoot "fixture-divergent-dev-uninitialized-post-cleanup" $upstreamRemoteUri | Out-Null
-    } "Post-cleanup verification must not initialize a clean non-ancestor local dev root."
+    } @("fixture-divergent-dev-uninitialized-post-cleanup", "Protected root local dev is not an ancestor of origin/dev") @("must be clean on local dev") "Post-cleanup verification must not initialize a clean non-ancestor local dev root."
     Assert-True (-not (Test-Path -LiteralPath (Join-Path (Join-Path $divergentDevUninitializedRoot "upstream/opencode") ".git"))) "Non-ancestor post-cleanup verification initialized the protected-root submodule."
 
     $remoteAheadCommit = New-TestCommit $taskSubmodule "remote-ahead.txt" "remote-ahead"
@@ -526,13 +541,13 @@ try {
     $localDiverged = New-TestCommit $taskSubmodule "local-diverged.txt" "local-diverged"
     Assert-Throws {
         Publish-WorkflowUpstreamCommit $taskSubmodule $localDiverged "avalonia/diverged" $upstreamRemoteUri "fixture-diverged" | Out-Null
-    } "Diverged upstream task branch must block instead of force-publishing."
+    } @("fixture-diverged", "upstream task branch has diverged") @("effective origin push destination", "Git push configuration could widen") "Diverged upstream task branch must block instead of force-publishing."
     Invoke-TestGit $taskSubmodule @("update-ref", "refs/remotes/origin/stale-local-proof", $localDiverged) | Out-Null
     Invoke-TestGit $taskSubmodule @("config", "--unset-all", "remote.origin.fetch") | Out-Null
     Invoke-TestGit $taskSubmodule @("config", "--add", "remote.origin.fetch", "+refs/heads/dev:refs/remotes/origin/dev") | Out-Null
     Assert-Throws {
         Assert-WorkflowSubmoduleBranchesRecoverable $taskSubmodule $upstreamRemoteUri "fixture-unpublished-cleanup-guard" | Out-Null
-    } "Cleanup must ignore stale configured remote-tracking refs and preserve a local upstream branch whose tip is not remotely recoverable."
+    } @("fixture-unpublished-cleanup-guard", "Local upstream/opencode branch tips are not reachable from the configured remote") @("Unable to fetch authoritative", "unexpected shape") "Cleanup must ignore stale configured remote-tracking refs and preserve a local upstream branch whose tip is not remotely recoverable."
     Assert-True (Test-WorkflowGitSuccess @("show-ref", "--verify", "--quiet", "refs/heads/avalonia/diverged") $taskSubmodule) "Cleanup recoverability review removed the unpublished local upstream branch."
     Invoke-TestGit $taskSubmodule @("config", "--unset-all", "remote.origin.fetch") | Out-Null
     Invoke-TestGit $taskSubmodule @("config", "--add", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*") | Out-Null
@@ -580,7 +595,7 @@ try {
     New-TestCommit $evidenceCleanupRepo "state.txt" "not-yet-published" | Out-Null
     Assert-Throws {
         Remove-WorkflowLiveSmokeEvidence $evidenceCleanupRepo | Out-Null
-    } "Live Smoke evidence cleanup must not run before origin/dev contains the task tip."
+    } @("cleanup-live-smoke", "Task branch tip is not reachable from origin/dev") @("Task worktree is not clean", "link or reparse point") "Live Smoke evidence cleanup must not run before origin/dev contains the task tip."
     Assert-True (Test-Path -LiteralPath $liveSmokeRoot) "Pre-publication cleanup removed Live Smoke evidence."
     if ($evidenceSymlinkCreated) {
         Assert-True (Test-Path -LiteralPath $externalMarker) "Pre-publication cleanup touched external evidence content."
@@ -591,7 +606,7 @@ try {
     Invoke-TestGit $evidenceCleanupRepo @("add", "--", "tracked-dirty.txt") | Out-Null
     Assert-Throws {
         Remove-WorkflowLiveSmokeEvidence $evidenceCleanupRepo | Out-Null
-    } "Tracked task-worktree changes must preserve Live Smoke evidence."
+    } @("cleanup-live-smoke", "Task worktree is not clean; refusing sensitive evidence cleanup") @("not reachable from origin/dev", "link or reparse point") "Tracked task-worktree changes must preserve Live Smoke evidence."
     Assert-True (Test-Path -LiteralPath $liveSmokeRoot) "Tracked-dirty cleanup removed Live Smoke evidence."
     Invoke-TestGit $evidenceCleanupRepo @("reset", "--quiet", "HEAD", "--", "tracked-dirty.txt") | Out-Null
     Remove-Item -LiteralPath (Join-Path $evidenceCleanupRepo "tracked-dirty.txt")
@@ -599,7 +614,7 @@ try {
     if ($evidenceSymlinkCreated) {
         Assert-Throws {
             Remove-WorkflowLiveSmokeEvidence $evidenceCleanupRepo | Out-Null
-        } "A Live Smoke descendant symbolic link must preserve the complete evidence tree."
+        } @("cleanup-live-smoke", "link or reparse point below Live Smoke evidence blocks cleanup") @("not reachable from origin/dev", "Task worktree is not clean") "A Live Smoke descendant symbolic link must preserve the complete evidence tree."
         Assert-True (Test-Path -LiteralPath $liveSmokeRoot) "Descendant-link rejection removed the Live Smoke evidence root."
         Assert-True (Test-Path -LiteralPath $externalMarker) "Descendant-link rejection touched external evidence content."
         Remove-Item -LiteralPath (Join-Path $liveSmokeRoot "external-link")
@@ -621,7 +636,7 @@ try {
     }
     Assert-Throws {
         Assert-WorkflowCleanupArtifactsSafe $evidenceCleanupRepo | Out-Null
-    } "Unknown artifacts must still block worktree removal after sensitive evidence cleanup."
+    } @("cleanup-artifacts", "Unknown untracked or ignored artifacts are present") @("Nested Git repository metadata", "link or reparse point") "Unknown artifacts must still block worktree removal after sensitive evidence cleanup."
     Assert-Equal "none" (Remove-WorkflowLiveSmokeEvidence $evidenceCleanupRepo) "Absent Live Smoke evidence should be a cleanup no-op."
 
     $rootEvidenceSymlinkCreated = $false
@@ -635,7 +650,7 @@ try {
     if ($rootEvidenceSymlinkCreated) {
         Assert-Throws {
             Remove-WorkflowLiveSmokeEvidence $evidenceCleanupRepo | Out-Null
-        } "A Live Smoke root symbolic link must fail closed."
+        } @("cleanup-live-smoke", "Live Smoke evidence target is a link or reparse point") @("not reachable from origin/dev", "Task worktree is not clean") "A Live Smoke root symbolic link must fail closed."
         Assert-True (Test-Path -LiteralPath $liveSmokeRoot) "Root-link rejection removed the Live Smoke link."
         Assert-True (Test-Path -LiteralPath $externalMarker) "Root-link rejection touched external evidence content."
         Assert-True (Test-Path -LiteralPath $otherArtifact) "Root-link rejection removed an artifact sibling."
@@ -652,7 +667,7 @@ try {
     [System.IO.File]::WriteAllText((Join-Path $nestedEvidenceRepo "keep.txt"), "keep")
     Assert-Throws {
         Remove-WorkflowLiveSmokeEvidence $evidenceCleanupRepo | Out-Null
-    } "Nested Git repositories must block complete Live Smoke evidence deletion."
+    } @("cleanup-live-smoke", "Nested Git repository metadata blocks Live Smoke cleanup") @("not reachable from origin/dev", "Task worktree is not clean") "Nested Git repositories must block complete Live Smoke evidence deletion."
     Assert-True (Test-Path -LiteralPath (Join-Path $nestedEvidenceRepo ".git")) "Nested Git repository protection was bypassed."
 
     Remove-Item -LiteralPath $nestedEvidenceRepo -Recurse -Force
@@ -661,7 +676,7 @@ try {
     [System.IO.File]::WriteAllText($nestedGitFile, "gitdir: elsewhere")
     Assert-Throws {
         Remove-WorkflowLiveSmokeEvidence $evidenceCleanupRepo | Out-Null
-    } "Nested Git metadata files must block complete Live Smoke evidence deletion."
+    } @("cleanup-live-smoke", "Nested Git repository metadata blocks Live Smoke cleanup") @("not reachable from origin/dev", "Task worktree is not clean") "Nested Git metadata files must block complete Live Smoke evidence deletion."
     Assert-True (Test-Path -LiteralPath $nestedGitFile) "Nested Git metadata file protection was bypassed."
 
     $submoduleSource = Join-Path $testRoot "evidence-submodule-source"
@@ -700,7 +715,7 @@ try {
     Assert-True (Test-Path -LiteralPath $submoduleUnknown) "Live Smoke cleanup removed unknown submodule content."
     Assert-Throws {
         Assert-WorkflowCleanupArtifactsSafe $submoduleEvidenceRepo | Out-Null
-    } "Unknown submodule artifacts must block final worktree removal."
+    } @("cleanup-artifacts", "Unknown untracked or ignored artifacts are present") @("Nested Git repository metadata", "link or reparse point") "Unknown submodule artifacts must block final worktree removal."
 
     Remove-Item -LiteralPath $submoduleUnknown
     [System.IO.File]::WriteAllText((Join-Path $submoduleRoot "tracked.txt"), "modified")
@@ -708,7 +723,7 @@ try {
     [System.IO.File]::WriteAllText((Join-Path $submoduleLiveSmoke "evidence.txt"), "sensitive")
     Assert-Throws {
         Remove-WorkflowLiveSmokeEvidence $submoduleEvidenceRepo | Out-Null
-    } "Tracked submodule changes must preserve Live Smoke evidence."
+    } @("cleanup-live-smoke", "Task worktree is not clean; refusing sensitive evidence cleanup") @("not reachable from origin/dev", "link or reparse point") "Tracked submodule changes must preserve Live Smoke evidence."
     Assert-True (Test-Path -LiteralPath $submoduleLiveSmoke) "Tracked submodule changes did not preserve Live Smoke evidence."
 
     $shallowSource = Join-Path $testRoot "shallow-source"
@@ -731,7 +746,7 @@ try {
     Invoke-TestGit $shallowRepo @("fetch", "--quiet", "--depth", "1", "origin", "dev:refs/remotes/origin/dev") | Out-Null
     Assert-Throws {
         Get-WorkflowAncestryRelationship $shallowRepo | Out-Null
-    } "Shallow history with neither ancestry direction proven must fail closed."
+    } @("ancestry-classification", "Repository history is shallow and neither ancestry direction can be proven") @("Unable to resolve task ref", "Unable to resolve integration ref") "Shallow history with neither ancestry direction proven must fail closed."
 
     $cleanupFixture = Join-Path $testRoot "submodule-cleanup"
     $cleanupSubmoduleSource = Join-Path $cleanupFixture "submodule-source"
@@ -784,7 +799,7 @@ try {
 
             Assert-Throws {
                 Assert-WorkflowCleanupOperationState $cleanupTaskRoot "fixture-$operationRole-$operationEntry" | Out-Null
-            } "Operation entry '$operationEntry' in $operationRole repository did not block aggregate cleanup."
+            } @("fixture-$operationRole-$operationEntry", "Repository has Git operation state", "operationEntry: $operationEntry") @("Unknown untracked or ignored artifacts", "Tracked files exist") "Operation entry '$operationEntry' in $operationRole repository did not block aggregate cleanup."
             Assert-True (Test-Path -LiteralPath $operationPath) "Operation rejection removed '$operationEntry' from the $operationRole repository."
             Assert-True (Test-Path -LiteralPath (Join-Path $operationSentinelRoot "evidence.txt")) "Operation rejection removed the Live Smoke sentinel."
             Assert-True (Test-Path -LiteralPath (Join-Path $knownArtifactSentinelRoot "sentinel.txt")) "Operation rejection removed the known-artifact sentinel."
@@ -822,7 +837,7 @@ try {
     Assert-Equal "" (Invoke-TestGit $cleanupTaskSubmodule @("status", "--short")) "Active-merge submodule fixture must have a clean index."
     Assert-Throws {
         Assert-WorkflowCleanupOperationState $cleanupTaskRoot "fixture-cleanup-operation-state" | Out-Null
-    } "Clean-index initialized-submodule active merge must block cleanup."
+    } @("fixture-cleanup-operation-state-submodule", "Repository has Git operation state", "operationEntry: MERGE_HEAD") @("tracked changes", "Unknown untracked or ignored artifacts") "Clean-index initialized-submodule active merge must block cleanup."
     Assert-True (Test-WorkflowGitSuccess @("rev-parse", "--verify", "--quiet", "MERGE_HEAD") $cleanupTaskSubmodule) "Operation-state rejection removed active submodule merge provenance."
     Invoke-TestGit $cleanupTaskSubmodule @("merge", "--abort") | Out-Null
     Invoke-TestGit $cleanupTaskRoot @("submodule", "deinit", "-f", "--", "upstream/opencode") | Out-Null
@@ -912,7 +927,7 @@ try {
     Assert-Equal $staleRegistrationTip (Invoke-TestGit $cleanupSuperproject @("rev-parse", "refs/heads/ai/stale-registration")) "Absent-path outcome inspection changed task-branch provenance."
     Assert-Throws {
         Complete-WorkflowTaskWorktreeRemovalAttempt $staleRegistrationResult $staleRegistrationRoot $cleanupSuperproject $cleanupWorktreeParent "cleanup-worktree-remove" $cleanupSubmoduleSource | Out-Null
-    } "Stale worktree registration must block cleanup completion and branch deletion."
+    } @("cleanup-worktree-remove", "did not satisfy removal postconditions", "stillRegistered: True") @("Protected-root state is not clean", "path identity") "Stale worktree registration must block cleanup completion and branch deletion."
     Invoke-TestGit $cleanupSuperproject @("worktree", "prune", "--expire", "now") | Out-Null
     Invoke-TestGit $cleanupSuperproject @("config", "--unset-all", "gc.worktreePruneExpire") | Out-Null
 
@@ -972,7 +987,7 @@ try {
 
         Assert-Throws {
             Remove-WorkflowLiveSmokeEvidence $junctionEvidenceRepo | Out-Null
-        } "A Live Smoke descendant junction must fail closed."
+        } @("cleanup-live-smoke", "link or reparse point below Live Smoke evidence blocks cleanup") @("not reachable from origin/dev", "Task worktree is not clean") "A Live Smoke descendant junction must fail closed."
         Assert-True (Test-Path -LiteralPath $junctionEvidencePath) "Descendant-junction rejection removed the Live Smoke evidence root."
         Assert-True (Test-Path -LiteralPath $junctionExternalMarker) "Descendant-junction rejection touched the external target."
         Assert-True (Test-Path -LiteralPath $junctionSiblingArtifact) "Descendant-junction rejection removed an artifact sibling."
@@ -989,7 +1004,7 @@ try {
         $junctions.Add($junctionEvidencePath)
         Assert-Throws {
             Remove-WorkflowLiveSmokeEvidence $junctionEvidenceRepo | Out-Null
-        } "A Live Smoke root junction must fail closed."
+        } @("cleanup-live-smoke", "Live Smoke evidence target is a link or reparse point") @("not reachable from origin/dev", "Task worktree is not clean") "A Live Smoke root junction must fail closed."
         Assert-True (Test-Path -LiteralPath $junctionEvidencePath) "Root-junction rejection removed the junction."
         Assert-True (Test-Path -LiteralPath $junctionExternalMarker) "Root-junction rejection touched the external target."
         Assert-True (Test-Path -LiteralPath $junctionSiblingArtifact) "Root-junction rejection removed an artifact sibling."
@@ -1010,7 +1025,7 @@ try {
         New-Item -ItemType Directory -Path $nested | Out-Null
         Assert-Throws {
             Resolve-WorkflowWindowsCleanupTargetIdentity $nested $worktreeParent $protectedRoot | Out-Null
-        } "Nested cleanup target must fail the direct-child guard."
+        } @("cleanup-path-identity", "Raw cleanup target must be a direct child") @("reparse point", "overlaps the protected root") "Nested cleanup target must fail the direct-child guard."
 
         $longLeaf = "long-" + ("x" * 180)
         $longTarget = Join-Path $worktreeParent $longLeaf
@@ -1028,7 +1043,7 @@ try {
         $junctions.Add($junction)
         Assert-Throws {
             Resolve-WorkflowWindowsCleanupTargetIdentity $junction $worktreeParent $protectedRoot | Out-Null
-        } "Reparse-point cleanup target must fail closed."
+        } @("cleanup-path-identity", "Raw cleanup target is a reparse point") @("direct child", "overlaps the protected root") "Reparse-point cleanup target must fail closed."
 
         $symbolicLink = Join-Path $worktreeParent "symbolic-link"
         $symbolicLinkCreated = $false
@@ -1043,7 +1058,7 @@ try {
             $junctions.Add($symbolicLink)
             Assert-Throws {
                 Resolve-WorkflowWindowsCleanupTargetIdentity $symbolicLink $worktreeParent $protectedRoot | Out-Null
-            } "Symbolic-link cleanup target must fail closed."
+            } @("cleanup-path-identity", "Raw cleanup target is a reparse point") @("direct child", "overlaps the protected root") "Symbolic-link cleanup target must fail closed."
         }
 
         $aliasedParent = Join-Path $testRoot "aliased-parent"
@@ -1056,7 +1071,7 @@ try {
         New-Item -ItemType Directory -Path $protectedChild | Out-Null
         Assert-Throws {
             Resolve-WorkflowWindowsCleanupTargetIdentity (Join-Path $aliasedParent "protected-child") $aliasedParent $protectedRoot | Out-Null
-        } "Parent alias into the protected root must fail closed."
+        } @("cleanup-path-identity", "Resolved cleanup target overlaps the protected root") @("Raw cleanup target is a reparse point", "Raw cleanup target must be a direct child") "Parent alias into the protected root must fail closed."
     }
     elseif ([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)) {
         Write-Host "Skipping NTFS path-identity tests because the checkout is not on an authorized fixed Windows drive."

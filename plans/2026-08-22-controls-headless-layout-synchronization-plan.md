@@ -1,6 +1,6 @@
 # Controls Headless Layout Synchronization Plan
 
-**Status:** QA execution complete on the additive repair candidate; coordinator-owned independent final review pending
+**Status:** Controls proof accepted and fresh on the workflow-oracle successor; coordinator targeted re-review pending
 **Date:** 2026-08-22
 **Outcome:** Replace layout-readiness sleeps in Avalonia headless Controls tests with deterministic dispatcher/layout synchronization, preserve tests that intentionally measure time, and unblock the canonical fast suite without changing product behavior.
 
@@ -18,7 +18,7 @@
 
 ## Blockers
 
-- none for QA execution or local handoff. Coordinator-owned independent final review remains pending and is not self-certified here.
+- None for Controls proof freshness or the local additive handoff. Coordinator-owned targeted re-review of the workflow-oracle successor remains pending and is not self-certified here.
 
 ## User Outcome And Constraints
 
@@ -125,7 +125,7 @@ Any other literal `Task.Delay` remaining in `tests/OpenCodeAvalonia.Controls.Tes
 - Selected ownership: reuse the existing Controls-local `WaitForLayoutAsync(4)` for all 341 classified readiness sites.
 - Initial-show and post-mutation readiness use the same owner. Callers requiring published input geometry retain the existing specialized render-tick helper.
 - Shared cross-project headless infrastructure and product code remain unchanged unless the earliest falsifier disproves the selected owner; that result would require plan revision rather than an implicit fallback.
-- Current blockers: none for QA completion or local commit construction.
+- Current blockers: none for Controls proof freshness or local commit construction.
 
 ## Selected Implementation Shape
 
@@ -184,7 +184,7 @@ Use exact result labels: `passed`, `failed`, `timed out`, `not run`, `blocked`, 
 - Focused execution: `passed`. `ReasoningTraceRendersBeforeAssistantOutput`, `ThinkingIndicatorShowsInsideActiveAssistantMessageWithSideCopyAction`, `SelectableRichProseTextRendersHeadingAndBodyInlinesWithoutTextFallback`, and `ComposerExecutesSlashAndShellCommandsThroughRuntimeSeams` passed 4/4 through `scripts/run-fast-tests.sh`; the full Controls fast project passed 608/608.
 - Broad execution: `passed`. Canonical fast passed 2,580 with eight expected platform skips. Sidecar-aware `Risk=TranscriptRendering` passed 126/126 and `Risk=ControlRichSurface` passed 38/38. Current-RID sidecar provisioning passed; NU1900 feed-availability warnings were non-failing.
 - Scope/equality: `passed`. No product/shared-harness/new-helper/retry/timeout/skip/retag/Developer-Tools change exists. `src`, samples, SidecarEnsure, Runtime tests, slow helper, `opencode.json`, and final gitlink remain equal to `dev_local` `bb71c64c6ab911ec7ff37d8ab98725d1ef016208`; final gitlink remains `66744099780f2a379219f23a4eb972e73a91a00f`.
-- Workflow dependency: `passed` after repairing `RC2-01`; early and full workflow harnesses reached terminal success. `.opencode/` remains a present ignored unknown/tool-owned cleanup blocker only and was not inspected or deleted. Native PowerShell/Windows/current-session reload remain unclaimed. This ledger revision is part of the additive local QA successor; exact commit identity and postcommit proof belong in the handoff receipt. Independent final review remains coordinator-owned.
+- Workflow dependency: `passed` owner proof for `WF-RC2-PROOF-01`. The successor changes only `tests/AgentLocalWorkflow.Tests.sh`, `tests/WorkflowScripts.Tests.ps1`, and the paired plan/index ledgers. It does not touch Controls files, shared harnesses, project/solution selection, canonical fast/slow scripts, or sidecar selection, so the accepted targeted 4/4, Controls 608/608, canonical 2,580/8, `TranscriptRendering` 126/126, and `ControlRichSurface` 38/38 results remain fresh. Early and full workflow harness routes pass; native PowerShell/Windows remain `not run`; `.opencode/` remains an ignored unknown/tool-owned cleanup-only blocker.
 
 ## Flat Done Ledger
 
@@ -198,7 +198,7 @@ Use exact result labels: `passed`, `failed`, `timed out`, `not run`, `blocked`, 
 - [done] Preserved `fbc108582` and barrier-2 history, accepted the user-authorized no-distinct-route repair, and treated all earlier execution claims as stale.
 - [done] Reproved the exact 341/13 inventory and confirmed source-position equality with no product/shared-harness/helper/retry/timeout/DevTools expansion.
 - [done] Renewed both original cold falsifiers, representative geometry/command proof, Controls 608/608, canonical 2,580/8, TranscriptRendering 126/126, and ControlRichSurface 38/38.
-- [done] Reconciled workflow proof, exclusions, ignored-state limitations, and coordinator final-review-pending truth for the additive local handoff.
+- [done] Preserved Controls freshness across the WF-RC2-PROOF-01 test/docs-only successor by proving no freshness-sensitive surface changed.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -209,7 +209,7 @@ Use exact result labels: `passed`, `failed`, `timed out`, `not run`, `blocked`, 
 | Fixed-delay replacement | classification complete | no unclassified blanket replacement | Completion requires exactly the retained 11 elapsed and two polling waits |
 | Product behavior change | excluded and equality-proven | no test-only product workaround | No product defect was reached; any future evidence would require separate authority |
 | Ignored `.opencode/` directory | retained unknown/tool-owned state; contents not inspected | no deletion or general disposable classification | Does not block QA; blocks eventual cleanup pending later explicit disposition |
-| Independent final review | coordinator-owned and pending | QA owner does not self-certify independence | Candidate is ready for review after local commit/postcommit proof |
+| Coordinator targeted workflow re-review | pending after additive handoff | Controls proof is carried only because freshness-sensitive surfaces are unchanged | Does not block Controls freshness; blocks coordinator acceptance of the workflow-oracle repair |
 
 ## Expansion Options
 

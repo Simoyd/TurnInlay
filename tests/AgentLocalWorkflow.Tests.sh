@@ -47,12 +47,44 @@ advance_dev() {
   git -C "$fixture" commit --quiet -m "$name"
 }
 
+assert_failure_output() {
+  local label="$1" output="$2" expected="$3" forbidden
+  shift 3
+  case "$output" in
+    *"$expected"*) ;;
+    *)
+      printf 'Expected rejection diagnostic was absent for %s. Expected: %s. Output: %s\n' "$label" "$expected" "$output" >&2
+      exit 1
+      ;;
+  esac
+  for forbidden in "$@"; do
+    case "$output" in
+      *"$forbidden"*)
+        printf 'Competing rejection diagnostic was present for %s. Forbidden: %s. Output: %s\n' "$label" "$forbidden" "$output" >&2
+        exit 1
+        ;;
+    esac
+  done
+}
+
 expect_closeout_block() {
-  local root="$1" label="$2"
-  if (cd "$root" && bash scripts/agent-closeout-dev-local.sh --validation-evidence fixture) >/dev/null 2>&1; then
+  local root="$1" label="$2" expected="$3" output=""
+  shift 3
+  if output="$(cd "$root" && bash scripts/agent-closeout-dev-local.sh --validation-evidence fixture 2>&1)"; then
     printf 'Unsafe closeout was not blocked: %s\n' "$label" >&2
     exit 1
   fi
+  assert_failure_output "$label" "$output" "$expected" "$@"
+}
+
+expect_cleanup_block() {
+  local coordinator="$1" task_root="$2" task_branch="$3" label="$4" expected="$5" output=""
+  shift 5
+  if output="$(cd "$coordinator" && bash scripts/agent-cleanup-task-worktree.sh "$task_root" "$task_branch" 2>&1)"; then
+    printf 'Unsafe cleanup was not blocked: %s\n' "$label" >&2
+    exit 1
+  fi
+  assert_failure_output "$label" "$output" "$expected" "$@"
 }
 
 early_submodule_rebase_seed="$test_root/early-submodule-seed"
@@ -101,12 +133,12 @@ case "$early_cleanup_output" in
     exit 1
     ;;
 esac
-case "$early_cleanup_output" in
-  *provenance*)
-    printf 'Initialized-submodule fixture was rejected by provenance instead of operation state: %s\n' "$early_cleanup_output" >&2
-    exit 1
-    ;;
-esac
+assert_failure_output \
+  'early initialized-submodule rebase-merge' \
+  "$early_cleanup_output" \
+  "Repository has Git operation state 'rebase-merge'" \
+  'provenance' \
+  'Final upstream/opencode differs from dev_local'
 test -d "$early_rebase_marker"
 test -f "$early_submodule_rebase_worktree/artifacts/live-smoke/evidence.txt"
 test -f "$early_submodule_rebase_worktree/coverage/known/sentinel.txt"
@@ -129,18 +161,23 @@ git -C "$early_changed_cleanup" update-index --add --cacheinfo "160000,$early_ch
 git -C "$early_changed_cleanup" commit --quiet -m 'select changed cleanup gitlink'
 early_changed_tip="$(git -C "$early_changed_cleanup" rev-parse HEAD)"
 early_changed_gitlink="$(git -C "$early_changed_cleanup" rev-parse HEAD:upstream/opencode)"
+git clone --quiet "$fixture" "$early_changed_cleanup/upstream/opencode"
+git -C "$early_changed_cleanup/upstream/opencode" checkout --quiet --detach "$early_changed_gitlink"
 printf 'private\n' > "$early_changed_cleanup/artifacts/live-smoke/evidence.txt"
 printf 'known\n' > "$early_changed_cleanup/coverage/known/sentinel.txt"
 git -C "$fixture" merge --quiet --ff-only "$early_changed_tip"
-if (cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$early_changed_cleanup" ai/early-contained-changed-gitlink) >/dev/null 2>&1; then
-  printf 'Direct cleanup accepted a contained final changed gitlink.\n' >&2
-  exit 1
-fi
+expect_cleanup_block \
+  "$fixture" "$early_changed_cleanup" ai/early-contained-changed-gitlink \
+  'early contained final changed gitlink' \
+  'Final upstream/opencode differs from dev_local' \
+  'provenance' \
+  'Git operation state'
 test -f "$early_changed_cleanup/artifacts/live-smoke/evidence.txt"
 test -f "$early_changed_cleanup/coverage/known/sentinel.txt"
 git -C "$fixture" worktree list --porcelain | grep -Fqx "worktree $early_changed_cleanup"
 git -C "$fixture" show-ref --verify --quiet refs/heads/ai/early-contained-changed-gitlink
 [ "$early_changed_gitlink" = "$(git -C "$early_changed_cleanup" rev-parse HEAD:upstream/opencode)" ]
+[ "$early_changed_gitlink" = "$(git -C "$early_changed_cleanup/upstream/opencode" rev-parse HEAD)" ]
 [ "$early_changed_base" = "$(git -C "$early_changed_cleanup" config --get branch.ai/early-contained-changed-gitlink.oca-dev-local-base)" ]
 [ "$early_changed_verified" = "$(git -C "$early_changed_cleanup" config --get branch.ai/early-contained-changed-gitlink.oca-dev-local-verified)" ]
 git -C "$fixture" reset --quiet --hard "$early_changed_base"
@@ -169,19 +206,21 @@ create_operation_entry() {
 }
 
 assert_cleanup_operation_rejected() {
-  local task_root="$1" label="$2"
-  if (oca_assert_cleanup_operation_state "$task_root") >/dev/null 2>&1; then
+  local task_root="$1" label="$2" entry="$3" output=""
+  if output="$(oca_assert_cleanup_operation_state "$task_root" 2>&1)"; then
     printf 'Cleanup operation state was not rejected: %s\n' "$label" >&2
     exit 1
   fi
+  assert_failure_output "$label" "$output" "Repository has Git operation state '$entry'"
 }
 
 assert_direct_operation_rejected() {
-  local operation_repo="$1" label="$2"
-  if (oca_assert_no_git_operation_in_progress "$operation_repo") >/dev/null 2>&1; then
+  local operation_repo="$1" label="$2" entry="$3" output=""
+  if output="$(oca_assert_no_git_operation_in_progress "$operation_repo" 2>&1)"; then
     printf 'Git operation state was not rejected: %s\n' "$label" >&2
     exit 1
   fi
+  assert_failure_output "$label" "$output" "Repository has Git operation state '$entry'"
 }
 
 assert_operation_entries_absent() {
@@ -278,11 +317,39 @@ require_order(
     'Complete-WorkflowTaskWorktreeRemovalAttempt $removal',
     'Invoke-WorkflowGit @("worktree", "prune")',
 )
+
+powershell_tests = (root / "tests/WorkflowScripts.Tests.ps1").read_text(encoding="utf-8")
+throw_invocations = re.findall(
+    r'^\s+Assert-Throws\s*\{.*?\}\s+@\((.*?)\)\s+@\((.*?)\)\s+"[^"]*"',
+    powershell_tests,
+    re.M | re.S,
+)
+throw_call_count = len(re.findall(r'^\s+Assert-Throws\s*\{', powershell_tests, re.M))
+if throw_call_count != 44 or len(throw_invocations) != throw_call_count:
+    raise SystemExit(
+        f"PowerShell expected-failure oracle coverage is incomplete: calls={throw_call_count} matched={len(throw_invocations)}"
+    )
+for index, (expected_source, _) in enumerate(throw_invocations, start=1):
+    if len(re.findall(r'"(?:[^"`]|`.)*"', expected_source)) < 2:
+        raise SystemExit(f"PowerShell expected-failure call {index} lacks stable stage/reason fragments.")
+for oracle_fragment in (
+    '& $Action *>&1 | ForEach-Object { $captured += $_.ToString() }',
+    'Expected diagnostic fragment',
+    'Competing diagnostic fragment',
+):
+    if oracle_fragment not in powershell_tests:
+        raise SystemExit(f"PowerShell cause-sensitive oracle is missing: {oracle_fragment}")
+
+ci = (root / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+if ci.count("./tests/WorkflowScripts.Tests.ps1") != 2:
+    raise SystemExit("CI must route WorkflowScripts.Tests.ps1 through both retained Windows engines.")
+if "run: bash tests/AgentLocalWorkflow.Tests.sh" not in ci:
+    raise SystemExit("CI does not route the Linux agent-local workflow harness.")
 PY
 
 for entry in "${OCA_GIT_OPERATION_ENTRIES[@]}"; do
   parent_operation_path="$(create_operation_entry "$early_submodule_rebase_worktree" "$entry")"
-  assert_cleanup_operation_rejected "$early_submodule_rebase_worktree" "linked parent $entry"
+  assert_cleanup_operation_rejected "$early_submodule_rebase_worktree" "linked parent $entry" "$entry"
   if [ ! -e "$parent_operation_path" ] && [ ! -L "$parent_operation_path" ]; then
     printf 'Linked-parent operation entry was not preserved: %s\n' "$entry" >&2
     exit 1
@@ -298,7 +365,7 @@ for entry in "${OCA_GIT_OPERATION_ENTRIES[@]}"; do
   rm -rf -- "$parent_operation_path"
 
   submodule_operation_path="$(create_operation_entry "$early_submodule_rebase_repo" "$entry")"
-  assert_cleanup_operation_rejected "$early_submodule_rebase_worktree" "initialized submodule $entry"
+  assert_cleanup_operation_rejected "$early_submodule_rebase_worktree" "initialized submodule $entry" "$entry"
   if [ ! -e "$submodule_operation_path" ] && [ ! -L "$submodule_operation_path" ]; then
     printf 'Initialized-submodule operation entry was not preserved: %s\n' "$entry" >&2
     exit 1
@@ -329,10 +396,12 @@ test -f "$early_submodule_rebase_worktree/artifacts/live-smoke/evidence.txt"
 test -f "$early_submodule_rebase_worktree/coverage/known/sentinel.txt"
 
 parent_rebase_marker="$(create_operation_entry "$early_submodule_rebase_worktree" rebase-merge)"
-if (cd "$early_submodule_rebase_root" && bash scripts/agent-cleanup-task-worktree.sh "$early_submodule_rebase_worktree" ai/early-submodule-rebase) >/dev/null 2>&1; then
-  printf 'Linked-parent rebase-merge state was not blocked by end-to-end cleanup.\n' >&2
-  exit 1
-fi
+expect_cleanup_block \
+  "$early_submodule_rebase_root" "$early_submodule_rebase_worktree" ai/early-submodule-rebase \
+  'linked-parent rebase-merge end-to-end cleanup' \
+  "Repository has Git operation state 'rebase-merge'" \
+  'provenance' \
+  'Final upstream/opencode differs from dev_local'
 test -d "$parent_rebase_marker"
 test -f "$early_submodule_rebase_worktree/artifacts/live-smoke/evidence.txt"
 test -f "$early_submodule_rebase_worktree/coverage/known/sentinel.txt"
@@ -364,12 +433,23 @@ changed_gitlink="$worktrees/OpenCodeAvalonia-changed-gitlink"
 mkdir -p "$changed_gitlink/upstream"
 git -C "$changed_gitlink" update-index --add --cacheinfo "160000,$first_tip,upstream/opencode"
 git -C "$changed_gitlink" commit --quiet -m 'select local gitlink'
+changed_tip="$(git -C "$changed_gitlink" rev-parse HEAD)"
+changed_selected_gitlink="$(git -C "$changed_gitlink" rev-parse HEAD:upstream/opencode)"
+git clone --quiet "$fixture" "$changed_gitlink/upstream/opencode"
+git -C "$changed_gitlink/upstream/opencode" checkout --quiet --detach "$changed_selected_gitlink"
 dev_before_gitlink_block="$(git -C "$fixture" rev-parse dev_local)"
-if (cd "$changed_gitlink" && bash scripts/agent-closeout-dev-local.sh --validation-evidence fixture) >/dev/null 2>&1; then
-  printf 'Final changed gitlink was not blocked.\n' >&2
-  exit 1
-fi
+expect_closeout_block \
+  "$changed_gitlink" 'final changed gitlink closeout' \
+  'Final upstream/opencode differs from dev_local' \
+  'provenance' \
+  'Git operation state'
 [ "$(git -C "$fixture" rev-parse dev_local)" = "$dev_before_gitlink_block" ]
+[ "$(git -C "$changed_gitlink" rev-parse HEAD)" = "$changed_tip" ]
+[ "$(git -C "$changed_gitlink" rev-parse HEAD:upstream/opencode)" = "$changed_selected_gitlink" ]
+[ "$(git -C "$changed_gitlink/upstream/opencode" rev-parse HEAD)" = "$changed_selected_gitlink" ]
+git -C "$fixture" show-ref --verify --quiet refs/heads/ai/changed-gitlink
+[ -z "$(git -C "$changed_gitlink" status --short --untracked-files=no --ignore-submodules=untracked)" ]
+[ -z "$(git -C "$changed_gitlink/upstream/opencode" status --short --untracked-files=no)" ]
 
 start_task divergence
 divergence="$worktrees/OpenCodeAvalonia-divergence"
@@ -395,7 +475,7 @@ commit_task_change "$aborted_merge" aborted-task
 advance_dev aborted-dev
 (cd "$aborted_merge" && bash scripts/agent-closeout-dev-local.sh --prepare-divergence) >/dev/null
 git -C "$aborted_merge" merge --abort
-expect_closeout_block "$aborted_merge" 'aborted prepared merge'
+expect_closeout_block "$aborted_merge" 'aborted prepared merge' 'recorded exact two-parent dev_local merge is missing' 'Final upstream/opencode differs from dev_local'
 
 start_task rebased
 rebased="$worktrees/OpenCodeAvalonia-rebased"
@@ -404,7 +484,7 @@ advance_dev rebase-dev
 (cd "$rebased" && bash scripts/agent-closeout-dev-local.sh --prepare-divergence) >/dev/null
 git -C "$rebased" merge --abort
 git -C "$rebased" rebase dev_local >/dev/null
-expect_closeout_block "$rebased" 'rebased incorporation'
+expect_closeout_block "$rebased" 'rebased incorporation' 'recorded exact two-parent dev_local merge is missing' 'Final upstream/opencode differs from dev_local'
 
 start_task squashed
 squashed="$worktrees/OpenCodeAvalonia-squashed"
@@ -414,7 +494,7 @@ advance_dev squash-dev
 git -C "$squashed" merge --abort
 git -C "$squashed" merge --squash dev_local >/dev/null
 git -C "$squashed" commit --quiet -m 'squashed dev_local incorporation'
-expect_closeout_block "$squashed" 'squashed incorporation'
+expect_closeout_block "$squashed" 'squashed incorporation' 'recorded exact two-parent dev_local merge is missing' 'Final upstream/opencode differs from dev_local'
 
 start_task cherry-picked
 cherry_picked="$worktrees/OpenCodeAvalonia-cherry-picked"
@@ -424,7 +504,7 @@ advance_dev cherry-dev
 cherry_dev="$(git -C "$cherry_picked" config --get branch.ai/cherry-picked.oca-dev-local-pending-dev)"
 git -C "$cherry_picked" merge --abort
 git -C "$cherry_picked" cherry-pick "$cherry_dev" >/dev/null
-expect_closeout_block "$cherry_picked" 'cherry-picked incorporation'
+expect_closeout_block "$cherry_picked" 'cherry-picked incorporation' 'recorded exact two-parent dev_local merge is missing' 'Final upstream/opencode differs from dev_local'
 
 start_task replacement
 replacement="$worktrees/OpenCodeAvalonia-replacement"
@@ -436,7 +516,7 @@ replacement_tree="$(git -C "$replacement" write-tree)"
 git -C "$replacement" merge --abort
 replacement_commit="$(printf 'single-parent replacement\n' | git -C "$replacement" commit-tree "$replacement_tree" -p "$replacement_task")"
 git -C "$replacement" reset --hard "$replacement_commit" >/dev/null
-expect_closeout_block "$replacement" 'single-parent replacement'
+expect_closeout_block "$replacement" 'single-parent replacement' 'recorded exact two-parent dev_local merge is missing' 'Final upstream/opencode differs from dev_local'
 
 start_task wrong-parent
 wrong_parent="$worktrees/OpenCodeAvalonia-wrong-parent"
@@ -449,14 +529,14 @@ wrong_tree="$(git -C "$wrong_parent" write-tree)"
 git -C "$wrong_parent" merge --abort
 wrong_commit="$(printf 'wrong-parent-order merge\n' | git -C "$wrong_parent" commit-tree "$wrong_tree" -p "$wrong_dev" -p "$wrong_task")"
 git -C "$wrong_parent" reset --hard "$wrong_commit" >/dev/null
-expect_closeout_block "$wrong_parent" 'wrong-parent-order merge'
+expect_closeout_block "$wrong_parent" 'wrong-parent-order merge' 'recorded exact two-parent dev_local merge is missing' 'Final upstream/opencode differs from dev_local'
 
 start_task unrecorded
 unrecorded="$worktrees/OpenCodeAvalonia-unrecorded"
 commit_task_change "$unrecorded" unrecorded-task
 advance_dev unrecorded-dev
 git -C "$unrecorded" merge --no-ff --no-edit dev_local >/dev/null
-expect_closeout_block "$unrecorded" 'unrecorded merge incorporation'
+expect_closeout_block "$unrecorded" 'unrecorded merge incorporation' 'Task history incorporated a newer dev_local tip without its recorded exact two-parent merge' 'Final upstream/opencode differs from dev_local'
 
 start_task stale-preparation
 stale_preparation="$worktrees/OpenCodeAvalonia-stale-preparation"
@@ -465,7 +545,7 @@ advance_dev stale-dev-one
 (cd "$stale_preparation" && bash scripts/agent-closeout-dev-local.sh --prepare-divergence) >/dev/null
 git -C "$stale_preparation" commit --quiet -m 'merge stale dev_local tip'
 advance_dev stale-dev-two
-expect_closeout_block "$stale_preparation" 'stale prepared merge after dev_local advanced again'
+expect_closeout_block "$stale_preparation" 'stale prepared merge after dev_local advanced again' 'Task branch diverged from dev_local' 'Final upstream/opencode differs from dev_local'
 
 start_task cleanup-unknown
 cleanup_unknown="$worktrees/OpenCodeAvalonia-cleanup-unknown"
@@ -474,10 +554,12 @@ mkdir -p "$cleanup_unknown/artifacts/live-smoke"
 printf 'private\n' > "$cleanup_unknown/artifacts/live-smoke/evidence.txt"
 unknown="$cleanup_unknown/unknown.txt"
 printf 'unknown\n' > "$unknown"
-if (cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$cleanup_unknown" ai/cleanup-unknown) >/dev/null 2>&1; then
-  printf 'Unknown cleanup artifact was not blocked.\n' >&2
-  exit 1
-fi
+expect_cleanup_block \
+  "$fixture" "$cleanup_unknown" ai/cleanup-unknown \
+  'unknown cleanup artifact' \
+  'Unknown untracked or ignored artifacts' \
+  'Final upstream/opencode differs from dev_local' \
+  'Git operation state'
 test -f "$unknown"
 [ ! -e "$cleanup_unknown/artifacts/live-smoke" ]
 
@@ -488,10 +570,12 @@ external_artifacts="$test_root/external-artifacts"
 mkdir -p "$external_artifacts"
 printf 'keep\n' > "$external_artifacts/keep.txt"
 ln -s "$external_artifacts" "$cleanup_symlink/artifacts"
-if (cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$cleanup_symlink" ai/cleanup-symlink) >/dev/null 2>&1; then
-  printf 'Symbolic-link cleanup target was not blocked.\n' >&2
-  exit 1
-fi
+expect_cleanup_block \
+  "$fixture" "$cleanup_symlink" ai/cleanup-symlink \
+  'symbolic-link cleanup target' \
+  'Symbolic-link cleanup target blocks deletion of artifacts' \
+  'Unknown untracked or ignored artifacts' \
+  'Final upstream/opencode differs from dev_local'
 test -f "$external_artifacts/keep.txt"
 test -L "$cleanup_symlink/artifacts"
 
@@ -503,10 +587,12 @@ mkdir -p "$external_live_smoke_target"
 printf 'keep\n' > "$external_live_smoke_target/keep.txt"
 mkdir -p "$cleanup_live_smoke_target_link/artifacts"
 ln -s "$external_live_smoke_target" "$cleanup_live_smoke_target_link/artifacts/live-smoke"
-if (cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$cleanup_live_smoke_target_link" ai/cleanup-live-smoke-target-link) >/dev/null 2>&1; then
-  printf 'Live Smoke target symbolic link was not blocked.\n' >&2
-  exit 1
-fi
+expect_cleanup_block \
+  "$fixture" "$cleanup_live_smoke_target_link" ai/cleanup-live-smoke-target-link \
+  'Live Smoke target symbolic link' \
+  'artifacts/live-smoke is a symbolic link' \
+  'Unknown untracked or ignored artifacts' \
+  'Final upstream/opencode differs from dev_local'
 test -L "$cleanup_live_smoke_target_link/artifacts/live-smoke"
 test -f "$external_live_smoke_target/keep.txt"
 git -C "$fixture" show-ref --verify --quiet refs/heads/ai/cleanup-live-smoke-target-link
@@ -520,10 +606,12 @@ printf 'keep\n' > "$external_live_smoke_descendant/keep.txt"
 mkdir -p "$cleanup_live_smoke_descendant_link/artifacts/live-smoke/run"
 printf 'private\n' > "$cleanup_live_smoke_descendant_link/artifacts/live-smoke/run/evidence.txt"
 ln -s "$external_live_smoke_descendant" "$cleanup_live_smoke_descendant_link/artifacts/live-smoke/run/external"
-if (cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$cleanup_live_smoke_descendant_link" ai/cleanup-live-smoke-descendant-link) >/dev/null 2>&1; then
-  printf 'Live Smoke descendant symbolic link was not blocked.\n' >&2
-  exit 1
-fi
+expect_cleanup_block \
+  "$fixture" "$cleanup_live_smoke_descendant_link" ai/cleanup-live-smoke-descendant-link \
+  'Live Smoke descendant symbolic link' \
+  'A symbolic link below artifacts/live-smoke blocks Live Smoke cleanup' \
+  'Unknown untracked or ignored artifacts' \
+  'Final upstream/opencode differs from dev_local'
 test -L "$cleanup_live_smoke_descendant_link/artifacts/live-smoke/run/external"
 test -f "$cleanup_live_smoke_descendant_link/artifacts/live-smoke/run/evidence.txt"
 test -f "$external_live_smoke_descendant/keep.txt"
@@ -534,10 +622,12 @@ cleanup_nested_git="$worktrees/OpenCodeAvalonia-cleanup-nested-git"
 (cd "$cleanup_nested_git" && bash scripts/agent-closeout-dev-local.sh --validation-evidence fixture) >/dev/null
 mkdir -p "$cleanup_nested_git/coverage/nested"
 git init --quiet --initial-branch=main "$cleanup_nested_git/coverage/nested"
-if (cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$cleanup_nested_git" ai/cleanup-nested-git) >/dev/null 2>&1; then
-  printf 'Nested Git cleanup content was not blocked.\n' >&2
-  exit 1
-fi
+expect_cleanup_block \
+  "$fixture" "$cleanup_nested_git" ai/cleanup-nested-git \
+  'nested Git cleanup content' \
+  'Nested Git metadata blocks cleanup of coverage' \
+  'Unknown untracked or ignored artifacts' \
+  'Final upstream/opencode differs from dev_local'
 test -e "$cleanup_nested_git/coverage/nested/.git"
 
 start_task cleanup-residual-rescan
@@ -569,15 +659,22 @@ fi
 exec "$OCA_REAL_GIT" "$@"
 EOF
 chmod +x "$reappear_bin/git"
-if (cd "$fixture" && env \
+residual_rescan_output=""
+if residual_rescan_output="$(cd "$fixture" && env \
     PATH="$reappear_bin:$PATH" \
     OCA_REAL_GIT="$(command -v git)" \
     OCA_REAPPEAR_ROOT="$cleanup_residual_rescan" \
     OCA_REAPPEAR_COUNT="$test_root/reappear-count" \
-    bash scripts/agent-cleanup-task-worktree.sh "$cleanup_residual_rescan" ai/cleanup-residual-rescan) >/dev/null 2>&1; then
+    bash scripts/agent-cleanup-task-worktree.sh "$cleanup_residual_rescan" ai/cleanup-residual-rescan 2>&1)"; then
   printf 'Residual artifact reappearing before the source-of-truth rescan was not blocked.\n' >&2
   exit 1
 fi
+assert_failure_output \
+  'residual artifact source-of-truth rescan' \
+  "$residual_rescan_output" \
+  'Known cleanup artifacts remain after exact-path deletion and rescan' \
+  'Final upstream/opencode differs from dev_local' \
+  'Git operation state'
 test -f "$cleanup_residual_rescan/coverage/reappeared/residual.txt"
 git -C "$fixture" show-ref --verify --quiet refs/heads/ai/cleanup-residual-rescan
 
@@ -643,10 +740,12 @@ git -C "$active_submodule" merge --quiet --no-ff --no-commit "$active_other"
 test -f "$(git -C "$active_submodule" rev-parse --git-path MERGE_HEAD)"
 mkdir -p "$initialized_active_merge/artifacts/live-smoke"
 printf 'private\n' > "$initialized_active_merge/artifacts/live-smoke/evidence.txt"
-if (cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$initialized_active_merge" ai/initialized-active-merge) >/dev/null 2>&1; then
-  printf 'Clean-index initialized-submodule active merge was not blocked.\n' >&2
-  exit 1
-fi
+expect_cleanup_block \
+  "$fixture" "$initialized_active_merge" ai/initialized-active-merge \
+  'clean-index initialized-submodule active merge' \
+  "Repository has Git operation state 'MERGE_HEAD'" \
+  'provenance' \
+  'Final upstream/opencode differs from dev_local'
 test -f "$(git -C "$active_submodule" rev-parse --git-path MERGE_HEAD)"
 test -f "$initialized_active_merge/artifacts/live-smoke/evidence.txt"
 test -d "$initialized_active_merge/upstream/opencode"
@@ -662,10 +761,12 @@ printf 'local\n' > "$initialized_unrecoverable/upstream/opencode/local.txt"
 git -C "$initialized_unrecoverable/upstream/opencode" add local.txt
 git -C "$initialized_unrecoverable/upstream/opencode" -c user.name='Local Workflow Tests' -c user.email=workflow-tests@example.invalid commit --quiet -m local
 git -C "$initialized_unrecoverable/upstream/opencode" checkout --quiet --detach "$recoverable_base"
-if (cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$initialized_unrecoverable" ai/initialized-unrecoverable) >/dev/null 2>&1; then
-  printf 'Unrecoverable initialized submodule branch was not blocked.\n' >&2
-  exit 1
-fi
+expect_cleanup_block \
+  "$fixture" "$initialized_unrecoverable" ai/initialized-unrecoverable \
+  'unrecoverable initialized submodule branch' \
+  'Local upstream branch avalonia/local-only is not recoverable from freshly fetched remote heads' \
+  'Git operation state' \
+  'Final upstream/opencode differs from dev_local'
 test -d "$initialized_unrecoverable"
 git -C "$fixture" show-ref --verify --quiet refs/heads/ai/initialized-unrecoverable
 
@@ -686,10 +787,12 @@ cleanup_missing_base="$worktrees/OpenCodeAvalonia-cleanup-missing-base"
 mkdir -p "$cleanup_missing_base/artifacts/live-smoke"
 printf 'private\n' > "$cleanup_missing_base/artifacts/live-smoke/evidence.txt"
 git -C "$cleanup_missing_base" config --unset-all branch.ai/cleanup-missing-base.oca-dev-local-base
-if (cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$cleanup_missing_base" ai/cleanup-missing-base) >/dev/null 2>&1; then
-  printf 'Cleanup accepted missing allocation-base provenance.\n' >&2
-  exit 1
-fi
+expect_cleanup_block \
+  "$fixture" "$cleanup_missing_base" ai/cleanup-missing-base \
+  'missing allocation-base provenance' \
+  'Missing or ambiguous base dev_local merge provenance' \
+  'Final upstream/opencode differs from dev_local' \
+  'Git operation state'
 test -f "$cleanup_missing_base/artifacts/live-smoke/evidence.txt"
 git -C "$fixture" worktree list --porcelain | grep -Fqx "worktree $cleanup_missing_base"
 git -C "$fixture" show-ref --verify --quiet refs/heads/ai/cleanup-missing-base
@@ -700,10 +803,12 @@ cleanup_invalid_base="$worktrees/OpenCodeAvalonia-cleanup-invalid-base"
 mkdir -p "$cleanup_invalid_base/coverage/known"
 printf 'known\n' > "$cleanup_invalid_base/coverage/known/sentinel.txt"
 git -C "$cleanup_invalid_base" config branch.ai/cleanup-invalid-base.oca-dev-local-base not-an-exact-commit
-if (cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$cleanup_invalid_base" ai/cleanup-invalid-base) >/dev/null 2>&1; then
-  printf 'Cleanup accepted invalid allocation-base provenance.\n' >&2
-  exit 1
-fi
+expect_cleanup_block \
+  "$fixture" "$cleanup_invalid_base" ai/cleanup-invalid-base \
+  'invalid allocation-base provenance' \
+  'Recorded task base does not name a retained commit' \
+  'Final upstream/opencode differs from dev_local' \
+  'Git operation state'
 test -f "$cleanup_invalid_base/coverage/known/sentinel.txt"
 git -C "$fixture" worktree list --porcelain | grep -Fqx "worktree $cleanup_invalid_base"
 git -C "$fixture" show-ref --verify --quiet refs/heads/ai/cleanup-invalid-base
@@ -715,10 +820,12 @@ printf 'tracked\n' > "$cleanup_tracked/artifacts/live-smoke/evidence.txt"
 git -C "$cleanup_tracked" add -f artifacts/live-smoke/evidence.txt
 git -C "$cleanup_tracked" commit --quiet -m 'tracked live smoke fixture'
 (cd "$cleanup_tracked" && bash scripts/agent-closeout-dev-local.sh --validation-evidence fixture) >/dev/null
-if (cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$cleanup_tracked" ai/cleanup-tracked-live-smoke) >/dev/null 2>&1; then
-  printf 'Tracked Live Smoke content was not blocked.\n' >&2
-  exit 1
-fi
+expect_cleanup_block \
+  "$fixture" "$cleanup_tracked" ai/cleanup-tracked-live-smoke \
+  'tracked Live Smoke content' \
+  'artifacts/live-smoke is not ignored; refusing automatic deletion' \
+  'Final upstream/opencode differs from dev_local' \
+  'Git operation state'
 test -f "$cleanup_tracked/artifacts/live-smoke/evidence.txt"
 git -C "$fixture" rm --quiet artifacts/live-smoke/evidence.txt
 git -C "$fixture" commit --quiet -m 'restore untracked Live Smoke fixture state'
@@ -742,10 +849,14 @@ printf 'known\n' > "$cleanup_contained_changed/coverage/known/sentinel.txt"
 mkdir -p "$cleanup_contained_changed/artifacts/live-smoke"
 printf 'private\n' > "$cleanup_contained_changed/artifacts/live-smoke/evidence.txt"
 git -C "$fixture" merge --quiet --ff-only "$cleanup_contained_tip"
-if (cd "$fixture" && bash scripts/agent-cleanup-task-worktree.sh "$cleanup_contained_changed" ai/cleanup-contained-changed-gitlink) >/dev/null 2>&1; then
-  printf 'Direct cleanup accepted a contained final changed gitlink with an initialized submodule.\n' >&2
-  exit 1
-fi
+git -C "$fixture/upstream/opencode" fetch --quiet "$cleanup_contained_submodule" "$cleanup_contained_gitlink"
+git -C "$fixture/upstream/opencode" checkout --quiet --detach "$cleanup_contained_gitlink"
+expect_cleanup_block \
+  "$fixture" "$cleanup_contained_changed" ai/cleanup-contained-changed-gitlink \
+  'contained final changed gitlink with initialized submodule' \
+  'Final upstream/opencode differs from dev_local' \
+  'provenance' \
+  'Git operation state'
 test -f "$cleanup_contained_changed/artifacts/live-smoke/evidence.txt"
 test -f "$cleanup_contained_changed/coverage/known/sentinel.txt"
 test -e "$cleanup_contained_submodule/.git"
@@ -753,10 +864,13 @@ git -C "$fixture" worktree list --porcelain | grep -Fqx "worktree $cleanup_conta
 git -C "$fixture" show-ref --verify --quiet refs/heads/ai/cleanup-contained-changed-gitlink
 [ "$cleanup_contained_gitlink" = "$(git -C "$cleanup_contained_changed" rev-parse HEAD:upstream/opencode)" ]
 [ "$cleanup_contained_gitlink" = "$(git -C "$cleanup_contained_submodule" rev-parse HEAD)" ]
+[ "$cleanup_contained_gitlink" = "$(git -C "$fixture" rev-parse HEAD:upstream/opencode)" ]
+[ "$cleanup_contained_gitlink" = "$(git -C "$fixture/upstream/opencode" rev-parse HEAD)" ]
 [ "$cleanup_contained_base" = "$(git -C "$cleanup_contained_changed" config --get branch.ai/cleanup-contained-changed-gitlink.oca-dev-local-base)" ]
 [ "$cleanup_contained_verified" = "$(git -C "$cleanup_contained_changed" config --get branch.ai/cleanup-contained-changed-gitlink.oca-dev-local-verified)" ]
 [ -z "$(git -C "$cleanup_contained_changed" status --short --untracked-files=no --ignore-submodules=untracked)" ]
 [ -z "$(git -C "$cleanup_contained_submodule" status --short --untracked-files=no)" ]
+[ -z "$(git -C "$fixture" status --short --untracked-files=no --ignore-submodules=untracked)" ]
 [ -z "$(git -C "$cleanup_contained_submodule" for-each-ref --format='%(refname)' refs/agent-workflow/origin-heads)" ]
 
 new_lifecycle_repo() {
@@ -777,7 +891,7 @@ for lifecycle_action in commit abort quit; do
   lifecycle_tree="$(git -C "$lifecycle_repo" rev-parse 'HEAD^{tree}')"
   lifecycle_other="$(printf 'same-tree merge %s\n' "$lifecycle_action" | git -C "$lifecycle_repo" commit-tree "$lifecycle_tree" -p "$lifecycle_head")"
   git -C "$lifecycle_repo" merge --quiet --no-ff --no-commit "$lifecycle_other"
-  assert_direct_operation_rejected "$lifecycle_repo" "real merge $lifecycle_action"
+  assert_direct_operation_rejected "$lifecycle_repo" "real merge $lifecycle_action" MERGE_HEAD
   case "$lifecycle_action" in
     commit) git -C "$lifecycle_repo" commit --quiet -m 'complete merge' ;;
     abort) git -C "$lifecycle_repo" merge --abort ;;
@@ -797,7 +911,7 @@ for lifecycle_action in continue abort quit; do
     exit 1
   fi
   test -d "$(git -C "$lifecycle_repo" rev-parse --path-format=absolute --git-path rebase-merge)"
-  assert_direct_operation_rejected "$lifecycle_repo" "real rebase $lifecycle_action"
+  assert_direct_operation_rejected "$lifecycle_repo" "real rebase $lifecycle_action" rebase-merge
   git -C "$lifecycle_repo" rebase --"$lifecycle_action" >/dev/null
   assert_operation_entries_absent "$lifecycle_repo"
 done
@@ -825,7 +939,7 @@ prepare_am_lifecycle() {
 for lifecycle_action in continue abort quit; do
   prepare_am_lifecycle "am-$lifecycle_action"
   test -d "$(git -C "$lifecycle_repo" rev-parse --path-format=absolute --git-path rebase-apply)"
-  assert_direct_operation_rejected "$lifecycle_repo" "real git am $lifecycle_action"
+  assert_direct_operation_rejected "$lifecycle_repo" "real git am $lifecycle_action" rebase-apply
   if [ "$lifecycle_action" = continue ]; then
     printf 'resolved\n' > "$lifecycle_repo/state.txt"
     git -C "$lifecycle_repo" add state.txt
@@ -854,7 +968,7 @@ prepare_cherry_pick_lifecycle() {
 
 for lifecycle_action in continue abort quit; do
   prepare_cherry_pick_lifecycle "cherry-pick-$lifecycle_action"
-  assert_direct_operation_rejected "$lifecycle_repo" "real cherry-pick $lifecycle_action"
+  assert_direct_operation_rejected "$lifecycle_repo" "real cherry-pick $lifecycle_action" CHERRY_PICK_HEAD
   if [ "$lifecycle_action" = continue ]; then
     printf 'resolved\n' > "$lifecycle_repo/state.txt"
     git -C "$lifecycle_repo" add state.txt
@@ -881,7 +995,7 @@ prepare_revert_lifecycle() {
 
 for lifecycle_action in continue abort quit; do
   prepare_revert_lifecycle "revert-$lifecycle_action"
-  assert_direct_operation_rejected "$lifecycle_repo" "real revert $lifecycle_action"
+  assert_direct_operation_rejected "$lifecycle_repo" "real revert $lifecycle_action" REVERT_HEAD
   if [ "$lifecycle_action" = continue ]; then
     printf 'resolved\n' > "$lifecycle_repo/state.txt"
     git -C "$lifecycle_repo" add state.txt
@@ -896,7 +1010,7 @@ printf 'bad\n' > "$lifecycle_repo/bad.txt"
 git -C "$lifecycle_repo" add bad.txt
 git -C "$lifecycle_repo" commit --quiet -m bad
 git -C "$lifecycle_repo" bisect start HEAD "$lifecycle_good" >/dev/null
-assert_direct_operation_rejected "$lifecycle_repo" "real bisect reset"
+assert_direct_operation_rejected "$lifecycle_repo" "real bisect reset" BISECT_LOG
 git -C "$lifecycle_repo" bisect reset >/dev/null
 assert_operation_entries_absent "$lifecycle_repo"
 
@@ -908,7 +1022,7 @@ for lifecycle_action in commit abort; do
     printf 'Real notes-merge fixture unexpectedly completed.\n' >&2
     exit 1
   fi
-  assert_direct_operation_rejected "$lifecycle_repo" "real notes merge $lifecycle_action"
+  assert_direct_operation_rejected "$lifecycle_repo" "real notes merge $lifecycle_action" NOTES_MERGE_PARTIAL
   if [ "$lifecycle_action" = commit ]; then
     notes_worktree="$(git -C "$lifecycle_repo" rev-parse --path-format=absolute --git-path NOTES_MERGE_WORKTREE)"
     notes_object="$(git -C "$lifecycle_repo" rev-parse HEAD)"
@@ -918,7 +1032,7 @@ for lifecycle_action in commit abort; do
     git -C "$lifecycle_repo" notes --ref=local merge --abort >/dev/null
     notes_worktree="$(git -C "$lifecycle_repo" rev-parse --path-format=absolute --git-path NOTES_MERGE_WORKTREE)"
   fi
-  assert_direct_operation_rejected "$lifecycle_repo" "Git 2.43 retained notes worktree after $lifecycle_action"
+  assert_direct_operation_rejected "$lifecycle_repo" "Git 2.43 retained notes worktree after $lifecycle_action" NOTES_MERGE_WORKTREE
   rmdir -- "$notes_worktree"
   assert_operation_entries_absent "$lifecycle_repo"
 done
