@@ -5,8 +5,9 @@ repo_root="$(cd -- "${BASH_SOURCE[0]%/*}/.." && pwd)"
 if [ "$#" -gt 1 ] || { [ "$#" -eq 1 ] \
   && [ "$1" != --early-falsifier-only ] \
   && [ "$1" != --repair-focused-only ] \
-  && [ "$1" != --parent-retry-focused-only ]; }; then
-  printf 'Usage: bash tests/AgentLocalWorkflow.Tests.sh [--early-falsifier-only|--repair-focused-only|--parent-retry-focused-only]\n' >&2
+  && [ "$1" != --parent-retry-focused-only ] \
+  && [ "$1" != --cleanup-observability-focused-only ]; }; then
+  printf 'Usage: bash tests/AgentLocalWorkflow.Tests.sh [--early-falsifier-only|--repair-focused-only|--parent-retry-focused-only|--cleanup-observability-focused-only]\n' >&2
   exit 2
 fi
 
@@ -153,7 +154,9 @@ run_earliest_offline_lifecycle() {
   tests_run=$((tests_run + 1))
 }
 
-if [ "${1:-}" != --repair-focused-only ] && [ "${1:-}" != --parent-retry-focused-only ]; then
+if [ "${1:-}" != --repair-focused-only ] \
+  && [ "${1:-}" != --parent-retry-focused-only ] \
+  && [ "${1:-}" != --cleanup-observability-focused-only ]; then
   run_earliest_offline_lifecycle
   printf 'Earliest offline lifecycle falsifier passed (%d case).\n' "$tests_run"
 fi
@@ -172,6 +175,17 @@ expect_failure() {
     *"$expected"*) ;;
     *) fail "$label did not report '$expected': $output" ;;
   esac
+}
+
+assert_output_in_order() {
+  local label="$1" output="$2" expected
+  shift 2
+  for expected in "$@"; do
+    case "$output" in
+      *"$expected"*) output="${output#*"$expected"}" ;;
+      *) fail "$label did not emit '$expected' in order" ;;
+    esac
+  done
 }
 
 new_fixture() {
@@ -1394,8 +1408,19 @@ for argument in "$@"; do
   esac
 done
 if [ "$command_name" = worktree ] && [[ " $* " == *' worktree remove '* ]]; then
-  printf 'Injected worktree removal failure.\n' >&2
-  exit 96
+  mode=normal
+  if [[ " $* " == *' --force '* ]]; then
+    mode=force
+  fi
+  printf '%s\n' "$mode" >> "${OCA_CLEANUP_REMOVE_CALL_LOG:?}"
+  printf 'injected-%s-stdout\n' "$mode"
+  printf 'injected-%s-stderr\n' "$mode" >&2
+  if [ "$mode" = normal ]; then
+    exit 96
+  fi
+  if [ "${OCA_CLEANUP_FORCE_FAILURE:-no}" = yes ]; then
+    exit 95
+  fi
 fi
 exec "$OCA_REAL_GIT" "$@"
 EOF
@@ -1420,14 +1445,59 @@ assert_fixture_root_upstream_ready() {
 }
 
 test_cleanup_root_postcondition() {
-  local removal_wrapper output
+  local removal_wrapper output call_log branch_tip provenance_base provenance_verified
 
   new_fixture cleanup-root-success
   start_fixture_task cleanup-root-success
   commit_parent_change "$task_root" cleanup-root-success
   close_fixture_task "$task_root"
-  run_in_fixture "$fixture_root" bash scripts/agent-cleanup-task-worktree.sh \
-    "$task_root" ai/cleanup-root-success >/dev/null
+  mkdir -p -- "$task_root/TestResults" "$task_root/coverage"
+  printf 'generated\n' > "$task_root/TestResults/progress-owner-a.trx"
+  printf 'generated\n' > "$task_root/coverage/progress-owner-b.info"
+  removal_wrapper="$test_root/cleanup-removal-success-git"
+  call_log="$test_root/cleanup-removal-success.calls"
+  install_cleanup_removal_failure_git_wrapper "$removal_wrapper"
+  output="$(cd "$fixture_root" && env \
+    PATH="$removal_wrapper:$PATH" OCA_REAL_GIT="$(command -v git)" \
+    OCA_CLEANUP_REMOVE_CALL_LOG="$call_log" \
+    bash scripts/agent-cleanup-task-worktree.sh "$task_root" ai/cleanup-root-success 2>&1)" \
+    || fail "cleanup observability success fixture failed: $output"
+  assert_output_in_order 'successful cleanup progress' "$output" \
+    '[agent-workflow:progress] stage=cleanup status=started' \
+    '[agent-workflow:progress] stage=safety-containment status=started' \
+    '[agent-workflow:progress] stage=safety-containment status=passed' \
+    '[agent-workflow:progress] stage=artifact-classification status=started' \
+    '[agent-workflow:progress] stage=artifact-classification status=passed owners=2 unknown=0' \
+    '[agent-workflow:progress] stage=artifact-prevalidation-deletion status=started owners=2' \
+    '[agent-workflow:progress] stage=artifact-prevalidation-deletion status=passed owners=2' \
+    '[agent-workflow:progress] stage=submodule-deinit status=started' \
+    '[agent-workflow:progress] stage=submodule-deinit status=passed' \
+    '[agent-workflow:progress] stage=root-restoration mode=post-deinit status=started' \
+    '[agent-workflow:progress] stage=root-restoration mode=post-deinit status=passed' \
+    '[agent-workflow:progress] stage=worktree-remove mode=normal status=started' \
+    'injected-normal-stdout' \
+    '[agent-workflow:progress] stage=worktree-remove mode=normal status=refused' \
+    '[agent-workflow:progress] stage=root-restoration mode=normal-refusal status=started' \
+    '[agent-workflow:progress] stage=root-restoration mode=normal-refusal status=passed' \
+    '[agent-workflow:progress] stage=worktree-remove mode=guarded-force status=started' \
+    'injected-force-stdout' \
+    '[agent-workflow:progress] stage=worktree-remove mode=guarded-force status=passed' \
+    '[agent-workflow:progress] stage=root-restoration mode=final status=started' \
+    '[agent-workflow:progress] stage=root-restoration mode=final status=passed' \
+    '[agent-workflow:progress] stage=branch-provenance-cleanup status=started' \
+    '[agent-workflow:progress] stage=branch-provenance-cleanup status=passed' \
+    '[agent-workflow:progress] stage=cleanup status=passed' \
+    'Removed contained local task worktree and branch ai/cleanup-root-success. No remote was mutated.'
+  test "$(cat "$call_log")" = $'normal\nforce' \
+    || fail 'successful cleanup did not make exactly one normal and one force removal call'
+  case "$output" in
+    *injected-normal-stderr*|*injected-force-stderr*|*'fatal:'*)
+      fail "successful cleanup replayed a captured Git diagnostic: $output"
+      ;;
+    *progress-owner-a.trx*|*progress-owner-b.info*)
+      fail 'successful cleanup emitted a per-entry artifact path'
+      ;;
+  esac
   assert_fixture_root_upstream_ready 'successful cleanup'
 
   new_fixture cleanup-root-removal-failure
@@ -1435,22 +1505,61 @@ test_cleanup_root_postcondition() {
   commit_parent_change "$task_root" cleanup-root-removal-failure
   close_fixture_task "$task_root"
   removal_wrapper="$test_root/cleanup-removal-failure-git"
+  call_log="$test_root/cleanup-removal-failure.calls"
   install_cleanup_removal_failure_git_wrapper "$removal_wrapper"
+  branch_tip="$(git -C "$fixture_root" rev-parse refs/heads/ai/cleanup-root-removal-failure)"
+  provenance_base="$(git -C "$task_root" config --get branch.ai/cleanup-root-removal-failure.oca-dev-local-base)"
+  provenance_verified="$(git -C "$task_root" config --get branch.ai/cleanup-root-removal-failure.oca-dev-local-verified)"
   output=''
   if output="$(cd "$fixture_root" && env \
       PATH="$removal_wrapper:$PATH" OCA_REAL_GIT="$(command -v git)" \
+      OCA_CLEANUP_REMOVE_CALL_LOG="$call_log" OCA_CLEANUP_FORCE_FAILURE=yes \
       bash scripts/agent-cleanup-task-worktree.sh "$task_root" ai/cleanup-root-removal-failure 2>&1)"; then
     fail 'injected cleanup worktree removal failure unexpectedly succeeded'
   fi
+  assert_output_in_order 'failed cleanup progress' "$output" \
+    '[agent-workflow:progress] stage=worktree-remove mode=normal status=started' \
+    'injected-normal-stdout' \
+    '[agent-workflow:progress] stage=worktree-remove mode=normal status=refused' \
+    '[agent-workflow:progress] stage=root-restoration mode=normal-refusal status=passed' \
+    '[agent-workflow:progress] stage=worktree-remove mode=guarded-force status=started' \
+    'injected-force-stdout' \
+    '[agent-workflow:progress] stage=root-restoration mode=guarded-force-failure status=started' \
+    '[agent-workflow:progress] stage=root-restoration mode=guarded-force-failure status=passed' \
+    'single Git-managed force-removal attempt failed'
+  test "$(cat "$call_log")" = $'normal\nforce' \
+    || fail 'failed cleanup did not make exactly one normal and one force removal call'
   case "$output" in *'single Git-managed force-removal attempt failed'*) ;;
     *) fail "injected cleanup removal reported the wrong blocker: $output" ;;
+  esac
+  case "$output" in
+    *injected-normal-stderr*|*injected-force-stderr*|*'fatal:'*)
+      fail "failed cleanup replayed a captured Git diagnostic: $output"
+      ;;
+  esac
+  case "$output" in
+    *'stage=worktree-remove mode=guarded-force status=passed'*|*'stage=cleanup status=passed'*)
+      fail 'failed cleanup emitted a false success transition'
+      ;;
   esac
   assert_fixture_root_upstream_ready 'failed cleanup removal'
   test -d "$task_root" || fail 'failed cleanup removal deleted task path'
   git -C "$fixture_root" worktree list --porcelain | grep -Fqx "worktree $task_root" \
     || fail 'failed cleanup removal deleted task registration'
+  test "$(git -C "$fixture_root" rev-parse refs/heads/ai/cleanup-root-removal-failure)" = "$branch_tip" \
+    || fail 'failed cleanup removal changed the task branch'
+  test "$(git -C "$task_root" config --get branch.ai/cleanup-root-removal-failure.oca-dev-local-base)" = "$provenance_base" \
+    || fail 'failed cleanup removal changed base provenance'
+  test "$(git -C "$task_root" config --get branch.ai/cleanup-root-removal-failure.oca-dev-local-verified)" = "$provenance_verified" \
+    || fail 'failed cleanup removal changed verified provenance'
   tests_run=$((tests_run + 2))
 }
+
+if [ "${1:-}" = --cleanup-observability-focused-only ]; then
+  test_cleanup_root_postcondition
+  printf 'Focused cleanup observability checks passed (%d cases/groups).\n' "$tests_run"
+  exit 0
+fi
 
 if [ "${1:-}" = --parent-retry-focused-only ]; then
   test_parent_pending_completion_lifetime

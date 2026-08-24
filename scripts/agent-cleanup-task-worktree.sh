@@ -5,6 +5,14 @@ script_dir="$(cd -- "${BASH_SOURCE[0]%/*}" && pwd)"
 # shellcheck source=scripts/agent-workflow-local.sh
 source "$script_dir/agent-workflow-local.sh"
 
+oca_cleanup_progress() {
+  local field line='[agent-workflow:progress]'
+  for field in "$@"; do
+    line+=" $field"
+  done
+  printf '%s\n' "$line" >&2 || true
+}
+
 if [ "$#" -ne 2 ]; then
   printf 'Usage: bash scripts/agent-cleanup-task-worktree.sh <task-worktree> <ai/task-branch>\n' >&2
   exit 2
@@ -14,6 +22,8 @@ task_root="$1"
 task_branch="$2"
 case "$task_branch" in ai/*) ;; *) oca_fail "Cleanup branch must be ai/*." ;; esac
 
+oca_cleanup_progress stage=cleanup status=started
+oca_cleanup_progress stage=safety-containment status=started
 dev_root="$(oca_repo_root)"
 [ "$(git -C "$dev_root" branch --show-current)" = dev_local ] \
   || oca_fail "Cleanup must run from the protected root on dev_local."
@@ -67,26 +77,54 @@ else
   oca_fail "Task upstream/opencode is not initialized; retain the worktree because task-owned upstream branch containment cannot be proven."
 fi
 oca_assert_cleanup_operation_state "$task_root"
+oca_cleanup_progress stage=safety-containment status=passed
+oca_cleanup_progress stage=artifact-classification status=started
 oca_remove_live_smoke_evidence "$task_root"
 oca_assert_cleanup_artifacts_safe "$task_root" "$submodule_root"
+artifact_owner_count="${#OCA_KNOWN_ARTIFACTS[@]}"
+oca_cleanup_progress \
+  stage=artifact-classification status=passed \
+  "owners=$artifact_owner_count" "unknown=${#OCA_UNKNOWN_ARTIFACTS[@]}"
+oca_cleanup_progress \
+  stage=artifact-prevalidation-deletion status=started \
+  "owners=$artifact_owner_count"
 oca_assert_cleanup_operation_state "$task_root"
 oca_remove_known_cleanup_artifacts
 oca_assert_cleanup_artifacts_safe "$task_root" "$submodule_root"
 [ "${#OCA_KNOWN_ARTIFACTS[@]}" -eq 0 ] \
   || oca_fail "Known cleanup artifacts remain after exact-path deletion and rescan."
+oca_cleanup_progress \
+  stage=artifact-prevalidation-deletion status=passed \
+  "owners=$artifact_owner_count"
 
 if [ "$had_initialized_submodule" = yes ]; then
+  oca_cleanup_progress stage=submodule-deinit status=started
   oca_assert_cleanup_operation_state "$task_root"
   if ! git -C "$task_root" submodule deinit -f -- upstream/opencode; then
+    oca_cleanup_progress stage=root-restoration mode=deinit-failure status=started
     oca_restore_root_upstream_after_cleanup "$dev_root" "$authority" "$current_parent_gitlink"
+    oca_cleanup_progress stage=root-restoration mode=deinit-failure status=passed
     oca_fail "Unable to deinitialize task upstream/opencode; protected-root readiness was restored and task state was retained."
   fi
+  oca_cleanup_progress stage=submodule-deinit status=passed
+  oca_cleanup_progress stage=root-restoration mode=post-deinit status=started
   oca_restore_root_upstream_after_cleanup "$dev_root" "$authority" "$current_parent_gitlink"
+  oca_cleanup_progress stage=root-restoration mode=post-deinit status=passed
 fi
 
 oca_assert_cleanup_operation_state "$task_root"
-if ! git -C "$dev_root" worktree remove "$task_root"; then
+oca_cleanup_progress stage=worktree-remove mode=normal status=started
+# Preserve the caller-visible stdout destination while command substitution captures stderr.
+exec {remove_stdout_fd}>&1
+if normal_remove_diagnostic="$(git -C "$dev_root" worktree remove "$task_root" 2>&1 1>&"$remove_stdout_fd")"; then
+  : "$normal_remove_diagnostic"
+  oca_cleanup_progress stage=worktree-remove mode=normal status=passed
+else
+  : "$normal_remove_diagnostic"
+  oca_cleanup_progress stage=worktree-remove mode=normal status=refused
+  oca_cleanup_progress stage=root-restoration mode=normal-refusal status=started
   oca_restore_root_upstream_after_cleanup "$dev_root" "$authority" "$current_parent_gitlink"
+  oca_cleanup_progress stage=root-restoration mode=normal-refusal status=passed
   if [ "$had_initialized_submodule" != yes ]; then
     oca_fail "Normal Git worktree removal failed; force is not authorized for this worktree."
   fi
@@ -94,18 +132,31 @@ if ! git -C "$dev_root" worktree remove "$task_root"; then
   oca_assert_registered_worktree_branch "$dev_root" "$task_root" "$task_branch"
   oca_assert_clean "$task_root"
   oca_assert_cleanup_operation_state "$task_root"
-  if ! git -C "$dev_root" worktree remove --force "$task_root"; then
+  oca_cleanup_progress stage=worktree-remove mode=guarded-force status=started
+  if force_remove_diagnostic="$(git -C "$dev_root" worktree remove --force "$task_root" 2>&1 1>&"$remove_stdout_fd")"; then
+    : "$force_remove_diagnostic"
+  else
+    : "$force_remove_diagnostic"
+    oca_cleanup_progress stage=root-restoration mode=guarded-force-failure status=started
     oca_restore_root_upstream_after_cleanup "$dev_root" "$authority" "$current_parent_gitlink"
+    oca_cleanup_progress stage=root-restoration mode=guarded-force-failure status=passed
     oca_fail "The single Git-managed force-removal attempt failed; protected-root readiness was restored; retain task registration and report the blocker."
   fi
+  oca_cleanup_progress stage=worktree-remove mode=guarded-force status=passed
 fi
+exec {remove_stdout_fd}>&-
 
 [ ! -e "$task_root" ] || oca_fail "Task worktree path remains after Git removal."
 if git -C "$dev_root" worktree list --porcelain | grep -Fqx "worktree $task_root"; then
   oca_fail "Task worktree registration remains after Git removal."
 fi
+oca_cleanup_progress stage=root-restoration mode=final status=started
 oca_restore_root_upstream_after_cleanup "$dev_root" "$authority" "$current_parent_gitlink"
+oca_cleanup_progress stage=root-restoration mode=final status=passed
+oca_cleanup_progress stage=branch-provenance-cleanup status=started
 git -C "$dev_root" branch -d "$task_branch"
 oca_clear_dev_local_provenance "$dev_root" "$task_branch"
 oca_assert_dev_local_provenance_absent "$dev_root" "$task_branch"
+oca_cleanup_progress stage=branch-provenance-cleanup status=passed
+oca_cleanup_progress stage=cleanup status=passed
 printf 'Removed contained local task worktree and branch %s. No remote was mutated.\n' "$task_branch"
