@@ -1004,8 +1004,57 @@ oca_is_known_disposable_symlink_leaf() {
   return 1
 }
 
+oca_cleanup_artifact_owner_relative() {
+  local display="${1%/}" relative="${2%/}" component owner=""
+  local -a components=()
+  case "$display" in
+    artifacts|artifacts/*) printf 'artifacts\n'; return 0 ;;
+    TestResults|TestResults/*) printf 'TestResults\n'; return 0 ;;
+    .vs|.vs/*) printf '.vs\n'; return 0 ;;
+    .idea|.idea/*) printf '.idea\n'; return 0 ;;
+    coverage|coverage/*) printf 'coverage\n'; return 0 ;;
+    upstream/opencode/node_modules|upstream/opencode/node_modules/*) printf 'node_modules\n'; return 0 ;;
+    upstream/opencode/.bun|upstream/opencode/.bun/*) printf '.bun\n'; return 0 ;;
+    upstream/opencode/.turbo|upstream/opencode/.turbo/*) printf '.turbo\n'; return 0 ;;
+    upstream/opencode/.cache|upstream/opencode/.cache/*) printf '.cache\n'; return 0 ;;
+    upstream/opencode/dist|upstream/opencode/dist/*) printf 'dist\n'; return 0 ;;
+    upstream/opencode/.opencode/node_modules|upstream/opencode/.opencode/node_modules/*)
+      printf '.opencode/node_modules\n'
+      return 0
+      ;;
+    upstream/opencode/.opencode/package.json) printf '.opencode/package.json\n'; return 0 ;;
+    upstream/opencode/.opencode/package-lock.json) printf '.opencode/package-lock.json\n'; return 0 ;;
+    upstream/opencode/.opencode/bun.lock) printf '.opencode/bun.lock\n'; return 0 ;;
+  esac
+  IFS='/' read -r -a components <<< "$relative"
+  for component in "${components[@]}"; do
+    if [ -z "$owner" ]; then
+      owner="$component"
+    else
+      owner+="/$component"
+    fi
+    case "$component" in
+      bin|obj) printf '%s\n' "$owner"; return 0 ;;
+    esac
+  done
+  oca_fail "Known cleanup artifact has no generated owner: $display"
+}
+
+oca_record_known_cleanup_artifact() {
+  local root="$1" relative="$2" display="$3" status_code="$4" key
+  key="$root"$'\034'"$relative"
+  if [ -n "${OCA_KNOWN_ARTIFACT_KEYS[$key]+present}" ]; then
+    return 0
+  fi
+  OCA_KNOWN_ARTIFACT_KEYS[$key]=yes
+  OCA_KNOWN_ARTIFACTS+=("$display")
+  OCA_KNOWN_ARTIFACT_ROOTS+=("$root")
+  OCA_KNOWN_ARTIFACT_PATHS+=("$relative")
+  OCA_KNOWN_ARTIFACT_CODES+=("$status_code")
+}
+
 oca_collect_cleanup_artifacts() {
-  local root="$1" prefix="$2" ignore_submodules="$3" entry code path relative full
+  local root="$1" prefix="$2" ignore_submodules="$3" entry code path relative full owner
   local -a args=(status --porcelain=v1 -z --ignored --untracked-files=all)
   [ "$ignore_submodules" = yes ] && args+=(--ignore-submodules=all)
   while IFS= read -r -d '' entry; do
@@ -1015,10 +1064,8 @@ oca_collect_cleanup_artifacts() {
     relative="${path%/}"
     full="$prefix$relative"
     if oca_is_known_disposable_artifact "$full" "$code"; then
-      OCA_KNOWN_ARTIFACTS+=("$full")
-      OCA_KNOWN_ARTIFACT_ROOTS+=("$root")
-      OCA_KNOWN_ARTIFACT_PATHS+=("$relative")
-      OCA_KNOWN_ARTIFACT_CODES+=("$code")
+      owner="$(oca_cleanup_artifact_owner_relative "$full" "$relative")"
+      oca_record_known_cleanup_artifact "$root" "$owner" "$prefix$owner" "$code"
     else
       OCA_UNKNOWN_ARTIFACTS+=("$full")
     fi
@@ -1055,6 +1102,8 @@ oca_assert_cleanup_artifacts_safe() {
   OCA_KNOWN_ARTIFACT_ROOTS=()
   OCA_KNOWN_ARTIFACT_PATHS=()
   OCA_KNOWN_ARTIFACT_CODES=()
+  unset OCA_KNOWN_ARTIFACT_KEYS
+  declare -gA OCA_KNOWN_ARTIFACT_KEYS=()
   OCA_UNKNOWN_ARTIFACTS=()
   oca_collect_cleanup_artifacts "$task_root" "" yes
   if [ -n "$submodule_root" ]; then

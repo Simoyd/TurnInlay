@@ -1276,7 +1276,7 @@ run_direct_artifact_cleanup() {
 }
 
 test_cleanup_artifact_parity() {
-  local path external output nested
+  local path external output nested owner_count
   local -a generated_paths=(
     artifacts/cache/deep/item.bin
     TestResults/results.trx
@@ -1304,6 +1304,15 @@ test_cleanup_artifact_parity() {
     mkdir -p -- "$task_root/${path%/*}"
     printf 'generated\n' > "$task_root/$path"
   done
+  # The child Bash process expands the cleanup array after sourcing the helper.
+  # shellcheck disable=SC2016
+  owner_count="$(run_in_fixture "$task_root" bash -c '
+    source "$1"
+    oca_assert_cleanup_artifacts_safe "$2" "$3"
+    printf "%d\n" "${#OCA_KNOWN_ARTIFACTS[@]}"
+  ' _ "$task_root/scripts/agent-workflow-local.sh" "$task_root" "$task_root/upstream/opencode")"
+  test "$owner_count" -eq 18 \
+    || fail "known cleanup leaves did not collapse to 18 generated owners: $owner_count"
   run_direct_artifact_cleanup "$task_root"
   for path in "${generated_paths[@]}"; do
     test ! -e "$task_root/$path" || fail "known generated artifact remained after cleanup: $path"
@@ -1334,7 +1343,6 @@ test_cleanup_artifact_parity() {
     || fail 'generated artifact symlink remained after cleanup'
   test "$(cat "$external/sentinel")" = keep || fail 'generated artifact symlink target was touched'
 
-  rmdir "$task_root/coverage"
   ln -s "$external" "$task_root/coverage"
   expect_failure 'known artifact owner symlink cleanup' 'Symbolic-link cleanup owner blocks deletion' \
     run_direct_artifact_cleanup "$task_root"

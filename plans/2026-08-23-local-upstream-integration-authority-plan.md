@@ -1,6 +1,6 @@
 # Local Upstream Integration Authority Plan
 
-Status: **Cleanup parity, generated-artifact deletion, and protected-root post-cleanup repair complete, fully WSL-validated, and independently reviewed with no admitted findings**
+Status: **Post-closeout cleanup owner-collapse repair implemented and focused proof complete; targeted review and second local closeout pending**
 
 ## Decisions for Review
 
@@ -108,6 +108,21 @@ The workflow harness, Bash parser, ShellCheck, and diff hygiene were rerun after
 - Result: `targeted-verified`, with no admitted P0/P1 findings, decision candidates, expansion signals, or human decisions. The reviewer independently reproduced all 9,296 generated symlinks and confirmed zero linked owner ancestors and zero nested Git entries.
 - Closure: a leaf helper cannot classify independently; every admitted symlink first passes the generated-owner classifier. Exact owner forms are absent from the leaf allowlist, ancestor components reject links, symlink leaves use `rm -f`, real directories alone use `rm -rf --one-file-system`, all targets are prevalidated before deletion starts, and the external-target fixture remains intact.
 - No source remediation or further review barrier is admitted. The additive ledger update changes no source, tests, cleanup behavior, validation applicability, or prior proof.
+
+### Post-Closeout Cleanup Scale Repair
+
+- Explicit local closeout advanced protected-root `dev_local` to `850c6c07b65b6224bfa7ffe14b95151ec3314048` with the upstream authority unchanged at exact gitlink `66744099780f2a379219f23a4eb972e73a91a00f`; no Internet remote was mutated.
+- Required task cleanup then timed out after 900 seconds with no output while prevalidating 157,214 recognized leaves individually. The process exited before deletion: the workflow lock cleared, `artifacts/` remained, parent/task tracked state stayed clean, task branch/worktree/registration remained, and protected-root submodule readiness stayed exact.
+- Root cause is repeated expensive path/Git validation per leaf, not incomplete classification. Complete NUL-delimited status enumeration remains mandatory for unknown-content proof.
+- Selected direct repair maps every recognized leaf to its nearest generated owner, deduplicates by repository plus owner, then runs the existing path confinement, tracked-file, ignored-status, nested-Git, owner-link, prevalidation-before-deletion, and exact deletion checks once per owner. Fixed owners remain exact; each nested `bin`/`obj` collapses only through that path component; `.opencode` package files remain separate exact owners.
+- No timeout, retry, fallback, alternate deletion command, extension rule, manifest, or dynamic ignore compiler is introduced. The same cleanup invocation will be retried only after focused/full workflow proof, parser/ShellCheck, built-worktree owner-count proof, targeted review, additive commit, and a second local fast-forward.
+- Final source proof passed: `bash tests/AgentLocalWorkflow.Tests.sh` remains 65/65 cases/groups; Bash parser, ShellCheck, and diff hygiene passed; the representative cleanup matrix collapses to 18 owners; production prevalidation of the retained built task worktree completed with 39 deduplicated owners and zero unknown entries.
+- The prior full solution build, canonical fast suite, all-slow sidecar suite, root-lifecycle review, category review, and generated-symlink review remain applicable: this repair changes only the internal recognized-leaf-to-owner projection, its deterministic shell proof, and matching workflow documentation.
+- [x] Timed-out invocation stopped before deletion and retained clean recoverable state.
+- [x] Complete classification plus generated-owner collapse implemented.
+- [x] Full workflow harness, parser, ShellCheck, and actual retained-worktree prevalidation passed.
+- [ ] Targeted owner-collapse safety/completeness review completed with no admitted findings.
+- [ ] Repair committed, locally closed out, and cleanup rerun successfully.
 
 ## Human Decisions
 
