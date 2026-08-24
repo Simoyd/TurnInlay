@@ -1,6 +1,6 @@
 # Local Upstream Integration Authority Plan
 
-Status: **Cleanup-parity and protected-root post-cleanup repair implemented and fully WSL-validated; independent hard-risk review pending**
+Status: **Cleanup-parity and protected-root post-cleanup repair complete, fully WSL-validated, and independently reviewed with no admitted findings**
 
 ## Decisions for Review
 
@@ -68,8 +68,8 @@ Status: **Cleanup-parity and protected-root post-cleanup repair implemented and 
 - [x] Deterministic positive/negative and lifecycle proof added.
 - [x] Current workflow decision/playbook reconciled.
 - [x] Focused and full WSL-native validation passed or honestly classified.
-- [ ] Required independent hard-risk review completed and admitted findings resolved.
-- [ ] Final task-branch commit created with clean retained worktree state.
+- [x] Required independent hard-risk review completed with no admitted findings.
+- [x] Final additive handoff commit contains this immutable review ledger; its identity is reported externally because a commit cannot record its own hash.
 
 ### Cleanup Follow-Up Validation Results
 
@@ -84,6 +84,12 @@ Status: **Cleanup-parity and protected-root post-cleanup repair implemented and 
 | Diff/Markdown conflict hygiene | passed | `git diff --check` and changed-Markdown conflict-marker scan. |
 | Native `WorkflowScripts.Tests.ps1` | blocked | PowerShell/Windows execution is explicitly excluded in this WSL task; no interop or installation was attempted. Static PowerShell safety/agreement checks remain covered by the Bash harness. |
 | Interactive Windows/UI routes | not run | Operator-owned and unrelated to this workflow-script repair. |
+
+### Cleanup Follow-Up Independent Review
+
+- Comprehensive hard-risk review `review-13639fdfdeee` inspected exact base-to-candidate delta `ab433aa753622f0caf906ad0f4c9f0536355d588..adaea72414024cf860a8696e85cd3e5d9fe5ab77`, the complete final tree, artifact deletion boundaries, shared linked-worktree submodule lifecycle, success/failure ordering, tests, docs, and this plan. Result: `comprehensive-complete`, with no admitted P0/P1 findings, decision candidates, expansion signals, or human decisions.
+- Historical deletion-parity specialist `review-981e36ea5ef5` compared the complete PowerShell classifier/removal inventory, final Bash classifier/removal behavior, exact upstream ignore contracts, and deterministic proof. Result: every reasonable historical generated category is preserved, top-level `bin`/`obj` parity is restored, ignored `.opencode` handling is narrow, and no concrete current-path category is missed or overbroad.
+- Owner synthesis: both independent lanes agree with the implemented mechanism and validation evidence. No remediation, additional abstraction, fallback, limit, alternate cleanup route, or repeated comprehensive review is admitted. This additive receipt changes no source, test, workflow behavior, or validation applicability.
 
 ## Human Decisions
 
