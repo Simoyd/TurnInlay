@@ -2,29 +2,29 @@
 
 Status: **Closed historical record** — superseded for active planning by `plans/2026-08-23-local-upstream-integration-authority-plan.md`
 
-Supersession/evidence note: deletion/default-branch outcomes below are retained as user-reported historical facts from the earlier task. This local-authority QA did not refresh public-fork state, and no current local-authority requirement depends on that remote state.
+Supersession/evidence note: deletion/default-branch outcomes below are retained as user-reported historical facts from the earlier task. The user later reported deleting the two remaining historical refs, leaving `main` as the intended sole branch. This local-authority QA did not refresh or independently verify public-fork state, and no current local-authority requirement depends on that remote state. This closed plan authorizes no further remote deletion or cleanup action.
 
 ## Decisions for Review
 
 - **Outstanding decisions:** none.
-- **Recommendation:** delete `ai/oca-v1.15.10-sidecar` only while it remains exactly `6b9b5b22d3cca9c119188f7fb1ce02bff22f523b`, and delete `ai/staged-context-seam` only while it remains exactly `e715efaa1b15fa76d57480648ae42700785da842`.
-- **Retained source of truth:** `main` at `66744099780f2a379219f23a4eb972e73a91a00f` contains the current, strengthened implementations and is the sole current parent gitlink/default branch.
+- **Historical recommendation, now consumed:** deletion of `ai/oca-v1.15.10-sidecar` was limited to reviewed tip `6b9b5b22d3cca9c119188f7fb1ce02bff22f523b`, and deletion of `ai/staged-context-seam` was limited to reviewed tip `e715efaa1b15fa76d57480648ae42700785da842`. The user reports both deletions are complete; this QA did not freshly verify that remote state.
+- **User-reported retained source of truth:** `main` at `66744099780f2a379219f23a4eb972e73a91a00f` contains the strengthened implementations and was left as the intended sole branch and parent-gitlink source. This QA did not freshly verify the remote default or branch inventory.
 - **Safety source of truth:** exact branch names and expected tip SHAs, not author identity or a dynamic “everything except three” predicate at deletion time.
 
 ## Blockers
 
-- **None for advice.** Actual deletion remains an operator-owned remote mutation and must stop if either reviewed tip moved.
+- **None for this closed historical record.** No current remote action is authorized here. Any future remote-maintenance task requires fresh authority and live evidence rather than relying on this plan.
 
 ## Human Decisions
 
 - The user explicitly accepts discarding all branch histories that do not preserve unique work from the audited identity cluster, including third-party-only work, fork workflow branches, and the current fork `dev` default branch.
-- The user executed the remote cleanup outside this design task, renamed the selected branch to `main`, and made it the GitHub default.
+- The user executed the remote cleanup outside this design task, renamed the selected branch to `main`, made it the GitHub default, and later reported deleting both remaining historical refs so that `main` was the intended sole branch.
 - Any remaining local cleanup will run in WSL, not PowerShell or Windows Command Prompt.
 - The user's C-drive checkout is a backup and is excluded from cleanup.
 
-## Outcome And Constraints
+## Historical Outcome And Constraints
 
-Produce one pasteable, fail-closed WSL Bash runbook for the operator to:
+The original task produced one pasteable, fail-closed WSL Bash runbook for the operator to:
 
 1. operate only on `Simoyd/opencode` from the authorized WSL checkout;
 2. retain exactly the three observed remote branches;
@@ -38,11 +38,11 @@ Constraints:
 - No dynamic deletion of a branch that appeared or moved after the manifest freeze.
 - No WSL-to-Windows interoperability.
 - No implementation or remote mutation during design.
-- The three retained names are `main`, `ai/oca-v1.15.10-sidecar`, and `ai/staged-context-seam`.
+- The three names retained by the original runbook were `main`, `ai/oca-v1.15.10-sidecar`, and `ai/staged-context-seam`; the user later reported deleting the latter two.
 
 ## Scope
 
-### Included
+### Historically Included
 
 - Live fork head inventory and exact-SHA manifest.
 - Default-branch transition from `dev` to `avalonia/opencode-1-18-20`.
@@ -51,7 +51,7 @@ Constraints:
 - Before/after count, name, SHA, and selected-gitlink verification.
 - Failure behavior that stops before deletion when the live map differs.
 
-### Excluded
+### Historically Excluded
 
 - C-drive backup inspection or mutation.
 - Tag deletion; all 993 audited tags matched official tags and the user requested branch cleanup.
@@ -65,16 +65,16 @@ Constraints:
 - `worktree-flow`: destructive ref operations require exact source/destination evidence and must not orphan required commits unintentionally.
 - `docs/decisions/2026-08-22-dev-local-only-agent-workflow.md`: operator-only remote mutation boundary.
 - `plans/README.md`: dated plans are execution records, not independent authority.
-- Explicit user instruction in this task: discard every branch except the three named survivors and provide WSL commands without executing them.
+- Explicit user instruction in the original task: discard every branch except the three then-named survivors and provide WSL commands without executing them.
 
 ## Current Evidence
 
-This section preserves the earlier task's local candidate and selected-gitlink identities. Public-fork deletion/default/alignment state was not freshly verified in this QA packet.
+This section preserves the earlier task's local candidate and selected-gitlink identities. The user-reported final state is that both historical refs were later deleted and `main` remained; public-fork deletion/default/alignment state was not freshly verified in this QA packet.
 
 - Parent candidate: `3b571bedefed7cca20a82eaa4b6d06c3454a42a5`.
 - Submodule selected commit: `66744099780f2a379219f23a4eb972e73a91a00f`.
 
-## Known Mechanisms And Work Areas
+## Historical Mechanisms And Work Areas
 
 1. **Remote proof:** require exactly three live heads with the exact expected tips and default `main`.
 2. **Local cleanup:** branch deletion, remote-tracking pruning, and symbolic `origin/HEAD` alignment to `origin/main` are verified.
@@ -109,7 +109,7 @@ Both branches are historical source-recovery anchors, not current implementation
 
 ## Strategy And Earliest Falsification Proof
 
-Strategy assumption: an explicit frozen manifest plus exact pre/post verification prevents unintended ref deletion while satisfying the user's chosen three-branch end state.
+Historical strategy assumption: an explicit frozen manifest plus exact pre/post verification prevented unintended ref deletion while satisfying the user's then-chosen three-branch end state.
 
 Earliest representative proof: before any mutation, recompute the live sorted name/SHA map and require byte-for-byte equality with the embedded manifest and exact retained tips. Any mismatch falsifies the strategy's stale-state assumption and stops the runbook before changing the default branch or deleting refs.
 
@@ -120,19 +120,20 @@ Earliest representative proof: before any mutation, recompute the live sorted na
 - [x] Remote mutation classified as operator-owned; design remains non-mutating.
 - [x] Failure, rollback limitation, and postcondition proof reconciled.
 - [x] Final owner reconciliation completed.
-- [x] `ai/oca-v1.15.10-sidecar` retention investigation synthesized: delete at exact reviewed tip.
-- [x] `ai/staged-context-seam` retention investigation synthesized: delete at exact reviewed tip.
+- [x] `ai/oca-v1.15.10-sidecar` retention investigation synthesized into historical deletion advice at the exact reviewed tip.
+- [x] `ai/staged-context-seam` retention investigation synthesized into historical deletion advice at the exact reviewed tip.
 - [x] Two-branch final keep/delete advice reconciled without mutation.
+- [x] Later user-reported deletion of both historical refs recorded without claiming fresh remote verification or authorizing another destructive action.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Status | Required handling | Bypass |
 | --- | --- | --- | --- |
 | Earlier fork deletion/default outcome | User-reported historical state; not refreshed by this QA | Reverify only if a later remote-publication or branch-cleanup task needs it | Not an acceptance gate for local authority |
-| `ai/oca-v1.15.10-sidecar` live tip moved | Execution-time gate | Stop; re-investigate instead of deleting | None |
-| `ai/staged-context-seam` live tip moved | Execution-time gate | Stop; re-investigate instead of deleting | None |
+| `ai/oca-v1.15.10-sidecar` historical live-tip gate | Consumed historical precondition; user reports the ref deleted | Require fresh authority and investigation if a future task encounters this ref | None |
+| `ai/staged-context-seam` historical live-tip gate | Consumed historical precondition; user reports the ref deleted | Require fresh authority and investigation if a future task encounters this ref | None |
 | C-drive backup | Explicitly excluded | Do not inspect, fetch, prune, or mutate it | None |
 
-## Immediate Next Planning Action
+## Closed-Plan Terminal State
 
-If the user chooses to proceed, the operator may delete the two exact reviewed refs, then prune the authorized WSL checkout and verify `main` is the only live/tracking branch and remains the GitHub default at the selected parent gitlink commit.
+The user reports that both exact reviewed refs were deleted and `main` was left as the intended sole branch. That remote state was not freshly verified in this QA packet. This closed plan authorizes no further remote deletion, pruning, or verification action; any later remote-maintenance work requires a newly authorized task and fresh evidence.

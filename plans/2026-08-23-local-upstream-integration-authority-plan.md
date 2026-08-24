@@ -1,6 +1,6 @@
 # Local Upstream Integration Authority Plan
 
-Status: **QA final-review repairs complete and locally committed; targeted adversarial re-review pending**
+Status: **QA candidate complete; the requested targeted adversarial review wave is reconciled; final whole-candidate review and acceptance belong to the coordinator receipt and are not claimed by this plan**
 
 ## Decisions for Review
 
@@ -167,7 +167,7 @@ Product build/test suites are not required unless implementation touches product
 - Independent discovery covered current parent/submodule topology, changed-gitlink blocking, storage alternatives, local authority lifecycle, divergence, cleanup, fresh-worktree initialization, network-push boundaries, and manual publication order.
 - Admitted finding: one missing local upstream integration authority causes changed-gitlink closeout, cleanup, and fresh-worktree availability failures.
 - Recommended reduction: one permanent bare repository plus one monotonic integration ref; reject bundles, patches, alternates-only durability, parent-object import, and retention-only workarounds.
-- Independent implementation review covered bootstrap/start, closeout/graph, and cleanup/root seams, followed by cumulative targeted re-review. Its first complete adversarial QA review disproved the prior canonical receipt on final upstream merge authentication, production-entry rollback proof, cleanup negative proof, and documentation conformance. QA repaired that admitted packet in logical attempt 2; targeted adversarial re-review of the additive repair commit remains pending, and no later no-finding claim is made here.
+- Independent implementation review covered bootstrap/start, closeout/graph, and cleanup/root seams, followed by cumulative targeted re-review. Its first complete adversarial QA review found the source/proof/documentation packet incomplete on final upstream merge authentication, production-entry rollback proof, cleanup negative proof, and documentation conformance; QA repaired that admitted packet in logical attempt 2. Targeted source/proof re-review of repair commit `ee6e41f834b400d7b14a77ed776b7b6f7765bce5` completed with no findings and complete closure for those seams, terminal subtraction, and owner validation adequacy. The targeted documentation/commit review found one stale future destructive instruction in the superseded fork-cleanup plan; this docs-only successor repairs that historical-plan closure gap without changing source or proof mechanisms. Final whole-candidate coordinator review or acceptance is not claimed here.
 
 ## QA Evidence
 
@@ -176,7 +176,7 @@ Product build/test suites are not required unless implementation touches product
 - Broad proof: `bash tests/AgentLocalWorkflow.Tests.sh` passed 51 actual-Git cases/groups in 37.89s. It retains the prior bootstrap, exact marker/type ownership, offline start, rollback-shape, local-only transport, FF/stale/missing/uncontained/divergence, root recovery, dual-cleanup, authority-preservation, and operation/artifact coverage and adds the final-review repair groups above.
 - `bash -n` and ShellCheck passed for all five production scripts plus the Bash harness.
 - Static Bash/PowerShell operation-state agreement and PowerShell caller-safety checks passed inside the deterministic harness. WSL-native `pwsh` is absent, so `tests/WorkflowScripts.Tests.ps1` is `blocked`; Windows interop was not attempted.
-- `git diff --check`, Markdown conflict scan, terminal-subtraction/current-authority/network-route scans, changed-gitlink inspection, and complete task diff/status inspection passed. Intentional old wording remains only in historical plans or Windows/operator-only records.
+- Source/proof validation through `ee6e41f834b400d7b14a77ed776b7b6f7765bce5` remains current because this successor changes only the two dated plans. For the docs-only successor, `git diff --check`, Markdown conflict scan, targeted stale/destructive wording scans across both plans and current routing, status/diff/stat, and secret-like/generated/noise/conflict review passed. No source test or workflow executable was rerun.
 - Product build, .NET fast/slow, runtime, sidecar, and UI tests are `not applicable`: no product/build/runtime/contracts/sample source changed.
 
 ## Validation Results
@@ -190,7 +190,7 @@ Product build/test suites are not required unless implementation touches product
 | ShellCheck | passed | same six files |
 | Static PowerShell agreement/safety | passed | deterministic source checks in full harness |
 | Native `WorkflowScripts.Tests.ps1` | blocked | WSL-native `pwsh` absent; no installation or Windows interop |
-| Documentation/diff/stale-wording checks | passed | current-authority, terminal-subtraction, conflict, whitespace, and route scans |
+| Documentation/diff/stale-wording checks | passed | docs-only successor whitespace, conflict, current-routing, stale/destructive wording, status/diff/stat, and noise review; source proof inherited from `ee6e41f834b400d7b14a77ed776b7b6f7765bce5` |
 | Product/build/runtime suites | not applicable | those surfaces are untouched |
 
 ## Done Ledger
@@ -212,7 +212,9 @@ Product build/test suites are not required unless implementation touches product
 - [x] Syntax, ShellCheck, static PowerShell agreement, documentation, and final-diff validation completed.
 - [x] QA logical attempt 2 canonical ledger reconciliation completed for the admitted repair packet.
 - [x] One additive local task-branch repair commit contains the final source/test/doc/plan snapshot; its exact identity is recorded in the QA receipt, and inherited commit `0ddeac8d48e80ba5a56a33be22966fa7fec5836e` was not amended.
-- [ ] Coordinator-requested targeted adversarial re-review of the additive repair commit.
+- [x] Coordinator-requested targeted source/proof re-review completed with no findings.
+- [x] Targeted documentation/commit review finding repaired: the superseded fork-cleanup plan records the user-reported final deletion state without fresh-verification claims or stale destructive next action.
+- [ ] Final whole-candidate review and acceptance remain coordinator-owned and are not claimed by this plan.
 - [ ] On a later explicit bare `push it`, the task is contained by local `dev_local` with no Internet mutation.
 
 ## Manual Blocker And Bypass Ledger
@@ -234,6 +236,6 @@ Product build/test suites are not required unless implementation touches product
 - Optional later backup/export of the local bare authority is outside current scope.
 - OS/network-level prevention of an intentionally explicit URL push is outside repository workflow enforcement; the user's GitHub `origin` remains available for manual use while ordinary agent policy/helpers categorically prohibit it.
 
-## Immediate Next Action
+## Terminal QA Handoff
 
-Coordinator requests targeted adversarial re-review of the additive final-review repair commit. After later local integration, the operator activates the real protected-root authority with `bash scripts/agent-bootstrap-local-upstream.sh /home/operator/source/repos/worktrees`; QA did not run that command here.
+The QA candidate and requested targeted review wave are complete. Final whole-candidate disposition belongs to the coordinator receipt rather than a mutable plan acceptance claim. After later local integration, the operator activates the real protected-root authority with `bash scripts/agent-bootstrap-local-upstream.sh /home/operator/source/repos/worktrees`; QA did not run that command here.
