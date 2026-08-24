@@ -45,7 +45,7 @@ The supported product boundary is the reusable control/runtime/contracts foundat
 | Task branch naming | short `ai/<slug>` |
 | Normal handoff | local task-branch commit after validation |
 | Upstream local implementation | finish and locally commit the complete upstream-plus-parent unit from the retained assigned worktree; local-only gitlink state is valid and required for exact-gitlink build/test, and publication authorization/reachability is not a local-phase prerequisite or blocker |
-| Bare `push it` after this agent created a task commit | validate first, then run the explicitly authorized local closeout to `dev_local`; never execute a remote push or implicit publication |
+| Bare `push it` after this agent created a task commit | validate first, then run the explicitly authorized local closeout to `dev_local`; Internet/network push and implicit publication are prohibited, while guarded exact-filesystem `local` upstream integration is part of that authorized local closeout |
 | Successful-closeout Live Smoke cleanup | after local `dev_local` containment is proven, delete only the assigned task worktree's ignored `artifacts/live-smoke/` tree before artifact classification/worktree removal; never delete it before containment or from the protected root |
 | Initialized-submodule cleanup | Require parent/root readiness plus permanent-upstream `dev_local` containment of final/outgoing gitlinks, initialized HEAD, and every local upstream branch before task-only deinitialization/removal; preserve unrelated registrations and never run ordinary global prune |
 | Windows app smoke from WSL checkout | Operator-owned Windows-native route only; a WSL agent never invokes it through Windows interop, even when Windows validation is requested in the WSL thread |

@@ -1,6 +1,6 @@
 # Local Upstream Integration Authority Plan
 
-Status: **QA parent-retry lifetime and current-doc repair candidate complete with required proof; final whole-candidate review and acceptance remain coordinator-owned and are not claimed by this plan**
+Status: **QA parent-retry lifetime and root-first documentation closure candidate complete with required proof; final whole-candidate review and acceptance remain coordinator-owned and are not claimed by this plan**
 
 ## Decisions for Review
 
@@ -167,7 +167,7 @@ Product build/test suites are not required unless implementation touches product
 - Independent discovery covered current parent/submodule topology, changed-gitlink blocking, storage alternatives, local authority lifecycle, divergence, cleanup, fresh-worktree initialization, network-push boundaries, and manual publication order.
 - Admitted finding: one missing local upstream integration authority causes changed-gitlink closeout, cleanup, and fresh-worktree availability failures.
 - Recommended reduction: one permanent bare repository plus one monotonic integration ref; reject bundles, patches, alternates-only durability, parent-object import, and retention-only workarounds.
-- Independent implementation review covered bootstrap/start, closeout/graph, and cleanup/root seams, followed by cumulative targeted re-review. Its first complete adversarial QA review found the source/proof/documentation packet incomplete on final upstream merge authentication, production-entry rollback proof, cleanup negative proof, and documentation conformance; QA repaired that admitted packet in logical attempt 2. Targeted source/proof re-review of repair commit `ee6e41f834b400d7b14a77ed776b7b6f7765bce5` completed with no findings and complete closure for those seams, terminal subtraction, and owner validation adequacy. The targeted documentation/commit review found one stale future destructive instruction in the superseded fork-cleanup plan; this docs-only successor repairs that historical-plan closure gap without changing source or proof mechanisms. Final whole-candidate coordinator review or acceptance is not claimed here.
+- Independent implementation review covered bootstrap/start, closeout/graph, and cleanup/root seams, followed by cumulative targeted re-review. Its first complete adversarial QA review found the source/proof/documentation packet incomplete on final upstream merge authentication, production-entry rollback proof, cleanup negative proof, and documentation conformance; QA repaired that admitted packet in logical attempt 2. Targeted source/proof re-review of repair commit `ee6e41f834b400d7b14a77ed776b7b6f7765bce5` completed with no findings and complete closure for those seams, terminal subtraction, and owner validation adequacy. The targeted documentation/commit review found one stale future destructive instruction in the superseded fork-cleanup plan, repaired by `6bc9646e8bb84d34a29cde1d4e8972a719085fab`. Source/proof final review of inherited candidate `686642df31de1b4034b263bdf8d7d9611bb20358` then completed with no findings. Documentation remote-boundary barrier 1 found the root `AGENTS.md` bare-`push it` row materially different from the already repaired derivative wording; this docs-only successor closes that admitted root-first gap without changing source, tests, scripts, or proof mechanisms. Final whole-candidate coordinator review or acceptance is not claimed here.
 
 ### Parent Exact-Divergence Root-Cause Barrier And Repair
 
@@ -194,8 +194,27 @@ Product build/test suites are not required unless implementation touches product
 
 ### Current Remote-Boundary Documentation Closure
 
-- `DOCS-CURRENT-REMOTE-BOUNDARY` is repaired in nine reached active ordinary statements across `docs/playbooks/agent-workflow-scripts.md` (intro and local-closeout rule), `docs/playbooks/codex-workflow.md`, `docs/playbooks/head-down-implementation-skill.md` (guardrail and reusable prompt), `docs/playbooks/implementation-gap-check-skill.md`, and the current correction notes in three workflow decisions.
-- Every repaired statement now prohibits Internet/network remote mutation while explicitly allowing guarded exact-filesystem `local` fetch/push. `AGENTS.md`, the current decision, current-state dashboard, dispatch standard, and docs index already had the correct boundary. Historical bodies and operator-only PowerShell publication/recovery language remain unchanged.
+- `DOCS-CURRENT-REMOTE-BOUNDARY` was first repaired in nine reached active ordinary statements across `docs/playbooks/agent-workflow-scripts.md` (intro and local-closeout rule), `docs/playbooks/codex-workflow.md`, `docs/playbooks/head-down-implementation-skill.md` (guardrail and reusable prompt), `docs/playbooks/implementation-gap-check-skill.md`, and the current correction notes in three workflow decisions.
+- Documentation remote-boundary barrier 1 completed `materially-different`. For this invariant, documentation strategy generation 2 is logical attempt 1, within-generation failures are `0`, and lifetime remote-boundary failures are `2`; QA applies no independent counter increment. The selected route is **PATCH/ROOT-FIRST CLOSURE**, not the failed named derivative-list scan.
+- Root cause: the derivative-first scan treated `AGENTS.md` as already closed because its global no-Internet rule was correct, but did not reconcile the root workflow-facts row. That row's unqualified “never execute a remote push” wording conflated prohibited Internet/network push with the required guarded exact-filesystem `local` push used by upstream-local closeout.
+- Exact repair: the `AGENTS.md` bare-`push it` workflow-facts row now prohibits Internet/network push and implicit publication while stating that guarded exact-filesystem `local` upstream integration is part of authorized local closeout. The global boundary, local-closeout sequence, current-truth summary, and derivative playbooks retain the same semantics.
+- Root-first direct semantic review traversed identity, acquisition, mutation, closeout, cleanup, and ownership wording from the current authority roots and reached workflow edges. Closure requires and achieved zero `active ordinary` unqualified remote-mutation/push prohibitions that conflict with exact filesystem `local`. Operator PowerShell publication/recovery text, explicitly superseded historical bodies, product/release-only language, and the closed historical fork-cleanup plan remain intact.
+
+#### Root-First Current-Authority Graph Ledger
+
+| Reached node/group | Classification | Disposition |
+| --- | --- | --- |
+| `AGENTS.md` | `active ordinary` plus explicit `active operator-only` boundary | Repaired the sole contradictory bare-`push it` row; global no-Internet rule, local sequence, and current truth agree. |
+| `.github/copilot-instructions.md` | `active ordinary` routing only | Correctly routes back to `AGENTS.md`; no independent mutation route. |
+| `docs/README.md`, `docs/architecture/current-state.md`, `docs/architecture/repo-map.md` | `active ordinary` routing/truth, with operator-only references labeled | Exact-filesystem `local`, upstream-first/parent-second closeout, no-Internet boundary, and path roles agree. |
+| `docs/decisions/README.md`, `docs/decisions/2026-08-22-dev-local-only-agent-workflow.md` | `active ordinary` plus `active operator-only` | Current route explicitly permits guarded filesystem-`local` fetch/push and reserves Internet publication/recovery for the operator. |
+| `plans/README.md`, this active plan | `active ordinary` routing/execution evidence | Current route is the permanent local authority plan; root cause, barrier accounting, repair, proof, and coordinator-owned acceptance are reconciled here. |
+| `docs/playbooks/docs-maintenance.md`, `agent-workflow-scripts.md`, `agent-dispatch-prompt-standard.md`, `codex-workflow.md`, `head-down-implementation-skill.md`, `implementation-gap-check-skill.md` | `active ordinary`, with named `active operator-only` PowerShell routes | Ordinary route consistently permits guarded exact-filesystem `local`; Internet/network mutation remains prohibited; operator routes are not ordinary alternates. |
+| `docs/decisions/2026-04-23-remote-dev-and-root-fast-forward.md`, `2026-04-28-agent-workflow-scripts.md`, `2026-05-08-preflight-first-agent-workflow.md`, and `2026-04-23-worktree-branch-authority.md` | `explicitly historical/corrected` for `origin/dev` bodies | Current correction/supersession notes govern; retained bodies remain historical/operator context and do not authorize ordinary remote closeout. |
+| `docs/decisions/2026-04-24-upstream-opencode-update-workspace-policy.md` and `2026-04-28-upstream-submodule-task-branch-publication.md` | `active ordinary` local-completion rule plus explicitly operator-only/historical publication body | Current correction notes and quick rules select local upstream/parent closeout; retained PowerShell/publication procedure is operator-only. |
+| Completion-integrity, proportional-review, manual-blocker/checkpoint, and out-of-repo decisions | `active ordinary` governance; remote wording is scoped | No unqualified prohibition conflicts with filesystem `local`; protected-root and explicit-closeout ownership remain preserved. |
+| `plans/2026-08-23-upstream-fork-branch-cleanup-plan.md` | `explicitly historical/corrected` | Closed; preserves user-reported history, claims no fresh remote verification, and authorizes no deletion or cleanup. |
+| Release/publication references outside the workflow graph | `product/release-only` or `unrelated` | Excluded from ordinary local-closeout authority; no repair required. |
 
 ## QA Evidence
 
@@ -205,7 +224,9 @@ Product build/test suites are not required unless implementation touches product
 - Broad proof: `bash tests/AgentLocalWorkflow.Tests.sh` passed 59 actual-Git cases/groups on the final source tree in 47.024s wall (36.242s user, 13.284s sys). It retains bootstrap, exact marker/type ownership, offline start, rollback-shape, local-only transport, FF/stale/missing/uncontained/divergence, upstream exact retry, root recovery, dual-cleanup, authority-preservation, operation/artifact, common-lock, and no-Internet coverage and includes all eight parent lifetime groups.
 - `bash -n` and ShellCheck passed for all five production scripts plus the Bash harness.
 - Static Bash/PowerShell operation-state agreement and PowerShell caller-safety checks passed inside the deterministic harness. WSL-native `pwsh` is absent, so `tests/WorkflowScripts.Tests.ps1` is `blocked`; Windows interop was not attempted.
-- Documentation/diff/current-authority/terminal/network scans passed after the parent lifecycle and nine active remote-boundary repairs; exact final commit/status/artifact integrity is recorded in the QA receipt.
+- Root-first documentation proof passed after the `AGENTS.md` repair: direct graph traversal and targeted category scans found zero active ordinary unqualified remote-mutation/push prohibitions conflicting with exact filesystem `local`; operator PowerShell and historical bodies remain classified rather than rewritten.
+- Docs-only successor scope proof found only `AGENTS.md` and this active plan changed relative to inherited candidate `686642df31de1b4034b263bdf8d7d9611bb20358`; every other tracked blob, including all source/tests/scripts and unchanged gitlink `66744099780f2a379219f23a4eb972e73a91a00f`, is identical, so inherited source/test proof remains current.
+- Documentation/diff/current-authority/terminal/network scans passed after the parent lifecycle, nine derivative repairs, and root-first closure; exact final commit/status/artifact integrity is recorded in the QA receipt.
 - Product build, .NET fast/slow, runtime, sidecar, and UI tests are `not applicable`: no product/build/runtime/contracts/sample source changed.
 
 ## Validation Results
@@ -220,7 +241,8 @@ Product build/test suites are not required unless implementation touches product
 | ShellCheck | passed | same six files |
 | Static PowerShell agreement/safety | passed | deterministic source checks in full harness |
 | Native `WorkflowScripts.Tests.ps1` | blocked | WSL-native `pwsh` absent; no installation or Windows interop |
-| Documentation/diff/current-authority checks | passed | whitespace, conflict, active remote-boundary, current routing, terminal subtraction, status/diff/stat, and noise review |
+| Root-first current-authority graph review | passed | root/sequence/truth agreement, reached-node classification, and zero conflicting active ordinary unqualified remote-push prohibitions |
+| Documentation/diff/current-authority checks | passed | whitespace, Markdown conflict, targeted category scans, current routing, plan ledger, terminal subtraction, status/diff/stat, and noise review |
 | Product/build/runtime suites | not applicable | those surfaces are untouched |
 
 ## Done Ledger
@@ -247,9 +269,15 @@ Product build/test suites are not required unless implementation touches product
 - [x] Recorded exact-divergence barrier 1 as `materially-different`, strategy generation 2 logical attempt 1, within-generation failures `0`, lifetime exact-divergence failures `2`, with no QA counter increment.
 - [x] Repaired `WF-PARENT-RETRY-01` by retaining authenticated parent pending provenance until closeout completion and transactionally replacing/consuming the existing pair.
 - [x] Passed all eight parent retry/lifetime actual-Git closure groups, retained focused/early/full proof, parser, ShellCheck, and static PowerShell agreement/caller safety.
-- [x] Repaired `DOCS-CURRENT-REMOTE-BOUNDARY` across all nine reached active ordinary statements while preserving historical/operator-only PowerShell language.
+- [x] Repaired `DOCS-CURRENT-REMOTE-BOUNDARY` across all nine reached derivative active ordinary statements while preserving historical/operator-only PowerShell language.
+- [x] Recorded documentation remote-boundary barrier 1 as `materially-different`, strategy generation 2 logical attempt 1, within-generation failures `0`, lifetime remote-boundary failures `2`, with no QA counter increment.
+- [x] Applied the selected PATCH/ROOT-FIRST CLOSURE rather than repeating the failed named derivative-list scan.
+- [x] Repaired the root `AGENTS.md` bare-`push it` row to prohibit Internet/network push and implicit publication while preserving guarded exact-filesystem `local` upstream integration as part of authorized local closeout.
+- [x] Traversed and classified the finite current-authority graph by identity, acquisition, mutation, closeout, cleanup, and ownership; zero conflicting active ordinary unqualified remote-push prohibitions remain.
+- [x] Preserved operator-owned PowerShell publication/recovery wording, explicitly historical/corrected bodies, product/release-only references, and the closed historical fork-cleanup plan.
+- [x] Proved all tracked blobs outside `AGENTS.md` and this plan, including source/tests/scripts and the gitlink, are identical to inherited source/proof candidate `686642df31de1b4034b263bdf8d7d9611bb20358`.
 - [x] Reverified the complete terminal subtraction set as absent before and after repair.
-- [x] One additive local QA commit contains this source/test/doc/plan repair; its exact identity is recorded in the QA receipt and all inherited commits remain unamended.
+- [x] Inherited additive QA commit `686642df31de1b4034b263bdf8d7d9611bb20358` contains the parent-retry source/test/doc/plan repair; this root-first docs successor is committed additively without amending inherited history, and exact identities are recorded in the QA receipt.
 - [ ] Final whole-candidate review and acceptance remain coordinator-owned and are not claimed by this plan.
 - [ ] On a later explicit bare `push it`, the task is contained by local `dev_local` with no Internet mutation.
 
@@ -275,4 +303,4 @@ Product build/test suites are not required unless implementation touches product
 
 ## Terminal QA Handoff
 
-The parent-retry lifetime and current-doc QA repair candidate plus assigned proof are complete. Final whole-candidate disposition belongs to the coordinator receipt rather than a mutable plan acceptance claim; this plan does not create a post-review docs loop. After later local integration, the operator activates the real protected-root authority with `bash scripts/agent-bootstrap-local-upstream.sh /home/operator/source/repos/worktrees`; QA did not run that command here.
+The parent-retry lifetime, both documentation barriers, terminal subtraction, inherited source/test proof, root-first current-authority closure, and assigned docs/static proof are complete for the additive task-branch candidate identified by the canonical QA receipt. Final whole-candidate disposition belongs to the coordinator rather than a mutable plan acceptance claim; this plan does not create a post-review docs loop. After later local integration, the operator activates the real protected-root authority with `bash scripts/agent-bootstrap-local-upstream.sh /home/operator/source/repos/worktrees`; QA did not run that command here.
