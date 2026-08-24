@@ -1152,7 +1152,7 @@ oca_assert_known_cleanup_artifact_safe() {
     "$canonical_root"|"$canonical_root"/*) ;;
     *) oca_fail "Cleanup path escapes its worktree: $display" ;;
   esac
-  [ -z "$(git -C "$canonical_root" ls-files -- "$relative")" ] \
+  [ -z "$(git -C "$canonical_root" --literal-pathspecs ls-files -- "$relative")" ] \
     || oca_fail "Tracked files block cleanup of $display."
   if [ "$status_code" = '!!' ]; then
     git -C "$canonical_root" check-ignore --quiet -- "$relative" \

@@ -1,6 +1,6 @@
 # Local Upstream Integration Authority Plan
 
-Status: **Post-closeout cleanup owner-collapse repair implemented and focused proof complete; targeted review and second local closeout pending**
+Status: **Owner-collapse tracked-path safety finding under direct repair before targeted re-review and second local closeout**
 
 ## Decisions for Review
 
@@ -76,7 +76,7 @@ Status: **Post-closeout cleanup owner-collapse repair implemented and focused pr
 
 | Check | Result | Evidence |
 | --- | --- | --- |
-| Full actual-Git workflow harness | passed | `bash tests/AgentLocalWorkflow.Tests.sh`: 65 cases/groups, including every historical disposable category, top-level/nested build output, narrow ignored `.opencode` package state, arbitrary-binary/authored-content preservation, generated-link unlink/owner-link/nested-Git boundaries, and root readiness after successful/failed removal. |
+| Full actual-Git workflow harness | passed | `bash tests/AgentLocalWorkflow.Tests.sh`: 66 cases/groups, including every historical disposable category, top-level/nested build output, narrow ignored `.opencode` package state, arbitrary-binary/authored-content preservation, generated-link unlink/owner-link/nested-Git boundaries, literal tracked-owner rejection, and root readiness after successful/failed removal. |
 | Bash parser | passed | Five production workflow scripts plus `tests/AgentLocalWorkflow.Tests.sh`. |
 | ShellCheck | passed | Same five production workflow scripts plus the Bash harness. |
 | Full solution build | passed | `dotnet build OpenCodeAvalonia.sln -m:1`: 0 warnings, 0 errors. |
@@ -116,13 +116,15 @@ The workflow harness, Bash parser, ShellCheck, and diff hygiene were rerun after
 - Root cause is repeated expensive path/Git validation per leaf, not incomplete classification. Complete NUL-delimited status enumeration remains mandatory for unknown-content proof.
 - Selected direct repair maps every recognized leaf to its nearest generated owner, deduplicates by repository plus owner, then runs the existing path confinement, tracked-file, ignored-status, nested-Git, owner-link, prevalidation-before-deletion, and exact deletion checks once per owner. Fixed owners remain exact; each nested `bin`/`obj` collapses only through that path component; `.opencode` package files remain separate exact owners.
 - No timeout, retry, fallback, alternate deletion command, extension rule, manifest, or dynamic ignore compiler is introduced. The same cleanup invocation will be retried only after focused/full workflow proof, parser/ShellCheck, built-worktree owner-count proof, targeted review, additive commit, and a second local fast-forward.
-- Final source proof passed: `bash tests/AgentLocalWorkflow.Tests.sh` remains 65/65 cases/groups; Bash parser, ShellCheck, and diff hygiene passed; the representative cleanup matrix collapses to 18 owners; production prevalidation of the retained built task worktree completed with 39 deduplicated owners and zero unknown entries.
+- Final source proof passed: `bash tests/AgentLocalWorkflow.Tests.sh` passed 66/66 cases/groups; Bash parser, ShellCheck, and diff hygiene passed; the duplicate-leaf representative cleanup matrix collapses to 18 owners; production prevalidation of the retained built task worktree completed with 39 deduplicated owners and zero unknown entries.
 - The prior full solution build, canonical fast suite, all-slow sidecar suite, root-lifecycle review, category review, and generated-symlink review remain applicable: this repair changes only the internal recognized-leaf-to-owner projection, its deterministic shell proof, and matching workflow documentation.
 - [x] Timed-out invocation stopped before deletion and retained clean recoverable state.
 - [x] Complete classification plus generated-owner collapse implemented.
 - [x] Full workflow harness, parser, ShellCheck, and actual retained-worktree prevalidation passed.
 - [ ] Targeted owner-collapse safety/completeness review completed with no admitted findings.
 - [ ] Repair committed, locally closed out, and cleanup rerun successfully.
+- Targeted review `review-dfdc9fab2154` admitted `OCA-CLEAN-OWNER-P1-01`: free-form nested `bin`/`obj` owners can begin with Git pathspec magic, so the collapsed-owner tracked-file query must force literal pathname semantics before recursive deletion.
+- Selected direct repair uses Git’s `--literal-pathspecs` mode for the owner `ls-files` guard. An actual-Git fixture commits a tracked sentinel below `:retained/bin`, adds an ignored generated sibling, requires the tracked-file blocker, and proves both remain. The representative matrix now also includes duplicate leaves under existing owners so its owner count proves deduplication rather than one-leaf-per-owner coincidence.
 
 ## Human Decisions
 

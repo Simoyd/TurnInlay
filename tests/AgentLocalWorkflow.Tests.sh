@@ -1276,7 +1276,7 @@ run_direct_artifact_cleanup() {
 }
 
 test_cleanup_artifact_parity() {
-  local path external output nested owner_count
+  local path external index output nested owner_count
   local -a generated_paths=(
     artifacts/cache/deep/item.bin
     TestResults/results.trx
@@ -1304,6 +1304,10 @@ test_cleanup_artifact_parity() {
     mkdir -p -- "$task_root/${path%/*}"
     printf 'generated\n' > "$task_root/$path"
   done
+  for index in {1..25}; do
+    printf 'generated duplicate\n' > "$task_root/artifacts/cache/deep/duplicate-$index.bin"
+  done
+  printf 'generated duplicate\n' > "$task_root/src/Generated/bin/second-output.dll"
   # The child Bash process expands the cleanup array after sourcing the helper.
   # shellcheck disable=SC2016
   owner_count="$(run_in_fixture "$task_root" bash -c '
@@ -1356,7 +1360,18 @@ test_cleanup_artifact_parity() {
   expect_failure 'known artifact nested Git cleanup' 'Nested Git metadata blocks cleanup' \
     run_direct_artifact_cleanup "$task_root"
   test -d "$nested/.git" || fail 'nested Git metadata was removed'
-  tests_run=$((tests_run + 4))
+  rm -rf -- "$task_root/coverage"
+
+  mkdir -p -- "$task_root/:retained/bin"
+  printf 'tracked\n' > "$task_root/:retained/bin/tracked.txt"
+  git -C "$task_root" --literal-pathspecs add -f -- ':retained/bin/tracked.txt'
+  git -C "$task_root" commit --quiet -m 'track magic-path cleanup sentinel'
+  printf 'generated\n' > "$task_root/:retained/bin/generated.bin"
+  expect_failure 'magic-path tracked owner cleanup' 'Tracked files block cleanup' \
+    run_direct_artifact_cleanup "$task_root"
+  test -f "$task_root/:retained/bin/tracked.txt" || fail 'magic-path tracked sentinel was removed'
+  test -f "$task_root/:retained/bin/generated.bin" || fail 'magic-path generated sibling was removed before tracked-owner rejection'
+  tests_run=$((tests_run + 5))
 }
 
 install_cleanup_removal_failure_git_wrapper() {
