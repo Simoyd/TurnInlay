@@ -1,6 +1,6 @@
 # Local Upstream Integration Authority Plan
 
-Status: **Cleanup-parity and protected-root post-cleanup repair complete, fully WSL-validated, and independently reviewed with no admitted findings**
+Status: **Generated-symlink remediation implemented and focused proof complete; targeted deletion-boundary re-review pending**
 
 ## Decisions for Review
 
@@ -20,7 +20,7 @@ Status: **Cleanup-parity and protected-root post-cleanup repair complete, fully 
 
 - Run the complete applicable WSL-native build and test routes after the workflow repair; do not invoke Windows interoperability or PowerShell.
 - Review the complete historical PowerShell cleanup inventory and retain every reasonable generated-artifact category in the ordinary Bash cleanup route.
-- Automatically remove recognized task-generated outputs, including recurring generated OpenCode package state, while preserving fail-closed behavior for unknown content, links, nested Git metadata, tracked files, operation state, persistent data, and arbitrary binaries.
+- Automatically remove recognized task-generated outputs, including recurring generated OpenCode package state, while preserving fail-closed behavior for unknown content, nested Git metadata, tracked files, operation state, persistent data, and arbitrary binaries.
 - Restore the historical post-cleanup protected-root `upstream/opencode` readiness invariant before cleanup reports success or a removal blocker.
 
 ### Adopted Decisions
@@ -28,7 +28,7 @@ Status: **Cleanup-parity and protected-root post-cleanup repair complete, fully 
 - `CLEAN-D1` — Preserve the historical path-owned disposable categories and repair Bash matching for top-level as well as nested `bin/` and `obj/`. Binary extensions remain irrelevant outside an admitted generated owner.
 - `CLEAN-D2` — Admit only ignored generated children under upstream `.opencode`: `node_modules/**`, `package.json`, `package-lock.json`, and `bun.lock`. The `.opencode` tree itself, authored agents/commands/skills/plugins/themes/configuration, plans, and references remain blocking.
 - `CLEAN-D3` — Reinitialize and verify the protected-root submodule from the exact filesystem authority immediately after task-submodule deinitialization, then verify it again after successful worktree removal. This reuses the existing offline exact-gitlink mechanism and adds no fallback or Internet route.
-- `CLEAN-D4` — Keep direct cleanup limited to exact recognized paths after complete prevalidation. Preserve the single Git-managed force-removal attempt and all current containment, operation-state, link, nested-Git, tracked-file, and unknown-artifact blockers.
+- `CLEAN-D4` — Keep direct cleanup limited to exact recognized paths after complete prevalidation. Owner and ancestor symbolic links block, while generated symlinks strictly below a recognized owner are unlinked without traversal. Preserve the single Git-managed force-removal attempt and all current containment, operation-state, nested-Git, tracked-file, and unknown-artifact blockers.
 
 ### Historical Cleanup Inventory And Gap Disposition
 
@@ -53,7 +53,7 @@ Status: **Cleanup-parity and protected-root post-cleanup repair complete, fully 
 
 - Historical and current category inventories are reconciled by semantic owner rather than file extension.
 - Positive fixtures cover every historical category, top-level/nested `bin` and `obj`, generated ignored upstream `.opencode` package state, and binary files inside admitted owners.
-- Negative fixtures preserve unknown siblings, authored/unignored `.opencode` content, arbitrary binaries outside admitted owners, links, and nested Git metadata.
+- Negative fixtures preserve unknown siblings, authored/unignored `.opencode` content, arbitrary binaries outside admitted owners, and nested Git metadata.
 - Actual-Git lifecycle proof shows task deinitialization cannot leave the protected root unregistered, misaligned, attached, dirty, or without exact `origin` plus filesystem `local` remotes after successful cleanup.
 - Focused workflow proof, complete Bash workflow harness, Bash parser, ShellCheck, full WSL-native build, canonical fast tests, and the all-slow sidecar-aware suite run on the final candidate. Native PowerShell remains `blocked` by explicit platform scope rather than worked around.
 - Independent hard-risk workflow review covers the complete final candidate before handoff.
@@ -68,14 +68,15 @@ Status: **Cleanup-parity and protected-root post-cleanup repair complete, fully 
 - [x] Deterministic positive/negative and lifecycle proof added.
 - [x] Current workflow decision/playbook reconciled.
 - [x] Focused and full WSL-native validation passed or honestly classified.
-- [x] Required independent hard-risk review completed with no admitted findings.
-- [x] Final additive handoff commit contains this immutable review ledger; its identity is reported externally because a commit cannot record its own hash.
+- [x] Initial independent hard-risk review completed; one artifact-link claim was later invalidated by the built-worktree scan and remediated.
+- [ ] Targeted generated-symlink deletion-boundary re-review completed with no admitted findings.
+- [ ] Final additive handoff commit contains the complete review/remediation ledger.
 
 ### Cleanup Follow-Up Validation Results
 
 | Check | Result | Evidence |
 | --- | --- | --- |
-| Full actual-Git workflow harness | passed | `bash tests/AgentLocalWorkflow.Tests.sh`: 65 cases/groups, including every historical disposable category, top-level/nested build output, narrow ignored `.opencode` package state, arbitrary-binary/authored-content preservation, link/nested-Git blockers, and root readiness after successful/failed removal. |
+| Full actual-Git workflow harness | passed | `bash tests/AgentLocalWorkflow.Tests.sh`: 65 cases/groups, including every historical disposable category, top-level/nested build output, narrow ignored `.opencode` package state, arbitrary-binary/authored-content preservation, generated-link unlink/owner-link/nested-Git boundaries, and root readiness after successful/failed removal. |
 | Bash parser | passed | Five production workflow scripts plus `tests/AgentLocalWorkflow.Tests.sh`. |
 | ShellCheck | passed | Same five production workflow scripts plus the Bash harness. |
 | Full solution build | passed | `dotnet build OpenCodeAvalonia.sln -m:1`: 0 warnings, 0 errors. |
@@ -85,11 +86,21 @@ Status: **Cleanup-parity and protected-root post-cleanup repair complete, fully 
 | Native `WorkflowScripts.Tests.ps1` | blocked | PowerShell/Windows execution is explicitly excluded in this WSL task; no interop or installation was attempted. Static PowerShell safety/agreement checks remain covered by the Bash harness. |
 | Interactive Windows/UI routes | not run | Operator-owned and unrelated to this workflow-script repair. |
 
+The workflow harness, Bash parser, ShellCheck, and diff hygiene were rerun after generated-symlink remediation and passed. The full build, fast suite, and all-slow suite remain applicable because the remediation changes only cleanup shell policy, its deterministic shell harness, and workflow documentation; no product, build, runtime, sidecar, contracts, sample, or .NET test source changed. The post-build artifact scan additionally proved 9,296 generated artifact symlinks, zero unsupported symlink leaves under the final policy, zero nested Git identities, and zero unknown classifier entries.
+
 ### Cleanup Follow-Up Independent Review
 
 - Comprehensive hard-risk review `review-13639fdfdeee` inspected exact base-to-candidate delta `ab433aa753622f0caf906ad0f4c9f0536355d588..adaea72414024cf860a8696e85cd3e5d9fe5ab77`, the complete final tree, artifact deletion boundaries, shared linked-worktree submodule lifecycle, success/failure ordering, tests, docs, and this plan. Result: `comprehensive-complete`, with no admitted P0/P1 findings, decision candidates, expansion signals, or human decisions.
 - Historical deletion-parity specialist `review-981e36ea5ef5` compared the complete PowerShell classifier/removal inventory, final Bash classifier/removal behavior, exact upstream ignore contracts, and deterministic proof. Result: every reasonable historical generated category is preserved, top-level `bin`/`obj` parity is restored, ignored `.opencode` handling is narrow, and no concrete current-path category is missed or overbroad.
-- Owner synthesis: both independent lanes agree with the implemented mechanism and validation evidence. No remediation, additional abstraction, fallback, limit, alternate cleanup route, or repeated comprehensive review is admitted. This additive receipt changes no source, test, workflow behavior, or validation applicability.
+- Owner synthesis at the initial barrier: both independent lanes agreed with candidate `adaea72414024cf860a8696e85cd3e5d9fe5ab77` and admitted no remediation. The later built-worktree scan below supplied materially new producer evidence that invalidated only its descendant-link claim; unchanged review coverage remains applicable.
+
+### Built-Worktree Artifact Scan And Reduction Check
+
+- Post-validation read-only classification of the actual task worktree found 157,214 recognized ignored/untracked entries and zero unknown entries.
+- Filesystem-shape inspection found 9,296 generated symlinks below `artifacts/opencode-sidecars/dev/native-build-inputs/...` and zero nested Git identities. These symlinks are normal Bun workspace/package links produced by the repository’s full build and sidecar validation routes.
+- This concrete producer-to-consumer evidence invalidated the reviewed claim that all descendant links should block: the candidate at `adaea72414024cf860a8696e85cd3e5d9fe5ab77` would reject normal post-validation cleanup.
+- Reduction Check selected subtraction of the optional descendant-link prohibition. The exact deletion route remains `rm -f` for a symlink leaf or `rm -rf --one-file-system` for a real directory; neither follows a symbolic link. Owner/ancestor links, unknown paths, nested Git metadata, tracked files, and escaping paths remain blockers.
+- The prior comprehensive review remains applicable to unchanged mechanisms. Artifact-link deletion-boundary coverage is stale and requires one targeted re-review after focused proof; no new comprehensive barrier is admitted.
 
 ## Human Decisions
 

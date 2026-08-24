@@ -1326,15 +1326,21 @@ test_cleanup_artifact_parity() {
   fi
 
   external="$test_root/artifact-parity-external"
-  mkdir -p -- "$external" "$task_root/bin"
+  mkdir -p -- "$external" "$task_root/artifacts/generated"
   printf 'keep\n' > "$external/sentinel"
-  ln -s "$external" "$task_root/bin/external-link"
-  expect_failure 'known artifact descendant symlink cleanup' 'Symbolic-link cleanup' \
+  ln -s "$external" "$task_root/artifacts/generated/package-link"
+  run_direct_artifact_cleanup "$task_root"
+  test ! -e "$task_root/artifacts/generated/package-link" \
+    || fail 'generated artifact symlink remained after cleanup'
+  test "$(cat "$external/sentinel")" = keep || fail 'generated artifact symlink target was touched'
+
+  rmdir "$task_root/coverage"
+  ln -s "$external" "$task_root/coverage"
+  expect_failure 'known artifact owner symlink cleanup' 'Symbolic-link cleanup owner blocks deletion' \
     run_direct_artifact_cleanup "$task_root"
-  test -L "$task_root/bin/external-link" || fail 'known-artifact symlink was removed'
-  test "$(cat "$external/sentinel")" = keep || fail 'known-artifact symlink target was touched'
-  rm -f -- "$task_root/bin/external-link"
-  rmdir "$task_root/bin"
+  test -L "$task_root/coverage" || fail 'known-artifact owner symlink was removed'
+  test "$(cat "$external/sentinel")" = keep || fail 'known-artifact owner symlink target was touched'
+  rm -f -- "$task_root/coverage"
 
   nested="$task_root/coverage/nested"
   mkdir -p -- "$nested"

@@ -994,6 +994,16 @@ oca_is_known_disposable_artifact() {
   return 1
 }
 
+oca_is_known_disposable_symlink_leaf() {
+  local path="${1%/}"
+  case "$path" in
+    artifacts/*|TestResults/*|.vs/*|.idea/*|coverage/*|bin/*|obj/*|*/bin/*|*/obj/*|upstream/opencode/node_modules/*|upstream/opencode/.bun/*|upstream/opencode/.turbo/*|upstream/opencode/.cache/*|upstream/opencode/dist/*|upstream/opencode/.opencode/node_modules/*)
+      return 0
+      ;;
+  esac
+  return 1
+}
+
 oca_collect_cleanup_artifacts() {
   local root="$1" prefix="$2" ignore_submodules="$3" entry code path relative full
   local -a args=(status --porcelain=v1 -z --ignored --untracked-files=all)
@@ -1083,8 +1093,10 @@ oca_assert_known_cleanup_artifact_safe() {
   target="$canonical_root/$relative"
   [ -e "$target" ] || [ -L "$target" ] \
     || oca_fail "Classified cleanup path disappeared before deletion: $display"
-  [ ! -L "$target" ] \
-    || oca_fail "Symbolic-link cleanup target blocks deletion of $display."
+  if [ -L "$target" ]; then
+    oca_is_known_disposable_symlink_leaf "$display" \
+      || oca_fail "Symbolic-link cleanup owner blocks deletion of $display."
+  fi
   parent_physical="$(cd -- "${target%/*}" && pwd -P)" \
     || oca_fail "Unable to resolve cleanup parent for $display."
   case "$parent_physical" in
@@ -1107,9 +1119,6 @@ oca_assert_known_cleanup_artifact_safe() {
       ;;
   esac
   if [ -d "$target" ] && [ ! -L "$target" ]; then
-    if find -P "$target" -mindepth 1 -type l -print -quit | grep -q .; then
-      oca_fail "A symbolic link below a known cleanup artifact blocks cleanup of $display."
-    fi
     if find -P "$target" -name .git -print -quit | grep -q .; then
       oca_fail "Nested Git metadata blocks cleanup of $display."
     fi
