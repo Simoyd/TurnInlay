@@ -17,7 +17,7 @@ This is a prompting skill, not new product authority. Repo files remain the sour
 ## Required Repo Guardrails
 - Tell the assignee to read `AGENTS.md` in full first and reread it after every compact, compaction, resume, or context loss.
 - Tell the assignee that the prompt is procedural only and does not replace repo authority.
-- For write work, require the assignee to load `worktree-flow` and use the thread's exclusive WSL task worktree under `/home/operator/source/repos/worktrees`, created from local `dev_local` when needed.
+- For write work, require the assignee to load `worktree-flow` and use the thread's exclusive WSL task worktree under `$HOME/source/repos/worktrees`, created from local `dev_local` when needed.
 - Forbid edits in the protected root checkout, another workspace, `main`, or `dev`.
 - Forbid out-of-repo mutations even if the user authorizes them.
 - Require docs updates in the same turn when repo truth changes.
@@ -55,7 +55,7 @@ Before substantive work, read AGENTS.md in full, load `worktree-flow`, then read
 
 This prompt is procedural only. It does not replace repo authority. Derive exact implementation details, sequencing, acceptance criteria, validation, docs updates, and deferrals from current repo state and the referenced files.
 
-Use the thread's assigned exclusive WSL task worktree. If this thread has no assigned task worktree yet, create one under /home/operator/source/repos/worktrees from local dev_local using the repository's WSL helper. Do not edit in the protected root checkout, another agent's worktree, or directly on main/dev_local. Do not mutate files outside this repo's authorized checkout or the assigned task worktree, even if asked. Ordinary Internet remote reads/fetches and guarded exact-filesystem `local` fetch/push are allowed, but Internet/network remote mutation, publication, and recovery require a separate operator route.
+Use the thread's assigned exclusive WSL task worktree. If this thread has no assigned task worktree yet, create one under $HOME/source/repos/worktrees from local dev_local using the repository's WSL helper. Do not edit in the protected root checkout, another agent's worktree, or directly on main/dev_local. Do not mutate files outside this repo's authorized checkout or the assigned task worktree, even if asked. Ordinary Internet remote reads/fetches and guarded exact-filesystem `local` fetch/push are allowed, but Internet/network remote mutation, publication, and recovery require a separate operator route.
 
 For broad/cross-cutting/multi-phase work, named hard-risk boundaries, multiple writers or branch integration, upstream/runtime sidecar or artifact work, releases, explicit durable-plan requests, or tasks with real manual blockers/bypasses, create or update a dated active implementation plan under plans/ with a flat done ledger covering requested scope, docs, validation, and task-branch handoff, plus a Manual Blocker And Bypass Ledger. Ordinary bounded work may use a lightweight acceptance/done check. Keep required ledgers current through every phase. Every substantive status report must say whether the manual blocker/bypass ledger is clear or name the open resource/decision/fallback items. Do not report Complete, Done, or No problems unless the Completion Integrity Gate passes against the user request, active plan or lightweight ledger, docs, validation output, git state, and manual blocker/bypass ledger when required.
 

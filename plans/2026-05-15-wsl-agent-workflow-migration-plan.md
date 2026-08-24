@@ -1,5 +1,7 @@
 # 2026-05-15 WSL Agent Workflow Migration Plan
 
+> **Correction, 2026-08-24:** This is historical execution evidence, not current workflow authority. Its claims that `/home/operator/source/repos/OpenCodeAvalonia` existed in this environment and that the user explicitly requested that root-`dev` path are false for the user's only development system. Current authority uses `$HOME/source/repos/OpenCodeAvalonia` and `$HOME/source/repos/worktrees`; follow `AGENTS.md`, current decisions, and current playbooks instead of the path and user-request assertions preserved below.
+
 ## Scope
 
 Migrate the active OpenCodeAvalonia development workflow to WSL-first operation in this dev environment.

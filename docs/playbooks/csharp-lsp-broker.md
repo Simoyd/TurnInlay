@@ -14,14 +14,14 @@ This playbook covers the repo-local C# LSP broker under `tools/OpenCodeAvalonia.
 Run from the task worktree root:
 
 ```bash
-dotnet run --project tools/OpenCodeAvalonia.LspBroker -- ensure --root /home/operator/source/repos/worktrees/<task> --solution OpenCodeAvalonia.sln
-dotnet run --project tools/OpenCodeAvalonia.LspBroker -- status --root /home/operator/source/repos/worktrees/<task> --solution OpenCodeAvalonia.sln
-dotnet run --project tools/OpenCodeAvalonia.LspBroker -- document-symbols --root /home/operator/source/repos/worktrees/<task> --solution OpenCodeAvalonia.sln src/Some/File.cs
-dotnet run --project tools/OpenCodeAvalonia.LspBroker -- hover --root /home/operator/source/repos/worktrees/<task> --solution OpenCodeAvalonia.sln src/Some/File.cs 12 9
-dotnet run --project tools/OpenCodeAvalonia.LspBroker -- definition --root /home/operator/source/repos/worktrees/<task> --solution OpenCodeAvalonia.sln src/Some/File.cs 12 9
-dotnet run --project tools/OpenCodeAvalonia.LspBroker -- references --root /home/operator/source/repos/worktrees/<task> --solution OpenCodeAvalonia.sln src/Some/File.cs 12 9
-dotnet run --project tools/OpenCodeAvalonia.LspBroker -- diagnostics --root /home/operator/source/repos/worktrees/<task> --solution OpenCodeAvalonia.sln src/Some/File.cs
-dotnet run --project tools/OpenCodeAvalonia.LspBroker -- stop --root /home/operator/source/repos/worktrees/<task> --solution OpenCodeAvalonia.sln
+dotnet run --project tools/OpenCodeAvalonia.LspBroker -- ensure --root <task-worktree> --solution OpenCodeAvalonia.sln
+dotnet run --project tools/OpenCodeAvalonia.LspBroker -- status --root <task-worktree> --solution OpenCodeAvalonia.sln
+dotnet run --project tools/OpenCodeAvalonia.LspBroker -- document-symbols --root <task-worktree> --solution OpenCodeAvalonia.sln src/Some/File.cs
+dotnet run --project tools/OpenCodeAvalonia.LspBroker -- hover --root <task-worktree> --solution OpenCodeAvalonia.sln src/Some/File.cs 12 9
+dotnet run --project tools/OpenCodeAvalonia.LspBroker -- definition --root <task-worktree> --solution OpenCodeAvalonia.sln src/Some/File.cs 12 9
+dotnet run --project tools/OpenCodeAvalonia.LspBroker -- references --root <task-worktree> --solution OpenCodeAvalonia.sln src/Some/File.cs 12 9
+dotnet run --project tools/OpenCodeAvalonia.LspBroker -- diagnostics --root <task-worktree> --solution OpenCodeAvalonia.sln src/Some/File.cs
+dotnet run --project tools/OpenCodeAvalonia.LspBroker -- stop --root <task-worktree> --solution OpenCodeAvalonia.sln
 ```
 
 `ensure` is the only command that starts a worker. Query commands fail closed when no matching worker state exists.

@@ -6,7 +6,7 @@ This index routes agents to current durable decisions. Decision records are hist
 
 | Area | Current decision |
 | --- | --- |
-| Worktree and branch authority | Current WSL repo parameters in `AGENTS.md` plus reusable procedure in the `worktree-flow` skill; durable policy record in `docs/decisions/2026-04-23-worktree-branch-authority.md`, narrowed by the preflight-first workflow and this WSL migration |
+| Worktree and branch authority | Current WSL repo parameters in `AGENTS.md` plus reusable procedure in the `worktree-flow` skill; durable policy record in `docs/decisions/2026-04-23-worktree-branch-authority.md`, narrowed by the preflight-first workflow and `docs/decisions/2026-08-22-dev-local-only-agent-workflow.md` |
 | Agent integration and remote-mutation boundary | `docs/decisions/2026-08-22-dev-local-only-agent-workflow.md`: parent and permanent-upstream local `dev_local` integration, offline task initialization, normal read/fetch/Bash/web/LSP capability, and no agent Internet mutation |
 | Historical remote `dev` and operator publication/root sync | `docs/decisions/2026-04-23-remote-dev-and-root-fast-forward.md` plus the operator-owned PowerShell routes; not ordinary agent authority |
 | No out-of-repo writes | `docs/decisions/2026-04-27-no-out-of-repo-writes.md` |

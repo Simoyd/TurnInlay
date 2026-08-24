@@ -11,8 +11,8 @@ The supported product boundary is the reusable control/runtime/contracts foundat
 - OpenCodeAvalonia is the current authority for this repo. DayTrading, BurnWindow, and PnL-Drive are historical inspirations, not live policy authorities.
 - Read this file in full before substantive work and reread it in full after every compact, compaction, resume, or context loss.
 - Before substantive work, load and follow the `worktree-flow` skill for protected-root, exclusive task-worktree, task-branch commit, integration, cleanup, and agent handoff principles. This file and current repo docs own the repository-specific local-`dev_local` route.
-- Normal write work is WSL-first: use an exclusive task worktree under `/home/operator/source/repos/worktrees`, branched from the current local `dev_local`, and never edit the protected root for feature/fix work.
-- The protected WSL root is `/home/operator/source/repos/OpenCodeAvalonia` and should stay on local `dev_local`.
+- Normal write work is WSL-first: use an exclusive task worktree under `$HOME/source/repos/worktrees`, branched from the current local `dev_local`, and never edit the protected root for feature/fix work.
+- The protected WSL root is `$HOME/source/repos/OpenCodeAvalonia` and should stay on local `dev_local`.
 - **No agent Internet mutation:** ordinary agents may read/fetch Internet remotes and may fetch/push only the exact canonical filesystem `local` upstream authority through guarded helpers. They must not push or mutate Internet refs/tags/releases/APIs or invoke implicit publication. Internet publication/recovery is separate operator-owned work.
 - The old Windows checkout path and its `/mnt/c/...` view are not a supported active dev workspace for this environment. Do not touch them for normal repo work.
 - The task branch commit is the durable handoff. Do not leave completed write work only in a worktree directory.
@@ -23,7 +23,7 @@ The supported product boundary is the reusable control/runtime/contracts foundat
 
 ## WSL Is A Known Execution Boundary
 
-- The agent runtime metadata already identifies the platform and working directory. When it reports Linux and this repo is under the declared `/home/operator/source/repos/...` WSL paths, treat the session as WSL immediately. Do not run platform-detection probes to rediscover that fact.
+- The agent runtime metadata already identifies the platform and working directory. When it reports Linux and this repo is under the declared `$HOME/source/repos/...` WSL paths, treat the session as WSL immediately. Do not run platform-detection probes to rediscover that fact.
 - A WSL agent executes WSL-native Linux processes only. Never invoke Windows interoperability executables from WSL, including `powershell.exe`, `pwsh.exe`, `cmd.exe`, Windows `git.exe`/`dotnet.exe`, or any other `.exe` route.
 - Do not map the WSL checkout to a UNC path or Windows drive, inspect Windows PATH/registry/install locations, create Windows command wrappers, alter environment variables to make Windows tools start, or dispatch Windows-hosted CI. Windows CI checkpoints are operator-owned in a separate context.
 - A native Linux tool already installed inside WSL, including native `pwsh` if it exists, is distinct from Windows interop and may be used only when the task and repo route require it. Do not install missing tooling from the WSL agent context; a separately requested machine-level installation is an operator handoff outside the repo task. If a required WSL-native tool is absent, report validation as `blocked` or `not run`; do not fall back to Windows.
@@ -36,10 +36,10 @@ The supported product boundary is the reusable control/runtime/contracts foundat
 | --- | --- |
 | Reusable workflow procedure | `worktree-flow` skill |
 | Worktree allocation model | `worktreeAllocationModel: dynamic-task-worktrees` |
-| Protected root | `/home/operator/source/repos/OpenCodeAvalonia` |
+| Protected root | `$HOME/source/repos/OpenCodeAvalonia` |
 | Protected root branch | local `dev_local` |
 | Protected-root integration | After explicit local closeout authority, `scripts/agent-closeout-dev-local.sh` fast-forwards the clean protected root on `dev_local` to a contained/ancestor-safe task tip; divergence is prepared as a real two-parent merge in the task worktree first |
-| Task worktree parent | `/home/operator/source/repos/worktrees` |
+| Task worktree parent | `$HOME/source/repos/worktrees` |
 | Integration authority | local `dev_local` with no upstream |
 | Permanent upstream authority | Canonical bare `<worktree-parent>/OpenCodeAvalonia-upstream-opencode.git`, with sole `refs/heads/dev_local`, no remotes, and no task allocation/cleanup role |
 | Task branch naming | short `ai/<slug>` |
@@ -55,10 +55,10 @@ When generic workflow procedure is needed, use the `worktree-flow` skill instead
 ## First 60 Seconds
 
 1. Read this full file, then load `worktree-flow` before substantive repo work.
-2. Accept the platform from the supplied agent runtime metadata. In this repo's Linux `/home/operator/source/repos/...` context, apply the WSL-native-only boundary above without running detection or Windows-tool probes.
+2. Accept the platform from the supplied agent runtime metadata. In this repo's Linux `$HOME/source/repos/...` context, apply the WSL-native-only boundary above without running detection or Windows-tool probes.
 3. Decide the mode before acting:
    - **Read-only review/investigation:** inspect files and read-only Git state only; do not mutate anything.
-   - **Write or durable handoff work:** use this thread's exclusive WSL task worktree under `/home/operator/source/repos/worktrees`, created from local `dev_local` when the thread has none.
+   - **Write or durable handoff work:** use this thread's exclusive WSL task worktree under `$HOME/source/repos/worktrees`, created from local `dev_local` when the thread has none.
    - **Local closeout:** only after explicit authorization or a bare `push it` after this agent created a task-branch commit; validate, then use the guarded local `dev_local` fast-forward route. Remote publication/recovery remains operator-owned.
 4. Verify location before edits and after any context loss:
    ```bash
@@ -69,7 +69,7 @@ When generic workflow procedure is needed, use the `worktree-flow` skill instead
 5. If currently in the protected root and normal write work is requested, stop and move to the assigned task worktree or create one through the `worktree-flow` procedure.
 6. Create or update a dated plan under `plans/` with a flat done ledger and `Manual Blocker And Bypass Ledger` for broad/cross-cutting/multi-phase work, hard-risk security/filesystem/destructive/publication work, multiple writers or branch integration, upstream/runtime sidecar or artifact work, release work, explicit durable-plan requests, or any task with real manual blockers/bypasses. Ordinary bounded work may use a lightweight todo/acceptance check.
 7. For upstream source work, do not pause after the upstream commit. Record it in a local parent candidate, finish all parent code/docs/tests and required sidecar proof, run final local validation, and create the local parent handoff commit. Treat publication as not requested—not blocked—until the user authorizes it.
-8. After this workflow change is locally integrated, the operator activates the permanent authority from the clean protected root with `bash scripts/agent-bootstrap-local-upstream.sh /home/operator/source/repos/worktrees`. Do not create that real authority from a task worktree or QA fixture.
+8. After this workflow change is locally integrated, the operator activates the permanent authority from the clean protected root with `bash scripts/agent-bootstrap-local-upstream.sh $HOME/source/repos/worktrees`. Do not create that real authority from a task worktree or QA fixture.
 9. Bare `push it` after a task commit means validated upstream-local integration first, parent-local integration second, protected-root alignment, and dual-containment cleanup with no Internet mutation. Later human publication remains upstream first and parent second.
 
 ## Common Agent Routes

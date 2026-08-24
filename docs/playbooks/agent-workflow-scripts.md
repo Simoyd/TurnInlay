@@ -8,8 +8,8 @@ For protected-root, exclusive task-worktree, task-branch commit, integration, cl
 
 | Item | Value |
 | --- | --- |
-| Protected root | `/home/operator/source/repos/OpenCodeAvalonia` |
-| Task worktree parent | `/home/operator/source/repos/worktrees` |
+| Protected root | `$HOME/source/repos/OpenCodeAvalonia` |
+| Task worktree parent | `$HOME/source/repos/worktrees` |
 | Integration authority | local `dev_local` with no upstream |
 | Task branch names | `ai/<slug>` |
 | Permanent upstream authority | `<worktree-parent>/OpenCodeAvalonia-upstream-opencode.git`, bare, sole `dev_local`, no remotes |
@@ -18,7 +18,7 @@ The old Windows checkout and `/mnt/c/...` view are not supported active dev work
 
 ## WSL-Native Process Boundary
 
-The agent runtime metadata is authoritative for platform mode. In the declared Linux `/home/operator/source/repos/...` checkout, the agent already knows it is running in WSL and must not execute extra platform-detection commands.
+The agent runtime metadata is authoritative for platform mode. In the declared Linux `$HOME/source/repos/...` checkout, the agent already knows it is running in WSL and must not execute extra platform-detection commands.
 
 All agent-run commands in this context must be WSL-native Linux processes. Never invoke Windows interop executables such as `powershell.exe`, `pwsh.exe`, `cmd.exe`, Windows `git.exe`/`dotnet.exe`, or any other `.exe`; map the checkout into Windows/UNC/drive paths; probe or install Windows/WSL tools; inspect Windows PATH, registry, or install locations; build wrappers around Windows commands; or dispatch Windows-hosted CI. If a required native tool is unavailable in WSL, record the check as `blocked` or `not run`; machine-level installation and Windows CI remain operator handoffs outside the repo task.
 
@@ -54,7 +54,7 @@ If a script reports `[agent-workflow:blocked]`, treat it as either a real workfl
 When this thread has no assigned task worktree and write mode is allowed, the current WSL-native shape is:
 
 ```bash
-bash scripts/agent-start-task-worktree.sh <slug> /home/operator/source/repos/worktrees
+bash scripts/agent-start-task-worktree.sh <slug> $HOME/source/repos/worktrees
 ```
 
 Then run all reads, edits, validation, docs updates, and commits from that task worktree. Before committing, review status, diff, staged scope, unresolved conflicts, secret-looking files, unrelated changes, generated noise, and validation state. Commit with native Git only after the same safety checks that a helper would enforce.

@@ -11,7 +11,7 @@ For helper-script caveats and recovery notes, use `docs/playbooks/agent-workflow
 | Mode | Allowed | Forbidden |
 | --- | --- | --- |
 | Read-only investigation/review | File inspection and read-only Git status/diff style checks from an authorized checkout | Fetch, build, test, restore, submodule init, sidecar setup, worktree creation, docs edits, plan writes, staging, commit, push, merge, cleanup |
-| Normal write task | Use this thread's assigned WSL task worktree under `/home/operator/source/repos/worktrees`, update code/docs/plans, validate, commit locally | Editing protected root, sharing another task worktree, writing outside repo/worktree, pushing task branch by default |
+| Normal write task | Use this thread's assigned WSL task worktree under `$HOME/source/repos/worktrees`, update code/docs/plans, validate, commit locally | Editing protected root, sharing another task worktree, writing outside repo/worktree, pushing task branch by default |
 | Upstream OpenCode write task | In the assigned parent task worktree, make local upstream and parent commits, finish parent integration/docs/tests/sidecar proof, and validate the complete local unit before publication | Stopping after the upstream commit, treating a local-only gitlink as a local commit blocker, or requiring push authority/credentials/reachability before local completion |
 | Local closeout | After explicit user authorization and validation, use the guarded WSL shell route to fast-forward local `dev_local`, including exact-filesystem `local` fetch/push when upstream integration requires it | Any Internet/network remote mutation, protected-root conflict resolution, cleanup before local containment/cleanliness checks, or scripts as expected-failure probes |
 | Remote publication/recovery | Separate operator-owned route only | Any implicit agent invocation or inference from ordinary task authority |
@@ -20,8 +20,8 @@ For helper-script caveats and recovery notes, use `docs/playbooks/agent-workflow
 
 | Item | Value |
 | --- | --- |
-| Protected root | `/home/operator/source/repos/OpenCodeAvalonia` |
-| Task worktree parent | `/home/operator/source/repos/worktrees` |
+| Protected root | `$HOME/source/repos/OpenCodeAvalonia` |
+| Task worktree parent | `$HOME/source/repos/worktrees` |
 | Integration ref | local `dev_local` with no upstream |
 | Permanent upstream ref | sole `dev_local` in canonical `<worktree-parent>/OpenCodeAvalonia-upstream-opencode.git` |
 | Task branch names | `ai/<slug>` |

@@ -124,7 +124,7 @@ git status --short
 
 Expected state:
 
-- top level is the assigned task worktree under `/home/operator/source/repos/worktrees`
+- top level is the assigned `<task-worktree>`
 - branch is a task branch such as `ai/<task>`
 - no unrelated, unsafe, or secret changes are present
 

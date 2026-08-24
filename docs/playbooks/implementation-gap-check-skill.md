@@ -27,7 +27,7 @@ This is a prompting skill, not product authority. Repo docs, plans, code, tests,
 ## Required Repo Guardrails
 - Read `AGENTS.md` in full first and reread it after every compact, compaction, resume, or context loss.
 - In read-only review mode, do not mutate files and do not create a task worktree solely for the review.
-- In durable gap-ledger mode, load `worktree-flow` and use the thread's assigned exclusive WSL task worktree. If none exists, create one under `/home/operator/source/repos/worktrees` from local `dev_local`.
+- In durable gap-ledger mode, load `worktree-flow` and use the thread's assigned exclusive WSL task worktree. If none exists, create one under `$HOME/source/repos/worktrees` from local `dev_local`.
 - Do not edit in the protected root checkout, another agent's worktree, or directly on `main`/`dev` when in durable gap-ledger mode.
 - Do not mutate files outside the repo or assigned worktree.
 - In read-only review mode, do not fetch; state the reviewed checkout/ref if known and call out freshness as a residual risk. In durable gap-ledger mode, compare with current local `dev_local` and prepare any true divergence as a real two-parent task-branch merge before reviewing landed work. Ordinary reads/fetches may inform evidence, but they do not change integration authority.
