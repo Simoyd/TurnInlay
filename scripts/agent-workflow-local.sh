@@ -931,6 +931,14 @@ oca_assert_root_upstream_ready() {
   oca_assert_clean "$dev_root"
 }
 
+oca_restore_root_upstream_after_cleanup() {
+  local dev_root="$1" authority="$2" target="$3"
+  git -C "$dev_root" submodule init -- upstream/opencode \
+    || oca_fail "Unable to restore protected-root upstream/opencode registration after task cleanup."
+  oca_initialize_task_upstream_submodule "$dev_root" "$authority" "$target"
+  oca_assert_root_upstream_ready "$dev_root" "$authority" "$target"
+}
+
 oca_recover_post_ff_root_alignment() {
   local dev_root="$1" authority="$2" task_tip="$3" target="$4" submodule_root current
   local -a entries=()
@@ -970,13 +978,17 @@ oca_assert_all_local_upstream_branches_contained() {
 }
 
 oca_is_known_disposable_artifact() {
-  local path="${1%/}"
+  local path="${1%/}" status_code="${2:-}"
   case "$path" in
     artifacts|artifacts/*|TestResults|TestResults/*|.vs|.vs/*|.idea|.idea/*|coverage|coverage/*|upstream/opencode/node_modules|upstream/opencode/node_modules/*|upstream/opencode/.bun|upstream/opencode/.bun/*|upstream/opencode/.turbo|upstream/opencode/.turbo/*|upstream/opencode/.cache|upstream/opencode/.cache/*|upstream/opencode/dist|upstream/opencode/dist/*)
       return 0
       ;;
-    */bin|*/bin/*|*/obj|*/obj/*)
+    bin|bin/*|obj|obj/*|*/bin|*/bin/*|*/obj|*/obj/*)
       return 0
+      ;;
+    upstream/opencode/.opencode/node_modules|upstream/opencode/.opencode/node_modules/*|upstream/opencode/.opencode/package.json|upstream/opencode/.opencode/package-lock.json|upstream/opencode/.opencode/bun.lock)
+      [ "$status_code" = '!!' ]
+      return
       ;;
   esac
   return 1
@@ -992,10 +1004,11 @@ oca_collect_cleanup_artifacts() {
     path="${entry:3}"
     relative="${path%/}"
     full="$prefix$relative"
-    if oca_is_known_disposable_artifact "$full"; then
+    if oca_is_known_disposable_artifact "$full" "$code"; then
       OCA_KNOWN_ARTIFACTS+=("$full")
       OCA_KNOWN_ARTIFACT_ROOTS+=("$root")
       OCA_KNOWN_ARTIFACT_PATHS+=("$relative")
+      OCA_KNOWN_ARTIFACT_CODES+=("$code")
     else
       OCA_UNKNOWN_ARTIFACTS+=("$full")
     fi
@@ -1031,6 +1044,7 @@ oca_assert_cleanup_artifacts_safe() {
   OCA_KNOWN_ARTIFACTS=()
   OCA_KNOWN_ARTIFACT_ROOTS=()
   OCA_KNOWN_ARTIFACT_PATHS=()
+  OCA_KNOWN_ARTIFACT_CODES=()
   OCA_UNKNOWN_ARTIFACTS=()
   oca_collect_cleanup_artifacts "$task_root" "" yes
   if [ -n "$submodule_root" ]; then
@@ -1045,10 +1059,10 @@ oca_assert_cleanup_artifacts_safe() {
 }
 
 oca_assert_known_cleanup_artifact_safe() {
-  local root="$1" relative="$2" display="$3" canonical_root current target parent_physical
+  local root="$1" relative="$2" display="$3" status_code="$4" canonical_root current target parent_physical
   local index
   local -a components=()
-  oca_is_known_disposable_artifact "$display" \
+  oca_is_known_disposable_artifact "$display" "$status_code" \
     || oca_fail "Cleanup classification changed for $display."
   case "$relative" in
     ''|/*|.|./*|*/.|*/./*|..|../*|*/..|*/../*)
@@ -1079,6 +1093,10 @@ oca_assert_known_cleanup_artifact_safe() {
   esac
   [ -z "$(git -C "$canonical_root" ls-files -- "$relative")" ] \
     || oca_fail "Tracked files block cleanup of $display."
+  if [ "$status_code" = '!!' ]; then
+    git -C "$canonical_root" check-ignore --quiet -- "$relative" \
+      || oca_fail "Ignored cleanup classification changed for $display."
+  fi
   if [ "$display" = artifacts ] \
     && { [ -e "$canonical_root/artifacts/live-smoke" ] || [ -L "$canonical_root/artifacts/live-smoke" ]; }; then
     oca_fail "Live Smoke evidence reappeared after its dedicated cleanup step."
@@ -1089,6 +1107,9 @@ oca_assert_known_cleanup_artifact_safe() {
       ;;
   esac
   if [ -d "$target" ] && [ ! -L "$target" ]; then
+    if find -P "$target" -mindepth 1 -type l -print -quit | grep -q .; then
+      oca_fail "A symbolic link below a known cleanup artifact blocks cleanup of $display."
+    fi
     if find -P "$target" -name .git -print -quit | grep -q .; then
       oca_fail "Nested Git metadata blocks cleanup of $display."
     fi
@@ -1098,14 +1119,16 @@ oca_assert_known_cleanup_artifact_safe() {
 oca_remove_known_cleanup_artifacts() {
   local index root relative display target
   if [ "${#OCA_KNOWN_ARTIFACTS[@]}" -ne "${#OCA_KNOWN_ARTIFACT_ROOTS[@]}" ] \
-    || [ "${#OCA_KNOWN_ARTIFACTS[@]}" -ne "${#OCA_KNOWN_ARTIFACT_PATHS[@]}" ]; then
+    || [ "${#OCA_KNOWN_ARTIFACTS[@]}" -ne "${#OCA_KNOWN_ARTIFACT_PATHS[@]}" ] \
+    || [ "${#OCA_KNOWN_ARTIFACTS[@]}" -ne "${#OCA_KNOWN_ARTIFACT_CODES[@]}" ]; then
     oca_fail "Cleanup artifact classification state is inconsistent."
   fi
   for ((index = 0; index < ${#OCA_KNOWN_ARTIFACTS[@]}; index++)); do
     oca_assert_known_cleanup_artifact_safe \
       "${OCA_KNOWN_ARTIFACT_ROOTS[index]}" \
       "${OCA_KNOWN_ARTIFACT_PATHS[index]}" \
-      "${OCA_KNOWN_ARTIFACTS[index]}"
+      "${OCA_KNOWN_ARTIFACTS[index]}" \
+      "${OCA_KNOWN_ARTIFACT_CODES[index]}"
   done
   for ((index = 0; index < ${#OCA_KNOWN_ARTIFACTS[@]}; index++)); do
     root="$(cd -- "${OCA_KNOWN_ARTIFACT_ROOTS[index]}" && pwd -P)"

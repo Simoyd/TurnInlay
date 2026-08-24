@@ -1,6 +1,6 @@
 # Local Upstream Integration Authority Plan
 
-Status: **QA current-path authority repair candidate complete with required proof; inherited workflow behavior remains unchanged and final whole-candidate review/acceptance remain coordinator-owned**
+Status: **Cleanup-parity and protected-root post-cleanup repair implemented and fully WSL-validated; independent hard-risk review pending**
 
 ## Decisions for Review
 
@@ -13,6 +13,77 @@ Status: **QA current-path authority repair candidate complete with required proo
 ## Blockers
 
 - **None for implementation or QA.** Protected-root activation remains a later operator step after local integration and is not a QA bypass.
+
+## Cleanup Parity Follow-Up — 2026-08-24
+
+### Current User Outcome
+
+- Run the complete applicable WSL-native build and test routes after the workflow repair; do not invoke Windows interoperability or PowerShell.
+- Review the complete historical PowerShell cleanup inventory and retain every reasonable generated-artifact category in the ordinary Bash cleanup route.
+- Automatically remove recognized task-generated outputs, including recurring generated OpenCode package state, while preserving fail-closed behavior for unknown content, links, nested Git metadata, tracked files, operation state, persistent data, and arbitrary binaries.
+- Restore the historical post-cleanup protected-root `upstream/opencode` readiness invariant before cleanup reports success or a removal blocker.
+
+### Adopted Decisions
+
+- `CLEAN-D1` — Preserve the historical path-owned disposable categories and repair Bash matching for top-level as well as nested `bin/` and `obj/`. Binary extensions remain irrelevant outside an admitted generated owner.
+- `CLEAN-D2` — Admit only ignored generated children under upstream `.opencode`: `node_modules/**`, `package.json`, `package-lock.json`, and `bun.lock`. The `.opencode` tree itself, authored agents/commands/skills/plugins/themes/configuration, plans, and references remain blocking.
+- `CLEAN-D3` — Reinitialize and verify the protected-root submodule from the exact filesystem authority immediately after task-submodule deinitialization, then verify it again after successful worktree removal. This reuses the existing offline exact-gitlink mechanism and adds no fallback or Internet route.
+- `CLEAN-D4` — Keep direct cleanup limited to exact recognized paths after complete prevalidation. Preserve the single Git-managed force-removal attempt and all current containment, operation-state, link, nested-Git, tracked-file, and unknown-artifact blockers.
+
+### Historical Cleanup Inventory And Gap Disposition
+
+| Historical category or lifecycle behavior | Current disposition |
+| --- | --- |
+| `artifacts/**`, `TestResults/**`, `.vs/**`, `.idea/**`, `coverage/**` | Retain current Bash classification and exact-path deletion. |
+| Upstream `node_modules/**`, `.bun/**`, `.turbo/**`, `.cache/**`, and `dist/**` | Retain current Bash classification and exact-path deletion. |
+| Any top-level or nested `bin/**` and `obj/**` | Repair Bash component matching; current `*/bin` and `*/obj` forms omit top-level paths. |
+| Dedicated `artifacts/live-smoke/**` deletion | Preserve its stricter exact-path owner and pre-containment cleanup order. |
+| Unknown ignored/untracked content | Preserve as a cleanup blocker. |
+| Links/reparse points, nested Git metadata, tracked files, Git operation state | Preserve as cleanup blockers. |
+| Normal removal plus one guarded Git force attempt | Preserve unchanged. |
+| Raw residual-directory recursive deletion | Keep excluded from ordinary cleanup. |
+| Post-cleanup protected-root submodule initialization/alignment verification | Restore in Bash using the permanent local authority and exact parent gitlink. |
+| Generated upstream `.opencode` package files observed after the historical classifier was written | Add the narrow ignored-only classification in `CLEAN-D2`; do not classify `.opencode` wholesale. |
+
+### Terminal Subtraction Set
+
+- **None.** Every current cleanup guard, category owner, containment gate, removal route, and root-readiness assertion has a terminal role. No compatibility surface, duplicate producer, obsolete route, or superseded artifact owner is retained by this follow-up.
+
+### Cleanup Follow-Up Acceptance And Proof
+
+- Historical and current category inventories are reconciled by semantic owner rather than file extension.
+- Positive fixtures cover every historical category, top-level/nested `bin` and `obj`, generated ignored upstream `.opencode` package state, and binary files inside admitted owners.
+- Negative fixtures preserve unknown siblings, authored/unignored `.opencode` content, arbitrary binaries outside admitted owners, links, and nested Git metadata.
+- Actual-Git lifecycle proof shows task deinitialization cannot leave the protected root unregistered, misaligned, attached, dirty, or without exact `origin` plus filesystem `local` remotes after successful cleanup.
+- Focused workflow proof, complete Bash workflow harness, Bash parser, ShellCheck, full WSL-native build, canonical fast tests, and the all-slow sidecar-aware suite run on the final candidate. Native PowerShell remains `blocked` by explicit platform scope rather than worked around.
+- Independent hard-risk workflow review covers the complete final candidate before handoff.
+
+### Cleanup Follow-Up Done Ledger
+
+- [x] User outcome and WSL-only validation boundary recorded.
+- [x] Historical PowerShell and current Bash cleanup inventories reviewed comprehensively.
+- [x] Same-mechanism sibling search completed for generated categories, `.opencode`, binary placement, and root-submodule lifecycle.
+- [x] Terminal subtraction set recorded as `none`.
+- [x] Cleanup classifier and protected-root lifecycle repaired.
+- [x] Deterministic positive/negative and lifecycle proof added.
+- [x] Current workflow decision/playbook reconciled.
+- [x] Focused and full WSL-native validation passed or honestly classified.
+- [ ] Required independent hard-risk review completed and admitted findings resolved.
+- [ ] Final task-branch commit created with clean retained worktree state.
+
+### Cleanup Follow-Up Validation Results
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Full actual-Git workflow harness | passed | `bash tests/AgentLocalWorkflow.Tests.sh`: 65 cases/groups, including every historical disposable category, top-level/nested build output, narrow ignored `.opencode` package state, arbitrary-binary/authored-content preservation, link/nested-Git blockers, and root readiness after successful/failed removal. |
+| Bash parser | passed | Five production workflow scripts plus `tests/AgentLocalWorkflow.Tests.sh`. |
+| ShellCheck | passed | Same five production workflow scripts plus the Bash harness. |
+| Full solution build | passed | `dotnet build OpenCodeAvalonia.sln -m:1`: 0 warnings, 0 errors. |
+| Canonical fast suite | passed | `bash scripts/run-fast-tests.sh`: 2,580 passed, 8 skipped, 0 failed; repository watchdog passed. |
+| Sidecar-aware all-slow suite | passed | `bash scripts/run-slow-tests-with-sidecar.sh`: current linux-x64 sidecar provision/verification passed; Runtime 37 and Controls 21 passed, 0 failed; repository watchdog passed. |
+| Diff/Markdown conflict hygiene | passed | `git diff --check` and changed-Markdown conflict-marker scan. |
+| Native `WorkflowScripts.Tests.ps1` | blocked | PowerShell/Windows execution is explicitly excluded in this WSL task; no interop or installation was attempted. Static PowerShell safety/agreement checks remain covered by the Bash harness. |
+| Interactive Windows/UI routes | not run | Operator-owned and unrelated to this workflow-script repair. |
 
 ## Human Decisions
 

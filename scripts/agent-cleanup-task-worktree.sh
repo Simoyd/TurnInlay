@@ -77,11 +77,16 @@ oca_assert_cleanup_artifacts_safe "$task_root" "$submodule_root"
 
 if [ "$had_initialized_submodule" = yes ]; then
   oca_assert_cleanup_operation_state "$task_root"
-  git -C "$task_root" submodule deinit -f -- upstream/opencode
+  if ! git -C "$task_root" submodule deinit -f -- upstream/opencode; then
+    oca_restore_root_upstream_after_cleanup "$dev_root" "$authority" "$current_parent_gitlink"
+    oca_fail "Unable to deinitialize task upstream/opencode; protected-root readiness was restored and task state was retained."
+  fi
+  oca_restore_root_upstream_after_cleanup "$dev_root" "$authority" "$current_parent_gitlink"
 fi
 
 oca_assert_cleanup_operation_state "$task_root"
 if ! git -C "$dev_root" worktree remove "$task_root"; then
+  oca_restore_root_upstream_after_cleanup "$dev_root" "$authority" "$current_parent_gitlink"
   if [ "$had_initialized_submodule" != yes ]; then
     oca_fail "Normal Git worktree removal failed; force is not authorized for this worktree."
   fi
@@ -89,14 +94,17 @@ if ! git -C "$dev_root" worktree remove "$task_root"; then
   oca_assert_registered_worktree_branch "$dev_root" "$task_root" "$task_branch"
   oca_assert_clean "$task_root"
   oca_assert_cleanup_operation_state "$task_root"
-  git -C "$dev_root" worktree remove --force "$task_root" \
-    || oca_fail "The single Git-managed force-removal attempt failed; retain registration and report the blocker."
+  if ! git -C "$dev_root" worktree remove --force "$task_root"; then
+    oca_restore_root_upstream_after_cleanup "$dev_root" "$authority" "$current_parent_gitlink"
+    oca_fail "The single Git-managed force-removal attempt failed; protected-root readiness was restored; retain task registration and report the blocker."
+  fi
 fi
 
 [ ! -e "$task_root" ] || oca_fail "Task worktree path remains after Git removal."
 if git -C "$dev_root" worktree list --porcelain | grep -Fqx "worktree $task_root"; then
   oca_fail "Task worktree registration remains after Git removal."
 fi
+oca_restore_root_upstream_after_cleanup "$dev_root" "$authority" "$current_parent_gitlink"
 git -C "$dev_root" branch -d "$task_branch"
 oca_clear_dev_local_provenance "$dev_root" "$task_branch"
 oca_assert_dev_local_provenance_absent "$dev_root" "$task_branch"

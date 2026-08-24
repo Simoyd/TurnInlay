@@ -80,8 +80,12 @@ create_lifecycle_fixture() {
 
   git init --quiet --initial-branch=main "$lifecycle_seed"
   configure_identity "$lifecycle_seed"
+  mkdir -p -- "$lifecycle_seed/.opencode"
   printf 'B\n' > "$lifecycle_seed/upstream.txt"
-  git -C "$lifecycle_seed" add upstream.txt
+  printf 'node_modules/\n.bun/\n.turbo/\n.cache/\ndist/\n' > "$lifecycle_seed/.gitignore"
+  printf 'node_modules\nplans\npackage.json\nbun.lock\n.gitignore\npackage-lock.json\nreferences/\n' > "$lifecycle_seed/.opencode/.gitignore"
+  git -C "$lifecycle_seed" add upstream.txt .gitignore
+  git -C "$lifecycle_seed" add -f .opencode/.gitignore
   git -C "$lifecycle_seed" commit --quiet -m B
   git clone --quiet --bare "$lifecycle_seed" "$lifecycle_source"
 
@@ -180,8 +184,12 @@ new_fixture() {
   mkdir -p -- "$fixture_root" "$fixture_worktrees" "$fixture_seed"
   git init --quiet --initial-branch=main "$fixture_seed"
   configure_identity "$fixture_seed"
+  mkdir -p -- "$fixture_seed/.opencode"
   printf 'B\n' > "$fixture_seed/upstream.txt"
-  git -C "$fixture_seed" add upstream.txt
+  printf 'node_modules/\n.bun/\n.turbo/\n.cache/\ndist/\n' > "$fixture_seed/.gitignore"
+  printf 'node_modules\nplans\npackage.json\nbun.lock\n.gitignore\npackage-lock.json\nreferences/\n' > "$fixture_seed/.opencode/.gitignore"
+  git -C "$fixture_seed" add upstream.txt .gitignore
+  git -C "$fixture_seed" add -f .opencode/.gitignore
   git -C "$fixture_seed" commit --quiet -m B
   git clone --quiet --bare "$fixture_seed" "$fixture_source"
   fixture_b="$(git -C "$fixture_seed" rev-parse HEAD)"
@@ -1254,6 +1262,167 @@ test_operation_and_artifact_safety() {
   tests_run=$((tests_run + 3))
 }
 
+run_direct_artifact_cleanup() {
+  local root="$1"
+  # The child Bash process, not this harness frame, expands the positional parameters and arrays.
+  # shellcheck disable=SC2016
+  run_in_fixture "$root" bash -c '
+    source "$1"
+    oca_assert_cleanup_artifacts_safe "$2" "$3"
+    oca_remove_known_cleanup_artifacts
+    oca_assert_cleanup_artifacts_safe "$2" "$3"
+    [ "${#OCA_KNOWN_ARTIFACTS[@]}" -eq 0 ]
+  ' _ "$root/scripts/agent-workflow-local.sh" "$root" "$root/upstream/opencode"
+}
+
+test_cleanup_artifact_parity() {
+  local path external output nested
+  local -a generated_paths=(
+    artifacts/cache/deep/item.bin
+    TestResults/results.trx
+    .vs/cache.bin
+    .idea/index.bin
+    coverage/report.bin
+    bin/root-output.dll
+    obj/root-output.bin
+    src/Generated/bin/nested-output.exe
+    tests/Generated/obj/nested-output.pdb
+    upstream/opencode/node_modules/package/index.js
+    upstream/opencode/.bun/cache.bin
+    upstream/opencode/.turbo/cache.bin
+    upstream/opencode/.cache/cache.bin
+    upstream/opencode/dist/cli/bin/opencode
+    upstream/opencode/.opencode/node_modules/@opencode-ai/plugin/index.js
+    upstream/opencode/.opencode/package.json
+    upstream/opencode/.opencode/package-lock.json
+    upstream/opencode/.opencode/bun.lock
+  )
+
+  new_fixture artifact-parity
+  start_fixture_task artifact-parity
+  for path in "${generated_paths[@]}"; do
+    mkdir -p -- "$task_root/${path%/*}"
+    printf 'generated\n' > "$task_root/$path"
+  done
+  run_direct_artifact_cleanup "$task_root"
+  for path in "${generated_paths[@]}"; do
+    test ! -e "$task_root/$path" || fail "known generated artifact remained after cleanup: $path"
+  done
+  test -f "$task_root/upstream/opencode/.opencode/.gitignore" \
+    || fail 'narrow .opencode cleanup removed tracked ignore policy'
+
+  mkdir -p -- "$task_root/data" "$task_root/upstream/opencode/.opencode"
+  printf 'retain\n' > "$task_root/data/manual.bin"
+  printf 'retain\n' > "$task_root/upstream/opencode/.opencode/agent.md"
+  expect_failure 'unknown binary and authored .opencode cleanup' 'Unknown untracked or ignored artifacts' \
+    run_direct_artifact_cleanup "$task_root"
+  test -f "$task_root/data/manual.bin" || fail 'unknown binary was removed'
+  test -f "$task_root/upstream/opencode/.opencode/agent.md" || fail 'authored .opencode content was removed'
+  rm -f -- "$task_root/data/manual.bin" "$task_root/upstream/opencode/.opencode/agent.md"
+  rmdir "$task_root/data"
+  if bash -c 'source "$1"; oca_is_known_disposable_artifact "$2" "??"' _ \
+      "$task_root/scripts/agent-workflow-local.sh" upstream/opencode/.opencode/package.json; then
+    fail 'unignored upstream .opencode package state was classified as disposable'
+  fi
+
+  external="$test_root/artifact-parity-external"
+  mkdir -p -- "$external" "$task_root/bin"
+  printf 'keep\n' > "$external/sentinel"
+  ln -s "$external" "$task_root/bin/external-link"
+  expect_failure 'known artifact descendant symlink cleanup' 'Symbolic-link cleanup' \
+    run_direct_artifact_cleanup "$task_root"
+  test -L "$task_root/bin/external-link" || fail 'known-artifact symlink was removed'
+  test "$(cat "$external/sentinel")" = keep || fail 'known-artifact symlink target was touched'
+  rm -f -- "$task_root/bin/external-link"
+  rmdir "$task_root/bin"
+
+  nested="$task_root/coverage/nested"
+  mkdir -p -- "$nested"
+  git init --quiet --initial-branch=main "$nested"
+  expect_failure 'known artifact nested Git cleanup' 'Nested Git metadata blocks cleanup' \
+    run_direct_artifact_cleanup "$task_root"
+  test -d "$nested/.git" || fail 'nested Git metadata was removed'
+  tests_run=$((tests_run + 4))
+}
+
+install_cleanup_removal_failure_git_wrapper() {
+  local bin="$1"
+  mkdir -p -- "$bin"
+  cat > "$bin/git" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+command_name=''
+skip_next=no
+for argument in "$@"; do
+  if [ "$skip_next" = yes ]; then
+    skip_next=no
+    continue
+  fi
+  case "$argument" in
+    -C|-c|--git-dir|--work-tree) skip_next=yes ;;
+    -*) ;;
+    *) command_name="$argument"; break ;;
+  esac
+done
+if [ "$command_name" = worktree ] && [[ " $* " == *' worktree remove '* ]]; then
+  printf 'Injected worktree removal failure.\n' >&2
+  exit 96
+fi
+exec "$OCA_REAL_GIT" "$@"
+EOF
+  chmod +x "$bin/git"
+}
+
+assert_fixture_root_upstream_ready() {
+  local label="$1" expected status remotes
+  expected="$(git -C "$fixture_root" rev-parse HEAD:upstream/opencode)"
+  test -e "$fixture_root/upstream/opencode/.git" || fail "$label left root submodule uninitialized"
+  status="$(git -C "$fixture_root" submodule status upstream/opencode)"
+  case "$status" in ' '*) ;; *) fail "$label left root submodule unregistered: $status" ;; esac
+  test "$(git -C "$fixture_root/upstream/opencode" rev-parse HEAD)" = "$expected" \
+    || fail "$label left root submodule misaligned"
+  if git -C "$fixture_root/upstream/opencode" symbolic-ref -q HEAD >/dev/null 2>&1; then
+    fail "$label left root submodule attached"
+  fi
+  remotes="$(git -C "$fixture_root/upstream/opencode" remote)"
+  test "$remotes" = $'local\norigin' || fail "$label left malformed root remotes: $remotes"
+  test -z "$(git -C "$fixture_root" status --short --ignore-submodules=none)" \
+    || fail "$label left protected root dirty"
+}
+
+test_cleanup_root_postcondition() {
+  local removal_wrapper output
+
+  new_fixture cleanup-root-success
+  start_fixture_task cleanup-root-success
+  commit_parent_change "$task_root" cleanup-root-success
+  close_fixture_task "$task_root"
+  run_in_fixture "$fixture_root" bash scripts/agent-cleanup-task-worktree.sh \
+    "$task_root" ai/cleanup-root-success >/dev/null
+  assert_fixture_root_upstream_ready 'successful cleanup'
+
+  new_fixture cleanup-root-removal-failure
+  start_fixture_task cleanup-root-removal-failure
+  commit_parent_change "$task_root" cleanup-root-removal-failure
+  close_fixture_task "$task_root"
+  removal_wrapper="$test_root/cleanup-removal-failure-git"
+  install_cleanup_removal_failure_git_wrapper "$removal_wrapper"
+  output=''
+  if output="$(cd "$fixture_root" && env \
+      PATH="$removal_wrapper:$PATH" OCA_REAL_GIT="$(command -v git)" \
+      bash scripts/agent-cleanup-task-worktree.sh "$task_root" ai/cleanup-root-removal-failure 2>&1)"; then
+    fail 'injected cleanup worktree removal failure unexpectedly succeeded'
+  fi
+  case "$output" in *'single Git-managed force-removal attempt failed'*) ;;
+    *) fail "injected cleanup removal reported the wrong blocker: $output" ;;
+  esac
+  assert_fixture_root_upstream_ready 'failed cleanup removal'
+  test -d "$task_root" || fail 'failed cleanup removal deleted task path'
+  git -C "$fixture_root" worktree list --porcelain | grep -Fqx "worktree $task_root" \
+    || fail 'failed cleanup removal deleted task registration'
+  tests_run=$((tests_run + 2))
+}
+
 if [ "${1:-}" = --parent-retry-focused-only ]; then
   test_parent_pending_completion_lifetime
   printf 'Focused parent retry lifetime checks passed (%d cases/groups).\n' "$tests_run"
@@ -1278,6 +1447,8 @@ test_upstream_final_transition_authentication
 test_root_recovery_and_cleanup
 test_cleanup_negative_gate_preservation
 test_operation_and_artifact_safety
+test_cleanup_artifact_parity
+test_cleanup_root_postcondition
 
 python3 - "$repo_root" <<'PY'
 import pathlib
@@ -1314,12 +1485,27 @@ ordered = [
     'oca_remove_live_smoke_evidence "$task_root"',
     'oca_remove_known_cleanup_artifacts',
     'submodule deinit -f -- upstream/opencode',
+    'oca_restore_root_upstream_after_cleanup "$dev_root" "$authority" "$current_parent_gitlink"',
     'worktree remove "$task_root"',
     'branch -d "$task_branch"',
 ]
-positions = [cleanup.find(value) for value in ordered]
-if -1 in positions or positions != sorted(positions):
+positions = []
+cursor = 0
+for value in ordered:
+    position = cleanup.find(value, cursor)
+    positions.append(position)
+    if position >= 0:
+        cursor = position + len(value)
+if -1 in positions:
     raise SystemExit(f"Cleanup destructive ordering changed: {positions!r}")
+final_root_repair = cleanup.rfind(
+    'oca_restore_root_upstream_after_cleanup "$dev_root" "$authority" "$current_parent_gitlink"'
+)
+branch_delete = cleanup.find('branch -d "$task_branch"')
+if final_root_repair < positions[-2] or branch_delete < final_root_repair:
+    raise SystemExit(
+        f"Cleanup final root-repair ordering changed: {final_root_repair}, {branch_delete}"
+    )
 for relative in (
     "scripts/agent-merge-to-dev.ps1",
     "scripts/agent-merge-to-dev-fastpath.ps1",
