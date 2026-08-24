@@ -573,6 +573,43 @@ oca_collect_changed_outgoing_gitlinks() {
   done < <(git -C "$root" rev-list --reverse "$base..$tip")
 }
 
+oca_preceding_gitlink_for_final_transition() {
+  local root="$1" base="$2" tip="$3" final="$4" commit selected
+  while IFS= read -r commit; do
+    [ -n "$commit" ] || continue
+    selected="$(oca_gitlink_at "$root" "$commit")"
+    [ -n "$selected" ] \
+      || oca_fail "First-parent task commit $commit removes or malforms upstream/opencode."
+    if [ "$selected" != "$final" ]; then
+      printf '%s\n' "$selected"
+      return 0
+    fi
+  done < <(git -C "$root" rev-list --first-parent "$base..$tip")
+  selected="$(oca_gitlink_at "$root" "$base")"
+  [ -n "$selected" ] \
+    || oca_fail "Outgoing-history base does not select upstream/opencode."
+  if [ "$selected" != "$final" ]; then
+    printf '%s\n' "$selected"
+    return 0
+  fi
+  return 1
+}
+
+oca_assert_exact_final_upstream_divergence_merge() {
+  local submodule_root="$1" final="$2" preceding="$3" authority_tip="$4"
+  local -a parents=()
+  if git -C "$submodule_root" merge-base --is-ancestor "$preceding" "$authority_tip" \
+    || git -C "$submodule_root" merge-base --is-ancestor "$authority_tip" "$preceding"; then
+    return 0
+  fi
+  read -r -a parents <<< "$(git -C "$submodule_root" rev-list --parents -n 1 "$final")"
+  if [ "${#parents[@]}" -ne 3 ] \
+    || [ "${parents[1]:-}" != "$preceding" ] \
+    || [ "${parents[2]:-}" != "$authority_tip" ]; then
+    oca_fail "Final upstream gitlink must be the exact two-parent divergence merge with the immediately preceding task gitlink first and frozen permanent upstream dev_local second."
+  fi
+}
+
 oca_initialize_task_upstream_submodule() {
   local task_root="$1" authority="$2" selected="$3"
   local submodule_root="$task_root/upstream/opencode"

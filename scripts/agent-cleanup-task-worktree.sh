@@ -27,7 +27,6 @@ oca_assert_no_upstream "$task_root" "$task_branch"
 
 oca_acquire_lock "$dev_root"
 oca_assert_registered_worktree_branch "$dev_root" "$task_root" "$task_branch"
-oca_assert_tracked_clean "$task_root"
 task_tip="$(git -C "$task_root" rev-parse HEAD)"
 git -C "$dev_root" merge-base --is-ancestor "$task_tip" dev_local \
   || oca_fail "Task tip is not contained by local dev_local."
@@ -63,6 +62,7 @@ if [ -e "$task_root/upstream/opencode/.git" ]; then
   oca_assert_exact_commit_identity "$submodule_root" "$submodule_head" \
     "Initialized upstream/opencode HEAD"
   oca_assert_local_upstream_contains "$authority" "$submodule_head"
+  oca_assert_tracked_clean "$task_root"
 else
   oca_fail "Task upstream/opencode is not initialized; retain the worktree because task-owned upstream branch containment cannot be proven."
 fi

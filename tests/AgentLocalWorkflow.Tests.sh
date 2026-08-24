@@ -2,8 +2,8 @@
 set -euo pipefail
 
 repo_root="$(cd -- "${BASH_SOURCE[0]%/*}/.." && pwd)"
-if [ "$#" -gt 1 ] || { [ "$#" -eq 1 ] && [ "$1" != --early-falsifier-only ]; }; then
-  printf 'Usage: bash tests/AgentLocalWorkflow.Tests.sh [--early-falsifier-only]\n' >&2
+if [ "$#" -gt 1 ] || { [ "$#" -eq 1 ] && [ "$1" != --early-falsifier-only ] && [ "$1" != --repair-focused-only ]; }; then
+  printf 'Usage: bash tests/AgentLocalWorkflow.Tests.sh [--early-falsifier-only|--repair-focused-only]\n' >&2
   exit 2
 fi
 
@@ -146,10 +146,12 @@ run_earliest_offline_lifecycle() {
   tests_run=$((tests_run + 1))
 }
 
-run_earliest_offline_lifecycle
-printf 'Earliest offline lifecycle falsifier passed (%d case).\n' "$tests_run"
+if [ "${1:-}" != --repair-focused-only ]; then
+  run_earliest_offline_lifecycle
+  printf 'Earliest offline lifecycle falsifier passed (%d case).\n' "$tests_run"
+fi
 
-if [ "$#" -eq 1 ]; then
+if [ "${1:-}" = --early-falsifier-only ]; then
   exit 0
 fi
 
@@ -352,6 +354,150 @@ test_registered_rollback_shape_matrix() {
   tests_run=$((tests_run + 6))
 }
 
+install_allocation_failure_git_wrapper() {
+  local bin="$1"
+  mkdir -p -- "$bin"
+  cat > "$bin/git" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+command_name=''
+skip_next=no
+for argument in "$@"; do
+  if [ "$skip_next" = yes ]; then
+    skip_next=no
+    continue
+  fi
+  case "$argument" in
+    -C|-c|--git-dir|--work-tree) skip_next=yes ;;
+    -*) ;;
+    *) command_name="$argument"; break ;;
+  esac
+done
+if [ "$command_name" = worktree ] && [[ " $* " == *' worktree add '* ]] \
+  && [ "${OCA_ALLOCATION_FAILURE_MODE:-}" != linked ]; then
+  case "${OCA_ALLOCATION_FAILURE_MODE:-}" in
+    pre)
+      "$OCA_REAL_GIT" -C "$OCA_FAILURE_COORDINATOR" branch "$OCA_FAILURE_BRANCH" "$OCA_FAILURE_BASE"
+      mkdir "$OCA_FAILURE_TARGET"
+      printf 'owned partial allocation\n' > "$OCA_FAILURE_TARGET/owned-sentinel"
+      exit 88
+      ;;
+    post)
+      "$OCA_REAL_GIT" "$@"
+      exit 89
+      ;;
+    ambiguous)
+      "$OCA_REAL_GIT" -C "$OCA_FAILURE_COORDINATOR" worktree add -b "$OCA_FAILURE_BRANCH" \
+        "$OCA_FAILURE_OTHER_TARGET" "$OCA_FAILURE_BASE"
+      mkdir "$OCA_FAILURE_TARGET"
+      printf 'ambiguous target\n' > "$OCA_FAILURE_TARGET/ambiguous-sentinel"
+      exit 90
+      ;;
+  esac
+fi
+if [ "$command_name" = submodule ] && [[ " $* " == *' submodule update '* ]] \
+  && [ "${OCA_ALLOCATION_FAILURE_MODE:-}" = linked ]; then
+  "$OCA_REAL_GIT" "$@"
+  mv -- "$OCA_FAILURE_TARGET/upstream/opencode/.git" "$OCA_FAILURE_SAVED_GITFILE"
+  printf 'external identity\n' > "$OCA_FAILURE_EXTERNAL_IDENTITY"
+  ln -s "$OCA_FAILURE_EXTERNAL_IDENTITY" "$OCA_FAILURE_TARGET/upstream/opencode/.git"
+  exit 91
+fi
+exec "$OCA_REAL_GIT" "$@"
+EOF
+  chmod +x "$bin/git"
+}
+
+test_production_entry_allocation_rollbacks() {
+  local mode slug branch target base wrapper root_before authority_before unrelated unrelated_path
+  local other_target output external_identity saved_gitfile
+  new_fixture entry-rollback
+  wrapper="$test_root/allocation-failure-git"
+  install_allocation_failure_git_wrapper "$wrapper"
+  base="$(git -C "$fixture_root" rev-parse dev_local)"
+  root_before="$base"
+  authority_before="$(git -C "$fixture_authority" rev-parse refs/heads/dev_local)"
+  unrelated=rollback-unrelated
+  unrelated_path="$fixture_worktrees/OpenCodeAvalonia-$unrelated"
+  git -C "$fixture_root" worktree add --quiet -b "ai/$unrelated" "$unrelated_path" dev_local
+
+  for mode in pre post; do
+    slug="entry-$mode"
+    branch="ai/$slug"
+    target="$fixture_worktrees/OpenCodeAvalonia-$slug"
+    output=''
+    if output="$(cd "$fixture_root" && env \
+        PATH="$wrapper:$PATH" OCA_REAL_GIT="$(command -v git)" \
+        OCA_ALLOCATION_FAILURE_MODE="$mode" OCA_FAILURE_COORDINATOR="$fixture_root" \
+        OCA_FAILURE_BRANCH="$branch" OCA_FAILURE_BASE="$base" OCA_FAILURE_TARGET="$target" \
+        bash scripts/agent-start-task-worktree.sh "$slug" "$fixture_worktrees" 2>&1)"; then
+      fail "production entry $mode-registration failure unexpectedly succeeded"
+    fi
+    case "$output" in *'exact partial allocation rollback succeeded'*|*'exact registered allocation rollback succeeded'*) ;;
+      *) fail "production entry $mode-registration rollback reported the wrong result: $output" ;;
+    esac
+    test ! -e "$target" || fail "production entry $mode-registration rollback retained target"
+    git -C "$fixture_root" worktree list --porcelain | grep -Fqx "worktree $target" \
+      && fail "production entry $mode-registration rollback retained registration"
+    git -C "$fixture_root" show-ref --verify --quiet "refs/heads/$branch" \
+      && fail "production entry $mode-registration rollback retained branch"
+    for field in base verified pending-task pending-dev; do
+      git -C "$fixture_root" config --get-all "branch.$branch.oca-dev-local-$field" >/dev/null 2>&1 \
+        && fail "production entry $mode-registration rollback retained $field provenance"
+    done
+    test "$(git -C "$fixture_root" rev-parse dev_local)" = "$root_before" || fail 'allocation rollback advanced dev_local'
+    test "$(git -C "$fixture_authority" rev-parse refs/heads/dev_local)" = "$authority_before" || fail 'allocation rollback advanced upstream authority'
+    git -C "$fixture_root" worktree list --porcelain | grep -Fqx "worktree $unrelated_path" \
+      || fail 'allocation rollback removed unrelated registration'
+  done
+
+  slug=entry-ambiguous
+  branch="ai/$slug"
+  target="$fixture_worktrees/OpenCodeAvalonia-$slug"
+  other_target="$fixture_worktrees/OpenCodeAvalonia-entry-ambiguous-linked"
+  expect_failure 'production entry ambiguous registration' 'ambiguous worktree registration' \
+    env PATH="$wrapper:$PATH" OCA_REAL_GIT="$(command -v git)" \
+      OCA_ALLOCATION_FAILURE_MODE=ambiguous OCA_FAILURE_COORDINATOR="$fixture_root" \
+      OCA_FAILURE_BRANCH="$branch" OCA_FAILURE_BASE="$base" OCA_FAILURE_TARGET="$target" \
+      OCA_FAILURE_OTHER_TARGET="$other_target" \
+      bash -c "cd \"\$1\" && bash scripts/agent-start-task-worktree.sh \"\$2\" \"\$3\"" _ \
+      "$fixture_root" "$slug" "$fixture_worktrees"
+  test -f "$target/ambiguous-sentinel" || fail 'ambiguous production-entry target was not retained'
+  test -d "$other_target" || fail 'ambiguous linked registration path was not retained'
+  git -C "$fixture_root" worktree list --porcelain | grep -Fqx "worktree $other_target" \
+    || fail 'ambiguous production-entry registration was removed'
+  git -C "$fixture_root" show-ref --verify --quiet "refs/heads/$branch" \
+    || fail 'ambiguous production-entry branch was removed'
+  git -C "$fixture_root" config --get-all "branch.$branch.oca-dev-local-base" >/dev/null 2>&1 \
+    && fail 'ambiguous production-entry failure created provenance'
+
+  slug=entry-linked
+  branch="ai/$slug"
+  target="$fixture_worktrees/OpenCodeAvalonia-$slug"
+  external_identity="$test_root/entry-linked-external-identity"
+  saved_gitfile="$test_root/entry-linked-saved-gitfile"
+  expect_failure 'production entry linked submodule identity' 'linked upstream/opencode Git identity' \
+    env PATH="$wrapper:$PATH" OCA_REAL_GIT="$(command -v git)" \
+      OCA_ALLOCATION_FAILURE_MODE=linked OCA_FAILURE_COORDINATOR="$fixture_root" \
+      OCA_FAILURE_BRANCH="$branch" OCA_FAILURE_BASE="$base" OCA_FAILURE_TARGET="$target" \
+      OCA_FAILURE_EXTERNAL_IDENTITY="$external_identity" OCA_FAILURE_SAVED_GITFILE="$saved_gitfile" \
+      bash -c "cd \"\$1\" && bash scripts/agent-start-task-worktree.sh \"\$2\" \"\$3\"" _ \
+      "$fixture_root" "$slug" "$fixture_worktrees"
+  test -L "$target/upstream/opencode/.git" || fail 'linked production-entry identity was not retained'
+  test "$(cat "$external_identity")" = 'external identity' || fail 'linked production-entry external identity was touched'
+  git -C "$fixture_root" worktree list --porcelain | grep -Fqx "worktree $target" \
+    || fail 'linked production-entry registration was removed'
+  git -C "$fixture_root" show-ref --verify --quiet "refs/heads/$branch" \
+    || fail 'linked production-entry branch was removed'
+  git -C "$fixture_root" config --get-all "branch.$branch.oca-dev-local-base" >/dev/null 2>&1 \
+    && fail 'linked production-entry failure created provenance'
+  test "$(git -C "$fixture_root" rev-parse dev_local)" = "$root_before" || fail 'fail-closed allocation advanced dev_local'
+  test "$(git -C "$fixture_authority" rev-parse refs/heads/dev_local)" = "$authority_before" || fail 'fail-closed allocation advanced upstream authority'
+  git -C "$fixture_root" worktree list --porcelain | grep -Fqx "worktree $unrelated_path" \
+    || fail 'fail-closed allocation removed unrelated registration'
+  tests_run=$((tests_run + 4))
+}
+
 commit_parent_change() {
   local root="$1" name="$2"
   printf '%s\n' "$name" > "$root/$name.txt"
@@ -360,7 +506,7 @@ commit_parent_change() {
 }
 
 test_closeout_paths_and_failures() {
-  local authority_before root_before old first_parent second_parent upstream_tip parent_tip x_tip first_outgoing second_outgoing missing
+  local authority_before root_before old first_parent second_parent upstream_tip parent_tip first_outgoing second_outgoing missing
   new_fixture closeout
   authority_before="$(git -C "$fixture_authority" rev-parse refs/heads/dev_local)"
 
@@ -457,16 +603,128 @@ test_closeout_paths_and_failures() {
   printf 'orphan\n' > "$task_root/upstream/opencode/orphan.txt"
   git -C "$task_root/upstream/opencode" add orphan.txt
   git -C "$task_root/upstream/opencode" commit --quiet -m orphan
-  x_tip="$(git -C "$task_root/upstream/opencode" rev-parse HEAD)"
   git -C "$task_root" add upstream/opencode
   git -C "$task_root" commit --quiet -m 'select orphan'
   git -C "$task_root/upstream/opencode" switch --quiet -c final-upstream "$(git -C "$fixture_authority" rev-parse refs/heads/dev_local)"
   git -C "$task_root" add upstream/opencode
   git -C "$task_root" commit --quiet -m 'restore authority tip'
-  expect_failure 'uncontained outgoing gitlink' "does not retain outgoing gitlink $x_tip" \
+  expect_failure 'uncontained outgoing gitlink' 'exact two-parent divergence merge' \
     run_in_fixture "$task_root" bash scripts/agent-closeout-dev-local.sh --validation-evidence broad-fixture
   test "$(git -C "$fixture_root" rev-parse dev_local)" = "$root_before" || fail 'uncontained outgoing gitlink advanced parent'
 
+  tests_run=$((tests_run + 7))
+}
+
+commit_upstream_shape() {
+  local root="$1" tree="$2" message="$3"
+  shift 3
+  local -a parent_args=()
+  while [ "$#" -gt 0 ]; do
+    parent_args+=(-p "$1")
+    shift
+  done
+  printf '%s\n' "$message" | git -C "$root" commit-tree "$tree" "${parent_args[@]}"
+}
+
+test_upstream_final_transition_authentication() {
+  local shape upstream_branch authority_tip task_upstream final extra exact_merge root_before task_tip
+  local provenance_base provenance_verified output
+  local -a parents=()
+  for shape in normal reversed wrong-first wrong-second octopus replacement hidden-post-merge; do
+    new_fixture "transition-$shape"
+    git -C "$fixture_root/upstream/opencode" switch --quiet -c authority-advance "$fixture_b"
+    printf '%s\n' "$shape authority" > "$fixture_root/upstream/opencode/authority-$shape.txt"
+    git -C "$fixture_root/upstream/opencode" add "authority-$shape.txt"
+    git -C "$fixture_root/upstream/opencode" commit --quiet -m "$shape-authority"
+    git -C "$fixture_root/upstream/opencode" push --quiet local 'HEAD:refs/heads/dev_local'
+    authority_tip="$(git -C "$fixture_authority" rev-parse refs/heads/dev_local)"
+    git -C "$fixture_root/upstream/opencode" checkout --quiet --detach "$fixture_b"
+
+    start_fixture_task "transition-$shape"
+    upstream_branch="transition-$shape"
+    [ "$shape" != hidden-post-merge ] || upstream_branch=transition-hidden
+    git -C "$task_root/upstream/opencode" switch --quiet -c "$upstream_branch" "$fixture_b"
+    printf '%s\n' "$shape task" > "$task_root/upstream/opencode/task-$shape.txt"
+    git -C "$task_root/upstream/opencode" add "task-$shape.txt"
+    git -C "$task_root/upstream/opencode" commit --quiet -m "$shape-task"
+    task_upstream="$(git -C "$task_root/upstream/opencode" rev-parse HEAD)"
+    git -C "$task_root" add upstream/opencode
+    git -C "$task_root" commit --quiet -m "select $shape task upstream"
+    run_in_fixture "$task_root" bash scripts/agent-closeout-dev-local.sh --prepare-divergence >/dev/null
+    test "$(git -C "$task_root/upstream/opencode" rev-parse MERGE_HEAD)" = "$authority_tip" \
+      || fail "$shape preparation did not select frozen authority as MERGE_HEAD"
+
+    if [ "$shape" = normal ]; then
+      git -C "$task_root/upstream/opencode" commit --quiet -m 'exact prepared upstream merge'
+      final="$(git -C "$task_root/upstream/opencode" rev-parse HEAD)"
+    else
+      git -C "$task_root/upstream/opencode" merge --abort
+      case "$shape" in
+        reversed)
+          final="$(commit_upstream_shape "$task_root/upstream/opencode" "$task_upstream^{tree}" reversed "$authority_tip" "$task_upstream")"
+          ;;
+        wrong-first)
+          extra="$(commit_upstream_shape "$task_root/upstream/opencode" "$task_upstream^{tree}" wrong-first-parent "$task_upstream")"
+          final="$(commit_upstream_shape "$task_root/upstream/opencode" "$extra^{tree}" wrong-first-final "$extra" "$authority_tip")"
+          ;;
+        wrong-second)
+          extra="$(commit_upstream_shape "$task_root/upstream/opencode" "$authority_tip^{tree}" wrong-second-parent "$authority_tip")"
+          final="$(commit_upstream_shape "$task_root/upstream/opencode" "$task_upstream^{tree}" wrong-second-final "$task_upstream" "$extra")"
+          ;;
+        octopus)
+          extra="$(commit_upstream_shape "$task_root/upstream/opencode" "$fixture_b^{tree}" octopus-extra "$fixture_b")"
+          final="$(commit_upstream_shape "$task_root/upstream/opencode" "$task_upstream^{tree}" octopus-final "$task_upstream" "$authority_tip" "$extra")"
+          ;;
+        replacement)
+          final="$(commit_upstream_shape "$task_root/upstream/opencode" "$task_upstream^{tree}" replacement-final "$task_upstream")"
+          ;;
+        hidden-post-merge)
+          exact_merge="$(commit_upstream_shape "$task_root/upstream/opencode" "$task_upstream^{tree}" hidden-exact-merge "$task_upstream" "$authority_tip")"
+          final="$(commit_upstream_shape "$task_root/upstream/opencode" "$exact_merge^{tree}" hidden-post-merge "$exact_merge")"
+          ;;
+      esac
+      git -C "$task_root/upstream/opencode" reset --hard --quiet "$final"
+    fi
+    git -C "$task_root" add upstream/opencode
+    git -C "$task_root" commit --quiet -m "select $shape final upstream"
+    task_tip="$(git -C "$task_root" rev-parse HEAD)"
+    root_before="$(git -C "$fixture_root" rev-parse dev_local)"
+    provenance_base="$(git -C "$task_root" config --get "branch.ai/transition-$shape.oca-dev-local-base")"
+    provenance_verified="$(git -C "$task_root" config --get "branch.ai/transition-$shape.oca-dev-local-verified")"
+    if [ "$shape" = normal ]; then
+      close_fixture_task "$task_root"
+      test "$(git -C "$fixture_authority" rev-parse refs/heads/dev_local)" = "$final" \
+        || fail 'exact prepared upstream merge did not advance upstream authority'
+      test "$(git -C "$fixture_root" rev-parse dev_local)" = "$task_tip" \
+        || fail 'exact prepared upstream merge did not advance parent authority'
+      read -r -a parents <<< "$(git -C "$task_root/upstream/opencode" rev-list --parents -n 1 "$final")"
+      if [ "${#parents[@]}" -ne 3 ] || [ "${parents[1]}" != "$task_upstream" ] || [ "${parents[2]}" != "$authority_tip" ]; then
+        fail 'accepted prepared upstream merge lacks exact task-first/authority-second parents'
+      fi
+    else
+      output=''
+      if output="$(run_in_fixture "$task_root" bash scripts/agent-closeout-dev-local.sh --validation-evidence adversarial-transition 2>&1)"; then
+        fail "$shape substituted upstream final unexpectedly closed out"
+      fi
+      case "$output" in *'exact two-parent divergence merge with the immediately preceding task gitlink first and frozen permanent upstream dev_local second'*) ;;
+        *) fail "$shape substituted upstream final reported the wrong blocker: $output" ;;
+      esac
+      test "$(git -C "$fixture_authority" rev-parse refs/heads/dev_local)" = "$authority_tip" \
+        || fail "$shape substituted upstream final advanced upstream authority"
+      test "$(git -C "$fixture_root" rev-parse dev_local)" = "$root_before" \
+        || fail "$shape substituted upstream final advanced parent authority"
+      test "$(git -C "$task_root" rev-parse HEAD)" = "$task_tip" \
+        || fail "$shape rejection moved task parent tip"
+      test "$(git -C "$task_root/upstream/opencode" rev-parse HEAD)" = "$final" \
+        || fail "$shape rejection moved task upstream tip"
+      git -C "$fixture_root" worktree list --porcelain | grep -Fqx "worktree $task_root" \
+        || fail "$shape rejection removed task registration"
+      test "$(git -C "$task_root" config --get "branch.ai/transition-$shape.oca-dev-local-base")" = "$provenance_base" \
+        || fail "$shape rejection changed base provenance"
+      test "$(git -C "$task_root" config --get "branch.ai/transition-$shape.oca-dev-local-verified")" = "$provenance_verified" \
+        || fail "$shape rejection changed verified provenance"
+    fi
+  done
   tests_run=$((tests_run + 7))
 }
 
@@ -532,6 +790,179 @@ test_root_recovery_and_cleanup() {
   tests_run=$((tests_run + 4))
 }
 
+start_cleanup_preservation_case() {
+  local name="$1"
+  new_fixture "cleanup-gate-$name"
+  cleanup_unrelated_slug="cleanup-$name-unrelated"
+  start_fixture_task "$cleanup_unrelated_slug"
+  cleanup_unrelated_root="$task_root"
+  cleanup_slug="cleanup-$name-target"
+  start_fixture_task "$cleanup_slug"
+  cleanup_target_root="$task_root"
+  mkdir -p -- "$cleanup_target_root/artifacts"
+  printf 'retain %s\n' "$name" > "$cleanup_target_root/artifacts/retained-sentinel"
+}
+
+capture_cleanup_preservation_state() {
+  cleanup_task_tip="$(git -C "$cleanup_target_root" rev-parse HEAD)"
+  cleanup_branch_tip="$(git -C "$fixture_root" rev-parse "refs/heads/ai/$cleanup_slug")"
+  cleanup_root_tip="$(git -C "$fixture_root" rev-parse dev_local)"
+  cleanup_submodule_head="$(git -C "$cleanup_target_root/upstream/opencode" rev-parse HEAD)"
+  cleanup_provenance_base="$(git -C "$cleanup_target_root" config --get "branch.ai/$cleanup_slug.oca-dev-local-base" 2>/dev/null || true)"
+  cleanup_provenance_verified="$(git -C "$cleanup_target_root" config --get "branch.ai/$cleanup_slug.oca-dev-local-verified" 2>/dev/null || true)"
+  cleanup_provenance_pending_task="$(git -C "$cleanup_target_root" config --get "branch.ai/$cleanup_slug.oca-dev-local-pending-task" 2>/dev/null || true)"
+  cleanup_provenance_pending_dev="$(git -C "$cleanup_target_root" config --get "branch.ai/$cleanup_slug.oca-dev-local-pending-dev" 2>/dev/null || true)"
+}
+
+assert_cleanup_preservation_state() {
+  local label="$1" authority_path="${2:-$fixture_authority}" expected_authority_tip="${3:-}"
+  test -d "$cleanup_target_root" || fail "$label removed task path"
+  test -f "$cleanup_target_root/artifacts/retained-sentinel" || fail "$label removed retained artifacts"
+  git -C "$fixture_root" worktree list --porcelain | grep -Fqx "worktree $cleanup_target_root" \
+    || fail "$label removed task registration"
+  git -C "$fixture_root" show-ref --verify --quiet "refs/heads/ai/$cleanup_slug" \
+    || fail "$label removed task branch"
+  test "$(git -C "$fixture_root" rev-parse "refs/heads/ai/$cleanup_slug")" = "$cleanup_branch_tip" \
+    || fail "$label moved task branch"
+  test "$(git -C "$cleanup_target_root" rev-parse HEAD)" = "$cleanup_task_tip" \
+    || fail "$label moved task HEAD"
+  test "$(git -C "$cleanup_target_root/upstream/opencode" rev-parse HEAD)" = "$cleanup_submodule_head" \
+    || fail "$label moved initialized upstream HEAD"
+  test "$(git -C "$fixture_root" rev-parse dev_local)" = "$cleanup_root_tip" \
+    || fail "$label moved parent authority"
+  test "$(git -C "$cleanup_target_root" config --get "branch.ai/$cleanup_slug.oca-dev-local-base" 2>/dev/null || true)" = "$cleanup_provenance_base" \
+    || fail "$label changed base provenance"
+  test "$(git -C "$cleanup_target_root" config --get "branch.ai/$cleanup_slug.oca-dev-local-verified" 2>/dev/null || true)" = "$cleanup_provenance_verified" \
+    || fail "$label changed verified provenance"
+  test "$(git -C "$cleanup_target_root" config --get "branch.ai/$cleanup_slug.oca-dev-local-pending-task" 2>/dev/null || true)" = "$cleanup_provenance_pending_task" \
+    || fail "$label changed pending-task provenance"
+  test "$(git -C "$cleanup_target_root" config --get "branch.ai/$cleanup_slug.oca-dev-local-pending-dev" 2>/dev/null || true)" = "$cleanup_provenance_pending_dev" \
+    || fail "$label changed pending-dev provenance"
+  test -d "$cleanup_unrelated_root" || fail "$label removed unrelated worktree path"
+  git -C "$fixture_root" worktree list --porcelain | grep -Fqx "worktree $cleanup_unrelated_root" \
+    || fail "$label removed unrelated registration"
+  test -d "$authority_path" || fail "$label removed retained permanent authority"
+  if [ -n "$expected_authority_tip" ]; then
+    test "$(git -C "$authority_path" rev-parse refs/heads/dev_local)" = "$expected_authority_tip" \
+      || fail "$label moved retained permanent authority"
+  fi
+}
+
+test_cleanup_negative_gate_preservation() {
+  local authority_tip backup malformed_remote orphan branch output
+
+  start_cleanup_preservation_case root-readiness
+  git -C "$cleanup_target_root/upstream/opencode" switch --quiet -c cleanup-root-upstream
+  printf 'root readiness\n' > "$cleanup_target_root/upstream/opencode/root-readiness.txt"
+  git -C "$cleanup_target_root/upstream/opencode" add root-readiness.txt
+  git -C "$cleanup_target_root/upstream/opencode" commit --quiet -m root-readiness
+  git -C "$cleanup_target_root" add upstream/opencode
+  git -C "$cleanup_target_root" commit --quiet -m 'select root-readiness upstream'
+  close_fixture_task "$cleanup_target_root"
+  git -C "$fixture_root/upstream/opencode" checkout --quiet --detach "$fixture_b"
+  authority_tip="$(git -C "$fixture_authority" rev-parse refs/heads/dev_local)"
+  capture_cleanup_preservation_state
+  expect_failure 'cleanup root readiness' 'Worktree is not clean' \
+    run_in_fixture "$fixture_root" bash scripts/agent-cleanup-task-worktree.sh "$cleanup_target_root" "ai/$cleanup_slug"
+  assert_cleanup_preservation_state 'cleanup root readiness' "$fixture_authority" "$authority_tip"
+
+  start_cleanup_preservation_case missing-authority
+  commit_parent_change "$cleanup_target_root" cleanup-missing-authority
+  close_fixture_task "$cleanup_target_root"
+  authority_tip="$(git -C "$fixture_authority" rev-parse refs/heads/dev_local)"
+  backup="$fixture_authority.missing-retained"
+  mv -- "$fixture_authority" "$backup"
+  capture_cleanup_preservation_state
+  expect_failure 'cleanup missing authority' 'Canonical local upstream authority is missing' \
+    run_in_fixture "$fixture_root" bash scripts/agent-cleanup-task-worktree.sh "$cleanup_target_root" "ai/$cleanup_slug"
+  assert_cleanup_preservation_state 'cleanup missing authority' "$backup" "$authority_tip"
+
+  start_cleanup_preservation_case malformed-authority
+  commit_parent_change "$cleanup_target_root" cleanup-malformed-authority
+  close_fixture_task "$cleanup_target_root"
+  authority_tip="$(git -C "$fixture_authority" rev-parse refs/heads/dev_local)"
+  git -C "$fixture_authority" remote add unexpected https://example.invalid/never-used.git
+  capture_cleanup_preservation_state
+  expect_failure 'cleanup malformed authority' 'must not configure any remote' \
+    run_in_fixture "$fixture_root" bash scripts/agent-cleanup-task-worktree.sh "$cleanup_target_root" "ai/$cleanup_slug"
+  assert_cleanup_preservation_state 'cleanup malformed authority' "$fixture_authority" "$authority_tip"
+  test "$(git -C "$fixture_authority" remote)" = unexpected || fail 'cleanup repaired malformed authority implicitly'
+
+  start_cleanup_preservation_case final-uncontained
+  git -C "$cleanup_target_root/upstream/opencode" switch --quiet -c cleanup-final-uncontained
+  printf 'final uncontained\n' > "$cleanup_target_root/upstream/opencode/final-uncontained.txt"
+  git -C "$cleanup_target_root/upstream/opencode" add final-uncontained.txt
+  git -C "$cleanup_target_root/upstream/opencode" commit --quiet -m final-uncontained
+  orphan="$(git -C "$cleanup_target_root/upstream/opencode" rev-parse HEAD)"
+  git -C "$cleanup_target_root" add upstream/opencode
+  git -C "$cleanup_target_root" commit --quiet -m 'select final uncontained'
+  git -C "$fixture_root" merge --quiet --ff-only "ai/$cleanup_slug"
+  git -C "$fixture_root" update-index --cacheinfo "160000,$fixture_b,upstream/opencode"
+  git -C "$fixture_root" commit --quiet -m 'restore contained root gitlink'
+  git -C "$fixture_root/upstream/opencode" checkout --quiet --detach "$fixture_b"
+  git -C "$fixture_authority" -c protocol.file.allow=always fetch --quiet \
+    "$cleanup_target_root/upstream/opencode" "$orphan"
+  authority_tip="$(git -C "$fixture_authority" rev-parse refs/heads/dev_local)"
+  capture_cleanup_preservation_state
+  expect_failure 'cleanup final uncontained gitlink' "does not contain required commit $orphan" \
+    run_in_fixture "$fixture_root" bash scripts/agent-cleanup-task-worktree.sh "$cleanup_target_root" "ai/$cleanup_slug"
+  assert_cleanup_preservation_state 'cleanup final uncontained gitlink' "$fixture_authority" "$authority_tip"
+
+  start_cleanup_preservation_case outgoing-uncontained
+  git -C "$cleanup_target_root/upstream/opencode" switch --quiet -c cleanup-outgoing-uncontained
+  printf 'outgoing uncontained\n' > "$cleanup_target_root/upstream/opencode/outgoing-uncontained.txt"
+  git -C "$cleanup_target_root/upstream/opencode" add outgoing-uncontained.txt
+  git -C "$cleanup_target_root/upstream/opencode" commit --quiet -m outgoing-uncontained
+  orphan="$(git -C "$cleanup_target_root/upstream/opencode" rev-parse HEAD)"
+  git -C "$cleanup_target_root" add upstream/opencode
+  git -C "$cleanup_target_root" commit --quiet -m 'select outgoing uncontained'
+  git -C "$cleanup_target_root/upstream/opencode" checkout --quiet --detach "$fixture_b"
+  git -C "$cleanup_target_root" add upstream/opencode
+  git -C "$cleanup_target_root" commit --quiet -m 'restore contained final gitlink'
+  git -C "$fixture_root" merge --quiet --ff-only "ai/$cleanup_slug"
+  git -C "$fixture_root/upstream/opencode" checkout --quiet --detach "$fixture_b"
+  git -C "$fixture_authority" -c protocol.file.allow=always fetch --quiet \
+    "$cleanup_target_root/upstream/opencode" "$orphan"
+  authority_tip="$(git -C "$fixture_authority" rev-parse refs/heads/dev_local)"
+  capture_cleanup_preservation_state
+  expect_failure 'cleanup outgoing uncontained gitlink' "does not contain required commit $orphan" \
+    run_in_fixture "$fixture_root" bash scripts/agent-cleanup-task-worktree.sh "$cleanup_target_root" "ai/$cleanup_slug"
+  assert_cleanup_preservation_state 'cleanup outgoing uncontained gitlink' "$fixture_authority" "$authority_tip"
+
+  start_cleanup_preservation_case head-uncontained
+  commit_parent_change "$cleanup_target_root" cleanup-head-contained-parent
+  close_fixture_task "$cleanup_target_root"
+  git -C "$cleanup_target_root/upstream/opencode" switch --quiet -c cleanup-head-uncontained
+  printf 'head uncontained\n' > "$cleanup_target_root/upstream/opencode/head-uncontained.txt"
+  git -C "$cleanup_target_root/upstream/opencode" add head-uncontained.txt
+  git -C "$cleanup_target_root/upstream/opencode" commit --quiet -m head-uncontained
+  orphan="$(git -C "$cleanup_target_root/upstream/opencode" rev-parse HEAD)"
+  git -C "$cleanup_target_root/upstream/opencode" checkout --quiet --detach "$orphan"
+  git -C "$cleanup_target_root/upstream/opencode" branch -D cleanup-head-uncontained >/dev/null
+  git -C "$fixture_authority" -c protocol.file.allow=always fetch --quiet \
+    "$cleanup_target_root/upstream/opencode" "$orphan"
+  authority_tip="$(git -C "$fixture_authority" rev-parse refs/heads/dev_local)"
+  capture_cleanup_preservation_state
+  expect_failure 'cleanup initialized HEAD uncontained' "does not contain required commit $orphan" \
+    run_in_fixture "$fixture_root" bash scripts/agent-cleanup-task-worktree.sh "$cleanup_target_root" "ai/$cleanup_slug"
+  assert_cleanup_preservation_state 'cleanup initialized HEAD uncontained' "$fixture_authority" "$authority_tip"
+
+  start_cleanup_preservation_case malformed-local-remote
+  commit_parent_change "$cleanup_target_root" cleanup-malformed-local-remote
+  close_fixture_task "$cleanup_target_root"
+  malformed_remote="$fixture_worktrees/not-the-authority.git"
+  git -C "$cleanup_target_root/upstream/opencode" remote set-url local "$malformed_remote"
+  authority_tip="$(git -C "$fixture_authority" rev-parse refs/heads/dev_local)"
+  capture_cleanup_preservation_state
+  expect_failure 'cleanup malformed task local remote' 'does not name the canonical filesystem authority' \
+    run_in_fixture "$fixture_root" bash scripts/agent-cleanup-task-worktree.sh "$cleanup_target_root" "ai/$cleanup_slug"
+  assert_cleanup_preservation_state 'cleanup malformed task local remote' "$fixture_authority" "$authority_tip"
+  test "$(git -C "$cleanup_target_root/upstream/opencode" remote get-url local)" = "$malformed_remote" \
+    || fail 'cleanup repaired malformed task local remote implicitly'
+
+  tests_run=$((tests_run + 7))
+}
+
 test_operation_and_artifact_safety() {
   local operation_path output external
   new_fixture safety
@@ -563,11 +994,22 @@ test_operation_and_artifact_safety() {
   tests_run=$((tests_run + 3))
 }
 
+if [ "${1:-}" = --repair-focused-only ]; then
+  test_production_entry_allocation_rollbacks
+  test_upstream_final_transition_authentication
+  test_cleanup_negative_gate_preservation
+  printf 'Focused final-review repair checks passed (%d cases/groups).\n' "$tests_run"
+  exit 0
+fi
+
 test_bootstrap_idempotence_and_marker_matrix
 test_transport_and_authority_exclusion
 test_registered_rollback_shape_matrix
+test_production_entry_allocation_rollbacks
 test_closeout_paths_and_failures
+test_upstream_final_transition_authentication
 test_root_recovery_and_cleanup
+test_cleanup_negative_gate_preservation
 test_operation_and_artifact_safety
 
 python3 - "$repo_root" <<'PY'

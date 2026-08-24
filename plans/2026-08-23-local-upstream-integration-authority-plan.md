@@ -1,6 +1,6 @@
 # Local Upstream Integration Authority Plan
 
-Status: **QA complete; local task handoff committed by this candidate**
+Status: **QA final-review repairs complete and locally committed; targeted adversarial re-review pending**
 
 ## Decisions for Review
 
@@ -167,14 +167,14 @@ Product build/test suites are not required unless implementation touches product
 - Independent discovery covered current parent/submodule topology, changed-gitlink blocking, storage alternatives, local authority lifecycle, divergence, cleanup, fresh-worktree initialization, network-push boundaries, and manual publication order.
 - Admitted finding: one missing local upstream integration authority causes changed-gitlink closeout, cleanup, and fresh-worktree availability failures.
 - Recommended reduction: one permanent bare repository plus one monotonic integration ref; reject bundles, patches, alternates-only durability, parent-object import, and retention-only workarounds.
-- Independent implementation review covered bootstrap/start, closeout/graph, and cleanup/root seams, followed by cumulative targeted re-review. The final marker-byte and registered-rollback-shape repairs received a no-finding targeted synthesis; no review task/session identifiers are retained here.
+- Independent implementation review covered bootstrap/start, closeout/graph, and cleanup/root seams, followed by cumulative targeted re-review. Its first complete adversarial QA review disproved the prior canonical receipt on final upstream merge authentication, production-entry rollback proof, cleanup negative proof, and documentation conformance. QA repaired that admitted packet in logical attempt 2; targeted adversarial re-review of the additive repair commit remains pending, and no later no-finding claim is made here.
 
 ## QA Evidence
 
-- Earliest focused proof: `bash tests/AgentLocalWorkflow.Tests.sh --early-falsifier-only` passed the isolated offline B → U lifecycle after one harness-only invocation-context repair.
-- Broad proof: `bash tests/AgentLocalWorkflow.Tests.sh` passed 33 actual-Git cases/groups covering bootstrap, exact marker/type ownership, offline start, partial/exact rollback, registered `.git` shapes, local-only transport, FF/stale/missing/divergent integration, ordered merge parents, all-outgoing containment, root recovery, dual cleanup containment/task locality, permanent-authority preservation, and operation/artifact safety.
-- Final focused proof passed again in 2.09s; final broad proof passed 33 cases/groups in 18.13s.
-- `bash -n` and ShellCheck passed for all five production scripts plus the Bash harness after five harness-only ShellCheck repairs.
+- Earliest focused proof: `bash tests/AgentLocalWorkflow.Tests.sh --early-falsifier-only` passed the isolated offline B → U lifecycle after the repair, with the final run completing in 2.05s.
+- Final-review focused proof: `bash tests/AgentLocalWorkflow.Tests.sh --repair-focused-only` passed 18 actual-Git cases/groups in 19.64s: four production-entry allocation rollback/retention cases, seven accepted/adversarial final upstream transition shapes, and seven cleanup gate/preservation cases. Two fixture-only setup defects were repaired before the complete focused rerun passed.
+- Broad proof: `bash tests/AgentLocalWorkflow.Tests.sh` passed 51 actual-Git cases/groups in 37.89s. It retains the prior bootstrap, exact marker/type ownership, offline start, rollback-shape, local-only transport, FF/stale/missing/uncontained/divergence, root recovery, dual-cleanup, authority-preservation, and operation/artifact coverage and adds the final-review repair groups above.
+- `bash -n` and ShellCheck passed for all five production scripts plus the Bash harness.
 - Static Bash/PowerShell operation-state agreement and PowerShell caller-safety checks passed inside the deterministic harness. WSL-native `pwsh` is absent, so `tests/WorkflowScripts.Tests.ps1` is `blocked`; Windows interop was not attempted.
 - `git diff --check`, Markdown conflict scan, terminal-subtraction/current-authority/network-route scans, changed-gitlink inspection, and complete task diff/status inspection passed. Intentional old wording remains only in historical plans or Windows/operator-only records.
 - Product build, .NET fast/slow, runtime, sidecar, and UI tests are `not applicable`: no product/build/runtime/contracts/sample source changed.
@@ -183,8 +183,9 @@ Product build/test suites are not required unless implementation touches product
 
 | Check | Result | Evidence |
 | --- | --- | --- |
-| Earliest offline lifecycle | passed | 1 case; final run 2.09s |
-| Full local workflow harness | passed | 33 cases/groups; final run 18.13s |
+| Final-review focused repairs | passed | 18 cases/groups; final run 19.64s |
+| Earliest offline lifecycle | passed | 1 case; final run 2.05s |
+| Full local workflow harness | passed | 51 cases/groups; final run 37.89s |
 | Bash parser | passed | five production scripts plus harness |
 | ShellCheck | passed | same six files |
 | Static PowerShell agreement/safety | passed | deterministic source checks in full harness |
@@ -201,28 +202,32 @@ Product build/test suites are not required unless implementation touches product
 - [x] Minimal script/doc/test surfaces identified.
 - [x] Earliest executable falsification proof defined.
 - [x] Implementation completed by the write owner.
-- [x] Hard-risk workflow review completed with final no-finding targeted synthesis.
+- [x] Initial hard-risk workflow review completed; its first complete adversarial QA review supplied the admitted repair packet.
 - [x] Terminal subtraction completed before replacement.
 - [x] Earliest offline lifecycle proof passed.
-- [x] Broad deterministic workflow proof passed 33 cases/groups.
+- [x] Final-transition authentication blocks reversed, wrong-parent, octopus, replacement, and hidden post-merge shapes before either authority advances while the exact prepared merge passes.
+- [x] Production entry proves owned pre-registration and post-registration rollback plus fail-closed ambiguous/linked retention.
+- [x] Cleanup negative actual-Git proof preserves task/registration/branch/provenance/artifacts/authority/unrelated registration across root-readiness, authority-shape, final/outgoing/HEAD-containment, and task-remote gates.
+- [x] Broad deterministic workflow proof passed 51 cases/groups.
 - [x] Syntax, ShellCheck, static PowerShell agreement, documentation, and final-diff validation completed.
-- [x] QA canonical ledger reconciliation completed.
-- [x] Local task-branch commit completed by the final QA handoff candidate.
+- [x] QA logical attempt 2 canonical ledger reconciliation completed for the admitted repair packet.
+- [x] One additive local task-branch repair commit contains the final source/test/doc/plan snapshot; its exact identity is recorded in the QA receipt, and inherited commit `0ddeac8d48e80ba5a56a33be22966fa7fec5836e` was not amended.
+- [ ] Coordinator-requested targeted adversarial re-review of the additive repair commit.
 - [ ] On a later explicit bare `push it`, the task is contained by local `dev_local` with no Internet mutation.
 
 ## Manual Blocker And Bypass Ledger
 
-| Item | Status | Required handling | Bypass |
-| --- | --- | --- | --- |
-| Permanent bare authority missing or malformed | Implementation-time gate | Bootstrap/repair only through the guarded exact-path helper | None |
-| Local authority unavailable or gitlink unreachable | Closeout blocker | Retain task worktree and refs; repair local authority | No GitHub publication fallback |
-| Upstream divergence | Supported guarded path | Real two-parent merge in upstream task branch, parent gitlink update, revalidation | No rebase/squash/cherry-pick |
-| Parent divergence | Supported existing path | Real two-parent merge in parent task branch and revalidation | No history substitution |
-| Ordinary helper reaches a network/`origin` push path | Hard blocker | Stop before any ref mutation and repair the helper/policy | None |
-| Worktree parent deleted/damaged | Local durability loss | Restore from manual publication/backup if available | No false durability claim |
-| Protected-root local authority not yet activated | Post-integration operator step | User runs the documented WSL bootstrap command; future task startup then configures task submodules automatically | No Internet publication fallback |
-| Windows-native execution | Not applicable | WSL-native shell workflow only | No Windows interop |
-| WSL-native `pwsh` absent | Optional native PowerShell route blocked | Static PowerShell agreement/safety checks passed; retain exact blocked result | No install and no Windows interop |
+| Item | Requirement at risk | Needed manual decision/resource | Why agent cannot supply it | Bypass/fallback used or proposed | User confirmation state | Current status | Next honest action |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Permanent bare authority missing or malformed | Exact local upstream durability and later task initialization | Clean protected-root access plus the guarded bootstrap/repair command | QA may not activate or repair permanent authority from this task worktree | None; all ordinary routes fail closed | User selected protected-root operator activation after local integration | Contingency gate; not exercised against the real authority in QA | Operator runs the documented bootstrap after integration; retain state and repair only through that route if it blocks |
+| Local authority unavailable or gitlink unreachable | Upstream-first closeout and dual-containment cleanup | Restored exact local authority/object reachability | Agent cannot manufacture missing durable history or substitute Internet publication | None; no GitHub fallback | No bypass confirmed; fail-closed behavior is selected | Contingency closeout/cleanup blocker | Retain task worktree and refs, then restore/repair the local authority before retrying |
+| Upstream divergence | Exact task-first/authority-second history preservation | Human-authored merge resolution when Git reports conflicts | The helper prepares but does not own conflict intent or create the merge commit | None; rebase, squash, cherry-pick, replacement, octopus, reversed parents, and hidden post-merge finals are rejected | Exact ordered two-parent strategy selected | Supported guarded path | Resolve and commit the active upstream merge, update parent gitlink, revalidate, and retry |
+| Parent divergence | Exact task-first/`dev_local`-second parent history preservation | Human-authored merge resolution when Git reports conflicts | The helper prepares but does not own conflict intent or create the merge commit | None; no history substitution | Exact ordered two-parent strategy selected | Supported guarded path | Resolve and commit the active parent merge, revalidate, and retry |
+| Ordinary helper reaches a network/`origin` push path | No agent Internet mutation | Workflow repair and renewed deterministic proof | Agent authority categorically excludes Internet mutation | None | User explicitly selected no agent Internet mutation | Hard blocker if observed; not observed in final proof | Stop before ref mutation and repair the route/policy |
+| Worktree parent deleted or damaged | Durability of unpublished local upstream history | Operator backup/manual publication or restoration source | Repository QA cannot recreate lost external durable state | None; no false durability claim | No backup bypass accepted | Residual local-durability limitation | Restore from an operator-owned source if available; otherwise report loss accurately |
+| Protected-root local authority not yet activated | Future ordinary task start and local closeout | Operator runs `agent-bootstrap-local-upstream.sh` from the clean protected root after integration | This packet forbids protected-root mutation, activation, integration, and closeout | None; no Internet fallback | User explicitly assigned activation to the later operator step | Pending later operator step; outside current QA completion | After integration, run the documented WSL bootstrap command from the clean protected root |
+| Windows-native execution | Windows-only operator routes | Separate Windows-native operator context | WSL agents must not invoke Windows interop | None | WSL-only scope explicitly confirmed | Not applicable to this workflow repair | Use a separate operator context only if a later Windows route is requested |
+| WSL-native `pwsh` absent | Native execution of `tests/WorkflowScripts.Tests.ps1` | An already-installed WSL-native `pwsh` | Installation and Windows interop are prohibited in this packet | None; static Bash/PowerShell agreement is supplemental proof, not a native-run claim | User instructed exact blocked status when native `pwsh` is absent | Blocked for the native PowerShell route; all assigned WSL Bash proof passed | Retain blocked status; an operator may run the script later in an authorized native PowerShell context |
 
 ## Expansion Options
 
@@ -231,4 +236,4 @@ Product build/test suites are not required unless implementation touches product
 
 ## Immediate Next Action
 
-Coordinator requests adversarial QA review of the committed candidate. After later local integration, the operator activates the real protected-root authority with `bash scripts/agent-bootstrap-local-upstream.sh /home/operator/source/repos/worktrees`; QA did not run that command here.
+Coordinator requests targeted adversarial re-review of the additive final-review repair commit. After later local integration, the operator activates the real protected-root authority with `bash scripts/agent-bootstrap-local-upstream.sh /home/operator/source/repos/worktrees`; QA did not run that command here.

@@ -115,6 +115,16 @@ done
 
 if [ "$needs_upstream_integration" = yes ]; then
   oca_assert_upstream_task_branch "$submodule_root" >/dev/null
+  preceding_gitlink="$(
+    oca_preceding_gitlink_for_final_transition \
+      "$task_root" "$base" "$task_tip" "$final_gitlink" || true
+  )"
+  if [ -n "$preceding_gitlink" ]; then
+    oca_assert_exact_commit_identity \
+      "$submodule_root" "$preceding_gitlink" "Immediately preceding upstream gitlink"
+    oca_assert_exact_final_upstream_divergence_merge \
+      "$submodule_root" "$final_gitlink" "$preceding_gitlink" "$current_authority_tip"
+  fi
   for required_gitlink in "${changed_gitlinks[@]}"; do
     git -C "$submodule_root" merge-base --is-ancestor "$required_gitlink" "$final_gitlink" \
       || oca_fail "Final upstream task history does not retain outgoing gitlink $required_gitlink."
