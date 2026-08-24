@@ -1,6 +1,6 @@
 # Local Upstream Integration Authority Plan
 
-Status: **Generated-symlink remediation implemented and focused proof complete; targeted deletion-boundary re-review pending**
+Status: **Cleanup parity, generated-artifact deletion, and protected-root post-cleanup repair complete, fully WSL-validated, and independently reviewed with no admitted findings**
 
 ## Decisions for Review
 
@@ -69,8 +69,8 @@ Status: **Generated-symlink remediation implemented and focused proof complete; 
 - [x] Current workflow decision/playbook reconciled.
 - [x] Focused and full WSL-native validation passed or honestly classified.
 - [x] Initial independent hard-risk review completed; one artifact-link claim was later invalidated by the built-worktree scan and remediated.
-- [ ] Targeted generated-symlink deletion-boundary re-review completed with no admitted findings.
-- [ ] Final additive handoff commit contains the complete review/remediation ledger.
+- [x] Targeted generated-symlink deletion-boundary re-review completed with no admitted findings.
+- [x] Final additive handoff commit contains the complete review/remediation ledger; its identity is reported externally because a commit cannot record its own hash.
 
 ### Cleanup Follow-Up Validation Results
 
@@ -101,6 +101,13 @@ The workflow harness, Bash parser, ShellCheck, and diff hygiene were rerun after
 - This concrete producer-to-consumer evidence invalidated the reviewed claim that all descendant links should block: the candidate at `adaea72414024cf860a8696e85cd3e5d9fe5ab77` would reject normal post-validation cleanup.
 - Reduction Check selected subtraction of the optional descendant-link prohibition. The exact deletion route remains `rm -f` for a symlink leaf or `rm -rf --one-file-system` for a real directory; neither follows a symbolic link. Owner/ancestor links, unknown paths, nested Git metadata, tracked files, and escaping paths remain blockers.
 - The prior comprehensive review remains applicable to unchanged mechanisms. Artifact-link deletion-boundary coverage is stale and requires one targeted re-review after focused proof; no new comprehensive barrier is admitted.
+
+### Generated-Symlink Targeted Review
+
+- Targeted hard-risk review `review-a9cf81505153` inspected exact remediation delta `57e52cffd0a78249c0ce34ac32d8edb871f1e75f..4e1f00c5a079f9bf46f25f6f887fb812062c9913`, the classifier-to-leaf boundary, SidecarEnsure native-workspace producer, prevalidation/deletion consumer, focused fixtures, current docs, and the retained actual artifacts.
+- Result: `targeted-verified`, with no admitted P0/P1 findings, decision candidates, expansion signals, or human decisions. The reviewer independently reproduced all 9,296 generated symlinks and confirmed zero linked owner ancestors and zero nested Git entries.
+- Closure: a leaf helper cannot classify independently; every admitted symlink first passes the generated-owner classifier. Exact owner forms are absent from the leaf allowlist, ancestor components reject links, symlink leaves use `rm -f`, real directories alone use `rm -rf --one-file-system`, all targets are prevalidated before deletion starts, and the external-target fixture remains intact.
+- No source remediation or further review barrier is admitted. The additive ledger update changes no source, tests, cleanup behavior, validation applicability, or prior proof.
 
 ## Human Decisions
 
