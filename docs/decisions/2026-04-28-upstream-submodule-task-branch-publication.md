@@ -3,15 +3,16 @@
 Date: 2026-04-28
 Status: Accepted; local-completion boundary clarified 2026-07-20
 
-Correction note, 2026-08-22: ordinary agents still complete and commit the full local upstream-plus-parent unit, but do not publish it. A final parent gitlink differing from local `dev_local` requires an explicit operator publication/durability handoff before local integration or cleanup. The automatic agent publication wording below is historical operator-route context, not current agent authority.
+Correction note, 2026-08-23: ordinary agents integrate upstream changes into permanent filesystem `local` before parent `dev_local`; bare `push it` performs those two local integrations and no Internet mutation. Upstream task branches follow the current upstream repository's short hyphenated no-slash naming rule. The remote-publication procedure below is retained for a later separately authorized human/operator route, not ordinary local closeout or cleanup.
 
 ## Quick Rule
-If an OpenCodeAvalonia task needs an upstream OpenCode source change, commit it on a clean local task-scoped `avalonia/...` branch, record that gitlink in a local parent candidate, and build/test locally without publication. When the user later authorizes merge-to-dev or says bare `push it`, validate first, automatically publish or verify every outgoing gitlink on the exact safe `Simoyd/opencode` task branch, then update parent `origin/dev`. Never push the parent `ai/...` branch for bare `push it`.
+Commit upstream work on a short hyphenated task branch, record the gitlink in a local parent candidate, complete proof, then on authorized local closeout advance permanent upstream `dev_local` before parent `dev_local`. Initialized submodules keep manual GitHub `origin` plus guarded filesystem `local`. Later human publication is upstream first, outgoing-gitlink verification second, and parent publication last.
 
-## Decision
+
+## Historical Publication Decision
 When OpenCodeAvalonia work requires source changes in the `upstream/opencode` submodule, the retained assigned worktree may contain a local parent validation commit whose gitlink is still local-only. This is the committed provenance SidecarEnsure requires and is not a remote handoff.
 
-A later explicit merge-to-dev or bare `push it` instruction is standing authorization for the narrow upstream submodule publication step inside that closeout. Once closeout is authorized, agents do not ask again before publishing the exact clean task-scoped `avalonia/...` branch needed for outgoing gitlink fetchability.
+A later separately authorized human/operator Internet-publication request may publish the exact clean historical task-scoped branch needed for outgoing gitlink fetchability. Bare `push it` no longer authorizes this remote route; it selects the current upstream-local then parent-local closeout.
 
 This is the clean push boundary:
 
@@ -47,7 +48,7 @@ The parent candidate is incomplete if only the submodule source changed. While i
 
 Once the complete requested parent implementation, proof, validation, and local commits exist, the local handoff is complete even though remote closeout is not requested. `Local-only` describes recoverability/publication state; it does not describe implementation completeness.
 
-## Scope Of Authorization
+## Historical Operator Publication Scope
 Agents are authorized to push an upstream submodule branch only when all of these are true:
 
 - The user has authorized merge-to-dev or issued bare `push it`, or explicitly requested that exact upstream publication.

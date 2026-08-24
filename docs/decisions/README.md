@@ -7,7 +7,7 @@ This index routes agents to current durable decisions. Decision records are hist
 | Area | Current decision |
 | --- | --- |
 | Worktree and branch authority | Current WSL repo parameters in `AGENTS.md` plus reusable procedure in the `worktree-flow` skill; durable policy record in `docs/decisions/2026-04-23-worktree-branch-authority.md`, narrowed by the preflight-first workflow and this WSL migration |
-| Agent integration and remote-mutation boundary | `docs/decisions/2026-08-22-dev-local-only-agent-workflow.md`: local `dev_local` integration, normal read/fetch/Bash/web/LSP capability, and no agent remote mutation |
+| Agent integration and remote-mutation boundary | `docs/decisions/2026-08-22-dev-local-only-agent-workflow.md`: parent and permanent-upstream local `dev_local` integration, offline task initialization, normal read/fetch/Bash/web/LSP capability, and no agent Internet mutation |
 | Historical remote `dev` and operator publication/root sync | `docs/decisions/2026-04-23-remote-dev-and-root-fast-forward.md` plus the operator-owned PowerShell routes; not ordinary agent authority |
 | No out-of-repo writes | `docs/decisions/2026-04-27-no-out-of-repo-writes.md` |
 | Completion integrity | `docs/decisions/2026-04-27-agent-completion-integrity-gate.md`, implemented by `AGENTS.md` |
@@ -17,7 +17,7 @@ This index routes agents to current durable decisions. Decision records are hist
 | Agent workflow preflight and helper scripts | `docs/decisions/2026-05-08-preflight-first-agent-workflow.md`, narrowing `docs/decisions/2026-04-28-agent-workflow-scripts.md` |
 | Proportional review/planning and purpose-based agent routing | `docs/decisions/2026-07-12-proportional-workflow-coordination-and-purpose-routing.md` |
 | Windows task-worktree cleanup | `docs/decisions/2026-04-28-windows-submodule-worktree-cleanup.md` as Windows-only historical/platform cleanup guidance, not the WSL default workflow |
-| Upstream submodule local completion and deferred publication process | `docs/decisions/2026-04-28-upstream-submodule-task-branch-publication.md` |
+| Upstream submodule local completion and deferred publication process | Current local-authority extension in `docs/decisions/2026-08-22-dev-local-only-agent-workflow.md`; manual publication context in `docs/decisions/2026-04-28-upstream-submodule-task-branch-publication.md` |
 | Baseline agent policy history | `docs/decisions/2026-04-30-agent-baseline-policy-tweaks.md`, narrowed by the proportional-workflow decision |
 | Philosophy and workflow hardening history | `docs/decisions/2026-05-01-philosophy-and-agent-workflow-hardening.md`, narrowed by the proportional-workflow decision |
 | Future-consideration promotion gate | `docs/decisions/2026-05-02-future-consideration-promotion-gate.md` |
@@ -55,7 +55,7 @@ This index routes agents to current durable decisions. Decision records are hist
 | Is sample orchestration allowed? | No; use `docs/decisions/2026-05-02-sample-orchestration-rejected.md` and `docs/decisions/2026-05-02-sample-common-code-product-boundary.md` |
 | Which starter host owns a behavior? | `docs/decisions/2026-05-02-debug-host-and-zellij-sample-host-split.md` and current sample-host plans routed by `plans/README.md` |
 | Is a Desktop/TUI feature product scope or host shell scope? | `docs/decisions/2026-05-03-desktop-parity-seam-decisions.md` and `docs/reference/desktop-parity-seams.md` |
-| Does an upstream OpenCode source edit need publication before parent implementation/build/test? | No. Complete and locally commit the upstream-plus-parent unit from the retained assigned worktree first; use `docs/decisions/2026-04-28-upstream-submodule-task-branch-publication.md` for the local-completion/closeout boundary and `docs/decisions/2026-04-27-upstream-runtime-artifact-intake-gate.md` for runtime-consuming proof. Publication reachability is required only for authorized remote closeout. |
+| Does an upstream source edit need Internet publication before parent implementation/build/test/local closeout? | No. Complete the upstream-plus-parent unit, then use the permanent local upstream authority for authorized closeout. Runtime-consuming proof still follows the artifact intake gate; later human publication is upstream first and parent second. |
 
 ## Agent Rules
 

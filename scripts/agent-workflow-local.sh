@@ -1,5 +1,13 @@
 #!/usr/bin/env bash
 
+OCA_PARENT_ORIGIN_URL=https://github.com/Simoyd/OpenCodeAvalonia.git
+OCA_UPSTREAM_ORIGIN_URL=https://github.com/Simoyd/opencode.git
+OCA_LOCAL_UPSTREAM_REPOSITORY=OpenCodeAvalonia-upstream-opencode.git
+OCA_LOCAL_UPSTREAM_BRANCH=dev_local
+OCA_LOCAL_UPSTREAM_REF=refs/heads/dev_local
+OCA_LOCAL_UPSTREAM_BOOTSTRAP_STAGING_SUFFIX=.bootstrap-staging
+OCA_LOCAL_UPSTREAM_BOOTSTRAP_MARKER=.oca-bootstrap-owner
+
 OCA_GIT_OPERATION_ENTRIES=(
   MERGE_HEAD
   MERGE_AUTOSTASH
@@ -39,8 +47,15 @@ oca_assert_no_upstream() {
 
 oca_assert_parent_metadata() {
   local root="$1" fetch
-  [ -n "$(git -C "$root" config --get remote.origin.url 2>/dev/null || true)" ] \
-    || oca_fail "remote.origin.url is required for ordinary read/fetch operations."
+  local -a remotes=() urls=()
+  mapfile -t remotes < <(git -C "$root" remote)
+  if [ "${#remotes[@]}" -ne 1 ] || [ "${remotes[0]:-}" != origin ]; then
+    oca_fail "The parent repository must keep exactly its normal origin remote."
+  fi
+  mapfile -t urls < <(git -C "$root" config --get-all remote.origin.url 2>/dev/null || true)
+  if [ "${#urls[@]}" -ne 1 ] || [ "${urls[0]:-}" != "$OCA_PARENT_ORIGIN_URL" ]; then
+    oca_fail "The parent origin must remain $OCA_PARENT_ORIGIN_URL."
+  fi
   fetch="$(git -C "$root" config --get-all remote.origin.fetch 2>/dev/null || true)"
   [ "$fetch" = '+refs/heads/*:refs/remotes/origin/*' ] \
     || oca_fail "remote.origin.fetch must be the single standard heads refspec."
@@ -48,6 +63,276 @@ oca_assert_parent_metadata() {
     oca_fail "An explicit remote.origin.pushurl is not allowed for the ordinary agent workflow."
   fi
   oca_assert_no_upstream "$root" dev_local
+}
+
+oca_canonical_worktree_parent() {
+  local worktree_parent="$1"
+  [ -d "$worktree_parent" ] || oca_fail "Worktree parent does not exist: $worktree_parent"
+  (cd -- "$worktree_parent" && pwd -P) \
+    || oca_fail "Unable to canonicalize the worktree parent: $worktree_parent"
+}
+
+oca_local_upstream_authority_path() {
+  local worktree_parent
+  worktree_parent="$(oca_canonical_worktree_parent "$1")"
+  printf '%s/%s\n' "$worktree_parent" "$OCA_LOCAL_UPSTREAM_REPOSITORY"
+}
+
+oca_assert_effective_local_destination() {
+  local root="$1" route_kind="$2" route="$3" operation="$4" expected="$5"
+  local output
+  local -a destinations=()
+  case "$operation" in fetch|push) ;; *) oca_fail "Unsupported local transport operation: $operation" ;; esac
+  case "$route_kind:$operation" in
+    remote:fetch)
+      output="$(git -C "$root" remote get-url "$route" 2>/dev/null)" \
+        || oca_fail "Unable to resolve the effective fetch destination for remote $route."
+      ;;
+    remote:push)
+      output="$(git -C "$root" remote get-url --push "$route" 2>/dev/null)" \
+        || oca_fail "Unable to resolve the effective push destination for remote $route."
+      ;;
+    url:fetch)
+      output="$(git -C "$root" ls-remote --get-url "$route" 2>/dev/null)" \
+        || oca_fail "Unable to resolve the effective fetch destination for the local authority path."
+      ;;
+    *) oca_fail "Unsupported local transport route kind: $route_kind" ;;
+  esac
+  mapfile -t destinations <<< "$output"
+  if [ "${#destinations[@]}" -ne 1 ] || [ "${destinations[0]:-}" != "$expected" ]; then
+    oca_fail "Effective $operation destination is not the exact canonical local path $expected."
+  fi
+}
+
+oca_worktree_parent_from_task_root() {
+  local task_root="$1" name parent
+  name="${task_root##*/}"
+  case "$name" in
+    OpenCodeAvalonia-?*) ;;
+    *) oca_fail "Task worktree is not an immediate OpenCodeAvalonia task allocation: $task_root" ;;
+  esac
+  parent="${task_root%/*}"
+  oca_canonical_worktree_parent "$parent"
+}
+
+oca_assert_upstream_origin_remote() {
+  local submodule_root="$1" fetch
+  local -a urls=()
+  mapfile -t urls < <(git -C "$submodule_root" config --get-all remote.origin.url 2>/dev/null || true)
+  if [ "${#urls[@]}" -ne 1 ] || [ "${urls[0]:-}" != "$OCA_UPSTREAM_ORIGIN_URL" ]; then
+    oca_fail "upstream/opencode origin must remain $OCA_UPSTREAM_ORIGIN_URL."
+  fi
+  fetch="$(git -C "$submodule_root" config --get-all remote.origin.fetch 2>/dev/null || true)"
+  [ "$fetch" = '+refs/heads/*:refs/remotes/origin/*' ] \
+    || oca_fail "upstream/opencode origin must use the single standard heads refspec."
+  if git -C "$submodule_root" config --get-all remote.origin.pushurl >/dev/null 2>&1; then
+    oca_fail "An explicit upstream/opencode origin pushurl is not allowed."
+  fi
+}
+
+oca_install_local_upstream_remote() {
+  local submodule_root="$1" authority="$2" fetch
+  local -a remotes=() local_urls=()
+  oca_assert_upstream_origin_remote "$submodule_root"
+  mapfile -t remotes < <(git -C "$submodule_root" remote)
+  case " ${remotes[*]} " in
+    *' local '*)
+      if [ "${#remotes[@]}" -ne 2 ] \
+        || [ "${remotes[0]:-}" != local ] \
+        || [ "${remotes[1]:-}" != origin ]; then
+        oca_fail "Existing upstream/opencode remotes are malformed; refusing to repair them implicitly."
+      fi
+      mapfile -t local_urls < <(git -C "$submodule_root" config --get-all remote.local.url 2>/dev/null || true)
+      if [ "${#local_urls[@]}" -ne 1 ] || [ "${local_urls[0]:-}" != "$authority" ]; then
+        oca_fail "Existing upstream/opencode local remote does not name the canonical authority."
+      fi
+      ;;
+    *)
+      if [ "${#remotes[@]}" -ne 1 ] || [ "${remotes[0]:-}" != origin ]; then
+        oca_fail "Only an exact origin remote may exist before local authority activation."
+      fi
+      git -C "$submodule_root" remote add local "$authority" \
+        || oca_fail "Unable to install the canonical upstream/opencode local remote."
+      ;;
+  esac
+  mapfile -t remotes < <(git -C "$submodule_root" remote)
+  if [ "${#remotes[@]}" -ne 2 ] \
+    || [ "${remotes[0]:-}" != local ] \
+    || [ "${remotes[1]:-}" != origin ]; then
+    oca_fail "Initialized upstream/opencode must have exactly local and origin remotes."
+  fi
+  fetch="$(git -C "$submodule_root" config --get-all remote.local.fetch 2>/dev/null || true)"
+  [ "$fetch" = '+refs/heads/*:refs/remotes/local/*' ] \
+    || oca_fail "upstream/opencode local must use the single standard heads refspec."
+  if git -C "$submodule_root" config --get-all remote.local.pushurl >/dev/null 2>&1; then
+    oca_fail "The canonical upstream/opencode local remote must not override its filesystem push destination."
+  fi
+  if git -C "$submodule_root" config --get-all remote.local.push >/dev/null 2>&1 \
+    || [ "$(git -C "$submodule_root" config --bool remote.local.mirror 2>/dev/null || true)" = true ]; then
+    oca_fail "The canonical upstream/opencode local remote must not configure implicit or mirror pushes."
+  fi
+}
+
+oca_assert_upstream_remote_shape() {
+  local submodule_root="$1" authority="$2"
+  local -a remotes=() urls=()
+  oca_assert_upstream_origin_remote "$submodule_root"
+  mapfile -t remotes < <(git -C "$submodule_root" remote)
+  if [ "${#remotes[@]}" -ne 2 ] \
+    || [ "${remotes[0]:-}" != local ] \
+    || [ "${remotes[1]:-}" != origin ]; then
+    oca_fail "Initialized upstream/opencode must have exactly local and origin remotes."
+  fi
+  mapfile -t urls < <(git -C "$submodule_root" config --get-all remote.local.url 2>/dev/null || true)
+  if [ "${#urls[@]}" -ne 1 ] || [ "${urls[0]:-}" != "$authority" ]; then
+    oca_fail "upstream/opencode local does not name the canonical filesystem authority."
+  fi
+  [ "$(git -C "$submodule_root" config --get-all remote.local.fetch 2>/dev/null || true)" = '+refs/heads/*:refs/remotes/local/*' ] \
+    || oca_fail "upstream/opencode local must use the single standard heads refspec."
+  if git -C "$submodule_root" config --get-all remote.local.pushurl >/dev/null 2>&1; then
+    oca_fail "The canonical upstream/opencode local remote must not override its filesystem push destination."
+  fi
+  if git -C "$submodule_root" config --get-all remote.local.push >/dev/null 2>&1 \
+    || [ "$(git -C "$submodule_root" config --bool remote.local.mirror 2>/dev/null || true)" = true ]; then
+    oca_fail "The canonical upstream/opencode local remote must not configure implicit or mirror pushes."
+  fi
+}
+
+oca_assert_local_upstream_authority() {
+  local authority="$1" required_commit="${2:-}" actual tip
+  local -a remotes=() refs=() worktree_paths=()
+  if [ ! -d "$authority" ] || [ -L "$authority" ]; then
+    oca_fail "Canonical local upstream authority is missing, not a directory, or a symbolic link: $authority"
+  fi
+  [ "$(git -C "$authority" rev-parse --is-bare-repository 2>/dev/null || true)" = true ] \
+    || oca_fail "Canonical local upstream authority is not a bare Git repository: $authority"
+  actual="$(git -C "$authority" rev-parse --path-format=absolute --absolute-git-dir 2>/dev/null)" \
+    || oca_fail "Unable to resolve the canonical local upstream authority."
+  [ "$actual" = "$authority" ] \
+    || oca_fail "Local upstream authority resolves to the wrong path: $actual"
+  mapfile -t remotes < <(git -C "$authority" remote)
+  [ "${#remotes[@]}" -eq 0 ] \
+    || oca_fail "The permanent bare upstream authority must not configure any remote."
+  while IFS= read -r line; do
+    case "$line" in worktree\ *) worktree_paths+=("${line#worktree }") ;; esac
+  done < <(git -C "$authority" worktree list --porcelain)
+  if [ "${#worktree_paths[@]}" -ne 1 ] || [ "${worktree_paths[0]:-}" != "$authority" ]; then
+    oca_fail "The permanent bare upstream authority must not own task or linked worktrees."
+  fi
+  [ "$(git -C "$authority" config --bool receive.denyDeletes 2>/dev/null || true)" = true ] \
+    || oca_fail "The permanent bare upstream authority must reject ref deletion."
+  [ "$(git -C "$authority" config --bool receive.denyNonFastForwards 2>/dev/null || true)" = true ] \
+    || oca_fail "The permanent bare upstream authority must reject non-fast-forward updates."
+  [ "$(git -C "$authority" symbolic-ref -q HEAD 2>/dev/null || true)" = "$OCA_LOCAL_UPSTREAM_REF" ] \
+    || oca_fail "The permanent bare upstream authority HEAD must select $OCA_LOCAL_UPSTREAM_REF."
+  oca_assert_no_upstream "$authority" "$OCA_LOCAL_UPSTREAM_BRANCH"
+  mapfile -t refs < <(git -C "$authority" for-each-ref --format='%(refname)')
+  if [ "${#refs[@]}" -ne 1 ] || [ "${refs[0]:-}" != "$OCA_LOCAL_UPSTREAM_REF" ]; then
+    oca_fail "The permanent bare upstream authority must contain only $OCA_LOCAL_UPSTREAM_REF."
+  fi
+  tip="$(git -C "$authority" rev-parse "$OCA_LOCAL_UPSTREAM_REF^{commit}" 2>/dev/null)" \
+    || oca_fail "The permanent bare upstream authority has no valid dev_local commit."
+  if [ -n "$required_commit" ]; then
+    oca_assert_exact_commit_identity "$authority" "$required_commit" "Required upstream commit"
+    git -C "$authority" merge-base --is-ancestor "$required_commit" "$tip" \
+      || oca_fail "Permanent upstream dev_local does not contain required commit $required_commit."
+  fi
+}
+
+oca_assert_local_upstream_contains() {
+  local authority="$1" commit="$2" tip
+  tip="$(git -C "$authority" rev-parse "$OCA_LOCAL_UPSTREAM_REF^{commit}" 2>/dev/null)" \
+    || oca_fail "Unable to read permanent upstream dev_local."
+  oca_assert_exact_commit_identity "$authority" "$commit" "Required upstream commit"
+  git -C "$authority" merge-base --is-ancestor "$commit" "$tip" \
+    || oca_fail "Permanent upstream dev_local does not contain required commit $commit."
+}
+
+oca_bootstrap_marker_matches() {
+  local marker="$1" authority="$2"
+  [ -f "$marker" ] \
+    && [ ! -L "$marker" ] \
+    && cmp -s -- "$marker" <(printf '%s\n' "$authority")
+}
+
+oca_remove_owned_bootstrap_staging() {
+  local staging="$1" authority="$2" marker
+  marker="$staging/$OCA_LOCAL_UPSTREAM_BOOTSTRAP_MARKER"
+  if [ ! -d "$staging" ] || [ -L "$staging" ]; then
+    oca_fail "Owned bootstrap staging path changed shape; retain it for operator inspection: $staging"
+  fi
+  if ! oca_bootstrap_marker_matches "$marker" "$authority"; then
+    oca_fail "Bootstrap staging ownership cannot be proven; retain it for operator inspection: $staging"
+  fi
+  rm -rf --one-file-system -- "$staging"
+  if [ -e "$staging" ] || [ -L "$staging" ]; then
+    oca_fail "Owned bootstrap staging path remains after exact-path cleanup: $staging"
+  fi
+}
+
+oca_remove_placed_bootstrap_marker() {
+  local authority="$1" marker
+  marker="$authority/$OCA_LOCAL_UPSTREAM_BOOTSTRAP_MARKER"
+  [ -e "$marker" ] || [ -L "$marker" ] || return 0
+  if ! oca_bootstrap_marker_matches "$marker" "$authority"; then
+    oca_fail "Permanent upstream authority contains an ambiguous bootstrap marker."
+  fi
+  rm -f -- "$marker" \
+    || oca_fail "Unable to remove the completed bootstrap ownership marker."
+}
+
+oca_bootstrap_local_upstream_authority() {
+  local submodule_root="$1" authority="$2" selected="$3" local_tip marker staging
+  oca_assert_upstream_origin_remote "$submodule_root"
+  oca_assert_exact_commit_identity "$submodule_root" "$selected" "Protected-root selected upstream commit"
+  if [ ! -e "$authority" ] && [ ! -L "$authority" ]; then
+    staging="$authority$OCA_LOCAL_UPSTREAM_BOOTSTRAP_STAGING_SUFFIX"
+    marker="$staging/$OCA_LOCAL_UPSTREAM_BOOTSTRAP_MARKER"
+    if [ -e "$staging" ] || [ -L "$staging" ]; then
+      oca_remove_owned_bootstrap_staging "$staging" "$authority"
+    fi
+    mkdir "$staging" \
+      || oca_fail "Unable to create the exact bootstrap staging sibling."
+    if ! printf '%s\n' "$authority" > "$marker"; then
+      rmdir "$staging" 2>/dev/null \
+        || oca_fail "Bootstrap marker creation failed and the exact staging directory could not be removed."
+      oca_fail "Unable to record ownership of the bootstrap staging sibling."
+    fi
+    if ! (
+      git init --bare --initial-branch="$OCA_LOCAL_UPSTREAM_BRANCH" "$staging" \
+        && git -C "$staging" config receive.denyDeletes true \
+        && git -C "$staging" config receive.denyNonFastForwards true \
+        && git -C "$staging" symbolic-ref HEAD "$OCA_LOCAL_UPSTREAM_REF" \
+        && oca_assert_effective_local_destination "$staging" url "$submodule_root" fetch "$submodule_root" \
+        && git -C "$staging" -c protocol.file.allow=always \
+          fetch --no-tags "$submodule_root" "$selected:$OCA_LOCAL_UPSTREAM_REF" \
+        && oca_assert_local_upstream_authority "$staging" "$selected"
+    ); then
+      oca_remove_owned_bootstrap_staging "$staging" "$authority"
+      oca_fail "Unable to construct and seed the permanent upstream authority in owned staging."
+    fi
+    if ! mv -T -- "$staging" "$authority"; then
+      oca_remove_owned_bootstrap_staging "$staging" "$authority"
+      oca_fail "Unable to atomically place the completed permanent upstream authority."
+    fi
+    oca_remove_placed_bootstrap_marker "$authority"
+    oca_assert_local_upstream_authority "$authority" "$selected"
+    oca_install_local_upstream_remote "$submodule_root" "$authority"
+    return 0
+  fi
+  oca_assert_local_upstream_authority "$authority"
+  oca_remove_placed_bootstrap_marker "$authority"
+  oca_install_local_upstream_remote "$submodule_root" "$authority"
+  local_tip="$(git -C "$authority" rev-parse "$OCA_LOCAL_UPSTREAM_REF^{commit}")"
+  if git -C "$submodule_root" merge-base --is-ancestor "$local_tip" "$selected"; then
+    oca_assert_effective_local_destination "$submodule_root" remote local push "$authority"
+    git -C "$submodule_root" -c push.followTags=false -c remote.local.mirror=false \
+      push local "$selected:$OCA_LOCAL_UPSTREAM_REF" \
+      || oca_fail "Unable to fast-forward permanent upstream dev_local through exact filesystem remote local."
+  elif ! git -C "$submodule_root" merge-base --is-ancestor "$selected" "$local_tip"; then
+    oca_fail "Protected-root selected upstream history diverges from permanent upstream dev_local."
+  fi
+  oca_assert_local_upstream_authority "$authority" "$selected"
 }
 
 oca_assert_no_git_operation_in_progress() {
@@ -269,12 +554,307 @@ oca_gitlink_at() {
       done
 }
 
-oca_assert_final_gitlink_unchanged() {
-  local root="$1" base="$2" tip="$3" baseline selected
+oca_collect_changed_outgoing_gitlinks() {
+  local root="$1" base="$2" tip="$3" output_name="$4" baseline commit selected
+  local -n output="$output_name"
+  local -A seen=()
+  output=()
   baseline="$(oca_gitlink_at "$root" "$base")"
-  selected="$(oca_gitlink_at "$root" "$tip")"
-  [ "$selected" = "$baseline" ] \
-    || oca_fail "Final upstream/opencode differs from dev_local. Local implementation and commits may continue, but local closeout requires an operator publication/durability handoff."
+  [ -n "$baseline" ] || oca_fail "Outgoing-history base does not select upstream/opencode."
+  while IFS= read -r commit; do
+    [ -n "$commit" ] || continue
+    selected="$(oca_gitlink_at "$root" "$commit")"
+    [ -n "$selected" ] \
+      || oca_fail "Outgoing parent commit $commit removes or malforms upstream/opencode."
+    if [ "$selected" != "$baseline" ] && [ -z "${seen[$selected]+present}" ]; then
+      seen[$selected]=yes
+      output+=("$selected")
+    fi
+  done < <(git -C "$root" rev-list --reverse "$base..$tip")
+}
+
+oca_initialize_task_upstream_submodule() {
+  local task_root="$1" authority="$2" selected="$3"
+  local submodule_root="$task_root/upstream/opencode"
+  oca_assert_local_upstream_authority "$authority" "$selected"
+  oca_assert_effective_local_destination "$task_root" url "$authority" fetch "$authority"
+  git -C "$task_root" \
+    -c protocol.file.allow=always \
+    -c "submodule.upstream/opencode.url=$authority" \
+    submodule update --init --no-fetch -- upstream/opencode \
+    || oca_fail "Task worktree exists, but upstream/opencode could not initialize from the local authority."
+  [ -e "$submodule_root/.git" ] \
+    || oca_fail "Task upstream/opencode did not initialize as a Git worktree."
+  git -C "$submodule_root" remote set-url origin "$OCA_UPSTREAM_ORIGIN_URL" \
+    || oca_fail "Unable to restore the portable upstream/opencode origin after local initialization."
+  git -C "$submodule_root" config --replace-all remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
+  git -C "$submodule_root" config --unset-all remote.origin.pushurl >/dev/null 2>&1 || true
+  oca_install_local_upstream_remote "$submodule_root" "$authority"
+  [ "$(git -C "$submodule_root" rev-parse HEAD)" = "$selected" ] \
+    || oca_fail "Task upstream/opencode did not select the exact parent gitlink."
+  if git -C "$submodule_root" symbolic-ref -q HEAD >/dev/null 2>&1; then
+    oca_fail "Task upstream/opencode must remain detached at the parent gitlink."
+  fi
+  oca_assert_clean "$submodule_root"
+  oca_assert_clean "$task_root"
+}
+
+oca_classify_task_allocation_registration() {
+  local coordinator="$1" task_root="$2" task_branch="$3" worktree="" line
+  local target_records=0 branch_records=0 exact_records=0
+  while IFS= read -r line; do
+    case "$line" in
+      worktree\ *)
+        worktree="${line#worktree }"
+        [ "$worktree" != "$task_root" ] || target_records=$((target_records + 1))
+        ;;
+      "branch refs/heads/$task_branch")
+        branch_records=$((branch_records + 1))
+        [ "$worktree" != "$task_root" ] || exact_records=$((exact_records + 1))
+        ;;
+    esac
+  done < <(git -C "$coordinator" worktree list --porcelain)
+  if [ "$target_records" -eq 0 ] && [ "$branch_records" -eq 0 ]; then
+    printf 'none\n'
+    return 0
+  fi
+  if [ "$target_records" -eq 1 ] \
+    && [ "$branch_records" -eq 1 ] \
+    && [ "$exact_records" -eq 1 ]; then
+    printf 'exact\n'
+    return 0
+  fi
+  oca_fail "Failed allocation has ambiguous worktree registration or its branch is registered elsewhere; retain all state."
+}
+
+oca_rollback_partial_task_allocation() {
+  local coordinator="$1" task_root="$2" task_branch="$3" base="$4"
+  local parent expected actual_root common_coordinator common_task registration
+  parent="${task_root%/*}"
+  expected="$parent/OpenCodeAvalonia-${task_branch#ai/}"
+  [ "$task_root" = "$expected" ] \
+    || oca_fail "Failed allocation target is not the exact helper-owned task path; retain it."
+  [ "$(oca_canonical_worktree_parent "$parent")" = "$parent" ] \
+    || oca_fail "Failed allocation target parent is not canonical; retain it."
+  registration="$(oca_classify_task_allocation_registration "$coordinator" "$task_root" "$task_branch")"
+  [ "$registration" = none ] \
+    || oca_fail "Pre-registration rollback cannot remove a registered worktree."
+  oca_assert_dev_local_provenance_absent "$coordinator" "$task_branch"
+  oca_assert_no_git_operation_in_progress "$coordinator"
+  if git -C "$coordinator" show-ref --verify --quiet "refs/heads/$task_branch"; then
+    [ "$(git -C "$coordinator" rev-parse "refs/heads/$task_branch^{commit}" 2>/dev/null)" = "$base" ] \
+      || oca_fail "Failed allocation branch moved; retain all transaction state for operator inspection."
+  fi
+
+  if [ -e "$task_root" ] || [ -L "$task_root" ]; then
+    if [ ! -d "$task_root" ] || [ -L "$task_root" ]; then
+      oca_fail "Failed allocation target changed shape; retain it for operator inspection: $task_root"
+    fi
+    if [ -e "$task_root/.git" ] || [ -L "$task_root/.git" ]; then
+      if [ ! -f "$task_root/.git" ] || [ -L "$task_root/.git" ]; then
+        oca_fail "Failed allocation contains an unattributed nested Git identity; retain it: $task_root"
+      fi
+      actual_root="$(git -C "$task_root" rev-parse --path-format=absolute --show-toplevel 2>/dev/null)" \
+        || oca_fail "Failed allocation Git identity cannot be attributed; retain it: $task_root"
+      [ "$actual_root" = "$task_root" ] \
+        || oca_fail "Failed allocation Git identity resolves outside its exact target; retain it."
+      common_coordinator="$(oca_common_git_dir "$coordinator")"
+      common_task="$(oca_common_git_dir "$task_root")"
+      [ "$common_task" = "$common_coordinator" ] \
+        || oca_fail "Failed allocation Git identity does not belong to the coordinator; retain it."
+      [ "$(git -C "$task_root" branch --show-current 2>/dev/null)" = "$task_branch" ] \
+        || oca_fail "Failed allocation Git identity does not select the exact task branch; retain it."
+      [ "$(git -C "$task_root" rev-parse HEAD 2>/dev/null)" = "$base" ] \
+        || oca_fail "Failed allocation worktree HEAD moved; retain it for operator inspection."
+      oca_assert_no_git_operation_in_progress "$task_root"
+      git -C "$coordinator" worktree remove --force "$task_root" \
+        || oca_fail "Git could not remove the attributed partial worktree; retain its target and branch."
+    else
+      if find -P "$task_root" -mindepth 1 -name .git -print -quit | grep -q .; then
+        oca_fail "Failed allocation contains an unattributed nested Git identity; retain it: $task_root"
+      fi
+      rm -rf --one-file-system -- "$task_root"
+    fi
+  fi
+  if [ -e "$task_root" ] || [ -L "$task_root" ]; then
+    oca_fail "Failed allocation target remains after exact transaction rollback: $task_root"
+  fi
+  registration="$(oca_classify_task_allocation_registration "$coordinator" "$task_root" "$task_branch")"
+  [ "$registration" = none ] \
+    || oca_fail "Failed allocation registration appeared during rollback; retain its branch."
+  if git -C "$coordinator" show-ref --verify --quiet "refs/heads/$task_branch"; then
+    [ "$(git -C "$coordinator" rev-parse "refs/heads/$task_branch^{commit}" 2>/dev/null)" = "$base" ] \
+      || oca_fail "Failed allocation branch moved; retain it for operator inspection."
+    git -C "$coordinator" branch -D "$task_branch" \
+      || oca_fail "Unable to delete the exact branch created by the failed allocation."
+  fi
+  if git -C "$coordinator" show-ref --verify --quiet "refs/heads/$task_branch"; then
+    oca_fail "Failed allocation branch remains after exact transaction rollback."
+  fi
+  oca_assert_dev_local_provenance_absent "$coordinator" "$task_branch"
+}
+
+oca_rollback_created_task_allocation() {
+  local coordinator="$1" task_root="$2" task_branch="$3" base="$4" submodule_root
+  oca_assert_registered_worktree_branch "$coordinator" "$task_root" "$task_branch"
+  [ "$(git -C "$task_root" rev-parse "refs/heads/$task_branch^{commit}" 2>/dev/null)" = "$base" ] \
+    || oca_fail "Created task branch moved during failed allocation; retain it for operator inspection."
+  [ "$(git -C "$task_root" rev-parse HEAD 2>/dev/null)" = "$base" ] \
+    || oca_fail "Created task worktree HEAD moved during failed allocation; retain it for operator inspection."
+  submodule_root="$task_root/upstream/opencode"
+  if [ -L "$submodule_root/.git" ]; then
+    oca_fail "Failed allocation contains a linked upstream/opencode Git identity; retain the allocation."
+  fi
+  if [ -e "$submodule_root/.git" ] && [ ! -f "$submodule_root/.git" ]; then
+    oca_fail "Failed allocation contains an unexpected upstream/opencode Git identity shape; retain the allocation."
+  fi
+  oca_assert_no_git_operation_in_progress "$task_root"
+  if [ -e "$submodule_root/.git" ]; then
+    oca_assert_no_git_operation_in_progress "$submodule_root"
+    git -C "$task_root" submodule deinit -f -- upstream/opencode \
+      || oca_fail "Failed allocation owns the initialized submodule, but exact deinitialization failed; retain the allocation."
+  fi
+  git -C "$coordinator" worktree remove --force "$task_root" \
+    || oca_fail "Unable to remove the exact worktree created by the failed allocation; retain its branch and provenance."
+  if [ -e "$task_root" ] || [ -L "$task_root" ]; then
+    oca_fail "Failed allocation worktree path remains after exact Git-managed rollback."
+  fi
+  if git -C "$coordinator" worktree list --porcelain | grep -Fqx "worktree $task_root"; then
+    oca_fail "Failed allocation worktree registration remains after exact Git-managed rollback."
+  fi
+  oca_clear_dev_local_provenance "$coordinator" "$task_branch"
+  oca_assert_dev_local_provenance_absent "$coordinator" "$task_branch"
+  [ "$(git -C "$coordinator" rev-parse "refs/heads/$task_branch^{commit}" 2>/dev/null)" = "$base" ] \
+    || oca_fail "Failed allocation branch identity changed before branch rollback."
+  git -C "$coordinator" branch -D "$task_branch" \
+    || oca_fail "Unable to delete the exact branch created by the failed allocation."
+  if git -C "$coordinator" show-ref --verify --quiet "refs/heads/$task_branch"; then
+    oca_fail "Failed allocation branch remains after exact rollback."
+  fi
+}
+
+oca_assert_upstream_task_branch() {
+  local submodule_root="$1" branch
+  branch="$(git -C "$submodule_root" symbolic-ref --quiet --short HEAD 2>/dev/null)" \
+    || oca_fail "Changed upstream source requires a checked-out upstream task branch."
+  [ "$branch" != "$OCA_LOCAL_UPSTREAM_BRANCH" ] \
+    || oca_fail "Changed upstream source must not be committed directly on upstream dev_local."
+  [[ "$branch" =~ ^[a-z0-9]+(-[a-z0-9]+){0,2}$ ]] \
+    || oca_fail "Upstream task branch must use at most three lowercase words separated by hyphens and no slash."
+  [ "$(git -C "$submodule_root" rev-parse "refs/heads/$branch")" = "$(git -C "$submodule_root" rev-parse HEAD)" ] \
+    || oca_fail "Upstream task branch tip does not equal upstream/opencode HEAD."
+  oca_assert_no_upstream "$submodule_root" "$branch"
+  printf '%s\n' "$branch"
+}
+
+oca_refresh_local_upstream_ref() {
+  local submodule_root="$1" authority="$2" expected
+  oca_assert_upstream_remote_shape "$submodule_root" "$authority"
+  expected="$(git -C "$authority" rev-parse "$OCA_LOCAL_UPSTREAM_REF^{commit}")"
+  oca_assert_effective_local_destination "$submodule_root" remote local fetch "$authority"
+  git -C "$submodule_root" fetch --no-tags local \
+    "$OCA_LOCAL_UPSTREAM_REF:refs/remotes/local/$OCA_LOCAL_UPSTREAM_BRANCH" \
+    || oca_fail "Unable to refresh upstream dev_local from exact filesystem remote local."
+  [ "$(git -C "$submodule_root" rev-parse "refs/remotes/local/$OCA_LOCAL_UPSTREAM_BRANCH^{commit}")" = "$expected" ] \
+    || oca_fail "Fetched local upstream dev_local does not match the permanent authority."
+  printf '%s\n' "$expected"
+}
+
+oca_assert_task_upstream_matches_gitlink() {
+  local task_root="$1" expected="$2" submodule_root
+  submodule_root="$task_root/upstream/opencode"
+  [ -e "$submodule_root/.git" ] \
+    || oca_fail "Task upstream/opencode must be initialized before local closeout."
+  [ "$(git -C "$submodule_root" rev-parse HEAD 2>/dev/null)" = "$expected" ] \
+    || oca_fail "Task upstream/opencode HEAD does not equal the final parent gitlink."
+  oca_assert_clean "$submodule_root"
+}
+
+oca_prepare_root_upstream_gitlink() {
+  local dev_root="$1" authority="$2" target="$3" submodule_root fetched
+  submodule_root="$dev_root/upstream/opencode"
+  [ -e "$submodule_root/.git" ] \
+    || oca_fail "Protected-root upstream/opencode is not activated; run the permanent-authority bootstrap first."
+  oca_assert_clean "$submodule_root"
+  oca_assert_upstream_remote_shape "$submodule_root" "$authority"
+  oca_assert_local_upstream_contains "$authority" "$target"
+  fetched="$(oca_refresh_local_upstream_ref "$submodule_root" "$authority")"
+  [ "$fetched" = "$(git -C "$authority" rev-parse "$OCA_LOCAL_UPSTREAM_REF^{commit}")" ] \
+    || oca_fail "Protected-root local upstream refresh returned an unexpected commit."
+  oca_assert_exact_commit_identity "$submodule_root" "$target" "Protected-root target upstream commit"
+}
+
+oca_align_root_upstream_gitlink() {
+  local dev_root="$1" target="$2" submodule_root
+  submodule_root="$dev_root/upstream/opencode"
+  [ "$(oca_gitlink_at "$dev_root" HEAD)" = "$target" ] \
+    || oca_fail "Protected-root parent does not select the prepared upstream gitlink."
+  git -C "$submodule_root" checkout --detach "$target" \
+    || oca_fail "Unable to align protected-root upstream/opencode without an Internet fetch."
+  [ "$(git -C "$submodule_root" rev-parse HEAD)" = "$target" ] \
+    || oca_fail "Protected-root upstream/opencode did not align to the parent gitlink."
+  oca_assert_clean "$submodule_root"
+  oca_assert_clean "$dev_root"
+}
+
+oca_assert_root_upstream_ready() {
+  local dev_root="$1" authority="$2" target="$3" submodule_root
+  [ "$(git -C "$dev_root" branch --show-current)" = dev_local ] \
+    || oca_fail "Protected-root upstream readiness requires parent dev_local."
+  [ "$(oca_gitlink_at "$dev_root" HEAD)" = "$target" ] \
+    || oca_fail "Protected-root parent does not select the expected upstream gitlink."
+  submodule_root="$dev_root/upstream/opencode"
+  [ -e "$submodule_root/.git" ] \
+    || oca_fail "Protected-root upstream/opencode is not activated."
+  oca_assert_upstream_remote_shape "$submodule_root" "$authority"
+  oca_assert_local_upstream_contains "$authority" "$target"
+  oca_assert_exact_commit_identity "$submodule_root" "$target" \
+    "Protected-root selected upstream commit"
+  [ "$(git -C "$submodule_root" rev-parse HEAD 2>/dev/null)" = "$target" ] \
+    || oca_fail "Protected-root upstream/opencode is not aligned to its parent gitlink."
+  if git -C "$submodule_root" symbolic-ref -q HEAD >/dev/null 2>&1; then
+    oca_fail "Protected-root upstream/opencode must be detached at its parent gitlink."
+  fi
+  oca_assert_clean "$submodule_root"
+  oca_assert_clean "$dev_root"
+}
+
+oca_recover_post_ff_root_alignment() {
+  local dev_root="$1" authority="$2" task_tip="$3" target="$4" submodule_root current
+  local -a entries=()
+  [ "$(git -C "$dev_root" branch --show-current)" = dev_local ] \
+    || oca_fail "Post-fast-forward alignment recovery requires protected root dev_local."
+  git -C "$dev_root" merge-base --is-ancestor "$task_tip" HEAD \
+    || oca_fail "Protected root does not contain the task tip required for post-fast-forward alignment recovery."
+  [ "$(oca_gitlink_at "$dev_root" HEAD)" = "$target" ] \
+    || oca_fail "Protected-root parent gitlink does not equal the task target during post-fast-forward recovery."
+  [ -z "$(git -C "$dev_root" diff --cached --name-only)" ] \
+    || oca_fail "Staged protected-root changes block post-fast-forward alignment recovery."
+  [ -z "$(git -C "$dev_root" diff --name-only --diff-filter=U)" ] \
+    || oca_fail "Protected-root conflicts block post-fast-forward alignment recovery."
+  oca_assert_no_git_operation_in_progress "$dev_root"
+  mapfile -d '' -t entries < <(git -C "$dev_root" status --porcelain=v1 -z --untracked-files=all --ignore-submodules=none)
+  if [ "${#entries[@]}" -ne 1 ] || [ "${entries[0]:-}" != ' M upstream/opencode' ]; then
+    oca_fail "Protected-root mismatch is not limited to the post-fast-forward upstream/opencode HEAD alignment."
+  fi
+  submodule_root="$dev_root/upstream/opencode"
+  [ -e "$submodule_root/.git" ] \
+    || oca_fail "Protected-root upstream/opencode is unavailable for post-fast-forward alignment recovery."
+  oca_assert_clean "$submodule_root"
+  current="$(git -C "$submodule_root" rev-parse HEAD 2>/dev/null)" \
+    || oca_fail "Unable to read protected-root upstream/opencode during post-fast-forward recovery."
+  [ "$current" != "$target" ] \
+    || oca_fail "Protected-root status reports a submodule mismatch not explained by its HEAD."
+  oca_prepare_root_upstream_gitlink "$dev_root" "$authority" "$target"
+  oca_align_root_upstream_gitlink "$dev_root" "$target"
+}
+
+oca_assert_all_local_upstream_branches_contained() {
+  local submodule_root="$1" authority="$2" branch tip
+  while IFS=$'\t' read -r branch tip; do
+    [ -n "$branch" ] || continue
+    oca_assert_local_upstream_contains "$authority" "$tip"
+  done < <(git -C "$submodule_root" for-each-ref --format='%(refname:short)%09%(objectname)' refs/heads)
 }
 
 oca_is_known_disposable_artifact() {
@@ -429,31 +1009,4 @@ oca_remove_known_cleanup_artifacts() {
       oca_fail "Known cleanup artifact remains after exact-path deletion: $display"
     fi
   done
-}
-
-oca_assert_submodule_branches_recoverable() {
-  local submodule_root="$1" namespace=refs/agent-workflow/origin-heads branch tip proof recoverable
-  local -a proof_tips=()
-  git -C "$submodule_root" remote get-url origin >/dev/null \
-    || oca_fail "Initialized upstream/opencode has no readable origin route."
-  git -C "$submodule_root" for-each-ref --format='delete %(refname)' "$namespace" \
-    | git -C "$submodule_root" update-ref --stdin
-  git -C "$submodule_root" fetch --no-tags origin \
-    "+refs/heads/*:$namespace/*" \
-    || oca_fail "Unable to refresh read-only upstream branch recoverability proof; retain the task worktree."
-  mapfile -t proof_tips < <(git -C "$submodule_root" for-each-ref --format='%(objectname)' "$namespace")
-  [ "${#proof_tips[@]}" -gt 0 ] \
-    || oca_fail "No fresh upstream branch tips were available for cleanup recoverability proof."
-  while IFS=' ' read -r branch tip; do
-    [ -n "$branch" ] || continue
-    recoverable=no
-    for proof in "${proof_tips[@]}"; do
-      if git -C "$submodule_root" merge-base --is-ancestor "$tip" "$proof"; then
-        recoverable=yes
-        break
-      fi
-    done
-    [ "$recoverable" = yes ] \
-      || oca_fail "Local upstream branch $branch is not recoverable from freshly fetched remote heads; retain the task worktree."
-  done < <(git -C "$submodule_root" for-each-ref --format='%(refname:short) %(objectname)' refs/heads)
 }

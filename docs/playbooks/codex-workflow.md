@@ -23,6 +23,7 @@ For helper-script caveats and recovery notes, use `docs/playbooks/agent-workflow
 | Protected root | `/home/operator/source/repos/OpenCodeAvalonia` |
 | Task worktree parent | `/home/operator/source/repos/worktrees` |
 | Integration ref | local `dev_local` with no upstream |
+| Permanent upstream ref | sole `dev_local` in canonical `<worktree-parent>/OpenCodeAvalonia-upstream-opencode.git` |
 | Task branch names | `ai/<slug>` |
 
 The old Windows checkout and `/mnt/c/...` view are not supported active dev workspaces for this environment.
@@ -62,7 +63,7 @@ For upstream work, repo-specific policy overrides generic unpublished-gitlink co
 - Completed write work is committed locally to the task branch without asking; the task branch is the durable handoff.
 - A complete upstream local handoff may intentionally record a local-only gitlink in the retained assigned worktree. That is valid local completion, not permission to push the parent and not a reason to report `Blocked`/`Incomplete`.
 - Do not push task branches unless the user explicitly asks to push that specific branch.
-- A bare `push it` after this agent has created a task-branch commit means run validated local closeout to `dev_local`, not push any branch. Final changed gitlinks require an operator publication/durability handoff.
+- A bare `push it` after this agent created a task commit means validated upstream-local integration first and parent-local integration second, followed by root alignment and dual-containment cleanup. It never means Internet publication.
 - Clean completion wording is allowed only after requested scope, docs, validation, blocker ledger, and local commit/handoff evidence are complete or explicitly out of scope.
 
 ## When In Doubt

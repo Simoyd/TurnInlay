@@ -29,7 +29,7 @@ This map describes path roles and test intent. It does not claim that a componen
 | `docs/playbooks/` | Repeatable operating procedures, including the write-mode C# LSP broker route |
 | `docs/reference/` | Host-facing contracts, release posture, compatibility, and acceptance criteria |
 | `plans/` | Dated execution records and gap ledgers; see `plans/README.md` before relying on an old plan |
-| `scripts/` | Repo-local helper scripts, including measured tests, legacy current-RID dev sidecar preparation, local/manual alpha portable Zellij SampleHost packaging, ordinary WSL local-`dev_local` allocation/closeout/cleanup, guarded local commits, and operator-owned PowerShell publication/recovery |
+| `scripts/` | Repo-local helper scripts, including measured tests, sidecar preparation, permanent-upstream bootstrap, ordinary WSL offline allocation/upstream-first parent closeout/task-only cleanup, guarded local commits, and operator-owned PowerShell publication/recovery |
 | `tools/` | Repo-owned non-product console tools, including the .NET current-RID dev sidecar ensure tool, opt-in UI snapshot vision runner, manual real-provider headless smoke runner, and write-mode C# LSP broker |
 | `src/` | Product code |
 | `samples/` | Debug/proof and sample-host code; the DebugHost is separate from the early richer Zellij sample host |

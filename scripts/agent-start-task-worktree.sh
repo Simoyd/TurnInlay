@@ -20,12 +20,15 @@ root="$(oca_repo_root)"
 oca_assert_registered_worktree_branch "$root" "$root" dev_local
 oca_assert_clean "$root"
 oca_assert_parent_metadata "$root"
-[ -d "$worktree_parent" ] || oca_fail "Worktree parent does not exist."
-worktree_parent="$(cd -- "$worktree_parent" && pwd -P)"
+worktree_parent="$(oca_canonical_worktree_parent "$worktree_parent")"
+authority="$(oca_local_upstream_authority_path "$worktree_parent")"
 
 oca_acquire_lock "$root"
 oca_assert_clean "$root"
 base="$(git -C "$root" rev-parse dev_local)"
+selected_upstream="$(oca_gitlink_at "$root" "$base")"
+[ -n "$selected_upstream" ] || oca_fail "Protected-root dev_local does not select upstream/opencode."
+oca_assert_local_upstream_authority "$authority" "$selected_upstream"
 branch="ai/$slug"
 target="$worktree_parent/OpenCodeAvalonia-$slug"
 git -C "$root" show-ref --verify --quiet "refs/heads/$branch" \
@@ -33,13 +36,27 @@ git -C "$root" show-ref --verify --quiet "refs/heads/$branch" \
 if [ -e "$target" ] || [ -L "$target" ]; then
   oca_fail "Task worktree path already exists: $target"
 fi
+oca_assert_dev_local_provenance_absent "$root" "$branch"
 
-git -C "$root" worktree add -b "$branch" "$target" "$base"
-oca_assert_registered_worktree_branch "$root" "$target" "$branch"
-oca_assert_clean "$target"
-oca_assert_no_upstream "$target" "$branch"
-if ! oca_initialize_dev_local_provenance "$target" "$branch" "$base"; then
-  oca_clear_dev_local_provenance "$target" "$branch"
-  oca_fail "Task worktree exists, but exact dev_local merge provenance could not be initialized; allocation is incomplete."
+if ! git -C "$root" worktree add -b "$branch" "$target" "$base"; then
+  registration="$(oca_classify_task_allocation_registration "$root" "$target" "$branch")"
+  if [ "$registration" = exact ]; then
+    oca_rollback_created_task_allocation "$root" "$target" "$branch" "$base"
+    oca_fail "Task worktree creation failed after completed registration; exact registered allocation rollback succeeded."
+  fi
+  oca_rollback_partial_task_allocation "$root" "$target" "$branch" "$base"
+  oca_fail "Task worktree creation failed before completed registration; exact partial allocation rollback succeeded."
 fi
-printf 'Created %s at %s from local dev_local %s. No remote was mutated.\n' "$branch" "$target" "$base"
+if ! (
+  oca_assert_registered_worktree_branch "$root" "$target" "$branch"
+  oca_assert_clean "$target"
+  oca_assert_no_upstream "$target" "$branch"
+  oca_initialize_task_upstream_submodule "$target" "$authority" "$selected_upstream"
+  oca_initialize_dev_local_provenance "$target" "$branch" "$base" \
+    || oca_fail "Exact dev_local merge provenance could not be initialized."
+); then
+  oca_rollback_created_task_allocation "$root" "$target" "$branch" "$base"
+  oca_fail "Task allocation failed after worktree creation; exact branch, worktree, submodule, and provenance rollback succeeded."
+fi
+printf 'Created %s at %s from local dev_local %s with detached upstream/opencode %s from permanent local authority. No network remote was mutated.\n' \
+  "$branch" "$target" "$base" "$selected_upstream"

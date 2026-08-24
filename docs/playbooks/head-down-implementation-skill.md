@@ -139,7 +139,7 @@ Agent 4: Review public API and product-boundary risks.
 Agent 5: Review validation output and identify missing required proof.
 Agent 6: Review git state, generated files, secrets risk, unrelated changes, and safe commit readiness.
 
-Integrate the Phase 6 findings. Reconcile the manual blocker/bypass ledger. Run the Completion Integrity Gate. Commit the final completed state to the local task branch unless a safe commit is blocked by secrets, unrelated user changes, unresolved conflicts, or out-of-scope files. Do not push the task branch or mutate any remote. Do not close into local dev_local unless the user separately authorizes closeout or says push it after your task-branch commit.
+Integrate the Phase 6 findings. Reconcile the manual blocker/bypass ledger. Run the Completion Integrity Gate. Commit the final completed state locally unless a safe blocker exists. Do not push the task branch or mutate an Internet remote. Do not close into parent/upstream local `dev_local` unless separately authorized or the user says bare `push it` after the task commit.
 
 Final reporting must include the branch, worktree, commit hash if committed, validation status, completed scope, incomplete or blocked items if any, and the required one-sentence final state line naming the quality/state and where the work lives.
 ```

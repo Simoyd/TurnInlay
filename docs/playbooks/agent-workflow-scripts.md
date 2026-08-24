@@ -12,6 +12,7 @@ For protected-root, exclusive task-worktree, task-branch commit, integration, cl
 | Task worktree parent | `/home/operator/source/repos/worktrees` |
 | Integration authority | local `dev_local` with no upstream |
 | Task branch names | `ai/<slug>` |
+| Permanent upstream authority | `<worktree-parent>/OpenCodeAvalonia-upstream-opencode.git`, bare, sole `dev_local`, no remotes |
 
 The old Windows checkout and `/mnt/c/...` view are not supported active dev workspaces for this environment.
 
@@ -31,9 +32,10 @@ WSL agents use `agent-start-task-worktree.sh`, normal native Git commits, `agent
 
 | Script or route | Purpose | Allowed mode | Main side effects / caveats |
 | --- | --- | --- | --- |
-| `scripts/agent-start-task-worktree.sh` | Create a WSL task worktree/branch from local `dev_local` | Ordinary agent write-task start | Uses the shared local lock, exact path/registration/branch checks, clean state, and no remote operation. |
-| `scripts/agent-closeout-dev-local.sh` | Prepare divergence or fast-forward local `dev_local` | Explicitly authorized local closeout | Divergence preparation runs a real `--no-ff --no-commit` merge in the task branch; final closeout requires clean state, final gitlink equality, and `dev_local` ancestry. It never pushes. |
-| `scripts/agent-cleanup-task-worktree.sh` | Remove a contained local task worktree | Explicitly authorized post-closeout cleanup | Independently requires exact allocation-base provenance and unchanged final gitlink before any deletion, plus exact ownership, tracked cleanliness, local containment, classified artifacts, and fresh read-only recoverability proof before deinitializing a clean submodule. Unknown artifacts block. |
+| `scripts/agent-bootstrap-local-upstream.sh` | Create/validate and seed the permanent bare upstream authority | One operator activation after local integration | Runs from the clean protected root on `dev_local`, uses marker-owned sibling staging and atomic placement, adds exact filesystem `local` only to the initialized root submodule, and never mutates a network remote. |
+| `scripts/agent-start-task-worktree.sh` | Create and initialize a WSL task worktree/branch from local authorities | Ordinary agent write-task start | Uses the shared lock, requires the permanent authority, initializes the selected gitlink offline, restores GitHub `origin`, installs filesystem `local`, and leaves the submodule detached. |
+| `scripts/agent-closeout-dev-local.sh` | Integrate upstream first, then parent `dev_local` | Explicitly authorized local closeout | Freezes authority state, proves every outgoing gitlink, preserves exact ordered upstream/parent two-parent merges, advances upstream before parent, and aligns/recover-aligns the root without Internet mutation. |
+| `scripts/agent-cleanup-task-worktree.sh` | Remove a dual-contained local task worktree | Explicitly authorized post-closeout cleanup | Requires parent/root/upstream/final/outgoing/branch/HEAD containment and operation/artifact safety, removes only task state, preserves the permanent authority/unrelated registrations, and does not globally prune. |
 | `scripts/agent-start-task-worktree.ps1` | Historical/operator Windows-path task worktree creation | Operator-owned when its path/remote model is explicitly selected | Fetches remote refs and creates a branch/worktree; it is not the ordinary WSL agent route. |
 | `scripts/agent-commit-task.ps1` | Guarded local task-branch commit | Write task handoff only | Stages requested paths or all changes and creates a local commit. Never use from protected root, `dev`, `main`, unresolved conflicts, secrets, or unrelated changes. |
 | `scripts/agent-opencode-submodule.ps1` | Initialize/prepare/publish/verify `upstream/opencode` task state | Local preparation when selected; publication operator-owned | Local implementation does not require `PublishCurrent`; every publication action needs separate operator authority. Source reachability is not runtime sidecar proof. |
@@ -59,11 +61,11 @@ Then run all reads, edits, validation, docs updates, and commits from that task 
 
 ## Upstream OpenCode Work
 
-Upstream work still starts from the assigned parent OpenCodeAvalonia task worktree. Initialize or update `upstream/opencode` inside that task worktree only. If upstream source edits are needed, create a clean local commit on a task-scoped `avalonia/...` branch, update the parent gitlink and aligned pins/docs, and create a local parent candidate before SidecarEnsure validation because SidecarEnsure reads `HEAD:upstream/opencode`. Do not publish merely to unlock build/test. Retain the assigned worktree while its gitlink is local-only.
+Upstream work still starts from the assigned parent OpenCodeAvalonia task worktree. Use its already initialized `upstream/opencode` only. If upstream source edits are needed, create a clean local commit on a short hyphenated branch satisfying upstream `AGENTS.md`, update the parent gitlink and aligned pins/docs, and create a local parent candidate before SidecarEnsure validation because SidecarEnsure reads `HEAD:upstream/opencode`. Do not publish merely to unlock build/test.
 
 The local completion order is mandatory:
 
-1. commit the clean upstream source change locally on the task-scoped `avalonia/...` branch;
+1. commit the clean upstream source change locally on the short hyphenated upstream task branch;
 2. create a local parent candidate that records the gitlink and aligned pins;
 3. finish all required parent implementation, callers/contracts, tests, docs, and plan state;
 4. build/prove the current-RID custom sidecar when the parent runtime consumes the upstream change;
@@ -72,7 +74,7 @@ The local completion order is mandatory:
 
 Do not stop between steps 1 and 5 because publication has not been authorized or because credentials, network access, or remote reachability are unavailable. Those are closeout concerns only. In this repo, generic unpublished-gitlink commit checks guard parent remote integration; they do not prohibit the local parent candidate or local handoff commit required for exact-gitlink validation.
 
-Publishing an upstream `avalonia/...` branch for gitlink fetchability is operator-owned and requires separate explicit authority. Ordinary local closeout compares only the base `dev_local` and final task-tip gitlinks: changed-then-restored history is acceptable, while a final changed gitlink retains the worktree and requires an operator publication/durability handoff. A reachable upstream source commit is not live sidecar artifact proof.
+Use short hyphenated upstream task branches satisfying `upstream/opencode/AGENTS.md`; do not create the historical `avalonia/...` shape for ordinary local work. After local integration, later human Internet publication still publishes upstream history first, verifies outgoing gitlinks, and publishes the parent second.
 
 ## Bounded Fast Suite Helper
 
@@ -108,18 +110,17 @@ Ordinary agents use one local integration algorithm:
 
 - closeout requires explicit authority or a bare `push it` after the agent created the task-branch commit; validation remains a prerequisite owned by the active QA/closeout lane
 - `dev_local` and `ai/*` have no upstream; project remote metadata exists for ordinary reads/fetches, not implicit publication
+- upstream `dev_local` lives in the permanent bare authority; initialized submodules keep exact GitHub `origin` for manual use and exact filesystem `local` for ordinary helpers
 - exact task path, Git worktree registration, branch binding, shared common Git directory, clean tracked/full state as applicable, conflict absence, and the shared local lock are mandatory
-- compare only the gitlink selected by base `dev_local` and final task tip; intermediate change-then-restore history is not a blocker, while a final difference requires operator publication/durability handoff
+- collect every distinct outgoing/final upstream gitlink, require final upstream history to retain them, and advance the permanent upstream ref before parent advancement; stale/missing/uncontained history blocks first
 - equal/already-contained tips are no-ops; a task tip descending from `dev_local` fast-forwards the protected root with `merge --ff-only`
-- true divergence is prepared only in the task worktree with a real `merge --no-ff --no-commit`; preserve the active merge, resolve/commit it, obtain final proof, and retry local closeout
+- upstream and parent divergence are each prepared only in their task worktree with a real ordered `merge --no-ff --no-commit`; preserve/commit it, update the parent gitlink after upstream merge, obtain final proof, and retry local closeout
 - no ordinary agent helper pushes, mutates remote refs/tags/releases/APIs, or invokes the operator PowerShell publication/recovery paths
 - cleanup requires local `dev_local` containment, exact ownership, tracked cleanliness, no conflicts, and classification of all untracked/ignored content; known disposable categories are `artifacts`, `TestResults`, `.vs`, `.idea`, `coverage`, nested `bin`/`obj`, and upstream build/cache directories, while unknown content blocks
-- cleanup reads the branch-scoped `oca-dev-local-base`, validates that it is an exact retained allocation-base commit and ancestor of the task tip, and compares its `upstream/opencode` selection with the final task tip before Live Smoke/artifact deletion, submodule deinitialization, worktree remove/prune, or branch/provenance deletion; missing/invalid provenance or a final difference blocks even when `dev_local` already contains the task
+- cleanup independently proves protected-root alignment and permanent-authority containment of final/outgoing gitlinks, initialized upstream HEAD, and every local upstream branch; it deinitializes/removes only task state and preserves unrelated active/stale registrations and the permanent authority
 - one generic per-repository operation-state predicate resolves Git-owned paths through each repository's own `git rev-parse --path-format=absolute --git-path`: merge (`MERGE_HEAD`, `MERGE_AUTOSTASH`), merge/apply rebase and `git am` (`rebase-merge`, `rebase-apply`), cherry-pick/revert (`CHERRY_PICK_HEAD`, `REVERT_HEAD`, `sequencer`), bisect (`BISECT_LOG`, `BISECT_START`), and notes merge (`NOTES_MERGE_PARTIAL`, `NOTES_MERGE_REF`, `NOTES_MERGE_WORKTREE`) all block parent or initialized-submodule destruction and are preserved for operator resolution
 - after containment and clean tracked state, delete only ignored untracked `artifacts/live-smoke/` through exact-path guarded deletion; reject the target or any descendant link/reparse point, never target the `artifacts` parent, and block on nested Git metadata
-- before deinitializing a clean initialized submodule, clear the workflow-owned proof namespace, fetch all configured origin heads through the read-only route, and prove every local branch tip reachable from that fresh set; otherwise retain the worktree
 - if normal Git removal refuses an otherwise eligible worktree that had an initialized clean submodule, one `git worktree remove --force` attempt is allowed; never repeat it for locks or use raw recursive deletion
-- PowerShell removal-outcome inspection never auto-prunes an absent but still registered worktree; that state blocks and retains admin/operation provenance, while explicit `git worktree prune` remains only after a guarded Git-managed removal has already passed operation checks and removed registration
 - cleanup assumes no hostile concurrent filesystem replacement between its checks and path-based deletion; object-bound/attested deletion hardening is an excluded expansion, not a claimed guarantee
 
 The operation matrix targets the repository-supported Git 2.43/core operation families. `ORIG_HEAD`, `FETCH_HEAD`, `COMMIT_EDITMSG`, `MERGE_MSG`, `MERGE_MODE`, `SQUASH_MSG`, `REBASE_HEAD`, `AM_HEAD`, `AUTO_MERGE`, ordinary stash/original refs, `rr-cache`, and transient lock files are supporting, historical, redundant, non-resumable, or cooperative-process state and do not independently block cleanup. A lone recognized primary entry still blocks and is never auto-deleted or repaired. If the repository's supported Git family changes, review this finite inventory rather than adding a runtime version gate or claiming universal future-Git coverage.

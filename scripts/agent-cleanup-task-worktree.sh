@@ -35,14 +35,36 @@ base="$(oca_read_required_dev_local_provenance "$task_root" "$task_branch" base)
 oca_assert_exact_commit_identity "$task_root" "$base" "Recorded task base"
 git -C "$task_root" merge-base --is-ancestor "$base" "$task_tip" \
   || oca_fail "Task tip does not descend from its recorded dev_local allocation base."
-oca_assert_final_gitlink_unchanged "$task_root" "$base" "$task_tip"
-
+worktree_parent="$(oca_worktree_parent_from_task_root "$task_root")"
+authority="$(oca_local_upstream_authority_path "$worktree_parent")"
+oca_assert_local_upstream_authority "$authority"
+current_parent_gitlink="$(oca_gitlink_at "$dev_root" dev_local)"
+[ -n "$current_parent_gitlink" ] \
+  || oca_fail "Current parent dev_local does not select upstream/opencode."
+oca_assert_root_upstream_ready "$dev_root" "$authority" "$current_parent_gitlink"
+final_gitlink="$(oca_gitlink_at "$task_root" "$task_tip")"
+[ -n "$final_gitlink" ] || oca_fail "Contained task tip does not select upstream/opencode."
+outgoing_gitlinks=()
+oca_collect_changed_outgoing_gitlinks "$task_root" "$base" "$task_tip" outgoing_gitlinks
+oca_assert_local_upstream_contains "$authority" "$final_gitlink"
+for required_gitlink in "${outgoing_gitlinks[@]}"; do
+  oca_assert_local_upstream_contains "$authority" "$required_gitlink"
+done
 submodule_root=""
 had_initialized_submodule=no
 if [ -e "$task_root/upstream/opencode/.git" ]; then
   submodule_root="$task_root/upstream/opencode"
   had_initialized_submodule=yes
   oca_assert_tracked_clean "$submodule_root"
+  oca_assert_upstream_remote_shape "$submodule_root" "$authority"
+  oca_assert_all_local_upstream_branches_contained "$submodule_root" "$authority"
+  submodule_head="$(git -C "$submodule_root" rev-parse HEAD 2>/dev/null)" \
+    || oca_fail "Unable to resolve the initialized upstream/opencode HEAD; retain the task worktree."
+  oca_assert_exact_commit_identity "$submodule_root" "$submodule_head" \
+    "Initialized upstream/opencode HEAD"
+  oca_assert_local_upstream_contains "$authority" "$submodule_head"
+else
+  oca_fail "Task upstream/opencode is not initialized; retain the worktree because task-owned upstream branch containment cannot be proven."
 fi
 oca_assert_cleanup_operation_state "$task_root"
 oca_remove_live_smoke_evidence "$task_root"
@@ -55,7 +77,6 @@ oca_assert_cleanup_artifacts_safe "$task_root" "$submodule_root"
 
 if [ "$had_initialized_submodule" = yes ]; then
   oca_assert_cleanup_operation_state "$task_root"
-  oca_assert_submodule_branches_recoverable "$submodule_root"
   git -C "$task_root" submodule deinit -f -- upstream/opencode
 fi
 
@@ -76,7 +97,6 @@ fi
 if git -C "$dev_root" worktree list --porcelain | grep -Fqx "worktree $task_root"; then
   oca_fail "Task worktree registration remains after Git removal."
 fi
-git -C "$dev_root" worktree prune
 git -C "$dev_root" branch -d "$task_branch"
 oca_clear_dev_local_provenance "$dev_root" "$task_branch"
 oca_assert_dev_local_provenance_absent "$dev_root" "$task_branch"
