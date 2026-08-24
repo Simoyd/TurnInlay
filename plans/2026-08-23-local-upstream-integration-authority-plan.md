@@ -1,6 +1,6 @@
 # Local Upstream Integration Authority Plan
 
-Status: **Owner-collapse tracked-path safety finding under direct repair before targeted re-review and second local closeout**
+Status: **Owner-collapse repair and literal tracked-path safety closure complete; second local closeout and cleanup retry pending**
 
 ## Decisions for Review
 
@@ -121,10 +121,12 @@ The workflow harness, Bash parser, ShellCheck, and diff hygiene were rerun after
 - [x] Timed-out invocation stopped before deletion and retained clean recoverable state.
 - [x] Complete classification plus generated-owner collapse implemented.
 - [x] Full workflow harness, parser, ShellCheck, and actual retained-worktree prevalidation passed.
-- [ ] Targeted owner-collapse safety/completeness review completed with no admitted findings.
+- [x] Targeted owner-collapse review completed; its sole literal-path finding was repaired and verified closed.
 - [ ] Repair committed, locally closed out, and cleanup rerun successfully.
 - Targeted review `review-dfdc9fab2154` admitted `OCA-CLEAN-OWNER-P1-01`: free-form nested `bin`/`obj` owners can begin with Git pathspec magic, so the collapsed-owner tracked-file query must force literal pathname semantics before recursive deletion.
 - Selected direct repair uses Git’s `--literal-pathspecs` mode for the owner `ls-files` guard. An actual-Git fixture commits a tracked sentinel below `:retained/bin`, adds an ignored generated sibling, requires the tracked-file blocker, and proves both remain. The representative matrix now also includes duplicate leaves under existing owners so its owner count proves deduplication rather than one-leaf-per-owner coincidence.
+- Targeted repair review `review-a8e5345c8734` inspected exact delta `dad372337971f68d40b08ee5febae8028697e087..7b954b862748ab7f9cf4d7129cd6d894617c5445` and verified `OCA-CLEAN-OWNER-P1-01` closed. `--literal-pathspecs` is a valid Git global option before `ls-files`; all collapsed owners use this one guard; no sibling nonliteral owner query remains; existing confinement, owner/ancestor-link, ignored-status, Live Smoke, nested-Git, prevalidation-before-deletion, and exact deletion behavior is unchanged.
+- Review result: `targeted-verified`, with no decision candidates, expansion signals, human decisions, or further review requirement. This ledger-only update does not stale source proof.
 
 ## Human Decisions
 
