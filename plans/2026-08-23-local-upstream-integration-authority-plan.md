@@ -1,6 +1,6 @@
 # Local Upstream Integration Authority Plan
 
-Status: **Owner-collapse repair and literal tracked-path safety closure complete; second local closeout and cleanup retry pending**
+Status: **Cleanup parity, owner-collapse scale repair, literal tracked-path safety, local closeout, and real built-worktree cleanup complete**
 
 ## Decisions for Review
 
@@ -39,7 +39,7 @@ Status: **Owner-collapse repair and literal tracked-path safety closure complete
 | Any top-level or nested `bin/**` and `obj/**` | Repair Bash component matching; current `*/bin` and `*/obj` forms omit top-level paths. |
 | Dedicated `artifacts/live-smoke/**` deletion | Preserve its stricter exact-path owner and pre-containment cleanup order. |
 | Unknown ignored/untracked content | Preserve as a cleanup blocker. |
-| Links/reparse points, nested Git metadata, tracked files, Git operation state | Preserve as cleanup blockers. |
+| Owner/ancestor links or reparse points, nested Git metadata, tracked files, Git operation state | Preserve as cleanup blockers; generated symlink leaves below recognized owners are unlinked without traversal. |
 | Normal removal plus one guarded Git force attempt | Preserve unchanged. |
 | Raw residual-directory recursive deletion | Keep excluded from ordinary cleanup. |
 | Post-cleanup protected-root submodule initialization/alignment verification | Restore in Bash using the permanent local authority and exact parent gitlink. |
@@ -122,11 +122,14 @@ The workflow harness, Bash parser, ShellCheck, and diff hygiene were rerun after
 - [x] Complete classification plus generated-owner collapse implemented.
 - [x] Full workflow harness, parser, ShellCheck, and actual retained-worktree prevalidation passed.
 - [x] Targeted owner-collapse review completed; its sole literal-path finding was repaired and verified closed.
-- [ ] Repair committed, locally closed out, and cleanup rerun successfully.
+- [x] Repair committed through `4beabe8ca01300fa76b22f10a98ba88dc7fded36`, locally fast-forwarded to `dev_local`, and cleanup rerun successfully.
 - Targeted review `review-dfdc9fab2154` admitted `OCA-CLEAN-OWNER-P1-01`: free-form nested `bin`/`obj` owners can begin with Git pathspec magic, so the collapsed-owner tracked-file query must force literal pathname semantics before recursive deletion.
 - Selected direct repair uses Git’s `--literal-pathspecs` mode for the owner `ls-files` guard. An actual-Git fixture commits a tracked sentinel below `:retained/bin`, adds an ignored generated sibling, requires the tracked-file blocker, and proves both remain. The representative matrix now also includes duplicate leaves under existing owners so its owner count proves deduplication rather than one-leaf-per-owner coincidence.
 - Targeted repair review `review-a8e5345c8734` inspected exact delta `dad372337971f68d40b08ee5febae8028697e087..7b954b862748ab7f9cf4d7129cd6d894617c5445` and verified `OCA-CLEAN-OWNER-P1-01` closed. `--literal-pathspecs` is a valid Git global option before `ls-files`; all collapsed owners use this one guard; no sibling nonliteral owner query remains; existing confinement, owner/ancestor-link, ignored-status, Live Smoke, nested-Git, prevalidation-before-deletion, and exact deletion behavior is unchanged.
 - Review result: `targeted-verified`, with no decision candidates, expansion signals, human decisions, or further review requirement. This ledger-only update does not stale source proof.
+- Second guarded local closeout advanced parent `dev_local` from `850c6c07b65b6224bfa7ffe14b95151ec3314048` through repair/receipt tip `4beabe8ca01300fa76b22f10a98ba88dc7fded36`, retained upstream authority/gitlink `66744099780f2a379219f23a4eb972e73a91a00f`, aligned the protected root, and performed no Internet mutation.
+- The real cleanup retry completed within the 300-second command boundary: it deleted recognized generated owners, deinitialized only task `upstream/opencode`, restored protected-root registration, used the existing guarded Git force-removal path after normal Git refused the initialized-submodule worktree, deleted task branch `ai/cleanup-artifact-parity`, and removed its registered worktree.
+- This closeout ledger is documentation-only. Product/build/runtime/sidecar source and all validated cleanup mechanisms remain unchanged; no further product or workflow proof is required.
 
 ## Human Decisions
 
