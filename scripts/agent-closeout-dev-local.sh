@@ -55,6 +55,7 @@ else
 fi
 base="$(oca_read_required_dev_local_provenance "$task_root" "$task_branch" base)"
 verified_dev="$(oca_read_required_dev_local_provenance "$task_root" "$task_branch" verified)"
+effective_verified_dev="$verified_dev"
 pending_task="$(oca_read_optional_dev_local_provenance "$task_root" "$task_branch" pending-task)"
 pending_dev="$(oca_read_optional_dev_local_provenance "$task_root" "$task_branch" pending-dev)"
 oca_assert_exact_commit_identity "$task_root" "$base" "Recorded task base"
@@ -79,8 +80,7 @@ if [ -n "$pending_task" ]; then
   exact_merge="$(oca_find_exact_first_parent_merge "$task_root" "$task_tip" "$pending_task" "$pending_dev" || true)"
   [ -n "$exact_merge" ] \
     || oca_fail "The recorded exact two-parent dev_local merge is missing from the retained first-parent task history; rebase, squash, replacement, wrong-parent merge, or an aborted merge cannot close out."
-  oca_advance_verified_dev_local_merge "$task_root" "$task_branch" "$pending_dev"
-  verified_dev="$pending_dev"
+  effective_verified_dev="$pending_dev"
 fi
 current_authority_tip="$(oca_refresh_local_upstream_ref "$submodule_root" "$authority")"
 changed_gitlinks=()
@@ -100,7 +100,8 @@ if git -C "$task_root" merge-base --is-ancestor "$task_tip" "$dev_tip"; then
   oca_prepare_root_upstream_gitlink "$dev_root" "$authority" "$dev_gitlink"
   oca_align_root_upstream_gitlink "$dev_root" "$dev_gitlink"
   oca_assert_root_upstream_ready "$dev_root" "$authority" "$dev_gitlink"
-  oca_advance_verified_dev_local_merge "$task_root" "$task_branch" "$task_tip"
+  oca_complete_dev_local_merge \
+    "$task_root" "$task_branch" "$verified_dev" "$pending_task" "$pending_dev" "$task_tip"
   printf 'Task tip is already contained by local dev_local and all recorded outgoing upstream gitlinks are contained by permanent upstream dev_local; no integration was needed.\n'
   exit 0
 fi
@@ -169,10 +170,15 @@ if ! git -C "$task_root" merge-base --is-ancestor "$dev_tip" "$task_tip"; then
     oca_fail "Task branch diverged from dev_local. Rerun with --prepare-divergence, preserve the active merge, resolve if needed, commit the real two-parent merge, obtain final QA proof, then retry closeout."
   fi
   mapfile -t merge_bases < <(git -C "$task_root" merge-base --all "$task_tip" "$dev_tip")
-  if [ "${#merge_bases[@]}" -ne 1 ] || [ "${merge_bases[0]}" != "$verified_dev" ]; then
+  if [ "${#merge_bases[@]}" -ne 1 ] || [ "${merge_bases[0]}" != "$effective_verified_dev" ]; then
     oca_fail "Task history incorporated unrecorded dev_local history or no longer diverges from the last verified dev_local tip."
   fi
-  oca_record_pending_dev_local_merge "$task_root" "$task_branch" "$task_tip" "$dev_tip"
+  if [ -n "$pending_task" ]; then
+    oca_replace_pending_dev_local_merge \
+      "$task_root" "$task_branch" "$pending_task" "$pending_dev" "$task_tip" "$dev_tip"
+  else
+    oca_record_pending_dev_local_merge "$task_root" "$task_branch" "$task_tip" "$dev_tip"
+  fi
   if ! git -C "$task_root" merge --no-ff --no-commit "$dev_tip"; then
     oca_fail "Divergence merge is active with conflicts. Resolve it in this task worktree and commit the real two-parent merge; do not abort and substitute another history strategy."
   fi
@@ -181,7 +187,7 @@ if ! git -C "$task_root" merge-base --is-ancestor "$dev_tip" "$task_tip"; then
 fi
 
 [ "$mode" = closeout ] || oca_fail "dev_local is already an ancestor of the task tip; divergence preparation is not applicable."
-[ "$verified_dev" = "$dev_tip" ] \
+[ "$effective_verified_dev" = "$dev_tip" ] \
   || oca_fail "Task history incorporated a newer dev_local tip without its recorded exact two-parent merge."
 oca_prepare_root_upstream_gitlink "$dev_root" "$authority" "$final_gitlink"
 git -C "$dev_root" merge --ff-only "$task_tip"
@@ -189,6 +195,7 @@ git -C "$dev_root" merge --ff-only "$task_tip"
   || oca_fail "Protected-root fast-forward did not reach the expected task tip."
 oca_align_root_upstream_gitlink "$dev_root" "$final_gitlink"
 oca_assert_root_upstream_ready "$dev_root" "$authority" "$final_gitlink"
-oca_advance_verified_dev_local_merge "$task_root" "$task_branch" "$task_tip"
+oca_complete_dev_local_merge \
+  "$task_root" "$task_branch" "$verified_dev" "$pending_task" "$pending_dev" "$task_tip"
 printf 'Local closeout advanced upstream dev_local before parent dev_local %s and aligned protected-root upstream/opencode to %s. Validation evidence: %s. No network remote was mutated.\n' \
   "$task_tip" "$final_gitlink" "$evidence"

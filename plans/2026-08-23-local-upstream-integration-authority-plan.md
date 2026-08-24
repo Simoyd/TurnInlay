@@ -1,6 +1,6 @@
 # Local Upstream Integration Authority Plan
 
-Status: **QA candidate complete; the requested targeted adversarial review wave is reconciled; final whole-candidate review and acceptance belong to the coordinator receipt and are not claimed by this plan**
+Status: **QA parent-retry lifetime and current-doc repair candidate complete with required proof; final whole-candidate review and acceptance remain coordinator-owned and are not claimed by this plan**
 
 ## Decisions for Review
 
@@ -169,28 +169,58 @@ Product build/test suites are not required unless implementation touches product
 - Recommended reduction: one permanent bare repository plus one monotonic integration ref; reject bundles, patches, alternates-only durability, parent-object import, and retention-only workarounds.
 - Independent implementation review covered bootstrap/start, closeout/graph, and cleanup/root seams, followed by cumulative targeted re-review. Its first complete adversarial QA review found the source/proof/documentation packet incomplete on final upstream merge authentication, production-entry rollback proof, cleanup negative proof, and documentation conformance; QA repaired that admitted packet in logical attempt 2. Targeted source/proof re-review of repair commit `ee6e41f834b400d7b14a77ed776b7b6f7765bce5` completed with no findings and complete closure for those seams, terminal subtraction, and owner validation adequacy. The targeted documentation/commit review found one stale future destructive instruction in the superseded fork-cleanup plan; this docs-only successor repairs that historical-plan closure gap without changing source or proof mechanisms. Final whole-candidate coordinator review or acceptance is not claimed here.
 
+### Parent Exact-Divergence Root-Cause Barrier And Repair
+
+- Parent exact-divergence barrier 1 completed `materially-different`. For this invariant, strategy generation 2 is logical attempt 1, within-generation failures are `0`, and lifetime exact-divergence failures are `2`; QA applies no independent counter increment. This invariant-specific accounting does not rewrite the earlier local-authority review-wave chronology above.
+- The selected causal signature moves parent pending-provenance consumption from immediate exact-merge authentication to successful closeout completion. The rejected same strategy was to retain early clearing and add another downstream guard.
+- Stable baseline for this repair is `3b571bedefed7cca20a82eaa4b6d06c3454a42a5`; inherited frozen candidate is `6bc9646e8bb84d34a29cde1d4e8972a719085fab` with tree `769d43d4e4cb01926c86dde917c535d6cb7a77ba`, parent `ee6e41f834b400d7b14a77ed776b7b6f7765bce5`, and unchanged gitlink `66744099780f2a379219f23a4eb972e73a91a00f`.
+- `WF-PARENT-RETRY-01` is repaired without a new state category, journal, protocol, recovery command, owner, closeout path, upstream pending provenance, or general history validator. Authentication leaves persistent `verified` and the complete pending pair unchanged while using authenticated `pending-dev` as the invocation frontier. The pair survives upstream refresh/integration, outgoing/final/stale checks, root preparation, parent fast-forward, root alignment, readiness, and all failures.
+- When parent `dev_local` advances again, closeout first authenticates the old pair and then replaces both pending values through one lock-file-backed local-config transaction before preparing the next merge. A failed transaction leaves the old complete pair; the new task parent retains the old exact merge. Successful parent containment plus root readiness transactionally advances `verified` and clears both pending values.
+- Existing direct FF/no-op behavior, upstream final-transition re-derivation/authentication, cleanup allocation-base semantics, common locking, exact-filesystem `local` transport, no-Internet boundary, terminal subtraction, and root recovery path remain the same.
+- Reduction Check: `not-triggered`. The repair changes the selected pending-consumption lifecycle and its narrow pair transaction only; it adds no fallback, retry, alternate closeout, new owner, mutable upstream provenance, technical limit, or superseded machinery.
+
+### Parent Retry Closure Matrix
+
+| Required case | Final proof disposition |
+| --- | --- |
+| Exact parent merge, deterministic failure after authentication and before parent FF | Passed; persistent `verified`, pending task/dev, parent `dev_local`, and upstream authority remain unchanged. |
+| Linear/rebased substitution after that failure | Passed; retry rejects the missing exact ordered merge before either authority advances. |
+| Upstream authority advances, then parent pre-FF fails | Passed; upstream final tip remains durable, parent remains unmoved, pending remains complete, and substituted retry cannot advance either authority again. |
+| Root preparation fails before parent FF | Passed; parent remains unmoved and pending remains complete. |
+| Parent FF succeeds, root alignment fails | Passed; parent contains the exact task, pending remains, root mismatch is limited to `upstream/opencode`, and authenticated contained/no-op recovery consumes only after readiness. |
+| Parent `dev_local` advances again | Passed; old pair authenticates, injected replacement failure preserves it, successful replacement records a complete new pair, and the second ordered merge closes successfully. |
+| Newer-frontier substitution | Passed; wrong-order replacement retains the old exact merge but fails exact new-pair authentication before authority movement. |
+| Successful normal FF and contained/no-op | Passed; both consume pending and advance `verified` only at completion. Existing direct FF remains covered by the broad harness. |
+
+### Current Remote-Boundary Documentation Closure
+
+- `DOCS-CURRENT-REMOTE-BOUNDARY` is repaired in nine reached active ordinary statements across `docs/playbooks/agent-workflow-scripts.md` (intro and local-closeout rule), `docs/playbooks/codex-workflow.md`, `docs/playbooks/head-down-implementation-skill.md` (guardrail and reusable prompt), `docs/playbooks/implementation-gap-check-skill.md`, and the current correction notes in three workflow decisions.
+- Every repaired statement now prohibits Internet/network remote mutation while explicitly allowing guarded exact-filesystem `local` fetch/push. `AGENTS.md`, the current decision, current-state dashboard, dispatch standard, and docs index already had the correct boundary. Historical bodies and operator-only PowerShell publication/recovery language remain unchanged.
+
 ## QA Evidence
 
-- Earliest focused proof: `bash tests/AgentLocalWorkflow.Tests.sh --early-falsifier-only` passed the isolated offline B → U lifecycle after the repair, with the final run completing in 2.05s.
-- Final-review focused proof: `bash tests/AgentLocalWorkflow.Tests.sh --repair-focused-only` passed 18 actual-Git cases/groups in 19.64s: four production-entry allocation rollback/retention cases, seven accepted/adversarial final upstream transition shapes, and seven cleanup gate/preservation cases. Two fixture-only setup defects were repaired before the complete focused rerun passed.
-- Broad proof: `bash tests/AgentLocalWorkflow.Tests.sh` passed 51 actual-Git cases/groups in 37.89s. It retains the prior bootstrap, exact marker/type ownership, offline start, rollback-shape, local-only transport, FF/stale/missing/uncontained/divergence, root recovery, dual-cleanup, authority-preservation, and operation/artifact coverage and adds the final-review repair groups above.
+- Parent retry lifetime proof: `bash tests/AgentLocalWorkflow.Tests.sh --parent-retry-focused-only` passed 8 actual-Git cases/groups on the final source tree in 10.772s wall (8.443s user, 3.351s sys).
+- Earliest focused proof: `bash tests/AgentLocalWorkflow.Tests.sh --early-falsifier-only` passed the isolated offline B → U lifecycle on the final source tree in 1.992s wall (1.523s user, 0.505s sys).
+- Final-review focused proof: `bash tests/AgentLocalWorkflow.Tests.sh --repair-focused-only` passed 18 actual-Git cases/groups on the final source tree in 19.769s wall (14.659s user, 5.413s sys): four production-entry allocation rollback/retention cases, seven accepted/adversarial final upstream transition shapes, and seven cleanup gate/preservation cases.
+- Broad proof: `bash tests/AgentLocalWorkflow.Tests.sh` passed 59 actual-Git cases/groups on the final source tree in 47.024s wall (36.242s user, 13.284s sys). It retains bootstrap, exact marker/type ownership, offline start, rollback-shape, local-only transport, FF/stale/missing/uncontained/divergence, upstream exact retry, root recovery, dual-cleanup, authority-preservation, operation/artifact, common-lock, and no-Internet coverage and includes all eight parent lifetime groups.
 - `bash -n` and ShellCheck passed for all five production scripts plus the Bash harness.
 - Static Bash/PowerShell operation-state agreement and PowerShell caller-safety checks passed inside the deterministic harness. WSL-native `pwsh` is absent, so `tests/WorkflowScripts.Tests.ps1` is `blocked`; Windows interop was not attempted.
-- Source/proof validation through `ee6e41f834b400d7b14a77ed776b7b6f7765bce5` remains current because this successor changes only the two dated plans. For the docs-only successor, `git diff --check`, Markdown conflict scan, targeted stale/destructive wording scans across both plans and current routing, status/diff/stat, and secret-like/generated/noise/conflict review passed. No source test or workflow executable was rerun.
+- Documentation/diff/current-authority/terminal/network scans passed after the parent lifecycle and nine active remote-boundary repairs; exact final commit/status/artifact integrity is recorded in the QA receipt.
 - Product build, .NET fast/slow, runtime, sidecar, and UI tests are `not applicable`: no product/build/runtime/contracts/sample source changed.
 
 ## Validation Results
 
 | Check | Result | Evidence |
 | --- | --- | --- |
-| Final-review focused repairs | passed | 18 cases/groups; final run 19.64s |
-| Earliest offline lifecycle | passed | 1 case; final run 2.05s |
-| Full local workflow harness | passed | 51 cases/groups; final run 37.89s |
+| Parent retry lifetime repairs | passed | 8 cases/groups; final run 10.772s |
+| Final-review focused repairs | passed | 18 cases/groups; final run 19.769s |
+| Earliest offline lifecycle | passed | 1 case; final run 1.992s |
+| Full local workflow harness | passed | 59 cases/groups; final run 47.024s |
 | Bash parser | passed | five production scripts plus harness |
 | ShellCheck | passed | same six files |
 | Static PowerShell agreement/safety | passed | deterministic source checks in full harness |
 | Native `WorkflowScripts.Tests.ps1` | blocked | WSL-native `pwsh` absent; no installation or Windows interop |
-| Documentation/diff/stale-wording checks | passed | docs-only successor whitespace, conflict, current-routing, stale/destructive wording, status/diff/stat, and noise review; source proof inherited from `ee6e41f834b400d7b14a77ed776b7b6f7765bce5` |
+| Documentation/diff/current-authority checks | passed | whitespace, conflict, active remote-boundary, current routing, terminal subtraction, status/diff/stat, and noise review |
 | Product/build/runtime suites | not applicable | those surfaces are untouched |
 
 ## Done Ledger
@@ -208,12 +238,18 @@ Product build/test suites are not required unless implementation touches product
 - [x] Final-transition authentication blocks reversed, wrong-parent, octopus, replacement, and hidden post-merge shapes before either authority advances while the exact prepared merge passes.
 - [x] Production entry proves owned pre-registration and post-registration rollback plus fail-closed ambiguous/linked retention.
 - [x] Cleanup negative actual-Git proof preserves task/registration/branch/provenance/artifacts/authority/unrelated registration across root-readiness, authority-shape, final/outgoing/HEAD-containment, and task-remote gates.
-- [x] Broad deterministic workflow proof passed 51 cases/groups.
+- [x] Broad deterministic workflow proof passed 59 cases/groups on the final source tree.
 - [x] Syntax, ShellCheck, static PowerShell agreement, documentation, and final-diff validation completed.
 - [x] QA logical attempt 2 canonical ledger reconciliation completed for the admitted repair packet.
-- [x] One additive local task-branch repair commit contains the final source/test/doc/plan snapshot; its exact identity is recorded in the QA receipt, and inherited commit `0ddeac8d48e80ba5a56a33be22966fa7fec5836e` was not amended.
+- [x] Prior additive task-branch repair commits and inherited commit `0ddeac8d48e80ba5a56a33be22966fa7fec5836e` remain unamended.
 - [x] Coordinator-requested targeted source/proof re-review completed with no findings.
 - [x] Targeted documentation/commit review finding repaired: the superseded fork-cleanup plan records the user-reported final deletion state without fresh-verification claims or stale destructive next action.
+- [x] Recorded exact-divergence barrier 1 as `materially-different`, strategy generation 2 logical attempt 1, within-generation failures `0`, lifetime exact-divergence failures `2`, with no QA counter increment.
+- [x] Repaired `WF-PARENT-RETRY-01` by retaining authenticated parent pending provenance until closeout completion and transactionally replacing/consuming the existing pair.
+- [x] Passed all eight parent retry/lifetime actual-Git closure groups, retained focused/early/full proof, parser, ShellCheck, and static PowerShell agreement/caller safety.
+- [x] Repaired `DOCS-CURRENT-REMOTE-BOUNDARY` across all nine reached active ordinary statements while preserving historical/operator-only PowerShell language.
+- [x] Reverified the complete terminal subtraction set as absent before and after repair.
+- [x] One additive local QA commit contains this source/test/doc/plan repair; its exact identity is recorded in the QA receipt and all inherited commits remain unamended.
 - [ ] Final whole-candidate review and acceptance remain coordinator-owned and are not claimed by this plan.
 - [ ] On a later explicit bare `push it`, the task is contained by local `dev_local` with no Internet mutation.
 
@@ -230,6 +266,7 @@ Product build/test suites are not required unless implementation touches product
 | Protected-root local authority not yet activated | Future ordinary task start and local closeout | Operator runs `agent-bootstrap-local-upstream.sh` from the clean protected root after integration | This packet forbids protected-root mutation, activation, integration, and closeout | None; no Internet fallback | User explicitly assigned activation to the later operator step | Pending later operator step; outside current QA completion | After integration, run the documented WSL bootstrap command from the clean protected root |
 | Windows-native execution | Windows-only operator routes | Separate Windows-native operator context | WSL agents must not invoke Windows interop | None | WSL-only scope explicitly confirmed | Not applicable to this workflow repair | Use a separate operator context only if a later Windows route is requested |
 | WSL-native `pwsh` absent | Native execution of `tests/WorkflowScripts.Tests.ps1` | An already-installed WSL-native `pwsh` | Installation and Windows interop are prohibited in this packet | None; static Bash/PowerShell agreement is supplemental proof, not a native-run claim | User instructed exact blocked status when native `pwsh` is absent | Blocked for the native PowerShell route; all assigned WSL Bash proof passed | Retain blocked status; an operator may run the script later in an authorized native PowerShell context |
+| Final whole-candidate review/acceptance | Independent coordinator disposition after this additive QA handoff | Coordinator review of the final commit and receipt | This QA owner does not self-certify independent acceptance | None | User requested the final review after canonical QA receipt | Outside this plan's completion claim | Coordinator reviews the whole candidate; no new mutable docs loop is required by this plan |
 
 ## Expansion Options
 
@@ -238,4 +275,4 @@ Product build/test suites are not required unless implementation touches product
 
 ## Terminal QA Handoff
 
-The QA candidate and requested targeted review wave are complete. Final whole-candidate disposition belongs to the coordinator receipt rather than a mutable plan acceptance claim. After later local integration, the operator activates the real protected-root authority with `bash scripts/agent-bootstrap-local-upstream.sh /home/operator/source/repos/worktrees`; QA did not run that command here.
+The parent-retry lifetime and current-doc QA repair candidate plus assigned proof are complete. Final whole-candidate disposition belongs to the coordinator receipt rather than a mutable plan acceptance claim; this plan does not create a post-review docs loop. After later local integration, the operator activates the real protected-root authority with `bash scripts/agent-bootstrap-local-upstream.sh /home/operator/source/repos/worktrees`; QA did not run that command here.

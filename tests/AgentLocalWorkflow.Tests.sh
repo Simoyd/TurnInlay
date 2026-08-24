@@ -2,8 +2,11 @@
 set -euo pipefail
 
 repo_root="$(cd -- "${BASH_SOURCE[0]%/*}/.." && pwd)"
-if [ "$#" -gt 1 ] || { [ "$#" -eq 1 ] && [ "$1" != --early-falsifier-only ] && [ "$1" != --repair-focused-only ]; }; then
-  printf 'Usage: bash tests/AgentLocalWorkflow.Tests.sh [--early-falsifier-only|--repair-focused-only]\n' >&2
+if [ "$#" -gt 1 ] || { [ "$#" -eq 1 ] \
+  && [ "$1" != --early-falsifier-only ] \
+  && [ "$1" != --repair-focused-only ] \
+  && [ "$1" != --parent-retry-focused-only ]; }; then
+  printf 'Usage: bash tests/AgentLocalWorkflow.Tests.sh [--early-falsifier-only|--repair-focused-only|--parent-retry-focused-only]\n' >&2
   exit 2
 fi
 
@@ -146,7 +149,7 @@ run_earliest_offline_lifecycle() {
   tests_run=$((tests_run + 1))
 }
 
-if [ "${1:-}" != --repair-focused-only ]; then
+if [ "${1:-}" != --repair-focused-only ] && [ "${1:-}" != --parent-retry-focused-only ]; then
   run_earliest_offline_lifecycle
   printf 'Earliest offline lifecycle falsifier passed (%d case).\n' "$tests_run"
 fi
@@ -503,6 +506,263 @@ commit_parent_change() {
   printf '%s\n' "$name" > "$root/$name.txt"
   git -C "$root" add "$name.txt"
   git -C "$root" commit --quiet -m "$name"
+}
+
+install_closeout_failure_git_wrapper() {
+  local bin="$1"
+  mkdir -p -- "$bin"
+  cat > "$bin/git" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+repo=''
+command_name=''
+skip_next=no
+for argument in "$@"; do
+  if [ "$skip_next" = yes ]; then
+    [ -n "$repo" ] || repo="$argument"
+    skip_next=no
+    continue
+  fi
+  case "$argument" in
+    -C) skip_next=yes ;;
+    -c|--git-dir|--work-tree) skip_next=yes ;;
+    -*) ;;
+    *) command_name="$argument"; break ;;
+  esac
+done
+if [ "$command_name" = fetch ] || [ "$command_name" = push ] || [ "$command_name" = ls-remote ]; then
+  for argument in "$@"; do
+    case "$argument" in
+      origin|http://*|https://*|ssh://*|git://*|git@*)
+        printf 'Network route rejected by fixture: %s\n' "$argument" >&2
+        exit 97
+        ;;
+    esac
+  done
+fi
+case "${OCA_CLOSEOUT_FAILURE_MODE:-}" in
+  fetch)
+    if [ "$command_name" = fetch ] && [ "$repo" = "$OCA_CLOSEOUT_FAILURE_REPO" ]; then
+      printf 'Injected closeout fetch failure.\n' >&2
+      exit 92
+    fi
+    ;;
+  parent-ff)
+    if [ "$command_name" = merge ] && [ "$repo" = "$OCA_CLOSEOUT_FAILURE_REPO" ] \
+      && [[ " $* " == *' --ff-only '* ]]; then
+      printf 'Injected parent fast-forward failure.\n' >&2
+      exit 93
+    fi
+    ;;
+  root-align)
+    if [ "$command_name" = checkout ] && [ "$repo" = "$OCA_CLOSEOUT_FAILURE_REPO" ] \
+      && [[ " $* " == *' --detach '* ]]; then
+      printf 'Injected root alignment failure.\n' >&2
+      exit 94
+    fi
+    ;;
+  pending-replacement)
+    if [ "$command_name" = config ] && [[ " $* " == *' --file '* ]] \
+      && [[ " $* " == *'.oca-dev-local-pending-dev'* ]] \
+      && [[ " $* " == *' --replace-all '* ]]; then
+      printf 'Injected pending-pair replacement failure.\n' >&2
+      exit 95
+    fi
+    ;;
+esac
+exec "$OCA_REAL_GIT" "$@"
+EOF
+  chmod +x "$bin/git"
+}
+
+run_closeout_with_failure() {
+  local root="$1" mode="$2" failure_repo="$3"
+  shift 3
+  (cd "$root" && env \
+    PATH="$closeout_failure_bin:$PATH" OCA_REAL_GIT="$(command -v git)" \
+    OCA_CLOSEOUT_FAILURE_MODE="$mode" OCA_CLOSEOUT_FAILURE_REPO="$failure_repo" \
+    bash scripts/agent-closeout-dev-local.sh "$@")
+}
+
+prepare_parent_exact_merge() {
+  local slug="$1"
+  start_fixture_task "$slug"
+  commit_parent_change "$task_root" "$slug-task"
+  parent_pending_task="$(git -C "$task_root" rev-parse HEAD)"
+  parent_verified_before="$(git -C "$task_root" config --get "branch.ai/$slug.oca-dev-local-verified")"
+  commit_parent_change "$fixture_root" "$slug-dev"
+  parent_pending_dev="$(git -C "$fixture_root" rev-parse HEAD)"
+  run_in_fixture "$task_root" bash scripts/agent-closeout-dev-local.sh --prepare-divergence >/dev/null
+  test "$(git -C "$task_root" config --get "branch.ai/$slug.oca-dev-local-pending-task")" = "$parent_pending_task" \
+    || fail "$slug preparation did not record pending task parent"
+  test "$(git -C "$task_root" config --get "branch.ai/$slug.oca-dev-local-pending-dev")" = "$parent_pending_dev" \
+    || fail "$slug preparation did not record pending dev parent"
+  git -C "$task_root" commit --quiet -m "$slug exact parent merge"
+  parent_exact_merge="$(git -C "$task_root" rev-parse HEAD)"
+}
+
+assert_parent_pending_pair() {
+  local root="$1" slug="$2" expected_verified="$3" expected_task="$4" expected_dev="$5" label="$6"
+  test "$(git -C "$root" config --get "branch.ai/$slug.oca-dev-local-verified")" = "$expected_verified" \
+    || fail "$label changed persistent verified provenance"
+  test "$(git -C "$root" config --get "branch.ai/$slug.oca-dev-local-pending-task")" = "$expected_task" \
+    || fail "$label changed pending-task provenance"
+  test "$(git -C "$root" config --get "branch.ai/$slug.oca-dev-local-pending-dev")" = "$expected_dev" \
+    || fail "$label changed pending-dev provenance"
+}
+
+assert_parent_pending_consumed() {
+  local root="$1" slug="$2" expected_verified="$3" label="$4"
+  test "$(git -C "$root" config --get "branch.ai/$slug.oca-dev-local-verified")" = "$expected_verified" \
+    || fail "$label did not advance verified provenance at completion"
+  git -C "$root" config --get-all "branch.ai/$slug.oca-dev-local-pending-task" >/dev/null 2>&1 \
+    && fail "$label retained pending-task provenance"
+  git -C "$root" config --get-all "branch.ai/$slug.oca-dev-local-pending-dev" >/dev/null 2>&1 \
+    && fail "$label retained pending-dev provenance"
+  return 0
+}
+
+advance_task_upstream() {
+  local root="$1" branch="$2" name="$3"
+  git -C "$root/upstream/opencode" switch --quiet -c "$branch"
+  printf '%s\n' "$name" > "$root/upstream/opencode/$name.txt"
+  git -C "$root/upstream/opencode" add "$name.txt"
+  git -C "$root/upstream/opencode" commit --quiet -m "$name"
+  git -C "$root" add upstream/opencode
+  git -C "$root" commit --quiet -m "select $name upstream"
+}
+
+test_parent_pending_completion_lifetime() {
+  local slug root_before authority_before replacement replacement_tree output final_upstream
+  local newer_dev replacement_task replacement_dev second_merge wrong_order root_status
+  closeout_failure_bin="$test_root/closeout-failure-git"
+  install_closeout_failure_git_wrapper "$closeout_failure_bin"
+
+  new_fixture parent-auth-failure
+  slug=parent-auth-failure
+  prepare_parent_exact_merge "$slug"
+  root_before="$(git -C "$fixture_root" rev-parse dev_local)"
+  authority_before="$(git -C "$fixture_authority" rev-parse refs/heads/dev_local)"
+  expect_failure 'post-authentication pre-parent failure' 'Injected closeout fetch failure' \
+    run_closeout_with_failure "$task_root" fetch "$task_root/upstream/opencode" \
+      --validation-evidence parent-auth-failure
+  assert_parent_pending_pair "$task_root" "$slug" "$parent_verified_before" "$parent_pending_task" "$parent_pending_dev" \
+    'post-authentication pre-parent failure'
+  replacement_tree="$(git -C "$task_root" rev-parse 'HEAD^{tree}')"
+  replacement="$(printf 'linear substitution\n' | git -C "$task_root" commit-tree "$replacement_tree" -p "$parent_pending_dev")"
+  git -C "$task_root" reset --hard --quiet "$replacement"
+  expect_failure 'linear substitution retry' 'recorded exact two-parent dev_local merge is missing' \
+    run_in_fixture "$task_root" bash scripts/agent-closeout-dev-local.sh --validation-evidence substitution
+  test "$(git -C "$fixture_root" rev-parse dev_local)" = "$root_before" || fail 'linear substitution advanced parent authority'
+  test "$(git -C "$fixture_authority" rev-parse refs/heads/dev_local)" = "$authority_before" || fail 'linear substitution advanced upstream authority'
+
+  new_fixture parent-upstream-pre-ff
+  slug=parent-upstream-pre-ff
+  prepare_parent_exact_merge "$slug"
+  advance_task_upstream "$task_root" parent-pre-ff parent-upstream-pre-ff
+  final_upstream="$(git -C "$task_root/upstream/opencode" rev-parse HEAD)"
+  root_before="$(git -C "$fixture_root" rev-parse dev_local)"
+  expect_failure 'upstream advance before parent failure' 'Injected parent fast-forward failure' \
+    run_closeout_with_failure "$task_root" parent-ff "$fixture_root" \
+      --validation-evidence parent-pre-ff
+  test "$(git -C "$fixture_authority" rev-parse refs/heads/dev_local)" = "$final_upstream" \
+    || fail 'upstream authority did not advance before injected parent pre-FF failure'
+  assert_parent_pending_pair "$task_root" "$slug" "$parent_verified_before" "$parent_pending_task" "$parent_pending_dev" \
+    'upstream advance before parent failure'
+  replacement_tree="$(git -C "$task_root" rev-parse 'HEAD^{tree}')"
+  replacement="$(printf 'upstream-retaining substitution\n' | git -C "$task_root" commit-tree "$replacement_tree" -p "$parent_pending_dev")"
+  git -C "$task_root" reset --hard --quiet "$replacement"
+  expect_failure 'upstream-advanced substitution retry' 'recorded exact two-parent dev_local merge is missing' \
+    run_in_fixture "$task_root" bash scripts/agent-closeout-dev-local.sh --validation-evidence substitution
+  test "$(git -C "$fixture_root" rev-parse dev_local)" = "$root_before" || fail 'upstream-advanced substitution moved parent authority'
+  test "$(git -C "$fixture_authority" rev-parse refs/heads/dev_local)" = "$final_upstream" \
+    || fail 'upstream-advanced substitution moved upstream authority again'
+
+  new_fixture parent-root-prepare
+  slug=parent-root-prepare
+  prepare_parent_exact_merge "$slug"
+  root_before="$(git -C "$fixture_root" rev-parse dev_local)"
+  expect_failure 'root preparation before parent FF' 'Injected closeout fetch failure' \
+    run_closeout_with_failure "$task_root" fetch "$fixture_root/upstream/opencode" \
+      --validation-evidence root-prepare
+  assert_parent_pending_pair "$task_root" "$slug" "$parent_verified_before" "$parent_pending_task" "$parent_pending_dev" \
+    'root preparation before parent FF'
+  test "$(git -C "$fixture_root" rev-parse dev_local)" = "$root_before" || fail 'root preparation failure advanced parent authority'
+
+  new_fixture parent-root-align
+  slug=parent-root-align
+  prepare_parent_exact_merge "$slug"
+  advance_task_upstream "$task_root" root-align-u parent-root-align
+  final_upstream="$(git -C "$task_root/upstream/opencode" rev-parse HEAD)"
+  expect_failure 'post-FF root alignment' 'Injected root alignment failure' \
+    run_closeout_with_failure "$task_root" root-align "$fixture_root/upstream/opencode" \
+      --validation-evidence root-align
+  test "$(git -C "$fixture_root" rev-parse dev_local)" = "$(git -C "$task_root" rev-parse HEAD)" \
+    || fail 'post-FF root alignment fixture did not advance parent first'
+  root_status="$(git -C "$fixture_root" status --short --ignore-submodules=none)"
+  test "$root_status" = ' M upstream/opencode' || fail "post-FF root mismatch was not isolated: $root_status"
+  assert_parent_pending_pair "$task_root" "$slug" "$parent_verified_before" "$parent_pending_task" "$parent_pending_dev" \
+    'post-FF root alignment failure'
+  close_fixture_task "$task_root"
+  assert_parent_pending_consumed "$task_root" "$slug" "$(git -C "$task_root" rev-parse HEAD)" \
+    'authenticated contained recovery'
+  test "$(git -C "$fixture_root/upstream/opencode" rev-parse HEAD)" = "$final_upstream" \
+    || fail 'contained recovery did not align root upstream HEAD'
+
+  new_fixture parent-normal-completion
+  slug=parent-normal-completion
+  prepare_parent_exact_merge "$slug"
+  close_fixture_task "$task_root"
+  assert_parent_pending_consumed "$task_root" "$slug" "$parent_exact_merge" 'normal parent FF completion'
+
+  new_fixture parent-newer-dev
+  slug=parent-newer-dev
+  prepare_parent_exact_merge "$slug"
+  commit_parent_change "$fixture_root" parent-newer-dev-second
+  newer_dev="$(git -C "$fixture_root" rev-parse HEAD)"
+  expect_failure 'pending-pair replacement transaction' 'prior complete provenance remains authoritative' \
+    run_closeout_with_failure "$task_root" pending-replacement "$task_root" --prepare-divergence
+  assert_parent_pending_pair "$task_root" "$slug" "$parent_verified_before" "$parent_pending_task" "$parent_pending_dev" \
+    'failed pending-pair replacement transaction'
+  run_in_fixture "$task_root" bash scripts/agent-closeout-dev-local.sh --prepare-divergence >/dev/null
+  replacement_task="$(git -C "$task_root" config --get "branch.ai/$slug.oca-dev-local-pending-task")"
+  replacement_dev="$(git -C "$task_root" config --get "branch.ai/$slug.oca-dev-local-pending-dev")"
+  test "$replacement_task" = "$parent_exact_merge" || fail 'newer-dev replacement did not record current task tip'
+  test "$replacement_dev" = "$newer_dev" || fail 'newer-dev replacement did not record current dev tip'
+  git -C "$task_root" merge-base --is-ancestor "$parent_exact_merge" "$replacement_task" \
+    || fail 'replacement task tip does not retain the old exact merge'
+  test "$(git -C "$task_root" rev-parse MERGE_HEAD)" = "$newer_dev" || fail 'newer-dev preparation selected wrong second parent'
+  git -C "$task_root" commit --quiet -m 'second exact parent merge'
+  second_merge="$(git -C "$task_root" rev-parse HEAD)"
+  read -r _ actual_first actual_second <<< "$(git -C "$task_root" rev-list --parents -n 1 HEAD)"
+  if [ "$actual_first" != "$replacement_task" ] || [ "$actual_second" != "$newer_dev" ]; then
+    fail 'second parent merge is not exact task-first/newer-dev-second'
+  fi
+  close_fixture_task "$task_root"
+  assert_parent_pending_consumed "$task_root" "$slug" "$second_merge" 'second exact parent merge completion'
+
+  new_fixture parent-newer-substitution
+  slug=parent-newer-substitution
+  prepare_parent_exact_merge "$slug"
+  commit_parent_change "$fixture_root" parent-newer-substitution-second
+  newer_dev="$(git -C "$fixture_root" rev-parse HEAD)"
+  run_in_fixture "$task_root" bash scripts/agent-closeout-dev-local.sh --prepare-divergence >/dev/null
+  replacement_task="$(git -C "$task_root" config --get "branch.ai/$slug.oca-dev-local-pending-task")"
+  replacement_dev="$(git -C "$task_root" config --get "branch.ai/$slug.oca-dev-local-pending-dev")"
+  git -C "$task_root" merge --abort
+  replacement_tree="$(git -C "$task_root" rev-parse 'HEAD^{tree}')"
+  wrong_order="$(printf 'wrong-order newer substitution\n' | git -C "$task_root" commit-tree "$replacement_tree" -p "$newer_dev" -p "$replacement_task")"
+  git -C "$task_root" reset --hard --quiet "$wrong_order"
+  root_before="$(git -C "$fixture_root" rev-parse dev_local)"
+  authority_before="$(git -C "$fixture_authority" rev-parse refs/heads/dev_local)"
+  expect_failure 'newer-dev substituted merge' 'recorded exact two-parent dev_local merge is missing' \
+    run_in_fixture "$task_root" bash scripts/agent-closeout-dev-local.sh --validation-evidence newer-substitution
+  assert_parent_pending_pair "$task_root" "$slug" "$parent_verified_before" "$replacement_task" "$replacement_dev" \
+    'newer-dev substituted merge rejection'
+  test "$(git -C "$fixture_root" rev-parse dev_local)" = "$root_before" || fail 'newer-dev substitution advanced parent authority'
+  test "$(git -C "$fixture_authority" rev-parse refs/heads/dev_local)" = "$authority_before" || fail 'newer-dev substitution advanced upstream authority'
+
+  tests_run=$((tests_run + 8))
 }
 
 test_closeout_paths_and_failures() {
@@ -994,6 +1254,12 @@ test_operation_and_artifact_safety() {
   tests_run=$((tests_run + 3))
 }
 
+if [ "${1:-}" = --parent-retry-focused-only ]; then
+  test_parent_pending_completion_lifetime
+  printf 'Focused parent retry lifetime checks passed (%d cases/groups).\n' "$tests_run"
+  exit 0
+fi
+
 if [ "${1:-}" = --repair-focused-only ]; then
   test_production_entry_allocation_rollbacks
   test_upstream_final_transition_authentication
@@ -1006,6 +1272,7 @@ test_bootstrap_idempotence_and_marker_matrix
 test_transport_and_authority_exclusion
 test_registered_rollback_shape_matrix
 test_production_entry_allocation_rollbacks
+test_parent_pending_completion_lifetime
 test_closeout_paths_and_failures
 test_upstream_final_transition_authentication
 test_root_recovery_and_cleanup

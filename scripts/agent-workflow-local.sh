@@ -501,18 +501,107 @@ oca_assert_exact_commit_identity() {
 }
 
 oca_record_pending_dev_local_merge() {
-  local root="$1" branch="$2" task_tip="$3" dev_tip="$4" task_key dev_key
-  task_key="$(oca_dev_local_provenance_key "$branch" pending-task)"
-  dev_key="$(oca_dev_local_provenance_key "$branch" pending-dev)"
-  if git -C "$root" config --local --get-all "$task_key" >/dev/null 2>&1 \
-    || git -C "$root" config --local --get-all "$dev_key" >/dev/null 2>&1; then
-    oca_fail "Pending dev_local merge provenance already exists for $branch."
+  local root="$1" branch="$2" task_tip="$3" dev_tip="$4" verified
+  verified="$(oca_read_required_dev_local_provenance "$root" "$branch" verified)"
+  oca_commit_dev_local_provenance_transaction \
+    "$root" "$branch" "$verified" '' '' "$verified" "$task_tip" "$dev_tip" \
+    "record pending dev_local merge provenance"
+}
+
+oca_replace_pending_dev_local_merge() {
+  local root="$1" branch="$2" old_task="$3" old_dev="$4" new_task="$5" new_dev="$6" verified
+  verified="$(oca_read_required_dev_local_provenance "$root" "$branch" verified)"
+  oca_commit_dev_local_provenance_transaction \
+    "$root" "$branch" "$verified" "$old_task" "$old_dev" \
+    "$verified" "$new_task" "$new_dev" \
+    "replace authenticated pending dev_local merge provenance"
+}
+
+oca_complete_dev_local_merge() {
+  local root="$1" branch="$2" old_verified="$3" pending_task="$4" pending_dev="$5" new_verified="$6"
+  oca_commit_dev_local_provenance_transaction \
+    "$root" "$branch" "$old_verified" "$pending_task" "$pending_dev" \
+    "$new_verified" '' '' "complete dev_local merge provenance"
+}
+
+oca_commit_dev_local_provenance_transaction() {
+  local root="$1" branch="$2"
+  local expected_verified="$3" expected_task="$4" expected_dev="$5"
+  local next_verified="$6" next_task="$7" next_dev="$8" label="$9"
+  local config lock key status value
+  local -a values=()
+
+  config="$(git -C "$root" rev-parse --path-format=absolute --git-path config 2>/dev/null)" \
+    || oca_fail "Unable to resolve local Git config while attempting to $label."
+  case "$config" in /*) ;; *) oca_fail "Git returned a non-absolute local config path while attempting to $label." ;; esac
+  if [ ! -f "$config" ] || [ -L "$config" ]; then
+    oca_fail "Local Git config is missing, not regular, or linked while attempting to $label."
   fi
-  git -C "$root" config --local "$task_key" "$task_tip" \
-    || oca_fail "Unable to record the pending task merge parent."
-  if ! git -C "$root" config --local "$dev_key" "$dev_tip"; then
-    git -C "$root" config --local --unset-all "$task_key" >/dev/null 2>&1 || true
-    oca_fail "Unable to record the pending dev_local merge parent."
+  lock="$config.lock"
+  if ! (set -o noclobber; : > "$lock") 2>/dev/null; then
+    oca_fail "Local Git config is locked; unable to $label without a provenance transaction."
+  fi
+  if ! chmod --reference="$config" "$lock" || ! cat -- "$config" > "$lock"; then
+    rm -f -- "$lock"
+    oca_fail "Unable to stage local Git config while attempting to $label."
+  fi
+
+  for value in \
+    "verified:$expected_verified" \
+    "pending-task:$expected_task" \
+    "pending-dev:$expected_dev"; do
+    key="$(oca_dev_local_provenance_key "$branch" "${value%%:*}")"
+    mapfile -t values < <(git config --file "$lock" --get-all "$key" 2>/dev/null || true)
+    if [ -z "${value#*:}" ]; then
+      if [ "${#values[@]}" -ne 0 ]; then
+        rm -f -- "$lock"
+        oca_fail "Persistent dev_local provenance changed before attempting to $label."
+      fi
+    elif [ "${#values[@]}" -ne 1 ] || [ "${values[0]}" != "${value#*:}" ]; then
+      rm -f -- "$lock"
+      oca_fail "Persistent dev_local provenance changed before attempting to $label."
+    fi
+  done
+
+  for value in \
+    "verified:$next_verified" \
+    "pending-task:$next_task" \
+    "pending-dev:$next_dev"; do
+    key="$(oca_dev_local_provenance_key "$branch" "${value%%:*}")"
+    if [ -n "${value#*:}" ]; then
+      if ! git config --file "$lock" --replace-all "$key" "${value#*:}"; then
+        rm -f -- "$lock"
+        oca_fail "Unable to $label; the prior complete provenance remains authoritative."
+      fi
+    else
+      status=0
+      git config --file "$lock" --unset-all "$key" || status=$?
+      if [ "$status" -ne 0 ] && [ "$status" -ne 5 ]; then
+        rm -f -- "$lock"
+        oca_fail "Unable to $label; the prior complete provenance remains authoritative."
+      fi
+    fi
+  done
+
+  for value in \
+    "verified:$next_verified" \
+    "pending-task:$next_task" \
+    "pending-dev:$next_dev"; do
+    key="$(oca_dev_local_provenance_key "$branch" "${value%%:*}")"
+    mapfile -t values < <(git config --file "$lock" --get-all "$key" 2>/dev/null || true)
+    if [ -z "${value#*:}" ]; then
+      if [ "${#values[@]}" -ne 0 ]; then
+        rm -f -- "$lock"
+        oca_fail "Staged dev_local provenance is incomplete while attempting to $label."
+      fi
+    elif [ "${#values[@]}" -ne 1 ] || [ "${values[0]}" != "${value#*:}" ]; then
+      rm -f -- "$lock"
+      oca_fail "Staged dev_local provenance is incomplete while attempting to $label."
+    fi
+  done
+  if ! mv -f -- "$lock" "$config"; then
+    rm -f -- "$lock"
+    oca_fail "Unable to atomically install local Git config while attempting to $label; the prior complete provenance remains authoritative."
   fi
 }
 
@@ -529,20 +618,6 @@ oca_find_exact_first_parent_merge() {
     fi
   done < <(git -C "$root" rev-list --first-parent "$tip")
   return 1
-}
-
-oca_advance_verified_dev_local_merge() {
-  local root="$1" branch="$2" dev_tip="$3" field key
-  git -C "$root" config --local \
-    "$(oca_dev_local_provenance_key "$branch" verified)" "$dev_tip" \
-    || oca_fail "Unable to advance verified dev_local merge provenance."
-  for field in pending-task pending-dev; do
-    key="$(oca_dev_local_provenance_key "$branch" "$field")"
-    git -C "$root" config --local --unset-all "$key" >/dev/null 2>&1 || true
-    if git -C "$root" config --local --get-all "$key" >/dev/null 2>&1; then
-      oca_fail "Unable to clear verified pending dev_local merge provenance."
-    fi
-  done
 }
 
 oca_gitlink_at() {

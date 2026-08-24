@@ -1,6 +1,6 @@
 # Current State
 
-Last updated: 2026-08-23
+Last updated: 2026-08-24
 
 This is a contributor/agent mechanism dashboard, not public product-readiness evidence. “Implemented,” test results, and source-present behavior below describe engineering state only; they do not establish usability, support, security, or release fitness. Public functional status lives in `docs/reference/alpha-status-and-known-limitations.md`. Historical implementation detail belongs in dated plans under `plans/`.
 
@@ -30,7 +30,7 @@ When docs disagree, use this order:
 
 - Local `dev_local`, without an upstream, is the sole ordinary agent integration authority. WSL task worktrees start from its current local tip, keep `ai/*` branches local without upstreams, prepare true divergence as a real two-parent merge in the task worktree, and close into the protected root only by guarded fast-forward after separate authority and validation.
 - The boundary is no agent Internet mutation, not no contact. Normal Bash, web/LSP/dependency acquisition, Internet reads/fetches, and guarded exact filesystem-`local` fetch/push remain available. Internet ref/tag/release/API mutation and publication/recovery are operator-owned.
-- One permanent bare OpenCode authority at canonical `<worktree-parent>/OpenCodeAvalonia-upstream-opencode.git` owns sole upstream `dev_local` with no remotes. Bootstrap seeds it from the protected-root gitlink; task start initializes that exact gitlink offline and keeps GitHub `origin` plus filesystem `local`; closeout contains every outgoing gitlink upstream-first before parent advancement. On a prepared upstream-divergence retry, closeout derives only the immediately preceding parent-selected gitlink for the final transition and requires the final selected upstream commit itself to have exact task-first/frozen-authority-second parents. Cleanup proves dual containment and removes only task state without global prune.
+- One permanent bare OpenCode authority at canonical `<worktree-parent>/OpenCodeAvalonia-upstream-opencode.git` owns sole upstream `dev_local` with no remotes. Bootstrap seeds it from the protected-root gitlink; task start initializes that exact gitlink offline and keeps GitHub `origin` plus filesystem `local`; closeout contains every outgoing gitlink upstream-first before parent advancement. On a prepared upstream-divergence retry, closeout derives only the immediately preceding parent-selected gitlink for the final transition and requires the final selected upstream commit itself to have exact task-first/frozen-authority-second parents. Parent divergence provenance keeps its authenticated pending task/dev pair through every downstream failure, treats the pending dev as the invocation frontier, transactionally replaces the pair when `dev_local` advances again, and consumes it with verified provenance only after parent containment and protected-root readiness. Cleanup proves dual containment and removes only task state without global prune.
 
 ## Product Truth
 

@@ -3,7 +3,7 @@
 Date: 2026-04-23
 
 ## Supersession Note
-This record remains the original decision that made remote `origin/dev` the integration authority. It is historical for ordinary agents after the 2026-08-22 correction: current agent integration uses local `dev_local` and prohibits agent remote mutation under `docs/decisions/2026-08-22-dev-local-only-agent-workflow.md` and `AGENTS.md`. Remote publication/recovery is operator-owned.
+This record remains the original decision that made remote `origin/dev` the integration authority. It is historical for ordinary agents after the 2026-08-22 correction: current agent integration uses local `dev_local`, permits guarded exact-filesystem `local` fetch/push, and prohibits agent Internet/network remote mutation under `docs/decisions/2026-08-22-dev-local-only-agent-workflow.md` and `AGENTS.md`. Internet publication/recovery is operator-owned.
 
 ## Decision
 Remote `dev` (`origin/dev`) is the integration authority for normal task merges.
