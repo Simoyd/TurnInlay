@@ -980,15 +980,18 @@ oca_assert_all_local_upstream_branches_contained() {
 oca_is_known_disposable_artifact() {
   local path="${1%/}" status_code="${2:-}"
   case "$path" in
-    artifacts|artifacts/*|TestResults|TestResults/*|.vs|.vs/*|.idea|.idea/*|coverage|coverage/*|upstream/opencode/node_modules|upstream/opencode/node_modules/*|upstream/opencode/.bun|upstream/opencode/.bun/*|upstream/opencode/.turbo|upstream/opencode/.turbo/*|upstream/opencode/.cache|upstream/opencode/.cache/*|upstream/opencode/dist|upstream/opencode/dist/*)
+    upstream/opencode/.opencode/node_modules|upstream/opencode/.opencode/node_modules/*|upstream/opencode/.opencode/package.json|upstream/opencode/.opencode/package-lock.json|upstream/opencode/.opencode/bun.lock)
+      [ "$status_code" = '!!' ]
+      return
+      ;;
+    upstream/opencode/.opencode|upstream/opencode/.opencode/*)
+      return 1
+      ;;
+    artifacts|artifacts/*|TestResults|TestResults/*|.vs|.vs/*|.idea|.idea/*|coverage|coverage/*|upstream/opencode/node_modules|upstream/opencode/node_modules/*|upstream/opencode/.bun|upstream/opencode/.bun/*|upstream/opencode/.turbo|upstream/opencode/.turbo/*|upstream/opencode/.cache|upstream/opencode/.cache/*|upstream/opencode/dist|upstream/opencode/dist/*|upstream/opencode/*/node_modules|upstream/opencode/*/node_modules/*|upstream/opencode/*/.bun|upstream/opencode/*/.bun/*|upstream/opencode/*/.turbo|upstream/opencode/*/.turbo/*|upstream/opencode/*/.cache|upstream/opencode/*/.cache/*|upstream/opencode/*/dist|upstream/opencode/*/dist/*)
       return 0
       ;;
     bin|bin/*|obj|obj/*|*/bin|*/bin/*|*/obj|*/obj/*)
       return 0
-      ;;
-    upstream/opencode/.opencode/node_modules|upstream/opencode/.opencode/node_modules/*|upstream/opencode/.opencode/package.json|upstream/opencode/.opencode/package-lock.json|upstream/opencode/.opencode/bun.lock)
-      [ "$status_code" = '!!' ]
-      return
       ;;
   esac
   return 1
@@ -997,7 +1000,7 @@ oca_is_known_disposable_artifact() {
 oca_is_known_disposable_symlink_leaf() {
   local path="${1%/}"
   case "$path" in
-    artifacts/*|TestResults/*|.vs/*|.idea/*|coverage/*|bin/*|obj/*|*/bin/*|*/obj/*|upstream/opencode/node_modules/*|upstream/opencode/.bun/*|upstream/opencode/.turbo/*|upstream/opencode/.cache/*|upstream/opencode/dist/*|upstream/opencode/.opencode/node_modules/*)
+    artifacts/*|TestResults/*|.vs/*|.idea/*|coverage/*|bin/*|obj/*|*/bin/*|*/obj/*|upstream/opencode/node_modules/*|upstream/opencode/.bun/*|upstream/opencode/.turbo/*|upstream/opencode/.cache/*|upstream/opencode/dist/*|upstream/opencode/*/node_modules/*|upstream/opencode/*/.bun/*|upstream/opencode/*/.turbo/*|upstream/opencode/*/.cache/*|upstream/opencode/*/dist/*)
       return 0
       ;;
   esac
@@ -1005,7 +1008,7 @@ oca_is_known_disposable_symlink_leaf() {
 }
 
 oca_cleanup_artifact_owner_relative() {
-  local display="${1%/}" relative="${2%/}" component owner=""
+  local display="${1%/}" relative="${2%/}" component owner="" upstream_generated=no
   local -a components=()
   case "$display" in
     artifacts|artifacts/*) printf 'artifacts\n'; return 0 ;;
@@ -1026,6 +1029,7 @@ oca_cleanup_artifact_owner_relative() {
     upstream/opencode/.opencode/package-lock.json) printf '.opencode/package-lock.json\n'; return 0 ;;
     upstream/opencode/.opencode/bun.lock) printf '.opencode/bun.lock\n'; return 0 ;;
   esac
+  case "$display" in upstream/opencode/*) upstream_generated=yes ;; esac
   IFS='/' read -r -a components <<< "$relative"
   for component in "${components[@]}"; do
     if [ -z "$owner" ]; then
@@ -1035,6 +1039,12 @@ oca_cleanup_artifact_owner_relative() {
     fi
     case "$component" in
       bin|obj) printf '%s\n' "$owner"; return 0 ;;
+      node_modules|.bun|.turbo|.cache|dist)
+        if [ "$upstream_generated" = yes ]; then
+          printf '%s\n' "$owner"
+          return 0
+        fi
+        ;;
     esac
   done
   oca_fail "Known cleanup artifact has no generated owner: $display"

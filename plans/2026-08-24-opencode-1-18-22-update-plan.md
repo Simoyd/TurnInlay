@@ -1,6 +1,6 @@
 # OpenCode v1.18.22 Selected Sidecar Update Plan
 
-**Status:** QA execution complete on the local candidate; pending independent scout review and coordinator acceptance
+**Status:** QA accepted and the selected-sidecar candidate integrated locally; additive guarded-cleanup classifier repair validated, pending independent review and re-closeout
 **Date:** 2026-08-24
 **Outcome:** Update OpenCodeAvalonia's version-locked, custom current-RID sidecar from OpenCode `v1.18.20` to `v1.18.22`, preserve every still-required local upstream patch and runtime contract, prove the exact selected source through the built artifact and live runtime route, and leave a validated local upstream-plus-parent handoff without Internet publication.
 
@@ -185,6 +185,9 @@ If implementation changes strategy while retaining an implicated source owner, l
 - **Cumulative proof:** canonical `bash scripts/run-fast-tests.sh` passed 2,583 with eight expected skips (2,591 total). Canonical `bash scripts/run-slow-tests-with-sidecar.sh` passed 59/59: Runtime 38 and Controls 21. Repository watchdogs passed; no test was skipped, retagged, quarantined, or given a wider timeout to hide a failure.
 - **Limits and operator-only states:** no new limit, alternate path, compatibility route, updater, provider/account UX, multi-RID owner, or fallback was introduced. Windows package/UI/managed-WSL and `Risk=RuntimeWslLifecycle` were not run from WSL and remain operator-owned. Real-provider/network proof was not required or run. Internet publication, local `dev_local` closeout, protected-root mutation, and cleanup were not requested or attempted.
 - **Review state:** QA reconciled the complete M1-M4 mechanism and same-mechanism sibling inventory. Independent scout review and coordinator acceptance remain pending outside this QA execution; they are not represented as completed by this ledger.
+- **Independent review and acceptance:** the exact parent `617ff3be5466c9b99200d3e7885d0454bbe6d010` and upstream `ad194a862a5b125cd6c1130ecba23b48bbe54e60` candidate received a complete clean independent review with no findings, unknowns, decision candidates, blockers, or unresolved M1-M4 leads; coordinator QA acceptance followed without candidate mutation.
+- **Authorized local closeout:** guarded closeout advanced permanent upstream `dev_local` to `ad194a862a5b125cd6c1130ecba23b48bbe54e60`, parent/protected-root `dev_local` to `617ff3be5466c9b99200d3e7885d0454bbe6d010`, and aligned the protected-root gitlink without Internet mutation. Cleanup then failed closed during artifact classification because canonical upstream QA creates documented disposable `.turbo`, `dist`, and `node_modules` owners below package directories while the classifier recognized those owners only at the upstream root. The retained worktree, branch, submodule, and authorities remained clean and aligned.
+- **Cleanup classifier repair:** terminal subtraction is `none`. The additive repair extends the existing generated-owner classifier to root- or package-level upstream `node_modules`, `.bun`, `.turbo`, `.cache`, and `dist`, collapses each leaf to its first generated owner, preserves ignored-only handling for `.opencode` package state, and retains owner/ancestor symlink, nested-Git, tracked-file, unknown-content, and path-escape rejection. `bash -n`, ShellCheck, `git diff --check`, and the complete deterministic `bash tests/AgentLocalWorkflow.Tests.sh` suite passed all 66 cases/groups. Product build/runtime tests are not applicable to this workflow-only additive repair; the accepted selected-sidecar source/gitlink and artifact inputs remain unchanged. Additive commit, hard-risk independent review, re-closeout, and the guarded cleanup retry remain required before closeout completion is claimed.
 
 - [x] Allocate the exclusive planning worktree and create the bootstrap artifact.
 - [x] Establish exact target/source identities, divergence, required merge ordering, direct delta, overlap, and conflict forecast.
@@ -204,7 +207,8 @@ If implementation changes strategy while retaining an implicated source owner, l
 | Current-RID custom artifact | Built and proven for v1.18.22 | Forced exact-gitlink source-workspace-cold build, byte/copy/stamp/authority checks, selected-artifact cases, risk groups, fast, and all-slow passed. | No bypass used |
 | Credentials/real provider | Not required | Use a local fake provider only as controlled input to the real selected sidecar artifact test; do not inspect credentials or claim provider quality. | Not applicable |
 | Windows-native lifecycle/UI/package proof | Not newly reached; operator-owned | Do not invoke Windows interop from WSL. Report existing checkpoint `not run` unless separate Windows-native evidence is supplied. | WSL bypass prohibited |
-| Internet publication / local closeout / cleanup | Not requested; not a local blocker | Retain local upstream and parent commits/worktree. Later closeout requires separate authority and upstream-first containment. | Deferred operation, not bypassed validation |
+| Internet publication | Not requested | Ordinary local closeout mutates only exact filesystem `local`; Internet publication remains separate. | No bypass |
+| Local closeout / cleanup | Authorized; selected-sidecar tips integrated and cleanup repair validated | Commit and independently review the package-level generated-owner classifier repair, re-closeout, and rerun the guarded cleanup route. | Cleanup guard failed closed; no manual deletion bypass used |
 
 ## Expansion Options
 

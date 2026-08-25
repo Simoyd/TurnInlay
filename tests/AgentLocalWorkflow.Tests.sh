@@ -1306,6 +1306,11 @@ test_cleanup_artifact_parity() {
     upstream/opencode/.turbo/cache.bin
     upstream/opencode/.cache/cache.bin
     upstream/opencode/dist/cli/bin/opencode
+    upstream/opencode/packages/app/.turbo/turbo-typecheck.log
+    upstream/opencode/packages/app/dist/assets/app.js
+    upstream/opencode/packages/opencode/node_modules/package/index.js
+    upstream/opencode/packages/client/.cache/cache.bin
+    upstream/opencode/packages/core/.bun/cache.bin
     upstream/opencode/.opencode/node_modules/@opencode-ai/plugin/index.js
     upstream/opencode/.opencode/package.json
     upstream/opencode/.opencode/package-lock.json
@@ -1329,8 +1334,8 @@ test_cleanup_artifact_parity() {
     oca_assert_cleanup_artifacts_safe "$2" "$3"
     printf "%d\n" "${#OCA_KNOWN_ARTIFACTS[@]}"
   ' _ "$task_root/scripts/agent-workflow-local.sh" "$task_root" "$task_root/upstream/opencode")"
-  test "$owner_count" -eq 18 \
-    || fail "known cleanup leaves did not collapse to 18 generated owners: $owner_count"
+  test "$owner_count" -eq 23 \
+    || fail "known cleanup leaves did not collapse to 23 generated owners: $owner_count"
   run_direct_artifact_cleanup "$task_root"
   for path in "${generated_paths[@]}"; do
     test ! -e "$task_root/$path" || fail "known generated artifact remained after cleanup: $path"
@@ -1338,14 +1343,19 @@ test_cleanup_artifact_parity() {
   test -f "$task_root/upstream/opencode/.opencode/.gitignore" \
     || fail 'narrow .opencode cleanup removed tracked ignore policy'
 
-  mkdir -p -- "$task_root/data" "$task_root/upstream/opencode/.opencode"
+  mkdir -p -- "$task_root/data" "$task_root/upstream/opencode/.opencode/dist"
   printf 'retain\n' > "$task_root/data/manual.bin"
   printf 'retain\n' > "$task_root/upstream/opencode/.opencode/agent.md"
+  printf 'retain\n' > "$task_root/upstream/opencode/.opencode/dist/output.bin"
   expect_failure 'unknown binary and authored .opencode cleanup' 'Unknown untracked or ignored artifacts' \
     run_direct_artifact_cleanup "$task_root"
   test -f "$task_root/data/manual.bin" || fail 'unknown binary was removed'
   test -f "$task_root/upstream/opencode/.opencode/agent.md" || fail 'authored .opencode content was removed'
-  rm -f -- "$task_root/data/manual.bin" "$task_root/upstream/opencode/.opencode/agent.md"
+  test -f "$task_root/upstream/opencode/.opencode/dist/output.bin" \
+    || fail 'generated-looking authored .opencode content was removed'
+  rm -f -- "$task_root/data/manual.bin" "$task_root/upstream/opencode/.opencode/agent.md" \
+    "$task_root/upstream/opencode/.opencode/dist/output.bin"
+  rmdir "$task_root/upstream/opencode/.opencode/dist"
   rmdir "$task_root/data"
   if bash -c 'source "$1"; oca_is_known_disposable_artifact "$2" "??"' _ \
       "$task_root/scripts/agent-workflow-local.sh" upstream/opencode/.opencode/package.json; then
@@ -1367,6 +1377,17 @@ test_cleanup_artifact_parity() {
   test -L "$task_root/coverage" || fail 'known-artifact owner symlink was removed'
   test "$(cat "$external/sentinel")" = keep || fail 'known-artifact owner symlink target was touched'
   rm -f -- "$task_root/coverage"
+
+  mkdir -p -- "$task_root/upstream/opencode/packages/nested"
+  ln -s "$external" "$task_root/upstream/opencode/packages/nested/node_modules"
+  expect_failure 'nested upstream artifact owner symlink cleanup' 'Symbolic-link cleanup owner blocks deletion' \
+    run_direct_artifact_cleanup "$task_root"
+  test -L "$task_root/upstream/opencode/packages/nested/node_modules" \
+    || fail 'nested upstream generated-owner symlink was removed'
+  test "$(cat "$external/sentinel")" = keep \
+    || fail 'nested upstream generated-owner symlink target was touched'
+  rm -f -- "$task_root/upstream/opencode/packages/nested/node_modules"
+  rmdir "$task_root/upstream/opencode/packages/nested"
 
   nested="$task_root/coverage/nested"
   mkdir -p -- "$nested"
