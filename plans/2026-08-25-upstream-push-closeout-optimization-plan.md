@@ -1,6 +1,6 @@
 # Upstream Push And Cleanup Closeout Optimization Plan
 
-**Status:** QA validated and commit-ready; local task-branch commit pending; closeout/cleanup not run or authorized
+**Status:** Counted-review repair QA validated and additive local repair commit-ready; closeout/cleanup not run or authorized
 **Date:** 2026-08-25
 **Outcome:** Make an authorized upstream-code local push detect cleanup blockers before refs move, report unknown generated outputs compactly, validate cleanup changes through a focused-first test route, finish without a second docs-only worktree, and retain bounded fail-closed execution.
 
@@ -27,6 +27,8 @@
 - Review disposition: two corrections admitted—replace full-clean admission with tracked-clean plus exact identity/operation/artifact readiness before the first local fetch, and make inventory production plus known-owner/Live-Smoke prevalidation fail closed. Diagnostic grouping is changed to a lexical display projection rather than a second ignore-ancestry query. Required proof deltas are incorporated below.
 - Implementation source review then found two concrete fail-open producer classes: unchecked tracked-status/conflict substitutions and unchecked Live Smoke/known-owner `ls-files`/filesystem-search producers. A fresh implementation owner repaired the consolidated packet by explicitly distinguishing error, match, and no-match results. Final cumulative production-source review returned `review-complete-clean`; reviewer/session identifiers were not supplied to QA, so this ledger records the transferred outcome without inventing provenance.
 - QA inherited no implementation commit or merge: the three production scripts were modified and this plan was untracked at baseline `bcf05781ead973b7ac8b2d685f3217a227f65216`. QA semantically reconciled the previously unchanged test harness and current docs in the same authorized task worktree.
+- The resulting canonical QA-complete claim was committed as `9c6fae72745ca332d99371cc68243588629d826f`, then directly disproved by one complete fresh whole-candidate review. That review admitted two same-mechanism fail-open producer findings: unchecked NUL status production during post-fast-forward protected-root recovery and unchecked nested-Git filesystem-search production before recursive partial-allocation deletion. This receipt/review pair is the one counted canonical-QA-claim failure in strategy generation 1; the current sequential repair remains QA logical attempt 2 and does not independently increment the counter.
+- PATCH remains selected: both corrections add producer-status checking inside the existing safety owners without changing control ownership, sequencing, fixed limits, deletion authority, fallback behavior, or architecture. The supplied Reduction Check disposition remains `not-triggered`; subtraction would remove required fail-closed checks, while reimplementation would duplicate workflow owners.
 
 ## Human Decisions
 
@@ -190,19 +192,22 @@
 - The requested outcome is closed across pre-mutation detection, compact diagnostics, focused-first validation, one-worktree receipt ownership, and bounded fail-closed execution.
 - Producer-to-consumer coverage includes parent/upstream inventory producers, standalone and automatic closeout admission, contained/root-recovery and divergence-preparation siblings, Live Smoke and every existing known-owner safety class, artifact timeout retention, post-containment destructive parity, and final receipt/cleanup outcomes.
 - No speculative compatibility, alternate classifier, centralized owner architecture, adaptive timeout, retry, Internet publication, product change, or post-cleanup docs workspace entered current scope.
-- The terminal subtraction pass was a no-op after source inspection proved the complete obsolete set absent: task/upstream full-clean admission, unchecked process-substitution inventory, display-only unknown state/unbounded reporting, monolithic Live Smoke deletion assertion, inline cleanup block, and fail-open tracked/conflict/Live Smoke/known-owner producers have no retained caller, wrapper, comment copy, or dependency. Protected-root full-clean and the guarded-force full-clean check remain required.
+- For QA logical attempt 2, the complete remaining terminal subtraction set contained exactly the recovery NUL `mapfile < <(git status ...)` expression and the partial-allocation nested-Git `find | grep` expression. The first QA product mutation removed both expressions before replacement handling or tests. The earlier subtraction set remains absent: task/upstream full-clean admission, unchecked cleanup inventory, display-only raw/unbounded unknown state, monolithic Live Smoke assertion/deletion, the old inline cleanup block, and every reached fail-open tracked/full/conflict/`ls-files`/filesystem-search expression have no retained wrapper, comment copy, stale caller, or dependency. Protected-root full-clean and guarded-force full-clean semantics remain required and unchanged.
 - QA added deterministic fixtures for standalone/automatic parity and mutation snapshots, checked parent/upstream partial-output producer failures, tracked/conflict and every named Live Smoke/known-owner producer failure, known-only `??` admission, known blockers, bounded grouping/non-authority, contained root recovery, divergence exclusion, fixed-timeout classification/quiescence, destructive parity, and guarded-force behavior.
 - Initial focused proof passed 37 cases/groups after four harness-only corrections (narrowing a branch-name substring assertion, matching absolute fake-`find` paths, removing owner-order coupling, and enabling fail-fast in a direct child-shell fixture). The first broad route then exposed one stale full-clean wording assertion; after repair it passed 93 cases/groups.
 - The subsequent terminal-subtraction/gap scan found a directly retained production sibling despite the transferred clean-review verdict: `oca_assert_clean`, protected-root status admission, and post-fast-forward staged/conflict checks still had unchecked producer substitutions. QA changed only producer status handling while preserving protected-root/guarded-force full-clean semantics, added protected-root full-status/conflict failures before fetch, and reran focused/static/full proof. Final focused proof passed 39 cases/groups; final parser and ShellCheck passed; final full route passed 95 cases/groups.
+- QA logical attempt 2 replaced the two newly removed expressions with checked handling: post-fast-forward recovery now consumes the complete NUL status stream and rejects partial output followed by nonzero before alignment; partial-allocation rollback now distinguishes filesystem-search error, nested-Git match, and valid no-match before recursive deletion. Exact fixtures preserve protected-root alignment, permanent authority, parent/task refs and files, nested identity/evidence, registration, branch, and provenance on those failures.
+- The rebuilt closure inventory found no further admitted sibling: full/tracked/recovery status, conflict, cleanup-inventory, Live Smoke/known-owner `ls-files`, Live Smoke symlink/nested-Git search, known-owner nested-Git search, and partial-allocation nested-Git search producers are checked before their covered movement/deletion consumer. The unrelated package script status probe does not authorize fetch/ref/root/provenance movement or recursive/exact-path deletion and is outside this mechanism. Focused proof passed 42 cases/groups after three harness/setup-only corrections; Bash parser and ShellCheck then passed. No production repair failed and no Reduction Check trigger occurred.
+- The final complete deterministic workflow route passed 98 cases/groups on the repaired source/test/ledger candidate. M5 remains intentionally frozen before closeout: Git and the final response own the exact additive commit/tree identity; no second receipt worktree is created.
 
 ## QA Validation Outcomes
 
 | Proof | Status | Final evidence |
 | --- | --- | --- |
-| Earliest/focused route | passed | `bash tests/AgentLocalWorkflow.Tests.sh --cleanup-classification-focused-only` — 39 cases/groups on the final source/test tree |
+| Earliest/focused route | passed | `bash tests/AgentLocalWorkflow.Tests.sh --cleanup-classification-focused-only` — 42 cases/groups after F1/F2 repair |
 | Bash parser | passed | `bash -n scripts/agent-workflow-local.sh scripts/agent-closeout-dev-local.sh scripts/agent-cleanup-task-worktree.sh tests/AgentLocalWorkflow.Tests.sh` |
 | ShellCheck | passed | `shellcheck -x` over the same four files |
-| Full deterministic workflow route | passed | `bash tests/AgentLocalWorkflow.Tests.sh` — 95 cases/groups on the final source/test tree |
+| Full deterministic workflow route | passed | `bash tests/AgentLocalWorkflow.Tests.sh` — 98 cases/groups after the three added F1/F2 fixtures |
 | Diff/Markdown/current-authority checks | passed | `git diff --check`, changed-Markdown conflict scan, targeted stale-route/terminal-subtraction/timeout/receipt/agreement scans, secret-signature scan, and complete source/test/docs/plan diff review |
 | Product build/tests | not applicable | No product/runtime/build/package/sidecar/control/sample/UI surface changed |
 | Sidecar, app, UI/manual, Windows proof | not applicable | The task changes local workflow scripts, shell fixtures, and workflow documentation only; no Windows interop or app launch was run |
@@ -210,12 +215,13 @@
 
 ## Next Primary-Agent Action
 
-- **QA completion owner** — create and verify the normal local task-branch commit from the reviewed task-only paths. Local closeout and cleanup are not authorized and must remain not run.
+- **QA completion owner** — complete final diff/docs/secret/unrelated review, then create and verify one additive local repair commit. Local closeout and cleanup are not authorized and must remain not run.
 
 ## Actual Changed Surfaces
 
 - Production workflow: `scripts/agent-workflow-local.sh`, `scripts/agent-closeout-dev-local.sh`, `scripts/agent-cleanup-task-worktree.sh`.
 - Deterministic proof: `tests/AgentLocalWorkflow.Tests.sh`.
+- Counted-review repair delta relative to inherited candidate `9c6fae727...`: `scripts/agent-workflow-local.sh`, `tests/AgentLocalWorkflow.Tests.sh`, and this ledger only. Existing current authority docs remain semantically accurate and intentionally unchanged by the producer-status repair.
 - Current authority and exact procedure: `AGENTS.md`, `docs/decisions/2026-08-22-dev-local-only-agent-workflow.md`, `docs/playbooks/agent-workflow-scripts.md`.
 - Current truth/routing/ledger: `docs/architecture/current-state.md`, `plans/README.md`, this plan.
 - Inspected and intentionally unchanged as already compatible: `docs/playbooks/agent-dispatch-prompt-standard.md`, `docs/decisions/2026-04-23-worktree-branch-authority.md`, `docs/playbooks/codex-workflow.md`, `docs/playbooks/docs-maintenance.md`, and the finite current-authority roots/edges. Their `origin/dev` matches are explicitly superseded or operator-only history rather than active ordinary routes.
@@ -242,7 +248,15 @@
 - [x] Repair the reached full-clean producer-status sibling without changing full-clean admission semantics.
 - [x] Repass final focused route (39 cases/groups), parser, ShellCheck, and full route (95 cases/groups).
 - [x] Pass final diff/docs/agreement/conflict/secret/status/history checks and complete the whole-unit gap review.
-- [ ] Create and verify the normal local task-branch commit without push, closeout, or cleanup.
+- [x] Record one counted canonical-QA-claim review failure in strategy generation 1 / QA logical attempt 2 without independently changing the counter.
+- [x] Remove the two exact remaining fail-open expressions as the first QA product mutation and verify the complete prior subtraction set remains absent.
+- [x] Repair F1 recovery status and F2 partial-allocation nested-Git producer handling without changing the selected mechanism.
+- [x] Add and pass the three exact focused producer-failure fixtures; final focused count is 42 cases/groups.
+- [x] Rebuild and close the complete admitted safety-producer sibling inventory; no additional repair is required.
+- [x] Repass Bash parser and ShellCheck over the three scripts and harness.
+- [x] Pass the final 98-case/group full deterministic workflow route.
+- [x] Refresh final diff/docs/agreement/conflict/secret/status/history evidence.
+- [ ] Create and verify one additive normal local task-branch repair commit without push, closeout, or cleanup.
 
 ## Manual Blocker And Bypass Ledger
 

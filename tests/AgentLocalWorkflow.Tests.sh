@@ -210,6 +210,7 @@ capture_closeout_immutable_state() {
   printf 'authority=%s\n' "$(git -C "$fixture_authority" rev-parse refs/heads/dev_local)"
   printf 'parent=%s\n' "$(git -C "$fixture_root" rev-parse dev_local)"
   printf 'root-upstream=%s\n' "$(git -C "$fixture_root/upstream/opencode" rev-parse HEAD)"
+  printf 'root-status=%s\n' "$(git -C "$fixture_root" status --porcelain=v1 -z --ignored --untracked-files=all --ignore-submodules=none | git hash-object --stdin)"
   printf 'task=%s\n' "$(git -C "$task" rev-parse HEAD)"
   printf 'task-upstream=%s\n' "$(git -C "$task/upstream/opencode" rev-parse HEAD)"
   printf 'task-status=%s\n' "$(git -C "$task" status --porcelain=v1 -z --ignored --untracked-files=all --ignore-submodules=none | git hash-object --stdin)"
@@ -1421,7 +1422,7 @@ for argument in "$@"; do
     *) command_name="$argument"; break ;;
   esac
 done
-if [ "$command_name" = fetch ]; then
+if [ "$command_name" = fetch ] && [ "${OCA_PRODUCER_FAILURE_MODE:-}" != root-recovery-status ]; then
   printf 'fetch\n' >> "${OCA_PRODUCER_FETCH_LOG:?}"
   exit 90
 fi
@@ -1461,6 +1462,13 @@ case "${OCA_PRODUCER_FAILURE_MODE:-}" in
       exit 80
     fi
     ;;
+  root-recovery-status)
+    if [ "$command_name" = status ] && [ "$repo" = "${OCA_PRODUCER_FAILURE_REPO:?}" ] \
+      && [[ " $* " == *' --porcelain=v1 '* ]] && [[ " $* " == *' -z '* ]]; then
+      printf ' M upstream/opencode\0'
+      exit 79
+    fi
+    ;;
   live-ls-files)
     if [ "$command_name" = ls-files ] && [ "$repo" = "${OCA_PRODUCER_FAILURE_REPO:?}" ] \
       && [[ " $* " == *' artifacts/live-smoke'* ]]; then
@@ -1498,6 +1506,17 @@ case "\${OCA_PRODUCER_FAILURE_MODE:-}" in
     if [[ " \$* " == *'/coverage '* ]] && [[ " \$* " == *' -name .git '* ]]; then
       printf 'partial-known-git\n'
       exit 88
+    fi
+    ;;
+  partial-allocation-find-empty)
+    if [ "\${1:-}" = -P ] && [ "\${2:-}" = "\${OCA_PARTIAL_ALLOCATION_TARGET:?}" ]; then
+      exit 89
+    fi
+    ;;
+  partial-allocation-find-output)
+    if [ "\${1:-}" = -P ] && [ "\${2:-}" = "\${OCA_PARTIAL_ALLOCATION_TARGET:?}" ]; then
+      printf '%s/.git\n' "\$OCA_PARTIAL_ALLOCATION_TARGET/nested"
+      exit 90
     fi
     ;;
 esac
@@ -1544,6 +1563,38 @@ test_cleanup_readiness_producer_failures() {
   run_injected_preflight_failure root-full-conflict "$fixture_root" \
     'Unable to inspect unresolved conflicts'
 
+  new_fixture recovery-status-producer-failure
+  start_fixture_task recovery-status-producer-failure
+  cleanup_slug=recovery-status-producer-failure
+  cleanup_target_root="$task_root"
+  advance_task_upstream "$cleanup_target_root" recovery-status-upstream recovery-status-change
+  recovery_upstream_tip="$(git -C "$cleanup_target_root/upstream/opencode" rev-parse HEAD)"
+  git -C "$cleanup_target_root/upstream/opencode" push --quiet local \
+    "$recovery_upstream_tip:refs/heads/dev_local"
+  git -C "$fixture_root" merge --quiet --ff-only "$(git -C "$cleanup_target_root" rev-parse HEAD)"
+  git -C "$cleanup_target_root/upstream/opencode" fetch --quiet --no-tags local \
+    refs/heads/dev_local:refs/remotes/local/dev_local
+  test "$(git -C "$fixture_root" status --short --ignore-submodules=none)" = ' M upstream/opencode' \
+    || fail 'recovery-status producer fixture did not begin with the exact isolated root mismatch'
+  recovery_before="$(capture_closeout_immutable_state "$cleanup_target_root" ai/$cleanup_slug)"
+  recovery_output=''
+  if recovery_output="$(cd "$cleanup_target_root" && env \
+      PATH="$producer_wrapper:$PATH" OCA_REAL_GIT="$(command -v git)" \
+      OCA_PRODUCER_FAILURE_MODE=root-recovery-status OCA_PRODUCER_FAILURE_REPO="$fixture_root" \
+      OCA_PRODUCER_FETCH_LOG="$producer_fetch_log" \
+      bash scripts/agent-closeout-dev-local.sh --validation-evidence recovery-status-producer-failure 2>&1)"; then
+    fail 'recovery status partial-output producer failure unexpectedly succeeded'
+  fi
+  case "$recovery_output" in
+    *'Unable to inspect complete protected-root status during post-fast-forward alignment recovery'*) ;;
+    *) fail "recovery status partial-output failure reported the wrong blocker: $recovery_output" ;;
+  esac
+  recovery_after="$(capture_closeout_immutable_state "$cleanup_target_root" ai/$cleanup_slug)"
+  test "$recovery_after" = "$recovery_before" \
+    || fail 'recovery status partial-output failure changed refs, files, registration, alignment, or provenance'
+  test "$(git -C "$fixture_root" status --short --ignore-submodules=none)" = ' M upstream/opencode' \
+    || fail 'recovery status partial-output failure aligned or otherwise changed the protected root'
+
   mkdir -p -- "$cleanup_target_root/artifacts/live-smoke"
   printf 'retain live smoke\n' > "$cleanup_target_root/artifacts/live-smoke/evidence.txt"
   run_injected_preflight_failure live-ls-files "$cleanup_target_root" \
@@ -1564,7 +1615,54 @@ test_cleanup_readiness_producer_failures() {
     'Unable to inspect nested Git metadata for cleanup of coverage'
   test -f "$cleanup_target_root/coverage/generated.info" \
     || fail 'known-owner producer failure deleted retained output'
-  tests_run=$((tests_run + 11))
+  tests_run=$((tests_run + 12))
+}
+
+test_partial_allocation_nested_git_producer_failures() {
+  local mode slug branch target base before_registration after_registration before_config after_config
+  local before_root before_authority output
+
+  for mode in partial-allocation-find-empty partial-allocation-find-output; do
+    new_fixture "$mode"
+    base="$(git -C "$fixture_root" rev-parse dev_local)"
+    slug="$mode"
+    branch="ai/$slug"
+    target="$fixture_worktrees/OpenCodeAvalonia-$slug"
+    git -C "$fixture_root" branch "$branch" "$base"
+    mkdir -p -- "$target/nested/.git"
+    printf 'retain partial allocation\n' > "$target/owned-sentinel"
+    printf 'retain nested identity\n' > "$target/nested/.git/identity-evidence"
+    before_registration="$(git -C "$fixture_root" worktree list --porcelain | git hash-object --stdin)"
+    before_config="$(git -C "$fixture_root" config --local --list | git hash-object --stdin)"
+    before_root="$(git -C "$fixture_root" rev-parse dev_local)"
+    before_authority="$(git -C "$fixture_authority" rev-parse refs/heads/dev_local)"
+    output=''
+    # The child Bash process, not this harness frame, expands its positional parameters.
+    # shellcheck disable=SC2016
+    if output="$(env PATH="$producer_wrapper:$PATH" OCA_REAL_GIT="$(command -v git)" \
+        OCA_PRODUCER_FAILURE_MODE="$mode" OCA_PARTIAL_ALLOCATION_TARGET="$target" \
+        bash -c 'source "$1"; oca_rollback_partial_task_allocation "$2" "$3" "$4" "$5"' _ \
+          "$repo_root/scripts/agent-workflow-local.sh" "$fixture_root" "$target" "$branch" "$base" 2>&1)"; then
+      fail "$mode unexpectedly admitted recursive deletion"
+    fi
+    case "$output" in
+      *'Unable to inspect nested Git metadata in failed allocation target'*) ;;
+      *) fail "$mode reported the wrong nested-Git producer blocker: $output" ;;
+    esac
+    test -f "$target/owned-sentinel" || fail "$mode deleted the partial allocation sentinel"
+    test -f "$target/nested/.git/identity-evidence" || fail "$mode deleted nested Git identity evidence"
+    test "$(git -C "$fixture_root" rev-parse "refs/heads/$branch")" = "$base" \
+      || fail "$mode changed the partial-allocation branch"
+    after_registration="$(git -C "$fixture_root" worktree list --porcelain | git hash-object --stdin)"
+    test "$after_registration" = "$before_registration" || fail "$mode changed worktree registration"
+    after_config="$(git -C "$fixture_root" config --local --list | git hash-object --stdin)"
+    test "$after_config" = "$before_config" || fail "$mode changed provenance or repository configuration"
+    test "$(git -C "$fixture_root" rev-parse dev_local)" = "$before_root" \
+      || fail "$mode changed protected-root authority"
+    test "$(git -C "$fixture_authority" rev-parse refs/heads/dev_local)" = "$before_authority" \
+      || fail "$mode changed permanent upstream authority"
+  done
+  tests_run=$((tests_run + 2))
 }
 
 assert_standalone_preflight_blocked_without_mutation() {
@@ -2201,6 +2299,7 @@ test_cleanup_root_postcondition() {
 if [ "${1:-}" = --cleanup-classification-focused-only ]; then
   test_cleanup_preflight_parity_and_admission
   test_cleanup_readiness_producer_failures
+  test_partial_allocation_nested_git_producer_failures
   test_cleanup_known_blockers_and_grouped_diagnostics
   test_operation_and_artifact_safety
   test_cleanup_artifact_parity
@@ -2241,6 +2340,7 @@ test_root_recovery_and_cleanup
 test_cleanup_negative_gate_preservation
 test_cleanup_preflight_parity_and_admission
 test_cleanup_readiness_producer_failures
+test_partial_allocation_nested_git_producer_failures
 test_cleanup_known_blockers_and_grouped_diagnostics
 test_operation_and_artifact_safety
 test_cleanup_artifact_parity

@@ -803,7 +803,7 @@ oca_classify_task_allocation_registration() {
 
 oca_rollback_partial_task_allocation() {
   local coordinator="$1" task_root="$2" task_branch="$3" base="$4"
-  local parent expected actual_root common_coordinator common_task registration
+  local parent expected actual_root common_coordinator common_task registration nested_git_match
   parent="${task_root%/*}"
   expected="$parent/OpenCodeAvalonia-${task_branch#ai/}"
   [ "$task_root" = "$expected" ] \
@@ -844,9 +844,13 @@ oca_rollback_partial_task_allocation() {
       git -C "$coordinator" worktree remove --force "$task_root" \
         || oca_fail "Git could not remove the attributed partial worktree; retain its target and branch."
     else
-      if find -P "$task_root" -mindepth 1 -name .git -print -quit | grep -q .; then
-        oca_fail "Failed allocation contains an unattributed nested Git identity; retain it: $task_root"
+      if nested_git_match="$(find -P "$task_root" -mindepth 1 -name .git -print -quit)"; then
+        :
+      else
+        oca_fail "Unable to inspect nested Git metadata in failed allocation target; retain it: $task_root"
       fi
+      [ -z "$nested_git_match" ] \
+        || oca_fail "Failed allocation contains an unattributed nested Git identity; retain it: $task_root"
       rm -rf --one-file-system -- "$task_root"
     fi
   fi
@@ -1003,6 +1007,7 @@ oca_restore_root_upstream_after_cleanup() {
 
 oca_recover_post_ff_root_alignment() {
   local dev_root="$1" authority="$2" task_tip="$3" target="$4" submodule_root current staged_changes conflicts
+  local producer_pid producer_fd producer_status entry
   local -a entries=()
   [ "$(git -C "$dev_root" branch --show-current)" = dev_local ] \
     || oca_fail "Post-fast-forward alignment recovery requires protected root dev_local."
@@ -1025,7 +1030,23 @@ oca_recover_post_ff_root_alignment() {
   [ -z "$conflicts" ] \
     || oca_fail "Protected-root conflicts block post-fast-forward alignment recovery."
   oca_assert_no_git_operation_in_progress "$dev_root"
-  mapfile -d '' -t entries < <(git -C "$dev_root" status --porcelain=v1 -z --untracked-files=all --ignore-submodules=none)
+  coproc OCA_ROOT_RECOVERY_STATUS_PRODUCER {
+    git -C "$dev_root" status --porcelain=v1 -z --untracked-files=all --ignore-submodules=none
+  }
+  producer_pid="$OCA_ROOT_RECOVERY_STATUS_PRODUCER_PID"
+  exec {producer_fd}<&"${OCA_ROOT_RECOVERY_STATUS_PRODUCER[0]}"
+  while IFS= read -r -d '' entry <&"$producer_fd"; do
+    entries+=("$entry")
+  done
+  exec {producer_fd}<&-
+  if wait "$producer_pid"; then
+    producer_status=0
+  else
+    producer_status=$?
+  fi
+  unset OCA_ROOT_RECOVERY_STATUS_PRODUCER OCA_ROOT_RECOVERY_STATUS_PRODUCER_PID
+  [ "$producer_status" -eq 0 ] \
+    || oca_fail "Unable to inspect complete protected-root status during post-fast-forward alignment recovery; partial output was rejected."
   if [ "${#entries[@]}" -ne 1 ] || [ "${entries[0]:-}" != ' M upstream/opencode' ]; then
     oca_fail "Protected-root mismatch is not limited to the post-fast-forward upstream/opencode HEAD alignment."
   fi
