@@ -195,6 +195,109 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
     [Fact]
     [Trait("Speed", "Slow")]
     [Trait("Risk", "RuntimeSidecar")]
+    public async Task CustomSidecarArtifactContinuesUnknownFinishBeforePublishingReady()
+    {
+        var testName = nameof(CustomSidecarArtifactContinuesUnknownFinishBeforePublishingReady);
+        _aggregateDeadline.Remaining(testName, AggregateSmokeDeadline);
+        var artifactRoot = GetRequiredArtifactRoot(testName);
+        var workspace = CreateTemporaryWorkspace(testName);
+        var poisonedPathDirectory = CreatePoisonedOpencodeDirectory();
+        var environmentRoot = CreateTemporaryEnvironmentRoot(testName);
+        await using var provider = await OpenAICompatibleCaptureServer.StartAsync();
+        var prompt = $"OCA unknown-finish continuation {Guid.NewGuid():N}";
+        var script = provider.ConfigureUnknownFinishProof(prompt);
+        var originalPath = Environment.GetEnvironmentVariable("PATH");
+        var originalDevLaunch = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH");
+        var originalAssetRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT");
+        var originalUpstreamRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT");
+        var originalConfigContent = Environment.GetEnvironmentVariable("OPENCODE_CONFIG_CONTENT");
+        var originalConfig = Environment.GetEnvironmentVariable("OPENCODE_CONFIG");
+        var originalDisableProjectConfig = Environment.GetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG");
+        var originalEnvironmentRoot = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT");
+
+        try
+        {
+            Environment.SetEnvironmentVariable("PATH", poisonedPathDirectory + Path.PathSeparator + RemoveGlobalNpmBin(originalPath));
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", "0");
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", artifactRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", GetSidecarEnvironmentRoot(environmentRoot));
+            WriteOpenAICompatibleConfig(GetSidecarEnvironmentRoot(environmentRoot), provider.BaseUri);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", null);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", null);
+            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
+
+            await using var session = await OpenCodeRuntime.StartSessionAsync(
+                new OpenCodeRuntimeConfiguration
+                {
+                    WorkspacePath = workspace,
+                    PrivateSidecarStateRoot = GetSidecarEnvironmentRoot(environmentRoot),
+                    PreferredModel = new OpenCodeModelSelection("test", "test-model"),
+                    RestoreLatestAutosaveOnStart = false,
+                },
+                GetRuntimeStorageRoot(environmentRoot), cancellationToken: AggregateToken);
+            _ = await AssertResolvedCustomOverrideSidecarAsync(
+                artifactRoot,
+                poisonedPathDirectory,
+                environmentRoot,
+                testName,
+                AggregateToken);
+
+            var readyBeforeFinalRelease = 0;
+            session.Changed += (_, _) =>
+            {
+                if (session.State == OpenCodeSessionState.Ready && !script.FinalRelease.Task.IsCompleted)
+                {
+                    Interlocked.Exchange(ref readyBeforeFinalRelease, 1);
+                }
+            };
+
+            await session.SubmitAsync(prompt, AggregateToken);
+            await script.SecondRequestEntered.Task.WaitAsync(
+                _aggregateDeadline.Remaining(testName + " successor request", TimeSpan.FromSeconds(60)));
+            await WaitUntilAsync(
+                () => session.Messages.SelectMany(static message => message.Parts)
+                    .OfType<OpenCodeTextMessagePart>()
+                    .Any(static part => part.Text.Contains("intermediate unknown", StringComparison.Ordinal)),
+                _aggregateDeadline.Remaining(testName + " intermediate projection", TimeSpan.FromSeconds(30)));
+
+            Assert.Equal(2, script.RequestCount);
+            Assert.NotEqual(OpenCodeSessionState.Ready, session.State);
+            Assert.Equal(0, Volatile.Read(ref readyBeforeFinalRelease));
+
+            script.FinalRelease.TrySetResult();
+            await WaitUntilAsync(
+                () => session.Messages.SelectMany(static message => message.Parts)
+                    .OfType<OpenCodeTextMessagePart>()
+                    .Any(static part => part.Text.Contains("final after unknown", StringComparison.Ordinal)),
+                _aggregateDeadline.Remaining(testName + " final projection", TimeSpan.FromSeconds(30)));
+            await WaitUntilAsync(
+                () => session.State == OpenCodeSessionState.Ready,
+                _aggregateDeadline.Remaining(testName + " terminal ready", TimeSpan.FromSeconds(30)));
+
+            Assert.Equal(2, script.RequestCount);
+            Assert.Equal(OpenCodeSessionState.Ready, session.State);
+        }
+        finally
+        {
+            script.FinalRelease.TrySetResult();
+            Environment.SetEnvironmentVariable("PATH", originalPath);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH", originalDevLaunch);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", originalAssetRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_UPSTREAM_ROOT", originalUpstreamRoot);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", originalConfigContent);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", originalConfig);
+            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", originalDisableProjectConfig);
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", originalEnvironmentRoot);
+            TryDeleteDirectory(poisonedPathDirectory);
+            TryDeleteDirectory(environmentRoot);
+            TryDeleteDirectory(workspace);
+        }
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "RuntimeSidecar")]
     public async Task CustomSidecarArtifactExposesNoContextModelAndEffectiveDefault()
     {
         var testName = nameof(CustomSidecarArtifactExposesNoContextModelAndEffectiveDefault);
@@ -3852,6 +3955,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
         private string? _reasoningBodyNeedle;
         private TaskParityProviderScript? _taskParityScript;
         private ReadPermissionProviderScript? _readPermissionScript;
+        private UnknownFinishProviderScript? _unknownFinishScript;
 
         private OpenAICompatibleCaptureServer(HttpListener listener, Uri baseUri)
         {
@@ -3940,6 +4044,17 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
             {
                 _readPermissionScript = new ReadPermissionProviderScript(stopPrompt, advancePrompt, stopPaths, advancePaths);
             }
+        }
+
+        public UnknownFinishProviderScript ConfigureUnknownFinishProof(string prompt)
+        {
+            var script = new UnknownFinishProviderScript(prompt);
+            lock (_sync)
+            {
+                _unknownFinishScript = script;
+            }
+
+            return script;
         }
 
         public static Task<OpenAICompatibleCaptureServer> StartAsync()
@@ -4114,6 +4229,34 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
                 if (context.Request.HttpMethod.Equals("POST", StringComparison.OrdinalIgnoreCase)
                     && context.Request.Url?.AbsolutePath.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase) == true)
                 {
+                    var unknownFinishTurn = ResolveUnknownFinishTurn(body);
+                    if (unknownFinishTurn == 1)
+                    {
+                        await WriteSseTextCompletionAsync(
+                            context.Response,
+                            "intermediate unknown",
+                            "unknown",
+                            _cts.Token).ConfigureAwait(false);
+                        return;
+                    }
+
+                    if (unknownFinishTurn == 2)
+                    {
+                        UnknownFinishProviderScript script;
+                        lock (_sync)
+                        {
+                            script = _unknownFinishScript!;
+                        }
+
+                        await script.FinalRelease.Task.WaitAsync(_cts.Token).ConfigureAwait(false);
+                        await WriteSseTextCompletionAsync(
+                            context.Response,
+                            "final after unknown",
+                            "stop",
+                            _cts.Token).ConfigureAwait(false);
+                        return;
+                    }
+
                     var readPermissionResponse = ResolveReadPermissionResponse(body);
                     if (readPermissionResponse is not null)
                     {
@@ -4216,6 +4359,17 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
             return script?.Resolve(body);
         }
 
+        private int ResolveUnknownFinishTurn(string body)
+        {
+            UnknownFinishProviderScript? script;
+            lock (_sync)
+            {
+                script = _unknownFinishScript;
+            }
+
+            return script?.Resolve(body) ?? 0;
+        }
+
         private TimeSpan GetChatCompletionDelay(string body)
         {
             lock (_sync)
@@ -4266,6 +4420,29 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
             chunks.Add("data: [DONE]");
             chunks.Add(string.Empty);
             var bytes = Encoding.UTF8.GetBytes(string.Join("\n\n", chunks));
+            response.StatusCode = 200;
+            response.ContentType = "text/event-stream";
+            response.ContentEncoding = Encoding.UTF8;
+            response.ContentLength64 = bytes.Length;
+            await response.OutputStream.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
+            response.Close();
+        }
+
+        private static async Task WriteSseTextCompletionAsync(
+            HttpListenerResponse response,
+            string text,
+            string finishReason,
+            CancellationToken cancellationToken)
+        {
+            var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            var bytes = Encoding.UTF8.GetBytes(string.Join("\n\n",
+            [
+                $"data: {{\"id\":\"chatcmpl-oca-unknown\",\"object\":\"chat.completion.chunk\",\"created\":{now},\"model\":\"test-model\",\"choices\":[{{\"index\":0,\"delta\":{{\"role\":\"assistant\"}},\"finish_reason\":null}}]}}",
+                $"data: {{\"id\":\"chatcmpl-oca-unknown\",\"object\":\"chat.completion.chunk\",\"created\":{now},\"model\":\"test-model\",\"choices\":[{{\"index\":0,\"delta\":{{\"content\":{JsonSerializer.Serialize(text)}}},\"finish_reason\":null}}]}}",
+                $"data: {{\"id\":\"chatcmpl-oca-unknown\",\"object\":\"chat.completion.chunk\",\"created\":{now},\"model\":\"test-model\",\"choices\":[{{\"index\":0,\"delta\":{{}},\"finish_reason\":{JsonSerializer.Serialize(finishReason)}}}],\"usage\":{{\"prompt_tokens\":1,\"completion_tokens\":1,\"total_tokens\":2}}}}",
+                "data: [DONE]",
+                string.Empty,
+            ]));
             response.StatusCode = 200;
             response.ContentType = "text/event-stream";
             response.ContentEncoding = Encoding.UTF8;
@@ -4415,6 +4592,38 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
             var port = ((IPEndPoint)listener.LocalEndpoint).Port;
             listener.Stop();
             return port;
+        }
+    }
+
+    private sealed class UnknownFinishProviderScript(string prompt)
+    {
+        private int _requestCount;
+
+        public TaskCompletionSource SecondRequestEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource FinalRelease { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public int RequestCount => Volatile.Read(ref _requestCount);
+
+        public int Resolve(string body)
+        {
+            if (!body.Contains(prompt, StringComparison.Ordinal))
+            {
+                return 0;
+            }
+
+            var request = Interlocked.Increment(ref _requestCount);
+            if (request == 2)
+            {
+                SecondRequestEntered.TrySetResult();
+            }
+
+            if (request > 2)
+            {
+                throw new InvalidOperationException("Unknown-finish proof received more than two provider requests.");
+            }
+
+            return request;
         }
     }
 

@@ -8,7 +8,7 @@ Accepted for the current pre-RC runtime. This decision narrows the custom-sideca
 
 ## Decision
 
-The built-in runtime accepts exactly one repo-selected stamped development sidecar identity for the current repository state. The selected source is local upstream commit `66744099780f2a379219f23a4eb972e73a91a00f` with version `1.18.20-avalonia.dev`; the active v1.18.20 update ledger records its exact official-target lineage, retained custom owners, fresh current-RID forced-build/provenance, detached authority, and live Runtime acceptance. Component ledgers retain historical evidence for preceding selected sources. Earlier artifacts are historical only. Release-version-only artifacts, source-launch fallback, ambient executables, arbitrary custom suffixes, and executable-path handoff after verification are unsupported.
+The built-in runtime accepts exactly one repo-selected identity for the current repository state: local upstream merge `ad194a862a5b125cd6c1130ecba23b48bbe54e60` with version `1.18.22-avalonia.dev`. Earlier artifacts are historical only.
 
 Every app-local, override, and managed-WSL artifact must prove the exact source commit, parent gitlink, RID, development version, executable name, executable hash, and required build provenance through a bounded strict-UTF-8 duplicate-safe stamp before process creation. Candidate `--version` execution is not verification authority.
 
@@ -33,4 +33,4 @@ Managed built-in sessions are event-driven through the manager-owned `/global/ev
 - Windows immutable-launch and managed-WSL live proof remain operator-owned platform checkpoints; Linux deterministic proof does not substitute for them.
 - Arbitrary sidecar stdout/stderr is not retained in startup exceptions. Bounded omission markers and structural startup/exit facts replace raw or merely redacted child output.
 - Detached authority receipts are staging outputs, not public release signatures. Signing and public artifact attestation remain future release work.
-- Selected upstream commit `66744099780f2a379219f23a4eb972e73a91a00f` remains local-only until authorized publication closeout. Local selected-artifact proof is valid only in the retained assigned worktree until that closeout and remains bound to the exact source/gitlink/pins rather than inferred from publication alone.
+- The selected upstream commit remains local-only until separately authorized publication closeout. Local artifact proof remains bound to the exact source/gitlink/pins and is not inferred from publication.

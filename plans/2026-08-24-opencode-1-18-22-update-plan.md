@@ -1,7 +1,7 @@
 # OpenCode v1.18.22 Selected Sidecar Update Plan
 
-**Status:** Implementation-ready plan (unversioned)  
-**Date:** 2026-08-24  
+**Status:** QA execution in progress on inherited implementation candidate
+**Date:** 2026-08-24
 **Outcome:** Update OpenCodeAvalonia's version-locked, custom current-RID sidecar from OpenCode `v1.18.20` to `v1.18.22`, preserve every still-required local upstream patch and runtime contract, prove the exact selected source through the built artifact and live runtime route, and leave a validated local upstream-plus-parent handoff without Internet publication.
 
 ## Decisions for Review
@@ -27,7 +27,6 @@
 - Current decisions lock the built-in runtime to the repo-selected custom sidecar, one exact source/version, and current portable artifact RID for first RC. Official/ambient sidecars, arbitrary version negotiation, stale caches, and multi-RID claims remain excluded.
 - The implementation must use the assigned task worktree and its initialized `upstream/opencode` checkout. Upstream changes and the parent gitlink/pins must be committed locally; lack of Internet publication is not a local implementation or validation blocker.
 - WSL-native commands only. Windows launch, lifecycle, packaging, and UI proof remain operator-owned and must be reported honestly if not run.
-- This planning pass may modify only this plan artifact. Product, test, configuration, ordinary documentation, Git history, and external systems remain unchanged.
 
 ## Scope
 
@@ -88,22 +87,22 @@
 
 ### M1 — Exact lineage and selected identity
 
-**Flow:** official `v1.18.22` tag/commit -> Q20-first/target-second real merge -> any additive upstream test reconciliation -> parent gitlink plus Runtime/SidecarEnsure pins -> `1.18.22-avalonia.dev` stamp/detached authority/executable -> immutable current-RID launch.  
+**Flow:** official `v1.18.22` tag/commit -> Q20-first/target-second real merge -> any additive upstream test reconciliation -> parent gitlink plus Runtime/SidecarEnsure pins -> `1.18.22-avalonia.dev` stamp/detached authority/executable -> immutable current-RID launch.
 **Acceptance:** Q20 and exact target are ancestors of the final source; the required merge has the recorded tips as its exact ordered parents; package/dev identity, parent gitlink, both pins, controlled fixtures, source-lock plan, stamp, detached authority, executable bytes, and loaded asset agree. Source-only, old-cache, release-version-only, or fake-sidecar substitution fails.
 
 ### M2 — Unknown-finish continuation and terminal ownership
 
-**Flow:** selected artifact receives a provider response ending `unknown` -> existing sidecar prompt owner persists a nonterminal assistant turn -> the same run requests a successor provider turn -> final `stop` completes -> selected events/Runtime converge -> Ready publishes only after terminal completion.  
+**Flow:** selected artifact receives a provider response ending `unknown` -> existing sidecar prompt owner persists a nonterminal assistant turn -> the same run requests a successor provider turn -> final `stop` completes -> selected events/Runtime converge -> Ready publishes only after terminal completion.
 **Acceptance:** focused source and CLI subprocess tests prove continuation, current Runtime/Controls classifiers remain nonterminal for `unknown`, and a live selected-artifact test observes two provider requests, no intermediate terminal/Ready outcome, final response projection, and final Ready without a second retry, refresh, or lifecycle owner.
 
 ### M3 — Provider/account/global/build delta under retained custom owners
 
-**Flow:** target provider/account inputs and frozen dependencies -> existing provider/model resolution and custom `/provider/runtime` projection; target typed `/global/upgrade` source -> canonical generated clients while custom selected-event/global routing remains unchanged.  
+**Flow:** target provider/account inputs and frozen dependencies -> existing provider/model resolution and custom `/provider/runtime` projection; target typed `/global/upgrade` source -> canonical generated clients while custom selected-event/global routing remains unchanged.
 **Acceptance:** target Vertex, generic-compatible verbosity, device-URL, upgrade, retry-text, frozen-lock, generated, and typecheck cases pass; custom provider default/context facts, global-event auth/filter/ack, workspace/proxy, Codex limits, and strict HttpApi coverage remain intact. No parent updater, provider/account UX, OpenCodeAvalonia public contract, or dynamic sidecar support is introduced.
 
 ### M4 — Artifact intake, runtime proof, and local handoff
 
-**Flow:** clean committed final upstream source -> committed parent gitlink/pins -> SidecarEnsure disposable exact-gitlink frozen workspace -> current portable artifact-RID custom executable -> byte-identical cache/cumulative/app-local copies plus stamps/detached authority -> focused live/risk/cumulative proof -> current docs/ledger -> clean local commits.  
+**Flow:** clean committed final upstream source -> committed parent gitlink/pins -> SidecarEnsure disposable exact-gitlink frozen workspace -> current portable artifact-RID custom executable -> byte-identical cache/cumulative/app-local copies plus stamps/detached authority -> focused live/risk/cumulative proof -> current docs/ledger -> clean local commits.
 **Acceptance:** forced source-workspace-cold production, selected-artifact M2 plus retained route/lifecycle proof, canonical fast/all-slow suites, identity/docs/hygiene checks, and local upstream/parent commits pass. Dependency-cache-cold, Windows, publication, and release proof are not implied.
 
 ## Parent Update Inventory
@@ -179,7 +178,7 @@ If implementation changes strategy while retaining an implicated source owner, l
 - [x] Audit target prompt/provider/account/global/dependency/generated changes and classify same-mechanism siblings.
 - [x] Select the minimal implementation shape, earliest falsifier, selected-artifact predicate, validation matrix, and handoff route.
 - [x] Reconcile the plan against user outcome, authority, exclusions, and speculative-scope guardrails.
-- [ ] Implementation creates and locally commits the exact upstream candidate and committed parent gitlink/pin/test candidate.
+- [x] Implementation created and locally committed the exact upstream candidate and committed parent gitlink/pin candidate; QA retained the transferred selected-artifact test after semantic inspection.
 - [ ] QA reconciles tests/docs, proves the exact current-RID artifact/runtime route, runs risk/cumulative validation, and commits additive closure.
 - [ ] Final ledger records exact source/artifact/test/handoff evidence and honest unrun/operator-only states.
 
@@ -188,7 +187,6 @@ If implementation changes strategy while retaining an implicated source owner, l
 | Item | State | Required handling | Bypass status |
 | --- | --- | --- | --- |
 | Exact official target | Available and verified locally as `47b6b6f5…` | Preserve exact object and ordered merge ancestry | No bypass |
-| Bun/dependency/cache availability | No current blocker; implementation proof not yet run | Use existing approved Bun discovery and frozen install. Report unavailable network/cache/tooling as `blocked`; do not change package manager or disable the lock. | No bypass authorized |
 | Current-RID custom artifact | Not yet built for v1.18.22 | Build only after final upstream commit is recorded in a committed parent candidate; source/fake proof cannot substitute. | No bypass authorized |
 | Credentials/real provider | Not required | Use a local fake provider only as controlled input to the real selected sidecar artifact test; do not inspect credentials or claim provider quality. | Not applicable |
 | Windows-native lifecycle/UI/package proof | Not newly reached; operator-owned | Do not invoke Windows interop from WSL. Report existing checkpoint `not run` unless separate Windows-native evidence is supplied. | WSL bypass prohibited |
@@ -203,6 +201,3 @@ If implementation changes strategy while retaining an implicated source owner, l
 
 - **Synthesis:** complete for exact lineage, M1-M4 producer-to-consumer ownership, all reached official changes, retained custom siblings, 32 textual conflicts/eight overlaps, parent identity consumers, exact artifact handoff, failure behavior, docs, proof, and local commit boundaries.
 - **Important defaults:** Q20-first/target-second real merge; target version/lock/dependency state; narrow unknown-finish integration into the existing owner; canonical regeneration; fresh selected-artifact proof; no parent code change unless focused evidence requires it.
-- **Proof limitations:** planning used source/history inspection and read-only merge forecasting only. No implementation, build, test, artifact, runtime, provider, Windows, publication, or closeout proof was run.
-- **Review:** not run — ordinary planning mode. One deep read-only discovery receipt informed owner synthesis; it was not a review/remediation cycle.
-- **Exact next primary-agent action:** `implementation` — transfer this retained worktree, create the compliant upstream branch at Q20, and perform the exact history-preserving v1.18.22 merge through the earliest falsifier.
