@@ -9,11 +9,14 @@ mode=""
 evidence=""
 if [ "$#" -eq 1 ] && [ "$1" = --prepare-divergence ]; then
   mode=prepare
+elif [ "$#" -eq 1 ] && [ "$1" = --cleanup-preflight ]; then
+  mode=preflight
 elif [ "$#" -eq 2 ] && [ "$1" = --validation-evidence ] && [ -n "$2" ]; then
   mode=closeout
   evidence="$2"
 else
   printf 'Usage: bash scripts/agent-closeout-dev-local.sh --prepare-divergence\n' >&2
+  printf '   or: bash scripts/agent-closeout-dev-local.sh --cleanup-preflight\n' >&2
   printf '   or: bash scripts/agent-closeout-dev-local.sh --validation-evidence <summary>\n' >&2
   exit 2
 fi
@@ -21,7 +24,7 @@ fi
 task_root="$(oca_repo_root)"
 task_branch="$(git -C "$task_root" branch --show-current)"
 case "$task_branch" in ai/*) ;; *) oca_fail "Local closeout must run from an ai/* task branch." ;; esac
-oca_assert_clean "$task_root"
+oca_assert_tracked_clean "$task_root"
 oca_assert_parent_metadata "$task_root"
 oca_assert_no_upstream "$task_root" "$task_branch"
 
@@ -32,7 +35,7 @@ oca_assert_registered_worktree_branch "$dev_root" "$task_root" "$task_branch"
 
 oca_acquire_lock "$task_root"
 oca_assert_registered_worktree_branch "$dev_root" "$dev_root" dev_local
-oca_assert_clean "$task_root"
+oca_assert_tracked_clean "$task_root"
 oca_assert_parent_metadata "$dev_root"
 worktree_parent="$(oca_worktree_parent_from_task_root "$task_root")"
 authority="$(oca_local_upstream_authority_path "$worktree_parent")"
@@ -48,7 +51,12 @@ dev_tip="$(git -C "$dev_root" rev-parse dev_local)"
 dev_gitlink="$(oca_gitlink_at "$dev_root" "$dev_tip")"
 [ -n "$dev_gitlink" ] || oca_fail "Current parent dev_local does not select upstream/opencode."
 root_alignment_recovery_required=no
-if [ -n "$(git -C "$dev_root" status --short --ignore-submodules=none)" ]; then
+if root_status="$(git -C "$dev_root" status --short --ignore-submodules=none)"; then
+  :
+else
+  oca_fail "Unable to inspect protected-root worktree status."
+fi
+if [ -n "$root_status" ]; then
   root_alignment_recovery_required=yes
 else
   oca_assert_clean "$dev_root"
@@ -81,6 +89,13 @@ if [ -n "$pending_task" ]; then
   [ -n "$exact_merge" ] \
     || oca_fail "The recorded exact two-parent dev_local merge is missing from the retained first-parent task history; rebase, squash, replacement, wrong-parent merge, or an aborted merge cannot close out."
   effective_verified_dev="$pending_dev"
+fi
+if [ "$mode" != prepare ]; then
+  oca_run_cleanup_preflight "$task_root" "$submodule_root"
+  if [ "$mode" = preflight ]; then
+    printf 'Cleanup preflight passed without refreshing refs, aligning the protected root, advancing local authorities, updating provenance, or deleting artifacts.\n'
+    exit 0
+  fi
 fi
 current_authority_tip="$(oca_refresh_local_upstream_ref "$submodule_root" "$authority")"
 changed_gitlinks=()

@@ -78,24 +78,9 @@ else
 fi
 oca_assert_cleanup_operation_state "$task_root"
 oca_cleanup_progress stage=safety-containment status=passed
-oca_cleanup_progress stage=artifact-classification status=started
-oca_remove_live_smoke_evidence "$task_root"
-oca_assert_cleanup_artifacts_safe "$task_root" "$submodule_root"
-artifact_owner_count="${#OCA_KNOWN_ARTIFACTS[@]}"
-oca_cleanup_progress \
-  stage=artifact-classification status=passed \
-  "owners=$artifact_owner_count" "unknown=${#OCA_UNKNOWN_ARTIFACTS[@]}"
-oca_cleanup_progress \
-  stage=artifact-prevalidation-deletion status=started \
-  "owners=$artifact_owner_count"
-oca_assert_cleanup_operation_state "$task_root"
-oca_remove_known_cleanup_artifacts
-oca_assert_cleanup_artifacts_safe "$task_root" "$submodule_root"
-[ "${#OCA_KNOWN_ARTIFACTS[@]}" -eq 0 ] \
-  || oca_fail "Known cleanup artifacts remain after exact-path deletion and rescan."
-oca_cleanup_progress \
-  stage=artifact-prevalidation-deletion status=passed \
-  "owners=$artifact_owner_count"
+oca_cleanup_progress stage=artifact-worker deadline=900s status=started
+oca_run_cleanup_artifact_phase "$task_root" "$submodule_root"
+oca_cleanup_progress stage=artifact-worker deadline=900s status=passed
 
 if [ "$had_initialized_submodule" = yes ]; then
   oca_cleanup_progress stage=submodule-deinit status=started

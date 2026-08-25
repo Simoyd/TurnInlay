@@ -1,7 +1,7 @@
 # Dev-Local Agent Integration And Remote-Mutation Boundary
 
 Date: 2026-08-22
-Status: Accepted; extended by the permanent local upstream authority on 2026-08-23
+Status: Accepted; extended by the permanent local upstream authority on 2026-08-23 and bounded artifact readiness on 2026-08-25
 
 ## Decision
 
@@ -13,13 +13,18 @@ The permanent upstream integration authority is canonical bare `<worktree-parent
 
 Task startup requires that authority, creates from parent `dev_local`, initializes the exact gitlink offline, and leaves the submodule detached. Changed upstream work uses a short hyphenated task branch under upstream naming rules. Closeout freezes upstream authority state, requires final upstream history to retain every outgoing gitlink, advances upstream first by containment/fast-forward or an exact ordered two-parent merge, then applies the same ancestry-preserving rules to the parent. An authenticated parent pending task/dev pair remains authoritative until parent containment and protected-root readiness succeed; a newer parent frontier replaces that pair as one config transaction before another ordered merge. Stale, missing, substituted, or uncontained history fails before unauthorized parent advancement.
 
+Normal closeout requires tracked-clean task parent/upstream state, exact gitlink/HEAD and operation-state checks, and a shared non-deleting artifact/operation readiness pass under the local workflow lock immediately before the first filesystem-local fetch. The same fixed 600-second worker is available as standalone `--cleanup-preflight`; that mode changes no refs, files, registration, root alignment, or provenance. `--prepare-divergence` intentionally excludes the automatic gate because it advances neither authority and the resulting merge must be committed and revalidated. GNU `timeout` is mandatory, uses TERM followed by a 15-second KILL escalation, and has no override, retry, or unbounded fallback.
+
 Cleanup independently proves parent containment, protected-root readiness/alignment, upstream-authority containment of final/outgoing/initialized-HEAD/local-branch tips, operation-state absence, and artifact safety. It completely enumerates ignored/untracked entries so unknown content still blocks, then collapses recognized leaves to their nearest generated owner before expensive prevalidation and exact deletion. It removes only recognized task-generated artifacts and assigned task state; unknown content, nested Git metadata, tracked files, and arbitrary binaries outside admitted generated owners remain blockers. A symbolic link that is itself a recognized owner or appears in an owner’s ancestor chain blocks; a generated symlink strictly below a recognized owner is unlinked without traversal, and its external target remains untouched. After task-submodule deinitialization and every worktree-removal outcome, cleanup restores and verifies protected-root registration, exact-gitlink detached alignment, clean state, and exact GitHub `origin` plus filesystem `local` remotes before deleting task provenance or reporting success. It preserves the permanent authority and unrelated registrations and performs no ordinary global prune or configured-origin recoverability gate.
+
+Parent and initialized-upstream inventory producers are checked to completion, including partial-output/nonzero failure. Unknown records retain repository scope, `??`/`!!` status, and relative path. Diagnostics project that complete rejection set into deterministic scope/status/lexical-parent groups, at most 32 groups and three examples per group with total/omitted counts; they print neither content nor absolute paths and confer no cleanup ownership. Literal known-owner and Live Smoke checks also fail closed when tracked-file, symlink, or nested-Git producers fail. After containment, cleanup runs readiness, admitted Live Smoke/known-owner deletion, and checked rescan in one fixed 900-second foreground worker. Failure or timeout blocks before submodule deinit, worktree removal, branch deletion, or provenance cleanup; the existing normal removal followed by at most one guarded-force attempt remains unchanged.
 
 ## Current Routes
 
 - WSL agent path: `scripts/agent-start-task-worktree.sh`, native guarded commit, `scripts/agent-closeout-dev-local.sh`, and `scripts/agent-cleanup-task-worktree.sh`.
 - Protected-root activation path: `scripts/agent-bootstrap-local-upstream.sh`, run once by the operator after local integration, never as task-worktree QA activation.
 - Operator publication/recovery path: restored PowerShell helpers under `scripts/`, invoked only under separate explicit authority.
-- Active implementation/QA ledger: `plans/2026-08-23-local-upstream-integration-authority-plan.md`.
+- Permanent-authority implementation/QA ledger: `plans/2026-08-23-local-upstream-integration-authority-plan.md`.
+- Bounded pre-closeout readiness and cleanup-worker implementation/QA ledger: `plans/2026-08-25-upstream-push-closeout-optimization-plan.md`.
 
 This correction supersedes the broader local-only/no-contact candidate preserved historically by `plans/2026-08-22-dev-local-only-agent-workflow-policy-plan.md`.

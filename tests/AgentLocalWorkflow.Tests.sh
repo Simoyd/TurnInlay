@@ -6,8 +6,9 @@ if [ "$#" -gt 1 ] || { [ "$#" -eq 1 ] \
   && [ "$1" != --early-falsifier-only ] \
   && [ "$1" != --repair-focused-only ] \
   && [ "$1" != --parent-retry-focused-only ] \
-  && [ "$1" != --cleanup-observability-focused-only ]; }; then
-  printf 'Usage: bash tests/AgentLocalWorkflow.Tests.sh [--early-falsifier-only|--repair-focused-only|--parent-retry-focused-only|--cleanup-observability-focused-only]\n' >&2
+  && [ "$1" != --cleanup-observability-focused-only ] \
+  && [ "$1" != --cleanup-classification-focused-only ]; }; then
+  printf 'Usage: bash tests/AgentLocalWorkflow.Tests.sh [--early-falsifier-only|--repair-focused-only|--parent-retry-focused-only|--cleanup-observability-focused-only|--cleanup-classification-focused-only]\n' >&2
   exit 2
 fi
 
@@ -156,7 +157,8 @@ run_earliest_offline_lifecycle() {
 
 if [ "${1:-}" != --repair-focused-only ] \
   && [ "${1:-}" != --parent-retry-focused-only ] \
-  && [ "${1:-}" != --cleanup-observability-focused-only ]; then
+  && [ "${1:-}" != --cleanup-observability-focused-only ] \
+  && [ "${1:-}" != --cleanup-classification-focused-only ]; then
   run_earliest_offline_lifecycle
   printf 'Earliest offline lifecycle falsifier passed (%d case).\n' "$tests_run"
 fi
@@ -186,6 +188,50 @@ assert_output_in_order() {
       *) fail "$label did not emit '$expected' in order" ;;
     esac
   done
+}
+
+hash_path_or_missing() {
+  local path="$1"
+  if [ -L "$path" ]; then
+    printf 'symlink:%s\n' "$(readlink -- "$path")"
+  elif [ -f "$path" ]; then
+    git hash-object --no-filters -- "$path"
+  elif [ -e "$path" ]; then
+    printf 'other\n'
+  else
+    printf 'missing\n'
+  fi
+}
+
+capture_closeout_immutable_state() {
+  local task="$1" branch="$2" fetch_head remote_ref field
+  fetch_head="$(git -C "$task/upstream/opencode" rev-parse --path-format=absolute --git-path FETCH_HEAD)"
+  remote_ref="$(git -C "$task/upstream/opencode" rev-parse --path-format=absolute --git-path refs/remotes/local/dev_local)"
+  printf 'authority=%s\n' "$(git -C "$fixture_authority" rev-parse refs/heads/dev_local)"
+  printf 'parent=%s\n' "$(git -C "$fixture_root" rev-parse dev_local)"
+  printf 'root-upstream=%s\n' "$(git -C "$fixture_root/upstream/opencode" rev-parse HEAD)"
+  printf 'task=%s\n' "$(git -C "$task" rev-parse HEAD)"
+  printf 'task-upstream=%s\n' "$(git -C "$task/upstream/opencode" rev-parse HEAD)"
+  printf 'task-status=%s\n' "$(git -C "$task" status --porcelain=v1 -z --ignored --untracked-files=all --ignore-submodules=none | git hash-object --stdin)"
+  printf 'upstream-status=%s\n' "$(git -C "$task/upstream/opencode" status --porcelain=v1 -z --ignored --untracked-files=all | git hash-object --stdin)"
+  printf 'fetch-head=%s\n' "$(hash_path_or_missing "$fetch_head")"
+  printf 'remote-ref=%s\n' "$(hash_path_or_missing "$remote_ref")"
+  printf 'registration=%s\n' "$(git -C "$fixture_root" worktree list --porcelain | git hash-object --stdin)"
+  for field in base verified pending-task pending-dev; do
+    printf 'provenance-%s=%s\n' "$field" \
+      "$(git -C "$task" config --get-all "branch.$branch.oca-dev-local-$field" 2>/dev/null | git hash-object --stdin)"
+  done
+}
+
+normalized_cleanup_summary() {
+  local output="$1" line
+  while IFS= read -r line; do
+    case "$line" in
+      *'[agent-workflow:blocked] cleanup-readiness '*|*'[agent-workflow:blocked] cleanup-unknown-group '*)
+        printf '%s\n' "$line"
+        ;;
+    esac
+  done <<< "$output"
 }
 
 new_fixture() {
@@ -875,7 +921,7 @@ test_closeout_paths_and_failures() {
   missing=1111111111111111111111111111111111111111
   git -C "$task_root" update-index --cacheinfo "160000,$missing,upstream/opencode"
   git -C "$task_root" commit --quiet -m 'select missing upstream'
-  expect_failure 'missing upstream gitlink' 'Worktree is not clean' \
+  expect_failure 'missing upstream gitlink' 'Worktree has tracked changes' \
     run_in_fixture "$task_root" bash scripts/agent-closeout-dev-local.sh --validation-evidence broad-fixture
   test "$(git -C "$fixture_root" rev-parse dev_local)" = "$root_before" || fail 'missing upstream gitlink advanced parent'
 
@@ -1245,6 +1291,395 @@ test_cleanup_negative_gate_preservation() {
   tests_run=$((tests_run + 7))
 }
 
+test_cleanup_preflight_parity_and_admission() {
+  local before after standalone_output automatic_output standalone_summary automatic_summary
+  local authority_before parent_before upstream_tip branch
+
+  new_fixture cleanup-preflight-parity
+  start_fixture_task cleanup-preflight-parity
+  branch=ai/cleanup-preflight-parity
+  advance_task_upstream "$task_root" preflight-upstream preflight-upstream-change
+  mkdir -p -- "$task_root/artifacts/cache" "$task_root/parent-unknown" \
+    "$task_root/upstream/opencode/upstream-unknown"
+  printf 'known\n' > "$task_root/artifacts/cache/known.bin"
+  printf 'parent unknown\n' > "$task_root/parent-unknown/item.txt"
+  printf 'upstream unknown\n' > "$task_root/upstream/opencode/upstream-unknown/item.txt"
+  before="$(capture_closeout_immutable_state "$task_root" "$branch")"
+  standalone_output=''
+  if standalone_output="$(run_in_fixture "$task_root" \
+      bash scripts/agent-closeout-dev-local.sh --cleanup-preflight 2>&1)"; then
+    fail 'standalone cleanup preflight admitted parent/upstream unknowns'
+  fi
+  after="$(capture_closeout_immutable_state "$task_root" "$branch")"
+  test "$after" = "$before" || fail 'standalone cleanup preflight mutated closeout state'
+  automatic_output=''
+  if automatic_output="$(run_in_fixture "$task_root" \
+      bash scripts/agent-closeout-dev-local.sh --validation-evidence cleanup-preflight-parity 2>&1)"; then
+    fail 'automatic cleanup preflight admitted parent/upstream unknowns'
+  fi
+  after="$(capture_closeout_immutable_state "$task_root" "$branch")"
+  test "$after" = "$before" || fail 'automatic cleanup preflight mutated closeout state'
+  standalone_summary="$(normalized_cleanup_summary "$standalone_output")"
+  automatic_summary="$(normalized_cleanup_summary "$automatic_output")"
+  test -n "$standalone_summary" || fail 'standalone cleanup preflight emitted no bounded unknown summary'
+  test "$automatic_summary" = "$standalone_summary" \
+    || fail 'standalone and automatic cleanup preflight summaries differ'
+  case "$standalone_summary" in
+    *'scope=parent status=?? parent=parent-unknown'*'scope=upstream status=?? parent=upstream-unknown'*) ;;
+    *) fail "cleanup preflight summary lost scope/status/relative grouping: $standalone_summary" ;;
+  esac
+  test -f "$task_root/artifacts/cache/known.bin" || fail 'preflight deleted a classifier-admissible known owner'
+  test -f "$task_root/parent-unknown/item.txt" || fail 'preflight deleted a parent unknown'
+  test -f "$task_root/upstream/opencode/upstream-unknown/item.txt" || fail 'preflight deleted an upstream unknown'
+
+  new_fixture cleanup-preflight-known-only
+  # Make one recognized nested bin owner intentionally unignored in this fixture.
+  printf 'artifacts/\nTestResults/\n.vs/\n.idea/\ncoverage/\n**/obj/\nupstream/opencode/node_modules/\nupstream/opencode/.bun/\nupstream/opencode/.turbo/\nupstream/opencode/.cache/\nupstream/opencode/dist/\n' > "$fixture_root/.gitignore"
+  git -C "$fixture_root" add .gitignore
+  git -C "$fixture_root" commit --quiet -m 'fixture: leave bin unignored'
+  start_fixture_task cleanup-preflight-known-only
+  branch=ai/cleanup-preflight-known-only
+  commit_parent_change "$task_root" cleanup-preflight-known-only-change
+  mkdir -p -- "$task_root/src/Generated/bin"
+  printf 'generated\n' > "$task_root/src/Generated/bin/unignored.dll"
+  test "$(git -C "$task_root" status --short --untracked-files=all -- src/Generated/bin/unignored.dll)" = '?? src/Generated/bin/unignored.dll' \
+    || fail 'known-only fixture did not produce an unignored recognized owner'
+  run_in_fixture "$task_root" bash scripts/agent-closeout-dev-local.sh --cleanup-preflight >/dev/null
+  parent_before="$(git -C "$fixture_root" rev-parse dev_local)"
+  run_in_fixture "$task_root" bash scripts/agent-closeout-dev-local.sh \
+    --validation-evidence cleanup-preflight-known-only >/dev/null
+  test "$(git -C "$fixture_root" rev-parse dev_local)" = "$(git -C "$task_root" rev-parse HEAD)" \
+    || fail 'known-only automatic closeout did not advance parent authority'
+  test "$(git -C "$fixture_root" rev-parse dev_local)" != "$parent_before" \
+    || fail 'known-only automatic closeout made no parent progress'
+  test -f "$task_root/src/Generated/bin/unignored.dll" \
+    || fail 'non-deleting closeout preflight removed the admitted known owner'
+
+  new_fixture cleanup-preflight-contained-recovery
+  start_fixture_task cleanup-preflight-contained-recovery
+  branch=ai/cleanup-preflight-contained-recovery
+  advance_task_upstream "$task_root" contained-upstream contained-upstream-change
+  upstream_tip="$(git -C "$task_root/upstream/opencode" rev-parse HEAD)"
+  git -C "$task_root/upstream/opencode" push --quiet local "$upstream_tip:refs/heads/dev_local"
+  git -C "$fixture_root" merge --quiet --ff-only "$(git -C "$task_root" rev-parse HEAD)"
+  test "$(git -C "$fixture_root/upstream/opencode" rev-parse HEAD)" != "$upstream_tip" \
+    || fail 'contained-recovery fixture unexpectedly aligned root upstream'
+  mkdir -p -- "$task_root/contained-unknown"
+  printf 'retain\n' > "$task_root/contained-unknown/item.txt"
+  before="$(capture_closeout_immutable_state "$task_root" "$branch")"
+  expect_failure 'contained root-recovery unknown preflight' 'cleanup-readiness' \
+    run_in_fixture "$task_root" bash scripts/agent-closeout-dev-local.sh \
+      --validation-evidence contained-recovery-unknown
+  after="$(capture_closeout_immutable_state "$task_root" "$branch")"
+  test "$after" = "$before" || fail 'contained/root-recovery unknown mutated state before blocking'
+
+  new_fixture cleanup-preflight-prepare-divergence
+  start_fixture_task cleanup-preflight-prepare-divergence
+  branch=ai/cleanup-preflight-prepare-divergence
+  commit_parent_change "$task_root" prepare-divergence-task
+  commit_parent_change "$fixture_root" prepare-divergence-dev
+  mkdir -p -- "$task_root/prepare-unknown"
+  printf 'retain\n' > "$task_root/prepare-unknown/item.txt"
+  authority_before="$(git -C "$fixture_authority" rev-parse refs/heads/dev_local)"
+  parent_before="$(git -C "$fixture_root" rev-parse dev_local)"
+  automatic_output="$(run_in_fixture "$task_root" \
+    bash scripts/agent-closeout-dev-local.sh --prepare-divergence 2>&1)" \
+    || fail 'prepare-divergence fixture did not prepare the intended merge'
+  case "$automatic_output" in *'[agent-workflow:blocked] cleanup-readiness'*|*'phase=cleanup-preflight'*)
+    fail 'prepare-divergence invoked the excluded automatic cleanup gate' ;;
+  esac
+  test "$(git -C "$fixture_authority" rev-parse refs/heads/dev_local)" = "$authority_before" \
+    || fail 'prepare-divergence advanced permanent upstream authority'
+  test "$(git -C "$fixture_root" rev-parse dev_local)" = "$parent_before" \
+    || fail 'prepare-divergence advanced parent authority'
+  test -f "$task_root/prepare-unknown/item.txt" || fail 'prepare-divergence deleted unknown content'
+  test "$(git -C "$task_root" rev-parse MERGE_HEAD)" = "$parent_before" \
+    || fail 'prepare-divergence did not retain the intended second parent'
+  tests_run=$((tests_run + 4))
+}
+
+install_readiness_producer_failure_wrappers() {
+  local bin="$1" real_find
+  real_find="$(command -v find)"
+  mkdir -p -- "$bin"
+  cat > "$bin/git" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+repo=''
+command_name=''
+skip_next=no
+for argument in "$@"; do
+  if [ "$skip_next" = yes ]; then
+    [ -n "$repo" ] || repo="$argument"
+    skip_next=no
+    continue
+  fi
+  case "$argument" in
+    -C) skip_next=yes ;;
+    -c|--git-dir|--work-tree) skip_next=yes ;;
+    -*) ;;
+    *) command_name="$argument"; break ;;
+  esac
+done
+if [ "$command_name" = fetch ]; then
+  printf 'fetch\n' >> "${OCA_PRODUCER_FETCH_LOG:?}"
+  exit 90
+fi
+case "${OCA_PRODUCER_FAILURE_MODE:-}" in
+  parent-inventory|upstream-inventory)
+    if [ "$command_name" = status ] && [ "$repo" = "${OCA_PRODUCER_FAILURE_REPO:?}" ] \
+      && [[ " $* " == *' --porcelain=v1 '* ]] && [[ " $* " == *' -z '* ]]; then
+      printf '?? partial-before-failure.txt\0'
+      exit 81
+    fi
+    ;;
+  tracked-status)
+    if [ "$command_name" = status ] && [ "$repo" = "${OCA_PRODUCER_FAILURE_REPO:?}" ] \
+      && [[ " $* " == *' --untracked-files=no '* ]]; then
+      printf ' M partial-tracked.txt\n'
+      exit 82
+    fi
+    ;;
+  conflict)
+    if [ "$command_name" = diff ] && [ "$repo" = "${OCA_PRODUCER_FAILURE_REPO:?}" ] \
+      && [[ " $* " == *' --diff-filter=U '* ]]; then
+      printf 'partial-conflict.txt\n'
+      exit 83
+    fi
+    ;;
+  root-full-status)
+    if [ "$command_name" = status ] && [ "$repo" = "${OCA_PRODUCER_FAILURE_REPO:?}" ] \
+      && [[ " $* " == *' --ignore-submodules=none '* ]]; then
+      printf ' M partial-root-status.txt\n'
+      exit 89
+    fi
+    ;;
+  root-full-conflict)
+    if [ "$command_name" = diff ] && [ "$repo" = "${OCA_PRODUCER_FAILURE_REPO:?}" ] \
+      && [[ " $* " == *' --diff-filter=U '* ]]; then
+      printf 'partial-root-conflict.txt\n'
+      exit 80
+    fi
+    ;;
+  live-ls-files)
+    if [ "$command_name" = ls-files ] && [ "$repo" = "${OCA_PRODUCER_FAILURE_REPO:?}" ] \
+      && [[ " $* " == *' artifacts/live-smoke'* ]]; then
+      printf 'artifacts/live-smoke/partial.txt\n'
+      exit 84
+    fi
+    ;;
+  known-ls-files)
+    if [ "$command_name" = ls-files ] && [ "$repo" = "${OCA_PRODUCER_FAILURE_REPO:?}" ] \
+      && [[ " $* " != *' artifacts/live-smoke'* ]]; then
+      printf 'partial-known.txt\n'
+      exit 85
+    fi
+    ;;
+esac
+exec "$OCA_REAL_GIT" "$@"
+EOF
+  cat > "$bin/find" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+case "\${OCA_PRODUCER_FAILURE_MODE:-}" in
+  live-symlink-find)
+    if [[ " \$* " == *'/artifacts/live-smoke '* ]] && [[ " \$* " == *' -type l '* ]]; then
+      printf 'partial-live-link\n'
+      exit 86
+    fi
+    ;;
+  live-nested-find)
+    if [[ " \$* " == *'/artifacts/live-smoke '* ]] && [[ " \$* " == *' -name .git '* ]]; then
+      printf 'partial-live-git\n'
+      exit 87
+    fi
+    ;;
+  known-nested-find)
+    if [[ " \$* " == *'/coverage '* ]] && [[ " \$* " == *' -name .git '* ]]; then
+      printf 'partial-known-git\n'
+      exit 88
+    fi
+    ;;
+esac
+exec "$real_find" "\$@"
+EOF
+  chmod +x "$bin/git" "$bin/find"
+}
+
+run_injected_preflight_failure() {
+  local mode="$1" failure_repo="$2" expected="$3" branch="ai/$cleanup_slug"
+  local before after output
+  : > "$producer_fetch_log"
+  before="$(capture_closeout_immutable_state "$cleanup_target_root" "$branch")"
+  output=''
+  if output="$(cd "$cleanup_target_root" && env \
+      PATH="$producer_wrapper:$PATH" OCA_REAL_GIT="$(command -v git)" \
+      OCA_PRODUCER_FAILURE_MODE="$mode" OCA_PRODUCER_FAILURE_REPO="$failure_repo" \
+      OCA_PRODUCER_FETCH_LOG="$producer_fetch_log" \
+      bash scripts/agent-closeout-dev-local.sh --cleanup-preflight 2>&1)"; then
+    fail "$mode producer failure unexpectedly succeeded"
+  fi
+  case "$output" in *"$expected"*) ;; *) fail "$mode reported the wrong producer blocker: $output" ;; esac
+  after="$(capture_closeout_immutable_state "$cleanup_target_root" "$branch")"
+  test "$after" = "$before" || fail "$mode producer failure mutated retained state"
+  test ! -s "$producer_fetch_log" || fail "$mode producer failure reached the first fetch"
+}
+
+test_cleanup_readiness_producer_failures() {
+  producer_wrapper="$test_root/readiness-producer-wrappers"
+  producer_fetch_log="$test_root/readiness-producer.fetches"
+  install_readiness_producer_failure_wrappers "$producer_wrapper"
+
+  start_cleanup_preservation_case producer-failures
+  run_injected_preflight_failure parent-inventory "$cleanup_target_root" \
+    'Cleanup inventory producer failed for parent with status 81'
+  run_injected_preflight_failure upstream-inventory "$cleanup_target_root/upstream/opencode" \
+    'Cleanup inventory producer failed for upstream with status 81'
+  run_injected_preflight_failure tracked-status "$cleanup_target_root" \
+    'Unable to inspect tracked worktree status'
+  run_injected_preflight_failure conflict "$cleanup_target_root" \
+    'Unable to inspect unresolved conflicts'
+  run_injected_preflight_failure root-full-status "$fixture_root" \
+    'Unable to inspect protected-root worktree status'
+  run_injected_preflight_failure root-full-conflict "$fixture_root" \
+    'Unable to inspect unresolved conflicts'
+
+  mkdir -p -- "$cleanup_target_root/artifacts/live-smoke"
+  printf 'retain live smoke\n' > "$cleanup_target_root/artifacts/live-smoke/evidence.txt"
+  run_injected_preflight_failure live-ls-files "$cleanup_target_root" \
+    'Unable to inspect tracked files under artifacts/live-smoke'
+  run_injected_preflight_failure live-symlink-find "$cleanup_target_root" \
+    'Unable to inspect symbolic links below artifacts/live-smoke'
+  run_injected_preflight_failure live-nested-find "$cleanup_target_root" \
+    'Unable to inspect nested Git metadata below artifacts/live-smoke'
+  test -f "$cleanup_target_root/artifacts/live-smoke/evidence.txt" \
+    || fail 'Live Smoke producer failure deleted retained evidence'
+  rm -rf -- "$cleanup_target_root/artifacts/live-smoke"
+
+  mkdir -p -- "$cleanup_target_root/coverage"
+  printf 'retain known owner\n' > "$cleanup_target_root/coverage/generated.info"
+  run_injected_preflight_failure known-ls-files "$cleanup_target_root" \
+    'Unable to inspect tracked files for cleanup of'
+  run_injected_preflight_failure known-nested-find "$cleanup_target_root" \
+    'Unable to inspect nested Git metadata for cleanup of coverage'
+  test -f "$cleanup_target_root/coverage/generated.info" \
+    || fail 'known-owner producer failure deleted retained output'
+  tests_run=$((tests_run + 11))
+}
+
+assert_standalone_preflight_blocked_without_mutation() {
+  local label="$1" expected="$2" branch="ai/$cleanup_slug" before after output
+  before="$(capture_closeout_immutable_state "$cleanup_target_root" "$branch")"
+  output=''
+  if output="$(run_in_fixture "$cleanup_target_root" \
+      bash scripts/agent-closeout-dev-local.sh --cleanup-preflight 2>&1)"; then
+    fail "$label unexpectedly passed cleanup preflight"
+  fi
+  case "$output" in *"$expected"*) ;; *) fail "$label reported the wrong blocker: $output" ;; esac
+  after="$(capture_closeout_immutable_state "$cleanup_target_root" "$branch")"
+  test "$after" = "$before" || fail "$label mutated state before blocking"
+}
+
+test_cleanup_known_blockers_and_grouped_diagnostics() {
+  local external output index leaf path source_output
+
+  start_cleanup_preservation_case owner-symlink
+  external="$test_root/owner-symlink-external"
+  mkdir -p -- "$external"
+  printf 'retain\n' > "$external/sentinel"
+  ln -s "$external" "$cleanup_target_root/coverage"
+  assert_standalone_preflight_blocked_without_mutation owner-symlink \
+    'Symbolic-link cleanup owner blocks deletion of coverage'
+  test -L "$cleanup_target_root/coverage" || fail 'owner-symlink preflight removed the owner'
+  test -f "$external/sentinel" || fail 'owner-symlink preflight traversed the owner'
+
+  start_cleanup_preservation_case nested-git
+  mkdir -p -- "$cleanup_target_root/coverage/nested"
+  printf 'generated\n' > "$cleanup_target_root/coverage/generated.info"
+  git init --quiet --initial-branch=main "$cleanup_target_root/coverage/nested"
+  assert_standalone_preflight_blocked_without_mutation nested-git \
+    'Nested Git metadata blocks cleanup of coverage'
+  test -d "$cleanup_target_root/coverage/nested/.git" || fail 'nested-Git preflight deleted metadata'
+
+  start_cleanup_preservation_case tracked-owner
+  mkdir -p -- "$cleanup_target_root/coverage"
+  printf 'tracked\n' > "$cleanup_target_root/coverage/tracked.info"
+  git -C "$cleanup_target_root" add -f coverage/tracked.info
+  git -C "$cleanup_target_root" commit --quiet -m 'fixture: tracked cleanup owner sentinel'
+  printf 'generated\n' > "$cleanup_target_root/coverage/generated.info"
+  assert_standalone_preflight_blocked_without_mutation tracked-owner \
+    'Tracked files block cleanup of coverage'
+  test -f "$cleanup_target_root/coverage/tracked.info" || fail 'tracked-owner preflight deleted tracked content'
+  test -f "$cleanup_target_root/coverage/generated.info" || fail 'tracked-owner preflight deleted generated sibling'
+
+  start_cleanup_preservation_case live-smoke-symlink
+  external="$test_root/live-smoke-symlink-external"
+  mkdir -p -- "$external" "$cleanup_target_root/artifacts"
+  printf 'retain\n' > "$external/sentinel"
+  ln -s "$external" "$cleanup_target_root/artifacts/live-smoke"
+  assert_standalone_preflight_blocked_without_mutation live-smoke-symlink \
+    'artifacts/live-smoke is a symbolic link'
+  test -L "$cleanup_target_root/artifacts/live-smoke" || fail 'Live Smoke preflight removed linked evidence'
+  test -f "$external/sentinel" || fail 'Live Smoke preflight traversed linked evidence'
+
+  new_fixture ancestor-symlink
+  start_fixture_task ancestor-symlink
+  external="$test_root/ancestor-symlink-external"
+  mkdir -p -- "$external/bin"
+  printf 'retain\n' > "$external/bin/generated.bin"
+  ln -s "$external" "$task_root/buildlink"
+  # The child Bash process expands its positional parameters.
+  # shellcheck disable=SC2016
+  expect_failure 'known owner ancestor symlink' 'Symbolic-link traversal blocks cleanup of buildlink/bin' \
+    bash -c 'source "$1"; oca_assert_known_cleanup_artifact_safe "$2" buildlink/bin buildlink/bin "??"' _ \
+      "$task_root/scripts/agent-workflow-local.sh" "$task_root"
+  test -L "$task_root/buildlink" || fail 'ancestor-symlink safety check removed the ancestor'
+  test -f "$external/bin/generated.bin" || fail 'ancestor-symlink safety check traversed the ancestor'
+
+  new_fixture grouped-diagnostics
+  start_fixture_task grouped-diagnostics
+  for index in $(seq 1 34); do
+    path="unknown-$(printf '%02d' "$index")"
+    mkdir -p -- "$task_root/$path"
+    printf 'DO-NOT-PRINT-CONTENT\n' > "$task_root/$path/leaf-1.txt"
+  done
+  for leaf in 2 3 4 5; do
+    printf 'DO-NOT-PRINT-CONTENT\n' > "$task_root/unknown-01/leaf-$leaf.txt"
+  done
+  mkdir -p -- "$task_root/artifacts-lookalike"
+  printf 'retain\n' > "$task_root/artifacts-lookalike/unknown.txt"
+  output=''
+  if output="$(run_in_fixture "$task_root" \
+      bash scripts/agent-closeout-dev-local.sh --cleanup-preflight 2>&1)"; then
+    fail 'grouped unknown diagnostics unexpectedly admitted unknown leaves'
+  fi
+  case "$output" in
+    *'unknown-leaves=39 groups=35 displayed-groups=32 omitted-groups=3'*) ;;
+    *) fail "grouped diagnostics reported the wrong bounded totals: $output" ;;
+  esac
+  case "$output" in
+    *'scope=parent status=?? parent=unknown-01 leaves=5 omitted-examples=2 examples=unknown-01/leaf-1.txt,unknown-01/leaf-2.txt,unknown-01/leaf-3.txt'*) ;;
+    *) fail "grouped diagnostics did not deterministically cap examples: $output" ;;
+  esac
+  test "$(printf '%s\n' "$output" | grep -c 'cleanup-unknown-group')" -eq 32 \
+    || fail 'grouped diagnostics did not cap displayed groups at 32'
+  case "$output" in
+    *"$task_root"*) fail 'grouped diagnostics exposed an absolute task path' ;;
+    *'DO-NOT-PRINT-CONTENT'*) fail 'grouped diagnostics exposed file content' ;;
+  esac
+  for index in $(seq 1 34); do
+    path="unknown-$(printf '%02d' "$index")/leaf-1.txt"
+    test -f "$task_root/$path" || fail "grouping authorized deletion of $path"
+  done
+  test -f "$task_root/artifacts-lookalike/unknown.txt" \
+    || fail 'known-looking diagnostic group authorized deletion'
+
+  source_output="$(bash -c 'source "$1"; oca_is_known_disposable_artifact artifacts-lookalike/unknown.txt "??" && printf admitted' _ \
+    "$task_root/scripts/agent-workflow-local.sh" || true)"
+  test -z "$source_output" || fail 'diagnostic grouping changed literal owner classification authority'
+  tests_run=$((tests_run + 6))
+}
+
 test_operation_and_artifact_safety() {
   local operation_path output external
   new_fixture safety
@@ -1260,7 +1695,7 @@ test_operation_and_artifact_safety() {
   test -f "$task_root/artifacts/live-smoke/evidence.txt" || fail 'operation blocker did not precede artifact deletion'
   rm -f -- "$operation_path"
   printf 'unknown\n' > "$task_root/unknown.txt"
-  expect_failure 'unknown artifact cleanup' 'Unknown untracked or ignored artifacts' \
+  expect_failure 'unknown artifact cleanup' 'cleanup-readiness' \
     run_in_fixture "$fixture_root" bash scripts/agent-cleanup-task-worktree.sh "$task_root" ai/safety
   test -f "$task_root/unknown.txt" || fail 'cleanup removed unknown artifact'
   rm -f -- "$task_root/unknown.txt"
@@ -1281,10 +1716,11 @@ run_direct_artifact_cleanup() {
   # The child Bash process, not this harness frame, expands the positional parameters and arrays.
   # shellcheck disable=SC2016
   run_in_fixture "$root" bash -c '
+    set -euo pipefail
     source "$1"
-    oca_assert_cleanup_artifacts_safe "$2" "$3"
+    oca_assert_artifact_operation_readiness "$2" "$3"
     oca_remove_known_cleanup_artifacts
-    oca_assert_cleanup_artifacts_safe "$2" "$3"
+    oca_assert_artifact_operation_readiness "$2" "$3"
     [ "${#OCA_KNOWN_ARTIFACTS[@]}" -eq 0 ]
   ' _ "$root/scripts/agent-workflow-local.sh" "$root" "$root/upstream/opencode"
 }
@@ -1334,7 +1770,7 @@ test_cleanup_artifact_parity() {
   # shellcheck disable=SC2016
   owner_count="$(run_in_fixture "$task_root" bash -c '
     source "$1"
-    oca_assert_cleanup_artifacts_safe "$2" "$3"
+    oca_assert_artifact_operation_readiness "$2" "$3"
     printf "%d\n" "${#OCA_KNOWN_ARTIFACTS[@]}"
   ' _ "$task_root/scripts/agent-workflow-local.sh" "$task_root" "$task_root/upstream/opencode")"
   test "$owner_count" -eq 26 \
@@ -1350,7 +1786,7 @@ test_cleanup_artifact_parity() {
   printf 'retain\n' > "$task_root/data/manual.bin"
   printf 'retain\n' > "$task_root/upstream/opencode/.opencode/agent.md"
   printf 'retain\n' > "$task_root/upstream/opencode/.opencode/dist/output.bin"
-  expect_failure 'unknown binary and authored .opencode cleanup' 'Unknown untracked or ignored artifacts' \
+  expect_failure 'unknown binary and authored .opencode cleanup' 'cleanup-readiness' \
     run_direct_artifact_cleanup "$task_root"
   test -f "$task_root/data/manual.bin" || fail 'unknown binary was removed'
   test -f "$task_root/upstream/opencode/.opencode/agent.md" || fail 'authored .opencode content was removed'
@@ -1411,7 +1847,7 @@ test_cleanup_artifact_parity() {
       expected='Symbolic-link cleanup owner blocks deletion'
     else
       ln -s "$external" "$task_root/upstream/opencode/$path"
-      expected='Unknown untracked or ignored artifacts'
+      expected='cleanup-readiness'
     fi
     expect_failure "exact ignored generated owner symlink cleanup: $path" \
       "$expected" \
@@ -1482,6 +1918,156 @@ EOF
   chmod +x "$bin/git"
 }
 
+install_fake_gnu_timeout() {
+  local bin="$1"
+  mkdir -p -- "$bin"
+  cat > "$bin/timeout" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+if [ "${1:-}" = --version ]; then
+  printf 'timeout (GNU coreutils) fixture\n'
+  exit 0
+fi
+printf 'call\n' >> "${OCA_FAKE_TIMEOUT_CALL_LOG:?}"
+printf '%s\n' "$@" > "${OCA_FAKE_TIMEOUT_ARGUMENT_LOG:?}"
+exit "${OCA_FAKE_TIMEOUT_STATUS:?}"
+EOF
+  chmod +x "$bin/timeout"
+}
+
+assert_fake_timeout_invocation() {
+  local label="$1" deadline="$2" expected_calls="${3:-1}"
+  local -a arguments=()
+  mapfile -t arguments < "$fake_timeout_argument_log"
+  test "$(wc -l < "$fake_timeout_call_log")" -eq "$expected_calls" \
+    || fail "$label retried or omitted its bounded worker"
+  test "${arguments[0]:-}" = --signal=TERM || fail "$label did not request TERM"
+  test "${arguments[1]:-}" = --kill-after=15s || fail "$label did not request a 15-second KILL escalation"
+  test "${arguments[2]:-}" = "${deadline}s" || fail "$label used the wrong fixed deadline"
+}
+
+run_direct_fake_timeout_case() {
+  local phase="$1" status="$2" expected="$3" output
+  : > "$fake_timeout_call_log"
+  : > "$fake_timeout_argument_log"
+  output=''
+  # The child Bash process expands its positional parameters.
+  # shellcheck disable=SC2016
+  if output="$(env PATH="$fake_timeout_bin:$PATH" \
+      OCA_FAKE_TIMEOUT_CALL_LOG="$fake_timeout_call_log" \
+      OCA_FAKE_TIMEOUT_ARGUMENT_LOG="$fake_timeout_argument_log" \
+      OCA_FAKE_TIMEOUT_STATUS="$status" \
+      OCA_CLEANUP_PREFLIGHT_TIMEOUT_SECONDS=1 OCA_CLEANUP_ARTIFACT_TIMEOUT_SECONDS=1 \
+      bash -c 'source "$1"; oca_run_bounded_phase "$2" true' _ \
+        "$repo_root/scripts/agent-workflow-local.sh" "$phase" 2>&1)"; then
+    fail "$phase fake-timeout status $status unexpectedly succeeded"
+  fi
+  case "$output" in *"$expected"*) ;; *) fail "$phase fake-timeout status $status was misclassified: $output" ;; esac
+  case "$phase" in
+    cleanup-preflight) assert_fake_timeout_invocation "$phase status $status" 600 ;;
+    cleanup-artifacts) assert_fake_timeout_invocation "$phase status $status" 900 ;;
+  esac
+}
+
+test_cleanup_timeout_contract() {
+  local empty_bin output before after branch source_check
+  fake_timeout_bin="$test_root/fake-gnu-timeout"
+  fake_timeout_call_log="$test_root/fake-timeout.calls"
+  fake_timeout_argument_log="$test_root/fake-timeout.arguments"
+  install_fake_gnu_timeout "$fake_timeout_bin"
+
+  run_direct_fake_timeout_case cleanup-preflight 42 'failed with status 42; no retry is permitted'
+  run_direct_fake_timeout_case cleanup-preflight 124 'timed out after 600s; no retry is permitted'
+  run_direct_fake_timeout_case cleanup-preflight 137 'timed out after 600s; no retry is permitted'
+  run_direct_fake_timeout_case cleanup-artifacts 42 'failed with status 42; no retry is permitted'
+  run_direct_fake_timeout_case cleanup-artifacts 124 'timed out after 900s; no retry is permitted'
+  run_direct_fake_timeout_case cleanup-artifacts 137 'timed out after 900s; no retry is permitted'
+
+  empty_bin="$test_root/no-timeout-bin"
+  mkdir -p -- "$empty_bin"
+  output=''
+  # The child Bash process expands its positional parameter.
+  # shellcheck disable=SC2016
+  if output="$(env PATH="$empty_bin" /bin/bash -c \
+      'source "$1"; oca_run_bounded_phase cleanup-preflight /bin/true' _ \
+      "$repo_root/scripts/agent-workflow-local.sh" 2>&1)"; then
+    fail 'missing GNU timeout unexpectedly admitted an unbounded preflight'
+  fi
+  case "$output" in *'GNU timeout is required for bounded workflow phase cleanup-preflight'*) ;;
+    *) fail "missing GNU timeout reported the wrong blocker: $output" ;;
+  esac
+
+  new_fixture cleanup-artifact-timeout
+  start_fixture_task cleanup-artifact-timeout
+  branch=ai/cleanup-artifact-timeout
+  commit_parent_change "$task_root" cleanup-artifact-timeout
+  close_fixture_task "$task_root"
+  mkdir -p -- "$task_root/coverage"
+  printf 'retain\n' > "$task_root/coverage/worker-timeout.info"
+  before="$(capture_closeout_immutable_state "$task_root" "$branch")"
+  : > "$fake_timeout_call_log"
+  : > "$fake_timeout_argument_log"
+  output=''
+  if output="$(cd "$fixture_root" && env PATH="$fake_timeout_bin:$PATH" \
+      OCA_FAKE_TIMEOUT_CALL_LOG="$fake_timeout_call_log" \
+      OCA_FAKE_TIMEOUT_ARGUMENT_LOG="$fake_timeout_argument_log" \
+      OCA_FAKE_TIMEOUT_STATUS=124 OCA_CLEANUP_ARTIFACT_TIMEOUT_SECONDS=1 \
+      bash scripts/agent-cleanup-task-worktree.sh "$task_root" "$branch" 2>&1)"; then
+    fail 'timed-out cleanup artifact worker unexpectedly continued'
+  fi
+  case "$output" in *'timed out after 900s; no retry is permitted'*) ;;
+    *) fail "artifact worker timeout reported the wrong blocker: $output" ;;
+  esac
+  assert_fake_timeout_invocation 'cleanup artifact worker' 900
+  after="$(capture_closeout_immutable_state "$task_root" "$branch")"
+  test "$after" = "$before" || fail 'artifact worker timeout changed retained task/root/provenance state'
+  test -f "$task_root/coverage/worker-timeout.info" || fail 'artifact worker timeout deleted admitted output'
+  test -e "$task_root/upstream/opencode/.git" || fail 'artifact worker timeout deinitialized the submodule'
+  case "$output" in
+    *'stage=submodule-deinit'*|*'stage=worktree-remove'*|*'stage=branch-provenance-cleanup'*)
+      fail 'artifact worker timeout reached post-worker lifecycle' ;;
+  esac
+
+  source_check="$(python3 - "$repo_root" <<'PY'
+import pathlib
+import re
+import sys
+
+root = pathlib.Path(sys.argv[1])
+library = (root / "scripts/agent-workflow-local.sh").read_text(encoding="utf-8")
+cleanup = (root / "scripts/agent-cleanup-task-worktree.sh").read_text(encoding="utf-8")
+
+def body(name: str) -> str:
+    match = re.search(rf"^{name}\(\) \{{\n(.*?)^\}}$", library, re.M | re.S)
+    if match is None:
+        raise SystemExit(f"missing function {name}")
+    return match.group(1)
+
+bounded = body("oca_run_bounded_phase")
+preflight = body("oca_run_cleanup_preflight")
+artifacts = body("oca_run_cleanup_artifact_phase")
+if 'if "$timeout_path" --signal=TERM --kill-after=15s "${deadline}s" "$@"; then' not in bounded:
+    raise SystemExit("bounded phase does not synchronously wait for GNU timeout")
+for name, text, call in (
+    ("preflight", preflight, "oca_run_bounded_phase cleanup-preflight"),
+    ("artifacts", artifacts, "oca_run_bounded_phase cleanup-artifacts"),
+):
+    if text.count(call) != 1:
+        raise SystemExit(f"{name} does not have exactly one bounded worker invocation")
+    if re.search(r"\b(?:nohup|disown)\b", text) or "&" in text:
+        raise SystemExit(f"{name} contains a detached/background route")
+artifact_call = cleanup.find('oca_run_cleanup_artifact_phase "$task_root" "$submodule_root"')
+deinit = cleanup.find('submodule deinit -f -- upstream/opencode')
+removal = cleanup.find('worktree remove "$task_root"')
+if min(artifact_call, deinit, removal) < 0 or not artifact_call < deinit < removal:
+    raise SystemExit("cleanup lifecycle does not wait for the foreground artifact worker")
+print("foreground-worker-contract-ok")
+PY
+)" || fail "foreground bounded-worker source contract failed: $source_check"
+  test "$source_check" = foreground-worker-contract-ok || fail 'foreground worker source assertion returned unexpected output'
+  tests_run=$((tests_run + 8))
+}
+
 assert_fixture_root_upstream_ready() {
   local label="$1" expected status remotes
   expected="$(git -C "$fixture_root" rev-parse HEAD:upstream/opencode)"
@@ -1521,10 +2107,12 @@ test_cleanup_root_postcondition() {
     '[agent-workflow:progress] stage=cleanup status=started' \
     '[agent-workflow:progress] stage=safety-containment status=started' \
     '[agent-workflow:progress] stage=safety-containment status=passed' \
-    '[agent-workflow:progress] stage=artifact-classification status=started' \
-    '[agent-workflow:progress] stage=artifact-classification status=passed owners=2 unknown=0' \
-    '[agent-workflow:progress] stage=artifact-prevalidation-deletion status=started owners=2' \
-    '[agent-workflow:progress] stage=artifact-prevalidation-deletion status=passed owners=2' \
+    '[agent-workflow:progress] stage=artifact-worker deadline=900s status=started' \
+    '[agent-workflow:bounded-phase] phase=cleanup-artifacts deadline=900s status=started' \
+    '[agent-workflow:artifact-worker] status=ready owners=2 unknown=0' \
+    '[agent-workflow:artifact-worker] status=passed deleted-owners=2 remaining-owners=0 unknown=0' \
+    '[agent-workflow:bounded-phase] phase=cleanup-artifacts deadline=900s status=passed' \
+    '[agent-workflow:progress] stage=artifact-worker deadline=900s status=passed' \
     '[agent-workflow:progress] stage=submodule-deinit status=started' \
     '[agent-workflow:progress] stage=submodule-deinit status=passed' \
     '[agent-workflow:progress] stage=root-restoration mode=post-deinit status=started' \
@@ -1610,6 +2198,18 @@ test_cleanup_root_postcondition() {
   tests_run=$((tests_run + 2))
 }
 
+if [ "${1:-}" = --cleanup-classification-focused-only ]; then
+  test_cleanup_preflight_parity_and_admission
+  test_cleanup_readiness_producer_failures
+  test_cleanup_known_blockers_and_grouped_diagnostics
+  test_operation_and_artifact_safety
+  test_cleanup_artifact_parity
+  test_cleanup_timeout_contract
+  test_cleanup_root_postcondition
+  printf 'Focused cleanup classification checks passed (%d cases/groups).\n' "$tests_run"
+  exit 0
+fi
+
 if [ "${1:-}" = --cleanup-observability-focused-only ]; then
   test_cleanup_root_postcondition
   printf 'Focused cleanup observability checks passed (%d cases/groups).\n' "$tests_run"
@@ -1639,8 +2239,12 @@ test_closeout_paths_and_failures
 test_upstream_final_transition_authentication
 test_root_recovery_and_cleanup
 test_cleanup_negative_gate_preservation
+test_cleanup_preflight_parity_and_admission
+test_cleanup_readiness_producer_failures
+test_cleanup_known_blockers_and_grouped_diagnostics
 test_operation_and_artifact_safety
 test_cleanup_artifact_parity
+test_cleanup_timeout_contract
 test_cleanup_root_postcondition
 
 python3 - "$repo_root" <<'PY'
@@ -1673,10 +2277,26 @@ for obsolete in (
 ):
     if obsolete in bash or obsolete in cleanup:
         raise SystemExit(f"Obsolete ordinary mechanism remains: {obsolete}")
-ordered = [
-    'oca_assert_cleanup_operation_state "$task_root"',
-    'oca_remove_live_smoke_evidence "$task_root"',
+worker = re.search(r"^oca_cleanup_artifact_worker\(\) \{\n(.*?)^\}$", bash, re.M | re.S)
+if worker is None:
+    raise SystemExit("Cleanup artifact worker is missing.")
+worker_ordered = [
+    'oca_assert_artifact_operation_readiness "$task_root" "$submodule_root"',
+    'oca_delete_live_smoke_evidence "$task_root"',
     'oca_remove_known_cleanup_artifacts',
+    'oca_assert_artifact_operation_readiness "$task_root" "$submodule_root"',
+]
+worker_positions = []
+cursor = 0
+for value in worker_ordered:
+    position = worker.group(1).find(value, cursor)
+    worker_positions.append(position)
+    if position >= 0:
+        cursor = position + len(value)
+if -1 in worker_positions:
+    raise SystemExit(f"Artifact worker destructive ordering changed: {worker_positions!r}")
+ordered = [
+    'oca_run_cleanup_artifact_phase "$task_root" "$submodule_root"',
     'submodule deinit -f -- upstream/opencode',
     'oca_restore_root_upstream_after_cleanup "$dev_root" "$authority" "$current_parent_gitlink"',
     'worktree remove "$task_root"',

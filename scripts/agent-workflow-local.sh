@@ -359,20 +359,82 @@ oca_assert_cleanup_operation_state() {
   fi
 }
 
+oca_bounded_phase_status() {
+  local phase="$1" deadline="$2" status="$3"
+  printf '[agent-workflow:bounded-phase] phase=%s deadline=%ss status=%s\n' \
+    "$phase" "$deadline" "$status" >&2 || true
+}
+
+oca_run_bounded_phase() {
+  local phase="$1" deadline timeout_path version status
+  shift
+  case "$phase" in
+    cleanup-preflight) deadline=600 ;;
+    cleanup-artifacts) deadline=900 ;;
+    *) oca_fail "Unsupported bounded workflow phase: $phase" ;;
+  esac
+  oca_bounded_phase_status "$phase" "$deadline" started
+  timeout_path="$(type -P timeout 2>/dev/null || true)"
+  if [ -z "$timeout_path" ] || [ ! -x "$timeout_path" ]; then
+    oca_bounded_phase_status "$phase" "$deadline" failed
+    oca_fail "GNU timeout is required for bounded workflow phase $phase."
+  fi
+  version="$("$timeout_path" --version 2>/dev/null || true)"
+  case "$version" in
+    *'GNU coreutils'*) ;;
+    *)
+      oca_bounded_phase_status "$phase" "$deadline" failed
+      oca_fail "GNU timeout is required for bounded workflow phase $phase."
+      ;;
+  esac
+  if "$timeout_path" --signal=TERM --kill-after=15s "${deadline}s" "$@"; then
+    oca_bounded_phase_status "$phase" "$deadline" passed
+    return 0
+  else
+    status=$?
+  fi
+  if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
+    oca_bounded_phase_status "$phase" "$deadline" timed-out
+    oca_fail "Bounded workflow phase $phase timed out after ${deadline}s; no retry is permitted."
+  fi
+  oca_bounded_phase_status "$phase" "$deadline" failed
+  oca_fail "Bounded workflow phase $phase failed with status $status; no retry is permitted."
+}
+
 oca_assert_clean() {
-  local root="$1"
-  [ -z "$(git -C "$root" status --short)" ] \
+  local root="$1" worktree_status conflicts
+  if worktree_status="$(git -C "$root" status --short)"; then
+    :
+  else
+    oca_fail "Unable to inspect full worktree status: $root"
+  fi
+  [ -z "$worktree_status" ] \
     || oca_fail "Worktree is not clean: $root"
-  [ -z "$(git -C "$root" diff --name-only --diff-filter=U)" ] \
+  if conflicts="$(git -C "$root" diff --name-only --diff-filter=U)"; then
+    :
+  else
+    oca_fail "Unable to inspect unresolved conflicts: $root"
+  fi
+  [ -z "$conflicts" ] \
     || oca_fail "Worktree has unresolved conflicts: $root"
   oca_assert_no_git_operation_in_progress "$root"
 }
 
 oca_assert_tracked_clean() {
-  local root="$1"
-  [ -z "$(git -C "$root" status --short --untracked-files=no --ignore-submodules=untracked)" ] \
+  local root="$1" tracked_status conflicts
+  if tracked_status="$(git -C "$root" status --short --untracked-files=no --ignore-submodules=untracked)"; then
+    :
+  else
+    oca_fail "Unable to inspect tracked worktree status: $root"
+  fi
+  [ -z "$tracked_status" ] \
     || oca_fail "Worktree has tracked changes: $root"
-  [ -z "$(git -C "$root" diff --name-only --diff-filter=U)" ] \
+  if conflicts="$(git -C "$root" diff --name-only --diff-filter=U)"; then
+    :
+  else
+    oca_fail "Unable to inspect unresolved conflicts: $root"
+  fi
+  [ -z "$conflicts" ] \
     || oca_fail "Worktree has unresolved conflicts: $root"
   oca_assert_no_git_operation_in_progress "$root"
 }
@@ -879,7 +941,7 @@ oca_assert_task_upstream_matches_gitlink() {
     || oca_fail "Task upstream/opencode must be initialized before local closeout."
   [ "$(git -C "$submodule_root" rev-parse HEAD 2>/dev/null)" = "$expected" ] \
     || oca_fail "Task upstream/opencode HEAD does not equal the final parent gitlink."
-  oca_assert_clean "$submodule_root"
+  oca_assert_tracked_clean "$submodule_root"
 }
 
 oca_prepare_root_upstream_gitlink() {
@@ -940,7 +1002,7 @@ oca_restore_root_upstream_after_cleanup() {
 }
 
 oca_recover_post_ff_root_alignment() {
-  local dev_root="$1" authority="$2" task_tip="$3" target="$4" submodule_root current
+  local dev_root="$1" authority="$2" task_tip="$3" target="$4" submodule_root current staged_changes conflicts
   local -a entries=()
   [ "$(git -C "$dev_root" branch --show-current)" = dev_local ] \
     || oca_fail "Post-fast-forward alignment recovery requires protected root dev_local."
@@ -948,9 +1010,19 @@ oca_recover_post_ff_root_alignment() {
     || oca_fail "Protected root does not contain the task tip required for post-fast-forward alignment recovery."
   [ "$(oca_gitlink_at "$dev_root" HEAD)" = "$target" ] \
     || oca_fail "Protected-root parent gitlink does not equal the task target during post-fast-forward recovery."
-  [ -z "$(git -C "$dev_root" diff --cached --name-only)" ] \
+  if staged_changes="$(git -C "$dev_root" diff --cached --name-only)"; then
+    :
+  else
+    oca_fail "Unable to inspect staged protected-root changes during post-fast-forward alignment recovery."
+  fi
+  [ -z "$staged_changes" ] \
     || oca_fail "Staged protected-root changes block post-fast-forward alignment recovery."
-  [ -z "$(git -C "$dev_root" diff --name-only --diff-filter=U)" ] \
+  if conflicts="$(git -C "$dev_root" diff --name-only --diff-filter=U)"; then
+    :
+  else
+    oca_fail "Unable to inspect protected-root conflicts during post-fast-forward alignment recovery."
+  fi
+  [ -z "$conflicts" ] \
     || oca_fail "Protected-root conflicts block post-fast-forward alignment recovery."
   oca_assert_no_git_operation_in_progress "$dev_root"
   mapfile -d '' -t entries < <(git -C "$dev_root" status --porcelain=v1 -z --untracked-files=all --ignore-submodules=none)
@@ -1079,11 +1151,23 @@ oca_record_known_cleanup_artifact() {
   OCA_KNOWN_ARTIFACT_CODES+=("$status_code")
 }
 
+oca_record_unknown_cleanup_artifact() {
+  local scope="$1" status_code="$2" relative="$3"
+  OCA_UNKNOWN_ARTIFACT_SCOPES+=("$scope")
+  OCA_UNKNOWN_ARTIFACT_CODES+=("$status_code")
+  OCA_UNKNOWN_ARTIFACT_PATHS+=("$relative")
+}
+
 oca_collect_cleanup_artifacts() {
-  local root="$1" prefix="$2" ignore_submodules="$3" entry code path relative full owner
+  local root="$1" scope="$2" prefix="$3" ignore_submodules="$4"
+  local entry code path relative full owner producer_pid producer_fd producer_status
   local -a args=(status --porcelain=v1 -z --ignored --untracked-files=all)
   [ "$ignore_submodules" = yes ] && args+=(--ignore-submodules=all)
-  while IFS= read -r -d '' entry; do
+
+  coproc OCA_CLEANUP_INVENTORY_PRODUCER { git -C "$root" "${args[@]}"; }
+  producer_pid="$OCA_CLEANUP_INVENTORY_PRODUCER_PID"
+  exec {producer_fd}<&"${OCA_CLEANUP_INVENTORY_PRODUCER[0]}"
+  while IFS= read -r -d '' entry <&"$producer_fd"; do
     code="${entry:0:2}"
     case "$code" in '??'|'!!') ;; *) continue ;; esac
     path="${entry:3}"
@@ -1093,59 +1177,147 @@ oca_collect_cleanup_artifacts() {
       owner="$(oca_cleanup_artifact_owner_relative "$full" "$relative")"
       oca_record_known_cleanup_artifact "$root" "$owner" "$prefix$owner" "$code"
     else
-      OCA_UNKNOWN_ARTIFACTS+=("$full")
+      oca_record_unknown_cleanup_artifact "$scope" "$code" "$relative"
     fi
-  done < <(git -C "$root" "${args[@]}")
+  done
+  exec {producer_fd}<&-
+  if wait "$producer_pid"; then
+    producer_status=0
+  else
+    producer_status=$?
+  fi
+  unset OCA_CLEANUP_INVENTORY_PRODUCER OCA_CLEANUP_INVENTORY_PRODUCER_PID
+  [ "$producer_status" -eq 0 ] \
+    || oca_fail "Cleanup inventory producer failed for $scope with status $producer_status; partial output was rejected."
 }
 
-oca_remove_live_smoke_evidence() {
+oca_assert_live_smoke_cleanup_safe() {
   local task_root="$1"
   local artifacts="$task_root/artifacts" evidence="$task_root/artifacts/live-smoke"
+  local tracked_files symlink_match nested_git_match
   [ -e "$evidence" ] || [ -L "$evidence" ] || return 0
   [ ! -L "$artifacts" ] || oca_fail "artifacts is a symbolic link; refusing Live Smoke cleanup."
   [ ! -L "$evidence" ] || oca_fail "artifacts/live-smoke is a symbolic link; refusing Live Smoke cleanup."
   git -C "$task_root" check-ignore --quiet -- artifacts/live-smoke \
     || oca_fail "artifacts/live-smoke is not ignored; refusing automatic deletion."
-  [ -z "$(git -C "$task_root" ls-files -- artifacts/live-smoke)" ] \
+  if tracked_files="$(git -C "$task_root" ls-files -- artifacts/live-smoke)"; then
+    :
+  else
+    oca_fail "Unable to inspect tracked files under artifacts/live-smoke."
+  fi
+  [ -z "$tracked_files" ] \
     || oca_fail "Tracked files exist under artifacts/live-smoke."
   if [ -d "$evidence" ] && [ ! -L "$evidence" ]; then
-    if find -P "$evidence" -mindepth 1 -type l -print -quit | grep -q .; then
-      oca_fail "A symbolic link below artifacts/live-smoke blocks Live Smoke cleanup."
+    if symlink_match="$(find -P "$evidence" -mindepth 1 -type l -print -quit)"; then
+      :
+    else
+      oca_fail "Unable to inspect symbolic links below artifacts/live-smoke."
     fi
-    if find -P "$evidence" -name .git -print -quit | grep -q .; then
-      oca_fail "Nested Git metadata blocks Live Smoke cleanup."
+    [ -z "$symlink_match" ] \
+      || oca_fail "A symbolic link below artifacts/live-smoke blocks Live Smoke cleanup."
+    if nested_git_match="$(find -P "$evidence" -name .git -print -quit)"; then
+      :
+    else
+      oca_fail "Unable to inspect nested Git metadata below artifacts/live-smoke."
     fi
+    [ -z "$nested_git_match" ] \
+      || oca_fail "Nested Git metadata blocks Live Smoke cleanup."
   fi
+}
+
+oca_delete_live_smoke_evidence() {
+  local task_root="$1" evidence="$1/artifacts/live-smoke"
+  oca_assert_live_smoke_cleanup_safe "$task_root"
+  [ -e "$evidence" ] || [ -L "$evidence" ] || return 0
   rm -rf --one-file-system -- "$evidence"
   if [ -e "$evidence" ] || [ -L "$evidence" ]; then
     oca_fail "artifacts/live-smoke remains after exact-path cleanup."
   fi
 }
 
-oca_assert_cleanup_artifacts_safe() {
-  local task_root="$1" submodule_root="$2"
+oca_emit_unknown_cleanup_summary() {
+  local owner_count="${#OCA_KNOWN_ARTIFACTS[@]}"
+  local unknown_count="${#OCA_UNKNOWN_ARTIFACT_PATHS[@]}"
+  local index scope code relative directory escaped_directory key
+  local group_count displayed_count omitted_count group_index leaf_count omitted_examples example_index
+  local sorted_keys_text sorted_examples_text
+  local -a sorted_keys=() examples=() sorted_examples=()
+  local -A group_counts=() group_scopes=() group_codes=() group_directories=()
+
+  for ((index = 0; index < unknown_count; index++)); do
+    scope="${OCA_UNKNOWN_ARTIFACT_SCOPES[index]}"
+    code="${OCA_UNKNOWN_ARTIFACT_CODES[index]}"
+    relative="${OCA_UNKNOWN_ARTIFACT_PATHS[index]}"
+    case "$relative" in
+      */*) directory="${relative%/*}" ;;
+      *) directory="$relative" ;;
+    esac
+    printf -v escaped_directory '%q' "$directory"
+    key="$scope|$code|$escaped_directory"
+    group_counts["$key"]=$(( ${group_counts["$key"]:-0} + 1 ))
+    group_scopes["$key"]="$scope"
+    group_codes["$key"]="$code"
+    group_directories["$key"]="$directory"
+  done
+  group_count="${#group_counts[@]}"
+  displayed_count="$group_count"
+  [ "$displayed_count" -le 32 ] || displayed_count=32
+  omitted_count=$((group_count - displayed_count))
+  printf '[agent-workflow:blocked] cleanup-readiness owners=%d unknown-leaves=%d groups=%d displayed-groups=%d omitted-groups=%d\n' \
+    "$owner_count" "$unknown_count" "$group_count" "$displayed_count" "$omitted_count" >&2
+
+  sorted_keys_text="$(printf '%s\n' "${!group_counts[@]}" | LC_ALL=C sort)" \
+    || oca_fail "Unable to sort bounded cleanup diagnostic groups."
+  mapfile -t sorted_keys <<< "$sorted_keys_text"
+  for ((group_index = 0; group_index < displayed_count; group_index++)); do
+    key="${sorted_keys[group_index]}"
+    scope="${group_scopes["$key"]}"
+    code="${group_codes["$key"]}"
+    directory="${group_directories["$key"]}"
+    leaf_count="${group_counts["$key"]}"
+    examples=()
+    for ((index = 0; index < unknown_count; index++)); do
+      [ "${OCA_UNKNOWN_ARTIFACT_SCOPES[index]}" = "$scope" ] || continue
+      [ "${OCA_UNKNOWN_ARTIFACT_CODES[index]}" = "$code" ] || continue
+      relative="${OCA_UNKNOWN_ARTIFACT_PATHS[index]}"
+      case "$relative" in
+        */*) escaped_directory="${relative%/*}" ;;
+        *) escaped_directory="$relative" ;;
+      esac
+      [ "$escaped_directory" = "$directory" ] || continue
+      printf -v relative '%q' "$relative"
+      examples+=("$relative")
+    done
+    sorted_examples_text="$(printf '%s\n' "${examples[@]}" | LC_ALL=C sort)" \
+      || oca_fail "Unable to sort bounded cleanup diagnostic examples."
+    mapfile -t sorted_examples <<< "$sorted_examples_text"
+    omitted_examples=$((leaf_count - 3))
+    [ "$omitted_examples" -ge 0 ] || omitted_examples=0
+    printf '[agent-workflow:blocked] cleanup-unknown-group scope=%s status=%s parent=%q leaves=%d omitted-examples=%d examples=' \
+      "$scope" "$code" "$directory" "$leaf_count" "$omitted_examples" >&2
+    for ((example_index = 0; example_index < leaf_count && example_index < 3; example_index++)); do
+      [ "$example_index" -eq 0 ] || printf ',' >&2
+      printf '%s' "${sorted_examples[example_index]}" >&2
+    done
+    printf '\n' >&2
+  done
+}
+
+oca_reset_cleanup_artifact_state() {
   OCA_KNOWN_ARTIFACTS=()
   OCA_KNOWN_ARTIFACT_ROOTS=()
   OCA_KNOWN_ARTIFACT_PATHS=()
   OCA_KNOWN_ARTIFACT_CODES=()
   unset OCA_KNOWN_ARTIFACT_KEYS
   declare -gA OCA_KNOWN_ARTIFACT_KEYS=()
-  OCA_UNKNOWN_ARTIFACTS=()
-  oca_collect_cleanup_artifacts "$task_root" "" yes
-  if [ -n "$submodule_root" ]; then
-    oca_collect_cleanup_artifacts "$submodule_root" upstream/opencode/ no
-  fi
-  if [ "${#OCA_UNKNOWN_ARTIFACTS[@]}" -ne 0 ]; then
-    printf '[agent-workflow:blocked] Unknown untracked or ignored artifacts:' >&2
-    printf ' %q' "${OCA_UNKNOWN_ARTIFACTS[@]}" >&2
-    printf '\n' >&2
-    exit 1
-  fi
+  OCA_UNKNOWN_ARTIFACT_SCOPES=()
+  OCA_UNKNOWN_ARTIFACT_CODES=()
+  OCA_UNKNOWN_ARTIFACT_PATHS=()
 }
 
 oca_assert_known_cleanup_artifact_safe() {
   local root="$1" relative="$2" display="$3" status_code="$4" canonical_root current target parent_physical
-  local index
+  local index tracked_files nested_git_match
   local -a components=()
   oca_is_known_disposable_artifact "$display" "$status_code" \
     || oca_fail "Cleanup classification changed for $display."
@@ -1178,7 +1350,12 @@ oca_assert_known_cleanup_artifact_safe() {
     "$canonical_root"|"$canonical_root"/*) ;;
     *) oca_fail "Cleanup path escapes its worktree: $display" ;;
   esac
-  [ -z "$(git -C "$canonical_root" --literal-pathspecs ls-files -- "$relative")" ] \
+  if tracked_files="$(git -C "$canonical_root" --literal-pathspecs ls-files -- "$relative")"; then
+    :
+  else
+    oca_fail "Unable to inspect tracked files for cleanup of $display."
+  fi
+  [ -z "$tracked_files" ] \
     || oca_fail "Tracked files block cleanup of $display."
   if [ "$status_code" = '!!' ]; then
     git -C "$canonical_root" check-ignore --quiet -- "$relative" \
@@ -1186,7 +1363,7 @@ oca_assert_known_cleanup_artifact_safe() {
   fi
   if [ "$display" = artifacts ] \
     && { [ -e "$canonical_root/artifacts/live-smoke" ] || [ -L "$canonical_root/artifacts/live-smoke" ]; }; then
-    oca_fail "Live Smoke evidence reappeared after its dedicated cleanup step."
+    oca_assert_live_smoke_cleanup_safe "$canonical_root"
   fi
   case "$display" in
     artifacts/live-smoke|artifacts/live-smoke/*)
@@ -1194,14 +1371,18 @@ oca_assert_known_cleanup_artifact_safe() {
       ;;
   esac
   if [ -d "$target" ] && [ ! -L "$target" ]; then
-    if find -P "$target" -name .git -print -quit | grep -q .; then
-      oca_fail "Nested Git metadata blocks cleanup of $display."
+    if nested_git_match="$(find -P "$target" -name .git -print -quit)"; then
+      :
+    else
+      oca_fail "Unable to inspect nested Git metadata for cleanup of $display."
     fi
+    [ -z "$nested_git_match" ] \
+      || oca_fail "Nested Git metadata blocks cleanup of $display."
   fi
 }
 
-oca_remove_known_cleanup_artifacts() {
-  local index root relative display target
+oca_assert_known_cleanup_artifacts_safe() {
+  local index
   if [ "${#OCA_KNOWN_ARTIFACTS[@]}" -ne "${#OCA_KNOWN_ARTIFACT_ROOTS[@]}" ] \
     || [ "${#OCA_KNOWN_ARTIFACTS[@]}" -ne "${#OCA_KNOWN_ARTIFACT_PATHS[@]}" ] \
     || [ "${#OCA_KNOWN_ARTIFACTS[@]}" -ne "${#OCA_KNOWN_ARTIFACT_CODES[@]}" ]; then
@@ -1214,6 +1395,11 @@ oca_remove_known_cleanup_artifacts() {
       "${OCA_KNOWN_ARTIFACTS[index]}" \
       "${OCA_KNOWN_ARTIFACT_CODES[index]}"
   done
+}
+
+oca_remove_known_cleanup_artifacts() {
+  local index root relative display target
+  oca_assert_known_cleanup_artifacts_safe
   for ((index = 0; index < ${#OCA_KNOWN_ARTIFACTS[@]}; index++)); do
     root="$(cd -- "${OCA_KNOWN_ARTIFACT_ROOTS[index]}" && pwd -P)"
     relative="${OCA_KNOWN_ARTIFACT_PATHS[index]}"
@@ -1228,4 +1414,62 @@ oca_remove_known_cleanup_artifacts() {
       oca_fail "Known cleanup artifact remains after exact-path deletion: $display"
     fi
   done
+}
+
+oca_assert_artifact_operation_readiness() {
+  local task_root="$1" submodule_root="$2"
+  local owner_count unknown_count
+  oca_assert_cleanup_operation_state "$task_root"
+  oca_reset_cleanup_artifact_state
+  oca_collect_cleanup_artifacts "$task_root" parent "" yes
+  if [ -n "$submodule_root" ]; then
+    oca_collect_cleanup_artifacts "$submodule_root" upstream upstream/opencode/ no
+  fi
+  if [ "${#OCA_UNKNOWN_ARTIFACT_SCOPES[@]}" -ne "${#OCA_UNKNOWN_ARTIFACT_CODES[@]}" ] \
+    || [ "${#OCA_UNKNOWN_ARTIFACT_SCOPES[@]}" -ne "${#OCA_UNKNOWN_ARTIFACT_PATHS[@]}" ]; then
+    oca_fail "Unknown cleanup artifact classification state is inconsistent."
+  fi
+  oca_assert_live_smoke_cleanup_safe "$task_root"
+  oca_assert_known_cleanup_artifacts_safe
+  owner_count="${#OCA_KNOWN_ARTIFACTS[@]}"
+  unknown_count="${#OCA_UNKNOWN_ARTIFACT_PATHS[@]}"
+  if [ "$unknown_count" -ne 0 ]; then
+    oca_emit_unknown_cleanup_summary
+    return 1
+  fi
+  printf '[agent-workflow:readiness] owners=%d unknown-leaves=0 groups=0 displayed-groups=0 omitted-groups=0\n' \
+    "$owner_count" >&2
+}
+
+oca_cleanup_artifact_worker() {
+  local task_root="$1" submodule_root="$2" artifact_owner_count
+  oca_assert_artifact_operation_readiness "$task_root" "$submodule_root"
+  artifact_owner_count="${#OCA_KNOWN_ARTIFACTS[@]}"
+  printf '[agent-workflow:artifact-worker] status=ready owners=%d unknown=0\n' \
+    "$artifact_owner_count" >&2
+  oca_delete_live_smoke_evidence "$task_root"
+  oca_remove_known_cleanup_artifacts
+  oca_assert_artifact_operation_readiness "$task_root" "$submodule_root"
+  [ "${#OCA_KNOWN_ARTIFACTS[@]}" -eq 0 ] \
+    || oca_fail "Known cleanup artifacts remain after exact-path deletion and checked rescan."
+  printf '[agent-workflow:artifact-worker] status=passed deleted-owners=%d remaining-owners=0 unknown=0\n' \
+    "$artifact_owner_count" >&2
+}
+
+oca_run_cleanup_preflight() {
+  local task_root="$1" submodule_root="$2" library worker
+  library="${BASH_SOURCE[0]}"
+  worker="set -euo pipefail; source \"\$1\"; oca_assert_artifact_operation_readiness \"\$2\" \"\$3\""
+  oca_run_bounded_phase cleanup-preflight \
+    bash -c "$worker" \
+    oca-cleanup-preflight "$library" "$task_root" "$submodule_root"
+}
+
+oca_run_cleanup_artifact_phase() {
+  local task_root="$1" submodule_root="$2" library worker
+  library="${BASH_SOURCE[0]}"
+  worker="set -euo pipefail; source \"\$1\"; oca_cleanup_artifact_worker \"\$2\" \"\$3\""
+  oca_run_bounded_phase cleanup-artifacts \
+    bash -c "$worker" \
+    oca-cleanup-artifacts "$library" "$task_root" "$submodule_root"
 }
