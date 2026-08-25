@@ -246,7 +246,8 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
             var terminalStateBeforeFinalRelease = 0;
             session.Changed += (_, _) =>
             {
-                if (session.State is OpenCodeSessionState.Ready or OpenCodeSessionState.Faulted or OpenCodeSessionState.Disposed
+                if (script.UnknownResponseStarted.Task.IsCompleted
+                    && session.State is OpenCodeSessionState.Ready or OpenCodeSessionState.Faulted or OpenCodeSessionState.Disposed
                     && !script.FinalRelease.Task.IsCompleted)
                 {
                     Interlocked.Exchange(ref terminalStateBeforeFinalRelease, 1);
@@ -1159,6 +1160,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
 
         public PumpedTaskControlState ReadState(OpenCodeSessionBoundTaskKey key)
         {
+            Control.UpdateLayout();
             var task = Control.SessionBoundTasks.SingleOrDefault(candidate => candidate.TaskKey == key);
             var projectedTool = FindProjectedTaskTool(Control.DataContext, key);
             var projectedActivity = projectedTool?.GetType().GetProperty("ActivitySummary")?.GetValue(projectedTool) as OpenCodeTaskActivitySummary;
@@ -4230,6 +4232,13 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
                     var unknownFinishTurn = ResolveUnknownFinishTurn(body);
                     if (unknownFinishTurn == 1)
                     {
+                        UnknownFinishProviderScript script;
+                        lock (_sync)
+                        {
+                            script = _unknownFinishScript!;
+                        }
+
+                        script.UnknownResponseStarted.TrySetResult();
                         await WriteSseTextCompletionAsync(
                             context.Response,
                             "intermediate unknown",
@@ -4598,6 +4607,8 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
         private int _requestCount;
 
         public TaskCompletionSource SecondRequestEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource UnknownResponseStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public TaskCompletionSource FinalRelease { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
