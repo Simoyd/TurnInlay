@@ -83,7 +83,7 @@ create_lifecycle_fixture() {
   configure_identity "$lifecycle_seed"
   mkdir -p -- "$lifecycle_seed/.opencode"
   printf 'B\n' > "$lifecycle_seed/upstream.txt"
-  printf 'node_modules/\n.bun/\n.turbo/\n.cache/\ndist/\n' > "$lifecycle_seed/.gitignore"
+  printf 'node_modules/\n.bun/\n.turbo/\n.cache/\ndist/\nplaywright-report/\ntest-results/\n*.tsbuildinfo\n' > "$lifecycle_seed/.gitignore"
   printf 'node_modules\nplans\npackage.json\nbun.lock\n.gitignore\npackage-lock.json\nreferences/\n' > "$lifecycle_seed/.opencode/.gitignore"
   git -C "$lifecycle_seed" add upstream.txt .gitignore
   git -C "$lifecycle_seed" add -f .opencode/.gitignore
@@ -200,7 +200,7 @@ new_fixture() {
   configure_identity "$fixture_seed"
   mkdir -p -- "$fixture_seed/.opencode"
   printf 'B\n' > "$fixture_seed/upstream.txt"
-  printf 'node_modules/\n.bun/\n.turbo/\n.cache/\ndist/\n' > "$fixture_seed/.gitignore"
+  printf 'node_modules/\n.bun/\n.turbo/\n.cache/\ndist/\nplaywright-report/\ntest-results/\n*.tsbuildinfo\n' > "$fixture_seed/.gitignore"
   printf 'node_modules\nplans\npackage.json\nbun.lock\n.gitignore\npackage-lock.json\nreferences/\n' > "$fixture_seed/.opencode/.gitignore"
   git -C "$fixture_seed" add upstream.txt .gitignore
   git -C "$fixture_seed" add -f .opencode/.gitignore
@@ -1290,7 +1290,7 @@ run_direct_artifact_cleanup() {
 }
 
 test_cleanup_artifact_parity() {
-  local path external index output nested owner_count
+  local path external index output nested owner_count expected
   local -a generated_paths=(
     artifacts/cache/deep/item.bin
     TestResults/results.trx
@@ -1311,6 +1311,9 @@ test_cleanup_artifact_parity() {
     upstream/opencode/packages/opencode/node_modules/package/index.js
     upstream/opencode/packages/client/.cache/cache.bin
     upstream/opencode/packages/core/.bun/cache.bin
+    upstream/opencode/packages/app/e2e/playwright-report/index.html
+    upstream/opencode/packages/app/e2e/test-results/results.json
+    upstream/opencode/packages/sdk/js/tsconfig.tsbuildinfo
     upstream/opencode/.opencode/node_modules/@opencode-ai/plugin/index.js
     upstream/opencode/.opencode/package.json
     upstream/opencode/.opencode/package-lock.json
@@ -1334,8 +1337,8 @@ test_cleanup_artifact_parity() {
     oca_assert_cleanup_artifacts_safe "$2" "$3"
     printf "%d\n" "${#OCA_KNOWN_ARTIFACTS[@]}"
   ' _ "$task_root/scripts/agent-workflow-local.sh" "$task_root" "$task_root/upstream/opencode")"
-  test "$owner_count" -eq 23 \
-    || fail "known cleanup leaves did not collapse to 23 generated owners: $owner_count"
+  test "$owner_count" -eq 26 \
+    || fail "known cleanup leaves did not collapse to 26 generated owners: $owner_count"
   run_direct_artifact_cleanup "$task_root"
   for path in "${generated_paths[@]}"; do
     test ! -e "$task_root/$path" || fail "known generated artifact remained after cleanup: $path"
@@ -1361,6 +1364,15 @@ test_cleanup_artifact_parity() {
       "$task_root/scripts/agent-workflow-local.sh" upstream/opencode/.opencode/package.json; then
     fail 'unignored upstream .opencode package state was classified as disposable'
   fi
+  for path in \
+      upstream/opencode/packages/app/e2e/playwright-report/index.html \
+      upstream/opencode/packages/app/e2e/test-results/results.json \
+      upstream/opencode/packages/sdk/js/tsconfig.tsbuildinfo; do
+    if bash -c 'source "$1"; oca_is_known_disposable_artifact "$2" "??"' _ \
+        "$task_root/scripts/agent-workflow-local.sh" "$path"; then
+      fail "unignored exact generated owner was classified as disposable: $path"
+    fi
+  done
 
   external="$test_root/artifact-parity-external"
   mkdir -p -- "$external" "$task_root/artifacts/generated"
@@ -1388,6 +1400,28 @@ test_cleanup_artifact_parity() {
     || fail 'nested upstream generated-owner symlink target was touched'
   rm -f -- "$task_root/upstream/opencode/packages/nested/node_modules"
   rmdir "$task_root/upstream/opencode/packages/nested"
+
+  for path in \
+      packages/app/e2e/playwright-report \
+      packages/app/e2e/test-results \
+      packages/sdk/js/tsconfig.tsbuildinfo; do
+    mkdir -p -- "$task_root/upstream/opencode/${path%/*}"
+    if [ "$path" = packages/sdk/js/tsconfig.tsbuildinfo ]; then
+      ln -s "$external/sentinel" "$task_root/upstream/opencode/$path"
+      expected='Symbolic-link cleanup owner blocks deletion'
+    else
+      ln -s "$external" "$task_root/upstream/opencode/$path"
+      expected='Unknown untracked or ignored artifacts'
+    fi
+    expect_failure "exact ignored generated owner symlink cleanup: $path" \
+      "$expected" \
+      run_direct_artifact_cleanup "$task_root"
+    test -L "$task_root/upstream/opencode/$path" \
+      || fail "exact generated-owner symlink was removed: $path"
+    test "$(cat "$external/sentinel")" = keep \
+      || fail "exact generated-owner symlink target was touched: $path"
+    rm -f -- "$task_root/upstream/opencode/$path"
+  done
 
   nested="$task_root/coverage/nested"
   mkdir -p -- "$nested"

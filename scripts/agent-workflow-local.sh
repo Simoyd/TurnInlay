@@ -984,6 +984,10 @@ oca_is_known_disposable_artifact() {
       [ "$status_code" = '!!' ]
       return
       ;;
+    upstream/opencode/packages/app/e2e/playwright-report|upstream/opencode/packages/app/e2e/playwright-report/*|upstream/opencode/packages/app/e2e/test-results|upstream/opencode/packages/app/e2e/test-results/*|upstream/opencode/packages/sdk/js/tsconfig.tsbuildinfo)
+      [ "$status_code" = '!!' ]
+      return
+      ;;
     upstream/opencode/.opencode|upstream/opencode/.opencode/*)
       return 1
       ;;
@@ -1000,7 +1004,7 @@ oca_is_known_disposable_artifact() {
 oca_is_known_disposable_symlink_leaf() {
   local path="${1%/}"
   case "$path" in
-    artifacts/*|TestResults/*|.vs/*|.idea/*|coverage/*|bin/*|obj/*|*/bin/*|*/obj/*|upstream/opencode/node_modules/*|upstream/opencode/.bun/*|upstream/opencode/.turbo/*|upstream/opencode/.cache/*|upstream/opencode/dist/*|upstream/opencode/*/node_modules/*|upstream/opencode/*/.bun/*|upstream/opencode/*/.turbo/*|upstream/opencode/*/.cache/*|upstream/opencode/*/dist/*)
+    artifacts/*|TestResults/*|.vs/*|.idea/*|coverage/*|bin/*|obj/*|*/bin/*|*/obj/*|upstream/opencode/node_modules/*|upstream/opencode/.bun/*|upstream/opencode/.turbo/*|upstream/opencode/.cache/*|upstream/opencode/dist/*|upstream/opencode/*/node_modules/*|upstream/opencode/*/.bun/*|upstream/opencode/*/.turbo/*|upstream/opencode/*/.cache/*|upstream/opencode/*/dist/*|upstream/opencode/packages/app/e2e/playwright-report/*|upstream/opencode/packages/app/e2e/test-results/*)
       return 0
       ;;
   esac
@@ -1028,6 +1032,18 @@ oca_cleanup_artifact_owner_relative() {
     upstream/opencode/.opencode/package.json) printf '.opencode/package.json\n'; return 0 ;;
     upstream/opencode/.opencode/package-lock.json) printf '.opencode/package-lock.json\n'; return 0 ;;
     upstream/opencode/.opencode/bun.lock) printf '.opencode/bun.lock\n'; return 0 ;;
+    upstream/opencode/packages/app/e2e/playwright-report|upstream/opencode/packages/app/e2e/playwright-report/*)
+      printf 'packages/app/e2e/playwright-report\n'
+      return 0
+      ;;
+    upstream/opencode/packages/app/e2e/test-results|upstream/opencode/packages/app/e2e/test-results/*)
+      printf 'packages/app/e2e/test-results\n'
+      return 0
+      ;;
+    upstream/opencode/packages/sdk/js/tsconfig.tsbuildinfo)
+      printf 'packages/sdk/js/tsconfig.tsbuildinfo\n'
+      return 0
+      ;;
   esac
   case "$display" in upstream/opencode/*) upstream_generated=yes ;; esac
   IFS='/' read -r -a components <<< "$relative"
