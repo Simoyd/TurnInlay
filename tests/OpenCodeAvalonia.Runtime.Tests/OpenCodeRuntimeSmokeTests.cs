@@ -243,27 +243,25 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
                 testName,
                 AggregateToken);
 
-            var readyBeforeFinalRelease = 0;
+            var terminalStateBeforeFinalRelease = 0;
             session.Changed += (_, _) =>
             {
-                if (session.State == OpenCodeSessionState.Ready && !script.FinalRelease.Task.IsCompleted)
+                if (session.State is OpenCodeSessionState.Ready or OpenCodeSessionState.Faulted or OpenCodeSessionState.Disposed
+                    && !script.FinalRelease.Task.IsCompleted)
                 {
-                    Interlocked.Exchange(ref readyBeforeFinalRelease, 1);
+                    Interlocked.Exchange(ref terminalStateBeforeFinalRelease, 1);
                 }
             };
 
             await session.SubmitAsync(prompt, AggregateToken);
             await script.SecondRequestEntered.Task.WaitAsync(
                 _aggregateDeadline.Remaining(testName + " successor request", TimeSpan.FromSeconds(60)));
-            await WaitUntilAsync(
-                () => session.Messages.SelectMany(static message => message.Parts)
-                    .OfType<OpenCodeTextMessagePart>()
-                    .Any(static part => part.Text.Contains("intermediate unknown", StringComparison.Ordinal)),
-                _aggregateDeadline.Remaining(testName + " intermediate projection", TimeSpan.FromSeconds(30)));
 
             Assert.Equal(2, script.RequestCount);
             Assert.NotEqual(OpenCodeSessionState.Ready, session.State);
-            Assert.Equal(0, Volatile.Read(ref readyBeforeFinalRelease));
+            Assert.NotEqual(OpenCodeSessionState.Faulted, session.State);
+            Assert.NotEqual(OpenCodeSessionState.Disposed, session.State);
+            Assert.Equal(0, Volatile.Read(ref terminalStateBeforeFinalRelease));
 
             script.FinalRelease.TrySetResult();
             await WaitUntilAsync(

@@ -24,6 +24,15 @@ namespace OpenCodeAvalonia.Controls.Tests;
 
 public sealed partial class OpenCodeControlTests
 {
+    [Theory]
+    [InlineData("tool-calls")]
+    [InlineData("tool_call")]
+    [InlineData("unknown")]
+    public void MessageRenderStateDoesNotTreatNonTerminalFinishAsTerminal(string finishReason)
+    {
+        Assert.False(OpenCodeMessageRenderState.IsAcceptedTerminalFinish(finishReason));
+    }
+
     [Fact]
     public async Task SourceSummaryMessageRendersReasoningAndStructuredMarkdown()
     {
