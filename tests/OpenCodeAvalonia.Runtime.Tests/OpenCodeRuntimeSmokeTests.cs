@@ -849,6 +849,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
                 var window = new Window { Width = 900, Height = 700, Content = control };
                 var host = new PumpedTaskControlHost(control);
                 window.Show();
+                await WaitForPumpedTaskControlLayoutAsync(AggregateToken);
                 uiReady.TrySetResult(host);
                 try
                 {
@@ -1094,6 +1095,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
         PumpedTaskControlState state;
         do
         {
+            await WaitForPumpedTaskControlLayoutAsync(cancellationToken);
             state = await Dispatcher.UIThread.InvokeAsync(
                 () => host.ReadState(key),
                 DispatcherPriority.Background,
@@ -1108,6 +1110,21 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
         while (DateTime.UtcNow < deadline);
 
         return state;
+    }
+
+    private static async Task WaitForPumpedTaskControlLayoutAsync(CancellationToken cancellationToken)
+    {
+        for (var index = 0; index < 4; index++)
+        {
+            await Dispatcher.UIThread.InvokeAsync(
+                static () => { },
+                DispatcherPriority.Render,
+                cancellationToken);
+            await Dispatcher.UIThread.InvokeAsync(
+                static () => { },
+                DispatcherPriority.Background,
+                cancellationToken);
+        }
     }
 
     private sealed record PumpedTaskControlState(

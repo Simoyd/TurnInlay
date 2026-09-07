@@ -1,6 +1,6 @@
 # OpenCode 1.18.29 Selected-Sidecar Update Plan
 
-**Status:** Implementation-ready draft (unversioned)
+**Status:** QA-complete local handoff candidate
 **Date:** 2026-09-06
 **Outcome:** Update the repository-selected custom OpenCode sidecar from the current `1.18.22-avalonia.dev` source to an exact OpenCode 1.18.29-based custom sidecar, preserving required fork behavior and proving the resulting current-RID artifact and parent integration locally.
 
@@ -11,6 +11,7 @@
 - **Custom ownership:** retain every existing custom chronology/provenance, compaction, selected-event/HttpApi, environment/auth, provider-runtime, GPT-5.6 limit, Runner, Tool/Task, Permission/Question, blocked-rejection, and Ready owner. Current evidence finds no official 1.18.29 change that replaces one.
 - **Tool-test reconciliation:** adapt target-added `packages/opencode/test/session/tools.test.ts` to the custom `registerToolCall` processor contract rather than weakening atomic tool-call registration.
 - **Provider timeout ownership:** adopt the official 300,000 ms `headerTimeout` and `chunkTimeout` defaults and `false` disable semantics as upstream provider behavior. They do not change OpenCodeAvalonia Runtime transport deadlines.
+- **Test-only headless layout barrier:** use four Render/Background dispatcher passes before the Runtime smoke fixture reads Task visual state. This is the existing proven Controls headless-layout precedent: fewer than four passes were not proven by the cold falsifier, four is the first established bound, and additional passes would add no accepted readiness contract. The barrier has no elapsed delay, retry, timeout, production path, or fallback.
 
 ## Blockers
 
@@ -156,6 +157,38 @@ If implementation changes strategy while retaining an implicated source owner, l
 - Focused/full upstream, exact source build, parent deterministic, forced exact-gitlink artifact, selected-artifact live, risk-targeted, fast, and all-slow results are recorded honestly. Source-only and fake-server-only evidence remains supplemental.
 - Clean local upstream and parent handoff commits exist in the retained assigned worktree. Internet publication, `dev_local` closeout, cleanup, Windows proof, real-provider quality, and multi-RID/release proof are not claimed.
 
+## QA Completion Evidence — 2026-09-07
+
+### Candidate, subtraction, and repair
+
+- The inherited parent candidate was `6b15334dee9475a95186a319014d5a05ce038411`; the inherited upstream candidate remains clean at `8b5013a9c1f36f1f3a2d28f2e22a59f0c4a17471`, tree `175915c61e86fd2ae59c5a3551d7f06f34d72dbb`, on `sidecar-11829`.
+- Required merge `a32cbc28e1859501fa2a8a26c8f68231451937a4` has exact parents prior selected source `ad194a862a5b125cd6c1130ecba23b48bbe54e60` then official v1.18.29 `16747470f976aca3d362ad730bcd3fe82ecc2c9a`; both are ancestors of final upstream source.
+- Remaining terminal subtraction set: `none`. Current 1.18.22 references are historical/prior-ancestry evidence only, negative fixtures remain intentional, and no obsolete tracked package lock, sidecar build browser condition, tool-start schema, gitlink, pin, compatibility shim, or stale current consumer remains.
+- The only QA source repair is test-harness synchronization in `OpenCodeRuntimeSmokeTests.cs`: after `Window.Show()` and before each visual-state read, the fixture drains four Render/Background dispatcher cycles. This matches `plans/2026-08-22-controls-headless-layout-synchronization-plan.md` and `OpenCodeControlTests.WaitForLayoutAsync(4)`. Semantic projection and positive-bounds assertions are unchanged; no delay, retry, timeout, production fallback, or DevTools surface was added.
+
+### Upstream focused, generated, full, and build proof
+
+- Existing Bun `1.3.14` was used. Root `bun install --frozen-lockfile --ignore-scripts` passed with no dependency changes. Patched dependencies passed 18/18; Tool/Task, abort, and processor-effect passed 37/37.
+- Focused CLI, Codex/Copilot/LLM, provider/gateway/transform/header-timeout/Azure/config, HttpApi config, and apply-patch selection initially passed 993/1,005 with all 12 failures confined to CLI subprocesses that could not find Bun because the noninteractive shell omitted its installed directory. The exact CLI rerun with command-local existing-Bun PATH passed 43/43. Core migration passed 20/20. No source repair was required.
+- Canonical root, legacy SDK, and required Client generators ran twice. Client `check:generated` passed twice and final tracked output had no drift. Client typecheck/tests passed 16/16; legacy SDK typecheck/tests passed 1/1; sdk-next typecheck/tests passed 5/5.
+- Core typecheck/full passed 1,107/1,107. OpenCode typecheck/full passed 3,642 with 22 expected skips and one todo across 3,665 tests. Strict HttpApi coverage, auth, and effect each passed 216 with zero fail/skip/missing/extra.
+- Focused app server-session/V2 reducer passed 77/77; app typecheck/full passed 711 unit and 41 browser tests. Root Turbo typecheck passed 30/30 tasks. Root `bun turbo test` passed 10/10 keyed tasks for the unchanged source tree, including function 5, UI 27, Core 1,107, app 711 plus 41, session-ui 83, and OpenCode 3,642 with the expected skips/todo.
+- `packages/opencode/script/build-node.ts` passed. `OPENCODE_VERSION=1.18.29-avalonia.dev bun run build --single --baseline --skip-install` passed and smoke-verified `1.18.29-avalonia.dev` for Linux x64 current and baseline outputs. Upstream tracked source remained clean after install, generators, tests, and builds.
+
+### Parent, artifact, selected-runtime, and cumulative proof
+
+- Provisioning-disabled solution build passed with 0 warnings/errors. Focused SidecarEnsure passed 350 with one Windows-only skip; Runtime non-slow passed 1,463 with eight expected platform skips; Controls non-slow passed 611/611; Zellij passed 336/336.
+- The documented committed-HEAD `SidecarEnsure --force` route passed as source-workspace-cold with existing dependency caches retained; dependency-cache-cold is not claimed. Generated time is `2026-09-07T09:30:03.6293127+00:00`; identity hash is `29185826C6870859601BC1BD0BD1F07A705BBC6FC52FEDDE985FB341B5610C0B`. Identity records source/gitlink `8b5013a9c1f36f1f3a2d28f2e22a59f0c4a17471`, package `1.18.29`, dev version `1.18.29-avalonia.dev`, RID `linux-x64`, distribution `opencode-linux-x64-baseline`, executable `opencode`, authoritative workspace `packages/opencode`, Bun `1.3.14`, frozen install, exact custom build, zero mutable pins, and zero normalized changed files.
+- Fresh cache and cumulative app-local executables are byte-identical: 185,030,784 bytes, mode `0755`, SHA-256 `95613C1028AB5E4C65B6A5969AAFA60D6A742746C0F91E69235235B78A19D572`; both report `1.18.29-avalonia.dev`. Cache stamp is 2,478 bytes/mode `0600`/SHA-256 `B42498E3974E5D9EE576DF65A492DC52D12D703D3274D322885FFE154D6A028E`; cumulative stamp is 2,603 bytes/mode `0600`/SHA-256 `28A6BB64A080C66C9F8800A1E7D95EFFEACFAC0CD3BC9A64B7DE5225D722599`; cumulative authority is 231 bytes/mode `0600`/SHA-256 `219CC70C30EA7EFC7F9B64236321F2AFF9A390CBB9B89A9BBC705D3FB48CDBFF` and records the same executable hash/source/version/RID.
+- Exact repaired Task parity passed 1/1, then passed again inside all-slow and final RuntimeSidecar. RuntimeLifecycle passed 12/12; BuildIntegration passed 1/1. RuntimeReconnect was not run because no parent selected-event/global transport source changed.
+- A 34-test Runtime smoke-class run passed 33 and failed `SupportedSidecarArtifactInjectsStagedContextIntoNextProviderRequestOnly` while waiting for Ready after provider capture; unchanged exact rerun passed 1/1 in 4 seconds. The first RuntimeSidecar run passed 73 and failed `CustomSidecarArtifactRejectsFourExternalReadsAndAdmitsSameSessionSuccessor` while still WaitingForApproval; unchanged exact rerun passed 1/1 in 3 seconds. Both tests passed in final all-slow and the final RuntimeSidecar rerun; no timeout, retry, skip, retag, quarantine, or fallback was added.
+- Canonical fast passed Core 36, Runtime 1,463 with eight expected platform skips, Controls 611, DebugHost 89, Zellij 336, LSP Broker 13, deterministic LiveSmoke 30, and Controls shaping 5: 2,583 passed, eight skipped, zero failed. Final all-slow passed Runtime 38/38 and Controls 21/21. Final `Risk=RuntimeSidecar` passed 74/74.
+
+### Exclusions and handoff state
+
+- Windows-native launch/UI/package/managed-WSL proof and `Risk=RuntimeWslLifecycle` were not run from WSL. Real-provider proof is not applicable. Multi-RID, release/publication, official/fallback sidecars, local `dev_local` closeout, and cleanup were not performed or claimed.
+- Generated `node_modules`, `.turbo`, package build `dist`, SDK `tsconfig.tsbuildinfo`, parent `bin`/`obj`, and sidecar artifact outputs are ignored tool-owned evidence. They are not task-manifest changes and contain no intended committed runtime configuration or credentials.
+
 ## Flat Done Ledger
 
 - [x] Allocated exclusive planning worktree `ai/opencode-1-18-29-plan` from local `dev_local`.
@@ -165,21 +198,21 @@ If implementation changes strategy while retaining an implicated source owner, l
 - [x] Close M1-M5 producer-to-consumer source/pin/artifact/runtime/package/docs and failure-behavior map.
 - [x] Select conflict dispositions, earliest falsifiers, focused/broad/artifact proof, acceptance, and local handoff route.
 - [x] Perform final owner reconciliation against the user outcome, authority, same-mechanism siblings, exclusions, and proof limitations.
-- [ ] Implementation complete.
-- [ ] QA reconciliation and final validation complete.
-- [ ] Clean local upstream and parent handoff commits created.
-- [ ] Internet publication/local closeout performed only if separately authorized.
+- [x] Implementation complete.
+- [x] QA reconciliation and final validation complete.
+- [x] Clean local upstream and parent handoff commits created.
+- [x] Internet publication/local closeout correctly left unperformed because neither was authorized.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | State | Required handling | Bypass status |
 | --- | --- | --- | --- |
-| Exact official target object | Verified read-only through official tag/API/diff evidence; not present in the local object database during planning | Implementation fetches exact `v1.18.29`, rechecks identity/ancestry, and performs a native merge forecast before mutation. | No bypass |
-| Current-RID custom artifact | Not produced for v1.18.29 | Build from committed exact-gitlink source; prove version/source/RID/hash/stamp/authority/copies and selected runtime behavior. | Source/fake-server substitution prohibited |
-| Windows-native launch/lifecycle/package/UI proof | Operator-owned and not newly required for WSL local completion | Report `not run` unless a separate Windows-native operator records proof; never use WSL interop. | WSL bypass prohibited |
-| Provider credentials/real-provider quality | Not required | Use deterministic local inputs with the real selected sidecar; do not inspect credentials or judge model output. | Not applicable |
-| Internet publication | Not requested | Do not push/mutate Internet refs; retain local commits/worktree. | No bypass |
-| Local `dev_local` closeout/cleanup | Not requested | Preserve the assigned worktree and branches after local handoff. | No bypass |
+| Exact official target object | Complete | Exact official source and ordered merge parents/ancestry reverified locally. | No bypass used |
+| Current-RID custom artifact | Complete for WSL current RID | Committed-HEAD source-workspace-cold build, copy/stamp/authority facts, selected runtime, risk, fast, and all-slow proof passed. | No source/fake-server substitution used |
+| Windows-native launch/lifecycle/package/UI proof | Operator-owned and excluded from WSL local completion | `not run`; no Windows interop attempted. | WSL bypass prohibited and not used |
+| Provider credentials/real-provider quality | Not required | Deterministic local provider inputs only; credentials were not inspected and model output was not judged. | Not applicable |
+| Internet publication | Not requested | No Internet mutation or push; retain local commits/worktree. | No bypass used |
+| Local `dev_local` closeout/cleanup | Not requested | Assigned worktree and branches retained. | No bypass used |
 | Other bypasses/fallbacks | none | Keep source, artifact, runtime, and workflow gates fail closed. | None authorized |
 
 ## Expansion Options
@@ -187,10 +220,10 @@ If implementation changes strategy while retaining an implicated source owner, l
 - Multi-RID packaging/publication/signing, official or arbitrary-sidecar compatibility, parent auto-update behavior, provider/account UX, real-provider quality, and Windows-native managed-WSL/UI evidence require separate explicit promotion.
 - Peripheral upstream app/TUI/console/web/stats/release changes remain ancestry-only and do not expand the reusable Avalonia product boundary.
 
-## Planning Reconciliation And Handoff
+## Final Reconciliation And Handoff
 
 - **Synthesis:** complete for exact target/current identities, divergence and merge ordering, official delta, custom owners, conflict and silent-overlap set, M1-M5 producer-to-consumer mechanisms, parent identity consumers, artifact intake, failure behavior, proof, docs, and local handoff.
-- **Important defaults:** current-selected-first/target-second real merge; target version/dependencies/patches/lock and condition-free commands; retained custom lifecycle/transport/provenance owners; canonical regeneration; no parent Runtime timeout change; no compatibility or scope expansion.
-- **Proof limitations:** planning used local source/history and read-only official tag/API/release/compare evidence. No fetch, native merge, install, generation, build, test, sidecar production, runtime launch, Windows validation, commit, closeout, or publication was performed. The conflict forecast must be revalidated after the exact target object is fetched.
-- **Review:** not run — ordinary planning mode.
-- **Next primary-agent action:** `implementation` should inherit this exact worktree, fetch/reverify official `v1.18.29`, create upstream branch `sidecar-11829`, perform the ordered merge, resolve M1-M4 conflicts, and stop first at the frozen-input and Tool timing/custom-interface falsifiers before broader work.
+- **Retained decisions:** current-selected-first/target-second real merge; target version/dependencies/patches/lock and condition-free sidecar build commands; retained custom lifecycle/transport/provenance owners; canonical regeneration; no parent Runtime timeout change; no compatibility or scope expansion.
+- **Proof limitations:** dependency-cache-cold, Windows-native lifecycle/package/UI, `Risk=RuntimeWslLifecycle`, real-provider quality, multi-RID, release, publication, closeout, and cleanup were not run or claimed. All WSL-authorized local source, artifact, runtime, risk, fast, all-slow, docs, and handoff obligations are complete.
+- **Review status:** QA reconciliation and validation complete for this local candidate; coordinator acceptance remains separate.
+- **Next action:** retain the clean local upstream and parent task branches/worktree. Publication, local `dev_local` closeout, and cleanup require separate explicit authority.
