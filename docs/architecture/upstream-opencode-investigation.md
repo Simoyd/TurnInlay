@@ -216,7 +216,7 @@ Implication:
 
 ### 12. Permission waits have one Effect owner and one pending-entry settlement owner
 
-Verified for current selected upstream source `5db036614f7cd44b89132655192a0a7538f40427`, which descends from ordered v1.18.29 merge `a32cbc28e1859501fa2a8a26c8f68231451937a4` with prior selected source `ad194a862a5b125cd6c1130ecba23b48bbe54e60` first and official v1.18.29 `16747470f976aca3d362ad730bcd3fe82ecc2c9a` second. The target provider/session/config/database, tool/reasoning, Copilot/Codex, timeout, dependency, and generated-contract changes do not replace these retained owners:
+Verified for current selected upstream source `8b5013a9c1f36f1f3a2d28f2e22a59f0c4a17471`, which descends from ordered v1.18.29 merge `a32cbc28e1859501fa2a8a26c8f68231451937a4` with prior selected source `ad194a862a5b125cd6c1130ecba23b48bbe54e60` first and official v1.18.29 `16747470f976aca3d362ad730bcd3fe82ecc2c9a` second. The target provider/session/config/database, tool/reasoning, Copilot/Codex, timeout, dependency, and generated-contract changes do not replace these retained owners:
 
 - ordinary, generic MCP, all three MCP-resource callbacks, and reached nested plugin tool callbacks run their exact tool Effect through the callback's existing abort signal; executable ToolRegistry-to-SessionTools proof covers the plugin's nested `ask`, pre-abort, repeated abort, request removal, callback rejection, late-reply NotFound, and absence of post-permission execution;
 - Permission and Question pending maps retain one entry containing the request and its Deferred. Reply/reject/disposal claim or remove that exact entry and settle the Deferred even when observational terminal-event publication is interrupted;

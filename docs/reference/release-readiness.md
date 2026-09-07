@@ -41,7 +41,7 @@ WSL agents use only applicable WSL-native Linux routes, such as the repository's
 
 ## First RC Scope
 - First RC is single/current-RID only: it supports exact stamped dev `1.18.29-avalonia.dev` supplied through the app-local or override path and pinned to gitlink/source/RID/executable-name/hash identity.
-- Fresh forced-build and live selected-artifact proof for source/gitlink `5db036614f7cd44b89132655192a0a7538f40427` is recorded in `plans/2026-09-06-opencode-1-18-29-update-plan.md`. This is local current-RID development evidence only; it does not establish release packaging, publication, signing, attestation, multi-RID support, Windows proof, or real-provider quality.
+- Fresh forced-build and live selected-artifact proof for source/gitlink `8b5013a9c1f36f1f3a2d28f2e22a59f0c4a17471` is recorded in `plans/2026-09-06-opencode-1-18-29-update-plan.md`. This is local current-RID development evidence only; it does not establish release packaging, publication, signing, attestation, multi-RID support, Windows proof, or real-provider quality.
 - First RC preserves RID-aware resolver/provenance seams for future multi-RID packaging, but it does not publish, download, bundle, validate, or claim a complete multi-RID sidecar matrix.
 - The one-step Debug sample sidecar workflow is a development convenience and proof path, not release artifact distribution.
 - Local current-RID sidecar proof can validate the selected app-local or override artifact against fake-provider runtime routes. It does not create CI, multi-RID, release packaging, signing, download, or real provider-quality evidence.
