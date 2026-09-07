@@ -18,6 +18,9 @@ Sole sequential source owner; no incident IDs/content/live DB access, delegation
 - D1 used: patch the current 1.18.29 fork; no downgrade or historical replay.
 - D2 used: hand the exact compaction-owned persisted assistant to its same run; retain continuation, provenance, lifecycle ownership, and public HTTP/SDK/plugin shapes. Later ordinary output can replace it. Failed/unusable summaries use existing error channels without discarding admitted later external work. Preserve `childTurnMessageId` as the admitted user prompt identity.
 - D3 used: create local upstream and aligned parent provisional commits for exact-gitlink QA; publication is not required. Deterministic regressions and live rebuilt artifact proof remain mandatory QA, not source-stage claims.
+- D4 used (coordinator-adopted): for compaction-summary Task results only, retain every nonblank text part verbatim and join with two newlines. This closes trailing-empty/multipart loss in the shared foreground/background producer without changing ordinary Task extraction. QA must prove exact multipart delivery; no new wire contract or size limit is introduced.
+- D5 used (coordinator-adopted): an otherwise error-free unusable compaction becomes an existing Unknown message/event error, while provider/overflow/abort errors are preserved. The visible outcome is failure rather than a successful empty summary; existing compaction usability owns the condition. QA must prove whitespace, failure, and cancellation behavior.
+- D6 used (coordinator-adopted): the same run's failed summary and its exact parent marker stop the exhausted pre-marker model target; later admitted external targets remain eligible. Retained history otherwise reselects the exhausted target. This local guard adds no retry, runner, durable state, or numeric threshold; QA must prove both no-repeat and later-work behavior. Its implementation remains revisable if executable evidence supports a simpler repair within the existing owner.
 - No new thresholds, retries, polling, provider calls, runner, durable state, or general result protocol. Examine Task summary multipart extraction only; ordinary tool-only output remains supported.
 
 ## Required path and terminal subtraction
@@ -34,6 +37,7 @@ Removed the disposition-only internal compaction handoff, its mapping wrapper, a
 - [x] Run permitted source diagnostics and inspect commit hooks/diffs.
 - [x] Commit upstream; align parent gitlink and Runtime/SidecarEnsure source pins without version change.
 - [x] Commit provisional parent candidate and record source receipt with required QA Starting Issues.
+- [x] Coordinator IMPLEMENTATION-REVIEW: inspect complete source delta and parent connection; adopt bounded implementation choices and hand off as READY_FOR_QA.
 - [ ] QA-owned deterministic tests, identity fixtures/docs, rebuilt artifact/live proof, canonical suites and acceptance.
 
 ## Source diagnostics / proof limits
@@ -71,9 +75,10 @@ Current reconciliation inventory: upstream `test/session/compaction.test.ts` dis
 - Bypasses: none.
 - Publication/closeout/cleanup: not requested; retain local-only upstream and parent candidate for QA.
 
-## Decision candidates for coordinator review
+## Coordinator IMPLEMENTATION-REVIEW and handoff
 
-- used: retain multipart summary text verbatim per nonblank part, separated by two newlines; narrowly avoids truncation/trailing-empty loss without changing ordinary Task output. QA: exact multipart delivery regression.
-- used: terminalize otherwise error-free unusable compaction through existing Unknown message/event errors, preserving existing provider/overflow/abort error objects. QA: whitespace/failure/cancellation assertions.
-- used: stop only the failed run-owned summary's exhausted pre-marker target before another provider/compaction attempt; later physical external targets remain eligible under existing model selection and successor ownership. QA: high-usage failure and later-admission falsifiers.
-- proposed/blocked candidates: none. No additional human decision or expansion required for source handoff.
+- Review basis: upstream `c95a7376400e5c7fd077758758ad2d62ba3d11b5` against `8b5013a9c1f36f1f3a2d28f2e22a59f0c4a17471`, and parent `ff6bba6f8ae2dc6f517be733c8ebf593bd8a5b97` against `918ca1afa82d3207590fc8b7df322b3ecd269159`. The subsequent coordinator receipt changes this execution ledger only.
+- Direct coarse source review found the required foundation present: exact persisted compaction message return, same-run adoption, shared foreground/background summary extraction, existing failure propagation, and committed parent gitlink plus both operational source pins. No major missing capability or central connection was found. No public wire/plugin shape, continuation setting, Task prompt provenance, dependency version, or unrelated source changed.
+- Source owner's three implementation candidates are adopted as D4–D6 above, with their executable uncertainties retained as required QA Starting Issues rather than runtime claims. Decisions needing human resolution: none.
+- Independent coordinator Git checks: source/parent baseline ancestry, exact committed gitlink, complete changed-path inventory, clean status/no unresolved index, and upstream diff whitespace all passed. These are source/identity checks only; syntax transpilation is the source owner's reported passed diagnostic and full typechecking remains blocked by absent dependencies.
+- **READY_FOR_QA.** The next primary action is to switch to `@qa` in this retained task worktree, inherit the exact provisional history, run the single-run regression promptly, finish tests/docs and artifact/canonical proof, and add only necessary correction/handoff commits. No executable QA was run or accepted by implementation. No publication, local closeout, cleanup, or live-profile mutation is authorized by this handoff.
