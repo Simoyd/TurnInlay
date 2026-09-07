@@ -3,7 +3,7 @@
 Date: 2026-05-03
 
 ## Status
-Accepted. Immutable shared startup currently requires exact stamped dev `1.18.29-avalonia.dev` at repo-pinned source `8b5013a9c1f36f1f3a2d28f2e22a59f0c4a17471` and matching RID/name/hash identity. Provider/account/config classification remains conservative.
+Accepted. Immutable shared startup currently requires exact stamped dev `1.18.29-avalonia.dev` at repo-pinned source `4638c3e344e3bc661a0046d703ae201b91d503f9` and matching RID/name/hash identity. Provider/account/config classification remains conservative.
 
 ## Context
 

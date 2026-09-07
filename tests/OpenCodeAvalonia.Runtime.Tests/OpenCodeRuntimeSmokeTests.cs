@@ -4186,13 +4186,13 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
                 await Task.Delay(100, cancellationToken);
             }
 
-            string[] captured;
+            int captured;
             lock (_sync)
             {
-                captured = _requestBodies.ToArray();
+                captured = _requestBodies.Count;
             }
 
-            throw new Xunit.Sdk.XunitException($"Timed out waiting for matching provider request. Captured {captured.Length} request(s). Last body: {captured.LastOrDefault() ?? "<none>"}");
+            throw new Xunit.Sdk.XunitException($"Timed out waiting for matching provider request. Captured {captured} request(s); request bodies omitted.");
         }
 
         public async ValueTask DisposeAsync()
