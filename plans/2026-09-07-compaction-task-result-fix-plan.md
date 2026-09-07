@@ -2,16 +2,17 @@
 
 ## Assignment and candidate
 
-Current assignment: QA-COMPLETE, sole sequential QA owner after terminal source/coordinator transfer. The source-first record below is inherited evidence, not a limit on current QA or acceptance.
+Current assignment: QA-COMPLETE, fresh sole sequential QA finishing owner after terminal QA writer and independent review, with explicit exclusive transfer. Primary acceptance remains pending. The source-first and first QA records below are historical evidence, not final candidate facts.
 No incident IDs/content/live DB access, delegation, live profile changes, publication, closeout, root sync, or cleanup.
 
 - Parent baseline: `918ca1afa82d3207590fc8b7df322b3ecd269159` on protected `dev_local`.
 - Upstream baseline: `8b5013a9c1f36f1f3a2d28f2e22a59f0c4a17471`; version stays `1.18.29-avalonia.dev`.
 - Assigned worktree: `$HOME/source/repos/worktrees/OpenCodeAvalonia-compaction-task-result`.
 - Parent branch: `ai/compaction-task-result`; upstream branch: `compaction-task-result`.
-- Upstream provisional source commit: `c95a7376400e5c7fd077758758ad2d62ba3d11b5`, tree `f481d4d9e354950a049f77189eb8130242dcf362`; direct parent is the upstream baseline. Clean tracked/untracked status; ignored syntax output retained.
-- Parent provisional candidate: `9d22965e9a2c7780326c7d4506e0bac4abd7634f`, tree `81af09c2049337b3435e7b2663a56e8774fb4e9a`; `HEAD:upstream/opencode` and both operational pins select the upstream commit above. The additive source-receipt commit containing this ledger changes no production source.
-- State: **QA-COMPLETE candidate** — local executable scope is finished; primary acceptance is separate. Final selected upstream is `4638c3e344e3bc661a0046d703ae201b91d503f9`, tree `9354cdb9e306aef7bb0df59fbfe7658205b440ef`; aligned parent executable candidate is `7b33584ea0554ad5788a97586c88d8795eda7ba5`, tree `8a82f704e87879687b2e265aff31254a72486975`. The final additive parent handoff commit containing this completed ledger adds current docs and count-only test failure diagnostics; it preserves the source/gitlink/pins. Transferred parent `3a4ee1535b9cd06d8e8aa5c225eadc22c6796a0d` / tree `2d45a4701de1d2ad52f8f4691b857c20a0af0669` and all inherited history remain contained.
+- HISTORICAL upstream provisional source commit: `c95a7376400e5c7fd077758758ad2d62ba3d11b5`, tree `f481d4d9e354950a049f77189eb8130242dcf362`; direct parent is the upstream baseline. It was clean at source handoff; ignored syntax output retained.
+- HISTORICAL parent provisional candidate: `9d22965e9a2c7780326c7d4506e0bac4abd7634f`, tree `81af09c2049337b3435e7b2663a56e8774fb4e9a`; that candidate's `HEAD:upstream/opencode` and both operational pins selected `c95a7376`, not the current QA selection.
+- HISTORICAL first QA handoff: parent `31779da1de674af3b45f9067535cd4eb99237fc2`, upstream `4638c3e344e3bc661a0046d703ae201b91d503f9` / tree `9354cdb9e306aef7bb0df59fbfe7658205b440ef`; aligned executable parent `7b33584ea0554ad5788a97586c88d8795eda7ba5` / tree `8a82f704e87879687b2e265aff31254a72486975`. The first QA receipt added current docs and count-only test failure diagnostics. All inherited source/coordinator/QA history remains contained.
+- Current state: **QA finishing in progress** — selected upstream `d0d46c3a1b091bd4ff322be3894e37aab901c4d4`, tree `ccdbb45b66eb3acd0737064936cc7169c41664ca`, clean on `compaction-task-result`. The aligned parent candidate containing this ledger selects that gitlink and both pins before provisioning. Forced artifact, cumulative parent proof and final durable handoff remain pending.
 
 ## Admitted scope and decisions
 
@@ -43,8 +44,21 @@ Removed the disposition-only internal compaction handoff, its mapping wrapper, a
 - [x] Identity fixtures/current docs reconciliation and additive upstream/aligned parent candidate commits.
 - [x] Forced exact-source current-RID artifact and selected-artifact compaction Task regression.
 - [x] Canonical fast, reached slow risk groups, all-slow, build, final hygiene and durable local QA handoff in the additive commit containing this ledger (primary owns acceptance).
+- [x] Complete-candidate review reconciled; required cancellation caller-result assertion repaired and exact test passed.
+- [x] Post-review reached upstream aggregate/typecheck and additive upstream commit.
+- [x] New exact source selected in every current parent pin/gitlink/doc in the aligned candidate commit containing this ledger, before forced artifact build.
+- [ ] New-identity artifact/hash/authority proof, exact regression, sidecar risk, canonical fast/all-slow, SidecarEnsure/build and final additive handoff (primary acceptance pending).
 
-## QA execution evidence
+## Post-review finishing evidence
+
+- Independent complete-candidate read-only review `review-670a1e7368f2` examined ownership, no-repeat, later external work, successor isolation, foreground/background, multipart extraction and selected-artifact design. No demonstrated reachable production defect was found. Primary adopted its one required proof finding: cancellation discarded `Fiber.await(run)` and did not assert the caller's result.
+- Changed only the cancellation test to use `Fiber.join(run)` (unexpected failure now fails the test), assert returned assistant ID equals the exact persisted aborted summary, require `MessageAbortedError` and deep equality with that persisted error, and retain persistence and two-provider-call assertions. Further subtraction: none. No production redesign or new independent review required for this assertion-only repair; unaffected review conclusions retained.
+- Exact command from upstream `packages/opencode`: `PATH="$HOME/.bun/bin:$PATH" bun test test/session/prompt.test.ts --test-name-pattern "same run cancellation during automatic compaction preserves abort and stops provider work"` **passed**, 1 test, 6 assertions, 0 failures (4.11s).
+- Reached aggregate from upstream `packages/opencode`: `PATH="$HOME/.bun/bin:$PATH" bun test test/session test/effect/runner.test.ts test/tool/task.test.ts test/permission-task.test.ts` **passed**, 536 passed/7 skips/1 todo/0 failures, 1,917 assertions across 23 files (106.17s), followed by `PATH="$HOME/.bun/bin:$PATH" bun typecheck` **passed**. No dependency restoration, lock changes or tooling installation needed this pass.
+- Additive upstream `d0d46c3a1b091bd4ff322be3894e37aab901c4d4`, tree `ccdbb45b66eb3acd0737064936cc7169c41664ca`, directly contains `4638c3e3`; only the cancellation assertion changed (5 additions/1 deletion). Production remains unchanged from `c95a7376`. Full task/current/staged diffs, whitespace/conflict/secret and sample-only hook review passed; no hook changes or bypass.
+- Decision candidates: none. Primary-adopted D1–D6 and required cancellation proof retained. New selected-artifact parent proof pending; no current blocker. The earlier RuntimeLifecycle/BuildIntegration evidence still applies to its unchanged non-artifact mechanisms; all-slow will rerun the slow subset at the new identity.
+
+## HISTORICAL first QA execution evidence (4638c3e3)
 
 - Dependency restoration: `PATH="$HOME/.bun/bin:$PATH" bun install --frozen-lockfile --ignore-scripts` at upstream root **passed**, 4,709 packages; existing caches used, no machine tooling installation or version upgrade. Earlier source typechecks remain recorded as blocked; subsequent package typecheck passed as recorded below.
 - Further terminal subtraction: none identified; retain the established compaction/prompt/Task architecture.
@@ -58,7 +72,7 @@ Removed the disposition-only internal compaction handoff, its mapping wrapper, a
 - Upstream additive QA commit: `4638c3e344e3bc661a0046d703ae201b91d503f9`, tree `9354cdb9e306aef7bb0df59fbfe7658205b440ef`, on `compaction-task-result`, clean and descending directly from `c95a7376`. Complete task/staged diff, whitespace, conflict and sample-only hook checks passed. Frozen restore left manifest/lock unchanged.
 - Parent selected-artifact regression authored in `OpenCodeRuntimeSmokeTests`: real built-in launch, isolated test-owned profile disabling compaction auto-continuation, local deterministic provider, child high-usage tool-only output then exact summary delivered to parent Task with prompt provenance retained. Compilation **passed**, 0 warnings/errors, using `dotnet build tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj -m:1 -p:OpenCodeAvaloniaEnsureDevSidecar=false -p:OpenCodeAvaloniaPackageManagedWslSidecar=false`; subsequent exact-gitlink execution is recorded below.
 
-### Exact-source artifact and parent cumulative proof
+### HISTORICAL exact-source artifact and parent cumulative proof (4638c3e3)
 
 - Aligned parent candidate `7b33584ea0554ad5788a97586c88d8795eda7ba5`, tree `8a82f704e87879687b2e265aff31254a72486975`, records upstream `4638c3e3` in gitlink and both operational pins before provisioning. No version change; local-only history is retained, publication not requested.
 - Forced documented SidecarEnsure command **passed** from the task root: `PATH="$HOME/.bun/bin:$PATH" dotnet run --project tools/OpenCodeAvalonia.SidecarEnsure/OpenCodeAvalonia.SidecarEnsure.csproj -c Debug -- --target-dir <task>/artifacts/sidecar-ensure-cumulative/app --configuration Debug --repo-root <task> --force`. Existing Bun 1.3.14; frozen/ignore-scripts restore; `OPENCODE_VERSION=1.18.29-avalonia.dev bun run build --single --baseline --skip-install`. This is **source-workspace-cold**, not dependency-cache-cold.
@@ -84,7 +98,7 @@ Removed the disposition-only internal compaction handoff, its mapping wrapper, a
 
 Decision candidates: none for material production/contract changes beyond adopted D1–D6. Test-only ordered fixture insertion and count-only failure diagnostics were used as ordinary QA finishing; no product guarantees changed.
 
-## Source diagnostics / proof limits
+## HISTORICAL source diagnostics / proof limits (c95a7376; superseded by QA proof)
 
 Allocation: passed via `bash scripts/agent-start-task-worktree.sh compaction-task-result $HOME/source/repos/worktrees` from protected root after read-only prerequisites.
 From upstream `packages/opencode`: `bun typecheck` blocked (exit 127: Bun absent from shell PATH); `$HOME/.bun/bin/bun typecheck` blocked (exit 127: `tsgo` absent; assigned checkout has no `node_modules`). Existing native Bun was used directly; no tooling/dependencies installed or profiles changed.
