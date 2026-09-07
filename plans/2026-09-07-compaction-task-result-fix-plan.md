@@ -2,8 +2,8 @@
 
 ## Assignment and candidate
 
-Current assignment: QA-COMPLETE, fresh sole sequential QA finishing owner after terminal QA writer and independent review, with explicit exclusive transfer. Primary acceptance remains pending. The source-first and first QA records below are historical evidence, not final candidate facts.
-No incident IDs/content/live DB access, delegation, live profile changes, publication, closeout, root sync, or cleanup.
+Current outcome: **COMPLETE — accepted by the QA primary** for this local Linux/current-RID fix. Sequential QA owners finished the implementation candidate, independent review's required cancellation proof is closed, and the primary reconciled the final candidate and evidence. The source-first and first QA records below are historical evidence, not final candidate facts.
+No incident IDs/content/live DB access, live profile changes, publication, closeout, root sync, or cleanup occurred during implementation/QA.
 
 - Parent baseline: `918ca1afa82d3207590fc8b7df322b3ecd269159` on protected `dev_local`.
 - Upstream baseline: `8b5013a9c1f36f1f3a2d28f2e22a59f0c4a17471`; version stays `1.18.29-avalonia.dev`.
@@ -12,7 +12,7 @@ No incident IDs/content/live DB access, delegation, live profile changes, public
 - HISTORICAL upstream provisional source commit: `c95a7376400e5c7fd077758758ad2d62ba3d11b5`, tree `f481d4d9e354950a049f77189eb8130242dcf362`; direct parent is the upstream baseline. It was clean at source handoff; ignored syntax output retained.
 - HISTORICAL parent provisional candidate: `9d22965e9a2c7780326c7d4506e0bac4abd7634f`, tree `81af09c2049337b3435e7b2663a56e8774fb4e9a`; that candidate's `HEAD:upstream/opencode` and both operational pins selected `c95a7376`, not the current QA selection.
 - HISTORICAL first QA handoff: parent `31779da1de674af3b45f9067535cd4eb99237fc2`, upstream `4638c3e344e3bc661a0046d703ae201b91d503f9` / tree `9354cdb9e306aef7bb0df59fbfe7658205b440ef`; aligned executable parent `7b33584ea0554ad5788a97586c88d8795eda7ba5` / tree `8a82f704e87879687b2e265aff31254a72486975`. The first QA receipt added current docs and count-only test failure diagnostics. All inherited source/coordinator/QA history remains contained.
-- Current state: **QA-COMPLETE candidate; primary acceptance pending** — selected upstream `d0d46c3a1b091bd4ff322be3894e37aab901c4d4`, tree `ccdbb45b66eb3acd0737064936cc7169c41664ca`, clean on `compaction-task-result`. Aligned executable parent candidate `2dab7f0be956e5f88206c8142665c99622bf5179`, tree `e1fdf62f273ae26141838731bbee24908e45b0de`, selects that gitlink and both pins before provisioning. Final additive handoff containing this completed ledger is documentation-only and preserves the proved executable candidate. Current exact artifact and cumulative proof are recorded in the post-review section below; older source and QA identities are explicitly historical.
+- Current state: **QA-COMPLETE and accepted** — selected upstream `d0d46c3a1b091bd4ff322be3894e37aab901c4d4`, tree `ccdbb45b66eb3acd0737064936cc7169c41664ca`, clean on `compaction-task-result`. Aligned executable parent candidate `2dab7f0be956e5f88206c8142665c99622bf5179`, tree `e1fdf62f273ae26141838731bbee24908e45b0de`, selects that gitlink and both pins before provisioning. QA handoff `9090801d16dac45db83e75935be2d6c40e1263c9`, tree `498b80348fde0ad3738309c9139c48ee64f937ad`, and the subsequent primary acceptance receipt are documentation-only and preserve the proved executable candidate. Current exact artifact and cumulative proof are recorded in the post-review section below; older source and QA identities are explicitly historical.
 
 ## Admitted scope and decisions
 
@@ -47,7 +47,16 @@ Removed the disposition-only internal compaction handoff, its mapping wrapper, a
 - [x] Complete-candidate review reconciled; required cancellation caller-result assertion repaired and exact test passed.
 - [x] Post-review reached upstream aggregate/typecheck and additive upstream commit.
 - [x] New exact source selected in every current parent pin/gitlink/doc in aligned candidate `2dab7f0b`, before forced artifact build.
-- [x] New-identity artifact/hash/authority proof, exact regression, sidecar risk, canonical fast/all-slow, SidecarEnsure/build and final additive handoff containing this completed ledger (primary acceptance pending).
+- [x] New-identity artifact/hash/authority proof, exact regression, sidecar risk, canonical fast/all-slow, SidecarEnsure/build and final additive QA handoff.
+- [x] Primary acceptance: reconcile required behavior, independent review closure, final source/tests/docs, proof freshness and safe local commit state.
+
+## Primary QA acceptance
+
+- Accepted against parent `9090801d16dac45db83e75935be2d6c40e1263c9` and upstream `d0d46c3a1b091bd4ff322be3894e37aab901c4d4`. Direct primary inspection confirmed the exact cancellation return-ID/error assertions close the independent review finding, production remains unchanged from the source candidate, both repositories are clean, inherited tips are contained, and the parent gitlink selects the final upstream source.
+- Direct primary rehash **passed** for the cache, forced-app, DebugHost and Zellij executable copies, all matching the current hash below; forced-app stamp hash and all three detached-authority copies match the ledger. The parsed authority names the final upstream source, unchanged dev version and `linux-x64`. These direct checks corroborate the QA owner's canonical executable proof; they are not independent test executions.
+- The full designated ledger and current-doc deltas were reconciled with the user outcome. All required QA Starting Issues and the sole independent finding are closed; D1–D6 remain the adopted decisions. Blockers, additional decision candidates and Human Decisions: **none**.
+- The earlier noncompaction Stop/submit failure remains an investigated, nonreproduced observation with exact and subsequent cumulative passes, not a claimed repair. No flaky test was skipped, quarantined, retagged or weakened. Acceptance is for the requested fix and recorded Linux/current-RID proof, not a claim of general defect-free runtime behavior.
+- Windows/managed-WSL/UI proof remains **not run**; real-provider quality and changed public SDK generation are **not applicable**. Publication, protected-root integration and cleanup are not requested. The protected root remains clean on `dev_local` at `918ca1afa82d3207590fc8b7df322b3ecd269159`; the accepted local task worktree and branches are retained. This receipt changes only the execution ledger and does not stale executable proof.
 
 ## Post-review finishing evidence
 
@@ -139,7 +148,7 @@ HISTORICAL source-stage reconciliation inventory (completed by QA above): upstre
 - Human decisions: none.
 - Current source/candidate blockers: none. The inherited dependency/typecheck limitation is resolved by authorized frozen restoration and passed typecheck. Historical intermittent failures and precise reruns remain above; no skip, quarantine, or product bypass was used.
 - Bypasses: none.
-- Publication/closeout/cleanup: not requested; retain local-only upstream and parent QA-complete candidate for primary acceptance verification. No root sync or integration ref updates performed.
+- Publication/closeout/cleanup: not requested; retain the accepted local-only upstream and parent commits in the task worktree. No root sync or integration ref updates performed.
 
 ## Historical Coordinator IMPLEMENTATION-REVIEW and source handoff
 
