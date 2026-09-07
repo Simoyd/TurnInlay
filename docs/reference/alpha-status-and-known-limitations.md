@@ -1,6 +1,6 @@
 # Alpha Status And Known Limitations
 
-Last reviewed: 2026-08-21
+Last reviewed: 2026-09-07
 
 ## Read This First
 
@@ -41,9 +41,9 @@ See [Release Readiness](release-readiness.md) for CI, package, platform, sidecar
 
 | Area | Functional status | Evidence | Verified path | Known limitation or failure | Last evidence date/commit |
 | --- | --- | --- | --- | --- | --- |
-| Basic single-session `OpenCodeControl` plus built-in runtime | `alpha-working-buggy` | `E3 exact-artifact` plus maintainer observation | Local Linux/current-RID development path | Main scenarios can run, but defects are expected; no production, broad desktop, or security claim. | 2026-08-24; selected source `ad194a862a5b125cd6c1130ecba23b48bbe54e60`; `plans/2026-08-24-opencode-1-18-22-update-plan.md` |
+| Basic single-session `OpenCodeControl` plus built-in runtime | `alpha-working-buggy` | `E3 exact-artifact` plus maintainer observation | Local Linux/current-RID development path | Main scenarios can run, but defects are expected; no production, broad desktop, or security claim. | 2026-09-07; selected source `5db036614f7cd44b89132655192a0a7538f40427`; `plans/2026-09-06-opencode-1-18-29-update-plan.md` |
 | Reusable Core/Controls/Runtime API surface | `implemented-unvalidated` | `E0 source` / `E1 deterministic` / `E2 headless/fake` | Source and automated test graph | Public API is unstable; source-level contracts do not prove host integration reliability. | 2026-08-21 docs review; `docs/reference/control-contract.md`; `docs/reference/compatibility-versioning.md` |
-| Linux current-RID exact sidecar startup and selected runtime routes | `alpha-working-buggy` | `E3 exact-artifact` | Local selected development artifact with deterministic fake provider | Artifact proof does not establish real-provider quality, desktop usability, security, or release packaging. | Selected source `ad194a862a5b125cd6c1130ecba23b48bbe54e60`; `plans/2026-08-24-opencode-1-18-22-update-plan.md`; `docs/reference/release-readiness.md` |
+| Linux current-RID exact sidecar startup and selected runtime routes | `alpha-working-buggy` | `E3 exact-artifact` | Local selected development artifact with deterministic fake provider | Artifact proof does not establish real-provider quality, desktop usability, security, or release packaging. | Selected source `5db036614f7cd44b89132655192a0a7538f40427`; `plans/2026-09-06-opencode-1-18-29-update-plan.md`; `docs/reference/release-readiness.md` |
 | Windows built-in sidecar startup | `implemented-unvalidated` | `E1 deterministic` | Source and focused tests | The corrected normal Windows catalog/pane startup route still requires operator proof. | 2026-07-17; `plans/2026-07-17-windows-createprocess-error87-diagnostics-plan.md` |
 | Managed Ubuntu WSL acquisition, packaging, lifecycle, and UI route | `implemented-unvalidated` | `E1 deterministic` / `E2 headless/fake` | Source/fake process and headless paths | Live Windows+WSL package staging, networking, lifecycle cleanup, catalog, and UI proof is incomplete. | 2026-08-21 docs review; `docs/architecture/current-state.md`; `docs/reference/release-readiness.md` |
 | macOS built-in sidecar launch | `unavailable` | `E0 source` | None | Built-in launch is unsupported until an equivalent immutable launch primitive exists. | 2026-08-21 docs review; `docs/architecture/current-state.md` |

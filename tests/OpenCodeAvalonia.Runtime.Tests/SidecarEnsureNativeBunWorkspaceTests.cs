@@ -46,7 +46,7 @@ public sealed class SidecarEnsureNativeBunWorkspaceTests : IDisposable
             Path.GetDirectoryName(build.FilePath) + Path.PathSeparator,
             build.Environment!["PATH"],
             OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
-        Assert.Equal("1.18.22-avalonia.dev", build.Environment["OPENCODE_VERSION"]);
+        Assert.Equal("1.18.29-avalonia.dev", build.Environment["OPENCODE_VERSION"]);
         Assert.Equal(before, repo.SnapshotSelectedCheckout());
         Assert.Equal(["archive", "install", "build"], runner.Order);
     }
@@ -359,7 +359,7 @@ public sealed class SidecarEnsureNativeBunWorkspaceTests : IDisposable
 
             if (request.Arguments.SequenceEqual(["--version"], StringComparer.Ordinal))
             {
-                return Task.FromResult(Success("1.18.22-avalonia.dev\n"));
+                return Task.FromResult(Success("1.18.29-avalonia.dev\n"));
             }
 
             return Task.FromResult(Success(string.Empty));
@@ -427,7 +427,7 @@ public sealed class SidecarEnsureNativeBunWorkspaceTests : IDisposable
             repo.AddRepoFile("tools/OpenCodeAvalonia.SidecarEnsure/OpenCodeAvalonia.SidecarEnsure.csproj", "<Project />");
             repo.AddTrackedFile("package.json", "{\"name\":\"root\",\"packageManager\":\"bun@1.3.14\"}");
             repo.AddTrackedFile("bun.lock", CreateBunLock());
-            repo.AddTrackedFile("packages/opencode/package.json", $"{{\"name\":\"opencode\",\"version\":\"1.18.22\",\"dependencies\":{{\"ghostty-web\":\"{SourceRequest}\"}}}}");
+            repo.AddTrackedFile("packages/opencode/package.json", $"{{\"name\":\"opencode\",\"version\":\"1.18.29\",\"dependencies\":{{\"ghostty-web\":\"{SourceRequest}\"}}}}");
             repo.AddTrackedFile("packages/opencode/script/build.ts", "build source", executable: true);
             File.WriteAllText(Path.Combine(repo.UpstreamRoot, UntrackedSentinelName), "must not export", Encoding.UTF8);
             return repo;
