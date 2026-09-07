@@ -2,8 +2,8 @@
 
 ## Assignment and candidate
 
-SOURCE-FIRST implementation record of the supplied fixed scope, not a redesign or QA acceptance.
-Sole sequential source owner; no incident IDs/content/live DB access, delegation, live profile changes, publication, closeout, or cleanup.
+Current assignment: QA-COMPLETE, sole sequential QA owner after terminal source/coordinator transfer. The source-first record below is inherited evidence, not a limit on current QA or acceptance.
+No incident IDs/content/live DB access, delegation, live profile changes, publication, closeout, root sync, or cleanup.
 
 - Parent baseline: `918ca1afa82d3207590fc8b7df322b3ecd269159` on protected `dev_local`.
 - Upstream baseline: `8b5013a9c1f36f1f3a2d28f2e22a59f0c4a17471`; version stays `1.18.29-avalonia.dev`.
@@ -11,7 +11,7 @@ Sole sequential source owner; no incident IDs/content/live DB access, delegation
 - Parent branch: `ai/compaction-task-result`; upstream branch: `compaction-task-result`.
 - Upstream provisional source commit: `c95a7376400e5c7fd077758758ad2d62ba3d11b5`, tree `f481d4d9e354950a049f77189eb8130242dcf362`; direct parent is the upstream baseline. Clean tracked/untracked status; ignored syntax output retained.
 - Parent provisional candidate: `9d22965e9a2c7780326c7d4506e0bac4abd7634f`, tree `81af09c2049337b3435e7b2663a56e8774fb4e9a`; `HEAD:upstream/opencode` and both operational pins select the upstream commit above. The additive source-receipt commit containing this ledger changes no production source.
-- State: **SOURCE READY** — whole first-pass production foundation and local parent connection exist; not QA acceptance. Final handoff identity is the task branch tip containing this receipt.
+- State: **QA IN PROGRESS** — transferred parent `3a4ee1535b9cd06d8e8aa5c225eadc22c6796a0d` / tree `2d45a4701de1d2ad52f8f4691b857c20a0af0669` and upstream identity above independently verified clean on their assigned branches. Source history is preserved; no runtime acceptance yet.
 
 ## Admitted scope and decisions
 
@@ -38,7 +38,25 @@ Removed the disposition-only internal compaction handoff, its mapping wrapper, a
 - [x] Commit upstream; align parent gitlink and Runtime/SidecarEnsure source pins without version change.
 - [x] Commit provisional parent candidate and record source receipt with required QA Starting Issues.
 - [x] Coordinator IMPLEMENTATION-REVIEW: inspect complete source delta and parent connection; adopt bounded implementation choices and hand off as READY_FOR_QA.
-- [ ] QA-owned deterministic tests, identity fixtures/docs, rebuilt artifact/live proof, canonical suites and acceptance.
+- [x] QA transfer preflight and applicable authority; restore pinned dependencies using existing Bun with command-local PATH.
+- [ ] Single-run deterministic regression, failure boundaries, foreground/background ownership and reached upstream suites/typecheck.
+- [ ] Identity fixtures/current docs reconciliation and additive upstream/aligned parent candidate commits.
+- [ ] Forced exact-source current-RID artifact and selected-artifact compaction Task regression.
+- [ ] Canonical fast, reached slow risk groups, all-slow, build, final hygiene and durable local QA handoff (primary owns acceptance).
+
+## QA execution evidence
+
+- Dependency restoration: `PATH="$HOME/.bun/bin:$PATH" bun install --frozen-lockfile --ignore-scripts` at upstream root **passed**, 4,709 packages; existing caches used, no machine tooling installation or version upgrade. Earlier source typechecks remain recorded as blocked; current package typecheck is pending.
+- Further terminal subtraction: none identified; retain the established compaction/prompt/Task architecture.
+- Earliest causal falsifier **passed** (1/1): real SessionPrompt + processor + local HTTP fake provider, one high-usage tool-only ordinary assistant followed by automatic compaction, disabled auto-continuation, exact persisted summary ID/text and exactly two provider requests. A temporary deletion of only `latestAssistant = result.message` **failed** on the returned ID as intended; the line was immediately restored and the exact regression **passed** again. No negative-control mutation remains.
+- Added 13 real-provider prompt cases cover stale empty/nonempty predecessors, continuation enabled/disabled, whitespace/provider failure and original error identity, no-repeat failed prefix, later persisted external work, separately admitted successor/result isolation, cancellation, concurrent sessions, and real foreground/background Task admission/extraction/delivery with unchanged user-prompt `childTurnMessageId`. Two supplemental Task extraction cases prove multipart/trailing-blank handling and retained text bytes; these stub returned parts and are not the real-provider ownership proof.
+- Internal return reconciliation: seven disposition assertions updated. First resolved package typecheck **failed** on those seven assertions; subsequent check **passed**. A later new-test typecheck **failed** on an optional last-assistant ID assertion; narrowed the known nonempty fixture and final `bun typecheck` **passed**.
+- Harness corrections: first background ownership test **timed out** because its fake-provider matcher could consume child replies for the parent; match now excludes the exact parent prompt, and both exact foreground/background tests **passed**. Initial later-work tests **timed out** because `noReply` uses an idle commit boundary; switching to real `promptAdmitted` exposed the intended successor separation (initial assertions **failed**). Tests now distinguish directly persisted same-drain work from real successor admission and assert each run's own result; the 13-case focused selection **passed** (74 assertions).
+- Intermittent evidence retained: first compaction-file run **failed**, 57 passed/1 skip/1 failed (`persists tail_start_id for retained recent turns`, positional marker lookup undefined); exact rerun **passed**. First six-file aggregate **failed**, 234 passed/2 skips/1 failed (new failed-compaction/later-direct-work returned a different parent ID); exact regression repeated five times **passed**. No production repair inferred from these non-reproduced observations; final broader aggregate below **passed**. Physical-order/fixture assumptions remain under review before final completion.
+- Reached aggregate: from upstream `packages/opencode`, `PATH="$HOME/.bun/bin:$PATH" bun test test/session test/effect/runner.test.ts test/tool/task.test.ts test/permission-task.test.ts` **passed**: 536 passed, 7 skipped, 1 todo, 0 failed, 1,914 assertions across 23 files, 108.78s. This includes prompt/compaction/replay/processor/runner/lifecycle and Task siblings. `bun typecheck` **passed** after this aggregate. No generated public input changed; SDK/Protocol generation **not applicable**.
+- Fixture finishing: replaced the compaction helper's assumed penultimate-message position with typed marker lookup. The same-drain later-work fixture now supplies an explicitly later physical timestamp at initial insertion. An attempted post-insertion timestamp update while compaction was held **timed out** on three exact runs; bounded stage tracing located the wait after initial persistence and before release. That attempted update and temporary tracing were removed, not retained with retries. Initial ordered insertion then **passed** the exact failed case; the final full reached aggregate **passed** again with 536 passed/7 skips/1 todo/0 failures and 1,914 assertions (107.05s), followed by **passed** package typecheck. These are fixture repairs; inherited production source is unchanged.
+- Upstream additive QA commit: `4638c3e344e3bc661a0046d703ae201b91d503f9`, tree `9354cdb9e306aef7bb0df59fbfe7658205b440ef`, on `compaction-task-result`, clean and descending directly from `c95a7376`. Complete task/staged diff, whitespace, conflict and sample-only hook checks passed. Frozen restore left manifest/lock unchanged.
+- Parent selected-artifact regression authored in `OpenCodeRuntimeSmokeTests`: real built-in launch, isolated test-owned profile disabling compaction auto-continuation, local deterministic provider, child high-usage tool-only output then exact summary delivered to parent Task with prompt provenance retained. Compilation **passed**, 0 warnings/errors, using `dotnet build tests/OpenCodeAvalonia.Runtime.Tests/OpenCodeAvalonia.Runtime.Tests.csproj -m:1 -p:OpenCodeAvaloniaEnsureDevSidecar=false -p:OpenCodeAvaloniaPackageManagedWslSidecar=false`; execution pending exact-gitlink provisioning.
 
 ## Source diagnostics / proof limits
 
