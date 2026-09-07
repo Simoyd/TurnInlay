@@ -10,19 +10,20 @@ Sole sequential source owner; no incident IDs/content/live DB access, delegation
 - Assigned worktree: `$HOME/source/repos/worktrees/OpenCodeAvalonia-compaction-task-result`.
 - Parent branch: `ai/compaction-task-result`; upstream branch: `compaction-task-result`.
 - Upstream provisional source commit: `c95a7376400e5c7fd077758758ad2d62ba3d11b5`, tree `f481d4d9e354950a049f77189eb8130242dcf362`; direct parent is the upstream baseline. Clean tracked/untracked status; ignored syntax output retained.
-- Parent candidate: gitlink and both operational pins aligned to that upstream commit; provisional parent commit pending. State: **NOT READY** until parent candidate is durable.
+- Parent provisional candidate: `9d22965e9a2c7780326c7d4506e0bac4abd7634f`, tree `81af09c2049337b3435e7b2663a56e8774fb4e9a`; `HEAD:upstream/opencode` and both operational pins select the upstream commit above. The additive source-receipt commit containing this ledger changes no production source.
+- State: **SOURCE READY** — whole first-pass production foundation and local parent connection exist; not QA acceptance. Final handoff identity is the task branch tip containing this receipt.
 
 ## Admitted scope and decisions
 
 - D1 used: patch the current 1.18.29 fork; no downgrade or historical replay.
 - D2 used: hand the exact compaction-owned persisted assistant to its same run; retain continuation, provenance, lifecycle ownership, and public HTTP/SDK/plugin shapes. Later ordinary output can replace it. Failed/unusable summaries use existing error channels without discarding admitted later external work. Preserve `childTurnMessageId` as the admitted user prompt identity.
-- D3 planned: create local upstream and aligned parent provisional commits for exact-gitlink QA; publication is not required. Deterministic regressions and live rebuilt artifact proof remain mandatory QA, not source-stage claims.
+- D3 used: create local upstream and aligned parent provisional commits for exact-gitlink QA; publication is not required. Deterministic regressions and live rebuilt artifact proof remain mandatory QA, not source-stage claims.
 - No new thresholds, retries, polling, provider calls, runner, durable state, or general result protocol. Examine Task summary multipart extraction only; ordinary tool-only output remains supported.
 
 ## Required path and terminal subtraction
 
 Task admission → child prompt/single runner → ordinary assistant/tool turn → automatic compaction marker → exact persisted summary → runLoop result → shared Task extraction → foreground/background delivery.
-Remove the disposition-only internal compaction handoff and its mapping wrapper; replace it directly, without aliases or a parallel path. No subsystem replacement, candidate-baseline merge, or other subtraction required.
+Removed the disposition-only internal compaction handoff, its mapping wrapper, and the unpersisted processor-message/empty-parts fallback; replaced directly, without aliases or a parallel path. No subsystem replacement, candidate-baseline merge, or other subtraction required.
 
 ## Flat done ledger
 
@@ -32,7 +33,7 @@ Remove the disposition-only internal compaction handoff and its mapping wrapper;
 - [x] Replace compaction result handoff and summary-only Task extraction; inspect complete foundation.
 - [x] Run permitted source diagnostics and inspect commit hooks/diffs.
 - [x] Commit upstream; align parent gitlink and Runtime/SidecarEnsure source pins without version change.
-- [ ] Commit provisional parent candidate and source receipt; hand off QA Starting Issues.
+- [x] Commit provisional parent candidate and record source receipt with required QA Starting Issues.
 - [ ] QA-owned deterministic tests, identity fixtures/docs, rebuilt artifact/live proof, canonical suites and acceptance.
 
 ## Source diagnostics / proof limits
@@ -40,7 +41,8 @@ Remove the disposition-only internal compaction handoff and its mapping wrapper;
 Allocation: passed via `bash scripts/agent-start-task-worktree.sh compaction-task-result $HOME/source/repos/worktrees` from protected root after read-only prerequisites.
 From upstream `packages/opencode`: `bun typecheck` blocked (exit 127: Bun absent from shell PATH); `$HOME/.bun/bin/bun typecheck` blocked (exit 127: `tsgo` absent; assigned checkout has no `node_modules`). Existing native Bun was used directly; no tooling/dependencies installed or profiles changed.
 From upstream root: `$HOME/.bun/bin/bun build --no-bundle --target=bun --outdir=dist/source-diagnostic packages/opencode/src/session/compaction.ts packages/opencode/src/session/prompt.ts packages/opencode/src/tool/task.ts` passed. This is syntax/transpilation only, not resolved-import/type or sidecar artifact proof; ignored output stays under upstream `dist/source-diagnostic`.
-Upstream `git diff --check`: passed. Both repositories have no configured `core.hooksPath`; Git hook directories contain sample hooks only. No hook bypass or hook-authored test/doc changes.
+Upstream and parent `git diff --check` plus staged `git diff --cached --check`: passed, with complete source/staged diff review and no unresolved conflicts. Both repositories have no configured `core.hooksPath`; Git hook directories contain sample hooks only. No hook bypass or hook-authored test/doc changes.
+Parent `git rev-parse HEAD:upstream/opencode`: passed, exact upstream candidate above. Parent .NET compilation: not run (only source identity literals changed; full build belongs to QA).
 Tests, artifact build, provider/app/UI launch: not run (QA-owned or excluded). Public Protocol/HTTP/SDK generation: not applicable (unchanged).
 The inherited 1.18.29 upgrade ledger proves its baseline only, not this changed candidate.
 
@@ -68,3 +70,10 @@ Current reconciliation inventory: upstream `test/session/compaction.test.ts` dis
 - Current source/candidate blockers: none. Typecheck proof is blocked by absent local dependencies; QA owns dependency preparation and full type proof. This is not a runtime acceptance claim.
 - Bypasses: none.
 - Publication/closeout/cleanup: not requested; retain local-only upstream and parent candidate for QA.
+
+## Decision candidates for coordinator review
+
+- used: retain multipart summary text verbatim per nonblank part, separated by two newlines; narrowly avoids truncation/trailing-empty loss without changing ordinary Task output. QA: exact multipart delivery regression.
+- used: terminalize otherwise error-free unusable compaction through existing Unknown message/event errors, preserving existing provider/overflow/abort error objects. QA: whitespace/failure/cancellation assertions.
+- used: stop only the failed run-owned summary's exhausted pre-marker target before another provider/compaction attempt; later physical external targets remain eligible under existing model selection and successor ownership. QA: high-usage failure and later-admission falsifiers.
+- proposed/blocked candidates: none. No additional human decision or expansion required for source handoff.
