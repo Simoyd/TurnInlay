@@ -349,12 +349,13 @@ public sealed class LiveSmokeTests
             new Program.LiveSmokeCompactionBaseline(state.MarkerIds, state.RegionIds),
             () =>
             {
-                if (state.State == OpenCodeSessionState.Running && state.IsBusy)
+                var snapshot = state;
+                if (snapshot.State == OpenCodeSessionState.Running && snapshot.IsBusy)
                 {
                     sampledActivity.TrySetResult(true);
                 }
 
-                return state;
+                return snapshot;
             },
             _ =>
             {
@@ -439,12 +440,13 @@ public sealed class LiveSmokeTests
             new Program.LiveSmokeCompactionBaseline(state.MarkerIds, state.RegionIds),
             () =>
             {
-                if (state.State == OpenCodeSessionState.Running && state.IsBusy)
+                var snapshot = state;
+                if (snapshot.State == OpenCodeSessionState.Running && snapshot.IsBusy)
                 {
                     sampledActivity.TrySetResult(true);
                 }
 
-                return state;
+                return snapshot;
             },
             _ =>
             {

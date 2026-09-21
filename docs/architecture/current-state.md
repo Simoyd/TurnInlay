@@ -1,6 +1,6 @@
 # Current State
 
-Last updated: 2026-09-07
+Last updated: 2026-09-21
 
 This is a contributor/agent mechanism dashboard, not public product-readiness evidence. “Implemented,” test results, and source-present behavior below describe engineering state only; they do not establish usability, support, security, or release fitness. Public functional status lives in `docs/reference/alpha-status-and-known-limitations.md`. Historical implementation detail belongs in dated plans under `plans/`.
 
