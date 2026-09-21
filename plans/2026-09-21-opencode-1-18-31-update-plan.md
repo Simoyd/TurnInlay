@@ -1,6 +1,6 @@
 # OpenCode 1.18.31 selected custom-sidecar upgrade
 
-**Status:** **QA in progress**, 2026-09-21. Exclusive custody transferred from the terminal prior worker; parent `a1a15c3dd9c7357a02830ec3c136d571d84a51ee` and upstream `868193d5ac8a91098fa68d2df647bfc5b7caa273` were clean and exact at entry. Source readiness is inherited, not acceptance. Package proof and ordinary test repairs are recorded below; selected-artifact and cumulative parent proof remain pending.
+**Status:** **QA-COMPLETE — worker owner claim, primary acceptance pending**, 2026-09-21. Exclusive custody transferred from the terminal prior worker; parent `a1a15c3dd9c7357a02830ec3c136d571d84a51ee` and upstream `868193d5ac8a91098fa68d2df647bfc5b7caa273` were clean and exact at entry. Final selected upstream is `37e427b685128cc3068282d1956699df9c0bd121`, aligned by parent candidate `e6cfd586612b38d0fc1c7a9eb75f88aaf22a1d9f`. Package, exact-artifact, risk and cumulative proof passed as recorded below. The additive parent commit containing this completed receipt is the final local handoff; its exact tip/tree are supplied in the worker response and Git history. This worker does not declare acceptance.
 
 ## Outcome and boundary
 
@@ -21,8 +21,10 @@ Authority: `AGENTS.md`; `worktree-flow`; current state; the sidecar version-lock
 | Exact official target | v1.18.31 **`014614d35b397775e5d397a490fc72368c894ec2`**, published 2026-09-14 |
 | Target release-page parent, NOT target | `a97622c801f4ca571530ddc51076af659a9c32cd` |
 | Target package manager | `bun@1.3.14`, unchanged; use existing WSL-native tooling, not a machine installation |
-| Custom source candidate | `sidecar-11831` / `868193d5ac8a91098fa68d2df647bfc5b7caa273`; tree `80f33c5ec68e3ad1fdfc0b60cd0f7df9e2472a3a`; parent gitlink and both operational pins select this SHA with `1.18.31-avalonia.dev` |
-| Artifact | Not produced in source phase; executable/RID/hash/stamp/authority/app-local provenance and behavior remain required QA proof |
+| Historical source-stage candidate | `sidecar-11831` / `868193d5ac8a91098fa68d2df647bfc5b7caa273`; tree `80f33c5ec68e3ad1fdfc0b60cd0f7df9e2472a3a`; source-stage parent gitlink and pins selected this SHA with `1.18.31-avalonia.dev`; superseded by final QA source below |
+| Final QA source | `sidecar-11831` / `37e427b685128cc3068282d1956699df9c0bd121`; tree `ea888242cc1c2a25fc0d3f530a4c605b54785ba0`; additive test-only child of the retained merge |
+| Aligned artifact candidate | Parent `e6cfd586612b38d0fc1c7a9eb75f88aaf22a1d9f`; tree `ad1202d18a0a854dda8ba42c8732f17bc23ffd42`; gitlink and both pins select final QA source |
+| Artifact | Forced `linux-x64` source-workspace-cold build and selected immutable-launch proof passed; exact hashes and retained paths below |
 
 The selected fork includes the September 7 child-Task compaction-result repair; starting from earlier upgrade tip `8b5013a9...` would lose it. The unrelated event-handler-diagnostics planning worktree is not part of this task.
 
@@ -31,7 +33,7 @@ Release content comparison is not the GitHub three-dot tag comparison: v1.18.29'
 ## Decisions for Review
 
 - **D1 — used: history-preserving merge.** Merged exact official target into the selected custom fork, with selected-fork first / official-target second parents. Both histories are retained; no rebase, squash, cherry-pick or partial reconstruction. Reverified parent `62c032130bf5bc4698c0edf44cd3459f101cee80` contains unchanged local `dev_local` `d675d5c2b33e25fe3466fee54ea55c49df44894e`; merge starts from selected fork `d0d46c3a1b091bd4ff322be3894e37aab901c4d4`.
-- **D2 — used: one selected identity.** Use `1.18.31-avalonia.dev` with source candidate `868193d5ac8a91098fa68d2df647bfc5b7caa273` in the parent gitlink and both operational pins; SidecarEnsure help is aligned. Old version/source artifacts fail closed under existing checks; rebuilding, not compatibility code, is the transition. A later source correction requires repinning and fresh affected artifact proof.
+- **D2 — used: one selected identity.** Use `1.18.31-avalonia.dev` with final QA source `37e427b685128cc3068282d1956699df9c0bd121` in the parent gitlink and both operational pins; SidecarEnsure help is aligned. Source-stage merge `868193d5ac8a91098fa68d2df647bfc5b7caa273` remains in history. Old version/source artifacts fail closed under existing checks; rebuilding, not compatibility code, is the transition. A later source correction requires repinning and fresh affected artifact proof.
 - **D3 — used: adopt upstream changes under existing owners.** Take target manifests, resolved lock and patch registrations together; preserve custom scripts, event typing/abort scoping, chronology/provenance, compaction/Task, lifecycle and environment isolation. No current evidence shows an official replacement for a custom owner.
 - **D4 — used: coordinated source then QA.** Implementation constructs the complete merged/pinned foundation and local candidates; QA owns behavioral tests, ordinary finishing, docs, exact-artifact and cumulative acceptance. Earliest dependency and compaction falsifiers precede broad QA. No new threshold or alternate product path is proposed.
 
@@ -143,18 +145,18 @@ Acceptance requires all of the following; planning satisfies none of the executa
 - [x] Finish planning scope/identity/diff/conflict hygiene and save the handoff draft; its local commit identity is supplied by Git history and the final response.
 - [x] Authorized implementation: merged custom source plus aligned parent foundation and local source-handoff candidate.
 - [x] Coordinator IMPLEMENTATION-REVIEW: verify major source coverage and hand the exact candidate to QA with required Starting Issues.
-- [ ] QA: upstream/parent finishing, exact-source artifact, behavioral/risk/cumulative proof, docs and local commits.
+- [x] QA: upstream/parent finishing, exact-source artifact, behavioral/risk/cumulative proof, docs and local handoff commits.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | State | Effect / next action |
 | --- | --- | --- |
-| Current source blockers | none | Complete foundation is present; ordinary finishing and executable uncertainties are required QA Starting Issues below. |
+| Current local QA blockers | none | Required proof passed after ordinary test finishing; additive local handoff retains the exact candidate. Primary acceptance remains separate. |
 | Target local object / real merge | passed | Exact tag fetched without remote reconfiguration; commit `014614d35b397775e5d397a490fc72368c894ec2`, tree `f67881b24a17316ef9507a51bcdc2eb06992dae6`. Committed two-parent merge `868193d5ac8a91098fa68d2df647bfc5b7caa273`; ordered parents and containment verified. |
 | Native Bun / frozen dependency restore | passed | Initial bare `bun --version` failed because the noninteractive PATH omitted Bun. Existing `$HOME/.bun/bin/bun` is pinned `1.3.14`; frozen install with `--ignore-scripts` succeeded (4,721 packages), with no lock/source drift or machine installation. |
-| Package type/API diagnostics | passed | Package-local OpenCode and Core `bun typecheck` succeeded using existing native Bun. No executable behavioral tests were run. |
+| Package type/API diagnostics | passed | Package-local OpenCode and Core `bun typecheck` succeeded using existing native Bun; final OpenCode typecheck was repeated after QA test repairs. Source-phase diagnostics and later executable results are distinguished below. |
 | Unfiltered upstream whitespace diagnostic | failed | Exactly two single-space blank-context lines, 208 and 247, in the byte-identical official OpenAI patch. Preserve patch bytes and frozen graph together; non-patch upstream whitespace check passed. No hooks or product checks bypassed. |
-| Product tests, parent compilation and runtime artifact | not run | Source phase only; execute the QA sequence against the exact candidate. Artifact build/provenance/live behavior are not implied by frozen restore or typechecks. |
+| Product tests, parent compilation and runtime artifact | passed | Final package/HttpApi, focused SidecarEnsure, exact-source artifact, selected-artifact compaction, RuntimeSidecar, solution build, fast and all-slow proof recorded below. Initial failures and repairs remain recorded, not suppressed. |
 | Windows current-RID/managed-WSL/UI | not run | Operator-owned in a separate Windows-native context, excluded from WSL local acceptance; no interop or interactive launch. |
 | Real-provider credentials/quality | not applicable | Deterministic local provider proof suffices for this upgrade; no live profile access or LLM judging. |
 | Publication / local closeout / cleanup | not requested | Retain the workspace and local commits; no integration/publication authority follows from this plan. |
@@ -169,7 +171,7 @@ Acceptance requires all of the following; planning satisfies none of the executa
 - Historical planning source/identity inspection and plan whitespace/conflict/current-versus-target checks: **passed**. Planning commit `62c032130bf5bc4698c0edf44cd3459f101cee80` changed only this Markdown plan; product builds/tests/artifact execution were **not run** during planning. Subsequent source changes and diagnostics are recorded separately below.
 - Historical independent plan review: **not run - ordinary planning mode**. This is not workflow-policy modification or max-confidence planning; the current coordinator source review is recorded below.
 - **Blockers:** none for source readiness. **Human Decisions:** none.
-- **Next primary action:** switch to `@qa` in this retained workspace for required finishing and executable proof; implementation does not start QA automatically.
+- **Next primary action:** review the completed local QA handoff and decide acceptance; no publication, closeout or cleanup is authorized.
 
 ### Source-stage receipt — 2026-09-21
 
@@ -201,8 +203,6 @@ Acceptance requires all of the following; planning satisfies none of the executa
 - D1–D4 remain the primary-adopted used decisions; no new architecture/threshold/alternate path or Human Decision. Worker-reported frozen restore and OpenCode/Core typechecks **passed** and were not rerun by the coordinator. Parent compilation, tests and sidecar artifact/runtime validation **not run**. Required QA must preserve imported merge history and semantic test/doc provenance, finish the named issues, and record actual proof against the final identity.
 - **READY_FOR_QA.** Next owner action is the manual switch to `@qa`, not another implementation pass. Upstream history is retained locally by the task branch and parent gitlink; no publication, protected-root update, closeout or cleanup was requested or performed. Both repositories are retained for QA; ignored restored dependency output is not a runnable-sidecar artifact.
 
-## Expansion Options
-
 ### QA progress — 2026-09-21
 
 - Earliest falsifiers **passed**: patched dependencies 19/19; exact same-run compaction 1/1 (8 assertions); session/Runner/Task/permission aggregate 536 passed, 7 skipped, 1 todo, 0 failed across 23 files. ACP/provider/plugin/config/CLI/remote-error/Permission/Question/background/MCP/LSP/system selection **passed**, 1,848 passed, 8 skipped, 0 failed across 104 files.
@@ -211,6 +211,45 @@ Acceptance requires all of the following; planning satisfies none of the executa
 - Added deterministic installed-SDK request checks for OpenAI flex/priority on chat and responses (four cases, fake fetch only). Initial new assertions **failed** because V3 warnings arrive in `stream-start`, not the result object; corrected to consume that event. Initial typecheck **failed** on Bun fetch `preconnect` and stream iterable typing; corrected using the existing typed-fetch convention and a typed WritableStream. Exact four-case rerun **passed**; final OpenCode typecheck and full tests **passed**, 3,675 passed/22 skipped/1 todo/0 failed, 50 snapshots, 10,385 assertions across 256 files (340.02s).
 - Parent current-version fixtures updated in all four named files, including plain package versions; malformed/stale mutations and changed-byte distinction retained. Provisioning-disabled solution build **passed**, 0 warnings/errors (32.76s); focused SidecarEnsure **passed**, 350 passed/1 Windows-only skip/0 failed.
 - QA decision candidate **used**: repair the existing HttpApi harness's home/managed-config isolation rather than accepting home-profile discovery during required proof. No product architecture, threshold, alternate path or public input changed; generation remains **not applicable**. Remaining terminal subtraction: **none**.
-- Next: additive upstream test commit, aligned parent candidate, forced current-RID artifact and canonical parent risk/cumulative proof; final docs/ledger/local handoff remain unfinished. Primary acceptance pending.
+- Upstream test commit `37e427b685128cc3068282d1956699df9c0bd121` and aligned parent candidate `e6cfd586612b38d0fc1c7a9eb75f88aaf22a1d9f` were committed before SidecarEnsure. Both histories remain additive; no hooks were configured or bypassed, no source/lock drift, no public generation-input changes.
+
+### Final QA proof and issue dispositions
+
+- **Dependency/provider/ACP — closed.** Target root manifest, frozen lock and OpenAI patch remain byte-identical to official v1.18.31. Installed-SDK request coverage proves both tiers on chat/responses without a provider call; ACP durable/default/model/agent restoration, reasoning-part boundaries and abort/event tests passed. Direct system routing inspection confirms GPT-6 precedes Codex. No LLM judged prompts or workflow behavior.
+- **Compaction/Task/lifecycle — closed.** Existing same-run persisted summary/error/abort, exhausted-prefix, later-work, successor/session isolation, multipart Task text and admitted user-prompt provenance regressions passed in the 536-test aggregate and final full package suite. The real selected artifact child-compaction test **passed**, 1/1; RuntimeSidecar **passed**, 75/75, with no skips. This is artifact execution with deterministic local provider input, not a fake-source substitute.
+- **Identity fixtures/docs — closed.** All four named fixtures now use current dev/plain package versions while preserving malformed/stale/hash mutations. README, current state, upstream investigation, five current sidecar decisions, control/compatibility/release/alpha references, docs-maintenance canonical identity and plan routing are aligned. Historical 1.18.29 plans are not rewritten or attributed current proof.
+- **Exact artifact/cumulative — closed.** Forced SidecarEnsure **passed** after the aligned parent commit; selected checkout/lock stayed clean. Source-workspace-cold, **not dependency-cache-cold**. Focused SidecarEnsure repeated on final pins: 350 passed/1 existing Windows-only skip. Solution build **passed**, 0 warnings/errors (3.72s warm). Canonical all-slow **passed**, Runtime 39 plus Controls 21 = 60 passed/0 failed/0 skipped; all watchdog phases passed. Includes affected lifecycle/reconnect/build/control risk selections; no Windows lifecycle claim.
+- Initial canonical fast **failed**: 2,581 passed/8 skipped/2 failed. `SharedGlobalChildActivityInitializesFromAuthoritativeStateAndReinitializesOnReconnect` timed out waiting for the second stream; `CompactionWaitUsesChangedNotificationsForMarkerActivityThenReady` timed out after a `Task.Yield` that did not guarantee busy-state sampling. Both exact unchanged reruns passed, but causal test defects were retained for repair rather than dismissed.
+- LiveSmoke test now waits for its existing snapshot sampler to observe activity before publishing Ready. Shared-sidecar snapshot-first reconnect cases (fresh and resumed sibling) now wait for delivered `server.connected` before closing the stream. These readiness repairs passed focused 6/6, but the next full fast run still **failed** the fresh reconnect wait (2,582 passed/8 skipped/1 failed); readiness alone was insufficient. Both failure reports show under 0.6s test duration despite the helper's 3s UTC deadline, consistent with wall-clock movement rather than an exhausted elapsed-time budget; no independent clock trace was captured. Changed this class's shared wait helper from UTC wall time to `Stopwatch` elapsed time, preserving the supplied duration, poll interval and repository watchdogs. This removes the observed deadline-accounting vulnerability without asserting an independently measured host clock cause. No product reconnect/retry behavior changed. Exact rerun **passed**, 1/1; entire shared-sidecar class **passed**, 183/183.
+- Final canonical fast **passed**, **2,583 passed/8 existing skipped/0 failed**: Core 36, Runtime 1,463, Controls 611, DebugHost 89, Zellij 336, LSP 13, deterministic LiveSmoke 30, shaping 5. Runtime skips comprise four Windows-only cases and four pre-existing child-activity cases; QA introduced no skip/todo/quarantine/retag or timeout widening. Final all-slow and fast both ran after the test repairs.
+- QA decision candidate **used**: synchronize reached test transitions on observed readiness and use monotonic elapsed time for the existing shared-sidecar test deadline. Evidence and initial insufficient repair are above; numeric limits, public contracts and product architecture unchanged. Primary may adopt this and the harness-isolation candidate; D1–D4 remain the only primary-adopted decisions.
+- Full upstream whitespace diagnostic **failed** exactly at official OpenAI patch lines 208/247; non-patch upstream and parent checks **passed**. D3 intentionally retains those patch bytes and frozen graph; this is not a suppressed diagnostic or a runtime defect. All new QA source changes pass whitespace checks.
+
+### Retained exact-artifact evidence
+
+All paths below are relative to the retained task worktree; native executable is `opencode`, RID `linux-x64`, version `1.18.31-avalonia.dev`, source/gitlink `37e427b685128cc3068282d1956699df9c0bd121`.
+
+| Evidence | Value |
+| --- | --- |
+| Forced app root | `artifacts/sidecar-ensure-cumulative/app` |
+| Cache root | `artifacts/opencode-sidecars/dev/1.18.31-avalonia.dev/linux-x64` |
+| DebugHost app root | `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net10.0` |
+| Zellij app root | `samples/OpenCodeAvalonia.ZellijSampleHost/bin/Debug/net10.0` |
+| Native executable suffix in each root | `runtimes/linux-x64/native/opencode` |
+| Executable SHA-256, all four copies | `48f062e9db004f7bcbeacf856aa9abfb36a6fd92658933a82afba34db1bd99f8` |
+| Forced app native stamp SHA-256 | `c593d7919dcfcfa771d7fb1751685ab8ae9bad12ad0bea52ae0d1b8fc36102c3` |
+| DebugHost native stamp SHA-256 | `4f04bdd21da52f655012a1b03529a277ca7e5be66ea73192771f7b830a1fcd24` |
+| Zellij native stamp SHA-256 | `8d19a60f0160c7fab814cfd8db6c23e23ec02352d61e5aa3934008164fb19950` |
+| Detached app-root authority filename / SHA-256 | `opencode-dev-sidecar.linux-x64.authority.json` / `0b4f338e861b2e2dab097b9c6fef91fcaba61ae16e5ca62117c1c49e9fd89838` (all three app roots) |
+| Stamp identity hash | `9CD43DE004FC1B2D2645703F915DC4E43F1D40CB634A2BE26EABCBD215E95724` |
+| Frozen source lock SHA-256 | `0b2900f5353569f871b55346ddcbd1a6ddceb7577295bba5a38480a6d94c3161` |
+
+Stamp provenance records Bun 1.3.14 selection, `bun install --frozen-lockfile --ignore-scripts`, and `OPENCODE_VERSION=1.18.31-avalonia.dev bun run build --single --baseline --skip-install`. Normalization has no pins or changed files for this graph. Executable/cache/app byte agreement, stamp/authority/source/version/RID/name fields, and all six recorded source/tool input hashes plus normalizer hash were independently checked and **passed**. Native stamps are `opencode-dev-sidecar.stamp.json`; copy timestamps explain their different hashes. RuntimeSidecar immutable-launch checks, not standalone `--version`, are execution authority.
+
+Ignored outputs retained: parent `artifacts/`, build `bin/obj`; upstream restored workspace `node_modules` and test-generated ignored `.opencode/{node_modules,package.json,package-lock.json}`. No cleanup, GUI, live-provider profile/DB inspection, Windows interop, publication or protected-root mutation was performed. The initial HttpApi home-discovery defect and its repair are explicitly recorded above; no claim of zero incidental host writes (the native .NET first-run setup also reported a development certificate).
+
+Final local hygiene: parent and additive upstream QA whitespace checks **passed**; full upstream imported-patch diagnostic remains **failed** only as recorded. Ordered ancestry, unchanged source/public-generation inputs after the QA test commit, final pins/gitlink, artifact input hashes and historical-only stale identity matches were checked. No unresolved merge index, unrelated untracked files, credentials, private artifacts or generated output is included in the handoff. Current documentation changes only reconcile identity/proof, not workflow policy. Remaining subtraction **none**; Blockers **none**; Human Decisions **none**. Publication/local closeout/cleanup **not requested**. Next owner: primary `@qa` corroborates this exact local candidate and decides acceptance.
+
+## Expansion Options
 
 Windows-native/managed-WSL/UI proof, real-provider smoke, release packaging/publication and multi-RID support require separate explicit scope and their own authorized evidence. The current assumption is a local WSL/current-RID custom-sidecar update, not a release-readiness claim.

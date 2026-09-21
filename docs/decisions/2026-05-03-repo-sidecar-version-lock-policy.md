@@ -3,7 +3,7 @@
 Date: 2026-05-03
 
 ## Status
-Accepted and narrowed by `docs/decisions/2026-07-16-exact-dev-sidecar-immutable-launch.md`. Current gitlink and both operational pins identify local upstream source `d0d46c3a1b091bd4ff322be3894e37aab901c4d4`; the built-in identity is stamped dev `1.18.29-avalonia.dev`. The policy remains a 1:1 version/source/hash lock, not dynamic sidecar negotiation.
+Accepted and narrowed by `docs/decisions/2026-07-16-exact-dev-sidecar-immutable-launch.md`. Current gitlink and both operational pins identify local upstream source `37e427b685128cc3068282d1956699df9c0bd121`; the built-in identity is stamped dev `1.18.31-avalonia.dev`. The policy remains a 1:1 version/source/hash lock, not dynamic sidecar negotiation.
 
 ## Historical Evidence From Earlier Selected Identities
 
@@ -15,7 +15,7 @@ Accepted and narrowed by `docs/decisions/2026-07-16-exact-dev-sidecar-immutable-
 
 OpenCodeAvalonia first-release runtime support is 1:1 with this repository's custom OpenCode sidecar.
 
-One repo version supports one repo-pinned identity: recorded gitlink/source lineage, stamped dev version `1.18.29-avalonia.dev`, current RID, executable name/hash, and required build provenance.
+One repo version supports one repo-pinned identity: recorded gitlink/source lineage, stamped dev version `1.18.31-avalonia.dev`, current RID, executable name/hash, and required build provenance.
 
 Runtime proof happens at research and development time:
 
