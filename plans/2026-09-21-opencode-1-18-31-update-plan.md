@@ -1,6 +1,6 @@
 # OpenCode 1.18.31 selected custom-sidecar upgrade
 
-**Status:** **READY_FOR_QA — coordinator source review**, 2026-09-21. User requested `implement`; the complete merged/pinned foundation is committed in parent candidate `2ce2d4acd85ed43852ecee7eb7e191a7cbedca52`, selecting upstream `868193d5ac8a91098fa68d2df647bfc5b7caa273`. No major foundation gap or source prerequisite remains. Required QA Starting Issues below are unfinished; this is not artifact/runtime proof or acceptance.
+**Status:** **QA in progress**, 2026-09-21. Exclusive custody transferred from the terminal prior worker; parent `a1a15c3dd9c7357a02830ec3c136d571d84a51ee` and upstream `868193d5ac8a91098fa68d2df647bfc5b7caa273` were clean and exact at entry. Source readiness is inherited, not acceptance. Package proof and ordinary test repairs are recorded below; selected-artifact and cumulative parent proof remain pending.
 
 ## Outcome and boundary
 
@@ -202,5 +202,15 @@ Acceptance requires all of the following; planning satisfies none of the executa
 - **READY_FOR_QA.** Next owner action is the manual switch to `@qa`, not another implementation pass. Upstream history is retained locally by the task branch and parent gitlink; no publication, protected-root update, closeout or cleanup was requested or performed. Both repositories are retained for QA; ignored restored dependency output is not a runnable-sidecar artifact.
 
 ## Expansion Options
+
+### QA progress — 2026-09-21
+
+- Earliest falsifiers **passed**: patched dependencies 19/19; exact same-run compaction 1/1 (8 assertions); session/Runner/Task/permission aggregate 536 passed, 7 skipped, 1 todo, 0 failed across 23 files. ACP/provider/plugin/config/CLI/remote-error/Permission/Question/background/MCP/LSP/system selection **passed**, 1,848 passed, 8 skipped, 0 failed across 104 files.
+- OpenCode/Core package-local typechecks **passed**. Initial OpenCode full tests **passed**, 3,671 passed/22 skipped/1 todo; Core **passed**, 1,107/1,107. No test was skipped or retagged by QA.
+- Initial strict HttpApi coverage/auth/effect each **passed**, 216/216, but trace inspection exposed a pre-existing harness isolation defect: XDG isolation did not stop home `.opencode` discovery. No private values were inspected or reproduced; database/config writes were already isolated. QA binds test home and managed-config discovery to the existing exercise root and asserts the `/path` home response. Repeated strict HttpApi and typecheck **passed**, 216/216 per mode, no missing/skipped routes; later traces no longer probe the live home config.
+- Added deterministic installed-SDK request checks for OpenAI flex/priority on chat and responses (four cases, fake fetch only). Initial new assertions **failed** because V3 warnings arrive in `stream-start`, not the result object; corrected to consume that event. Initial typecheck **failed** on Bun fetch `preconnect` and stream iterable typing; corrected using the existing typed-fetch convention and a typed WritableStream. Exact four-case rerun **passed**; final OpenCode typecheck and full tests **passed**, 3,675 passed/22 skipped/1 todo/0 failed, 50 snapshots, 10,385 assertions across 256 files (340.02s).
+- Parent current-version fixtures updated in all four named files, including plain package versions; malformed/stale mutations and changed-byte distinction retained. Provisioning-disabled solution build **passed**, 0 warnings/errors (32.76s); focused SidecarEnsure **passed**, 350 passed/1 Windows-only skip/0 failed.
+- QA decision candidate **used**: repair the existing HttpApi harness's home/managed-config isolation rather than accepting home-profile discovery during required proof. No product architecture, threshold, alternate path or public input changed; generation remains **not applicable**. Remaining terminal subtraction: **none**.
+- Next: additive upstream test commit, aligned parent candidate, forced current-RID artifact and canonical parent risk/cumulative proof; final docs/ledger/local handoff remain unfinished. Primary acceptance pending.
 
 Windows-native/managed-WSL/UI proof, real-provider smoke, release packaging/publication and multi-RID support require separate explicit scope and their own authorized evidence. The current assumption is a local WSL/current-RID custom-sidecar update, not a release-readiness claim.
