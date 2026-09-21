@@ -1,6 +1,6 @@
 # OpenCode 1.18.31 selected custom-sidecar upgrade
 
-**Status:** **SOURCE READY — worker source-stage claim**, 2026-09-21. User requested `implement`; sole sequential source writer constructed the complete merged/pinned foundation. The enclosing local source-handoff commit records the parent candidate. Primary source review and QA acceptance remain pending; this is not artifact/runtime proof.
+**Status:** **READY_FOR_QA — coordinator source review**, 2026-09-21. User requested `implement`; the complete merged/pinned foundation is committed in parent candidate `2ce2d4acd85ed43852ecee7eb7e191a7cbedca52`, selecting upstream `868193d5ac8a91098fa68d2df647bfc5b7caa273`. No major foundation gap or source prerequisite remains. Required QA Starting Issues below are unfinished; this is not artifact/runtime proof or acceptance.
 
 ## Outcome and boundary
 
@@ -17,7 +17,7 @@ Authority: `AGENTS.md`; `worktree-flow`; current state; the sidecar version-lock
 | Retained task workspace | `$HOME/source/repos/worktrees/OpenCodeAvalonia-sidecar-1-18-31-plan` |
 | Parent branch / baseline | `ai/sidecar-1-18-31-plan` / `d675d5c2b33e25fe3466fee54ea55c49df44894e` |
 | Prior selected fork / gitlink / both pins | `d0d46c3a1b091bd4ff322be3894e37aab901c4d4`; clean detached baseline before implementation |
-| Current official base | v1.18.29 `16747470f976aca3d362ad730bcd3fe82ecc2c9a`, contained in selected fork |
+| Prior official base | v1.18.29 `16747470f976aca3d362ad730bcd3fe82ecc2c9a`, retained in selected fork history |
 | Exact official target | v1.18.31 **`014614d35b397775e5d397a490fc72368c894ec2`**, published 2026-09-14 |
 | Target release-page parent, NOT target | `a97622c801f4ca571530ddc51076af659a9c32cd` |
 | Target package manager | `bun@1.3.14`, unchanged; use existing WSL-native tooling, not a machine installation |
@@ -26,7 +26,7 @@ Authority: `AGENTS.md`; `worktree-flow`; current state; the sidecar version-lock
 
 The selected fork includes the September 7 child-Task compaction-result repair; starting from earlier upgrade tip `8b5013a9...` would lose it. The unrelated event-handler-diagnostics planning worktree is not part of this task.
 
-Release content comparison is not the GitHub three-dot tag comparison: v1.18.29's release bump is a side commit. Official version-sync `5b1e31988ed74b821b3a7ca6647188446992aafc` has the identical v1.18.29 tree `6d8cc725d9c0945d7259b78e2f60cdec6c493a26`. Comparing that tree to v1.18.31 identifies 143 changed paths. This is a content aid, not an alternate merge target. Actual three-way conflicts remain unverified until authorized fetch/integration.
+Release content comparison is not the GitHub three-dot tag comparison: v1.18.29's release bump is a side commit. Official version-sync `5b1e31988ed74b821b3a7ca6647188446992aafc` has the identical v1.18.29 tree `6d8cc725d9c0945d7259b78e2f60cdec6c493a26`. Comparing that tree to v1.18.31 identifies 143 changed paths. This is a content aid, not an alternate merge target. The initially unknown three-way conflicts were resolved during implementation as recorded below.
 
 ## Decisions for Review
 
@@ -142,6 +142,7 @@ Acceptance requires all of the following; planning satisfies none of the executa
 - [x] Reconcile decisions, subtraction, foundation/QA sequence, acceptance and exclusions.
 - [x] Finish planning scope/identity/diff/conflict hygiene and save the handoff draft; its local commit identity is supplied by Git history and the final response.
 - [x] Authorized implementation: merged custom source plus aligned parent foundation and local source-handoff candidate.
+- [x] Coordinator IMPLEMENTATION-REVIEW: verify major source coverage and hand the exact candidate to QA with required Starting Issues.
 - [ ] QA: upstream/parent finishing, exact-source artifact, behavioral/risk/cumulative proof, docs and local commits.
 
 ## Manual Blocker And Bypass Ledger
@@ -165,10 +166,10 @@ Acceptance requires all of the following; planning satisfies none of the executa
 - Read-only upstream consultation `review-bc9111c3b73d` supplied official identity, tree/overlap and mechanism evidence, not plan review. Its merge and earliest-regression proposals are adopted as D1/D4; tree-equivalent comparison is an evidence method, not an alternate integration route.
 - Official references: [v1.18.31 release](https://github.com/anomalyco/opencode/releases/tag/v1.18.31), [actual release-tree delta](https://github.com/anomalyco/opencode/compare/5b1e31988ed74b821b3a7ca6647188446992aafc...014614d35b397775e5d397a490fc72368c894ec2), and [target root manifest](https://github.com/anomalyco/opencode/blob/014614d35b397775e5d397a490fc72368c894ec2/package.json).
 - Owner reconciliation covers the requested version, selected repair baseline, upstream/provider/ACP/custom lifecycle mechanisms, source/artifact/pin consumers, failure boundaries, proof and local completion. No material default or human choice remains unresolved.
-- Planning source/identity inspection and plan whitespace/conflict/current-versus-target checks: **passed**. Only this Markdown plan is changed; product builds/tests/artifact execution: **not run** (planning only). A plan-only local commit supplies the repository-required durable handoff without freezing a numbered review version or changing selected source.
-- **Review: not run - ordinary planning mode.** No independent plan review was required; this is not workflow-policy modification or max-confidence planning.
-- **Blockers:** none for planning. **Human Decisions:** none.
-- **Current action:** user-authorized `implementation`, reusing this workspace and this plan; then primary source review and `qa` for executable finishing. Prior planning-only statements above are historical evidence, not current source/artifact proof.
+- Historical planning source/identity inspection and plan whitespace/conflict/current-versus-target checks: **passed**. Planning commit `62c032130bf5bc4698c0edf44cd3459f101cee80` changed only this Markdown plan; product builds/tests/artifact execution were **not run** during planning. Subsequent source changes and diagnostics are recorded separately below.
+- Historical independent plan review: **not run - ordinary planning mode**. This is not workflow-policy modification or max-confidence planning; the current coordinator source review is recorded below.
+- **Blockers:** none for source readiness. **Human Decisions:** none.
+- **Next primary action:** switch to `@qa` in this retained workspace for required finishing and executable proof; implementation does not start QA automatically.
 
 ### Source-stage receipt — 2026-09-21
 
@@ -188,8 +189,17 @@ Acceptance requires all of the following; planning satisfies none of the executa
 | --- | --- |
 | Dependency/provider/ACP reconciliation | Frozen target graph and OpenAI flex/priority patch work at runtime; ACP durable settings, reasoning boundaries and abort remain correct. Start with `bun test test/patched-dependencies.test.ts`, then ACP and reached provider/remote-error tests from OpenCode's package directory. Review GPT-6-before-Codex prompt routing directly, never through an LLM judge. |
 | Latest compaction/Task and lifecycle preservation | Exact persisted same-run summary/error/abort identity, multipart text and admitted `childTurnMessageId` survive changed providers; no rerun of exhausted prefix or cross-run/session leakage. Start with the named automatic-compaction causal test in QA sequence 1, then session/Runner/Task/Permission/Question/HttpApi suites. |
-| Current identity fixtures and user-facing docs | Required: reconcile the 22 old-version literals currently found across `SidecarEnsureIdentityTests`, `SidecarEnsureNativeBunWorkspaceTests`, `SidecarEnsureManagedWslPackageTests`, and `ZellijSampleHostTests`, preserving deliberate stale/malformed/changed-byte cases; refresh the current docs listed in QA sequence 4. Begin with focused SidecarEnsure/identity tests and the provisioning-disabled build. These known finishing items are not claimed passed or optional. |
+| Current identity fixtures and user-facing docs | Required: reconcile old dev-version and plain package-version literals across `SidecarEnsureIdentityTests`, `SidecarEnsureNativeBunWorkspaceTests`, `SidecarEnsureManagedWslPackageTests`, and `ZellijSampleHostTests`, preserving deliberate stale/malformed/changed-byte cases; refresh the current docs listed in QA sequence 4. Begin with focused SidecarEnsure/identity tests and the provisioning-disabled build. These known finishing items are not claimed passed or optional. |
 | Exact-source artifact and cumulative proof | Parent HEAD gitlink, clean upstream HEAD, both source/version pins, emitted current-RID executable, stamps/hash/authority and immutable launch must agree. First force SidecarEnsure against the committed parent candidate, then the real selected-artifact child-compaction regression, RuntimeSidecar risk group and canonical cumulative commands. No prior artifact or test count proves this candidate. |
+
+### Coordinator IMPLEMENTATION-REVIEW — 2026-09-21
+
+- Reviewed the terminal whole-foundation receipt from source owner `review-cebb32b7ff06`, parent `2ce2d4acd85ed43852ecee7eb7e191a7cbedca52` / tree `d2b97eda0d68a2f244ba85dfe7b6d77fb7e052c7`, and upstream merge `868193d5ac8a91098fa68d2df647bfc5b7caa273` / tree `80f33c5ec68e3ad1fdfc0b60cd0f7df9e2472a3a`. This receipt-only follow-up preserves that executable candidate.
+- Direct primary Git checks **passed**: exact ordered merge parents and both ancestor containments; committed parent gitlink and both pins/help; clean parent/upstream worktrees and no unresolved index; complete changed-path summary and parent source delta. Target manifest/lock/OpenAI patch, Core manifest and reached ACP/provider/system/Copilot/error source comparisons match the official target where inspected. The reviewed ACP deviations retain only the existing custom event types and abort-scoped SDK signature, and the OpenCode manifest deviation retains custom HttpApi flags.
+- Direct baseline comparisons **passed** for the compaction/prompt/Task source and their regression files, Protocol/Schema/Server/Client/SDK source: these retained mechanisms were not dropped or replaced. No substantial capability, central source connection or fundamentally wrong approach was found. Ordinary fixture/docs finishing and unrun executable proof remain the required QA Starting Issues, not another source review cycle.
+- Parent whitespace check **passed**; full upstream whitespace check **failed** on the same two context-space lines in the byte-identical official OpenAI patch, while the non-patch check **passed**. D3 retains the exact target patch and frozen inputs together rather than altering dependency patch bytes for formatting. This is a recorded diagnostic limitation, not suppressed failure or artifact proof.
+- D1–D4 remain the primary-adopted used decisions; no new architecture/threshold/alternate path or Human Decision. Worker-reported frozen restore and OpenCode/Core typechecks **passed** and were not rerun by the coordinator. Parent compilation, tests and sidecar artifact/runtime validation **not run**. Required QA must preserve imported merge history and semantic test/doc provenance, finish the named issues, and record actual proof against the final identity.
+- **READY_FOR_QA.** Next owner action is the manual switch to `@qa`, not another implementation pass. Upstream history is retained locally by the task branch and parent gitlink; no publication, protected-root update, closeout or cleanup was requested or performed. Both repositories are retained for QA; ignored restored dependency output is not a runnable-sidecar artifact.
 
 ## Expansion Options
 
