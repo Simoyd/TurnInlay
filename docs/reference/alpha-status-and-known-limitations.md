@@ -2,6 +2,8 @@
 
 Last reviewed: 2026-09-07
 
+Selected-source and workflow/evidence routing updated: 2026-09-22; feature-readiness classifications are unchanged.
+
 ## Read This First
 
 OpenCodeAvalonia is an **early, security-unaudited alpha intended for education and evaluation**. Main scenarios can run, but the project is buggy and incomplete. Substantial portions were AI-assisted and have not received comprehensive human review or end-to-end validation.
@@ -31,7 +33,7 @@ Functional status and evidence are independent. A feature with extensive tests c
 | `E2 headless/fake` | Avalonia.Headless, fake server/provider, or stub lifecycle integration. |
 | `E3 exact-artifact` | Repo-selected sidecar exercised, possibly with a fake provider. |
 | `E4 manual-live` | Named real platform, UI, or provider path manually observed. |
-| `E5 release` | Current release commit, artifact inspection, current CI, and required manual gates. |
+| `E5 release` | Current release commit, artifact inspection, recorded local validation, and required manual gates; no GitHub CI is configured in this candidate. |
 
 Every feature currently has the independent overlay **`security-unaudited`**.
 
@@ -41,9 +43,9 @@ See [Release Readiness](release-readiness.md) for CI, package, platform, sidecar
 
 | Area | Functional status | Evidence | Verified path | Known limitation or failure | Last evidence date/commit |
 | --- | --- | --- | --- | --- | --- |
-| Basic single-session `OpenCodeControl` plus built-in runtime | `alpha-working-buggy` | `E3 exact-artifact` plus maintainer observation | Local Linux/current-RID development path | Main scenarios can run, but defects are expected; no production, broad desktop, or security claim. | 2026-09-21; selected source `37e427b685128cc3068282d1956699df9c0bd121`; current proof status in `plans/2026-09-21-opencode-1-18-31-update-plan.md` |
+| Basic single-session `OpenCodeControl` plus built-in runtime | `alpha-working-buggy` | `E3 exact-artifact` plus maintainer observation from the prior baseline | Local Linux/current-RID development path | Main scenarios can run, but defects are expected; no production, broad desktop, or security claim. | 2026-09-21 baseline `37e427b685128cc3068282d1956699df9c0bd121` proof in `plans/2026-09-21-opencode-1-18-31-update-plan.md`; current selection `b751f7c152e8a6cbf8fd171769ba5419d65531fb` validation routed through `plans/2026-09-22-remove-github-workflows-plan.md`, without a new readiness claim |
 | Reusable Core/Controls/Runtime API surface | `implemented-unvalidated` | `E0 source` / `E1 deterministic` / `E2 headless/fake` | Source and automated test graph | Public API is unstable; source-level contracts do not prove host integration reliability. | 2026-08-21 docs review; `docs/reference/control-contract.md`; `docs/reference/compatibility-versioning.md` |
-| Linux current-RID exact sidecar startup and selected runtime routes | `alpha-working-buggy` | `E3 exact-artifact` | Local selected development artifact with deterministic fake provider | Artifact proof, including automatic child compaction result delivery, does not establish real-provider quality, desktop usability, security, or release packaging. | Selected source `37e427b685128cc3068282d1956699df9c0bd121`; current proof status in `plans/2026-09-21-opencode-1-18-31-update-plan.md`; `docs/reference/release-readiness.md` |
+| Linux current-RID exact sidecar startup and selected runtime routes | `alpha-working-buggy` | `E3 exact-artifact` from the prior baseline | Local selected development artifact with deterministic fake provider | Artifact proof, including automatic child compaction result delivery, does not establish real-provider quality, desktop usability, security, or release packaging. | Baseline `37e427b685128cc3068282d1956699df9c0bd121` proof in `plans/2026-09-21-opencode-1-18-31-update-plan.md`; current selection `b751f7c152e8a6cbf8fd171769ba5419d65531fb` validation routed through `plans/2026-09-22-remove-github-workflows-plan.md`; `docs/reference/release-readiness.md` |
 | Windows built-in sidecar startup | `implemented-unvalidated` | `E1 deterministic` | Source and focused tests | The corrected normal Windows catalog/pane startup route still requires operator proof. | 2026-07-17; `plans/2026-07-17-windows-createprocess-error87-diagnostics-plan.md` |
 | Managed Ubuntu WSL acquisition, packaging, lifecycle, and UI route | `implemented-unvalidated` | `E1 deterministic` / `E2 headless/fake` | Source/fake process and headless paths | Live Windows+WSL package staging, networking, lifecycle cleanup, catalog, and UI proof is incomplete. | 2026-08-21 docs review; `docs/architecture/current-state.md`; `docs/reference/release-readiness.md` |
 | macOS built-in sidecar launch | `unavailable` | `E0 source` | None | Built-in launch is unsupported until an equivalent immutable launch primitive exists. | 2026-08-21 docs review; `docs/architecture/current-state.md` |
@@ -74,7 +76,7 @@ See [Release Readiness](release-readiness.md) for CI, package, platform, sidecar
 
 ## Evidence Limits
 
-- GitHub CI is manual-only and does not run automatically for pushes or pull requests.
+- Parent and sidecar GitHub workflow YAML has been removed from the local candidate, including manual-dispatch jobs. Validation is local-only; remote GitHub job state has not been changed or verified by this file-only cleanup.
 - Many automated tests are deterministic, headless, fake-server/provider, or stub-lifecycle tests.
 - Exact-sidecar tests commonly use a deterministic or fake provider and do not prove model/provider quality.
 - Windows UI, Windows packaging, managed WSL lifecycle, and assistive-technology checks contain unrun operator checkpoints.
