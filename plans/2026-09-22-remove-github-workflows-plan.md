@@ -37,7 +37,7 @@ The three diagnostic test names are `CustomSidecarArtifactRejectsFourExternalRea
 
 ## Manual Blocker And Bypass Ledger
 - PowerShell-only proof: blocked by missing native `pwsh`; no bypass used. Linux validation and file-only cleanup are complete; no Windows proof is claimed.
-- GitHub settings/Apps, publication and local closeout: not requested. GitHub changes take effect only after the user publishes the removals to the relevant branches, including sidecar `main`; this is not a local implementation blocker.
+- GitHub settings/Apps and Internet publication: not requested. The user's subsequent `push` authorizes guarded local `dev_local` closeout and contained task cleanup only. GitHub changes take effect only after the user publishes the removals to the relevant branches, including sidecar `main`; this is not a local implementation blocker.
 
 ## Next
-Retain this worktree and its local commits for the user's separately authorized closeout/publication, upstream first and parent second. No push or cleanup was performed.
+The implementation handoff retained both local commits without publication or cleanup. The subsequently authorized local closeout uses the repository helpers, upstream authority first and parent `dev_local` second, followed by dual-containment cleanup. Internet publication remains operator-owned, upstream first and parent second; local closeout does not stop the jobs on GitHub.
