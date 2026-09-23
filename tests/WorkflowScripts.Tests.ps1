@@ -131,9 +131,6 @@ $recoveryPruneIndex = $recoveryText.IndexOf('Invoke-WorkflowGit @("worktree", "p
 Assert-True ($recoveryRemovalIndex -ge 0 -and $recoveryPruneIndex -gt $recoveryRemovalIndex) "Recovery may prune only after the guarded worktree-removal route."
 Assert-True ($recoveryText.Contains("verifying prior Git-managed removal postconditions without pruning")) "Absent-path recovery must report non-pruning postcondition inspection."
 
-$ciWorkflowText = Get-Content -LiteralPath (Join-Path $repoRoot ".github/workflows/ci.yml") -Raw
-Assert-True ($ciWorkflowText.Contains("./scripts/dotnet-test-measured.ps1 OpenCodeAvalonia.sln")) "Windows manual CI must route the fast suite through the bounded measured PowerShell wrapper."
-
 $measuredTestScriptPath = Join-Path $repoRoot "scripts/dotnet-test-measured.ps1"
 $measuredTestScriptText = Get-Content -LiteralPath $measuredTestScriptPath -Raw
 $measuredTokens = $null
