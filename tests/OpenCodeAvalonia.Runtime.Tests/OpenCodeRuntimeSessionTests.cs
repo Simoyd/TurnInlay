@@ -20,6 +20,51 @@ namespace OpenCodeAvalonia.Runtime.Tests;
 public sealed class OpenCodeRuntimeSessionTests
 {
     [Fact]
+    public async Task SelectedRegionRetryAndFailureConvergeFromPersistedAndCompleteLiveFacts()
+    {
+        using var server = new FakeOpenCodeServer();
+        var source = JsonSerializer.SerializeToNode(server.CreateAssistantMessage("msg-source", "partial", "msg-user"))!;
+        var marker = JsonNode.Parse($$$"""{"id":"prt-retry","messageID":"msg-source","sessionID":"{{{server.SessionId}}}","type":"retry","attempt":1,"maxRetries":5,"error":{"name":"APIError","data":{"message":"Connection interrupted"}},"time":{"created":10,"scheduled":20}}""")!;
+        source["parts"]!.AsArray().Add(marker.DeepClone());
+        var descriptor = server.CreateArchiveDescriptor("archive-1", "revision-1", "msg-marker", "msg-tail", "msg-source", [source]);
+        server.SetCompactionCatalogDescriptors(descriptor);
+        server.SetMessages(server.SessionId,
+        [source, server.CreateCompactionMessage("msg-marker"),
+            server.CreateSummaryMessage(descriptor.SummaryMessageId, "summary", "msg-marker"),
+            server.CreateAssistantMessage("msg-tail", "tail", "msg-user", "stop")]);
+        await using var session = await server.CreateSessionAsync();
+        ((IOpenCodeTranscriptHistorySession)session).AttachTranscriptPresentation(new object());
+        await session.SelectCompactionRegionAsync(descriptor);
+        var loaded = Assert.Single(session.SelectedCompactionRegion.Messages);
+        Assert.Null(Assert.Single(loaded.Parts.OfType<OpenCodeRetryMessagePart>()).StartedAt);
+        var requests = server.CountRequests($"/session/{session.SessionId}/message");
+        marker["time"]!["started"] = 30;
+        marker["disposition"] = "exhausted";
+        server.PushEvent("message.part.updated", new { sessionID = session.SessionId, part = marker });
+        source["info"]!["error"] = marker["error"]!.DeepClone();
+        source["info"]!["time"]!["completed"] = 40;
+        server.PushEvent("message.updated", new { sessionID = session.SessionId, info = source["info"] });
+        await WaitUntilAsync(() => session.SelectedCompactionRegion.Messages.Any(message => message.Metadata.Failure is not null
+            && message.Parts.OfType<OpenCodeRetryMessagePart>().Any(part => part.Disposition == OpenCodeRetryDisposition.Exhausted)), TimeSpan.FromSeconds(3));
+        var updated = Assert.Single(session.SelectedCompactionRegion.Messages);
+        var retry = Assert.Single(updated.Parts.OfType<OpenCodeRetryMessagePart>());
+        Assert.Equal("prt-retry", retry.SourcePartId);
+        Assert.Equal(DateTimeOffset.FromUnixTimeMilliseconds(30), retry.StartedAt);
+        Assert.Equal("Connection interrupted", updated.Metadata.Failure!.Reason);
+        Assert.DoesNotContain(session.SelectedCompactionRegion.Rows, row => row.Kind == OpenCodeTranscriptSemanticRowKind.Final);
+        Assert.Equal(OpenCodeMessageActionAvailability.Copy, updated.AvailableActions);
+        Assert.Equal(requests, server.CountRequests($"/session/{session.SessionId}/message"));
+        // The fixture's cursor page is a stored snapshot, separate from its live-event projection.
+        source["parts"]!.AsArray()[1] = marker.DeepClone();
+        Assert.Equal(descriptor, server.CreateArchiveDescriptor("archive-1", "revision-1", "msg-marker", "msg-tail", "msg-source", [source]));
+        await session.SelectCompactionRegionAsync(null);
+        await session.SelectCompactionRegionAsync(descriptor);
+        var recalled = Assert.Single(session.SelectedCompactionRegion.Messages);
+        Assert.Equal(updated.Metadata.Failure, recalled.Metadata.Failure);
+        Assert.Equal(retry, Assert.Single(recalled.Parts.OfType<OpenCodeRetryMessagePart>()));
+    }
+
+    [Fact]
     public async Task RetryCompleteUpdatesRetainIdentityAndPublishStartAndDispositionWithoutTextDelta()
     {
         using var server = new FakeOpenCodeServer();

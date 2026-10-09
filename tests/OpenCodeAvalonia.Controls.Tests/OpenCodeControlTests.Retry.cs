@@ -1,6 +1,7 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.VisualTree;
 using OpenCodeAvalonia.Core;
 
@@ -8,6 +9,56 @@ namespace OpenCodeAvalonia.Controls.Tests;
 
 public sealed partial class OpenCodeControlTests
 {
+    [Fact]
+    public async Task RetryReplacementPreservesDisclosureKeyboardFocusSelectionAndCopy()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            var marker = new OpenCodeRetryMessagePart("keyboard-boundary", 1, 5, new("APIError", "Connection interrupted", false), now, null, null);
+            var source = CreateTestMessage("keyboard-source", OpenCodeMessageRole.Assistant,
+                [new OpenCodeReasoningMessagePart("**First**\n\nFirst body"), marker,
+                 new OpenCodeReasoningMessagePart("**Second**\n\nSecond body")]);
+            var fake = FakeSession.CreateRich();
+            fake.Messages = [source];
+            var control = new OpenCodeControl { Session = fake };
+            var window = new Window { Width = 360, Height = 700, Content = control };
+            try
+            {
+                window.Show();
+                await WaitForLayoutAsync(4);
+                var toggle = control.GetVisualDescendants().OfType<Button>().Last(button => button.Name == "ReasoningDetailToggleButton" && button.IsEffectivelyVisible);
+                Assert.True(toggle.Focus());
+                toggle.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+                await WaitForLayoutAsync(3);
+                var reasoning = Assert.IsType<OpenCodeReasoningViewItem>(toggle.CommandParameter);
+                Assert.True(reasoning.IsExpanded);
+                fake.Messages = [source with { Parts = [source.Parts[0], marker with { StartedAt = now, Disposition = OpenCodeRetryDisposition.Completed }, source.Parts[2]] }];
+                fake.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+                await WaitForLayoutAsync(4);
+                var updated = control.GetVisualDescendants().OfType<Button>().Last(button => button.Name == "ReasoningDetailToggleButton" && button.IsEffectivelyVisible);
+                Assert.True(updated.IsFocused);
+                Assert.Equal(reasoning.ExpansionKey, Assert.IsType<OpenCodeReasoningViewItem>(updated.CommandParameter).ExpansionKey);
+                Assert.True(((OpenCodeReasoningViewItem)updated.CommandParameter!).IsExpanded);
+                var body = Assert.Single(control.GetVisualDescendants().OfType<SelectableTextBlock>(), block => block.IsEffectivelyVisible && block.Text == "Second body");
+                body.SelectAll();
+                Assert.Equal("Second body", body.SelectedText);
+                var copy = Assert.Single(control.GetVisualDescendants().OfType<Button>(), button => button.Name == "ReasoningCopyButton" && button.IsEffectivelyVisible);
+                copy.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                await WaitForLayoutAsync(3);
+                Assert.NotNull(window.Clipboard);
+                Assert.Equal("**Second**\n\nSecond body", await window.Clipboard.TryGetTextAsync());
+                updated.Focus();
+                updated.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Space, PhysicalKey = PhysicalKey.Space });
+                updated.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.Space, PhysicalKey = PhysicalKey.Space });
+                await WaitForLayoutAsync(3);
+                Assert.False(((OpenCodeReasoningViewItem)updated.CommandParameter!).IsExpanded);
+            }
+            finally { window.Close(); await fake.DisposeAsync(); }
+            return true;
+        }, CancellationToken.None);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

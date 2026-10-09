@@ -18,7 +18,7 @@ The first RC is single/current-RID only.
 For first RC, runtime support means:
 
 - the built-in resolver rejects official `anomalyco/opencode` sidecars, old official caches, and ambient `PATH` executables
-- the accepted identity is exact stamped dev `1.18.31-avalonia.dev` at repo-pinned source `e57332abfda981d5ff561ae988e66d15c7d2e421`
+- the accepted identity is exact stamped dev `1.18.31-avalonia.dev` at repo-pinned source `86706faf99be0d88087172eb833a4a652208ee80`
 - route-backed capabilities are advertised only when the selected current-RID custom sidecar proves the route or behavior
 - missing or unsupported sidecars fail closed
 

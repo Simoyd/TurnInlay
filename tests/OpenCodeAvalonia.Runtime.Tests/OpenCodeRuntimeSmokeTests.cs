@@ -133,21 +133,32 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
             }, AggregateToken);
             provider.RetryOutcome = null;
             await session.SubmitAsync("next independent prompt", AggregateToken);
+            await WaitUntilAsync(() => session.State == OpenCodeSessionState.Ready, _aggregateDeadline.Remaining(testName, TimeSpan.FromSeconds(30)),
+                () => $"State={session.State}; requests={provider.RequestBodyCount}; messages={string.Join(',', session.Messages.Select(message => $"{message.Role}/{message.Metadata.FinishReason}/{message.Metadata.CompletedAt is not null}/{message.Metadata.Failure?.Category}"))}");
+        }
+        catch (Xunit.Sdk.XunitException exception) when (session is not null && lease is not null)
+        {
+            string diagnostic;
             try
             {
-                await WaitUntilAsync(() => session.State == OpenCodeSessionState.Ready, _aggregateDeadline.Remaining(testName, TimeSpan.FromSeconds(30)),
-                    () => $"State={session.State}; requests={provider.RequestBodyCount}; messages={string.Join(',', session.Messages.Select(message => $"{message.Role}/{message.Metadata.FinishReason}/{message.Metadata.CompletedAt is not null}/{message.Metadata.Failure?.Category}"))}");
-            }
-            catch (Xunit.Sdk.XunitException exception)
-            {
+                using var client = CreateSidecarHttpClient(lease.Endpoint, lease.Credentials, workspace);
                 using var canonical = JsonDocument.Parse(await client.GetStringAsync($"/session/{session.SessionId}/message?limit=50", AggregateToken));
+                using var statuses = JsonDocument.Parse(await client.GetStringAsync("/session/status", AggregateToken));
+                var status = statuses.RootElement.TryGetProperty(session.SessionId, out var value) ? value.GetProperty("type").GetString() : "idle";
                 var shape = canonical.RootElement.EnumerateArray().Select(item =>
                 {
                     var info = item.GetProperty("info");
-                    return $"{info.GetProperty("role").GetString()}/{(info.TryGetProperty("finish", out var finish) ? finish.GetString() : "none")}/{info.GetProperty("time").TryGetProperty("completed", out _)}/parts:{item.GetProperty("parts").GetArrayLength()}";
+                    var retryFacts = item.GetProperty("parts").EnumerateArray().Where(part => part.GetProperty("type").GetString() == "retry")
+                        .Select(part => $"{part.GetProperty("id").GetString()}/{part.GetProperty("attempt")}/{part.GetProperty("time")}");
+                    return $"{info.GetProperty("id").GetString()}/{info.GetProperty("role").GetString()}/parent:{(info.TryGetProperty("parentID", out var parent) ? parent.GetString() : "none")}/finish:{(info.TryGetProperty("finish", out var finish) ? finish.GetString() : "none")}/time:{info.GetProperty("time")}/error:{(info.TryGetProperty("error", out var error) ? error.GetProperty("name").GetString() : "none")}/parts:{item.GetProperty("parts").GetArrayLength()}/retries:[{string.Join(',', retryFacts)}]";
                 });
-                throw new Xunit.Sdk.XunitException(exception.Message + "; Canonical shape=" + string.Join(',', shape));
+                diagnostic = $"upstream={status}; canonical=[{string.Join(',', shape)}]; runtime=[{string.Join(',', session.Messages.Select(message => $"{message.Id}/{message.Role}/{message.Metadata.FinishReason}/{message.Metadata.CompletedAt}"))}]; {provider.RetryRequestShape}";
             }
+            catch (Exception diagnosticException)
+            {
+                diagnostic = $"diagnostic unavailable: {diagnosticException.GetType().Name}";
+            }
+            throw new Xunit.Sdk.XunitException(exception.Message + "; " + diagnostic);
         }
         finally
         {
@@ -4202,6 +4213,20 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
                 lock (_sync)
                 {
                     return _requestBodies.Count;
+                }
+            }
+        }
+
+        public string RetryRequestShape
+        {
+            get
+            {
+                lock (_sync)
+                {
+                    var titles = _requestBodies.Count(body => body.Contains("Generate a title", StringComparison.Ordinal));
+                    var next = _requestBodies.Count(body => !body.Contains("Generate a title", StringComparison.Ordinal)
+                        && body.Contains("next independent prompt", StringComparison.Ordinal));
+                    return $"provider-title={titles}; provider-initial={RetryRequests}; provider-next={next}; active-handlers={_handlerTasks.Count}";
                 }
             }
         }

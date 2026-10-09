@@ -1,6 +1,6 @@
 # Retry and failure transcript clarity
 
-Date: 2026-10-08. Status: **QA INCOMPLETE — sequential checkpoint**. Explicit user authorization: “ok implement”, then “qa”; the implementation coordinator admitted the complete first-pass foundation after source review. Focused producer/Runtime/rendered/artifact proof exists, but cumulative slow proof has not passed. This is not product acceptance.
+Date: 2026-10-08. Status: **QA INCOMPLETE — causal investigation checkpoint**. Explicit user authorization: “ok implement”, then “qa”; the implementation coordinator admitted the complete first-pass foundation after source review. Directed acceptance coverage, exact current-RID, build, fast and cumulative slow checks now pass. Intermittent liveness/order observations are not yet causally resolved; actual host clock reversals are demonstrated (section 14). Passing later runs are not a fix or product acceptance.
 
 ## 1. Outcome and scope
 
@@ -61,7 +61,7 @@ Paths in the table are relative to this worktree; `U/` means `upstream/opencode/
 
 **Siblings:** the shared transcript path covers current rows, source-grouped selected history, Working children, and ordinary mounted Zellij controls. Title-only thoughts remain heading-only; this work must not invent readable reasoning or decrypt opaque provider metadata. Normal tool failures retain tool-owned details and do not claim whole-run failure unless authoritative run facts say so.
 
-**Themes/proof:** current resources are dark-oriented, not established Light/HighContrast dictionaries. Reuse semantic resources and validate existing host overrides where supported; no expanded theme claim. QA checks normal and 360px narrow panes, wrapping, collapsed/expanded Working, keyboard focus/selection/copy, stopped versus scheduled/active state, and scroll stability. New notice hover/pressed/disabled/selected-button states are not applicable; existing controls' relevant states remain required. Rendered/manual checks are currently **not run**.
+**Themes/proof:** current resources are dark-oriented, not established Light/HighContrast dictionaries. Reuse semantic resources and validate existing host overrides where supported; no expanded theme claim. QA checks normal and 360px narrow panes, wrapping, collapsed/expanded Working, keyboard focus/selection/copy, stopped versus scheduled/active state, and scroll stability. New notice hover/pressed/disabled/selected-button states are not applicable; existing controls' relevant states remain required. Headless/Skia rendered checks **passed** (sections 13–14); Windows/manual and optional Light/HighContrast proof **not run**.
 
 ## 4. Required mechanism and contracts
 
@@ -161,7 +161,8 @@ No new timeout, numeric cap, layout breakpoint, alternate transport, or automati
 - [x] Record source-stage receipt, subtraction, generation provenance, and required QA Starting Issues.
 - [x] Coordinator admits the complete foundation after coarse independent source-readiness review; no major gap found.
 - [x] Add focused producer, numeric/error reduction, rendered retry/history/Markdown/scroll, mounted Zellij, and real-current-RID scripted-provider tests; update owning current docs/pins.
-- [ ] Resolve intermittent next-turn liveness observations and finish cumulative slow proof plus remaining directed acceptance checks.
+- [x] Finish marker-specific doom-loop/fork, selected-region convergence, disclosure keyboard/focus/selection/copy coverage and current build/fast/all-slow/RuntimeSidecar proof.
+- [ ] Resolve intermittent next-turn liveness/order observations; observed host clock reversals remain an investigation prerequisite, not a product fix.
 - [ ] Final complete QA upstream-plus-parent handoff (partial checkpoints do not satisfy this item).
 - [ ] Operator Windows visual/deployment confirmation, if Windows outcome is claimed.
 
@@ -175,7 +176,8 @@ Consultation receipts (evidence only, not independent plan review): upstream mec
 | Implementation authorization | passed | Explicit implementation assignment received; parent and component preflight match the recorded bases. |
 | Focused source diagnostics | passed | Controls/Core/Runtime and SidecarEnsure compile; upstream opencode/schema/client typechecks and owned generators pass. Exact commands and earlier repaired failures below. |
 | Focused application/current-RID/visual proof | passed | QA results and limits are in section 13; source owner ran none. No paid/external provider or interactive app launch. |
-| Cumulative slow proof | timed out | Two whole-route 360-second timeouts, with intervening completed failed route; unresolved next-turn liveness observations across three smoke scenarios. Exact reruns pass but do not establish resolution. No deadline widened. |
+| Cumulative slow proof | passed | Current section 14 run: 64/64 within unchanged 360-second route deadline. Earlier failures/timeouts remain in section 13; the passing route does not establish causal resolution. |
+| Liveness/order investigation | blocked | Host realtime repeatedly steps backward about 2.6–2.7 seconds; actual ascending IDs reverse across a sampled step. One new artifact run showed marker order `[2,3,4,5,1]`. No canonical failing next-turn tuple yet attributes the three earlier liveness observations. Operator-owned clock investigation/stability is the smallest recommendation before further targeted attribution; no machine fix or clock/ID workaround authorized here. |
 | Windows-native proof/deployment | not run | Operator-owned later; no PowerShell, Windows binaries, Windows CI, or app launch from WSL. |
 | Older retry history absent from storage | accepted limitation | Show known saved failure, not invented retry count/boundaries; no backfill from logs/timestamps. |
 | Exact connection-reset origin | unresolved, excluded | No claim that this UI repair fixes the provider/network duration boundary. |
@@ -186,7 +188,7 @@ Consultation receipts (evidence only, not independent plan review): upstream mec
 
 ## 10. Next owner action
 
-Continue sequential QA from the additive checkpoint in this worktree. Section 13 gives the exact current proof, unresolved observation, and next falsifier. Preserve all inherited commits; no implementation bounce, architecture replacement, publication, root integration, or cleanup is indicated. Final acceptance remains with the primary.
+Primary reviews section 14's completed coverage/proof and remaining investigation limit. Investigate/stabilize host realtime in an operator-owned context before more timing-sensitive attribution; then run the three named exact smoke paths, retaining the enriched canonical tuple on any failure. Do not repeat broad suites to erase prior observations or speculate about Runner idle failure. Preserve all inherited commits; no implementation bounce, architecture replacement, publication, root integration, or cleanup is indicated. Final acceptance remains with the primary.
 
 ## 11. Source-stage receipt (2026-10-08)
 
@@ -292,3 +294,34 @@ Expansion options, not current obligations: investigate/fix the network cutoff i
 - Final full fast refresh: **passed**, 2,599 passed / 8 existing skips / 0 failed (Core 36, Runtime 1,472, Controls 617, DebugHost 89, Zellij 337, LSP 13, LiveSmoke 30, shaping 5). Subsequent assertion-only tightening requires exact reasoning keys, non-null focused composer, and effective rather than local visibility in artifact rendering. Focused helper run after those changes: **passed**, Runtime artifact 4 / Controls 6 / mounted Zellij 1. No production change followed the full fast pass.
 - Parent/component `git diff --check`: **passed**; inspected task deltas and current pins; no unresolved Git conflicts. Conflict-marker search found only the existing Markdown setext-heading fixture. No credentials/private data or generated binaries/images are staged. The component remains clean at `e57332abfda981d5ff561ae988e66d15c7d2e421`; the parent additive checkpoint retains `40702d197` and `455c8d4e6` provenance and does not claim full QA completion.
 - This invocation ends **INCOMPLETE**, with safe repairs/tests/docs committed for the next sequential QA owner. Cumulative all-slow, causal liveness resolution, and the named residual directed proofs remain required. No major-gap/human-architecture checkpoint is asserted. Ignored native artifact, test output, and four inspected snapshots remain in the assigned worktree; no processes were intentionally left running, no cleanup/publication/root update was performed.
+
+## 14. Sequential continuation evidence
+
+- Custody verified at clean parent `5c0a4fb08daa8b6d7dfd833ef8aeca048fe54138` and clean component `e57332abfda981d5ff561ae988e66d15c7d2e421`; prior owners terminal per assignment. No delegation, allocation, integration, or publication.
+- Enriched the retry smoke's failure-only diagnostic with canonical IDs/parents/times/completion/error category, upstream status, Runtime order, and classified title/initial/next provider counts. Diagnostic failure preserves the original assertion; no bodies/auth/config are emitted. Exact four-case artifact falsifier **passed** (4/4, 21s), then the targeted retry plus two sibling liveness scenarios **passed** (6/6, 30s). Neither passing rerun establishes a liveness fix.
+- Marker-specific doom-loop and fork-order/remapped-owner tests added: exact tests **passed** (2/2), then both source files **passed** (54/54), opencode `bun typecheck` **passed**. Initial doom-loop fixture omitted the Permission service from exposed layer outputs; fixed the fixture and immediately reproved. No producer changes.
+- Added selected-region retry/error persisted→live→reload convergence and real 360-DIP disclosure Enter/Space, focus retention, selection and scoped copy proof. Initial C# raw-string/import compilation defects corrected. Selected-region reload initially failed because the fake cursor page retained its original snapshot; updated that fixture's persisted page, not Runtime. Exact selected-region test **passed**; real keyboard/focus/copy test **passed**.
+- New host evidence: Bun reported a negative total duration on one exact test invocation. A read-only 15-second native Python observation comparing consecutive realtime samples under a monotonic deadline recorded **one backward wall-clock step of 2643.115479ms** (12,785 samples). This establishes actual host clock instability, not yet attribution of any smoke failure. Production identifiers and message physical order use wall time; no clock/ID workaround, machine setting, sleep, retry, or policy change has been made. Capture canonical ordering on a failing artifact run before concluding causation.
+- Component additive commit `86706faf99be0d88087172eb833a4a652208ee80` contains only the two new upstream tests/layer exposure; clean on `retry-failure-ui`. Parent candidate `9eb8895a7084de62f94e6194c27bc0d27c04ce0a` records that gitlink and both operational pins before provisioning. All earlier source/test/provisional commits retained. Generated APIs and producer/runtime/control behavior are unchanged in this continuation; terminal subtraction **none**.
+- Exact linux-x64 artifact rebuilt by the canonical helper: **passed**. Current DebugHost app-local executable SHA-256 `9daa7d02a16eb33a68d8e6a02bdc7e8f794fe52f8d125e757d8bd0a0a9d4c000`; stamp identity `D92A309D24813DC63AC13EBD7117EB040D4C5B6EB2E65CE8BA635D3D58F1EDB4`, source/gitlink `86706faf99be0d88087172eb833a4a652208ee80`, version `1.18.31-avalonia.dev`, Bun `1.3.14`, same frozen-install/baseline build commands as section 13. No dependency-cache-cold, Windows, publication or deployment claim.
+- Bounded diagnostic repetitions: three four-case exact runs **passed**, 12/12. Concurrent native observation recorded four backward realtime steps, about 2602–2646ms and about 32 seconds apart. A temporary 11-case targeted expansion then **failed**, 10 passed / 1 failed: exhaustion expected retry order `[1,2,3,4,5]`, observed `[2,3,4,5,1]`. Expanded failure diagnostics to cover initial assertions and canonical retry IDs/times, not just the next prompt. Exact expanded rerun **passed**, 11/11. Removed the temporary repetition rows; retained the original four outcome cases and every original assertion. No failure waived by that removal or rerun.
+- Direct bounded read-only source probes (no fake clock or persistence): the actual schema `ascending()` emitted a lower next ID when real wall time stepped backward 2689ms; `MessageV2.modelTurn` over a failed-turn/later-user fixture using two actual timestamps sampled across another 2706ms reversal produced no target and zero pending external users. This proves the conditional clock/order failure mechanism is reachable in this host. It is **not** a captured canonical failing smoke tuple and does not attribute all three liveness scenarios; no generic Runner idle/finalizer fix or identifier workaround is justified by this evidence.
+
+### Current cumulative proof and residual
+
+| Check | Status | Exact result / limit |
+| --- | --- | --- |
+| Nine upstream files (section 13's eight plus `session.test.ts`) | passed | 402 passed / 2 existing skips / 0 failed, 94.55s; includes preserved generator-formatted tests. |
+| Opencode `bun typecheck` | passed | New upstream tests included; no API/schema/generator change. |
+| `dotnet build OpenCodeAvalonia.sln -m:1` | passed | Zero warnings/errors. |
+| `bash scripts/run-fast-tests.sh` | passed | 2,601 passed / 8 existing skips / 0 failed: Core 36, Runtime 1,473, Controls 618, DebugHost 89, Zellij 337, LSP 13, LiveSmoke 30, shaping 5. |
+| `bash scripts/run-slow-tests-with-sidecar.sh` | passed | Runtime 43 + Controls 21 = 64 passed / 0 skipped / 0 failed; phases 3m6s and 1m30s within unchanged route watchdog. |
+| `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=RuntimeSidecar"` | passed | 79 passed / 0 skipped / 0 failed against the new exact artifact. Includes named prior failures. |
+| Inherited four inspected Skia images | passed | Rendering production source unchanged; synthetic normal/narrow proof remains applicable, not Windows. |
+| Windows/optional-theme/manual provider proof | not run | Excluded/operator-owned limits unchanged. No external LLM calls or interactive app launch. |
+
+No production/test changes followed those final cumulative runs. Current owning source-pin docs are aligned. No substantial missing system or material architectural departure found. No new test skip, timeout/backoff/effort change, product retry/polling, clock manipulation, machine installation, Developer Tools, publication, root integration or cleanup.
+
+Local handoff is the additive parent commit containing this section, descended from `9eb8895a7`, on `ai/retry-failure-ui-plan` in the same retained worktree. Parent/component diff hygiene **passed**, no unresolved conflicts, current-doc stale-pin/conflict scans clear, and the changed tests/docs contain no credentials/private transcript data or generated artifacts. Component stays clean at `86706faf99be0d88087172eb833a4a652208ee80`. This is an **INCOMPLETE** QA handoff, not `COMPLETE-CANDIDATE`; all completed task-owned edits are included, ignored artifacts remain local, and no worker is intentionally left running.
+
+**Decision candidates:** **used** — failure-only sanitized canonical/provider classification diagnostics and directed tests through existing seams; **proposed** — operator-owned host clock stabilization before further causal attribution. **Remaining blocker:** liveness/order investigation is unresolved despite passing current suites; clock instability demonstrably violates the ordering assumption and must not be papered over. **Major-gap Human Decisions:** none. **Publication:** not requested, not a local-phase blocker. **Next action:** primary reviews this incomplete but durably checkpointed result and routes the host prerequisite; then targeted QA captures canonical ordering/admission/Runner state if failures persist under stable realtime. Do not declare complete acceptance from the green cumulative runs alone.
