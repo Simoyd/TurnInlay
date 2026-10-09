@@ -1,0 +1,240 @@
+# Retry and failure transcript clarity
+
+Date: 2026-10-08. Status: **SOURCE READY — QA pending**. Explicit user authorization: “ok implement”; sole sequential source owner in the assigned worktree. This is first-pass production source readiness, not runtime or product acceptance.
+
+## 1. Outcome and scope
+
+Make provider retries visible as separate attempts, not one apparently uninterrupted thought message. Show the failure reason inline, the actual retry ordinal/budget, and an unmistakable stopped outcome after exhaustion. Reopening the conversation must retain that explanation.
+
+Illustrative sequence, using the current producer's five-retry policy:
+
+```text
+[initial attempt's reasoning / text / tools]
+Attempt failed — connection interrupted.
+Retry 1 of 5 scheduled.
+
+[separate visual message segment: Retry 1 of 5]
+[new reasoning / text / tools]
+...
+Prompt failed — stopped after 5 retries.
+Connection interrupted. No automatic retries remain.
+```
+
+The notice changes from scheduled to started only when the retry actually begins. Completed history uses past-tense facts rather than claiming an old retry is still pending. Successful retry retains prior failures and shows the normal answer. User cancellation is `Interrupted — stopped`, not exhaustion; a nonretryable failure is `Prompt failed — stopped` without invented retry counts. Wording is illustrative; those distinctions are required.
+
+**Included:** a minimal generic sidecar persistence seam; Core/Runtime normalization; reusable Controls presentation/status; necessary controlled callers, generated schemas/SDKs, tests/docs, and exact current-RID artifact proof. An ordinary mounted Zellij pane must work without special shell badges.
+
+**Excluded:** increasing retries, changing backoff/timeouts/reasoning settings, automatic `continue`, resuming interrupted provider computation, fixing the unidentified approximately 15-minute network cutoff, redesigning tool execution, new shell chrome/manual-retry buttons, new transcript stores/routes/replay/polling, schema migration/backfill, unrelated finish-reason cleanup, or a theme-system rewrite. A tool error alone is not a provider retry signal and must not create a fake attempt boundary.
+
+## 2. Workspace, authority, and source evidence
+
+- Workspace: `$HOME/source/repos/worktrees/OpenCodeAvalonia-retry-failure-ui-plan`; branch `ai/retry-failure-ui-plan`.
+- Parent base: `968fadf12ee915325966e1815009ca30ae2ff39c`; upstream base: `b751f7c152e8a6cbf8fd171769ba5419d65531fb`.
+- Follow `AGENTS.md`, current control/transcript references, and Candidate B's retained ordinary-message/part authority. This request deliberately changes the one-message/one-visible-group presentation rule for retrying messages; it does not change physical message ownership, compact-region counts, model history, or synchronization authority.
+- The Windows v0.1 incident was matched read-only to APIError/ECONNRESET, six attempts per failed response, and mostly approximately 15-minute attempts. The newer Patch screenshot's containing assistant also failed with APIError; its two Patch entries were recorded as `Tool execution aborted`. Raw profile/session data and credentials are not copied into this plan.
+- The installed package's recorded parent is `696bf3331a9ab5553e1ea9221bf5125dadbc5dd0`. Relevant parent code matches the planning base except the resolver source pin; selected upstream runtime source is unchanged between the installed selection and this base. This is source applicability evidence, not binary/runtime validation of a fix.
+
+Paths in the table are relative to this worktree; `U/` means `upstream/opencode/packages/`.
+
+| Mechanism | Decisive source evidence |
+| --- | --- |
+| Retry owner and budget | `U/opencode/src/session/retry.ts:183–205`: policy decides retry versus stop; five retries at line 31. Existing callback has ordinal/reason/next time, not budget or final disposition. |
+| Attempt lifecycle | `U/opencode/src/session/processor.ts:752–881`: retry clears text/reasoning trackers and streams the original input again; halt records assistant error, cleanup records completion. |
+| Reusable durable carrier | `U/schema/src/v1/session.ts:249–260`: existing `RetryPart` has owner identity, attempt, APIError, creation time, but no current producer or full lifecycle facts. |
+| Ordinary persistence/transport | `U/core/src/session/projector.ts:444–480`, `U/opencode/src/session/message-v2.ts:98–122,500–510`, and `event-v2-bridge.ts:111–137`: complete ordinary parts persist and reach GET/SSE without another route/table. |
+| Information loss | `src/OpenCodeAvalonia.Runtime/OpenCodeRuntimeSession.ProtocolParsing.cs:916–1042` omits `info.error`/retry parts; `OpenCodeRuntimeSession.cs:11239–11242` explicitly treats retry parts as protocol-only. |
+| Silent busy failure | `OpenCodeRuntimeSession.cs:8568–8644,9417–9439`: established-run error may set only LastError; blank-finish reasoning can be considered implicitly terminal at `14661–14679`. |
+| Presentation seam | `OpenCodeControlViewModel.SemanticProjection.cs:24–104` groups Working; `OpenCodeMessageRenderState.cs:274–429` renders part order and terminal notices. |
+| Existing visible error precedent | `src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml:420–431`; projection regression at `tests/OpenCodeAvalonia.Controls.Tests/OpenCodeControlTests.TranscriptProjection.cs:3886–3966`. |
+
+## 3. UI Affordance Precedent Brief
+
+**Precedent:** current compact `Prompt failed` / `Interrupted` transcript notices, not an external design-system redesign. They already provide a small heading and selectable wrapping detail. Source precedent is sufficient; external research and new icons are not applicable.
+
+**Local shape:** reuse existing error/info brushes, 4px message trailing gap, 5px block/3px child spacing, and `4,2` detail padding from `OpenCodeControl.Resources.axaml:126–147`. A notice consists of a compact state/count heading and wrapping reason, not a large alert panel. Preserve the single transcript scroll surface and current nonvirtualizing layout; do not add header/pane slots, nested scrollers, toast-only feedback, modals, or guessed glyphs.
+
+**Pattern:** retain each attempt's partial content, then a non-collapsible inline failure/retry boundary, then a distinct visible message/rail segment for the next attempt. Existing reasoning/tool/Working disclosures stay inside their appropriate attempt. Provider notices remain visible outside collapsed Working; in a recalled compact region they become visible when that existing region is opened. A retry is not semantic `Final` and does not authorize early Working collapse or success/unread-completion effects. A terminal failure is visibly stopped without being relabeled successful.
+
+**Interactions and ownership:** notices are passive readable/selectable content; they do not steal composer/external focus or add decorative tab stops. Essential cause/count/outcome is not tooltip-only or color-only. Automation exposes the same meaningful text. Preserve pointer and Enter/Space access to existing disclosures, text selection, whole-message copy, context actions, and off-bottom/bottom-follow anchors. No new input gesture is required.
+
+**Identity:** source message, part ordinals/IDs, tool call IDs, and action targets remain intact. Visual segment keys are derived from source identity plus the persisted retry boundary, never from localized text or timestamps. Whole-message copy must still cover the original complete source, not just the last slice; keep one logical message-level action owner and existing user-only Fork/Revert targets. Recalled history retains whole-message-copy-only restrictions. Presentation wrappers acquire no runtime action authority or snapshot body storage.
+
+**Siblings:** the shared transcript path covers current rows, source-grouped selected history, Working children, and ordinary mounted Zellij controls. Title-only thoughts remain heading-only; this work must not invent readable reasoning or decrypt opaque provider metadata. Normal tool failures retain tool-owned details and do not claim whole-run failure unless authoritative run facts say so.
+
+**Themes/proof:** current resources are dark-oriented, not established Light/HighContrast dictionaries. Reuse semantic resources and validate existing host overrides where supported; no expanded theme claim. QA checks normal and 360px narrow panes, wrapping, collapsed/expanded Working, keyboard focus/selection/copy, stopped versus scheduled/active state, and scroll stability. New notice hover/pressed/disabled/selected-button states are not applicable; existing controls' relevant states remain required. Rendered/manual checks are currently **not run**.
+
+## 4. Required mechanism and contracts
+
+### A. Persist retry facts at the sidecar's existing retry owner
+
+Use the existing V1 `RetryPart`, with the smallest additive fields required for producer-owned retry budget, schedule/start facts, and final retry disposition. Reuse the existing normalized error family where retryable non-API errors require it; preserve existing APIError values and update canonical schemas/generated consumers rather than casting other errors to APIError. Field/helper names remain implementation choices; the behavioral contract below is required.
+
+1. When policy accepts a retry, finalize and persist that failed attempt's accumulated text/reasoning before discarding its trackers; preserve timing and provider metadata. End time means emission ceased, not success. Append one ascending-identity retry marker after those parts and before any following attempt's content, then publish existing retry status.
+2. Record the policy's actual retry ordinal and maximum. The initial attempt is not retry 1: five retries permit six processor attempts. This is the session retry budget, not a promise about every provider SDK's internal HTTP transmissions. Controls must not hard-code five.
+3. Mark actual retry start when the retried operation re-enters after backoff, before its provider stream begins. Schedule/start facts retain the upstream Unix-epoch-millisecond time convention and normalize to ordinary Runtime timestamps. Do not infer start from elapsed time or the cached `providerStarted` callback. No countdown timer or polling is needed.
+4. Preserve final `Assistant.error` as terminal failure authority. Explicitly persist the policy's exhaustion disposition with the retry facts; never infer exhaustion solely from `isRetryable`, idle, or a count. Do not create a sixth retry marker when the sixth total attempt fails. Nonretryable stop and cancellation remain distinguishable.
+5. Cancellation covers the entire attempt-plus-backoff lifetime and records interruption before cleanup completes. A cancelled scheduled retry must not be marked started or issue another provider request. Reuse existing cancellation/cleanup ownership rather than add another state machine.
+
+No new event type, selector, database table, request journal, source sequence, or HTTP route. Retain existing ordinary complete update/removal/GET convergence and default/sync envelope semantics. New retry fields are optional in stored old records; absence is unknown, not the current budget retroactively applied. No data rewrite or inference from old step-start parts.
+
+**Reached semantic safeguards:** informational retry parts remain excluded from provider history. Make them transparent to the existing aborted-reasoning-only admission check (`message-v2.ts:249–254`) and last-three-tool doom-loop inspection (`processor.ts:502–516`). Do not invoke whole-processor cleanup per attempt: it also closes tools/snapshots and completes the assistant. Close only interrupted content at the boundary; retain existing tool execution/result/cleanup behavior and never imply edits were rolled back. Fork preserves marker order with normal part copying; markers are not model compaction-summary text.
+
+### B. Normalize live and historical failures in Runtime/Core
+
+- Add narrow normalized retry-part facts and message-level failure/outcome data to the existing contracts. Preserve source marker identity and distinguish retryability classification from active retry scheduling. Expose only the safe reason/category/code needed by UI, not raw headers, response bodies, stacks, encrypted reasoning, endpoints, or provider credentials.
+- Parse `info.error` and retry parts consistently in ordinary GET, live complete updates, selected history, and exact-message reads. Remove retry from the ignored-protocol path. Extend existing comparisons/fingerprints and retirement paths so completion-only or marker-state updates refresh the same objects without duplication.
+- Keep one reducer and existing lifecycle/generation fences. Live `session.error` can announce failure immediately, but persisted message/part facts own the durable explanation. Reconcile any existing synthetic prompt-error supplement when the corresponding source failure arrives so an error is not rendered twice.
+- Explicit message failure must take precedence over the blank-finish/reasoning-only success inference. Once canonical cleanup/idle has settled the run, stop Thinking/Retrying and permit the next user action while retaining the failed outcome. A reusable session being `Ready` means it can accept work, not that the previous response succeeded.
+- During an actual retry wait, do not hide retry status behind generic unfinished-turn Thinking; retain priority for genuine pending operator interactions. Existing host `ErrorRaised`/LastError behavior remains available but is not the only visible error path.
+- Keep existing synthetic request-rejection/interruption presentation for cases with no authoritative assistant failure. Do not replace transport/startup errors or every error category with invented assistant messages.
+
+### C. Project separate attempts in reusable Controls
+
+Extend the existing semantic-to-view projection to segment ordered source parts at normalized retry markers. Keep the physical message and Runtime semantic body intact: these are separate **visual messages**, not additional provider conversation messages, prompts, finals, or compact-region entries. Apply segmentation before any presentation grouping that could swallow a notice; both the current and selected-history paths must use the same rule.
+
+Retry/failure notices break adjacent text coalescing and Working grouping. Retain original source ordinals when slicing so disclosure, markdown, copy, focus, and tool keys do not renumber or collide. Subsequent deltas update only the owning attempt segment; completed earlier attempts do not visually resume. Synthetic wrappers never enter model history, persistent transcript bodies, or region message counts. Preserve existing terminal-bounded Working collapse and current summary/compaction authority.
+
+Use the existing compact notice treatment to render scheduled/started/past retry facts and terminal error/interruption. A no-body failure still renders an explanation. Later success or manual continuation does not erase historical failures or leave old notices claiming to be active. History with a saved terminal error but no retry markers shows the known failure/stopped result without fabricating prior attempt boundaries or counts; a saved in-progress retry without authoritative terminal facts is historical incomplete/unknown, not proof of a live retry after restart.
+
+## 5. Implementation foundation and subtraction
+
+This is a coupled upstream + Core/Runtime + Controls change owned by one implementation writer in the assigned parent/submodule workspace.
+
+1. **Producer foundation:** durable retry marker production, failed-content closure, actual retry-start and terminal disposition, cancellation across backoff, and provider-history/tool-inspection neutrality. Regenerate affected canonical V1/schema/client/SDK surfaces and update controlled consumers; use package-owned generators, not hand-edited generated files.
+2. **Consumer foundation:** normalized retry/failure contracts and live/history mapping, state/error convergence, duplicate-supplement resolution, safe diagnostics, and required render invalidation/identity retention.
+3. **Presentation foundation:** visible ordered attempt segments, notices outside Working, clear stopped outcomes, existing actions/accessibility/scroll integration, and ordinary mounted SampleHost behavior through the reusable control.
+4. **Local candidate construction:** commit the clean upstream component on a short hyphenated branch, record its gitlink and aligned sidecar pins in a local parent candidate, and hand off that exact tree/history. Do not stop merely because the upstream commit is local-only. No push, protected-root integration, or cleanup is authorized.
+
+**Terminal subtraction set:** remove `retry` from the Runtime protocol-only discard and supersede error-blind handling of explicit failed messages; replace the provider-error JSON-dump presentation with safe normalized cause extraction; remove grouping/coalescing assumptions that merge across authoritative retry markers; suppress/remove superseded synthetic terminal duplicates for source-owned failures. There is **no wholesale subsystem replacement**. Retain ordinary session status, transport/startup errors, no-message rejection/recovery supplements, normal tool errors, and unrelated transcript machinery. Delete the reached obsolete branches before installing their replacements; do not keep parallel UI-only retry inference as a fallback.
+
+On the coordinated route, implementation provides all four substantial foundations and necessary source/API/generation checks, then hands off `READY_FOR_QA`; it does not claim runtime correctness or proactively own test/docs convergence. QA finishes tests/docs/local defects and proves the exact candidate. A genuinely absent foundation or material architectural departure discovered in QA requires the established human checkpoint, not a sample workaround.
+
+## 6. QA proof and acceptance
+
+**Earliest executable falsifier:** extend the existing upstream processor socket-reset case (`U/opencode/test/session/processor-effect.test.ts:842–884`): stream a short reasoning/text fragment, fail, retry once, then succeed. Assert the first fragment is durably closed before the marker, marker says retry 1 of the producer's budget, the second attempt is distinct, exactly two provider calls occurred with unchanged retry input, and GET reproduces the order. Then run that sequence through Runtime and the real control to assert two visible segments and an inline notice. Do not begin extra recovery architecture if this direct path fails.
+
+| Acceptance | Required proof |
+| --- | --- |
+| Retry boundary | Midstream text/reasoning failure and failure before any content; scheduled versus actual start; counts from producer; no mixed text/markdown/Thinking across attempts. |
+| Exhaustion and other stops | Six failed processor attempts, five retry markers, no seventh call, explicit failed/stopped outcome; also nonretryable failure and cancel while waiting/streaming. Cancelled pending retries never start. |
+| Recovery/history | Retry followed by success; manual new turn after failure; fresh attach without seeing the live error; canonical rehydrate after reconnect; no duplicated notices or stale Thinking. Old marker-less errors show only known facts. |
+| Tool/model neutrality | Ordinary tool error can continue without a provider-retry marker; pending/aborted tool results retain identity; retry markers do not alter provider input, aborted-message inclusion, doom-loop behavior, fork ordering, or model compaction input. |
+| Presentation siblings | Notices visible with collapsed Working before/after, after later successful turns, and in opened selected compact history; no fabricated Final/region counts. Preserve whole-message copy, part keys, granular-action restrictions, and no-body/title-only cases. |
+| Lifecycle and access | Normal/narrow 360px real-control rendering, wrapping and resources, meaningful automation labels, keyboard disclosure/copy/selection, off-bottom reading and bottom follow, detach/reattach/session retirement, ordinary mounted Zellij pane. |
+
+Tests must be deterministic application/protocol assertions, not LLM evaluations. Use scripted local provider responses with the **real repo-selected current-RID custom sidecar**, exercising processor → persisted ordinary parts → selected SSE/GET → Runtime → control. Source/fake-sidecar tests alone are insufficient. Use existing test clocks/provider retry hints where applicable; do not wait fifteen minutes or alter production retry policy for tests.
+
+QA routes, after source construction and local gitlink alignment:
+
+- Upstream focused processor/retry/model-message/fork/compaction tests; package-owned `bun typecheck` and required schema/client/SDK generation checks. Existing starting points: `test/session/processor-effect.test.ts`, `retry.test.ts`, `message-v2.test.ts`, and `messages-pagination.test.ts` in `packages/opencode`.
+- Focused Core/Runtime/Controls/SampleHost regressions, including `AcceptedPromptSessionErrorAddsSanitizedTerminalErrorAndUnblocksSubmission`, `BusyRunTerminalErrorSettlesStagedPromptWhenIncompleteAssistantSuppressesTerminalMessage`, reasoning lifecycle, and existing terminal-error-outside-Working tests.
+- `dotnet build OpenCodeAvalonia.sln -m:1` and `bash scripts/run-fast-tests.sh`.
+- Early exact-artifact proof through `bash scripts/run-slow-tests-with-sidecar.sh --filter "Risk=RuntimeSidecar"`; final `bash scripts/run-slow-tests-with-sidecar.sh` covers this shared change's runtime/rendering/scroll slow-risk paths. Reprove exact failed tests after repairs.
+- Headless/Skia inspection of actual rendered notices and segments through existing snapshot/test tooling; Windows visual confirmation remains a separate operator-owned check, not an automated launch from WSL.
+
+QA updates `docs/reference/control-contract.md`, `docs/reference/transcript-projection.md`, `docs/architecture/current-state.md`, relevant known-limitations/source-artifact records, and this ledger to actual implementation/proof. No plan language may preannounce the fix as present in the user's existing Windows v0.1 package. Rebuilding/deploying a Windows artifact and confirming the original environment is an operator handoff; Linux current-RID proof does not prove Windows deployment.
+
+## 7. Decisions for Review
+
+| ID / state | Adopted choice and rationale | Consequence / follow-up |
+| --- | --- | --- |
+| D1 — planned | Preserve retry strategy; improve transparency. Five remains the current producer's retry budget, not a UI constant or new limit. | Existing trigger/classifier/backoff owns behavior; exhaustion stops as before. Prove unchanged request counts and cancellation; no retry-policy setting added. |
+| D2 — planned | Separate visual attempt messages while retaining physical assistant/model-history identity. | Explicit user-visible change; preserve copy/actions/ordinals, semantic Final rules, region counts, and shared projection. |
+| D3 — planned | Extend and produce existing RetryPart, and normalize saved assistant error. Transient status cannot supply durable causes/budgets. | Narrow upstream public-schema change with generated/controlled consumer updates; no new event/store/migration. Existing stored missing facts remain unknown. |
+| D4 — planned | Reuse compact inline error/interruption treatment, outside collapsed Working, in Controls. | No shell-only solution, guessed icons, new input route, or inaccessible tooltip-only explanation; verify access and layout. |
+| D5 — planned | Distinguish scheduled retry, started attempt, exhausted/nonretryable failure, cancellation, and historical unknown. | Persist only necessary owner facts; no inference from clocks/tool labels/step-starts, automatic recovery, or retry of application POSTs. |
+
+No new timeout, numeric cap, layout breakpoint, alternate transport, or automatic recovery path is adopted. Existing error sanitization/length envelopes are reused, with truncation remaining a display limitation rather than lost error classification. Decisions are implemented at their owning producer/consumer boundary and reversible in code; no persistent data destruction is required.
+
+## 8. Flat done ledger
+
+- [x] Verify authority/base and allocate the task planning workspace.
+- [x] Save bootstrap before broad discovery; maintain only this active plan.
+- [x] Correlate the new screenshot without copying private transcript/configuration data.
+- [x] Obtain proportional local UI precedent and source consultation.
+- [x] Trace producer, ordinary persistence, live/history consumers, projection, protected contracts, and proof route.
+- [x] Adopt minimal design, scope/subtraction, foundation/QA split, and honest old-history behavior.
+- [x] Final plan-file hygiene and direct owner reconciliation.
+- [x] Explicit implementation authorization and complete first-pass producer → Core/Runtime → Controls foundation.
+- [x] Generate canonical client/SDK/OpenAPI surfaces and run focused compilation/type diagnostics.
+- [x] Commit local upstream source candidate and align parent gitlink/resolver/SidecarEnsure source pins.
+- [x] Record source-stage receipt, subtraction, generation provenance, and required QA Starting Issues.
+- [ ] QA tests/docs/current-RID artifact proof and local upstream-plus-parent handoff.
+- [ ] Operator Windows visual/deployment confirmation, if Windows outcome is claimed.
+
+Consultation receipts (evidence only, not independent plan review): upstream mechanism `review-ef6553f917c5`; UI precedent `review-59a661cab47c`. The primary adopted the existing-carrier, content-closure, cancellation, identity, and local-UI recommendations above; no competing child plan or review cycle was created.
+
+## 9. Manual Blocker And Bypass Ledger
+
+| Item | Status | Effect / owner action |
+| --- | --- | --- |
+| Planning blockers | none | Scope and necessary foundations are identified. |
+| Implementation authorization | passed | Explicit implementation assignment received; parent and component preflight match the recorded bases. |
+| Focused source diagnostics | passed | Controls/Core/Runtime and SidecarEnsure compile; upstream opencode/schema/client typechecks and owned generators pass. Exact commands and earlier repaired failures below. |
+| Application tests/current-RID sidecar/visual proof | not run | QA owns executable acceptance. No fast/slow suites, scripted/live providers, or UI launches were run by the source owner. |
+| Windows-native proof/deployment | not run | Operator-owned later; no PowerShell, Windows binaries, Windows CI, or app launch from WSL. |
+| Older retry history absent from storage | accepted limitation | Show known saved failure, not invented retry count/boundaries; no backfill from logs/timestamps. |
+| Exact connection-reset origin | unresolved, excluded | No claim that this UI repair fixes the provider/network duration boundary. |
+| Publication/integration/cleanup | not requested | Retain this worktree; a local-only upstream commit is not a later local-phase blocker. |
+| Bypasses | none | No Windows interop, fake completion, extra retries, live-profile mutations, or second transcript authority. |
+
+**Human Decisions:** none. Independent source review and QA acceptance: **not run**. Source owner reviewed substantial paths and complete task diffs. Runtime correctness and rendered UI proof: **not run**. The source candidate is intentionally local-only; publication, protected-root integration, and cleanup remain not requested.
+
+## 10. Next owner action
+
+**qa**, after primary source-readiness admission: inherit the exact source candidate/history in this worktree, start with section 6's processor socket-reset falsifier, finish regression tests/current docs and real selected-current-RID scripted-provider/control proof, then create only necessary additive finishing commits. Do not treat this receipt or compilation as product acceptance.
+
+## 11. Source-stage receipt (2026-10-08)
+
+### Candidate and foundation
+
+- Parent: `ai/retry-failure-ui-plan`, based on `968fadf12ee915325966e1815009ca30ae2ff39c`; the provisional parent source commit containing this receipt records the complete source foundation and exact gitlink. Final validated task commit belongs to QA.
+- Component: `upstream/opencode`, branch `retry-failure-ui`, commit `115a19ea867001b2e3da7aee5c807493f8227679`, directly descended from `b751f7c152e8a6cbf8fd171769ba5419d65531fb`. Clean and locally branch-reachable; no merge, publication, root update, or cleanup performed.
+- Producer: `packages/opencode/src/session/{processor,retry,message-v2}.ts` and `packages/schema/src/v1/session.ts`. Existing policy still owns five retries/backoff/classification. Ordinary RetryPart adds optional `maxRetries`, `time.scheduled`, `time.started`, and terminal `disposition`; its error uses the existing assistant error union without changing APIError. Interrupted text/reasoning closes before marker production. Actual retried operation entry records start. Last marker records exhaustion without a sixth marker. Cancellation surrounds the entire retry lifetime, including wait. Tool/snapshot cleanup remains final-only. Retry parts are transparent to aborted-reasoning admission and doom-loop inspection.
+- Runtime/Core: `OpenCodeContracts.cs`, `OpenCodeRuntimeSession.ProtocolParsing.cs`, `OpenCodeRuntimeSession.ChangeProjection.cs`, `OpenCodeRuntimeSession.cs`, and `OpenCodeTranscriptSemanticClassifier.cs`. One existing parser/reducer carries source retry identities and safe assistant failure on live/GET/selected/exact paths. Complete facts participate in equality/invalidation. Explicit failure prevents implicit success and semantic Final classification; completion plus canonical idle can settle. Source failure removes same-prompt presentation supplements. Actual retry status outranks generic thinking/tools but not operator interactions.
+- Controls: `OpenCodeControlViewModel.SemanticProjection.cs` segments source order using a Controls-only source/slice wrapper. Initial row retains the original id; subsequent row ids encode physical source and persisted marker identity. Physical body, source detail/action keys, reasoning/tool ordinals, semantic rows/counts, and body-free snapshots remain unchanged. Failure/retry sources bypass Working grouping. `OpenCodeMessageRenderState.cs` and existing AXAML notice blocks render selectable wrapping failure/count/outcome details and meaningful automation. One initial segment owns whole-source message copy; subsequent segments retain existing scoped-action permissions. Streaming Markdown uses visual segment slots while content actions retain physical source ids. Existing task/Todo projections unwrap slices without duplicated tool ownership. Failure does not create completion unread.
+- Resolver and SidecarEnsure pins both select `115a19ea867001b2e3da7aee5c807493f8227679`. No sidecar artifact was built or accepted in this source phase.
+
+### Actual subtraction
+
+Removed retry from Runtime's ignored protocol-only classification; removed provider-error raw JSON fallback and body/response traversal; replaced error-blind implicit-terminal handling and finish-only cleanup acknowledgement; removed retry's lower-priority status branch; broke across-retry Working/text grouping; removed superseded same-prompt synthetic terminal supplements when source failure exists. No wholesale subsystem, tool behavior, transport, or snapshot mechanism was replaced.
+
+### Diagnostics and operational provenance
+
+All Bun commands below used `PATH="$HOME/.bun/bin:$PATH"` after locating the existing native installation. No tool/global dependency installation occurred.
+
+| Command / location | Status | Evidence / limit |
+| --- | --- | --- |
+| `bun typecheck`, opencode package, first attempts | blocked | Bun absent from PATH, then installed Bun found but this worktree lacked `tsgo`. |
+| `bun install --frozen-lockfile`, upstream root | passed | Restored locked workspace dependencies; existing postinstall `fix-node-pty` and Husky prepare ran. Lockfile unchanged. |
+| `bun typecheck`, opencode package, before SDK regeneration | failed | Generated SDK RetryPart still accepted only APIError; resolved by owned generation, not hand edits. |
+| `bun run generate`, client package | passed | Both generated client trees unchanged; V1 is not promoted into current protocol. |
+| `bun packages/sdk/js/script/build.ts`, upstream root | passed | Canonical SDK generator and its compilation; changed V2 compatibility RetryPart types. |
+| `bun script/generate.ts`, upstream root | passed | Canonical SDK/OpenAPI generation plus repository formatter. Updated `packages/sdk/openapi.json`. Formatter also reflowed four existing test files (below). |
+| `bun typecheck`, opencode package after final generation | passed | No TypeScript errors. |
+| `bun typecheck`, schema package | passed | No TypeScript errors. |
+| `bun typecheck`, client package | passed | No TypeScript errors. |
+| `dotnet build src/OpenCodeAvalonia.Controls/OpenCodeAvalonia.Controls.csproj -m:1 --nologo`, first source diagnostic | failed | New static parser called session-owned sanitizer; corrected parser ownership to instance methods. |
+| Same Controls project build with `--no-restore`, final source | passed | Includes Core/Runtime and AXAML; zero warnings/errors. |
+| `dotnet build tools/OpenCodeAvalonia.SidecarEnsure/OpenCodeAvalonia.SidecarEnsure.csproj -m:1 --nologo` | passed | Zero warnings/errors; this compiles the tool, does not run SidecarEnsure. |
+| `git diff --check`, parent/component; source conflict-marker scan | passed | Source hygiene only. |
+| Upstream/application fast/slow tests, real current-RID scripted provider, visual/accessibility proof | not run | Required QA work, not waived. |
+
+Generator-owned test deltas are formatting-only in `packages/opencode/test/patched-dependencies.test.ts`, `test/session/compaction.test.ts`, `test/session/prompt.test.ts`, and `test/tool/task.test.ts`. Complete diffs were inspected and preserved in the upstream commit. No semantic tests were authored or run. QA owns reconciliation. No user documentation was proactively changed; section 6 identifies required QA docs updates. Component commit ran without bypass; no pre-commit body was configured beyond installed Husky dispatch.
+
+### Required QA Starting Issues
+
+1. Start with the section 6 processor two-attempt socket-reset case, then exhaustion (six requests/five markers), retryable non-API error, and cancellation during backoff/stream. Prove finalization-before-marker ordering, unchanged request contents/tool identities, model-history neutrality, and terminal marker plus Assistant.error persistence. Compilation is not Effect scheduling/cancellation proof.
+2. Exercise real GET/live/reattach/exact/selected-history convergence: failure without body or finish, nested `error.data.message`, canonical idle/submission readiness, source-over-supplement deduplication, no stale Thinking, and safe redaction. Include existing error tests named in section 6. Review malformed retry numeric types within existing strict protocol validation; focused source parsing is not malformed-input proof.
+3. Render retry followed by success and exhaustion before/after a later Final and within recalled history. Confirm separate rails, notices outside Working, no invented semantic Final/count, full-source copy on one owner, scoped actions with original source ids, title-only reasoning, completion-only marker updates, and stopped/cancelled distinctions. Reconcile old test assertions that expected retry parts to be discarded or failures to be implicit success.
+4. Prove streaming Markdown acceptance/retirement for visual attempt slots, focus/disclosure keys, off-bottom anchors and bottom follow, narrow 360px wrapping, automation, and ordinary mounted Zellij. Review exact source-ordinal/text-coalescing expectations and nested disclosure preservation under live replacements. No manual/UI result is claimed.
+5. Build and validate the exact selected current-RID sidecar through the prescribed QA helper; update source-pin fixtures and docs to the local candidate. Generator formatting is not regression coverage. Windows deployment/visual confirmation remains operator-owned.
+
+### Decision candidates and remaining scope
+
+- **used:** D1–D5 source mechanisms as described above; primary retains adoption/acceptance ownership.
+- **used:** persisted notices use factual past wording (`was scheduled; start not recorded` until explicit `started`) rather than inferring active retry from session busy, elapsed time, or an old marker. Existing live retry status supplies current activity. This avoids resurrecting incomplete old attempts on a new turn.
+- **used:** source/slice wrappers are ephemeral Controls presentation only; no second store/API/service/transport or new timeout/limit.
+- **Blockers:** none for source readiness. **Human Decisions:** none. **Outstanding substantial source scope:** none. Tests/docs/artifact/manual proof remain required QA work, not accepted defects or optional expansion.
+
+Expansion options, not current obligations: investigate/fix the network cutoff if request-level evidence becomes available; add user-configurable retry policy only if explicitly requested; add broader theme support only under a separate current UI requirement.

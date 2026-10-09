@@ -9407,7 +9407,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         var completed = info.TryGetProperty("time", out var time)
                         && time.ValueKind == JsonValueKind.Object
                         && time.TryGetProperty("completed", out _);
-        var terminalFinish = GetOptionalString(info, "finish") is { Length: > 0 };
+        var terminalFinish = GetOptionalString(info, "finish") is { Length: > 0 }
+            || ParseMessageFailure(info) is not null;
         if (_terminalPhase == RuntimeTerminalPhase.ProcessorErrorPending && completed && terminalFinish)
         {
             _terminalPhase = RuntimeTerminalPhase.CleanupCommitted;
@@ -9501,7 +9502,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             return detail;
         }
 
-        foreach (var propertyName in new[] { "status", "data", "body", "response" })
+        foreach (var propertyName in new[] { "status", "data" })
         {
             if (properties.TryGetProperty(propertyName, out var nested)
                 && TryExtractPromptErrorText(nested, out var nestedText))
@@ -9510,7 +9511,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             }
         }
 
-        return properties.GetRawText();
+        return "The provider request failed.";
     }
 
     private static string? TryExtractPromptErrorText(JsonElement element, string propertyName)
@@ -9533,7 +9534,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 text = element.GetString() ?? string.Empty;
                 return !string.IsNullOrWhiteSpace(text);
             case JsonValueKind.Object:
-                foreach (var propertyName in new[] { "detail", "message", "error", "reason", "cause" })
+                foreach (var propertyName in new[] { "message", "data", "detail", "error", "reason", "cause" })
                 {
                     if (TryExtractPromptErrorText(element, propertyName) is { } nested
                         && !string.IsNullOrWhiteSpace(nested))
@@ -9543,8 +9544,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     }
                 }
 
-                text = element.GetRawText();
-                return true;
+                return false;
             case JsonValueKind.Array:
                 var values = element.EnumerateArray()
                     .Select(item => TryExtractPromptErrorText(item, out var itemText) ? itemText : null)
@@ -11238,7 +11238,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private static bool IsProtocolOnlyMessagePartType(string? partType)
     {
-        return partType is "agent" or "patch" or "retry" or "snapshot" or "step-start";
+        return partType is "agent" or "patch" or "snapshot" or "step-start";
     }
 
     private async Task<(
@@ -14303,6 +14303,12 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             statusText = pendingApproval ? "Waiting for approval" : "Waiting for input";
             stateReason = pendingApproval ? "pending-approval" : "pending-question";
         }
+        else if (retry)
+        {
+            nextState = OpenCodeSessionState.Running;
+            statusText = $"Retrying (attempt {retryAttempt.GetValueOrDefault()})";
+            stateReason = "retry";
+        }
         else if (activeTool)
         {
             nextState = OpenCodeSessionState.WaitingForTool;
@@ -14326,15 +14332,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             nextState = OpenCodeSessionState.Cancelling;
             statusText = "Cancelling...";
             stateReason = "cancelling-upstream-busy";
-        }
-        else if (retry)
-        {
-            var attempt = retryAttempt.GetValueOrDefault();
-            nextState = OpenCodeSessionState.Running;
-            statusText = string.IsNullOrWhiteSpace(_retryMessage)
-                ? $"Retrying (attempt {attempt})"
-                : $"Retrying (attempt {attempt}): {_retryMessage}";
-            stateReason = "retry";
         }
         else if (_upstreamBusy)
         {
@@ -14660,6 +14657,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private static bool IsTerminalAssistantTurnMessage(OpenCodeMessage message)
     {
+        if (message.Metadata.Failure is not null)
+        {
+            return message.Metadata.CompletedAt is not null;
+        }
         var finishReason = NormalizeToken(message.Metadata.FinishReason);
         if (finishReason is "stop" or "endturn" or "end_turn" or "complete" or "completed" or "done" or "error" or "failed" or "interrupted" or "cancelled" or "canceled")
         {
@@ -14674,6 +14675,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private static bool IsImplicitTerminalAssistantTurnMessage(OpenCodeMessage message)
     {
         return message.Role == OpenCodeMessageRole.Assistant
+               && message.Metadata.Failure is null
                && string.IsNullOrWhiteSpace(NormalizeToken(message.Metadata.FinishReason))
                && message.Parts.Any(part => part is OpenCodeTextMessagePart or OpenCodeReasoningMessagePart)
                && !message.Parts.OfType<OpenCodeToolMessagePart>().Any();
@@ -17347,6 +17349,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
     private void RebuildCombinedState(bool activeSessionDeleted = false)
     {
         var visibleLiveMessages = GetVisibleLiveMessages(_liveMessages);
+        var failedPromptIds = visibleLiveMessages.Where(static message => message.Metadata.Failure is not null)
+            .Select(static message => message.Metadata.ParentMessageId).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        _localPresentationMessages = _localPresentationMessages.Where(message =>
+            !TryGetRuntimeTerminalPromptMessageId(message, out var promptId) || !failedPromptIds.Contains(promptId)).ToArray();
         var visibleMessages = _localPresentationMessages.Count == 0
             ? visibleLiveMessages
             : visibleLiveMessages.Concat(_localPresentationMessages).ToReadOnly();

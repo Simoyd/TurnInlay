@@ -390,7 +390,8 @@ public sealed partial class OpenCodeRuntimeSession
             message.Metadata.ParentMessageId,
             message.Metadata.FinishReason,
             message.Metadata.CompletedAt,
-            message.Metadata.IsSummaryMessage),
+            message.Metadata.IsSummaryMessage,
+            message.Metadata.Failure),
         ProjectValues(
             message.Diagnostics,
             static diagnostic => new RuntimeDiagnosticItemProjection(diagnostic.Key, diagnostic.Value)),
@@ -398,6 +399,7 @@ public sealed partial class OpenCodeRuntimeSession
 
     private static RuntimeMessagePartProjection ProjectMessagePart(OpenCodeMessagePart part) => part switch
     {
+        OpenCodeRetryMessagePart retry => new RuntimeMessagePartProjection(RuntimeMessagePartKind.Retry, Retry: retry),
         OpenCodeTextMessagePart text => new RuntimeMessagePartProjection(
             RuntimeMessagePartKind.Text,
             text.Text,
@@ -750,7 +752,8 @@ public sealed partial class OpenCodeRuntimeSession
         string? ParentMessageId,
         string? FinishReason,
         DateTimeOffset? CompletedAt,
-        bool IsSummaryMessage);
+        bool IsSummaryMessage,
+        OpenCodeMessageFailure? Failure);
 
     private readonly record struct RuntimeDiagnosticItemProjection(string Key, string Value);
 
@@ -807,6 +810,7 @@ public sealed partial class OpenCodeRuntimeSession
 
     private enum RuntimeMessagePartKind
     {
+        Retry,
         Text,
         Reasoning,
         Compaction,
@@ -833,7 +837,8 @@ public sealed partial class OpenCodeRuntimeSession
         RuntimeStringMapProjection StringMap = default,
         RuntimeToolDisplayProjection? ToolDisplay = null,
         RuntimeToolPresentationFactsProjection? ToolFacts = null,
-        RuntimeSessionReferenceProjection? SessionReference = null);
+        RuntimeSessionReferenceProjection? SessionReference = null,
+        OpenCodeRetryMessagePart? Retry = null);
 
     private readonly record struct RuntimeMessageProjection(
         string Id,

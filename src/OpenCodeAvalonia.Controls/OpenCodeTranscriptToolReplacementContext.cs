@@ -194,6 +194,11 @@ internal sealed class OpenCodeTranscriptToolReplacementContext
 
     private static IEnumerable<OpenCodeMessage> EnumerateMessageDepthFirst(OpenCodeMessage message)
     {
+        if (message.Parts.FirstOrDefault() is OpenCodeRetrySegmentMessagePart segment)
+        {
+            yield return segment.Source with { Parts = segment.Source.Parts.Skip(segment.Start).Take(segment.End - segment.Start).ToArray() };
+            yield break;
+        }
         yield return message;
         foreach (var part in message.Parts)
         {

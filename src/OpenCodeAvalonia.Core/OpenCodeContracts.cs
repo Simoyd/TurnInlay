@@ -947,11 +947,27 @@ public sealed record OpenCodeMessageMetadata(OpenCodeModelSelection? Model, stri
     public DateTimeOffset? CompletedAt { get; init; }
 
     public bool IsSummaryMessage { get; init; }
+
+    public OpenCodeMessageFailure? Failure { get; init; }
 }
+
+public sealed record OpenCodeMessageFailure(string Category, string Reason, bool IsInterrupted, int? StatusCode = null);
+
+public enum OpenCodeRetryDisposition { Completed, Exhausted, Stopped, Interrupted }
+
+public sealed record OpenCodeRetryMessagePart(
+    string SourcePartId,
+    int Attempt,
+    int? MaxRetries,
+    OpenCodeMessageFailure Failure,
+    DateTimeOffset? ScheduledAt,
+    DateTimeOffset? StartedAt,
+    OpenCodeRetryDisposition? Disposition) : OpenCodeMessagePart;
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
 [JsonDerivedType(typeof(OpenCodeTextMessagePart), "text")]
 [JsonDerivedType(typeof(OpenCodeReasoningMessagePart), "reasoning")]
+[JsonDerivedType(typeof(OpenCodeRetryMessagePart), "retry")]
 [JsonDerivedType(typeof(OpenCodeCompactionMessagePart), "compaction")]
 [JsonDerivedType(typeof(OpenCodeFileMessagePart), "file")]
 [JsonDerivedType(typeof(OpenCodeToolMessagePart), "tool")]

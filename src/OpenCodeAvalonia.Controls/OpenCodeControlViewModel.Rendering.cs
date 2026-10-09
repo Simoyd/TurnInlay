@@ -173,10 +173,9 @@ internal sealed partial class OpenCodeControlViewModel
         OpenCodeMessageViewItem message,
         OpenCodeStreamingMarkdownRenderAvailableEventArgs args)
     {
-        var blockKey = OpenCodeTranscriptProjectionKeys.CreateTextBlockKey(args.MessageId, args.BlockOrdinal);
         return message.Blocks.Any(block =>
             block.IsText
-            && string.Equals(block.Key, blockKey, StringComparison.Ordinal)
+            && string.Equals(block.Key, OpenCodeTranscriptProjectionKeys.CreateTextBlockKey(block.MessageId, args.BlockOrdinal), StringComparison.Ordinal)
             && string.Equals(block.TextForCopy, args.Markdown, StringComparison.Ordinal));
     }
 
@@ -275,10 +274,15 @@ internal sealed partial class OpenCodeControlViewModel
 
     private static long EstimateMessageRenderBytes(OpenCodeMessage message)
     {
+        if (message.Parts.FirstOrDefault() is OpenCodeRetrySegmentMessagePart segment)
+        {
+            return EstimateMessageRenderBytes(segment.Source);
+        }
         var textUnits = message.Id.Length + message.Parts.Sum(static part => part switch
         {
             OpenCodeTextMessagePart text => text.Text.Length,
             OpenCodeReasoningMessagePart reasoning => reasoning.Text.Length,
+            OpenCodeRetryMessagePart retry => retry.Failure.Reason.Length,
             OpenCodeFileMessagePart file => file.Target.Length + file.MimeType.Length + (file.FileName?.Length ?? 0),
             OpenCodeToolMessagePart tool => tool.ToolName.Length + (tool.Title?.Length ?? 0) + (tool.Summary?.Length ?? 0)
                                                 + (tool.ErrorText?.Length ?? 0) + (tool.Input?.Length ?? 0),

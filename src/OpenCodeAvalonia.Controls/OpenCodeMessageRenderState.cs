@@ -261,6 +261,23 @@ internal sealed class OpenCodeMessageRenderState
                 null);
         }
 
+        var visualMessageId = message.Id;
+        var segment = message.Parts.OfType<OpenCodeRetrySegmentMessagePart>().FirstOrDefault();
+        var source = segment?.Source ?? message;
+        var prefix = segment is null ? Array.Empty<OpenCodeMessagePart>() : source.Parts.Take(segment.Start).ToArray();
+        var isLastSegment = segment is null || segment.End == source.Parts.Count
+            && !(source.Parts.LastOrDefault() is OpenCodeRetryMessagePart { StartedAt: not null } lastRetry
+                 && segment.Preceding?.SourcePartId != lastRetry.SourcePartId);
+        if (segment is not null)
+        {
+            message = source with
+            {
+                Parts = source.Parts.Skip(segment.Start).Take(segment.End - segment.Start).ToArray(),
+                Metadata = source.Metadata with { Failure = isLastSegment ? source.Metadata.Failure : null },
+                AvailableActions = segment.Start == 0 ? source.AvailableActions : OpenCodeMessageActionAvailability.None,
+            };
+        }
+
         var textSegments = message.Parts
             .OfType<OpenCodeTextMessagePart>()
             .Select(part => part.Text)
@@ -274,12 +291,17 @@ internal sealed class OpenCodeMessageRenderState
         var files = new List<OpenCodeExternalTargetViewItem>();
         var blocks = new List<OpenCodeTranscriptBlockViewItem>();
         var pendingTextParts = new List<OpenCodeTextMessagePart>();
-        var textBlockOrdinal = 0;
-        var reasoningOrdinal = 0;
-        var toolOrdinal = 0;
-        var compactionOrdinal = 0;
-        var fileOrdinal = 0;
-        var generatedContextOrdinal = 0;
+        var textBlockOrdinal = segment?.Start ?? 0;
+        var reasoningOrdinal = prefix.OfType<OpenCodeReasoningMessagePart>().Count();
+        var toolOrdinal = prefix.OfType<OpenCodeToolMessagePart>().Count();
+        var compactionOrdinal = prefix.OfType<OpenCodeCompactionMessagePart>().Count();
+        var fileOrdinal = prefix.OfType<OpenCodeFileMessagePart>().Count();
+        var generatedContextOrdinal = prefix.OfType<OpenCodeTextMessagePart>().Count(ShouldCollapseGeneratedContext);
+
+        if (segment?.Preceding is { } preceding)
+        {
+            blocks.Add(OpenCodeTranscriptBlockViewItem.CreateProtocolNotice(message.Id, RetryLabel(preceding)));
+        }
 
         void FlushPendingTextParts()
         {
@@ -297,7 +319,7 @@ internal sealed class OpenCodeMessageRenderState
             }
 
             var rendered = formattedAsMarkdown
-                ? getMarkdownParseResult(new OpenCodeMarkdownRenderRequest(message.Id, textBlockOrdinal, text)).Bind(message.Id)
+                ? getMarkdownParseResult(new OpenCodeMarkdownRenderRequest(visualMessageId, textBlockOrdinal, text)).Bind(message.Id)
                 : [OpenCodeTextBlockViewItem.CreateParagraph(message.Id, text)];
             if (!options.AllowGranularActions)
             {
@@ -311,6 +333,15 @@ internal sealed class OpenCodeMessageRenderState
         {
             switch (part)
             {
+                case OpenCodeRetryMessagePart retry:
+                    FlushPendingTextParts();
+                    var retryState = retry.StartedAt is not null ? "started"
+                        : retry.Disposition == OpenCodeRetryDisposition.Interrupted ? "cancelled before starting"
+                        : "was scheduled; start not recorded";
+                    blocks.Add(OpenCodeTranscriptBlockViewItem.CreateProviderNotice(message.Id,
+                        OpenCodeTranscriptProjectionKeys.CreateRetrySegmentId(message.Id, retry.SourcePartId) + ":notice",
+                        $"Attempt failed — {RetryLabel(retry)} {retryState}", retry.Failure.Reason));
+                    break;
                 case OpenCodeTextMessagePart textPart when !string.IsNullOrWhiteSpace(textPart.Text):
                     if (TryGetRuntimeTerminalPromptKind(textPart, out var terminalKind))
                     {
@@ -386,6 +417,17 @@ internal sealed class OpenCodeMessageRenderState
 
         FlushPendingTextParts();
 
+        if (message.Metadata.Failure is { } failure)
+        {
+            var exhausted = source.Parts.OfType<OpenCodeRetryMessagePart>().LastOrDefault() is
+                { Disposition: OpenCodeRetryDisposition.Exhausted } terminalRetry ? terminalRetry : null;
+            var title = failure.IsInterrupted ? "Interrupted — stopped"
+                : exhausted is not null ? $"Prompt failed — stopped after {exhausted.Attempt} retries"
+                : "Prompt failed — stopped";
+            blocks.Add(OpenCodeTranscriptBlockViewItem.CreateProviderNotice(message.Id, message.Id + ":failure",
+                title, failure.Reason + (exhausted is not null ? " No automatic retries remain." : string.Empty), failure.IsInterrupted));
+        }
+
         if (blocks.Count == 0 && message.Role == OpenCodeMessageRole.Assistant && !suppressEmptyAssistantNotice)
         {
             blocks.Add(OpenCodeTranscriptBlockViewItem.CreateProtocolNotice(message.Id, EmptyProtocolAssistantNoticeText));
@@ -419,14 +461,23 @@ internal sealed class OpenCodeMessageRenderState
             files.ToArray(),
             diagnosticItems,
             actions,
-            string.Join(Environment.NewLine, textSegments.Concat(reasoningSegments)),
+            segment is null ? string.Join(Environment.NewLine, textSegments.Concat(reasoningSegments))
+                : string.Join(Environment.NewLine, source.Parts.Select(part => part switch
+                {
+                    OpenCodeTextMessagePart text => text.Text,
+                    OpenCodeReasoningMessagePart reasoning => reasoning.Text,
+                    _ => null,
+                }).Where(static text => !string.IsNullOrWhiteSpace(text))),
             primaryExternalTarget,
             message.Metadata.IsSummaryMessage,
             DetermineCanHostPendingPromptActivityIndicator(message),
             options.QueuedUserMessageIds.Contains(message.Id),
             false,
-            CreateTurnFooterText(message, options));
+            isLastSegment && message.Metadata.Failure is null ? CreateTurnFooterText(message, options) : null);
     }
+
+    private static string RetryLabel(OpenCodeRetryMessagePart retry) => retry.MaxRetries is { } maximum
+        ? $"Retry {retry.Attempt} of {maximum}" : $"Retry {retry.Attempt}";
 
     private static bool DetermineCanHostPendingPromptActivityIndicator(OpenCodeMessage message)
     {
@@ -621,6 +672,7 @@ internal sealed class OpenCodeMessageRenderState
         bool suppressEmptySummaryNotices = false)
     {
         return messages
+            .SelectMany(OpenCodeControlViewModel.ProjectRetryAttempts)
             .Select(message => CreateNestedMessageViewItem(
                 message,
                 options,
@@ -662,6 +714,7 @@ internal sealed class OpenCodeMessageRenderState
         hash.Add(message.Metadata.IsSummaryMessage);
         hash.Add(message.Metadata.Agent, StringComparer.Ordinal);
         hash.Add(message.Metadata.FinishReason, StringComparer.Ordinal);
+        hash.Add(message.Metadata.Failure);
         hash.Add(message.Metadata.CompletedAt?.UtcTicks ?? 0L);
         hash.Add(message.Metadata.Model?.ProviderId, StringComparer.Ordinal);
         hash.Add(message.Metadata.Model?.ModelId, StringComparer.Ordinal);
@@ -682,6 +735,15 @@ internal sealed class OpenCodeMessageRenderState
         {
             switch (part)
             {
+                case OpenCodeRetrySegmentMessagePart segment:
+                    hash.Add(segment.Start);
+                    hash.Add(segment.End);
+                    hash.Add(segment.Preceding);
+                    hash.Add(ComputeFingerprint(segment.Source, options, suppressEmptyAssistantNotice, useStreamingMarkdown));
+                    break;
+                case OpenCodeRetryMessagePart retry:
+                    hash.Add(retry);
+                    break;
                 case OpenCodeTextMessagePart text:
                     hash.Add(1);
                     hash.Add(text.Text, StringComparer.Ordinal);

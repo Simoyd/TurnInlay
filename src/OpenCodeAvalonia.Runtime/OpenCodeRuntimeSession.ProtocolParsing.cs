@@ -968,6 +968,7 @@ public sealed partial class OpenCodeRuntimeSession
                 FinishReason = finishReason,
                 CompletedAt = ParseOptionalTime(info, "completed", "completedAt", "timeCompleted"),
                 IsSummaryMessage = GetOptionalBoolean(info, "summary") ?? false,
+                Failure = ParseMessageFailure(info),
             },
             new ReadOnlyCollection<OpenCodeDiagnosticItem>(diagnostics),
             actions);
@@ -980,12 +981,33 @@ public sealed partial class OpenCodeRuntimeSession
         return !string.IsNullOrWhiteSpace(partId) && !string.IsNullOrWhiteSpace(messageId);
     }
 
-    private static bool TryParseMessagePart(JsonElement part, OpenCodeTextFormat defaultTextFormat, string? sourceMessageId, out OpenCodeMessagePart messagePart)
+    private bool TryParseMessagePart(JsonElement part, OpenCodeTextFormat defaultTextFormat, string? sourceMessageId, out OpenCodeMessagePart messagePart)
     {
         messagePart = null!;
         var type = GetOptionalString(part, "type");
         switch (type)
         {
+            case "retry":
+                if (GetOptionalString(part, "id") is not { Length: > 0 } retryId
+                    || !part.TryGetProperty("attempt", out var attemptValue)
+                    || !attemptValue.TryGetInt32(out var attempt)
+                    || ParseMessageFailure(part) is not { } failure)
+                {
+                    return false;
+                }
+                messagePart = new OpenCodeRetryMessagePart(
+                    retryId, attempt,
+                    part.TryGetProperty("maxRetries", out var budget) && budget.TryGetInt32(out var maxRetries) ? maxRetries : null,
+                    failure, ParseReasoningTime(part, "scheduled"), ParseReasoningTime(part, "started"),
+                    GetOptionalString(part, "disposition") switch
+                    {
+                        "completed" => OpenCodeRetryDisposition.Completed,
+                        "exhausted" => OpenCodeRetryDisposition.Exhausted,
+                        "stopped" => OpenCodeRetryDisposition.Stopped,
+                        "interrupted" => OpenCodeRetryDisposition.Interrupted,
+                        _ => null,
+                    });
+                return true;
             case "text":
                 messagePart = new OpenCodeTextMessagePart(
                     GetOptionalString(part, "text") ?? string.Empty,
@@ -1045,6 +1067,30 @@ public sealed partial class OpenCodeRuntimeSession
     private static OpenCodeTextFormat GetDefaultTextFormat(OpenCodeMessageRole role)
     {
         return role == OpenCodeMessageRole.Assistant ? OpenCodeTextFormat.Markdown : OpenCodeTextFormat.PlainText;
+    }
+
+    private OpenCodeMessageFailure? ParseMessageFailure(JsonElement owner)
+    {
+        if (!owner.TryGetProperty("error", out var error) || error.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        var category = GetOptionalString(error, "name") switch
+        {
+            "APIError" => "APIError",
+            "MessageAbortedError" => "MessageAbortedError",
+            "ProviderAuthError" => "ProviderAuthError",
+            "ContextOverflowError" => "ContextOverflowError",
+            "ContentFilterError" => "ContentFilterError",
+            "MessageOutputLengthError" => "MessageOutputLengthError",
+            "StructuredOutputError" => "StructuredOutputError",
+            _ => "UnknownError",
+        };
+        var reason = TryExtractPromptErrorText(error, out var text) ? text : "The provider request failed.";
+        int? statusCode = error.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object
+            && data.TryGetProperty("statusCode", out var code) && code.TryGetInt32(out var number) ? number : null;
+        return new OpenCodeMessageFailure(category, NormalizeRuntimeOwnedErrorText(reason), category == "MessageAbortedError", statusCode);
     }
 
     private static OpenCodeTextFormat ParseTextFormat(JsonElement part, OpenCodeTextFormat defaultFormat)

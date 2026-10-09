@@ -410,6 +410,7 @@ public partial class OpenCodeControl
     private static bool IsCompletedAssistantTurnMessage(OpenCodeMessage message)
     {
         return IsAssistantTurnMessage(message)
+            && message.Metadata.Failure is null
             && (message.Metadata.CompletedAt is not null
                 || OpenCodeMessageRenderState.IsAcceptedTerminalFinish(message.Metadata.FinishReason));
     }

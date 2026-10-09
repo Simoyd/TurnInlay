@@ -341,6 +341,7 @@ internal static class OpenCodeTranscriptSemanticClassifier
 
     private static bool IsTerminal(OpenCodeMessage message)
     {
+        if (message.Metadata.Failure is not null) return false;
         if (string.IsNullOrWhiteSpace(message.Metadata.FinishReason))
         {
             return false;

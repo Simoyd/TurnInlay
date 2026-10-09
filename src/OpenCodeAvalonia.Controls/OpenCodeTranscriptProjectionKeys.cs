@@ -16,6 +16,9 @@ internal static class OpenCodeTranscriptProjectionKeys
     public const string CopyToolOutputAction = "copy-tool-output";
     public const string CopyToolErrorAction = "copy-tool-error";
 
+    public static string CreateRetrySegmentId(string messageId, string markerId) =>
+        $"oca-attempt:v1:{EncodeComponent(messageId)}.{EncodeComponent(markerId)}";
+
     public static string CreateWorkingMessageId(string workId, string spanId)
     {
         return $"{SyntheticWorkingMessagePrefix}v2:{EncodeComponent(workId)}.{EncodeComponent(spanId)}";

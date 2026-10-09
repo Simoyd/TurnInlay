@@ -417,16 +417,16 @@
                           </Border>
                         </StackPanel>
 
-                        <Border x:Name="PromptErrorBlock" IsVisible="{Binding IsPromptError}" Padding="{DynamicResource OpenCodeControlTranscriptDetailBubblePadding}" Background="{StaticResource OpenCodeControlToolErrorBackgroundBrush}" BorderBrush="{StaticResource OpenCodeControlErrorStrokeBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptBubbleCornerRadius}" automation:AutomationProperties.Name="Prompt result error">
+                        <Border x:Name="PromptErrorBlock" IsVisible="{Binding IsPromptError}" Padding="{DynamicResource OpenCodeControlTranscriptDetailBubblePadding}" Background="{StaticResource OpenCodeControlToolErrorBackgroundBrush}" BorderBrush="{StaticResource OpenCodeControlErrorStrokeBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptBubbleCornerRadius}" automation:AutomationProperties.Name="{Binding NoticeAutomationText}">
                           <StackPanel Spacing="{DynamicResource OpenCodeControlTranscriptDetailRowGap}">
-                            <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource OpenCodeControlErrorTextBrush}" Text="Prompt failed" />
+                            <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource OpenCodeControlErrorTextBrush}" Text="{Binding NoticeTitle}" TextWrapping="Wrap" />
                             <SelectableTextBlock Classes="transcriptSelectableHitArea" FontSize="13" Foreground="{StaticResource OpenCodeControlErrorTextBrush}" Text="{Binding TerminalNoticeText}" TextWrapping="Wrap" />
                           </StackPanel>
                         </Border>
 
-                        <Border x:Name="PromptInterruptedBlock" IsVisible="{Binding IsPromptInterrupted}" Padding="{DynamicResource OpenCodeControlTranscriptDetailBubblePadding}" Background="{StaticResource OpenCodeControlInfoCardBackgroundBrush}" BorderBrush="#32445C" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptBubbleCornerRadius}" automation:AutomationProperties.Name="Interrupted prompt result">
+                        <Border x:Name="PromptInterruptedBlock" IsVisible="{Binding IsPromptInterrupted}" Padding="{DynamicResource OpenCodeControlTranscriptDetailBubblePadding}" Background="{StaticResource OpenCodeControlInfoCardBackgroundBrush}" BorderBrush="#32445C" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptBubbleCornerRadius}" automation:AutomationProperties.Name="{Binding NoticeAutomationText}">
                           <StackPanel Spacing="{DynamicResource OpenCodeControlTranscriptDetailRowGap}">
-                            <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="Interrupted" />
+                            <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding NoticeTitle}" TextWrapping="Wrap" />
                             <SelectableTextBlock Classes="transcriptSelectableHitArea" FontSize="13" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding TerminalNoticeText}" TextWrapping="Wrap" />
                           </StackPanel>
                         </Border>

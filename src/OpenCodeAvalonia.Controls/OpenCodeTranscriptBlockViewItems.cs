@@ -33,7 +33,8 @@ internal sealed class OpenCodeTranscriptBlockViewItem
         OpenCodeExternalTargetViewItem? file,
         bool hostsMessageActionCluster,
         bool allowsGranularActions = true,
-        bool isPassiveContinuation = false)
+        bool isPassiveContinuation = false,
+        string? noticeTitle = null)
     {
         Key = key;
         MessageId = messageId;
@@ -52,6 +53,7 @@ internal sealed class OpenCodeTranscriptBlockViewItem
         HostsMessageActionCluster = hostsMessageActionCluster;
         AllowsGranularActions = allowsGranularActions;
         IsPassiveContinuation = isPassiveContinuation;
+        NoticeTitle = noticeTitle ?? (kind == OpenCodeTranscriptBlockKind.PromptInterrupted ? "Interrupted" : "Prompt failed");
     }
     public string Key { get; }
     public string MessageId { get; }
@@ -85,6 +87,8 @@ internal sealed class OpenCodeTranscriptBlockViewItem
     public bool IsPromptInterrupted => Kind == OpenCodeTranscriptBlockKind.PromptInterrupted;
     public string ProtocolNoticeText => TextBlocks.Count > 0 ? TextBlocks[0].DisplayText : string.Empty;
     public string TerminalNoticeText => TextBlocks.Count > 0 ? TextBlocks[0].DisplayText : string.Empty;
+    public string NoticeTitle { get; }
+    public string NoticeAutomationText => $"{NoticeTitle}. {TerminalNoticeText}";
     public bool CanCopyText => (IsText || IsGeneratedContext) && !string.IsNullOrWhiteSpace(TextForCopy);
     public OpenCodeTranscriptBlockViewItem WithMessageActionClusterHost()
     {
@@ -92,7 +96,7 @@ internal sealed class OpenCodeTranscriptBlockViewItem
         {
             return this;
         }
-        return new OpenCodeTranscriptBlockViewItem(Key, MessageId, Kind, TextBlocks, TextForCopy, Working, CompactionSummary, GeneratedContext, Reasoning, Tool, Compaction, ChildSession, File, true, AllowsGranularActions, IsPassiveContinuation);
+        return new OpenCodeTranscriptBlockViewItem(Key, MessageId, Kind, TextBlocks, TextForCopy, Working, CompactionSummary, GeneratedContext, Reasoning, Tool, Compaction, ChildSession, File, true, AllowsGranularActions, IsPassiveContinuation, NoticeTitle);
     }
     public static OpenCodeTranscriptBlockViewItem CreateWorking(string workId, OpenCodeWorkingSpanViewItem working)
     {
@@ -142,12 +146,22 @@ internal sealed class OpenCodeTranscriptBlockViewItem
     {
         return new OpenCodeTranscriptBlockViewItem($"{OpenCodeTranscriptProjectionKeys.CreateTextBlockKey(messageId, ordinal)}:prompt-error", messageId, OpenCodeTranscriptBlockKind.PromptError, [OpenCodeTextBlockViewItem.CreateParagraph(messageId, text)], text, null, null, null, null, null, null, null, null, false);
     }
+    public static OpenCodeTranscriptBlockViewItem CreateProviderNotice(string messageId, string key, string title, string text, bool interrupted = false)
+    {
+        return new OpenCodeTranscriptBlockViewItem(key, messageId,
+            interrupted ? OpenCodeTranscriptBlockKind.PromptInterrupted : OpenCodeTranscriptBlockKind.PromptError,
+            [OpenCodeTextBlockViewItem.CreateParagraph(messageId, text)], text,
+            null, null, null, null, null, null, null, null, false, noticeTitle: title);
+    }
     public static OpenCodeTranscriptBlockViewItem CreatePromptInterrupted(string messageId, int ordinal, string text)
     {
         return new OpenCodeTranscriptBlockViewItem($"{OpenCodeTranscriptProjectionKeys.CreateTextBlockKey(messageId, ordinal)}:prompt-interrupted", messageId, OpenCodeTranscriptBlockKind.PromptInterrupted, [OpenCodeTextBlockViewItem.CreateParagraph(messageId, text)], text, null, null, null, null, null, null, null, null, false);
     }
 }
 internal sealed record OpenCodeWorkingSpanMessagePart(IReadOnlyList<OpenCodeMessage> Messages) : OpenCodeMessagePart;
+// Ephemeral projection only: source identity and ordinals stay with the physical message.
+internal sealed record OpenCodeRetrySegmentMessagePart(
+    OpenCodeMessage Source, int Start, int End, OpenCodeRetryMessagePart? Preceding) : OpenCodeMessagePart;
 internal sealed record OpenCodeCompactionSummaryMessagePart(
     string SummaryPreview,
     OpenCodeCompactionRegionDescriptor? Descriptor) : OpenCodeMessagePart;

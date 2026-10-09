@@ -2045,7 +2045,10 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
                 return null;
             }
 
-            return candidate.Parts.OfType<OpenCodeTextMessagePart>().Any(static part => part.Format == OpenCodeTextFormat.Markdown && !string.IsNullOrWhiteSpace(part.Text))
+            var parts = candidate.Parts.FirstOrDefault() is OpenCodeRetrySegmentMessagePart segment
+                ? segment.Source.Parts.Skip(segment.Start).Take(segment.End - segment.Start)
+                : candidate.Parts;
+            return parts.OfType<OpenCodeTextMessagePart>().Any(static part => part.Format == OpenCodeTextFormat.Markdown && !string.IsNullOrWhiteSpace(part.Text))
                 ? candidate.Id
                 : null;
         }

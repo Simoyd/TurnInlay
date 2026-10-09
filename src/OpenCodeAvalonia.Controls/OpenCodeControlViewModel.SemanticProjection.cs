@@ -16,7 +16,7 @@ internal sealed partial class OpenCodeControlViewModel
             .Where(static row => row.Kind == OpenCodeTranscriptSemanticRowKind.Final)
             .Select(static row => row.Message.Id)
             .Concat(session.Messages
-                .Where(static message => OpenCodeMessageRenderState.IsAcceptedTerminalFinish(message.Metadata.FinishReason))
+                .Where(static message => message.Metadata.Failure is null && OpenCodeMessageRenderState.IsAcceptedTerminalFinish(message.Metadata.FinishReason))
                 .Select(static message => message.Id))
             .ToHashSet(StringComparer.Ordinal);
     }
@@ -27,7 +27,7 @@ internal sealed partial class OpenCodeControlViewModel
     {
         if (session is not IOpenCodeTranscriptHistorySession historySession)
         {
-            return source;
+            return source.SelectMany(ProjectRetryAttempts).ToArray();
         }
 
         var representedMessageIds = historySession.TranscriptBaseline.CurrentRows
@@ -62,6 +62,14 @@ internal sealed partial class OpenCodeControlViewModel
                 promptStableId = row.StableId;
             }
 
+            // A source-owned failure or retry boundary is never hidden in Working.
+            if (HasProviderNotice(row.Message))
+            {
+                projected.AddRange(ProjectRetryAttempts(row.Message with { Id = row.StableId }));
+                if (row.Kind == OpenCodeTranscriptSemanticRowKind.Final) promptStableId = null;
+                continue;
+            }
+
             if (row.Kind != OpenCodeTranscriptSemanticRowKind.Working)
             {
                 projected.Add(row.Message with { Id = row.StableId });
@@ -87,6 +95,7 @@ internal sealed partial class OpenCodeControlViewModel
             var children = new List<OpenCodeMessage> { row.Message };
             while (index + 1 < rows.Count
                    && rows[index + 1] is { Kind: OpenCodeTranscriptSemanticRowKind.Working } next
+                   && !HasProviderNotice(next.Message)
                    && (groupWorkingByPrompt
                        ? OpenCodeTerminalBoundedTranscriptProjector.HasVisibleWork(next.Message)
                        : string.Equals(next.SourceMessageId ?? next.StableId, ownerId, StringComparison.Ordinal)))
@@ -102,6 +111,38 @@ internal sealed partial class OpenCodeControlViewModel
         }
 
         return projected;
+    }
+
+    private static bool HasProviderNotice(OpenCodeMessage message) =>
+        message.Metadata.Failure is not null || message.Parts.OfType<OpenCodeRetryMessagePart>().Any();
+
+    internal static IEnumerable<OpenCodeMessage> ProjectRetryAttempts(OpenCodeMessage message)
+    {
+        if (!message.Parts.OfType<OpenCodeRetryMessagePart>().Any())
+        {
+            yield return message;
+            yield break;
+        }
+
+        var start = 0;
+        OpenCodeRetryMessagePart? preceding = null;
+        for (var index = 0; index < message.Parts.Count; index++)
+        {
+            if (message.Parts[index] is not OpenCodeRetryMessagePart retry) continue;
+            yield return Segment(index + 1);
+            start = index + 1;
+            preceding = retry;
+        }
+        // A scheduled, cancelled retry is not an attempt that actually started.
+        if (start < message.Parts.Count || preceding?.StartedAt is not null)
+            yield return Segment(message.Parts.Count);
+
+        OpenCodeMessage Segment(int end) => message with
+        {
+            Id = preceding is null ? message.Id : OpenCodeTranscriptProjectionKeys.CreateRetrySegmentId(message.Id, preceding.SourcePartId),
+            Parts = [new OpenCodeRetrySegmentMessagePart(message, start, end, preceding)],
+            AvailableActions = preceding is null ? message.AvailableActions : OpenCodeMessageActionAvailability.None,
+        };
     }
 
     internal static IReadOnlySet<string> GetProjectionPresentationOwnerIds(IOpenCodeSession session)
