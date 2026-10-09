@@ -1,6 +1,6 @@
 # Retry and failure transcript clarity
 
-Date: 2026-10-08. Status: **SOURCE READY — QA pending**. Explicit user authorization: “ok implement”; sole sequential source owner in the assigned worktree. This is first-pass production source readiness, not runtime or product acceptance.
+Date: 2026-10-08. Status: **QA IN PROGRESS**. Explicit user authorization: “ok implement”, then “qa”; the implementation coordinator admitted the complete first-pass foundation after source review. This is not runtime or product acceptance.
 
 ## 1. Outcome and scope
 
@@ -138,11 +138,11 @@ QA updates `docs/reference/control-contract.md`, `docs/reference/transcript-proj
 
 | ID / state | Adopted choice and rationale | Consequence / follow-up |
 | --- | --- | --- |
-| D1 — planned | Preserve retry strategy; improve transparency. Five remains the current producer's retry budget, not a UI constant or new limit. | Existing trigger/classifier/backoff owns behavior; exhaustion stops as before. Prove unchanged request counts and cancellation; no retry-policy setting added. |
-| D2 — planned | Separate visual attempt messages while retaining physical assistant/model-history identity. | Explicit user-visible change; preserve copy/actions/ordinals, semantic Final rules, region counts, and shared projection. |
-| D3 — planned | Extend and produce existing RetryPart, and normalize saved assistant error. Transient status cannot supply durable causes/budgets. | Narrow upstream public-schema change with generated/controlled consumer updates; no new event/store/migration. Existing stored missing facts remain unknown. |
-| D4 — planned | Reuse compact inline error/interruption treatment, outside collapsed Working, in Controls. | No shell-only solution, guessed icons, new input route, or inaccessible tooltip-only explanation; verify access and layout. |
-| D5 — planned | Distinguish scheduled retry, started attempt, exhausted/nonretryable failure, cancellation, and historical unknown. | Persist only necessary owner facts; no inference from clocks/tool labels/step-starts, automatic recovery, or retry of application POSTs. |
+| D1 — used | Preserve retry strategy; improve transparency. Five remains the current producer's retry budget, not a UI constant or new limit. | Existing trigger/classifier/backoff owns behavior; exhaustion stops as before. QA must prove unchanged request counts and cancellation; no retry-policy setting added. |
+| D2 — used | Separate visual attempt messages while retaining physical assistant/model-history identity. | Ephemeral Controls source/slice wrappers implement the visual split; QA must prove copy/actions/ordinals, semantic Final rules, region counts, and shared projection. |
+| D3 — used | Extend and produce existing RetryPart, and normalize saved assistant error. Transient status cannot supply durable causes/budgets. | Narrow upstream public-schema change with generated/controlled consumer updates; no new event/store/migration. Existing stored missing facts remain unknown. |
+| D4 — used | Reuse compact inline error/interruption treatment, outside collapsed Working, in Controls. | No shell-only solution, guessed icons, new input route, or inaccessible tooltip-only explanation; rendered/accessibility proof remains QA work. |
+| D5 — used | Distinguish scheduled retry, started attempt, exhausted/nonretryable failure, cancellation, and historical unknown. | Persisted notices use factual past wording until explicit start; current status supplies activity. No inference from clocks/tool labels/step-starts, automatic recovery, or retry of application POSTs. |
 
 No new timeout, numeric cap, layout breakpoint, alternate transport, or automatic recovery path is adopted. Existing error sanitization/length envelopes are reused, with truncation remaining a display limitation rather than lost error classification. Decisions are implemented at their owning producer/consumer boundary and reversible in code; no persistent data destruction is required.
 
@@ -159,6 +159,7 @@ No new timeout, numeric cap, layout breakpoint, alternate transport, or automati
 - [x] Generate canonical client/SDK/OpenAPI surfaces and run focused compilation/type diagnostics.
 - [x] Commit local upstream source candidate and align parent gitlink/resolver/SidecarEnsure source pins.
 - [x] Record source-stage receipt, subtraction, generation provenance, and required QA Starting Issues.
+- [x] Coordinator admits the complete foundation after coarse independent source-readiness review; no major gap found.
 - [ ] QA tests/docs/current-RID artifact proof and local upstream-plus-parent handoff.
 - [ ] Operator Windows visual/deployment confirmation, if Windows outcome is claimed.
 
@@ -178,11 +179,11 @@ Consultation receipts (evidence only, not independent plan review): upstream mec
 | Publication/integration/cleanup | not requested | Retain this worktree; a local-only upstream commit is not a later local-phase blocker. |
 | Bypasses | none | No Windows interop, fake completion, extra retries, live-profile mutations, or second transcript authority. |
 
-**Human Decisions:** none. Independent source review and QA acceptance: **not run**. Source owner reviewed substantial paths and complete task diffs. Runtime correctness and rendered UI proof: **not run**. The source candidate is intentionally local-only; publication, protected-root integration, and cleanup remain not requested.
+**Human Decisions:** none. Independent implementation-foundation source review: **passed**; QA acceptance, runtime correctness, and rendered UI proof: **not run**. The source candidate is intentionally local-only; publication, protected-root integration, and cleanup remain not requested.
 
 ## 10. Next owner action
 
-**qa**, after primary source-readiness admission: inherit the exact source candidate/history in this worktree, start with section 6's processor socket-reset falsifier, finish regression tests/current docs and real selected-current-RID scripted-provider/control proof, then create only necessary additive finishing commits. Do not treat this receipt or compilation as product acceptance.
+Switch primary to **@qa**: inherit the exact source candidate/history in this worktree plus the coordinator's plan-only handoff update, start with section 6's processor socket-reset falsifier, finish regression tests/current docs and real selected-current-RID scripted-provider/control proof, then create only necessary additive finishing commits. Do not treat this receipt or compilation as product acceptance.
 
 ## 11. Source-stage receipt (2026-10-08)
 
@@ -237,4 +238,24 @@ Generator-owned test deltas are formatting-only in `packages/opencode/test/patch
 - **used:** source/slice wrappers are ephemeral Controls presentation only; no second store/API/service/transport or new timeout/limit.
 - **Blockers:** none for source readiness. **Human Decisions:** none. **Outstanding substantial source scope:** none. Tests/docs/artifact/manual proof remain required QA work, not accepted defects or optional expansion.
 
+## 12. Coordinator source admission
+
+- Authoritative source candidate: parent `455c8d4e6745c7f284d89395b94f40a4215e37c4` on `ai/retry-failure-ui-plan`, selecting component `115a19ea867001b2e3da7aee5c807493f8227679` on `retry-failure-ui`. Both source trees were clean at the admission preflight; this coordinator update changes only the plan and is left for QA's additive finishing commit.
+- `IMPLEMENTATION-REVIEW` receipt `review-5235fd86d4e0` traced the complete producer/persistence/GET-event/Runtime/control/mounted-host foundation and returned **FOUNDATION PRESENT**, with no major omission or prerequisite. This was a read-only source review, not an executable QA pass.
+- Primary adopts D1–D5 as used, including the source/slice presentation wrapper and honest historical scheduling wording. No new scope, limit, alternate path, or human decision is added.
+- Required QA Starting Issues are section 11's five groups: producer scheduling/cancellation and request neutrality; live/history/error/state convergence; rendered segmentation/identity; Markdown/focus/scroll/narrow/accessibility behavior; exact selected-sidecar proof, fixtures, generated formatting reconciliation, and current docs. Review adds no major repair pass.
+- Source readiness: **READY_FOR_QA**. Unmet source prerequisites: none. Tests, sidecar artifact execution, and rendered/Windows proof: **not run**. Preserve both provisional source commits; no automatic QA, publication, root integration, or cleanup follows this handoff.
+
 Expansion options, not current obligations: investigate/fix the network cutoff if request-level evidence becomes available; add user-configurable retry policy only if explicitly requested; add broader theme support only under a separate current UI requirement.
+
+## 13. Sequential QA receipt (in progress)
+
+- Ownership preflight matched parent `455c8d4e6745c7f284d89395b94f40a4215e37c4` and clean component `115a19ea867001b2e3da7aee5c807493f8227679`; preserved the coordinator's plan-only update. No delegation or unrelated-root integration.
+- Earliest existing processor suite: **passed**, 33 tests. Strengthened socket-reset test initially **failed** because the HTTP fixture destroyed the socket before the consumer necessarily received content. The fixture now honors a test-only consumed-delta gate before reset. Exact rerun: **passed**. A subsequent full processor run **failed** once on persisted reasoning order (`two`, `one`); exact rerun and later 5-file and 8-file suites **passed**. Added full scripted-part assertion diagnostics; intermittent ordering remains to investigate rather than silently waive.
+- New producer assertions cover closed partial reasoning/text before marker, distinct resumed parts, unchanged HTTP request, GET order, six attempts/five markers, exhaustion versus nonretryable stop after the same count, backoff cancellation without start/request, non-API retry identity, and provider-message transparency for aborted reasoning-only content.
+- Final focused upstream command: `bun test test/session/processor-effect.test.ts test/session/retry.test.ts test/session/message-v2.test.ts test/session/messages-pagination.test.ts test/session/compaction.test.ts test/patched-dependencies.test.ts test/session/prompt.test.ts test/tool/task.test.ts`: **passed**, 385 passed / 2 skipped / 0 failed (96.13s). Package `bun typecheck`: **passed**. These are source tests, not artifact proof.
+- Inspected and retained the inherited generator formatting in all four named tests; no semantic regression coverage claimed from formatting. New component additive test commit: `e57332abfda981d5ff561ae988e66d15c7d2e421`. No production/schema changes in this correction; inherited generated surfaces remain unchanged.
+- Named Runtime error regressions: **passed**, 2 tests, via canonical fast helper with focused filter and sidecar build disabled (focused in-process proof only).
+- Early RuntimeSidecar route: **blocked** at provisioning because the component test edits were still dirty. No sidecar test executed and no bypass used. Component is now committed; parent candidate aligns gitlink and both pins before rerunning the exact helper.
+- Remaining: Runtime strict numeric/error/live-history tests and repairs; Controls rendered/identity/lifecycle/scroll/history/Zellij proof; scripted-provider exact artifact retry/failure/reattach proof; owning current docs and source-pin fixtures; canonical build/fast/all-slow and final local handoff.
+- Decision candidates: **used**, test-only retry hints and consumed-delta synchronization; production retry policy unchanged. Blockers/human decisions: none beyond unfinished proof and the ordering observation above. Publication/integration/cleanup not requested; Windows proof not run.
