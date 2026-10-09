@@ -1,6 +1,6 @@
 # Retry and failure transcript clarity
 
-Date: 2026-10-08. Status: **QA INCOMPLETE — causal investigation checkpoint**. Explicit user authorization: “ok implement”, then “qa”; the implementation coordinator admitted the complete first-pass foundation after source review. Directed acceptance coverage, exact current-RID, build, fast and cumulative slow checks now pass. Intermittent liveness/order observations are not yet causally resolved; actual host clock reversals are demonstrated (section 14). Passing later runs are not a fix or product acceptance.
+Date: 2026-10-08. Status: **BLOCKED — current-host ordered-attempt/later-turn acceptance only**. Explicit user authorization: “ok implement”, then “qa”; the complete first-pass foundation is admitted, with no broad source-foundation blocker. Directed coverage, exact current-RID, build, fast and cumulative slow checks **passed** and remain current. The primary adopts operator-owned Linux/WSL QA host realtime stabilization followed by targeted reproof, not an inherited ordering-architecture repair or a waiver of the observed marker-order failure. Section 15 records the current acceptance disposition; sections 11–14 retain historical receipts, not superseding action requirements.
 
 ## 1. Outcome and scope
 
@@ -143,8 +143,9 @@ QA updates `docs/reference/control-contract.md`, `docs/reference/transcript-proj
 | D3 — used | Extend and produce existing RetryPart, and normalize saved assistant error. Transient status cannot supply durable causes/budgets. | Narrow upstream public-schema change with generated/controlled consumer updates; no new event/store/migration. Existing stored missing facts remain unknown. |
 | D4 — used | Reuse compact inline error/interruption treatment, outside collapsed Working, in Controls. | No shell-only solution, guessed icons, new input route, or inaccessible tooltip-only explanation; rendered/accessibility proof remains QA work. |
 | D5 — used | Distinguish scheduled retry, started attempt, exhausted/nonretryable failure, cancellation, and historical unknown. | Persisted notices use factual past wording until explicit start; current status supplies activity. No inference from clocks/tool labels/step-starts, automatic recovery, or retry of application POSTs. |
+| D6 — used | Do not expand this UI-transparency task into inherited identifier/message-order repair. Actual backward realtime and marker misordering block only current-host ordered-attempt/later-turn acceptance. | Operator stabilizes Linux/WSL QA host realtime; QA then reproves the four named targets in section 10 for primary acceptance. No clock workaround, new cap, broad-suite repetition, or requirement to conclusively attribute every historical failure. Backward-clock tolerance needs separate authorization. |
 
-No new timeout, numeric cap, layout breakpoint, alternate transport, or automatic recovery path is adopted. Existing error sanitization/length envelopes are reused, with truncation remaining a display limitation rather than lost error classification. Decisions are implemented at their owning producer/consumer boundary and reversible in code; no persistent data destruction is required.
+The primary also adopts the routine QA strict positive ordinal/coherent optional budget parsing, existing sanitized cause display, and test-only consumed-delta/status synchronization and failure diagnostics recorded in sections 13–14. These refine D1–D5 without changing retry policy. No new timeout, numeric cap, layout breakpoint, alternate transport, or automatic recovery path is adopted. Existing error sanitization/length envelopes are reused, with truncation remaining a display limitation rather than lost error classification. D1–D5 remain reversible source choices; D6 is an acceptance/scope disposition, not a new product guard or compatibility promise. No persistent data destruction is required.
 
 ## 8. Flat done ledger
 
@@ -162,8 +163,10 @@ No new timeout, numeric cap, layout breakpoint, alternate transport, or automati
 - [x] Coordinator admits the complete foundation after coarse independent source-readiness review; no major gap found.
 - [x] Add focused producer, numeric/error reduction, rendered retry/history/Markdown/scroll, mounted Zellij, and real-current-RID scripted-provider tests; update owning current docs/pins.
 - [x] Finish marker-specific doom-loop/fork, selected-region convergence, disclosure keyboard/focus/selection/copy coverage and current build/fast/all-slow/RuntimeSidecar proof.
-- [ ] Resolve intermittent next-turn liveness/order observations; observed host clock reversals remain an investigation prerequisite, not a product fix.
-- [ ] Final complete QA upstream-plus-parent handoff (partial checkpoints do not satisfy this item).
+- [x] Preserve complete local source/test/docs history and current passing cumulative proof at parent `9d9a80b328675897afe388c93a262b12f9786b6d`, component `86706faf99be0d88087172eb833a4a652208ee80`.
+- [x] Primary adopts D1–D6 and bounded acceptance disposition; reconcile current docs/ledgers in the additive docs checkpoint (section 15).
+- [ ] Operator stabilizes Linux/WSL QA host realtime; QA reproves the original processor ordering case, retry theory and two named sibling smoke cases under stable realtime.
+- [ ] Primary final QA acceptance and accepted local handoff after targeted reproof; no requirement to explain every historical failure or repeat unchanged broad suites.
 - [ ] Operator Windows visual/deployment confirmation, if Windows outcome is claimed.
 
 Consultation receipts (evidence only, not independent plan review): upstream mechanism `review-ef6553f917c5`; UI precedent `review-59a661cab47c`. The primary adopted the existing-carrier, content-closure, cancellation, identity, and local-UI recommendations above; no competing child plan or review cycle was created.
@@ -176,21 +179,30 @@ Consultation receipts (evidence only, not independent plan review): upstream mec
 | Implementation authorization | passed | Explicit implementation assignment received; parent and component preflight match the recorded bases. |
 | Focused source diagnostics | passed | Controls/Core/Runtime and SidecarEnsure compile; upstream opencode/schema/client typechecks and owned generators pass. Exact commands and earlier repaired failures below. |
 | Focused application/current-RID/visual proof | passed | QA results and limits are in section 13; source owner ran none. No paid/external provider or interactive app launch. |
-| Cumulative slow proof | passed | Current section 14 run: 64/64 within unchanged 360-second route deadline. Earlier failures/timeouts remain in section 13; the passing route does not establish causal resolution. |
-| Liveness/order investigation | blocked | Host realtime repeatedly steps backward about 2.6–2.7 seconds; actual ascending IDs reverse across a sampled step. One new artifact run showed marker order `[2,3,4,5,1]`. No canonical failing next-turn tuple yet attributes the three earlier liveness observations. Operator-owned clock investigation/stability is the smallest recommendation before further targeted attribution; no machine fix or clock/ID workaround authorized here. |
+| Cumulative proof | passed | Section 14: upstream 402 passed / 2 skipped; fast 2,601 passed / 8 skipped; all-slow 64 passed; RuntimeSidecar 79 passed; build/typecheck and normal/narrow rendered/mounted Zellij proof retained. No code/test changes stale that evidence. Earlier failures/timeouts remain historical; current suites are not failed or missing. |
+| Current-host ordered-attempt/later-turn acceptance | blocked | Actual realtime reversals of about 2.6–2.7 seconds roughly every 32 seconds can reverse IDs; an artifact run observed marker order `[2,3,4,5,1]`. Inherited ordering provenance is not a waiver. Operator stabilizes Linux/WSL QA host realtime, then QA runs section 10's targeted reproof. Earlier later-turn/Task failures are not all canonically attributed; no single-cause resolution or speculative Runner repair is claimed. |
 | Windows-native proof/deployment | not run | Operator-owned later; no PowerShell, Windows binaries, Windows CI, or app launch from WSL. |
 | Older retry history absent from storage | accepted limitation | Show known saved failure, not invented retry count/boundaries; no backfill from logs/timestamps. |
 | Exact connection-reset origin | unresolved, excluded | No claim that this UI repair fixes the provider/network duration boundary. |
 | Publication/integration/cleanup | not requested | Retain this worktree; a local-only upstream commit is not a later local-phase blocker. |
 | Bypasses | none | No Windows interop, fake completion, extra retries, live-profile mutations, or second transcript authority. |
 
-**Human Decisions:** none. Independent implementation-foundation source review: **passed**; final QA acceptance: **not run**. Focused proof does not establish whole-outcome completion. The candidate is intentionally local-only; publication, protected-root integration, and cleanup remain not requested.
+**Human Decisions:** none for existing scope. Independent implementation-foundation source review: **passed**; final QA acceptance: **blocked** only as above. The primary's section 15 disposition retains the foundation and passing proof without asserting whole-outcome completion. The candidate is intentionally local-only; publication, protected-root integration, and cleanup remain not requested.
 
 ## 10. Next owner action
 
-Primary reviews section 14's completed coverage/proof and remaining investigation limit. Investigate/stabilize host realtime in an operator-owned context before more timing-sensitive attribution; then run the three named exact smoke paths, retaining the enriched canonical tuple on any failure. Do not repeat broad suites to erase prior observations or speculate about Runner idle failure. Preserve all inherited commits; no implementation bounce, architecture replacement, publication, root integration, or cleanup is indicated. Final acceptance remains with the primary.
+Operator stabilizes realtime on the Linux/WSL QA host; this is not a diagnosis of the original Windows approximately 15-minute provider reset. Then QA obtains stable-host targeted evidence for:
+
+1. Upstream `test/session/processor-effect.test.ts`: `session.processor effect tests reset reasoning state across retries` (the original persisted-order assertion).
+2. `CustomSidecarRetryFactsSurviveLiveGetAndReattach` (all four retained outcomes, including ordered exhaustion markers and next independent prompt).
+3. `CustomSidecarArtifactProvesExactTaskReceiptResumeIsolationAndPagination`.
+4. `CustomSidecarArtifactStopsFourExternalReadsAndAdvancesLaterRequests`.
+
+Use the existing canonical sidecar-aware helper for the three artifact targets and retain failure-only sanitized canonical evidence if a failure recurs. Primary then decides acceptance. Current broad suites remain applicable where code is unchanged: do not repeat them merely for green or require conclusive explanation of every historical failure. No clock manipulation, tolerance cap, identifier workaround, speculative `Runner.onIdle` repair, architecture replacement, publication, root integration, or cleanup is authorized. Windows UI/deployment remains separately operator-owned and **not run**.
 
 ## 11. Source-stage receipt (2026-10-08)
+
+Historical source-stage receipt; current proof and acceptance disposition are in sections 14–15.
 
 ### Candidate and foundation
 
@@ -245,6 +257,8 @@ Generator-owned test deltas are formatting-only in `packages/opencode/test/patch
 
 ## 12. Coordinator source admission
 
+Historical source admission; its unrun QA items are superseded by sections 14–15, not current missing proof.
+
 - Authoritative source candidate: parent `455c8d4e6745c7f284d89395b94f40a4215e37c4` on `ai/retry-failure-ui-plan`, selecting component `115a19ea867001b2e3da7aee5c807493f8227679` on `retry-failure-ui`. Both source trees were clean at the admission preflight; this coordinator update changes only the plan and is left for QA's additive finishing commit.
 - `IMPLEMENTATION-REVIEW` receipt `review-5235fd86d4e0` traced the complete producer/persistence/GET-event/Runtime/control/mounted-host foundation and returned **FOUNDATION PRESENT**, with no major omission or prerequisite. This was a read-only source review, not an executable QA pass.
 - Primary adopts D1–D5 as used, including the source/slice presentation wrapper and honest historical scheduling wording. No new scope, limit, alternate path, or human decision is added.
@@ -254,6 +268,8 @@ Generator-owned test deltas are formatting-only in `packages/opencode/test/patch
 Expansion options, not current obligations: investigate/fix the network cutoff if request-level evidence becomes available; add user-configurable retry policy only if explicitly requested; add broader theme support only under a separate current UI requirement.
 
 ## 13. Sequential QA receipt (partial; 2026-10-08 assignment, execution crossed UTC midnight)
+
+Historical partial receipt retained unchanged below. Section 14 supersedes its cumulative/coverage gaps; sections 10 and 15 supersede its next actions and blocker disposition without erasing failures.
 
 - Ownership preflight matched parent `455c8d4e6745c7f284d89395b94f40a4215e37c4` and clean component `115a19ea867001b2e3da7aee5c807493f8227679`; preserved the coordinator's plan-only update. No delegation or unrelated-root integration.
 - Earliest existing processor suite: **passed**, 33 tests. Strengthened socket-reset test initially **failed** because the HTTP fixture destroyed the socket before the consumer necessarily received content. The fixture now honors a test-only consumed-delta gate before reset. Exact rerun: **passed**. A subsequent full processor run **failed** once on persisted reasoning order (`two`, `one`); exact rerun and later 5-file and 8-file suites **passed**. Added full scripted-part assertion diagnostics; intermittent ordering remains to investigate rather than silently waive.
@@ -297,6 +313,8 @@ Expansion options, not current obligations: investigate/fix the network cutoff i
 
 ## 14. Sequential continuation evidence
 
+Historical continuation receipt and current cumulative results retained below. Section 15 supersedes its proposed routing with the primary's adopted bounded disposition; complete causal attribution is not an added acceptance requirement.
+
 - Custody verified at clean parent `5c0a4fb08daa8b6d7dfd833ef8aeca048fe54138` and clean component `e57332abfda981d5ff561ae988e66d15c7d2e421`; prior owners terminal per assignment. No delegation, allocation, integration, or publication.
 - Enriched the retry smoke's failure-only diagnostic with canonical IDs/parents/times/completion/error category, upstream status, Runtime order, and classified title/initial/next provider counts. Diagnostic failure preserves the original assertion; no bodies/auth/config are emitted. Exact four-case artifact falsifier **passed** (4/4, 21s), then the targeted retry plus two sibling liveness scenarios **passed** (6/6, 30s). Neither passing rerun establishes a liveness fix.
 - Marker-specific doom-loop and fork-order/remapped-owner tests added: exact tests **passed** (2/2), then both source files **passed** (54/54), opencode `bun typecheck` **passed**. Initial doom-loop fixture omitted the Permission service from exposed layer outputs; fixed the fixture and immediately reproved. No producer changes.
@@ -325,3 +343,14 @@ No production/test changes followed those final cumulative runs. Current owning 
 Local handoff is the additive parent commit containing this section, descended from `9eb8895a7`, on `ai/retry-failure-ui-plan` in the same retained worktree. Parent/component diff hygiene **passed**, no unresolved conflicts, current-doc stale-pin/conflict scans clear, and the changed tests/docs contain no credentials/private transcript data or generated artifacts. Component stays clean at `86706faf99be0d88087172eb833a4a652208ee80`. This is an **INCOMPLETE** QA handoff, not `COMPLETE-CANDIDATE`; all completed task-owned edits are included, ignored artifacts remain local, and no worker is intentionally left running.
 
 **Decision candidates:** **used** — failure-only sanitized canonical/provider classification diagnostics and directed tests through existing seams; **proposed** — operator-owned host clock stabilization before further causal attribution. **Remaining blocker:** liveness/order investigation is unresolved despite passing current suites; clock instability demonstrably violates the ordering assumption and must not be papered over. **Major-gap Human Decisions:** none. **Publication:** not requested, not a local-phase blocker. **Next action:** primary reviews this incomplete but durably checkpointed result and routes the host prerequisite; then targeted QA captures canonical ordering/admission/Runner state if failures persist under stable realtime. Do not declare complete acceptance from the green cumulative runs alone.
+
+## 15. Primary acceptance disposition and docs checkpoint
+
+- **Authority and custody:** primary `@qa` adopted the disposition in the bounded final docs/ledger assignment. Previous writers and investigator are terminal. Docs-only ownership preflight found clean parent `9d9a80b328675897afe388c93a262b12f9786b6d` on `ai/retry-failure-ui-plan` and clean component `86706faf99be0d88087172eb833a4a652208ee80` on `retry-failure-ui` in section 2's retained worktree. This additive parent docs commit preserves all source/test history, gitlink/pins and ignored proof artifacts; no component mutation or cleanup.
+- **Adopted decisions:** D1–D5 and routine numeric/safe-cause/test synchronization refinements stand; D6 selects operator host-clock stabilization then targeted reproof. No new workflow policy, product mechanism, threshold, bypass or broad source-foundation blocker. Final product QA acceptance is **blocked** only for current-host ordered-attempt/later-turn reliability, not for missing cumulative commands or unpublished local commits.
+- **Independent source/history consultation:** `review-92fa7c1c8179`, read-only and terminal, compared parent base `968fadf12ee915325966e1815009ca30ae2ff39c` / component base `b751f7c152e8a6cbf8fd171769ba5419d65531fb` with this candidate. Both identifier generators, prompt `Date.now` creation, timestamp-first message comparator, part-ID order, `modelTurn` selection, Runner/lifecycle/session/status and Runtime Windowing ordering were byte-identical/unchanged. The task adds informational markers consumed in that existing canonical order and the required presentation. No new independent ordering defect was found in this narrow scope; this is not global absence proof or new executable validation.
+- **Evidence and limit:** section 14's actual captured-time probes establish reachable inherited ID/model-turn vulnerability: after a backward step, a later user can sort before the previous final and lose the model-turn target. The actual artifact marker sequence `[2,3,4,5,1]` is a failed feature assertion, not merely a hypothetical environment concern. Runtime/Controls retain canonical part order, so misordering can scramble attempt segments and choose the wrong last-marker exhaustion wording. Baseline provenance supports separate follow-up scope but does not waive current-host failure. Earlier later-turn/Task failures are not all canonically attributed; neither all-stall causation nor a single-cause fix is claimed.
+- **Proof freshness:** section 14's upstream 402 passed / 2 skipped, fast 2,601 passed / 8 skipped, all-slow 64 passed, RuntimeSidecar 79 passed, build/typecheck, and retained normal/narrow snapshots and mounted Zellij checks remain **passed** on unchanged source/tests. No product test, runtime repetition, clock probe/manipulation or app launch is part of this docs checkpoint. Product build/tests for this docs-only delta: **not applicable**. Windows UI/deployment: **not run**, separately operator-owned; Linux clock evidence does not explain the original Windows provider-reset duration.
+- **Remaining action:** section 10's stable-host targeted reproof, then primary acceptance. No human decision is required for existing scope. Backward-clock tolerance is an optional separately authorized expansion, not unfinished implementation here. No unchanged broad-suite rerun or exhaustive historical attribution is required.
+- **Docs checkpoint scope:** only this plan, `docs/architecture/current-state.md` and `docs/reference/alpha-status-and-known-limitations.md`; terminal subtraction **none**. Direct reconciliation, diff hygiene/conflict/stale-acceptance scans and local commit complete the docs checkpoint, not product QA acceptance. Publication/protected-root integration/cleanup remain **not requested**.
+- **Docs validation:** direct review against the primary assignment, complete docs-delta/scope/sensitive-content review, `git diff --check`, unresolved-conflict checks and targeted stale-acceptance scans **passed**. Historical unmet-proof and investigation wording in sections 11–14 is deliberately retained with explicit supersession pointers; it is not a current blocker inventory. No product/test/configuration or gitlink/pin change; no Markdown-only tests. The local handoff is the additive three-document commit containing this receipt, descended from `9d9a80b328675897afe388c93a262b12f9786b6d`.
