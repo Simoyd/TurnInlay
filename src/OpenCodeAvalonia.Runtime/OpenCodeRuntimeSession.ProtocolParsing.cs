@@ -990,14 +990,17 @@ public sealed partial class OpenCodeRuntimeSession
             case "retry":
                 if (GetOptionalString(part, "id") is not { Length: > 0 } retryId
                     || !part.TryGetProperty("attempt", out var attemptValue)
+                    || attemptValue.ValueKind != JsonValueKind.Number
                     || !attemptValue.TryGetInt32(out var attempt)
+                    || attempt <= 0
                     || ParseMessageFailure(part) is not { } failure)
                 {
                     return false;
                 }
                 messagePart = new OpenCodeRetryMessagePart(
                     retryId, attempt,
-                    part.TryGetProperty("maxRetries", out var budget) && budget.TryGetInt32(out var maxRetries) ? maxRetries : null,
+                    part.TryGetProperty("maxRetries", out var budget) && budget.ValueKind == JsonValueKind.Number
+                        && budget.TryGetInt32(out var maxRetries) && maxRetries >= attempt ? maxRetries : null,
                     failure, ParseReasoningTime(part, "scheduled"), ParseReasoningTime(part, "started"),
                     GetOptionalString(part, "disposition") switch
                     {
@@ -1089,7 +1092,8 @@ public sealed partial class OpenCodeRuntimeSession
         };
         var reason = TryExtractPromptErrorText(error, out var text) ? text : "The provider request failed.";
         int? statusCode = error.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object
-            && data.TryGetProperty("statusCode", out var code) && code.TryGetInt32(out var number) ? number : null;
+            && data.TryGetProperty("statusCode", out var code) && code.ValueKind == JsonValueKind.Number
+            && code.TryGetInt32(out var number) ? number : null;
         return new OpenCodeMessageFailure(category, NormalizeRuntimeOwnedErrorText(reason), category == "MessageAbortedError", statusCode);
     }
 

@@ -14307,6 +14307,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         {
             nextState = OpenCodeSessionState.Running;
             statusText = $"Retrying (attempt {retryAttempt.GetValueOrDefault()})";
+            if (!string.IsNullOrWhiteSpace(_retryMessage))
+                statusText += $": {NormalizeRuntimeOwnedErrorText(_retryMessage)}";
             stateReason = "retry";
         }
         else if (activeTool)

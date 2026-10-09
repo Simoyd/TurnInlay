@@ -590,7 +590,7 @@ public sealed class OpenCodeTranscriptSemanticClassifierTests
     {
         var method = typeof(OpenCodeRuntimeSession).GetMethod(
             "TryParseMessagePart",
-            BindingFlags.Static | BindingFlags.NonPublic);
+            BindingFlags.Instance | BindingFlags.NonPublic);
         Assert.NotNull(method);
         var arguments = new object?[]
         {
@@ -600,8 +600,13 @@ public sealed class OpenCodeTranscriptSemanticClassifierTests
             null,
         };
 
-        Assert.True(Assert.IsType<bool>(method.Invoke(null, arguments)));
-        return Assert.IsAssignableFrom<OpenCodeMessagePart>(arguments[3]);
+        var session = new OpenCodeRuntimeSession(new OpenCodeRuntimeConfiguration { WorkspacePath = Path.GetTempPath() });
+        try
+        {
+            Assert.True(Assert.IsType<bool>(method.Invoke(session, arguments)));
+            return Assert.IsAssignableFrom<OpenCodeMessagePart>(arguments[3]);
+        }
+        finally { session.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
     }
 
     private static Dictionary<string, List<string>> PartIds(IEnumerable<OpenCodeMessage> messages) =>

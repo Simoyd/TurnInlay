@@ -422,7 +422,7 @@ internal sealed class OpenCodeMessageRenderState
             var exhausted = source.Parts.OfType<OpenCodeRetryMessagePart>().LastOrDefault() is
                 { Disposition: OpenCodeRetryDisposition.Exhausted } terminalRetry ? terminalRetry : null;
             var title = failure.IsInterrupted ? "Interrupted — stopped"
-                : exhausted is not null ? $"Prompt failed — stopped after {exhausted.Attempt} retries"
+                : exhausted is not null ? $"Prompt failed — stopped after {exhausted.Attempt} {(exhausted.Attempt == 1 ? "retry" : "retries")}"
                 : "Prompt failed — stopped";
             blocks.Add(OpenCodeTranscriptBlockViewItem.CreateProviderNotice(message.Id, message.Id + ":failure",
                 title, failure.Reason + (exhausted is not null ? " No automatic retries remain." : string.Empty), failure.IsInterrupted));

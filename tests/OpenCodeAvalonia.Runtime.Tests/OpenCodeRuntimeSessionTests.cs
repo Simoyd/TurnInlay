@@ -20,6 +20,84 @@ namespace OpenCodeAvalonia.Runtime.Tests;
 public sealed class OpenCodeRuntimeSessionTests
 {
     [Fact]
+    public async Task RetryCompleteUpdatesRetainIdentityAndPublishStartAndDispositionWithoutTextDelta()
+    {
+        using var server = new FakeOpenCodeServer();
+        var message = JsonSerializer.SerializeToNode(server.CreateAssistantMessage("msg-retry", "", "msg-user"))!;
+        var marker = JsonNode.Parse($$$"""{"id":"prt-retry","messageID":"msg-retry","sessionID":"{{{server.SessionId}}}","type":"retry","attempt":1,"maxRetries":5,"error":{"name":"APIError","data":{"message":"interrupted connection"}},"time":{"created":10,"scheduled":20}}""")!;
+        message["parts"] = new JsonArray(marker.DeepClone());
+        server.SetMessages(server.SessionId, [server.CreateUserMessage("msg-user", "try"), message]);
+        server.SetStatus(server.SessionId, new { type = "retry", attempt = 1, message = "interrupted connection", next = 20 });
+        await using var session = await server.CreateSessionAsync(existingSessionId: server.SessionId);
+        Assert.Null(Assert.Single(Assert.Single(session.Messages, item => item.Id == "msg-retry").Parts.OfType<OpenCodeRetryMessagePart>()).StartedAt);
+        marker["time"]!["started"] = 30;
+        marker["disposition"] = "completed";
+        server.PushEvent("message.part.updated", new { sessionID = session.SessionId, part = marker });
+        await WaitUntilAsync(() => session.Messages.Single(item => item.Id == "msg-retry").Parts.OfType<OpenCodeRetryMessagePart>().Any(part => part.StartedAt is not null), TimeSpan.FromSeconds(3));
+        var updated = Assert.Single(session.Messages.Single(item => item.Id == "msg-retry").Parts.OfType<OpenCodeRetryMessagePart>());
+        Assert.Equal("prt-retry", updated.SourcePartId);
+        Assert.Equal(OpenCodeRetryDisposition.Completed, updated.Disposition);
+        Assert.Equal(DateTimeOffset.FromUnixTimeMilliseconds(30), updated.StartedAt);
+        Assert.NotEqual(OpenCodeSessionState.Faulted, session.State);
+    }
+
+    [Theory]
+    [InlineData("\"1\"", "5", "503", false, null, 503)]
+    [InlineData("1.5", "5", "503", false, null, 503)]
+    [InlineData("0", "5", "503", false, null, 503)]
+    [InlineData("-1", "5", "503", false, null, 503)]
+    [InlineData("1", "\"5\"", "\"503\"", true, null, null)]
+    [InlineData("1", "-5", "null", true, null, null)]
+    [InlineData("1", "5.5", "{}", true, null, null)]
+    [InlineData("1", "5", "503", true, 5, 503)]
+    public async Task PersistedRetryNumbersAreStrictAndMalformedOptionalFactsDoNotLoseFailure(
+        string attempt, string budget, string code, bool hasMarker, int? expectedBudget, int? expectedCode)
+    {
+        using var server = new FakeOpenCodeServer();
+        var message = JsonSerializer.SerializeToNode(server.CreateAssistantMessage("msg-failed", "", "msg-user"))!;
+        var error = JsonNode.Parse($$$"""{"name":"APIError","data":{"message":"Connection interrupted. Authorization: Bearer SECRET_token","statusCode":{{{code}}},"responseBody":"SECRET_body","responseHeaders":{"x-secret":"SECRET_header"},"stack":"SECRET_stack"}}""")!;
+        message["info"]!["error"] = error.DeepClone();
+        message["info"]!["time"]!["completed"] = 100;
+        message["parts"] = new JsonArray(JsonNode.Parse($$"""{"id":"prt-retry","messageID":"msg-failed","sessionID":"{{server.SessionId}}","type":"retry","attempt":{{attempt}},"maxRetries":{{budget}},"error":{{error.ToJsonString()}},"time":{"created":10,"scheduled":20,"started":30},"disposition":"exhausted"}"""));
+        server.SetMessages(server.SessionId, [server.CreateUserMessage("msg-user", "try"), message]);
+        await using var session = await server.CreateSessionAsync(existingSessionId: server.SessionId);
+        var failed = Assert.Single(session.Messages, item => item.Id == "msg-failed");
+        Assert.NotNull(failed.Metadata.Failure);
+        Assert.Equal(expectedCode, failed.Metadata.Failure.StatusCode);
+        Assert.Contains("Connection interrupted", failed.Metadata.Failure.Reason);
+        Assert.DoesNotContain("SECRET_", JsonSerializer.Serialize(failed.Metadata.Failure));
+        Assert.Equal(hasMarker ? 1 : 0, failed.Parts.OfType<OpenCodeRetryMessagePart>().Count());
+        if (hasMarker) Assert.Equal(expectedBudget, Assert.Single(failed.Parts.OfType<OpenCodeRetryMessagePart>()).MaxRetries);
+        Assert.DoesNotContain(session.TranscriptBaseline.CurrentRows, row => row.Kind == OpenCodeTranscriptSemanticRowKind.Final);
+        Assert.Equal(OpenCodeSessionState.Ready, session.State);
+        await session.SubmitAsync("after failure");
+    }
+
+    [Fact]
+    public async Task CompletePersistedFailureReplacesMatchingSupplementAndSurvivesReattachWithoutSessionError()
+    {
+        using var server = new FakeOpenCodeServer();
+        await using var session = await server.CreateSessionAsync();
+        await session.SubmitAsync("try");
+        using var prompt = JsonDocument.Parse(server.LastPromptBodyJson!);
+        var parentId = prompt.RootElement.GetProperty("messageID").GetString()!;
+        server.SetStatus(session.SessionId, new { type = "idle" });
+        server.PushEvent("session.error", new { sessionID = session.SessionId, error = new { name = "APIError", data = new { message = "Connection interrupted" } } });
+        await WaitUntilAsync(() => session.Messages.Any(message => IsRuntimeTerminalPromptMessage(message, "opencodeavalonia_runtime_prompt_error", parentId)), TimeSpan.FromSeconds(3));
+        var message = JsonSerializer.SerializeToNode(server.CreateAssistantMessage("msg-source-failure", "", parentId, createdAt: DateTimeOffset.UtcNow.AddSeconds(1)))!;
+        message["info"]!["error"] = JsonSerializer.SerializeToNode(new { name = "APIError", data = new { message = "Connection interrupted" } });
+        message["info"]!["time"]!["completed"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        server.SetMessages(session.SessionId, [server.CreateUserMessage(parentId, "try"), message]);
+        server.PushEvent("message.updated", new { sessionID = session.SessionId, info = message["info"] });
+        await WaitUntilAsync(() => session.Messages.Any(item => item.Id == "msg-source-failure" && item.Metadata.Failure is not null), TimeSpan.FromSeconds(3));
+        Assert.DoesNotContain(session.Messages, item => IsRuntimeTerminalPromptMessage(item, "opencodeavalonia_runtime_prompt_error", parentId));
+        await using var reattached = await server.CreateSessionAsync(existingSessionId: session.SessionId);
+        Assert.Equal("Connection interrupted", Assert.Single(reattached.Messages, item => item.Id == "msg-source-failure").Metadata.Failure?.Reason);
+        Assert.DoesNotContain(reattached.Messages, item => IsRuntimeTerminalPromptMessage(item, "opencodeavalonia_runtime_prompt_interrupted", parentId));
+        Assert.Equal(OpenCodeSessionState.Ready, reattached.State);
+    }
+
+    [Fact]
     public async Task DisposalDoesNotWaitForAdmittedChangedCallbackAndCallbackSeesFrozenDisposedProjection()
     {
         using var server = new FakeOpenCodeServer();
@@ -2831,7 +2909,6 @@ public sealed class OpenCodeRuntimeSessionTests
     [Theory]
     [InlineData("agent")]
     [InlineData("patch")]
-    [InlineData("retry")]
     [InlineData("snapshot")]
     [InlineData("step-start")]
     public async Task ProtocolOnlyLivePartIsExplicitNoOp(string partType)
@@ -4669,10 +4746,10 @@ public sealed class OpenCodeRuntimeSessionTests
         });
 
         await WaitUntilAsync(
-            () => session.ExportDiagnosticSnapshot().Events.Any(entry => entry.MessageId is not null),
+            () => session.ExportDiagnosticSnapshot().Events.Any(entry => entry.EventType == "message.part.delta" && entry.PartId is not null),
             TimeSpan.FromSeconds(3));
 
-        var diagnosticEvent = session.ExportDiagnosticSnapshot(includeRawPayload: true).Events.Last(entry => entry.MessageId is not null);
+        var diagnosticEvent = session.ExportDiagnosticSnapshot(includeRawPayload: true).Events.Last(entry => entry.EventType == "message.part.delta" && entry.PartId is not null);
 
         AssertMetadataCappedAndNormalized(diagnosticEvent.EventType);
         AssertMetadataCappedAndNormalized(diagnosticEvent.MessageId);
@@ -9585,7 +9662,7 @@ public sealed class OpenCodeRuntimeSessionTests
     {
         var method = typeof(OpenCodeRuntimeSession).GetMethod(
             "TryParseMessagePart",
-            BindingFlags.Static | BindingFlags.NonPublic);
+            BindingFlags.Instance | BindingFlags.NonPublic);
         Assert.NotNull(method);
         var arguments = new object?[]
         {
@@ -9595,8 +9672,13 @@ public sealed class OpenCodeRuntimeSessionTests
             null,
         };
 
-        Assert.True(Assert.IsType<bool>(method.Invoke(null, arguments)));
-        return Assert.IsAssignableFrom<OpenCodeMessagePart>(arguments[3]);
+        var session = new OpenCodeRuntimeSession(new OpenCodeRuntimeConfiguration { WorkspacePath = Path.GetTempPath() });
+        try
+        {
+            Assert.True(Assert.IsType<bool>(method.Invoke(session, arguments)));
+            return Assert.IsAssignableFrom<OpenCodeMessagePart>(arguments[3]);
+        }
+        finally { session.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
     }
 
     [Theory]

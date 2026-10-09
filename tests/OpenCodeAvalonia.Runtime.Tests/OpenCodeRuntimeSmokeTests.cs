@@ -33,6 +33,133 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
 
     private CancellationToken AggregateToken => _aggregateDeadline.Token;
 
+    [Theory]
+    [InlineData("success")]
+    [InlineData("exhausted")]
+    [InlineData("interrupted")]
+    [InlineData("stopped")]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "RuntimeSidecar")]
+    public async Task CustomSidecarRetryFactsSurviveLiveGetAndReattach(string outcome)
+    {
+        var testName = nameof(CustomSidecarRetryFactsSurviveLiveGetAndReattach);
+        _ = GetRequiredArtifactRoot(testName);
+        var workspace = CreateTemporaryWorkspace(testName);
+        var environmentRoot = CreateTemporaryEnvironmentRoot(testName);
+        var stateRoot = GetSidecarEnvironmentRoot(environmentRoot);
+        await using var provider = await OpenAICompatibleCaptureServer.StartAsync();
+        provider.RetryOutcome = outcome;
+        var variables = new[] { "OPENCODE_CONFIG_CONTENT", "OPENCODE_CONFIG", "OPENCODE_DISABLE_PROJECT_CONFIG", "OPENCODE_AVALONIA_ENVIRONMENT_ROOT" }
+            .ToDictionary(name => name, Environment.GetEnvironmentVariable);
+        OpenCodeSidecarLease? lease = null;
+        IOpenCodeSession? session = null;
+        try
+        {
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", null);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", null);
+            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", stateRoot);
+            WriteOpenAICompatibleConfig(stateRoot, provider.BaseUri);
+            lease = await OpenCodeSharedSidecarLeaseManager.Shared.AcquireAsync(
+                new OpenCodeSidecarLeaseRequest(workspace, "127.0.0.1", 0, false, SidecarEnvironmentRoot: stateRoot), AggregateToken);
+            using var client = CreateSidecarHttpClient(lease.Endpoint, lease.Credentials, workspace);
+            var configuration = new OpenCodeRuntimeConfiguration
+            {
+                WorkspacePath = workspace, PrivateSidecarStateRoot = stateRoot,
+                CreateSessionOnStart = true, RestoreLatestAutosaveOnStart = false,
+                PreferredModel = new OpenCodeModelSelection("test", "test-model"),
+            };
+            session = await OpenCodeRuntime.StartSessionAsync(configuration, GetRuntimeStorageRoot(environmentRoot), cancellationToken: AggregateToken);
+            session.Changed += (_, _) =>
+            {
+                if (session.Messages.SelectMany(message => message.Parts).OfType<OpenCodeTextMessagePart>().Any(part => part.Text == "partial attempt"))
+                    provider.RetryPartialObserved.TrySetResult();
+            };
+            await session.SubmitAsync("OCA_RETRY_PROOF", AggregateToken);
+            if (outcome == "interrupted")
+            {
+                // The durable marker is published before the separate live retry status.
+                await WaitUntilAsync(() => session.Messages.SelectMany(message => message.Parts).OfType<OpenCodeRetryMessagePart>().Any()
+                        && session.StatusText.Contains("Retry", StringComparison.OrdinalIgnoreCase),
+                    _aggregateDeadline.Remaining(testName, TimeSpan.FromSeconds(30)));
+                Assert.Contains("Retry", session.StatusText, StringComparison.OrdinalIgnoreCase);
+                await session.CancelAsync(AggregateToken);
+            }
+            await WaitUntilAsync(() => session.State == OpenCodeSessionState.Ready
+                    && session.Messages.Any(message => message.Role == OpenCodeMessageRole.Assistant && message.Metadata.CompletedAt is not null),
+                _aggregateDeadline.Remaining(testName, TimeSpan.FromSeconds(30)));
+            var assistant = Assert.Single(session.Messages, message => message.Role == OpenCodeMessageRole.Assistant);
+            var markers = assistant.Parts.OfType<OpenCodeRetryMessagePart>().ToArray();
+            Assert.Equal(outcome == "exhausted" ? 5 : outcome == "stopped" ? 0 : 1, markers.Length);
+            Assert.Equal(outcome == "exhausted" ? 6 : outcome == "success" ? 2 : 1, provider.RetryRequests);
+            if (markers.Length > 0)
+            {
+                Assert.Equal(Enumerable.Range(1, markers.Length), markers.Select(marker => marker.Attempt));
+                Assert.All(markers, marker => Assert.Equal(5, marker.MaxRetries));
+                Assert.Equal(outcome switch { "success" => OpenCodeRetryDisposition.Completed, "exhausted" => OpenCodeRetryDisposition.Exhausted, _ => OpenCodeRetryDisposition.Interrupted }, markers[^1].Disposition);
+                Assert.Equal(outcome != "interrupted", markers[^1].StartedAt is not null);
+            }
+            Assert.Equal(outcome != "success", assistant.Metadata.Failure is not null);
+            Assert.Equal(outcome == "interrupted", assistant.Metadata.Failure?.IsInterrupted ?? false);
+            if (outcome is "success" or "exhausted")
+            {
+                Assert.Contains(assistant.Parts.OfType<OpenCodeTextMessagePart>(), part => part.Text == "partial attempt");
+                Assert.Contains(assistant.Parts.OfType<OpenCodeReasoningMessagePart>(), part => part.Text == "first thought" && part.CompletedAt is not null);
+            }
+            using var persisted = JsonDocument.Parse(await client.GetStringAsync($"/session/{session.SessionId}/message/{assistant.Id}", AggregateToken));
+            Assert.Equal(markers.Length, persisted.RootElement.GetProperty("parts").EnumerateArray().Count(part => part.GetProperty("type").GetString() == "retry"));
+            Assert.Equal(outcome != "success", persisted.RootElement.GetProperty("info").TryGetProperty("error", out _));
+            var sessionId = session.SessionId;
+            await session.DisposeAsync();
+            session = await OpenCodeRuntime.StartSessionAsync(configuration with { ExistingSessionId = sessionId, CreateSessionOnStart = false },
+                GetRuntimeStorageRoot(environmentRoot), cancellationToken: AggregateToken);
+            var recalled = Assert.Single(session.Messages, message => message.Id == assistant.Id);
+            Assert.Equal(assistant.Metadata.Failure, recalled.Metadata.Failure);
+            Assert.Equal(markers, recalled.Parts.OfType<OpenCodeRetryMessagePart>());
+            Assert.Equal(OpenCodeSessionState.Ready, session.State);
+            await _headless.Dispatch(async () =>
+            {
+                var control = new OpenCodeControl { Session = session };
+                var window = new Window { Width = 360, Height = 700, Content = control };
+                try
+                {
+                    window.Show();
+                    await WaitForPumpedTaskControlLayoutAsync(AggregateToken);
+                    var text = window.GetVisualDescendants().OfType<TextBlock>().Where(block => block.IsEffectivelyVisible).Select(block => block.Text ?? "").ToArray();
+                    Assert.Contains(text, value => value.Contains(outcome == "success" ? "Attempt failed" : outcome == "interrupted" ? "Interrupted — stopped" : "Prompt failed — stopped", StringComparison.Ordinal));
+                }
+                finally { window.Close(); }
+                return true;
+            }, AggregateToken);
+            provider.RetryOutcome = null;
+            await session.SubmitAsync("next independent prompt", AggregateToken);
+            try
+            {
+                await WaitUntilAsync(() => session.State == OpenCodeSessionState.Ready, _aggregateDeadline.Remaining(testName, TimeSpan.FromSeconds(30)),
+                    () => $"State={session.State}; requests={provider.RequestBodyCount}; messages={string.Join(',', session.Messages.Select(message => $"{message.Role}/{message.Metadata.FinishReason}/{message.Metadata.CompletedAt is not null}/{message.Metadata.Failure?.Category}"))}");
+            }
+            catch (Xunit.Sdk.XunitException exception)
+            {
+                using var canonical = JsonDocument.Parse(await client.GetStringAsync($"/session/{session.SessionId}/message?limit=50", AggregateToken));
+                var shape = canonical.RootElement.EnumerateArray().Select(item =>
+                {
+                    var info = item.GetProperty("info");
+                    return $"{info.GetProperty("role").GetString()}/{(info.TryGetProperty("finish", out var finish) ? finish.GetString() : "none")}/{info.GetProperty("time").TryGetProperty("completed", out _)}/parts:{item.GetProperty("parts").GetArrayLength()}";
+                });
+                throw new Xunit.Sdk.XunitException(exception.Message + "; Canonical shape=" + string.Join(',', shape));
+            }
+        }
+        finally
+        {
+            provider.RetryPartialObserved.TrySetResult();
+            if (session is not null) await session.DisposeAsync();
+            if (lease is not null) await lease.DisposeAsync();
+            foreach (var variable in variables) Environment.SetEnvironmentVariable(variable.Key, variable.Value);
+            TryDeleteDirectory(environmentRoot);
+            TryDeleteDirectory(workspace);
+        }
+    }
+
     [Fact]
     [Trait("Speed", "Slow")]
     [Trait("Risk", "RuntimeSidecar")]
@@ -4062,6 +4189,9 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
         public Uri BaseUri { get; }
 
         public bool CompactionTaskProof { get; set; }
+        public string? RetryOutcome { get; set; }
+        public int RetryRequests;
+        public TaskCompletionSource RetryPartialObserved { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public int CompactionChildRequests;
         public int CompactionParentRequests;
 
@@ -4329,6 +4459,31 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
                     && context.Request.Url?.AbsolutePath.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase) == true)
                 {
                     var unknownFinishTurn = ResolveUnknownFinishTurn(body);
+                    if (RetryOutcome is { } outcome && body.Contains("OCA_RETRY_PROOF", StringComparison.Ordinal)
+                        && !body.Contains("Generate a title", StringComparison.Ordinal))
+                    {
+                        var attempt = Interlocked.Increment(ref RetryRequests);
+                        if (attempt == 1 && outcome is "success" or "exhausted")
+                        {
+                            context.Response.ContentType = "text/event-stream";
+                            context.Response.SendChunked = true;
+                            await using var writer = new StreamWriter(context.Response.OutputStream, new UTF8Encoding(false), leaveOpen: true);
+                            await writer.WriteAsync("data: {\"id\":\"retry\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"first thought\"}}]}\n\ndata: {\"id\":\"retry\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"partial attempt\"}}]}\n\n");
+                            await writer.FlushAsync(_cts.Token);
+                            await RetryPartialObserved.Task.WaitAsync(_cts.Token);
+                            await writer.WriteAsync("data: {\"error\":{\"type\":\"server_error\",\"code\":\"server_error\",\"message\":\"service unavailable\"}}\n\n");
+                            await writer.FlushAsync(_cts.Token);
+                            context.Response.Close();
+                        }
+                        else if (outcome == "success")
+                            await WriteSseTextCompletionAsync(context.Response, "recovered answer", "stop", _cts.Token);
+                        else
+                        {
+                            context.Response.Headers["retry-after-ms"] = outcome == "interrupted" ? "60000" : "1";
+                            await WriteJsonAsync(context.Response, outcome == "stopped" ? "{\"error\":{\"message\":\"invalid request\"}}" : "{\"error\":{\"message\":\"service unavailable\"}}", _cts.Token, outcome == "stopped" ? 400 : 503);
+                        }
+                        return;
+                    }
                     if (CompactionTaskProof && !body.Contains("Generate a title", StringComparison.Ordinal))
                     {
                         if (body.Contains("OCA_COMPACTION_PARENT", StringComparison.Ordinal))
@@ -4519,10 +4674,10 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
             }
         }
 
-        private static async Task WriteJsonAsync(HttpListenerResponse response, string json, CancellationToken cancellationToken)
+        private static async Task WriteJsonAsync(HttpListenerResponse response, string json, CancellationToken cancellationToken, int statusCode = 200)
         {
             var bytes = Encoding.UTF8.GetBytes(json);
-            response.StatusCode = 200;
+            response.StatusCode = statusCode;
             response.ContentType = "application/json";
             response.ContentEncoding = Encoding.UTF8;
             response.ContentLength64 = bytes.Length;

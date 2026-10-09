@@ -374,6 +374,8 @@ internal static class SnapshotTargetCatalog
             new("control-constrained-width", "OpenCodeControl at narrow widths with sanitized composer selectors visible.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.ConstrainedWidth)),
             new("control-mixed-transcript", "OpenCodeControl with sanitized mixed markdown/tool/transcript content.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.MixedTranscript)),
             new("control-reasoning-lines", "OpenCodeControl with sanitized collapsed, expanded, active, long, and title-free reasoning lines.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.ReasoningLines)),
+            new("control-retry-failure", "Separate retry attempt rails with preserved partial content and stopped failure.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.RetryFailure)),
+            new("control-retry-success", "Successful retry preserves the earlier failure without a stale pending notice.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.RetrySuccess)),
             new("control-tool-projection", "OpenCodeControl with sanitized known-tool grammar and exact foreground Task states.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.ToolProjection)),
             new("control-normal-dropdown", "Standalone Fluent ComboBox dropdown reference to prove popup pixel capture.", true, () => NormalDropdownScene.Create(), RequiresPopupProof: true),
             new("control-run-target-flyout", "OpenCodeControl run-target flyout open with sanitized provider/model labels.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.RunTargetFlyout), RequiresPopupProof: true),
@@ -405,6 +407,8 @@ internal enum ControlFixtureKind
     MixedTranscript,
     ReasoningLines,
     ToolProjection,
+    RetryFailure,
+    RetrySuccess,
 }
 
 internal sealed class ControlSnapshotScene : ISnapshotScene
@@ -898,9 +902,11 @@ internal sealed class SnapshotFakeSession : IOpenCodeSession, IOpenCodeAgentSess
                 ControlFixtureKind.MixedTranscript => MixedMessages(),
                 ControlFixtureKind.ReasoningLines => ReasoningMessages(),
                 ControlFixtureKind.ToolProjection => ToolProjectionMessages(),
+                ControlFixtureKind.RetryFailure => RetryMessages(false),
+                ControlFixtureKind.RetrySuccess => RetryMessages(true),
                 _ => BaselineMessages(),
             },
-            ToolActivities = kind == ControlFixtureKind.ToolProjection
+            ToolActivities = kind is ControlFixtureKind.ToolProjection or ControlFixtureKind.RetryFailure or ControlFixtureKind.RetrySuccess
                 ? Array.Empty<OpenCodeToolActivity>()
                 : [new OpenCodeToolActivity("fixture-call-alpha", "fixture-tool", OpenCodeToolStatus.Running, "Checking fixture", "Synthetic activity", FixtureTime)],
             ChildTaskLifecycles = kind == ControlFixtureKind.ToolProjection
@@ -917,6 +923,24 @@ internal sealed class SnapshotFakeSession : IOpenCodeSession, IOpenCodeAgentSess
     public ValueTask DisposeAsync()
     {
         return ValueTask.CompletedTask;
+    }
+
+    private static IReadOnlyList<OpenCodeMessage> RetryMessages(bool success)
+    {
+        var reason = new OpenCodeMessageFailure("APIError", "The provider connection was interrupted. Partial output is preserved; no files or tool results were rolled back.", false);
+        var marker = new OpenCodeRetryMessagePart("fixture-retry", 1, 1, reason, FixtureTime, FixtureTime.AddSeconds(2),
+            success ? OpenCodeRetryDisposition.Completed : OpenCodeRetryDisposition.Exhausted);
+        return [
+            new("fixture-user", OpenCodeMessageRole.User, FixtureTime,
+                [new OpenCodeTextMessagePart("Explain the fixture result.")], new(null, null), [], OpenCodeMessageActionAvailability.Copy),
+            new("fixture-retrying", OpenCodeMessageRole.Assistant, FixtureTime,
+                [new OpenCodeReasoningMessagePart("**Checking the initial result**") { StartedAt = FixtureTime, CompletedAt = FixtureTime.AddSeconds(1) },
+                 new OpenCodeTextMessagePart("Partial result from the first attempt.", OpenCodeTextFormat.Markdown), marker,
+                 new OpenCodeReasoningMessagePart("**Checking the retry result**") { StartedAt = FixtureTime.AddSeconds(2), CompletedAt = FixtureTime.AddSeconds(3) },
+                 new OpenCodeTextMessagePart(success ? "The retry completed successfully." : "Partial result from the retry.", OpenCodeTextFormat.Markdown)],
+                new(null, null) { FinishReason = success ? "stop" : null, CompletedAt = FixtureTime.AddSeconds(3), Failure = success ? null : reason },
+                [], OpenCodeMessageActionAvailability.Copy),
+        ];
     }
 
     public Task InitializeAsync(CancellationToken cancellationToken = default)

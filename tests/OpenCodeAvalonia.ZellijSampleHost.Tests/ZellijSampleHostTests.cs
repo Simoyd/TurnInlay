@@ -6525,6 +6525,42 @@ public sealed class ZellijSampleHostTests
     }
 
     [Fact]
+    public async Task NormalMountedPaneShowsReusableRetryAndStoppedNotices()
+    {
+        using var workspace = TemporaryDirectory.Create();
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            try
+            {
+                window.Show();
+                await WaitForRenderHydrationAsync(window);
+                var pane = window.ActiveTab.Panes[0];
+                var session = new ZellijTestSession("retry-mounted");
+                var now = DateTimeOffset.UtcNow;
+                var failure = new OpenCodeMessageFailure("APIError", "Connection interrupted", false);
+                session.SetMessages(new OpenCodeMessage("mounted-retry", OpenCodeMessageRole.Assistant, now,
+                    [new OpenCodeTextMessagePart("partial first attempt"),
+                     new OpenCodeRetryMessagePart("boundary", 1, 5, failure, now, now, OpenCodeRetryDisposition.Stopped),
+                     new OpenCodeTextMessagePart("partial second attempt")],
+                    new(null, null) { Failure = failure, CompletedAt = now }, [], OpenCodeMessageActionAvailability.Copy));
+                pane.Control.Session = session;
+                await WaitForRenderHydrationAsync(window);
+                var text = pane.Control.GetVisualDescendants().OfType<TextBlock>().Where(item => item.IsEffectivelyVisible).Select(item => item.Text).ToArray();
+                Assert.Contains("Attempt failed — Retry 1 of 5 started", text);
+                Assert.Contains("Prompt failed — stopped", text);
+                Assert.Contains("partial first attempt", text);
+                Assert.Contains("partial second attempt", text);
+                Assert.Same(session, pane.Control.Session);
+                Assert.Contains(pane.Id, GetMountedPaneIds(window));
+            }
+            finally { window.Close(); }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task WorkspaceHeaderUnreadDotLateControlledChildReclassificationPreservesUnreadWithoutResurrection()
     {
         using var workspace = TemporaryDirectory.Create();
