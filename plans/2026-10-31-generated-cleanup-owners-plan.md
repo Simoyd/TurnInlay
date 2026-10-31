@@ -1,7 +1,7 @@
 # Generated snapshot and Husky cleanup owners
 
 Date: 2026-10-31
-Status: **Complete committed repair candidate with actual non-deleting readiness passed; source safety review and real closeout pending**. The reviewed v1 bounds below are unchanged. Only isolated fixtures have exercised deletion/integration; real artifacts are retained and authorities unchanged.
+Status: **Validated repair with source safety and outgoing-history review passed; authorized real closeout pending**. The reviewed v1 bounds below are unchanged. Only isolated fixtures have exercised deletion/integration so far; real artifacts are retained and authorities unchanged.
 
 ## Outcome and authority
 
@@ -80,11 +80,11 @@ After implementation, passing relevant proof, required source safety review, and
 
 The earlier user approval authorizes this local closeout after its prerequisites, not Internet publication. No hook changes, new workflow stages, clock fixes, Windows execution, runtime feature changes, or unrelated cleanup are included.
 
-## Decision candidates for primary review
+## Decisions for Review
 
-- C1 — used candidate: root `.ui-snapshots` is one ignored generated-tree owner; the exact seventeen ignored upstream Husky files are individual leaf owners because their containing directory is not itself ignored. Other Husky content remains unknown.
-- C2 — used candidate: preserve tracked `.husky/pre-push`, generated hook dispatch and dependency availability until integration completes; no real hook/configuration change or bypass. Fixture-only dispatch/hook instrumentation proves rejection and success ordering without executing the actual Bun graph.
-- C3 — used candidate: retain existing fail-closed unknown/tracked/link/containment/producer-failure guards and fixed deadlines; no new workflow stage. These labels record the writer's use of the reviewed choices, not primary adoption or source-safety acceptance.
+- C1 — used: root `.ui-snapshots` is one ignored generated-tree owner; the exact seventeen ignored upstream Husky files are individual leaf owners because their containing directory is not itself ignored. Other Husky content remains unknown.
+- C2 — used: preserve tracked `.husky/pre-push`, generated hook dispatch and dependency availability until integration completes; no real hook/configuration change or bypass. Fixture-only dispatch/hook instrumentation proves rejection and success ordering without executing the actual Bun graph.
+- C3 — used: retain existing fail-closed unknown/tracked/link/containment/producer-failure guards and fixed deadlines; no new workflow stage. The primary adopts C1–C3 after owner proof and independent source safety review.
 
 These expand deletion authority only at the named literal paths and statuses, not by a numeric cap or generic ignore rule. Existing worker deadlines (600 seconds preflight; 900 seconds post-containment artifact phase) and no-retry behavior are retained. Unsafe/breached boundaries stop the existing operation; rollback/safe handling of already partially removed generated artifacts remains the existing behavior, not a newly promised transaction.
 
@@ -100,7 +100,8 @@ These expand deletion authority only at the named literal paths and statuses, no
 - [x] Prove admission, negative bounds, checked removal/rescan, hook rejection/success and retained lifecycle safety in isolated fixtures.
 - [x] Run full shell workflow and canonical fast validation; reconcile operational docs and historical blocker routing.
 - [x] Commit the complete helper/tests/docs candidate, then verify non-deleting actual readiness.
-- [ ] Primary: review frozen source safety, reconcile outgoing history, prepare any ordered merge, revalidate, and finish authorized real local closeout/cleanup.
+- [x] Primary: admit the validated repair after frozen-source safety and outgoing-history review; adopt C1–C3 as used.
+- [ ] Primary: prepare the ordered merge, revalidate, and finish authorized real local closeout/cleanup.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -109,7 +110,7 @@ These expand deletion authority only at the named literal paths and statuses, no
 | Cleanup readiness | passed | Post-commit actual preflight: 95 owners, zero unknown leaves; prior 23-leaf blocker resolved without deletion. Earlier failed invocation remains historical evidence, not an unchanged retry. |
 | Required design safety review | passed | Both scoped read-only reviews completed; necessary playbook correction and explicit file-shape/proof clarifications adopted below. No unaddressed design finding. |
 | Implementation and deterministic proof | passed | Helper repaired; focused shell 52 groups, full shell 108 groups, canonical fast 2,601 passed / 8 skipped / 0 failed. See execution evidence below. |
-| Frozen-source safety review | not run | Primary must obtain the applicable independent review before real integration/deletion; earlier design review is not source acceptance. |
+| Frozen-source safety review | passed | Independent review of the exact six-file implementation delta found no material issue; primary admits the candidate. Receipts below. |
 | Real integration/cleanup | not run | Deliberately reserved to the primary; no actual artifacts deleted, authorities advanced, or hooks bypassed. |
 | Human decisions | none currently identified | User approved the narrow outcome; discover any genuine missing authority rather than inventing it. |
 | Bypasses | none | Hooks, tracked content, protected root, unrelated files and existing safety gates remain intact. |
@@ -143,3 +144,10 @@ Design-stage document readback, current-source reconciliation, whitespace check 
 - Post-commit `bash scripts/agent-closeout-dev-local.sh --cleanup-preflight`: **passed**, fixed 600-second worker, 95 known owners / 0 unknown leaves / 0 groups. The earlier 77-owner / 23-unknown blocker is resolved by eighteen new owners (one snapshot tree plus seventeen Husky leaves), with no actual deletion, fetch, preparation, integration, deinit or cleanup. Before/after targeted Git inventories and ref comparisons **passed**: all snapshot/Husky output paths retained, parent/component refs and permanent authority unchanged, task `core.hooksPath` unchanged. Parent/task/component tracked state remained clean.
 - Protected root remains clean `dev_local` at `17eb31a32783d7799d566ab195337bb43a4bf236`; permanent upstream remains `b751f7c152e8a6cbf8fd171769ba5419d65531fb`; task component remains clean `retry-failure-ui` at `86706faf99be0d88087172eb833a4a652208ee80`. Component source, hook scripts, Git configuration, gitlink and pins were not modified. This final ledger-only follow-up does not change the validated helper/test candidate.
 - Writer implementation/proof/local handoff is complete; source-safety acceptance is not claimed. Next primary action: review the exact committed source delta from `34309a8b9`, reconcile current outgoing history, then complete the already-authorized guarded local closeout with hooks active and post-merge validation. The standalone readiness pass does not replace automatic locked readiness. No additional human decision or bypass is identified.
+
+## Primary pre-integration admission (2026-10-31)
+
+- Independent source-safety review `review-12b10f6e3e18`: **passed**, no material finding in the exact `34309a8b9..991f7b462` six-file delta and actual classification/readiness/hooked-integration/post-containment deletion paths. It independently checked the regular-file, ignored/tracked/link, unknown-boundary and whole-collection-before-deletion safeguards; tests were not rerun by the reviewer.
+- Independent outgoing-history review `review-a5cbc36bce96`: **passed**, bounded inspection found no material sensitive-content, scope or provenance blocker across all 13 outgoing parent commits, three component commits and three destination-only parent commits. All task-selected gitlinks are retained by component `86706faf9`; both source pins agree at each outgoing parent selection. This is not a universal secret-free or Internet-publication claim.
+- Frozen reviewed candidate: parent `991f7b462755a011fa27aa1819e7aa8fee5022d8` / tree `bd11f01cbe026827b1735d502da4c6a1f52cd7af`, component `86706faf99be0d88087172eb833a4a652208ee80` / tree `8701dc7181557eb12d47cc1b8796d8be5f083fd6`. This receipt is a plan-only follow-up; it does not change tested source or invalidate those reviews.
+- Primary adopts C1–C3 as used. No source remediation or further review wave is needed. Preserve the destination-only `plans/2026-08-27-event-handler-diagnostics-plan.md` blob `d855c759ccd6dd0b6a29a1b93c0db4395828e731` through the real ordered parent merge; recheck current tips before mutation. Actual hook execution, merge, final locked readiness and cleanup remain **not run** at this checkpoint.
