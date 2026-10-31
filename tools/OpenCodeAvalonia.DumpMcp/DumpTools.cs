@@ -9,7 +9,7 @@ namespace OpenCodeAvalonia.DumpMcp;
 public sealed class DumpTools(JobService jobs)
 {
     [McpServerTool(Name = "server_status", ReadOnly = true, OpenWorld = false)]
-    [Description("Return sanitized backend readiness, pinned analyzer/runtime identity, limits, operations, and recoverable job/result IDs. No paths or credentials.")]
+    [Description("Return sanitized stock CDB/private SOS file identity and readiness, limits, operations, and recoverable results. Installed is not invocable/verified .NET analysis. Loaded-extension and target versions require review of raw result evidence. No paths or credentials.")]
     public CallToolResult Status() => Guard(() => jobs.Status());
 
     [McpServerTool(Name = "list_dumps", ReadOnly = true, OpenWorld = false)]
@@ -17,13 +17,13 @@ public sealed class DumpTools(JobService jobs)
     public CallToolResult ListDumps(string? cursor = null) => Guard(() => jobs.ListDumps(cursor));
 
     [McpServerTool(Name = "start_inspection", OpenWorld = true, Destructive = false)]
-    [Description("Admit one typed inspection with no queue/retry; return job ID promptly. Each request opens a fresh analyzer, sets fixed Microsoft symbols/context, executes one inspection then exits. Object/string output is sensitive and may enter client history and model/provider storage. Exit zero is NOT semantic success.")]
+    [Description("Admit one typed stock CDB/private SOS inspection with no queue/retry. Opens a completed dump in one owned CDB process, captures its Unicode log and separate raw diagnostics, then quits. Modules uses native CDB lm; all mappings await Windows proof. Sensitive output may persist downstream. Exit zero is NOT semantic success.")]
     public CallToolResult StartInspection(string dumpId, InspectionOperation operation,
-        [Description("Discriminated arguments object; use {} for no-argument operations. ManagedStacks: threadIndex(uint), allThreads(bool), includeLocals(bool). ObjectsByType: typeFilter(single-token substring). ObjectsByMethodTable: methodTable(hex). Object: address(hex), noFields(bool). Array: address, start(uint), length(uint>0), details(bool), noFields(bool with details). GcRoot: address, noStacks(bool), rootLimit(int>0). AsyncStateMachines: address, methodTable, typeFilter, includeTasks, includeCompleted, fields, statistics. MonitorLocks: allLocks(bool). Exception: address, nested(bool), threadIndex(uint). Help: helpOperation(approved operation enum excluding Help). Fields for other operations are rejected. No command strings, file paths, URLs, or debugger expressions.")]
+        [Description("Discriminated arguments; {} for no arguments, including Modules (native module inventory). ManagedStacks: threadIndex(uint CDB debugger ID from clrthreads, NOT managed ID), allThreads(bool), includeLocals(bool). ObjectsByType: typeFilter(single-token substring). ObjectsByMethodTable: methodTable(hex). Object: address(hex), noFields(bool). Array: address, start(uint), length(uint>0), details(bool), noFields(bool with details). GcRoot: address, noStacks(bool), rootLimit(int>0). AsyncStateMachines: address, methodTable, typeFilter, includeTasks, includeCompleted, fields, statistics. MonitorLocks: allLocks(bool). Exception: address, nested(bool), threadIndex(uint CDB debugger ID). Help: helpOperation(enum excluding Help/Modules); native lm help is explicitly unavailable in this batch surface. Other fields rejected. No commands, paths, URLs, or expressions.")]
         JsonElement arguments) => Guard(() => jobs.Start(dumpId, Inspection.Create(operation, arguments)));
 
     [McpServerTool(Name = "start_capability_probe", OpenWorld = true, Destructive = false)]
-    [Description("Run only the fixed Phase 1 batch/stdin/semantic-error/thread-selection/EOF/cancel/owner-loss recipe against an immutable dump. The helper exits for owner-loss proof; the server stays running. Raw marker observations are ambiguous, not a stable RPC. Produces sensitive private paged output.")]
+    [Description("Run a fixed one-shot CDB/SOS batch against a completed immutable dump: tool/extension/runtime identity, threads, stack, heap, selected help, controlled invalid command/address, subsequent valid output and fixture object lookup, then quit. Markers are data, never completion signals. Cancellation/owner-loss proof is separate. Sensitive private paged output; semantics not assessed.")]
     public CallToolResult StartProbe(string dumpId) => Guard(() => jobs.Start(dumpId, null));
 
     [McpServerTool(Name = "read_result", ReadOnly = true, OpenWorld = false)]

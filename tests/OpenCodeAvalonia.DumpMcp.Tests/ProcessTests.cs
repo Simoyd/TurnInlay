@@ -37,45 +37,42 @@ public sealed class ProcessTests
             try { return await Lines.Reader.ReadAsync(); }
             catch (ChannelClosedException) { return null; }
         }
-        public void Send(string action, string? command = null) => Lines.Writer.TryWrite(JsonSerializer.Serialize(new WorkerControl(action, command), JsonDefaults.Options));
     }
 
     [Theory]
-    [InlineData("exit", 7)] [InlineData("eof", 0)] [InlineData("invalid-control", null)]
-    public async Task Owned_fixture_process_obeys_worker_stdin_eof_exit_and_failed_control(string ending, int? expectedExit)
+    [InlineData(false)] [InlineData(true)]
+    public async Task Owned_batch_fixture_drains_exit_or_terminates_on_owner_eof(bool ownerLoss)
     {
         if (OperatingSystem.IsWindows()) return; // Native Linux fixture; no Windows containment claim.
         using var workspace = new TestWorkspace();
         var executable = Path.Combine(workspace.Root, "analyzer-fixture.sh");
-        File.WriteAllText(executable, "#!/bin/bash\nprintf '<END_COMMAND_OUTPUT>'\nwhile IFS= read -r line; do\ncase \"$line\" in\ninspect) printf '😀output<END_COMMAND_OUTPUT>'; printf 'stderr' >&2;;\nexit) exit 7;;\nesac\ndone\n");
+        File.WriteAllText(executable, "#!/bin/bash\nprintf '😀output<END_COMMAND_OUTPUT>'; printf 'stderr' >&2\n" +
+            (ownerLoss ? "while :; do :; done\n" : "if IFS= read -r line; then exit 9; fi\nexit 7\n"));
         File.SetUnixFileMode(executable, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         using var events = new Events();
         using var controls = new Controls();
-        var running = AnalyzerWorker.RunAnalyzer(new(executable, "fixture.dmp", [], true, workspace.Root, 5), new(events), controls);
+        var running = AnalyzerWorker.RunAnalyzer(new(executable, Path.Combine(workspace.Root, "fixture.dmp"), [], workspace.Root,
+            Path.Combine(workspace.Root, "empty.ini"), Path.Combine(workspace.Root, "cdb.log"), 5), new(events), controls);
         var started = await events.Until(e => e.Kind == "analyzer_started");
-        using var process = Process.GetProcessById(started.Pid!.Value);
-        _ = process.SafeHandle;
+        // A normal one-shot child may already be reaped when its started event is consumed.
+        using var process = ownerLoss ? Process.GetProcessById(started.Pid!.Value) : null;
+        if (process is not null) _ = process.SafeHandle;
         try
         {
-            await events.Until(e => e.Kind == "marker");
-            controls.Send("command", "inspect");
-            await events.Until(e => e.Kind == "marker");
-            controls.Send(ending == "exit" ? "command" : ending, ending == "exit" ? "exit" : null);
-            if (ending == "invalid-control")
-                Assert.Equal("worker_control_failed", (await Assert.ThrowsAsync<BoundaryException>(() => running.WaitAsync(TimeSpan.FromSeconds(5)))).Code);
-            else
-            {
-                Assert.Equal(0, await running.WaitAsync(TimeSpan.FromSeconds(5)));
-                var exit = await events.Until(e => e.Kind == "analyzer_exit");
-                Assert.Equal(expectedExit, exit.ExitCode);
-            }
-            Assert.True(process.HasExited);
+            if (ownerLoss) controls.Lines.Writer.TryComplete();
+            Assert.Equal(0, await running.WaitAsync(TimeSpan.FromSeconds(5)));
+            var exit = await events.Until(e => e.Kind == "analyzer_exit");
+            if (!ownerLoss) Assert.Equal(7, exit.ExitCode);
+            if (process is not null) Assert.True(process.HasExited);
         }
         finally
         {
             controls.Lines.Writer.TryComplete();
-            if (!process.HasExited) process.Kill(true);
-            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            if (process is not null)
+            {
+                if (!process.HasExited) process.Kill(true);
+                await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            }
             try { await running.WaitAsync(TimeSpan.FromSeconds(5)); } catch (BoundaryException) { }
         }
     }
@@ -89,7 +86,7 @@ public sealed class ProcessTests
         using var events = new Events();
         var raw = Encoding.UTF8.GetBytes("dump text <END_COMMAND_ERROR><END_COMMAND_OUTPUT>😀");
         using var stream = split ? new ShortReads(raw) : new MemoryStream(raw);
-        await AnalyzerWorker.Pump(stream, "stdout", new(events), true);
+        await AnalyzerWorker.Pump(stream, "stdout", new(events));
         var output = new List<byte>();
         var markers = new List<string>();
         while (events.Values.Reader.TryRead(out var item))
@@ -98,7 +95,7 @@ public sealed class ProcessTests
             if (item.Kind == "marker") markers.Add(item.Data!);
         }
         Assert.Equal(raw, output);
-        Assert.Equal(new[] { "<END_COMMAND_ERROR>", "<END_COMMAND_OUTPUT>" }, markers);
+        Assert.Empty(markers); // No REPL markers or completion protocol remain.
     }
 
     private sealed class ShortReads(byte[] bytes) : MemoryStream(bytes)
@@ -107,12 +104,15 @@ public sealed class ProcessTests
             => base.ReadAsync(buffer[..Math.Min(3, buffer.Length)], cancellationToken);
     }
 
-    [Fact]
-    public async Task Delivered_worker_waits_for_handshake_and_eof_does_not_launch_analyzer()
+    [Theory]
+    [InlineData("--worker", 0)]
+    [InlineData("--fixture-capture-worker", 0)]
+    [InlineData("--known-value-child", 1)]
+    public async Task Delivered_worker_waits_for_handshake_and_eof_does_not_launch_analyzer(string mode, int expectedExit)
     {
         var start = new ProcessStartInfo("dotnet") { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
         start.ArgumentList.Add(typeof(Program).Assembly.Location);
-        start.ArgumentList.Add("--worker");
+        start.ArgumentList.Add(mode);
         using var process = Process.Start(start)!;
         try
         {
@@ -120,7 +120,7 @@ public sealed class ProcessTests
             var output = process.StandardOutput.ReadToEndAsync();
             var error = process.StandardError.ReadToEndAsync();
             await Task.WhenAll(process.WaitForExitAsync(), output, error).WaitAsync(TimeSpan.FromSeconds(10));
-            Assert.Equal(0, process.ExitCode);
+            Assert.Equal(expectedExit, process.ExitCode);
             Assert.Empty(await output);
             Assert.Empty(await error);
         }
@@ -132,18 +132,94 @@ public sealed class ProcessTests
     }
 
     [Fact]
+    public void Cdb_batch_arguments_are_separate_and_initialization_and_extension_paths_are_controlled()
+    {
+        using var workspace = new TestWorkspace();
+        var dump = Path.Combine(workspace.Root, "dump with spaces.dmp");
+        var ini = Path.Combine(workspace.Root, "empty.ini");
+        var log = Path.Combine(workspace.Root, "cdb.log");
+        var sos = Path.Combine(workspace.Root, "private sos", "sos.dll");
+        var commands = AnalyzerRunner.Setup(sos, workspace.Root, workspace.Root);
+        commands.Add("lm");
+        var start = AnalyzerWorker.CdbStart(new(typeof(Program).Assembly.Location, dump, commands.ToArray(), workspace.Root, ini, log, 5));
+        Assert.Equal(new[] { "-noshell", "-nosqm", "-sins", "-cf", ini, "-logou", log, "-z", dump,
+            "-c", ".catch { " + string.Join("; ", commands) + " }; q" }, start.ArgumentList);
+        Assert.Contains(".load \"" + sos + "\"", commands);
+        Assert.Contains(".unloadall", commands);
+        Assert.Contains(".chain", commands);
+        Assert.DoesNotContain("INIT", start.Environment.Keys);
+        Assert.DoesNotContain(start.Environment.Keys, key => key.StartsWith("_NT_", StringComparison.Ordinal));
+        Assert.Equal(workspace.Root, start.WorkingDirectory);
+        Assert.DoesNotContain(start.ArgumentList, arg => arg is "-p" or "-remote" or "-server" or "-cfr");
+    }
+
+    [Fact]
+    public void Cdb_context_error_skips_dependent_inspection_but_not_final_quit()
+    {
+        using var workspace = new TestWorkspace();
+        var recipe = Inspection.Create(InspectionOperation.ManagedStacks,
+            JsonDocument.Parse("{\"threadIndex\":2147483647}").RootElement);
+        var start = AnalyzerWorker.CdbStart(new(typeof(Program).Assembly.Location,
+            Path.Combine(workspace.Root, "dump.dmp"), recipe.Commands, workspace.Root,
+            Path.Combine(workspace.Root, "empty.ini"), Path.Combine(workspace.Root, "cdb.log"), 5));
+        // Both context selection and inspection share the block. An invalid context must not
+        // fall through to a stack for the wrong thread; quit is outside the error boundary.
+        Assert.Equal(".catch { ~2147483647s; !sos.clrstack }; q", start.ArgumentList[^1]);
+    }
+
+    [Fact]
+    public void Cdb_probe_isolates_errors_so_later_observations_and_quit_remain_reachable()
+    {
+        using var workspace = new TestWorkspace();
+        Assert.All(AnalyzerRunner.FixedProbe, command =>
+        {
+            Assert.StartsWith(".catch { ", command);
+            Assert.EndsWith(" }", command);
+        });
+        var start = AnalyzerWorker.CdbStart(new(typeof(Program).Assembly.Location,
+            Path.Combine(workspace.Root, "dump.dmp"), AnalyzerRunner.FixedProbe, workspace.Root,
+            Path.Combine(workspace.Root, "empty.ini"), Path.Combine(workspace.Root, "cdb.log"), 5));
+        var batch = start.ArgumentList[^1];
+        Assert.Contains(".catch { !sos.oca_phase1b_invalid_command }; .catch { !sos.dumpobj 0 }; .catch { !sos.clrthreads }", batch);
+        Assert.EndsWith(".catch { !sos.dumpheap -type OpenCodeAvalonia.DumpMcp.KnownValues } }; q", batch);
+        // These are command-construction assertions, not execution by a CDB interpreter.
+    }
+
+    [Theory]
+    [InlineData("bad;path")] [InlineData("$alias")] [InlineData("bad\"path")]
+    [InlineData("bad\npath")] [InlineData("漢字")] [InlineData("bad*path")]
+    public void Cdb_interpreter_paths_reject_expansion_separators_and_unproved_unicode(string name)
+    {
+        using var workspace = new TestWorkspace();
+        Assert.Throws<BoundaryException>(() => AnalyzerRunner.QuotePath(Path.Combine(workspace.Root, name)));
+    }
+
+    [Fact]
+    public void Known_values_include_long_unicode_marker_and_exception_cases_without_user_data()
+    {
+        var values = new KnownValues();
+        Assert.Contains("café", values.Latin);
+        Assert.Contains("漢字", values.Cjk);
+        Assert.Contains("e\u0301", values.Combining);
+        Assert.Contains("😀", values.Supplementary);
+        Assert.Contains("<END_COMMAND_OUTPUT>", values.Markers);
+        Assert.True(Encoding.UTF8.GetByteCount(values.Long) > 8192);
+        Assert.EndsWith("|LONG-END", values.Long);
+        Assert.Contains("😀", values.ExceptionMessage);
+    }
+
+    [Fact]
     public void Minimal_child_environment_does_not_inherit_secrets_hooks_or_extensions()
     {
         using var workspace = new TestWorkspace();
         var start = AnalyzerWorker.MinimalStart(typeof(Program).Assembly.Location, workspace.Root);
         Assert.False(start.UseShellExecute);
-        // Analyzer Console encoding follows the inherited Windows console code page, not
-        // the parent's StreamReader settings. Do not detach it from that UTF-8 console.
-        Assert.False(start.CreateNoWindow);
+        Assert.True(start.CreateNoWindow);
         Assert.DoesNotContain("DOTNET_STARTUP_HOOKS", start.Environment.Keys);
         Assert.DoesNotContain("DOTNET_DIAGNOSTIC_EXTENSIONS", start.Environment.Keys);
         Assert.DoesNotContain("Authorization", start.Environment.Keys);
         Assert.Equal("0", start.Environment["DOTNET_EnableDiagnostics"]);
-        Assert.Equal("Major", start.Environment["DOTNET_ROLL_FORWARD"]);
+        Assert.DoesNotContain("INIT", start.Environment.Keys);
+        Assert.DoesNotContain("_NT_DEBUGGER_EXTENSION_PATH", start.Environment.Keys);
     }
 }

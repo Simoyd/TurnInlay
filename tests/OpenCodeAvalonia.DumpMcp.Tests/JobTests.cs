@@ -10,7 +10,7 @@ public sealed class JobTests
     // Windows APIs. This fixture exercises that boundary without disabling production guards.
     private sealed class Execution : IAnalyzerExecution
     {
-        public AnalyzerIdentity Identity => new("ready", "fixture", null, null);
+        public AnalyzerIdentity Identity => new("installed_not_verified", "fixture", null, null);
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public bool Limited { get; init; }
@@ -23,6 +23,8 @@ public sealed class JobTests
             if (Limited && !result.Append("stderr", new byte[20])) outputLimitReached();
             await Release.Task.WaitAsync(cancellation);
             if (Failure is not null) throw new BoundaryException(Failure);
+            File.WriteAllBytes(result.LogPath, [0xff, 0xfe]);
+            result.FinalizeLog();
             result.Receipt.Invocations.Add(new("fixture", 0, 0, true, true));
         }
     }

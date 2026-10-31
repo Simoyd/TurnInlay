@@ -9,28 +9,43 @@ public static class Program
 {
     public static async Task<int> Main(string[] args)
     {
-        if (args is ["--worker"]) return await AnalyzerWorker.Run(false);
-        if (args is ["--owner-probe"]) return await AnalyzerWorker.Run(true);
+        if (args is ["--worker"]) return await AnalyzerWorker.Run();
+        if (args is ["--known-value-child"]) return await KnownValueFixture.Child();
+        if (args is ["--fixture-capture-worker"]) return await KnownValueFixture.CaptureWorker();
         try
         {
-            if (args is not ["--config", _] and not ["--config", _, "--import-dump", _]) throw new BoundaryException("usage_requires_config_file");
+            if (args.Length < 2 || args[0] != "--config") throw new BoundaryException("usage_requires_config_file");
             if (!OperatingSystem.IsWindows() || System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture != System.Runtime.InteropServices.Architecture.X64) throw new BoundaryException("windows_x64_server_required");
             using var user = WindowsIdentity.GetCurrent();
             if (new WindowsPrincipal(user).IsInRole(WindowsBuiltInRole.Administrator)) throw new BoundaryException("run_as_ordinary_user_not_elevated");
             var configuration = ServerConfiguration.Load(args[1]);
+            var action = args[2..];
+            if (action is ["--cdb", var cdb])
+            {
+                SafePaths.Check(cdb);
+                configuration = configuration with { CdbPath = cdb };
+                action = [];
+            }
+            if (action is not [] and not ["--import-dump", _] and not ["--prepare-fixture"])
+                throw new BoundaryException("invalid_startup_action");
             var lockPath = SafePaths.Child(configuration.StateRoot, "server.lock");
             using var ownership = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-            if (args.Length == 4)
+            if (action is ["--import-dump", var source])
             {
-                DumpImport.CopyCompletedDump(configuration, args[3]);
+                DumpImport.CopyCompletedDump(configuration, source);
                 Console.WriteLine("completed_dump_imported");
+                return 0;
+            }
+            if (action is ["--prepare-fixture"])
+            {
+                await KnownValueFixture.Prepare(configuration);
+                Console.WriteLine("known_value_fixture_completed; Unicode_analysis_proof_not_run");
                 return 0;
             }
             var tokenFile = SafePaths.Child(configuration.StateRoot, "bearer-token");
             PrivateFiles.RequirePrivate(tokenFile);
             if (new FileInfo(tokenFile).Length > 128) throw new BoundaryException("invalid_token");
             var token = File.ReadAllText(tokenFile).Trim();
-            using var console = WindowsConsoleEncoding.UseUtf8();
             await using var app = CreateApplication(configuration, token);
             await app.RunAsync();
             return 0;

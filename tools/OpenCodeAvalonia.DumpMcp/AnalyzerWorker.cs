@@ -5,10 +5,10 @@ using System.Text.Json;
 
 namespace OpenCodeAvalonia.DumpMcp;
 
-internal sealed record WorkerRequest(string AnalyzerPath, string? DumpPath, string[] Commands, bool Interactive, string WorkingDirectory, int CleanupSeconds);
-internal sealed record WorkerControl(string Action, string? Command = null);
+internal sealed record WorkerRequest(string AnalyzerPath, string DumpPath, string[] Commands,
+    string WorkingDirectory, string InitializationFile, string LogPath, int CleanupSeconds);
 internal sealed record WorkerEvent(string Kind, string? Stream = null, string? Data = null,
-    int? Pid = null, int? ExitCode = null, long PeakBytes = 0, string? Runtime = null);
+    int? Pid = null, int? ExitCode = null, long PeakBytes = 0);
 
 internal sealed class EventWriter(TextWriter output)
 {
@@ -31,16 +31,12 @@ internal sealed class OwnedWorker : IDisposable
     public Process Process { get; }
     private OwnedWorker(WindowsJob job, Process process) { Job = job; Process = process; }
 
-    public static async Task<OwnedWorker> Start(WorkerRequest request, bool ownerProbe, CancellationToken cancellation)
+    public static async Task<OwnedWorker> Start(WorkerRequest request, CancellationToken cancellation)
     {
         var job = new WindowsJob();
-        var start = AnalyzerWorker.MinimalStart(Environment.ProcessPath ?? throw new BoundaryException("dotnet_host_unavailable"), request.WorkingDirectory);
-        // Portable delivery is invoked as dotnet <assembly>. No apphost or shell resolution.
-        start.ArgumentList.Add(Assembly.GetExecutingAssembly().Location);
-        start.ArgumentList.Add(ownerProbe ? "--owner-probe" : "--worker");
+        var start = AnalyzerWorker.ManagedChildStart(request.WorkingDirectory, "--worker");
         var process = new Process { StartInfo = start };
-        bool started = false;
-        bool assigned = false;
+        bool started = false, assigned = false;
         try
         {
             cancellation.ThrowIfCancellationRequested();
@@ -48,14 +44,13 @@ internal sealed class OwnedWorker : IDisposable
             if (!started) throw new BoundaryException("worker_start_failed");
             job.Assign(process);
             assigned = true;
-            // An unassigned worker has no request and can only wait/exit on stdin EOF.
+            // No request is sent until containment succeeds. EOF before admission only exits.
             await process.StandardInput.WriteLineAsync(JsonSerializer.Serialize(request, JsonDefaults.Options).AsMemory(), cancellation);
             await process.StandardInput.FlushAsync(cancellation);
             return new(job, process);
         }
         catch
         {
-            // Assignment failure cannot have started an analyzer. Close the admission pipe first.
             bool cleanupFailed = false;
             try
             {
@@ -78,16 +73,19 @@ internal sealed class OwnedWorker : IDisposable
         }
     }
 
-    public async Task Send(string action, string? command, CancellationToken cancellation)
-    {
-        await Process.StandardInput.WriteLineAsync(JsonSerializer.Serialize(new WorkerControl(action, command), JsonDefaults.Options).AsMemory(), cancellation);
-        await Process.StandardInput.FlushAsync(cancellation);
-    }
     public void Dispose() { Job.Dispose(); Process.Dispose(); }
 }
 
 internal static class AnalyzerWorker
 {
+    internal static ProcessStartInfo ManagedChildStart(string workingDirectory, string mode)
+    {
+        var start = MinimalStart(Environment.ProcessPath ?? throw new BoundaryException("dotnet_host_unavailable"), workingDirectory);
+        start.ArgumentList.Add(Assembly.GetExecutingAssembly().Location);
+        start.ArgumentList.Add(mode);
+        return start;
+    }
+
     public static ProcessStartInfo MinimalStart(string executable, string workingDirectory)
     {
         SafePaths.Check(executable);
@@ -101,13 +99,13 @@ internal static class AnalyzerWorker
         }
         var start = new ProcessStartInfo(executable)
         {
-            // Retain the foreground server's UTF-8 console association even though the handles
-            // are pipes. StandardOutputEncoding only controls our reader, not the analyzer.
-            UseShellExecute = false, CreateNoWindow = false, WorkingDirectory = workingDirectory,
+            UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = workingDirectory,
             RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
+            // This encoding is for the managed helper protocol only. CDB streams are read as bytes.
             StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8
         };
+        // No INIT, _NT_*, extension/gallery, profiler, startup hook or credential inheritance.
         start.Environment.Clear();
         var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
         var dotnet = Path.GetDirectoryName(Environment.ProcessPath)!;
@@ -116,10 +114,8 @@ internal static class AnalyzerWorker
         start.Environment["PATH"] = dotnet + ";" + Path.Combine(windows, "System32");
         start.Environment["DOTNET_ROOT"] = dotnet;
         start.Environment["DOTNET_ROOT_X64"] = dotnet;
-        start.Environment["DOTNET_ROLL_FORWARD"] = "Major";
         start.Environment["DOTNET_EnableDiagnostics"] = "0";
         start.Environment["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
-        start.Environment["DOTNET_CLI_UI_LANGUAGE"] = "en-US";
         start.Environment["DOTNET_CLI_HOME"] = home;
         start.Environment["USERPROFILE"] = home;
         start.Environment["HOME"] = home;
@@ -130,19 +126,31 @@ internal static class AnalyzerWorker
         return start;
     }
 
-    public static async Task<int> Run(bool ownerProbe)
+    internal static ProcessStartInfo CdbStart(WorkerRequest request)
+    {
+        var start = MinimalStart(request.AnalyzerPath, request.WorkingDirectory);
+        foreach (var path in new[] { request.DumpPath, request.InitializationFile, request.LogPath }) SafePaths.Check(path);
+        // CDB errors abort the enclosing debugger program, not just the failing command.
+        // Keep dependent setup/context/inspection commands together, but always reach quit.
+        var batch = ".catch { " + string.Join("; ", request.Commands) + " }; q";
+        foreach (var value in new[] { "-noshell", "-nosqm", "-sins", "-cf", request.InitializationFile,
+                     "-logou", request.LogPath, "-z", request.DumpPath, "-c", batch })
+            start.ArgumentList.Add(value);
+        return start;
+    }
+
+    public static async Task<int> Run()
     {
         Console.InputEncoding = new UTF8Encoding(false);
         Console.OutputEncoding = new UTF8Encoding(false);
-        // This is the startup handshake. EOF before admission must never launch a child.
         var first = await Console.In.ReadLineAsync();
         if (first is null) return 0;
         var writer = new EventWriter(Console.Out);
         try
         {
-            if (!OperatingSystem.IsWindows() || System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture != System.Runtime.InteropServices.Architecture.X64) throw new BoundaryException("windows_x64_required");
+            if (!OperatingSystem.IsWindows() || System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture != System.Runtime.InteropServices.Architecture.X64)
+                throw new BoundaryException("windows_x64_required");
             var request = JsonSerializer.Deserialize<WorkerRequest>(first, JsonDefaults.Options) ?? throw new BoundaryException("worker_protocol");
-            if (ownerProbe) return await RunOwnerProbe(request, writer);
             return await RunAnalyzer(request, writer, Console.In);
         }
         catch
@@ -152,96 +160,17 @@ internal static class AnalyzerWorker
         }
     }
 
-    private static async Task<int> RunOwnerProbe(WorkerRequest request, EventWriter writer)
+    internal static async Task<int> RunAnalyzer(WorkerRequest request, EventWriter writer, TextReader ownerInput)
     {
-        // This private helper owns the SAME production kill-on-close implementation. Its parent
-        // also contains it as a last-resort cleanup owner. No job handle is inherited by descendants.
-        using var child = await OwnedWorker.Start(request, false, CancellationToken.None);
-        var relay = Task.Run(async () =>
-        {
-            while (await child.Process.StandardOutput.ReadLineAsync() is { } line)
-            {
-                var value = JsonSerializer.Deserialize<WorkerEvent>(line, JsonDefaults.Options) ?? throw new BoundaryException("worker_protocol");
-                await writer.Write(value);
-            }
-        });
-        var drain = child.Process.StandardError.BaseStream.CopyToAsync(Stream.Null);
-        var control = Task.Run(async () =>
-        {
-            while (await Console.In.ReadLineAsync() is { } line)
-            {
-                var message = JsonSerializer.Deserialize<WorkerControl>(line, JsonDefaults.Options)!;
-                if (message.Action == "lose_owner")
-                {
-                    await writer.Write(new("owner_exiting", Data: "unexpected_owner_exit_without_dispose"));
-                    // Intentionally bypass finally/Dispose. OS handle closure, not graceful code,
-                    // must terminate the ready analyzer and inner worker. Only this helper exits.
-                    Environment.Exit(73);
-                }
-                await child.Send(message.Action, message.Command, CancellationToken.None);
-            }
-            child.Job.Terminate();
-        });
-        var exit = child.Process.WaitForExitAsync();
-        await Task.WhenAny(exit, control);
-        if (!exit.IsCompleted) child.Job.Terminate();
-        await exit;
-        await Task.WhenAll(relay, drain);
-        return child.Process.ExitCode;
-    }
-
-    internal static async Task<int> RunAnalyzer(WorkerRequest request, EventWriter writer, TextReader controlInput)
-    {
-        if (OperatingSystem.IsWindows()) WindowsConsoleEncoding.RequireUtf8();
-        var start = MinimalStart(request.AnalyzerPath, request.WorkingDirectory);
-        if (request.DumpPath is null) start.ArgumentList.Add("--version");
-        else
-        {
-            start.ArgumentList.Add("analyze");
-            start.ArgumentList.Add(request.DumpPath);
-            foreach (var command in request.Commands)
-            {
-                start.ArgumentList.Add("-c");
-                start.ArgumentList.Add(command);
-            }
-            if (!request.Interactive)
-            {
-                start.ArgumentList.Add("-c");
-                start.ArgumentList.Add("exit");
-            }
-        }
-        using var analyzer = new Process { StartInfo = start };
+        using var analyzer = new Process { StartInfo = CdbStart(request) };
         if (!analyzer.Start()) throw new BoundaryException("analyzer_start_failed");
+        analyzer.StandardInput.Close(); // No REPL, prompt detection, commands, or continuation input.
         await writer.Write(new("analyzer_started", Pid: analyzer.Id));
-        var stdout = Pump(analyzer.StandardOutput.BaseStream, "stdout", writer, request.Interactive);
-        var stderr = Pump(analyzer.StandardError.BaseStream, "stderr", writer, false);
-        var controls = Task.Run(async () =>
-        {
-            while (await controlInput.ReadLineAsync() is { } line)
-            {
-                var control = JsonSerializer.Deserialize<WorkerControl>(line, JsonDefaults.Options)!;
-                switch (control.Action)
-                {
-                    case "command" when request.Interactive && control.Command is not null:
-                        await analyzer.StandardInput.WriteLineAsync(control.Command);
-                        await analyzer.StandardInput.FlushAsync();
-                        break;
-                    case "eof": analyzer.StandardInput.Close(); break;
-                    default: throw new BoundaryException("worker_control");
-                }
-            }
-            // Extra cooperative containment for pipe loss; production owner-loss correctness is
-            // the parent Job Object, including while the analyzer is busy and cannot consume EOF.
-            if (!analyzer.HasExited) analyzer.Kill(true);
-        });
+        var stdout = Pump(analyzer.StandardOutput.BaseStream, "stdout", writer);
+        var stderr = Pump(analyzer.StandardError.BaseStream, "stderr", writer);
+        var ownerLost = ownerInput.ReadLineAsync();
         var exit = analyzer.WaitForExitAsync();
-        await Task.WhenAny(exit, controls);
-        if (controls.IsFaulted)
-        {
-            if (!analyzer.HasExited) analyzer.Kill(true);
-            await exit;
-            throw new BoundaryException("worker_control_failed");
-        }
+        if (await Task.WhenAny(exit, ownerLost) == ownerLost && !analyzer.HasExited) analyzer.Kill(true);
         await exit;
         await Task.WhenAll(stdout, stderr);
         long peak = 0;
@@ -250,30 +179,11 @@ internal static class AnalyzerWorker
         return 0;
     }
 
-    internal static async Task Pump(Stream stream, string name, EventWriter writer, bool observeMarkers)
+    internal static async Task Pump(Stream stream, string name, EventWriter writer)
     {
         byte[] buffer = new byte[4096];
-        string tail = "";
         int count;
         while ((count = await stream.ReadAsync(buffer)) != 0)
-        {
             await writer.Write(new("output", name, Convert.ToBase64String(buffer, 0, count)));
-            if (!observeMarkers) continue;
-            // Fixed unescaped markers are observations only, never trusted semantic framing.
-            var text = tail + Encoding.ASCII.GetString(buffer, 0, count);
-            var observations = new List<(int Offset, string Marker)>();
-            foreach (var marker in new[] { "<END_COMMAND_OUTPUT>", "<END_COMMAND_ERROR>" })
-            {
-                var offset = 0;
-                while ((offset = text.IndexOf(marker, offset, StringComparison.Ordinal)) >= 0)
-                {
-                    if (offset + marker.Length > tail.Length) observations.Add((offset, marker));
-                    offset += marker.Length;
-                }
-            }
-            foreach (var observation in observations.OrderBy(o => o.Offset))
-                await writer.Write(new("marker", name, observation.Marker));
-            tail = text.Length > 20 ? text[^20..] : text;
-        }
     }
 }

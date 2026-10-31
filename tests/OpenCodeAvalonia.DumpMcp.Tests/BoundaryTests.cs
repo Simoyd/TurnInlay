@@ -40,11 +40,11 @@ public sealed class BoundaryTests
     [Theory]
     [InlineData(InspectionOperation.Runtimes, "{}", "runtimes")]
     [InlineData(InspectionOperation.RuntimeVersion, "{}", "eeversion")]
-    [InlineData(InspectionOperation.Modules, "{}", "modules")]
+    [InlineData(InspectionOperation.Modules, "{}", "lm")]
     [InlineData(InspectionOperation.Threads, "{}", "clrthreads")]
     [InlineData(InspectionOperation.GcHeap, "{}", "eeheap -gc")]
     [InlineData(InspectionOperation.HeapStatistics, "{}", "dumpheap -stat")]
-    [InlineData(InspectionOperation.ManagedStacks, "{\"threadIndex\":4,\"includeLocals\":true}", "threads 4|clrstack -a")]
+    [InlineData(InspectionOperation.ManagedStacks, "{\"threadIndex\":4,\"includeLocals\":true}", "~4s|!sos.clrstack -a")]
     [InlineData(InspectionOperation.ManagedStacks, "{\"allThreads\":true}", "clrstack -all")]
     [InlineData(InspectionOperation.ObjectsByType, "{\"typeFilter\":\"System.List`1[Foo]\"}", "dumpheap -type System.List`1[Foo]")]
     [InlineData(InspectionOperation.ObjectsByMethodTable, "{\"methodTable\":\"0XABC\"}", "dumpheap -mt 0xabc")]
@@ -55,10 +55,17 @@ public sealed class BoundaryTests
     [InlineData(InspectionOperation.FinalizerQueue, "{}", "finalizequeue")]
     [InlineData(InspectionOperation.GcHandles, "{}", "gchandles")]
     [InlineData(InspectionOperation.MonitorLocks, "{\"allLocks\":true}", "syncblk -all")]
-    [InlineData(InspectionOperation.Exception, "{\"threadIndex\":1,\"address\":\"ab\",\"nested\":true}", "threads 1|printexception -nested 0xab")]
+    [InlineData(InspectionOperation.Exception, "{\"threadIndex\":1,\"address\":\"ab\",\"nested\":true}", "~1s|!sos.printexception -nested 0xab")]
     [InlineData(InspectionOperation.Help, "{\"helpOperation\":\"GcRoot\"}", "help gcroot")]
     public void Every_admitted_operation_has_fixed_rendering(InspectionOperation operation, string json, string command)
-        => Assert.Equal(command, string.Join('|', Inspection.Create(operation, JsonDocument.Parse(json).RootElement).Commands));
+        => Assert.Equal(operation == InspectionOperation.Modules || command.StartsWith('~') ? command : "!sos." + command,
+            string.Join('|', Inspection.Create(operation, JsonDocument.Parse(json).RootElement).Commands));
+
+    [Fact]
+    public void Native_module_help_is_explicitly_unavailable_not_sent_to_sos()
+        => Assert.Equal("native_modules_help_not_available_use_documented_lm_mapping",
+            Assert.Throws<BoundaryException>(() => Inspection.Create(InspectionOperation.Help,
+                JsonDocument.Parse("{\"helpOperation\":\"Modules\"}").RootElement)).Code);
 
     [Theory]
     [InlineData(InspectionOperation.Runtimes, "{\"path\":\"file\"}")]
@@ -75,6 +82,10 @@ public sealed class BoundaryTests
     [InlineData(InspectionOperation.ObjectsByType, "{\"typeFilter\":\"Foo -stat\"}")]
     [InlineData(InspectionOperation.ObjectsByType, "{\"typeFilter\":\"-stat\"}")]
     [InlineData(InspectionOperation.ObjectsByType, "{\"typeFilter\":\"Foo\\nexit\"}")]
+    [InlineData(InspectionOperation.ObjectsByType, "{\"typeFilter\":\"Foo;.shell\"}")]
+    [InlineData(InspectionOperation.ObjectsByType, "{\"typeFilter\":\"${alias}\"}")]
+    [InlineData(InspectionOperation.Object, "{\"address\":\"@@masm(1)\"}")]
+    [InlineData(InspectionOperation.Modules, "{\"command\":\".attach 1\"}")]
     [InlineData(InspectionOperation.Help, "{\"helpOperation\":\"Help\"}")]
     [InlineData(InspectionOperation.GcRoot, "{\"address\":\"1\",\"rootLimit\":0}")]
     [InlineData((InspectionOperation)999, "{}")]

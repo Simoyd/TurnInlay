@@ -1,16 +1,16 @@
-# Windows offline dump MCP — Phase 1
+# Windows offline dump MCP — Phase 1B stock CDB/SOS trial
 
-This is a standalone, non-product **capability probe for Windows evaluation**, not a
-validated Windows release or a persistent analyzer-session service. Linux tests
-cover HTTP MCP, typed commands, job ownership, raw output, import, and deterministic
-child-process fixtures. Actual OpenCode MCP calls now **passed** representative
-Windows runtime, heap, object, GC-root and selected-stack checks, along with the
-fixed EOF/cancellation/helper-owner-loss recipe and public cancellation/retention
-checks. **Unicode preservation failed:** the pinned analyzer's console converter
-discards non-ASCII text. This is an analyzer fidelity limitation, not a connection
-failure; do not infer that missing characters were absent from the dump. Phase 2
-is not implemented or finalized; exact observations and unrun checks are in the
-active plan.
+This standalone, non-product tool is a **trial candidate**, not a validated Windows
+release or persistent analyzer service. It is a thin C# bridge to installed x64 CDB
+and private prebuilt SOS. No custom native build, ClrMD analysis SDK, library rehost,
+interactive prompt protocol or fallback analyzer exists. The seven MCP request
+shapes and existing connection remain unchanged.
+
+**Windows Phase 1B proof is not run.** Historical Phase 1 dotnet-dump inspection,
+cancellation and retention proof remains in Git at `ffce3e523`; its non-ASCII
+console loss remains a **failed** fidelity result, not repaired evidence. Existing
+P1 result files retain their original producer/decoder. Plan v3 and current local
+QA evidence live in [the active plan](../../plans/2026-07-16-windows-dump-analysis-mcp-plan.md).
 
 ## Delivery and the one Windows starter
 
@@ -27,13 +27,23 @@ Windows-local directory outside the service state tree. It is framework-dependen
 upload, or WSL execution of Windows programs is involved.
 
 On **Windows only**, double-click **`Start-DumpMcp.cmd`** as an ordinary user. It opens
-one foreground console, checks an existing x64 .NET 10 SDK, privately prepares
-`dotnet-dump` **10.0.750501** from explicit nuget.org configuration using runtime
-roll-forward, then starts the server. The launcher uses process-local PowerShell
+one foreground console, checks an existing x64 .NET 10 SDK, privately retrieves
+prebuilt `dotnet-sos` **10.0.750501** from explicit nuget.org configuration, then
+starts the server. The launcher uses process-local PowerShell
 execution-policy bypass for this operator-selected script, not a machine policy
 change. No GUI, service installation, global tool install or automatic upgrade is
-performed. Missing SDK/package access fails startup. .NET 8 analyzer roll-forward
-to the installed runtime still needs Windows proof.
+performed. Missing .NET 10 SDK fails startup. Missing CDB or SOS does **not** disable
+managed status/results: backend readiness reports the prerequisite failure and
+analysis admission is refused. No guessed or ambient analyzer is used.
+
+Install **only Debugging Tools for Windows (x64)** from the Microsoft Windows SDK
+installer if CDB is absent. This is an operator action, never automatic; no Visual
+Studio IDE, compiler or CMake is needed. The starter detects the standard Windows
+Kits x64 location or accepts `-CdbPath "C:\...\cdb.exe"`. Keep CDB beside its matching
+debugger DLLs. SOS is copied from the pinned package's helper-adjacent `win-x64`
+and `lib` trees into `state\sos\10.0.750501`; the full private package/store and
+notices are retained. The starter never runs the global/default SOS installer,
+replaces shared SOS or overwrites an incomplete existing private payload.
 
 Default private sibling roots are:
 
@@ -43,12 +53,9 @@ Default private sibling roots are:
 
 Existing roots with broader ACLs are refused, not silently rewritten. Do not run
 elevated. Keep the console open; Ctrl+C requests shutdown and owned-analysis
-cleanup. The foreground console is required: the server selects UTF-8 console code
-pages, the piped workers/analyzer retain that console association, and normal server
-exit restores the prior code pages. Missing or changed console encoding fails closed
-rather than silently treating ANSI analyzer bytes as UTF-8. This does **not** repair
-the analyzer's upstream non-ASCII filtering before output encoding. No agent should
-launch this starter through WSL interop.
+cleanup. CDB's `-logou` file, not the console code page, is the candidate Unicode
+producer. Stdout/stderr are retained separately as bytes and paged as hex with
+unknown-encoding provenance. No agent should launch this starter through WSL interop.
 
 To import your own existing captured dump while starting, use the **same starter**
 from a Windows console (this is setup, not a debugger command or output relay):
@@ -58,7 +65,9 @@ Start-DumpMcp.cmd -ImportDump "C:\captures\own-application.dmp"
 ```
 
 Optional `-StateRoot`, `-Inbox`, `-BindAddress`, `-AllowedPeer`, and `-Port` select
-explicit operator-owned locations/networking. No token is passed on the command
+initial operator-owned locations/networking. On update, saved endpoint/inbox/token
+settings are reused; conflicting explicit options are rejected, not rewritten.
+No token is passed on the command
 line. Import validates a Windows x64 CoreCLR minidump, holds the source read-only,
 copies it to a fresh private bundle, and writes `ready.json` last. It never moves or
 deletes the original. Interrupted imports without the manifest remain invisible;
@@ -67,6 +76,32 @@ copy. Import is **not an MCP tool** and cannot select a live process or capture 
 No manual manifest authoring is needed. Optional matching binaries/PDB/runtime
 assets can be placed by the operator in that private bundle before analysis; no
 agent-selected asset path or download URL is exposed.
+
+### Prepare the known-value fixture
+
+From the same Windows-native console, start the updated delivery with:
+
+```bat
+Start-DumpMcp.cmd -PrepareFixture
+```
+
+This explicit operator-only action prepares one private synthetic C# fixture dump
+before starting MCP. It creates only its own waiting capture helper and fixture
+child, assigns Job Object ownership before admission, and uses Windows
+`MiniDumpWriteDump` on that child handle. There is no external PID parameter, MCP
+capture tool, native compilation or user-process capture. The outer owner enforces
+the existing 600-second deadline and 5-second reap/drain cleanup budget, including
+a blocked synchronous capture call. Only after helper/child cleanup and minidump
+validation does it publish `ready.json`. Incomplete bundles remain private and
+undiscoverable, with no automatic deletion/retry.
+
+`expected-values.json` accompanies the bundle: accented Latin, CJK, combining
+marks, supplementary characters, marker-looking text, an exception and a long
+string exceeding 8,192 UTF-8 bytes, including expected scalar/code-unit/byte counts.
+The fixed MCP probe finds `OpenCodeAvalonia.DumpMcp.KnownValues`; follow its field
+addresses through existing typed inspections. No manual debugger commands or
+hand-written manifests are needed. Actual capture and Unicode comparison remain
+Windows operator checkpoints, not consequences of a passing Linux test.
 
 ## Repository configuration and private home-directory token
 
@@ -130,28 +165,56 @@ Unexpected argument fields fail rather than being ignored. Addresses are nonzero
 hex integers; type substrings use a restricted single token (ASCII letters/digits
 and CLR name punctuation, maximum 256 characters); use a method-table address for
 other type names. No arbitrary command, extension, path, URL, live attach, capture,
-memory export or native debugger surface is provided.
+memory export or arbitrary native debugger command surface is provided.
 
 An admitted call returns a job ID promptly. Read until terminal, continuing every
 `nextCursor`; reads do not extend deadlines or rerun analysis. `server_status`
 recovers IDs after an HTTP disconnect. A fresh batch analyzer opens the dump for
-each inspection; the fixed stdin probe is evidence gathering, not preserved
-session semantics. `semanticStatus=not_assessed` always distinguishes invocation
-completion from meaning: exit zero is not analysis success. Both text and structured
-content carry state/cursors. The fixed probe records raw unescaped marker
-observations, invalid-command recovery, thread-selection evidence, EOF,
-cancellation, and helper owner loss. Marker collisions are not trustworthy RPC
-framing. The user-started Windows run now proves the bounded recipe and a public
-cancellation during heap analysis; it does not prove every interruption point or
-collision-free persistent sessions.
+each inspection; there is no stdin conversation. The fixed probe records tool,
+extension and target facts, representative inspections, invalid command/address
+output followed by a valid command, and fixture lookup, then quits. Cancellation
+and owner-loss proof are separate Windows checks. `semanticStatus=not_assessed`
+always distinguishes invocation completion from meaning: exit zero is not analysis
+success. Both text and structured content carry state/cursors. Marker-looking text
+is data and cannot end a batch.
+
+The batch uses CDB's `.catch` error control with final `q` outside the block. Ordinary
+context selection and its dependent inspection stay together: a failed thread
+selection must not produce a stack for a different thread. Independent fixed-probe
+observations have separate inner blocks, so an unsupported command or deliberate
+error does not suppress the following valid observation. Errors remain in the log;
+this is not semantic-success detection. Actual CDB execution remains a trial check.
+
+### Current translations — source checked, Windows execution not run
+
+| Operation | Stock command |
+| --- | --- |
+| Runtimes / RuntimeVersion | `!sos.runtimes` / `!sos.eeversion` |
+| Modules | CDB `lm` — native process module inventory, matching prior dotnet-dump `modules`/`lm`, **not** managed assemblies |
+| Threads / ManagedStacks | `!sos.clrthreads` / `!sos.clrstack` with typed `-all` / `-a` flags |
+| GcHeap / HeapStatistics | `!sos.eeheap -gc` / `!sos.dumpheap -stat` |
+| ObjectsByType / ObjectsByMethodTable | `!sos.dumpheap -type` / `-mt` with validated values |
+| Object / Array | `!sos.dumpobj` / `!sos.dumparray` with typed address/options |
+| GcRoot / AsyncStateMachines | `!sos.gcroot` / `!sos.dumpasync` with typed filters/options |
+| FinalizerQueue / GcHandles / MonitorLocks | `!sos.finalizequeue` / `!sos.gchandles` / `!sos.syncblk` |
+| Exception | `!sos.printexception`, optionally address/nested/context |
+| Help | `!sos.help <fixed SOS name>`; `Help(Modules)` returns an explicit unavailable-help error, never a nonexistent SOS modules command or GUI help launcher |
+
+`threadIndex` is the CDB debugger thread ID reported with `~`/`clrthreads`, not a
+managed ID or array position. Selection uses `~Ns`. Operations with no arguments
+require `{}`; command availability/help is not runtime or full option proof.
 
 Defaults are one active job/no queue; 600-second wall-clock analysis/probe budget;
-5-second cleanup budget; 64 MiB **combined raw stdout/stderr bytes** per job; eight
+5-second cleanup budget; 64 MiB **combined CDB log/stdout/stderr bytes** per job; eight
 retained slots/512 MiB raw-output budget; 2,048 Unicode scalar values per output
 page and 16 dumps per discovery page. The server owns these settings, not tool
 callers. No automatic eviction/retry or RAM ceiling is promised. Prefix bytes are
-preserved on output breach; incomplete terminal UTF-8 is displayed with replacement
-characters, while raw byte counts remain exact. Runtime output measurement is
+preserved on output breach. The server observes CDB log growth every **100 ms** and
+cancels on breach; this is a best-effort execution fuse, **not a hard disk quota**.
+The engine may temporarily overshoot between observations. Only after all writers
+are reaped are retained log bytes trimmed to the remaining combined budget.
+Cleanup failure retains evidence and closes admission rather than trimming a live
+writer's file. Runtime output measurement is
 observed analyzer peak working set, not a whole-tree peak or memory limit. Returned
 pages include metadata. The page ceiling was narrowed from the proposed 4,096:
 supplementary characters serialize to twelve ASCII bytes each, and full probe
@@ -163,18 +226,27 @@ limits; its effective settings and live handling still need approved setup and
 the live client checkpoint (no private profile was inspected during QA). Discovery's
 original 32-entry page likewise exceeded that default (65,439 bytes with admitted
 Unicode metadata); the 16-entry default/ceiling preserves every ID and cursor across
-more pages. Full discovery reconstruction is tested. The fixed probe includes an
-invalid-command Unicode sentinel to check actual analyzer fidelity on Windows.
-That check **failed**: Unicode remained intact in MCP metadata but vanished from
-the raw analyzer echo/error. Tagged `CharToLineConverter` source retains only tab
-and U+0020–U+007F (handling CR/LF separately). The MCP's byte capture and paging do
-not restore text the analyzer already discarded. A server-owned file-log comparison
-is a possible follow-up experiment, not a selected replacement or exposed tool;
-it also has known REPL error/marker and native-marshalling coverage limits.
+more pages. Full discovery reconstruction is tested.
+
+CDB log text requires UTF-16LE BOM validation; valid surrogate pairs remain whole
+across pages. Running split bytes wait for more output. Final malformed/odd-byte
+logs and interrupted pending logs are validated without guessing ANSI/UTF-8;
+invalid retained bytes page as explicitly labeled raw hex. A cursor consumed while
+running can continue into raw terminal bytes with changed provenance; reread from
+the start for whole raw reconstruction. Valid log bytes are never silently replaced
+with stdout. Configured page budgets range from **2 to 2,048 scalars**: two hex digits
+are needed to advance one raw byte. The default is unchanged. Missing/corrupt logs
+are incomplete capture. P1 receipts still decode their original UTF-8 pipe bytes
+(including replacement for terminal incomplete scalars); they are not CDB evidence.
 
 Restart never resumes an analysis. Retained `running` receipts become
 `interrupted_unknown`; clean terminal receipts remain readable. Cancellation waits
-for owned cleanup. Cleanup failure closes admission. `forget_result` is explicitly
+for owned cleanup. Recovered terminal CDB logs are revalidated against the saved
+byte length and current BOM/UTF-16 structure before inventory claims completeness.
+Missing, length-changed or malformed logs are explicitly incomplete; malformed
+bytes remain pageable as raw hex, without rewriting/truncating the retained file.
+Historical process state and existing failure facts are preserved. Cleanup failure
+closes admission. `forget_result` is explicitly
 destructive and only applies to completed service-owned output; it is not a
 transaction. Unknown files prevent deletion. If OS deletion partly fails, the
 unreadable entry is removed from inventory and admission becomes
@@ -182,6 +254,11 @@ unreadable entry is removed from inventory and admission becomes
 closed, and an operator must inspect that result directory before restarting with
 reconciled storage. It must not be represented as readable evidence or free
 capacity. There is no automatic retry, sweep or dump deletion.
+
+Restart never trims an interrupted log on behalf of an unobserved writer. An
+interrupted overshoot becomes `cleanup_failed`, keeps the original file, and requires
+operator review. The exact forgettable set adds only `cdb.log` for CDB receipts;
+an unexpected CDB log in a P1 directory is unknown data and prevents deletion.
 
 ## Privacy and execution boundary
 
@@ -192,6 +269,20 @@ Fixed public Microsoft symbol lookup may disclose module/symbol identifiers; thi
 is offline captured-process analysis, not an air-gap guarantee. DAC signature
 verification stays enabled; no arbitrary symbol endpoint or inherited diagnostic
 extension/startup hook is admitted.
+
+CDB starts directly with `ArgumentList`, `-noshell -nosqm -sins`, an explicit empty
+`-cf` file, private working/home/temp directories, cleared ambient `INIT`/`_NT_*`
+and extension settings, and a fixed batch ending in `q`. Setup explicitly loads the
+private SOS and retains `.chain`/version evidence. `-noshell` is defense in depth,
+not a sandbox; kernel-only `.secure` is not claimed. Command-interpreter paths use
+a restricted ASCII literal grammar; unsupported path characters fail explicitly.
+
+Status file versions mean **installed_not_verified**, not loaded/working. The runner
+samples actual loaded modules; a different SOS/DbgEng path fails closed. A fast
+batch may exit before the exact private SOS is observed, producing
+`private_sos_load_not_observed_review_chain` even with exit zero. Its raw `.chain`
+evidence remains readable. There are no compensating sleeps/retries or claims of
+unobserved identity; actual `.chain`, version and target-support review is required.
 
 Full raw output is sensitive and not automatically redacted. Windows retains the
 server copy privately; returned pages can enter OpenCode plugins/history, Linux
@@ -213,22 +304,17 @@ dotnet test tests/OpenCodeAvalonia.DumpMcp.Tests/OpenCodeAvalonia.DumpMcp.Tests.
 bash scripts/run-fast-tests.sh
 ```
 
-Native Linux child fixtures prove worker stdin/EOF/exit/error/drain logic, not
+Native Linux child fixtures prove batch EOF/exit/owner-loss/raw-drain logic, not
 Windows Job Objects or analyzer correctness. Native PowerShell parsing is blocked
 when `pwsh` is absent; never install it or fall back to Windows interop in WSL.
-Exact run results and outstanding proof are recorded in the dated Phase 1 plan.
+Exact run results and outstanding proof are recorded in the dated Phase 1B plan.
 
-The resumed investigation has completed the representative runtime/heap/object/root,
-paging, selected-stack, fixed lifecycle, public cancellation and retention checks
-directly over MCP. The server remains ready/idle; seven results are retained, leaving
-one slot. Controlled timeout/output-cap/changed-dump/server-restart checks and
-non-default persistent selection have not been proven on Windows. Capture metadata
-does not identify the application's exact source revision, so the observed root is
-not by itself a leak diagnosis.
-
-Next, design should use the recorded evidence to resolve Unicode capture and
-command framing before finalizing Phase 2 in the same plan. No debugger-command
-relay or additional user setup is needed for the working ASCII/type/address path.
-Do not equate the fixed probe's zero exit with full capability acceptance, and do
-not substitute Linux fixtures or a successful `help` invocation for unrun Windows
-checks.
+After local implementation handoff, the operator starts this delivery on Windows with the same
+saved endpoint/token/inbox. Then the agent can use the existing authenticated MCP
+connection to compare known-value strings/exception/long output with the raw CDB
+log, review `.chain`/versions, repeat representative saved-dump inspections, and test
+cancellation/timeout/output caps/owner loss. Do not call the old deployed server and
+describe its output as evidence for this candidate. No live Phase 1B result is
+claimed here. If stock CDB/SOS loses needed text, name the failed layer and obtain
+direction; do not revive a native fork or ClrMD replacement. Final-phase design
+depends on actual trial evidence.

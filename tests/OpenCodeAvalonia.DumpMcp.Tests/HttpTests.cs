@@ -38,6 +38,15 @@ public sealed class HttpTests
     public async Task Initialize_list_and_call_use_authenticated_real_http_transport()
     {
         using var workspace = new TestWorkspace();
+        string retained;
+        using (var store = new ResultStore(workspace.Configuration))
+        {
+            var result = store.Create("unavailable-backend-evidence");
+            retained = result.Receipt.JobId;
+            result.Append("stderr", [0xff]);
+            result.Receipt.State = "failed_process_or_start";
+            result.Save();
+        }
         var token = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
         await using var app = Program.CreateApplication(workspace.Configuration, token);
         await app.StartAsync();
@@ -51,8 +60,25 @@ public sealed class HttpTests
             Assert.Equal("2025-11-25", initialize.GetProperty("protocolVersion").GetString());
             var listing = await Rpc("tools/list", new { });
             Assert.Equal(7, listing.GetProperty("tools").GetArrayLength());
+            var expectedShapes = new Dictionary<string, string[]>
+            {
+                ["server_status"] = [], ["list_dumps"] = ["cursor"],
+                ["start_inspection"] = ["arguments", "dumpId", "operation"],
+                ["start_capability_probe"] = ["dumpId"], ["read_result"] = ["cursor", "jobId"],
+                ["cancel_inspection"] = ["jobId"], ["forget_result"] = ["jobId"]
+            };
+            foreach (var tool in listing.GetProperty("tools").EnumerateArray())
+            {
+                var schema = tool.GetProperty("inputSchema");
+                var names = schema.TryGetProperty("properties", out var properties)
+                    ? properties.EnumerateObject().Select(p => p.Name).Order().ToArray() : [];
+                Assert.Equal(expectedShapes[tool.GetProperty("name").GetString()!], names);
+            }
             var status = await Rpc("tools/call", new { name = "server_status", arguments = new { } });
             Assert.Equal("idle", status.GetProperty("structuredContent").GetProperty("admission").GetString());
+            Assert.Equal("unavailable", status.GetProperty("structuredContent").GetProperty("analyzer").GetProperty("readiness").GetString());
+            var evidence = await Rpc("tools/call", new { name = "read_result", arguments = new { jobId = retained } });
+            Assert.Equal("ff", evidence.GetProperty("structuredContent").GetProperty("output")[0].GetProperty("text").GetString());
             Assert.Equal(typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion,
                 status.GetProperty("structuredContent").GetProperty("serverVersion").GetString());
             var dumps = await Rpc("tools/call", new { name = "list_dumps", arguments = new { } });

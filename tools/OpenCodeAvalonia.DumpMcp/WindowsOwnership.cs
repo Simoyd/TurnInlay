@@ -1,52 +1,9 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using System.Text;
 using Microsoft.Win32.SafeHandles;
 
 namespace OpenCodeAvalonia.DumpMcp;
-
-// The analyzer inherits this console's code pages, including when its standard handles are
-// redirected. A detached/no-console process would otherwise fall back to a Windows ANSI page.
-internal sealed class WindowsConsoleEncoding(uint input, uint output) : IDisposable
-{
-    public static WindowsConsoleEncoding UseUtf8()
-    {
-        var input = GetConsoleCP();
-        var output = GetConsoleOutputCP();
-        if (input == 0 || output == 0) throw new BoundaryException("foreground_console_required_for_utf8");
-        var lease = new WindowsConsoleEncoding(input, output);
-        try
-        {
-            Console.InputEncoding = new UTF8Encoding(false);
-            Console.OutputEncoding = new UTF8Encoding(false);
-            RequireUtf8();
-            return lease;
-        }
-        catch { lease.Dispose(); throw; }
-    }
-
-    public static void RequireUtf8()
-    {
-        if (GetConsoleCP() != 65001 || GetConsoleOutputCP() != 65001)
-            throw new BoundaryException("foreground_utf8_console_required");
-    }
-
-    public void Dispose()
-    {
-        // Restore the borrowed foreground console on normal exit; don't mask another failure
-        // if its owner has already closed that console.
-        SetConsoleCP(input);
-        SetConsoleOutputCP(output);
-    }
-
-    [DllImport("kernel32.dll")] private static extern uint GetConsoleCP();
-    [DllImport("kernel32.dll")] private static extern uint GetConsoleOutputCP();
-    [DllImport("kernel32.dll")] [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool SetConsoleCP(uint codePage);
-    [DllImport("kernel32.dll")] [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool SetConsoleOutputCP(uint codePage);
-}
 
 public sealed record FileIdentity(uint Volume, ulong Index, long Length, long LastWrite)
 {

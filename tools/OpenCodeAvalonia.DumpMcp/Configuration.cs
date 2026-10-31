@@ -22,7 +22,7 @@ public sealed record Limits
     public void Validate()
     {
         if (DeadlineSeconds <= 0 || CleanupSeconds <= 0 || OutputBytes <= 0 ||
-            RetainedResults <= 0 || RetainedBytes < OutputBytes || PageScalars is <= 0 or > 2048 ||
+            RetainedResults <= 0 || RetainedBytes < OutputBytes || PageScalars is < 2 or > 2048 ||
             DiscoveryEntries is <= 0 or > 16)
             throw new BoundaryException("invalid_limits");
     }
@@ -37,7 +37,10 @@ public sealed record ServerConfiguration
     public required string Inbox { get; init; }
     public required string StateRoot { get; init; }
     public Limits Limits { get; init; } = new();
-    [JsonIgnore] public string AnalyzerPath => Path.Combine(StateRoot, "analyzer", "dotnet-dump.exe");
+    // Supplied by the Windows operator starter, never by an MCP request or a backend selector.
+    [JsonIgnore] public string? CdbPath { get; init; }
+    [JsonIgnore] public string AnalyzerPath => CdbPath ?? throw new BoundaryException("cdb_missing_install_debugging_tools_x64");
+    [JsonIgnore] public string SosPath => Path.Combine(StateRoot, "sos", AnalyzerVersion, "sos.dll");
     [JsonIgnore] public string ResultsRoot => Path.Combine(StateRoot, "results");
     [JsonIgnore] public string Host => new Uri($"http://{AddressForUri}:{Port}").Authority;
     [JsonIgnore] public string AddressForUri => IPAddress.Parse(BindAddress).AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6 ? $"[{BindAddress}]" : BindAddress;

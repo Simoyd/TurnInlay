@@ -40,8 +40,9 @@ public sealed record InspectionRecipe(string Identity, string[] Commands);
 public static partial class Inspection
 {
     // Command grammar audited against diagnostics ad724c4b85e7ae775e42f393c6e95a7557a57954:
-    // ExtensionCommands/{DumpHeap,GCRoot,DumpAsync,Host/Threads,Host/SetSymbolServer}Command.cs
-    // and SOS/Strike/sosdocs.txt. Runtime execution is a separate Windows proof obligation.
+    // ExtensionCommands/{DumpHeap,GCRoot,DumpAsync}Command.cs and SOS/Strike/{sos.def,sosdocs.txt}.
+    // Export/option availability is not Windows runtime proof. dotnet-dump modules/lm means
+    // native process modules, so CDB lm preserves that meaning (not managed assemblies).
     public static InspectionRecipe Create(InspectionOperation operation, JsonElement arguments)
     {
         if (!Enum.IsDefined(operation) || arguments.ValueKind != JsonValueKind.Object)
@@ -74,7 +75,7 @@ public static partial class Inspection
         {
             InspectionOperation.Runtimes => "runtimes",
             InspectionOperation.RuntimeVersion => "eeversion",
-            InspectionOperation.Modules => "modules",
+            InspectionOperation.Modules => "lm",
             InspectionOperation.Threads => "clrthreads",
             InspectionOperation.ManagedStacks => "clrstack" + Flag(a.AllThreads, "-all") + Flag(a.IncludeLocals, "-a"),
             InspectionOperation.GcHeap => "eeheap -gc",
@@ -94,8 +95,11 @@ public static partial class Inspection
             InspectionOperation.Help => "help " + Help(a.HelpOperation),
             _ => throw new BoundaryException("unsupported_operation")
         };
+        if (operation == InspectionOperation.Help && a.HelpOperation == InspectionOperation.Modules)
+            throw new BoundaryException("native_modules_help_not_available_use_documented_lm_mapping");
+        if (operation != InspectionOperation.Modules) command = "!sos." + command;
         return new("inspection/" + operation, a.ThreadIndex is { } thread
-            ? ["threads " + thread.ToString(CultureInfo.InvariantCulture), command] : [command]);
+            ? ["~" + thread.ToString(CultureInfo.InvariantCulture) + "s", command] : [command]);
     }
 
     private static string Flag(bool value, string option) => value ? " " + option : "";
@@ -125,7 +129,7 @@ public static partial class Inspection
     private static string Help(InspectionOperation? operation) => operation switch
     {
         InspectionOperation.Runtimes => "runtimes", InspectionOperation.RuntimeVersion => "eeversion",
-        InspectionOperation.Modules => "modules", InspectionOperation.Threads => "clrthreads",
+        InspectionOperation.Modules => "lm", InspectionOperation.Threads => "clrthreads",
         InspectionOperation.ManagedStacks => "clrstack", InspectionOperation.GcHeap => "eeheap",
         InspectionOperation.HeapStatistics or InspectionOperation.ObjectsByType or InspectionOperation.ObjectsByMethodTable => "dumpheap",
         InspectionOperation.Object => "dumpobj", InspectionOperation.Array => "dumparray", InspectionOperation.GcRoot => "gcroot",

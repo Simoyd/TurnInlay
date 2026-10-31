@@ -56,11 +56,11 @@ public sealed class JobService : IHostedService, IDisposable
         {
             if (stopping) throw new BoundaryException("server_stopping");
             if (cleanupFailed) throw new BoundaryException("cleanup_failed_admission_closed");
-            if (runner.Identity.Readiness != "ready") throw new BoundaryException(runner.Identity.Failure ?? "backend_not_ready");
+            if (runner.Identity.Readiness != "installed_not_verified") throw new BoundaryException(runner.Identity.Failure ?? "backend_not_ready");
             if (activeId is not null) throw new BoundaryException("busy");
             var lease = inbox.Acquire(dumpId);
             StoredResult result;
-            try { result = results.Create(recipe?.Identity ?? "capability-probe/fixed-v1"); }
+            try { result = results.Create(recipe?.Identity ?? "capability-probe/cdb-fixed-v1"); }
             catch { lease.Dispose(); throw; }
             activeId = result.Receipt.JobId;
             activeStop = new();
@@ -136,8 +136,10 @@ public sealed class JobService : IHostedService, IDisposable
                     result.Receipt.State = state;
                     result.Receipt.Ended = DateTimeOffset.UtcNow;
                     result.Receipt.Failure = failure;
-                    result.Receipt.OutputComplete = state == "completed_invocation" ||
-                        (failure == "analyzer_process_failed" && result.Receipt.Invocations.All(i => i.StreamsDrained && i.OwnedJobEmpty));
+                    result.Receipt.OutputComplete = !result.Receipt.OutputLimitExceeded &&
+                        result.Receipt.LogEncoding == "utf16le-bom" &&
+                        (state == "completed_invocation" ||
+                        (failure == "analyzer_process_failed" && result.Receipt.Invocations.All(i => i.StreamsDrained && i.OwnedJobEmpty)));
                 }
                 try { result.Save(); }
                 catch
