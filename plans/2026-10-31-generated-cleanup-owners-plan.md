@@ -1,7 +1,7 @@
 # Generated snapshot and Husky cleanup owners
 
 Date: 2026-10-31
-Status: **Implemented and locally validated candidate; source safety review and real closeout pending**. The reviewed v1 bounds below are unchanged. Only isolated fixtures have exercised deletion/integration; real artifacts and authorities remain untouched.
+Status: **Complete committed repair candidate with actual non-deleting readiness passed; source safety review and real closeout pending**. The reviewed v1 bounds below are unchanged. Only isolated fixtures have exercised deletion/integration; real artifacts are retained and authorities unchanged.
 
 ## Outcome and authority
 
@@ -99,14 +99,14 @@ These expand deletion authority only at the named literal paths and statuses, no
 - [x] Reproduce the exact inner-ignore readiness failure before repairing the existing classifier/owner/shape seam; subtraction remains none.
 - [x] Prove admission, negative bounds, checked removal/rescan, hook rejection/success and retained lifecycle safety in isolated fixtures.
 - [x] Run full shell workflow and canonical fast validation; reconcile operational docs and historical blocker routing.
-- [ ] Commit the complete helper/tests/docs candidate, then verify non-deleting actual readiness.
+- [x] Commit the complete helper/tests/docs candidate, then verify non-deleting actual readiness.
 - [ ] Primary: review frozen source safety, reconcile outgoing history, prepare any ordered merge, revalidate, and finish authorized real local closeout/cleanup.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Status | Effect |
 | --- | --- | --- |
-| Cleanup readiness | passed in fixtures; actual not run yet | Candidate admits the reviewed families; post-commit actual preflight remains next. Earlier real failure is preserved as historical evidence, not retried unchanged. |
+| Cleanup readiness | passed | Post-commit actual preflight: 95 owners, zero unknown leaves; prior 23-leaf blocker resolved without deletion. Earlier failed invocation remains historical evidence, not an unchanged retry. |
 | Required design safety review | passed | Both scoped read-only reviews completed; necessary playbook correction and explicit file-shape/proof clarifications adopted below. No unaddressed design finding. |
 | Implementation and deterministic proof | passed | Helper repaired; focused shell 52 groups, full shell 108 groups, canonical fast 2,601 passed / 8 skipped / 0 failed. See execution evidence below. |
 | Frozen-source safety review | not run | Primary must obtain the applicable independent review before real integration/deletion; earlier design review is not source acceptance. |
@@ -139,4 +139,7 @@ Design-stage document readback, current-source reconciliation, whitespace check 
 - Fixture evidence: standalone readiness is non-deleting/ref-preserving; automatic rejection precedes fetch/ref changes; successful automatic readiness retains snapshots, wrappers and dependencies. Both normal and upstream-fast-forward/parent-divergence preparation invoke a generated dispatcher and tracked pre-push instrumentation, reject without advancing either authority, then succeed upstream-first. Post-containment cleanup removes 19 owners including dependency state, checked-rescans after inner-ignore deletion, and preserves root hook configuration and unrelated worktrees. Actual Bun compatibility/typecheck execution is left to real hooked integration, not claimed by fixtures.
 - Product source, component source/history, gitlink and sidecar pins remain unchanged from custody. New product slow/UI/provider/Windows checks: **not run** (not required for this shell-only repair; prior accepted product proof is not reopened).
 - Complete six-file source/test/doc diff review, `git diff --check`, conflict-marker scan, unchanged-product/component comparison, and protected-root/permanent-authority identity checks: **passed**. The only stale-phrase match is this plan's explicitly false old wording quoted as the repair target; the live playbook is corrected. No credentials/private artifacts or generated output are staged; historical commits are preserved.
-- Next writer action: inspect/commit the complete candidate, run permitted non-deleting actual readiness, and record its result. Next primary action: exact-source safety review and the already-authorized guarded local closeout; no new user switch or approval is requested.
+- Source/test/doc candidate committed as `43054e053554b65cd5407b3ded6d1bc4208d332c`, preserving all inherited history. No hook mutation occurred at commit.
+- Post-commit `bash scripts/agent-closeout-dev-local.sh --cleanup-preflight`: **passed**, fixed 600-second worker, 95 known owners / 0 unknown leaves / 0 groups. The earlier 77-owner / 23-unknown blocker is resolved by eighteen new owners (one snapshot tree plus seventeen Husky leaves), with no actual deletion, fetch, preparation, integration, deinit or cleanup. Before/after targeted Git inventories and ref comparisons **passed**: all snapshot/Husky output paths retained, parent/component refs and permanent authority unchanged, task `core.hooksPath` unchanged. Parent/task/component tracked state remained clean.
+- Protected root remains clean `dev_local` at `17eb31a32783d7799d566ab195337bb43a4bf236`; permanent upstream remains `b751f7c152e8a6cbf8fd171769ba5419d65531fb`; task component remains clean `retry-failure-ui` at `86706faf99be0d88087172eb833a4a652208ee80`. Component source, hook scripts, Git configuration, gitlink and pins were not modified. This final ledger-only follow-up does not change the validated helper/test candidate.
+- Writer implementation/proof/local handoff is complete; source-safety acceptance is not claimed. Next primary action: review the exact committed source delta from `34309a8b9`, reconcile current outgoing history, then complete the already-authorized guarded local closeout with hooks active and post-merge validation. The standalone readiness pass does not replace automatic locked readiness. No additional human decision or bypass is identified.
