@@ -30,7 +30,6 @@ public sealed record Limits
 
 public sealed record ServerConfiguration
 {
-    public const string AnalyzerVersion = "10.0.750501";
     public required string BindAddress { get; init; }
     public int Port { get; init; } = 47831;
     public required string AllowedPeer { get; init; }
@@ -40,7 +39,9 @@ public sealed record ServerConfiguration
     // Supplied by the Windows operator starter, never by an MCP request or a backend selector.
     [JsonIgnore] public string? CdbPath { get; init; }
     [JsonIgnore] public string AnalyzerPath => CdbPath ?? throw new BoundaryException("cdb_missing_install_debugging_tools_x64");
-    [JsonIgnore] public string SosPath => Path.Combine(StateRoot, "sos", AnalyzerVersion, "sos.dll");
+    // Resolve in the server's user context, before the analyzer gets its isolated home.
+    // This is an installed dependency, not a service-owned copy or an MCP-selectable path.
+    [JsonIgnore] public string SosPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".dotnet", "sos", "sos.dll");
     [JsonIgnore] public string ResultsRoot => Path.Combine(StateRoot, "results");
     [JsonIgnore] public string Host => new Uri($"http://{AddressForUri}:{Port}").Authority;
     [JsonIgnore] public string AddressForUri => IPAddress.Parse(BindAddress).AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6 ? $"[{BindAddress}]" : BindAddress;

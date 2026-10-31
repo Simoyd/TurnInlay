@@ -12,7 +12,6 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
-$pin = '10.0.750501'
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $principal = New-Object Security.Principal.WindowsPrincipal($identity)
 if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Run as an ordinary user, not elevated.' }
@@ -73,20 +72,6 @@ function Copy-ServerDirectory([string]$Source, [string]$Destination) {
         }
     }
 }
-function Copy-SosPayload([string]$Source, [string]$Destination) {
-    Assert-LocalPath $Source | Out-Null
-    $Destination = Ensure-PrivateDirectory $Destination
-    foreach ($item in Get-ChildItem -LiteralPath $Source -Force) {
-        Assert-LocalPath $item.FullName | Out-Null
-        $target = Join-Path $Destination $item.Name
-        if ($item.PSIsContainer) { Copy-SosPayload $item.FullName $target }
-        else {
-            Assert-PrivateFile $target
-            # Match tagged SOS.InstallHelper's two-tree copy, including dependency/notice files.
-            [IO.File]::Copy($item.FullName, $target, $true)
-        }
-    }
-}
 
 $StateRoot = Ensure-PrivateDirectory $StateRoot
 $configPath = Join-Path $StateRoot 'server.json'
@@ -132,76 +117,27 @@ else {
 if (-not $CdbPath -or -not (Test-Path -LiteralPath $CdbPath -PathType Leaf)) {
     Write-Warning 'CDB prerequisite unavailable. Operator: install only Debugging Tools for Windows (x64), or supply -CdbPath to the installed cdb.exe. No installer was run; management/results will remain available.'
 }
+# Use the normal per-user SOS installation in place, matching ServerConfiguration.SosPath.
+# No package pin, NuGet store inspection, payload copy or dependency installation occurs here.
+$sos = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::UserProfile)) '.dotnet\sos\sos.dll'
+if (-not (Test-Path -LiteralPath $sos -PathType Leaf)) {
+    Write-Warning 'SOS prerequisite unavailable at %USERPROFILE%\.dotnet\sos\sos.dll. Install x64 SOS for this Windows user. No installer was run; management/results will remain available.'
+}
 # Scrub hooks before even the first SDK inventory subprocess, not just analyzer startup.
 foreach ($entry in @(Get-ChildItem Env: | Where-Object { $_.Name -match '^(DOTNET_|CORECLR_|COR_|COMPlus_|NUGET_|_NT_)|^INIT$' })) {
     Remove-Item -LiteralPath ('Env:' + $entry.Name)
 }
+$env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
+$env:DOTNET_SKIP_FIRST_TIME_EXPERIENCE = '1'
+$env:DOTNET_EnableDiagnostics = '0'
 $sdks = & $dotnet --list-sdks
 if ($LASTEXITCODE -ne 0 -or -not ($sdks | Where-Object { $_ -match '^10\.0\.' })) { throw 'Existing .NET 10 SDK required. No machine/global tool or runtime will be installed.' }
 
-# Prevent concurrent provisioning and refuse replacement of an active server's private install.
+# Refuse replacement of an active server's private application files.
 $lockPath = Join-Path $StateRoot 'server.lock'
 Assert-LocalPath $lockPath | Out-Null
 $ownership = [IO.File]::Open($lockPath, 'OpenOrCreate', 'ReadWrite', 'None')
 try {
-    # Dependency preparation also stays private and uses only the explicit public NuGet source.
-    foreach ($entry in @(Get-ChildItem Env: | Where-Object { $_.Name -match '^(DOTNET_|CORECLR_|COR_|COMPlus_|NUGET_|_NT_)|^INIT$' })) {
-        Remove-Item -LiteralPath ('Env:' + $entry.Name)
-    }
-    $env:DOTNET_CLI_HOME = Ensure-PrivateDirectory (Join-Path $StateRoot 'sdk-home')
-    $env:NUGET_PACKAGES = Ensure-PrivateDirectory (Join-Path $StateRoot 'nuget-packages')
-    $env:NUGET_HTTP_CACHE_PATH = Ensure-PrivateDirectory (Join-Path $StateRoot 'nuget-http')
-    $env:NUGET_PLUGINS_CACHE_PATH = Ensure-PrivateDirectory (Join-Path $StateRoot 'nuget-plugins')
-    $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
-    $env:DOTNET_SKIP_FIRST_TIME_EXPERIENCE = '1'
-    $env:DOTNET_EnableDiagnostics = '0'
-    $nuget = Join-Path $StateRoot 'NuGet.Config'
-    Assert-LocalPath $nuget | Out-Null
-    [IO.File]::WriteAllText($nuget, '<?xml version="1.0" encoding="utf-8"?><configuration><packageSources><clear/><add key="nuget.org" value="https://api.nuget.org/v3/index.json"/></packageSources><disabledPackageSources><clear/></disabledPackageSources></configuration>')
-    try {
-        $package = Ensure-PrivateDirectory (Join-Path $StateRoot 'sos-package')
-        $listing = & $dotnet tool list --tool-path $package
-        if ($LASTEXITCODE -ne 0) { throw 'SOS package inventory failed.' }
-        $installed = @($listing | Where-Object { $_ -match '^dotnet-sos\s+' })
-        if ($installed.Count -eq 0) {
-            if (@(Get-ChildItem -LiteralPath $package -Force).Count -ne 0) { throw 'Unclassified private SOS package directory.' }
-            & $dotnet tool install dotnet-sos --version $pin --tool-path $package --allow-roll-forward --arch x64 --configfile $nuget
-            if ($LASTEXITCODE -ne 0) { throw 'Private prebuilt SOS retrieval failed.' }
-            $listing = & $dotnet tool list --tool-path $package
-            if ($LASTEXITCODE -ne 0) { throw 'SOS package inventory failed.' }
-            $installed = @($listing | Where-Object { $_ -match '^dotnet-sos\s+' })
-        }
-        if ($installed.Count -ne 1 -or $installed[0] -notmatch ('^dotnet-sos\s+' + [Regex]::Escape($pin) + '\s+')) { throw 'SOS package pin mismatch.' }
-        $store = Join-Path $package ('.store\dotnet-sos\' + $pin)
-        Assert-LocalPath $store | Out-Null
-        # Locate the tagged helper assembly, rather than guessing the package's TFM directory.
-        $helpers = @(Get-ChildItem -LiteralPath $store -Recurse -Filter 'SOS.InstallHelper.dll')
-        if ($helpers.Count -ne 1) { throw 'Unexpected SOS package layout.' }
-        $payload = $helpers[0].DirectoryName
-        $native = Join-Path $payload 'win-x64'
-        $managed = Join-Path $payload 'lib'
-        foreach ($tree in @($native, $managed)) {
-            Assert-LocalPath $tree | Out-Null
-            if (-not (Test-Path -LiteralPath $tree -PathType Container)) { throw 'Incomplete prebuilt SOS payload.' }
-        }
-        $sosRoot = Ensure-PrivateDirectory (Join-Path $StateRoot 'sos')
-        $sos = Join-Path $sosRoot $pin
-        Assert-LocalPath $sos | Out-Null
-        if (-not (Test-Path -LiteralPath $sos)) {
-            $sos = Ensure-PrivateDirectory $sos
-            # Diagnostics ad724c4b85e7ae775e42f393c6e95a7557a57954 InstallHelper.Install:
-            # copy win-x64 CONTENTS, then lib CONTENTS into one private extension directory.
-            # Never execute dotnet-sos install; package binaries and shared user SOS are untouched.
-            Copy-SosPayload $native $sos
-            Copy-SosPayload $managed $sos
-            [IO.File]::WriteAllText((Join-Path $sos 'payload-version'), $pin)
-        }
-        Assert-PrivateFile (Join-Path $sos 'payload-version')
-        if ([IO.File]::ReadAllText((Join-Path $sos 'payload-version')) -ne $pin) { throw 'Incomplete or mismatched private SOS payload; retained for operator review.' }
-        # Full package/store retained alongside copied payload, including dependency licenses.
-    } catch {
-        Write-Warning 'Private SOS prerequisite preparation failed; existing/partial files retained, no global fallback or replacement. Managed status/results still start and report unavailable backend prerequisites.'
-    }
     $server = Ensure-PrivateDirectory (Join-Path $StateRoot 'server')
     Assert-LocalPath $PSScriptRoot | Out-Null
     if (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'OpenCodeAvalonia.DumpMcp.dll'))) { throw 'Use the published portable delivery directory, not the source directory.' }

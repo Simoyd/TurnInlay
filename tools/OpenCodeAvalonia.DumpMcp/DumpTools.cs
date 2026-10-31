@@ -9,7 +9,7 @@ namespace OpenCodeAvalonia.DumpMcp;
 public sealed class DumpTools(JobService jobs)
 {
     [McpServerTool(Name = "server_status", ReadOnly = true, OpenWorld = false)]
-    [Description("Return sanitized stock CDB/private SOS file identity and readiness, limits, operations, and recoverable results. Installed is not invocable/verified .NET analysis. Loaded-extension and target versions require review of raw result evidence. No paths or credentials.")]
+    [Description("Return sanitized installed CDB/SOS file versions and readiness, limits, operations, and recoverable results. Installed is not invocable/verified .NET analysis. Loaded-extension and target versions require review of raw result evidence. No paths or credentials.")]
     public CallToolResult Status() => Guard(() => jobs.Status());
 
     [McpServerTool(Name = "list_dumps", ReadOnly = true, OpenWorld = false)]
@@ -17,7 +17,7 @@ public sealed class DumpTools(JobService jobs)
     public CallToolResult ListDumps(string? cursor = null) => Guard(() => jobs.ListDumps(cursor));
 
     [McpServerTool(Name = "start_inspection", OpenWorld = true, Destructive = false)]
-    [Description("Admit one typed stock CDB/private SOS inspection with no queue/retry. Opens a completed dump in one owned CDB process, captures its Unicode log and separate raw diagnostics, then quits. Modules uses native CDB lm; all mappings await Windows proof. Sensitive output may persist downstream. Exit zero is NOT semantic success.")]
+    [Description("Admit one typed installed CDB/SOS inspection with no queue/retry. Opens a completed dump in one owned CDB process, captures its Unicode log and separate raw diagnostics, then quits. Modules uses native CDB lm; all mappings await Windows proof. Sensitive output may persist downstream. Exit zero is NOT semantic success.")]
     public CallToolResult StartInspection(string dumpId, InspectionOperation operation,
         [Description("Discriminated arguments; {} for no arguments, including Modules (native module inventory). ManagedStacks: threadIndex(uint CDB debugger ID from clrthreads, NOT managed ID), allThreads(bool), includeLocals(bool). ObjectsByType: typeFilter(single-token substring). ObjectsByMethodTable: methodTable(hex). Object: address(hex), noFields(bool). Array: address, start(uint), length(uint>0), details(bool), noFields(bool with details). GcRoot: address, noStacks(bool), rootLimit(int>0). AsyncStateMachines: address, methodTable, typeFilter, includeTasks, includeCompleted, fields, statistics. MonitorLocks: allLocks(bool). Exception: address, nested(bool), threadIndex(uint CDB debugger ID). Help: helpOperation(enum excluding Help/Modules); native lm help is explicitly unavailable in this batch surface. Other fields rejected. No commands, paths, URLs, or expressions.")]
         JsonElement arguments) => Guard(() => jobs.Start(dumpId, Inspection.Create(operation, arguments)));

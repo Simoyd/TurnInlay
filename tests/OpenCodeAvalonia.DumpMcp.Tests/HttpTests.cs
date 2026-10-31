@@ -77,6 +77,9 @@ public sealed class HttpTests
             var status = await Rpc("tools/call", new { name = "server_status", arguments = new { } });
             Assert.Equal("idle", status.GetProperty("structuredContent").GetProperty("admission").GetString());
             Assert.Equal("unavailable", status.GetProperty("structuredContent").GetProperty("analyzer").GetProperty("readiness").GetString());
+            var analyzer = status.GetProperty("structuredContent").GetProperty("analyzer");
+            Assert.True(analyzer.TryGetProperty("sosFileVersion", out _));
+            Assert.False(analyzer.TryGetProperty("sosPackage", out _)); // No fabricated package pin.
             var evidence = await Rpc("tools/call", new { name = "read_result", arguments = new { jobId = retained } });
             Assert.Equal("ff", evidence.GetProperty("structuredContent").GetProperty("output")[0].GetProperty("text").GetString());
             Assert.Equal(typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion,

@@ -403,7 +403,7 @@ public sealed class ResultStore : IDisposable
         StoredResult result;
         try { result = new StoredResult(SafePaths.Child(config.ResultsRoot, id), new()
         {
-            JobId = id, Recipe = recipe, Backend = "cdb-stock-sos/" + ServerConfiguration.AnalyzerVersion,
+            JobId = id, Recipe = recipe, Backend = "cdb-stock-sos",
             CaptureFormat = "cdb-unicode-log-and-raw-pipes", LogEncoding = "pending",
             ExtensionIdentity = "not_observed; inspect .chain in raw log"
         }, config.Limits.OutputBytes, true); }

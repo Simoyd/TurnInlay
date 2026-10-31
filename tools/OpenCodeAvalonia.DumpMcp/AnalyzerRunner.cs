@@ -7,7 +7,6 @@ namespace OpenCodeAvalonia.DumpMcp;
 public sealed record AnalyzerIdentity(string Readiness, string? InstalledVersion, string? ActualRuntime, string? Failure)
 {
     public string Backend { get; init; } = "cdb-stock-sos";
-    public string SosPackage { get; init; } = ServerConfiguration.AnalyzerVersion;
     public string? DbgEngVersion { get; init; }
     public string? SosFileVersion { get; init; }
     public string AnalysisVerification { get; init; } = "not_run; file identity is not invocation or SOS target-support proof";
@@ -59,7 +58,7 @@ internal sealed class AnalyzerRunner(ServerConfiguration config) : IAnalyzerExec
         var commands = Setup(config.SosPath, symbols, Path.GetDirectoryName(dump.Path)!);
         commands.AddRange(recipe?.Commands ?? FixedProbe);
         commands.Add(".chain");
-        result.Fact("backend", $"CDB={Identity.InstalledVersion}; DbgEng={Identity.DbgEngVersion}; SOS-file={Identity.SosFileVersion}; SOS-package={ServerConfiguration.AnalyzerVersion}; target/runtime/loaded-extension evidence is in cdb-log; semanticStatus=not_assessed");
+        result.Fact("backend", $"CDB={Identity.InstalledVersion}; DbgEng={Identity.DbgEngVersion}; SOS-file={Identity.SosFileVersion}; SOS-source=current-user-standard-install; target/runtime/loaded-extension evidence is in cdb-log; semanticStatus=not_assessed");
         result.Fact("capture", "CDB -logou UTF-16LE BOM required; stdout/stderr are unknown-encoding raw diagnostics, paged as hex; 100ms growth observation can temporarily overshoot disk ceiling; retained prefixes only");
         result.Fact("commands", "threadIndex is the CDB debugger thread ID from ~ / clrthreads, not managed ID or an array index; all translations are trial/not_run until Windows proof; Modules uses native CDB lm; Help(Modules) explicitly unavailable");
         var request = new WorkerRequest(config.AnalyzerPath, dump.Path, commands.ToArray(), work,
@@ -107,7 +106,7 @@ internal sealed class AnalyzerRunner(ServerConfiguration config) : IAnalyzerExec
         Process? analyzer = null;
         var processGate = new object();
         int? analyzerExit = null;
-        bool workerError = false, cleanupFailed = false, privateSosObserved = false;
+        bool workerError = false, cleanupFailed = false, selectedSosObserved = false;
         using var monitorStop = new CancellationTokenSource();
         var pump = Task.Run(async () =>
         {
@@ -157,7 +156,7 @@ internal sealed class AnalyzerRunner(ServerConfiguration config) : IAnalyzerExec
             if (worker.Process.ExitCode != 0 || analyzerExit != 0) throw new BoundaryException("analyzer_process_failed");
             // File existence, .load command echo, and exit zero cannot certify what was loaded.
             // If a fast process evades observation, retain its .chain output but fail closed.
-            if (!privateSosObserved) throw new BoundaryException("private_sos_load_not_observed_review_chain");
+            if (!selectedSosObserved) throw new BoundaryException("selected_sos_load_not_observed_review_chain");
         }
         catch (Exception ex)
         {
@@ -250,8 +249,8 @@ internal sealed class AnalyzerRunner(ServerConfiguration config) : IAnalyzerExec
                         if (!string.Equals(module.ModuleName, "sos.dll", StringComparison.OrdinalIgnoreCase)) continue;
                         if (!string.Equals(Path.GetFullPath(module.FileName), Path.GetFullPath(config.SosPath), StringComparison.OrdinalIgnoreCase))
                             throw new BoundaryException("unexpected_sos_loaded");
-                        privateSosObserved = true;
-                        lock (result.Sync) result.Receipt.ExtensionIdentity = "observed_exact_private_sos_module; version=" + module.FileVersionInfo.FileVersion + "; .chain evidence retained; analysis not assessed";
+                        selectedSosObserved = true;
+                        lock (result.Sync) result.Receipt.ExtensionIdentity = "observed_selected_sos_module; version=" + module.FileVersionInfo.FileVersion + "; .chain evidence retained; analysis not assessed";
                     }
                 }
                 catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { }
@@ -266,30 +265,25 @@ internal sealed class AnalyzerRunner(ServerConfiguration config) : IAnalyzerExec
     {
         if (!OperatingSystem.IsWindows() || System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture != System.Runtime.InteropServices.Architecture.X64)
             throw new BoundaryException("windows_x64_required");
-        foreach (var path in new[] { config.AnalyzerPath, Path.Combine(Path.GetDirectoryName(config.AnalyzerPath)!, "dbgeng.dll"), config.SosPath })
+        ValidateInstallationFiles(config.AnalyzerPath, config.SosPath);
+    }
+
+    internal static void ValidateInstallationFiles(string cdb, string sos)
+    {
+        // Read installed binaries in place. Neither their version nor their package-cache
+        // layout is an admission requirement; command/target compatibility is trial evidence.
+        foreach (var (path, missing) in new[]
+        {
+            (cdb, "cdb_missing_install_debugging_tools_x64"),
+            (Path.Combine(Path.GetDirectoryName(cdb)!, "dbgeng.dll"), "dbgeng_missing_selected_cdb_toolset"),
+            (sos, "sos_missing_install_for_current_user")
+        })
         {
             SafePaths.Check(path);
-            if (!File.Exists(path)) throw new BoundaryException("cdb_or_private_sos_missing");
+            if (!File.Exists(path)) throw new BoundaryException(missing);
             using var file = File.OpenRead(path);
             using var pe = new PEReader(file);
             if (pe.PEHeaders.CoffHeader.Machine != Machine.Amd64) throw new BoundaryException("backend_x64_required");
-        }
-        CheckTree(Path.GetDirectoryName(config.SosPath)!);
-        var stamp = SafePaths.Child(Path.GetDirectoryName(config.SosPath)!, "payload-version");
-        if (!File.Exists(stamp) || new FileInfo(stamp).Length > 128 || File.ReadAllText(stamp) != ServerConfiguration.AnalyzerVersion)
-            throw new BoundaryException("private_sos_payload_incomplete");
-        var package = Path.Combine(config.StateRoot, "sos-package", ".store", "dotnet-sos", ServerConfiguration.AnalyzerVersion);
-        SafePaths.Check(package);
-        if (!Directory.Exists(package)) throw new BoundaryException("pinned_sos_package_missing");
-        static void CheckTree(string directory)
-        {
-            PrivateFiles.RequirePrivate(directory);
-            foreach (var path in Directory.EnumerateFileSystemEntries(directory))
-            {
-                SafePaths.Check(path);
-                if (Directory.Exists(path)) CheckTree(path);
-                else PrivateFiles.RequirePrivate(path);
-            }
         }
     }
 }

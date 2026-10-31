@@ -138,7 +138,7 @@ public sealed class ProcessTests
         var dump = Path.Combine(workspace.Root, "dump with spaces.dmp");
         var ini = Path.Combine(workspace.Root, "empty.ini");
         var log = Path.Combine(workspace.Root, "cdb.log");
-        var sos = Path.Combine(workspace.Root, "private sos", "sos.dll");
+        var sos = Path.Combine(workspace.Root, "installed sos", "sos.dll");
         var commands = AnalyzerRunner.Setup(sos, workspace.Root, workspace.Root);
         commands.Add("lm");
         var start = AnalyzerWorker.CdbStart(new(typeof(Program).Assembly.Location, dump, commands.ToArray(), workspace.Root, ini, log, 5));

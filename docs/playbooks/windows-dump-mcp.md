@@ -2,11 +2,15 @@
 
 This standalone, non-product tool is a **trial candidate**, not a validated Windows
 release or persistent analyzer service. It is a thin C# bridge to installed x64 CDB
-and private prebuilt SOS. No custom native build, ClrMD analysis SDK, library rehost,
+and the standard per-user SOS installation. No custom native build, ClrMD analysis SDK, library rehost,
 interactive prompt protocol or fallback analyzer exists. The seven MCP request
 shapes and existing connection remain unchanged.
 
-**Windows Phase 1B proof is not run.** Historical Phase 1 dotnet-dump inspection,
+**Windows Phase 1B analysis proof is not run.** The initial candidate's authenticated
+status worked and the operator reported fixture capture, but private SOS preparation
+failed. The launcher now uses the existing standard SOS installation instead; the
+operator separately reported CDB loading it and running `!sos.help`, not dump-analysis
+proof through this bridge. Historical Phase 1 dotnet-dump inspection,
 cancellation and retention proof remains in Git at `ffce3e523`; its non-ASCII
 console loss remains a **failed** fidelity result, not repaired evidence. Existing
 P1 result files retain their original producer/decoder. Plan v3 and current local
@@ -27,9 +31,10 @@ Windows-local directory outside the service state tree. It is framework-dependen
 upload, or WSL execution of Windows programs is involved.
 
 On **Windows only**, double-click **`Start-DumpMcp.cmd`** as an ordinary user. It opens
-one foreground console, checks an existing x64 .NET 10 SDK, privately retrieves
-prebuilt `dotnet-sos` **10.0.750501** from explicit nuget.org configuration, then
-starts the server. The launcher uses process-local PowerShell
+one foreground console, checks an existing x64 .NET 10 SDK and installed CDB/SOS,
+then starts the server. It neither installs dependencies nor pins their versions.
+From PowerShell use `.\Start-DumpMcp.cmd` (the `.\` prefix selects the current directory).
+The launcher uses process-local PowerShell
 execution-policy bypass for this operator-selected script, not a machine policy
 change. No GUI, service installation, global tool install or automatic upgrade is
 performed. Missing .NET 10 SDK fails startup. Missing CDB or SOS does **not** disable
@@ -40,14 +45,24 @@ Install **only Debugging Tools for Windows (x64)** from the Microsoft Windows SD
 installer if CDB is absent. This is an operator action, never automatic; no Visual
 Studio IDE, compiler or CMake is needed. The starter detects the standard Windows
 Kits x64 location or accepts `-CdbPath "C:\...\cdb.exe"`. Keep CDB beside its matching
-debugger DLLs. SOS is copied from the pinned package's helper-adjacent `win-x64`
-and `lib` trees into `state\sos\10.0.750501`; the full private package/store and
-notices are retained. The starter never runs the global/default SOS installer,
-replaces shared SOS or overwrites an incomplete existing private payload.
+debugger DLLs. The latest released x64 tools may be used; actual compatibility with
+the target still requires the trial, not a version-number assertion.
+
+Install SOS normally for the same Windows user (the official `dotnet-sos` installer),
+keeping its full dependency directory at `%USERPROFILE%\.dotnet\sos`. DumpMcp explicitly
+loads that directory's `sos.dll` in place, records the installed file version, and
+checks the observed loaded-module path. It never copies, updates, or changes the
+permissions of this installation. There is no private NuGet cache/layout/stamp
+requirement, automatic install, alternate SOS search, or MCP-selectable extension
+path. Missing CDB, DbgEng, or SOS is reported separately by `server_status`.
+
+Existing `state\sos`, `state\sos-package` and old dependency-cache files are left
+untouched, but are no longer used. They are not a fallback or a reason to reinstall
+SOS. After updating installed tools, restart DumpMcp to refresh status versions.
 
 Default private sibling roots are:
 
-- `%LOCALAPPDATA%\OpenCodeAvalonia\DumpMcp\state` — server/dependencies, token,
+- `%LOCALAPPDATA%\OpenCodeAvalonia\DumpMcp\state` — server, token,
   pairing material, results, scratch and symbol cache.
 - `%LOCALAPPDATA%\OpenCodeAvalonia\DumpMcp\inbox` — completed input bundles.
 
@@ -60,8 +75,8 @@ unknown-encoding provenance. No agent should launch this starter through WSL int
 To import your own existing captured dump while starting, use the **same starter**
 from a Windows console (this is setup, not a debugger command or output relay):
 
-```bat
-Start-DumpMcp.cmd -ImportDump "C:\captures\own-application.dmp"
+```powershell
+.\Start-DumpMcp.cmd -ImportDump "C:\captures\own-application.dmp"
 ```
 
 Optional `-StateRoot`, `-Inbox`, `-BindAddress`, `-AllowedPeer`, and `-Port` select
@@ -81,12 +96,14 @@ agent-selected asset path or download URL is exposed.
 
 From the same Windows-native console, start the updated delivery with:
 
-```bat
-Start-DumpMcp.cmd -PrepareFixture
+```powershell
+.\Start-DumpMcp.cmd -PrepareFixture
 ```
 
 This explicit operator-only action prepares one private synthetic C# fixture dump
-before starting MCP. It creates only its own waiting capture helper and fixture
+before starting MCP, each time it is requested. If it already printed
+`known_value_fixture_completed`, use `.\Start-DumpMcp.cmd` for subsequent starts;
+existing bundles are preserved. It creates only its own waiting capture helper and fixture
 child, assigns Job Object ownership before admission, and uses Windows
 `MiniDumpWriteDump` on that child handle. There is no external PID parameter, MCP
 capture tool, native compilation or user-process capture. The outer owner enforces
@@ -273,14 +290,16 @@ extension/startup hook is admitted.
 CDB starts directly with `ArgumentList`, `-noshell -nosqm -sins`, an explicit empty
 `-cf` file, private working/home/temp directories, cleared ambient `INIT`/`_NT_*`
 and extension settings, and a fixed batch ending in `q`. Setup explicitly loads the
-private SOS and retains `.chain`/version evidence. `-noshell` is defense in depth,
+standard installed SOS and retains `.chain`/version evidence. Its absolute path is
+resolved in the server's user context before the worker receives an isolated home.
+`-noshell` is defense in depth,
 not a sandbox; kernel-only `.secure` is not claimed. Command-interpreter paths use
 a restricted ASCII literal grammar; unsupported path characters fail explicitly.
 
 Status file versions mean **installed_not_verified**, not loaded/working. The runner
 samples actual loaded modules; a different SOS/DbgEng path fails closed. A fast
-batch may exit before the exact private SOS is observed, producing
-`private_sos_load_not_observed_review_chain` even with exit zero. Its raw `.chain`
+batch may exit before the selected installed SOS is observed, producing
+`selected_sos_load_not_observed_review_chain` even with exit zero. Its raw `.chain`
 evidence remains readable. There are no compensating sleeps/retries or claims of
 unobserved identity; actual `.chain`, version and target-support review is required.
 

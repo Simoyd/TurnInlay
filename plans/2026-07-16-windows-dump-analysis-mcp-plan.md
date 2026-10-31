@@ -1,6 +1,6 @@
 # Windows Dump MCP — Phase 1B: Existing CDB/SOS Toolchain Trial
 
-Date: 2026-10-31. Status: Plan v3 — Phase 1B local implementation is complete and committed at `84f4217c3d5324d21b74d10ebf22dc7b71ba1fa0`; portable validation and final targeted source review passed, and the committed source was republished for delivery. Actual Windows trial remains not run, with the current MCP status request timed out. CDB/SOS runtime suitability is unproved and is the purpose of that separate trial; local implementation completion is not whole-trial acceptance.
+Date: 2026-10-31. Status: Phase 1B standard-installed-SOS correction implemented and portable validated; this version's containing Git commit records the local correction handoff. The earlier implementation/handoff at `84f4217c3` / `a5dedea64` is preserved below as history. Current code removes the private-copy/version-pin requirement and uses the normal installed SOS; 137 tool tests, canonical fast validation and the managed Release publisher passed. Authenticated Windows status works for the earlier deployment; corrected startup and CDB/SOS dump-analysis suitability still need operator restart/trial proof.
 
 ## 1. Direction And Scope
 
@@ -29,21 +29,22 @@ The decision is whether stock CDB/SOS gives us a usable, faithful command-and-ou
 | ID | State | Decision and reason |
 | --- | --- | --- |
 | B1 | used | Reuse the existing plan/worktree and preserve baseline/evidence in Git. Implementation changes only this non-product tool, matching tests and necessary docs, not client configuration. |
-| B2 | used | Use installed, released x64 CDB and prebuilt SOS. No C/C++ compilation, source fork, library rehosting or analysis SDK. |
+| B2 | used | Use installed, released x64 CDB and prebuilt SOS. No C/C++ compilation, source fork, library rehosting or analysis SDK. B9 replaces the original private SOS installation/pin choice. |
 | B3 | used | One fresh CDB process per inspection/fixed probe batch, ending with explicit quit. Process exit plus output drain is the invocation boundary; no prompt/marker-driven persistent protocol. |
 | B4 | used | Keep the seven existing MCP tool names and request shapes for the trial. Existing operation-to-command translation is transport glue, not a new analysis implementation or permanent capability ceiling. |
 | B5 | used | Evaluate CDB's engine-owned Unicode log as the primary text source; retain process diagnostics separately and prove actual encoding/completeness. This is not the previously rejected `dotnet-dump` logging wrapper. No silent ANSI fallback. |
 | B6 | used | Preserve auth, immutable inbox IDs/leases, private output, single-job admission and Job Object ownership. CDB has broader powers than dotnet-dump, so only server-generated command batches are admitted in 1B. |
 | B7 | used | Preserve existing P1 results and label their original backend/fidelity honestly. Keep original Windows installation/dumps/token intact; replace only the candidate's analyzer invocation route. |
 | B8 | planned | Choose the final simple command bridge only from actual Windows results. No custom-native/ClrMD route is automatically revived on failure. |
+| B9 | used | User-authorized correction: use `%USERPROFILE%\.dotnet\sos\sos.dll` in place, without a version pin, private payload copy/cache/stamp or automatic install. Resolve the exact path in the server before child environment isolation; preserve path/architecture and loaded-module identity checks and actual file-version reporting. Existing state/dependency files remain untouched. |
 
 ## 4. Tool Installation And Identity
 
 **CDB:** use the Microsoft Windows SDK installer with **only “Debugging Tools for Windows”** selected. No Visual Studio IDE, C++ compiler or CMake is required. Installation is a one-time operator action if absent; the Windows starter detects an explicit or standard installed x64 CDB location and reports a precise missing prerequisite. It does not silently run an installer or change PATH, registry or firewall settings. Do not copy `cdb.exe` alone away from its matching debugger DLLs.
 
-**SOS:** provision prebuilt `dotnet-sos` **10.0.750501** initially, matching the comparison baseline. Its published package points to Diagnostics commit `ad724c4b85e7ae775e42f393c6e95a7557a57954`. Use a private package/tool area and the release's `win-x64` plus `lib` payload layout; the tagged installer copies these trees into the extension directory. Do not invoke the default `dotnet-sos install` against the user's shared SOS installation, replace unrelated extensions, or copy only one DLL. Preserve package/dependency notices. No installed runtime compatibility is assumed from package metadata.
+**SOS:** use the standard per-user installation at `%USERPROFILE%\.dotnet\sos\sos.dll`, with its dependencies left beside it. The user explicitly approved this change and removal of the pin after their system agent installed standard SOS and reported successful CDB loading/`!sos.help`. Neither CDB nor SOS has a required exact version. The launcher does not install, copy, upgrade, alter permissions or clean up tools. Old private payload/cache directories are ignored and retained; they are not an alternate runtime route. No target compatibility is inferred from package or file metadata.
 
-Load the selected private `sos.dll` explicitly inside the controlled CDB setup, then record actual CDB/DbgEng/SOS/runtime versions and loaded-extension identity (`.chain`/appropriate version commands). Do not silently accept an automatically selected gallery/ambient SOS copy. The exact CDB version is selected from the installed Microsoft toolset and recorded, not invented as a host-version requirement. If loading or .NET target support fails, report it as trial evidence; do not rebuild SOS.
+Load that standard `sos.dll` explicitly inside the controlled CDB setup, then record actual CDB/DbgEng/SOS/runtime versions and loaded-extension identity (`.chain`/appropriate version commands). Do not silently accept an automatically selected gallery/ambient SOS copy. The installed tools are operator-owned executables, not sensitive service-result files, so the obsolete recursive private-payload ACL requirement is removed; local-path/reparse and x64 image checks remain. If loading or .NET target support fails, report it as trial evidence; do not rebuild SOS.
 
 Keep management/status/results available when CDB/SOS prerequisites fail, so the agent can inspect bounded diagnostics without asking the user to relay debugger output. The user's normal actions are installing the prebuilt debugging component if needed and starting the updated Windows delivery.
 
@@ -112,7 +113,7 @@ Authoritative references checked: [CDB options](https://learn.microsoft.com/en-u
 
 Required focused independent design review **passed**: `review-0a08651b72ab` examined the planned CDB execution/extension/command/file-capture boundary, prebuilt loading route, unchanged client shape, retained evidence and truthful trial gate; no material findings. The primary reconciled it without widening scope and made `INIT`/`tools.ini` suppression explicit. This is design evidence, not executable source acceptance. The subsequent explicit QA assignment authorizes ledger/docs reconciliation; no nested delegation or new review campaign was run.
 
-### Sequential QA Evidence And Starting-Issue Disposition
+### Original Private-SOS Candidate: Sequential QA Evidence And Starting-Issue Disposition
 
 - Preflight matched the assigned path/branch/HEAD and exactly 11 inherited modified tool files plus untracked `KnownValueFixture.cs`. No candidate merge/submodule operation was required. The remaining obsolete-test subtraction removed `WorkerControl`, marker conversation, console-code-page and old active-backend assumptions, not compatibility shims. Saved P1 files/receipt decoding remain intentionally supported evidence, not an alternate analyzer route.
 - **Paging/caps:** finalized and interrupted pending logs validate the bounded UTF-16LE/BOM prefix before terminal decoding. Malformed/odd tails page as labeled raw bytes across odd cursors without hanging or guessing ANSI. Tests cover running BOM/surrogate splits, terminal continuation, all three-source combined caps, observed overshoot with no running truncation, final retained prefix, interrupted overshoot admission closure, missing log, partial forget/restart, and original P1 provenance/known-file deletion boundaries.
@@ -175,12 +176,22 @@ The primary also removed the obsolete `ready` admission spelling retained only b
 
 Authenticated `server_status` was attempted once during this recheck: **timed out** (`MCP -32001`). No current deployment identity was obtained, no dump/output was inspected, and no server/settings/token/firewall mutation occurred. This neither proves the old nor new Windows server is running; actual candidate trial remains **not run**.
 
-### Local Handoff
+### Original Local Handoff (Before B9)
 
 - Implementation/source/tests/operational docs committed normally as `84f4217c3d5324d21b74d10ebf22dc7b71ba1fa0`, tree `856eba649e8d8cc3a2a79f1a9c3fd58156db7b40`. Task workspace was clean after that commit; this follow-up changes only the plan and routing ledger.
 - Full reviewed delta, staged equivalence, `git diff --check`, conflict and obsolete-active-backend checks **passed**. No secrets, runtime output, generated artifacts, product `src/`, upstream source/gitlink or `opencode.json` were staged. Protected root remained clean on `dev_local` at `f6c1751fd923c80b292ad220686e40abcdcd8d28`; initialized upstream remained clean at the unchanged gitlink.
 - Post-commit `bash tools/OpenCodeAvalonia.DumpMcp/publish-portable.sh` **passed** from clean `84f4217c3`. The final local delivery is `artifacts/dump-mcp/delivery/`, with Release build identity `1.0.0+84f4217c3d5324d21b74d10ebf22dc7b71ba1fa0` verified in the generated assembly metadata. The following ledger-only commit does not change its source or copied operator README. Earlier delivery directories are not the handoff.
 - Local implementation scope is finished; remaining checkboxes below are the actual Windows experiment and its later final-phase decision. No push, protected-root integration, worktree cleanup, Windows deployment or actual analyzer inspection was performed.
+
+### Standard Installed SOS Correction — Current Execution Ledger
+
+- Authority: the user rejected unnecessary pinning, supplied their system agent's standard SOS installation/CDB `!sos.help` report, and explicitly requested this fix. This promotes the standard installed path to current scope and supersedes the private package/layout/stamp requirement, not the analysis/safety contracts.
+- Evidence: actual authenticated MCP status **passed** against deployed `84f4217c3` on .NET 10.0.8, reporting `cdb_or_private_sos_missing`, idle admission and retained old results. The operator screenshot reports `known_value_fixture_completed`. The CDB/SOS help check is operator-reported, not agent-observed dump-analysis proof. No tokens, config contents or dump output were read for this repair.
+- Subtraction: removed private `dotnet-sos` retrieval/inventory, helper-layout discovery, recursive payload copying, version marker and NuGet-cache configuration, pin constant/claims and private-payload ACL/cache checks before replacing selection. No existing on-disk packages, state, token, result or dump was deleted.
+- Implemented: the server resolves its own user's standard SOS path, passes it explicitly to CDB before child home isolation, validates x64 CDB/DbgEng/SOS files, and reports distinct missing prerequisites and installed/observed versions without a fabricated package pin. Same seven MCP request shapes, CDB command templates and exact loaded-module path checks remain. There is no new override, fallback, installer or protocol.
+- Portable proof: the new standard-path regression first **failed**, 1/1, reproducing selection of the old service-state location. A test-edit ordering mistake then **failed** compilation (`CS1529`); correcting the misplaced `using` lines restored compilation. Exact affected installation tests **passed**, 8/8, and the complete tool suite **passed**, 137/137. Nonexecuted PE fixtures cover unpinned file admission without a package cache/stamp, read-only dependency validation, all three missing prerequisites, and all three wrong-architecture cases. HTTP checks retain seven schemas and remove the inaccurate `sosPackage` claim.
+- Final `bash scripts/run-fast-tests.sh`: **passed**, 2,738 passed / 0 failed / 8 existing skips. `bash -n tools/OpenCodeAvalonia.DumpMcp/publish-portable.sh` and `bash tools/OpenCodeAvalonia.DumpMcp/publish-portable.sh`: **passed**; refreshed delivery is `artifacts/dump-mcp/delivery/`, not the earlier source-delivery directory. Diff/conflict/scope and obsolete-active-installer scans **passed**; source, tests, script and documentation deltas were reviewed together. No product/shared infrastructure or upstream change means matching slow risk groups are **not applicable**. Native PowerShell parsing remains **blocked** (native `pwsh` absent); corrected Windows startup/loading/dump analysis is **not run** until the operator copies/restarts the new delivery.
+- Handoff: the task-scoped commit containing this correction is the source identity; the publisher is rerun after committing so delivered `serverVersion` identifies that commit rather than the earlier build. No independent review wave is needed for this bounded selection/subtraction: exact selected-module/command/input boundaries remain unchanged, with focused executable proof of the reached file checks. No Windows state, token, installed tool, original dump, result, protected root or upstream source was modified by this repair.
 
 ### Flat Done Ledger
 
@@ -196,6 +207,8 @@ Authenticated `server_status` was attempted once during this recheck: **timed ou
 - [x] Publish final post-repair portable delivery and finish hygiene checks.
 - [x] Recheck the whole implementation against every plan obligation; repair both final review findings and pass targeted re-review plus current 129-test and canonical fast proof.
 - [x] Create the authorized local implementation/handoff commit and reconcile its identity in this ledger.
+- [x] Apply user-approved B9: remove private installation/pin machinery, use standard installed SOS, and pass the focused regression suite.
+- [x] Finish B9 canonical validation and docs/delivery; the containing task-scoped Git commit supplies the local correction handoff.
 - [ ] Operator installs missing prebuilt tools/starts candidate; agent runs actual Windows trial.
 - [ ] Reconcile trial evidence and choose the final simple bridge plan; no automatic implementation expansion.
 
@@ -203,13 +216,12 @@ Authenticated `server_status` was attempted once during this recheck: **timed ou
 
 | Item | Current fact/effect | Next action / owner | Bypass |
 | --- | --- | --- | --- |
-| CDB installation | Windows availability/version **not checked**. | Operator installs only Debugging Tools if needed; starter detects/reports. No compiler needed. | None; no WSL Windows installer/executable route. |
-| Private SOS loading | Package/layout supported by source; actual CDB loading/identity **not run**. | Windows candidate explicitly loads/identifies its prebuilt private extension and dependency set. | No ambient/other-version acceptance or native rebuild. |
+| CDB/SOS installation | Operator reports standard CDB/SOS installation and successful `!sos.help`; original app ignores that SOS and fails private preparation. | B9 uses standard installed SOS directly; operator restarts corrected delivery, then agent checks actual identity/loading. | No private-copy, pin, arbitrary extension search or native rebuild. |
 | Unicode/error/output | CDB/SOS has not been tested here; some SOS limitations may remain. | Run the fixed known-value and real-dump trial through actual MCP. | No presumed success from Unicode-file encoding or exit zero. |
-| Known-value fixture | Managed source/build and portable seams implemented; actual Windows capture **not run**. | Operator starts updated delivery with `-PrepareFixture`; parent/agent then evaluates its private bundle through MCP. | No general live capture, native compilation or manual debugger relay. |
+| Known-value fixture | Operator screenshot reports `known_value_fixture_completed`; actual CDB object/string retrieval **not run**. | Restart without `-PrepareFixture` to preserve/reuse the existing fixture, then evaluate through MCP. | No repeated capture needed, general live capture or debugger relay. |
 | Native PowerShell parser | **blocked**: native `pwsh` absent in WSL. Source reviewed; Windows starter not executed. | Operator/parent validates parsing and startup in the appropriate context. | No machine install or Windows interop. |
-| Local handoff | **passed**: implementation committed as `84f4217c3`, clean-source delivery rebuilt with that identity; no local implementation blocker remains. | Retain the task branch/worktree and use `artifacts/dump-mcp/delivery/` for the Windows trial. | No push, protected-root integration or cleanup requested. |
-| Windows MCP connection | Resumed authenticated status request **timed out**; no current deployment identity obtained. | Operator starts the new delivery; agent checks identity before any trial inspection. | No polling/retry loop, settings rewrite or server launch from WSL. |
+| Local handoff | B9 focused/canonical validation and Release delivery **passed**; local correction is recorded by the containing task-branch commit. | Copy the refreshed delivery outside Windows state and restart as the same ordinary user. | No push, protected-root integration or cleanup requested. |
+| Windows MCP connection | **passed**: deployed `84f4217c3` identity observed; backend unavailable. This supersedes the earlier timeout, not analysis proof. | Operator starts corrected delivery; agent checks new identity before trial inspection. | No polling/retry loop, settings rewrite or server launch from WSL. |
 | Existing data/settings | P1 results/dumps, repo registration and private home token exist. | Preserve; reconnect/restart client if needed after Windows server replacement. | No v0.1/token/firewall changes or silent result deletion. |
 | Final phase | Superseded custom-native plan is not active; final direction depends on 1B. | Design reconciles concrete trial results before a later build prompt. | No SDK/native-fork expansion to hide a failure. |
 
@@ -217,4 +229,4 @@ Human Decisions: none for implementation or architecture. All adopted bounded im
 
 ## Next Primary Action
 
-Operator starts the updated portable delivery using stock CDB/SOS and `-PrepareFixture`, preserving the same connection/tool shapes; the agent first verifies build `84f4217c3` and backend `cdb-stock-sos`, then runs the known-value falsifier and remaining trial matrix. Actual trial evidence informs final-phase design. No OpenCode-side rewrite, C/C++ compilation, custom analyzer SDK, persistent session framework, or final-phase implementation is part of this handoff.
+Operator replaces the delivery files outside the state directory and runs `.\Start-DumpMcp.cmd` without another `-PrepareFixture`; the agent verifies the corrected build and installed SOS version, then runs the known-value falsifier and remaining trial matrix. Actual trial evidence informs final-phase design. No OpenCode-side rewrite, C/C++ compilation, custom analyzer SDK, persistent session framework, or final-phase implementation is part of this handoff.
