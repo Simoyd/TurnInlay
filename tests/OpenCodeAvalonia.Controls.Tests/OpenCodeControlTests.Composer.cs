@@ -4852,8 +4852,13 @@ public sealed partial class OpenCodeControlTests
                 Content = control,
             };
             var errors = new List<string>();
+            var errorRaised = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-            control.ErrorRaised += (_, args) => errors.Add(args.Message);
+            control.ErrorRaised += (_, args) =>
+            {
+                errors.Add(args.Message);
+                errorRaised.TrySetResult();
+            };
             control.SetDraftText("Blocked prompt");
 
             window.Show();
@@ -4867,7 +4872,7 @@ public sealed partial class OpenCodeControlTests
             Assert.False(submitButton!.IsEnabled);
 
             InvokeNonPublicHandler(control, "OnSubmitClick", submitButton, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            await WaitForLayoutAsync(4);
+            await errorRaised.Task.WaitAsync(TimeSpan.FromSeconds(2));
 
             Assert.Single(errors);
             Assert.Contains("Running", errors[0], StringComparison.Ordinal);

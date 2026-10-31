@@ -1,7 +1,7 @@
 # Generated snapshot and Husky cleanup owners
 
 Date: 2026-10-31
-Status: **Validated repair with source safety and outgoing-history review passed; authorized real closeout pending**. The reviewed v1 bounds below are unchanged. Only isolated fixtures have exercised deletion/integration so far; real artifacts are retained and authorities unchanged.
+Status: **Validated repair; real upstream integration and merged-candidate validation passed; parent-local advancement and cleanup pending**. The reviewed v1 bounds below are unchanged. Existing hooks ran successfully. Real artifact deletion is not preclaimed; final refs/removal are reported by the operational closeout response.
 
 ## Outcome and authority
 
@@ -101,7 +101,8 @@ These expand deletion authority only at the named literal paths and statuses, no
 - [x] Run full shell workflow and canonical fast validation; reconcile operational docs and historical blocker routing.
 - [x] Commit the complete helper/tests/docs candidate, then verify non-deleting actual readiness.
 - [x] Primary: admit the validated repair after frozen-source safety and outgoing-history review; adopt C1–C3 as used.
-- [ ] Primary: prepare the ordered merge, revalidate, and finish authorized real local closeout/cleanup.
+- [x] Primary: run hooked upstream-local integration, prepare the real ordered parent merge, preserve incoming content and validate the merged candidate.
+- [ ] Primary: finish guarded parent-local advancement and admitted cleanup; report final containment/root/removal facts in the operational response.
 
 ## Manual Blocker And Bypass Ledger
 
@@ -111,7 +112,8 @@ These expand deletion authority only at the named literal paths and statuses, no
 | Required design safety review | passed | Both scoped read-only reviews completed; necessary playbook correction and explicit file-shape/proof clarifications adopted below. No unaddressed design finding. |
 | Implementation and deterministic proof | passed | Helper repaired; focused shell 52 groups, full shell 108 groups, canonical fast 2,601 passed / 8 skipped / 0 failed. See execution evidence below. |
 | Frozen-source safety review | passed | Independent review of the exact six-file implementation delta found no material issue; primary admits the candidate. Receipts below. |
-| Real integration/cleanup | not run | Deliberately reserved to the primary; no actual artifacts deleted, authorities advanced, or hooks bypassed. |
+| Upstream integration / parent merge preparation | passed | Existing pre-push hook completed all 30 typecheck tasks; filesystem-local upstream advanced to `86706faf9`. Ordered parent merge and incoming plan preservation verified; final post-repair fast suite passed. |
+| Parent advancement / real cleanup | not run | Next authorized guarded operations; no actual artifact deletion or parent authority advancement is preclaimed. |
 | Human decisions | none currently identified | User approved the narrow outcome; discover any genuine missing authority rather than inventing it. |
 | Bypasses | none | Hooks, tracked content, protected root, unrelated files and existing safety gates remain intact. |
 
@@ -151,3 +153,12 @@ Design-stage document readback, current-source reconciliation, whitespace check 
 - Independent outgoing-history review `review-a5cbc36bce96`: **passed**, bounded inspection found no material sensitive-content, scope or provenance blocker across all 13 outgoing parent commits, three component commits and three destination-only parent commits. All task-selected gitlinks are retained by component `86706faf9`; both source pins agree at each outgoing parent selection. This is not a universal secret-free or Internet-publication claim.
 - Frozen reviewed candidate: parent `991f7b462755a011fa27aa1819e7aa8fee5022d8` / tree `bd11f01cbe026827b1735d502da4c6a1f52cd7af`, component `86706faf99be0d88087172eb833a4a652208ee80` / tree `8701dc7181557eb12d47cc1b8796d8be5f083fd6`. This receipt is a plan-only follow-up; it does not change tested source or invalidate those reviews.
 - Primary adopts C1–C3 as used. No source remediation or further review wave is needed. Preserve the destination-only `plans/2026-08-27-event-handler-diagnostics-plan.md` blob `d855c759ccd6dd0b6a29a1b93c0db4395828e731` through the real ordered parent merge; recheck current tips before mutation. Actual hook execution, merge, final locked readiness and cleanup remain **not run** at this checkpoint.
+
+## Integrated candidate validation before final closeout (2026-10-31)
+
+- The primary's plan-only admission commit `39d5aa9738dc37875de6e993a5c7dbbb8dcb7e21` retained the reviewed source tree. A fresh fixed-600-second non-deleting preflight **passed**, 95 owners / zero unknown leaves, before the already-authorized mutating preparation route.
+- `PATH="$HOME/.bun/bin:$PATH" bash scripts/agent-closeout-dev-local.sh --prepare-divergence` **passed**. The existing Husky pre-push chain performed its Bun compatibility check and `bun turbo typecheck`: **30 tasks passed**, no cache hits, approximately 40.8 seconds. No hook/configuration bypass occurred. Permanent filesystem-local upstream advanced from `b751f7c152e8a6cbf8fd171769ba5419d65531fb` to `86706faf99be0d88087172eb833a4a652208ee80`, then the helper prepared the parent merge without conflicts; parent `dev_local` did not advance.
+- Ordered merge inputs are task-first `39d5aa9738dc37875de6e993a5c7dbbb8dcb7e21` and protected-root-second `17eb31a32783d7799d566ab195337bb43a4bf236`. The initial merge delta was only the destination's event-handler plan; its exact blob remained `d855c759ccd6dd0b6a29a1b93c0db4395828e731`. Product/runtime/helper/component source was unchanged by that merge.
+- First post-merge `bash scripts/run-fast-tests.sh`: **failed**, solely `BlockedSubmitClickRaisesErrorWithoutCallingSession` (empty error collection). Immediate exact-name rerun: **passed**. Source tracing established that `OnSubmitClick` starts an unawaited async UI action and its catch posts `ErrorRaised`; four layout passes do not await that background continuation. The test now uses a task-completion signal from the actual error event, preserving all original assertions and reusing the neighboring composer tests' two-second observation budget. This is test readiness only, not a product timing/clock change or assertion relaxation.
+- After that local test-only repair, exact-name canonical reproof **passed** (1/1), then the full canonical fast suite **passed**: Core 36, Runtime 1,473 plus 8 existing skips, Controls 618, DebugHost 89, Zellij 337, LSP 13, LiveSmoke 30, shaping 5; total **2,601 passed / 8 skipped / 0 failed**. Existing shell 108-group proof and source safety review remain applicable to unchanged helpers; no further independent safety review is needed for this isolated UI-test event wait.
+- The merge commit retains the full incoming plan, the one test-readiness correction and this receipt. No application or component behavior changed; prior accepted sidecar/slow/rendered proof remains applicable. Final automatic locked readiness and post-containment deletion still must execute through the existing helpers. Commit/status/diff/parent verification precede that step; final operational results belong in the closeout response rather than a post-removal documentation worktree.
