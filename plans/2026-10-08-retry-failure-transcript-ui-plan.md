@@ -412,6 +412,8 @@ Observed realtime labels: `2026-10-31T12:45:08.954426Z` through `2026-10-31T12:4
 
 ## 18. Authorized local closeout — readiness blocked (2026-10-31)
 
+**Current routing:** the failure below is historical. The approved narrow repair and its current proof/readiness/closeout status are owned by [the generated cleanup owners plan](2026-10-31-generated-cleanup-owners-plan.md). Product QA remains accepted; neither UI nor deferred clock work is reopened. Real integration/cleanup is still pending primary closeout, not claimed by the repair's fixture tests.
+
 - **User authority:** after the suggested manual smoke checklist, the user said the app looked good and “Push it”. Under current repository policy this authorizes guarded filesystem-local upstream integration, parent `dev_local` integration/root alignment and admitted task cleanup, not Internet publication. No additional Windows command was run or artifact identity supplied with that report.
 - **Preflight identity:** protected root was clean on `dev_local` at `17eb31a32783d7799d566ab195337bb43a4bf236`, selecting `b751f7c152e8a6cbf8fd171769ba5419d65531fb`. The clean task was `e7a0473d17e917cfe3dabd7c6e36235b8dd36689`, selecting clean component `86706faf99be0d88087172eb833a4a652208ee80` on `retry-failure-ui`. Permanent bare upstream `dev_local` still named `b751f7c152e8a6cbf8fd171769ba5419d65531fb`.
 - **Ancestry:** parent common ancestor is `968fadf12ee915325966e1815009ca30ae2ff39c`; the protected-root-only final delta adds the separate event-handler investigation plan. Parent histories have diverged, so a real task-first/protected-root-second merge is required later. The component destination is an ancestor of the task component. No merge or ref advance was attempted.

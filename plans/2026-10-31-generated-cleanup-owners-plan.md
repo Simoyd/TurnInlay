@@ -1,17 +1,17 @@
 # Generated snapshot and Husky cleanup owners
 
 Date: 2026-10-31
-Status: **Plan v1 — implementation-ready; repository-required design safety review reconciled**. Design-only prerequisite for the user-approved narrow cleanup-helper repair and local closeout. No implementation or deletion has occurred.
+Status: **Implemented and locally validated candidate; source safety review and real closeout pending**. The reviewed v1 bounds below are unchanged. Only isolated fixtures have exercised deletion/integration; real artifacts and authorities remain untouched.
 
 ## Outcome and authority
 
 Allow existing guarded readiness/cleanup to recognize task-generated UI snapshots and upstream Husky wrappers. Preserve existing hooks during integration, then delete only admitted generated outputs during the existing post-containment cleanup. Do not add hooks, workflow stages, skip switches, alternate deletion routes, or Internet publication.
 
-User authority: approved the snapshot cleanup, clarified that existing hooks should remain intact, then requested fixing cleanup and finishing the push. Repository policy maps that push to filesystem-local upstream integration followed by local parent `dev_local` and guarded task cleanup. Current design work does not implement or execute those operations.
+User authority: approved the snapshot cleanup, clarified that existing hooks should remain intact, then requested fixing cleanup and finishing the push. Repository policy maps that push to filesystem-local upstream integration followed by local parent `dev_local` and guarded task cleanup. The sequential writer assignment implements, validates and locally commits this repair, then may run non-deleting actual readiness; the primary owns frozen-source safety review and real integration/cleanup. No real fetch/push, preparation, root/ref update, deinit or deletion is authorized in this writer assignment.
 
 ## Workspace and known blocker
 
-- Retained task: `$HOME/source/repos/worktrees/OpenCodeAvalonia-retry-failure-ui-plan`, branch `ai/retry-failure-ui-plan`, clean parent base `fe0e9bd0cc9b28f93531ef47029d75d6ce8b2676`.
+- Retained task: `$HOME/source/repos/worktrees/OpenCodeAvalonia-retry-failure-ui-plan`, branch `ai/retry-failure-ui-plan`; sequential-writer starting tip `34309a8b91f51cabe38c63bbf8a7da5f2150e923`, clean at custody verification (design discovery base was `fe0e9bd0cc9b28f93531ef47029d75d6ce8b2676`).
 - Clean task component: `upstream/opencode`, `retry-failure-ui`, `86706faf99be0d88087172eb833a4a652208ee80`.
 - Previous `--cleanup-preflight` failed before any integration on six `.ui-snapshots/run-local/` outputs and seventeen `upstream/opencode/.husky/_/` generated files. Preserve these until the approved route handles them.
 - Existing `scripts/agent-workflow-local.sh` owns classification, collapsed generated-owner validation, non-deleting readiness and post-containment deletion; reuse it, not a second classifier or cleanup entry point.
@@ -80,11 +80,11 @@ After implementation, passing relevant proof, required source safety review, and
 
 The earlier user approval authorizes this local closeout after its prerequisites, not Internet publication. No hook changes, new workflow stages, clock fixes, Windows execution, runtime feature changes, or unrelated cleanup are included.
 
-## Decisions for Review
+## Decision candidates for primary review
 
-- C1 — planned: root `.ui-snapshots` is one ignored generated-tree owner; the exact seventeen ignored upstream Husky files are individual leaf owners because their containing directory is not itself ignored. Other Husky content remains unknown.
-- C2 — planned: preserve tracked `.husky/pre-push`, generated hook dispatch and dependency availability until integration completes; no hook/configuration change or bypass.
-- C3 — planned: retain existing fail-closed unknown/tracked/link/containment/producer-failure guards and fixed deadlines; no new workflow stage.
+- C1 — used candidate: root `.ui-snapshots` is one ignored generated-tree owner; the exact seventeen ignored upstream Husky files are individual leaf owners because their containing directory is not itself ignored. Other Husky content remains unknown.
+- C2 — used candidate: preserve tracked `.husky/pre-push`, generated hook dispatch and dependency availability until integration completes; no real hook/configuration change or bypass. Fixture-only dispatch/hook instrumentation proves rejection and success ordering without executing the actual Bun graph.
+- C3 — used candidate: retain existing fail-closed unknown/tracked/link/containment/producer-failure guards and fixed deadlines; no new workflow stage. These labels record the writer's use of the reviewed choices, not primary adoption or source-safety acceptance.
 
 These expand deletion authority only at the named literal paths and statuses, not by a numeric cap or generic ignore rule. Existing worker deadlines (600 seconds preflight; 900 seconds post-containment artifact phase) and no-retry behavior are retained. Unsafe/breached boundaries stop the existing operation; rollback/safe handling of already partially removed generated artifacts remains the existing behavior, not a newly promised transaction.
 
@@ -95,28 +95,48 @@ These expand deletion authority only at the named literal paths and statuses, no
 - [x] Write minimal admission boundaries, implementation/proof and closeout handoff.
 - [x] Obtain repository-required independent read-only deletion/hook safety review and reconcile once.
 - [x] Validate the design record and prepare its repository-required one-file local handoff for build.
+- [x] Verify exclusive sequential custody and unchanged parent/component starting identities.
+- [x] Reproduce the exact inner-ignore readiness failure before repairing the existing classifier/owner/shape seam; subtraction remains none.
+- [x] Prove admission, negative bounds, checked removal/rescan, hook rejection/success and retained lifecycle safety in isolated fixtures.
+- [x] Run full shell workflow and canonical fast validation; reconcile operational docs and historical blocker routing.
+- [ ] Commit the complete helper/tests/docs candidate, then verify non-deleting actual readiness.
+- [ ] Primary: review frozen source safety, reconcile outgoing history, prepare any ordered merge, revalidate, and finish authorized real local closeout/cleanup.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Status | Effect |
 | --- | --- | --- |
-| Cleanup readiness | blocked | Current helper rejects the two generated families; no repeated unchanged preflight or manual deletion. |
+| Cleanup readiness | passed in fixtures; actual not run yet | Candidate admits the reviewed families; post-commit actual preflight remains next. Earlier real failure is preserved as historical evidence, not retried unchanged. |
 | Required design safety review | passed | Both scoped read-only reviews completed; necessary playbook correction and explicit file-shape/proof clarifications adopted below. No unaddressed design finding. |
-| Implementation/tests/integration/cleanup | not run | Owned by later build; no product or helper changes in design. |
+| Implementation and deterministic proof | passed | Helper repaired; focused shell 52 groups, full shell 108 groups, canonical fast 2,601 passed / 8 skipped / 0 failed. See execution evidence below. |
+| Frozen-source safety review | not run | Primary must obtain the applicable independent review before real integration/deletion; earlier design review is not source acceptance. |
+| Real integration/cleanup | not run | Deliberately reserved to the primary; no actual artifacts deleted, authorities advanced, or hooks bypassed. |
 | Human decisions | none currently identified | User approved the narrow outcome; discover any genuine missing authority rather than inventing it. |
 | Bypasses | none | Hooks, tracked content, protected root, unrelated files and existing safety gates remain intact. |
 
 ## Review and next primary action
 
-Repository-required review scopes: (1) exact filesystem admission/deletion and negative-proof sufficiency; (2) preservation of active hooks and integration/cleanup ordering. Source/tests/process execution: **not run** during design. Current mechanism inspection and Git identity/ignore observations: **passed**. The primary alone edited this plan.
+Repository-required design review scopes: (1) exact filesystem admission/deletion and negative-proof sufficiency; (2) preservation of active hooks and integration/cleanup ordering. Source/tests/process execution was **not run** during design; current writer execution is recorded below. The design primary alone edited the initial plan; the exclusive sequential writer updates this execution ledger.
 
 | Review | Receipt | Finding and primary disposition |
 | --- | --- | --- |
 | Filesystem admission/deletion | `review-c065fc14ac12` | No material design issue found. Adopted explicit regular-file enforcement and the directory-at-known-leaf negative case; generic deletion permits directories, so filename matching alone is insufficient. Existing all-owner validation before deletion supports the inner `.gitignore` layout without a new removal stage. |
 | Hooks/integration lifecycle | `review-30d53c3ff709` | Adopted the necessary same-playbook correction for preparation's upstream ref side effect, and clarified normal/prepared hook rejection/success proof. Actual task and root hook states need not match; preserve each. No extra material lifecycle issue found. |
 
-One initial required review wave is complete. Reconciliation clarifies the already-scoped file-leaf contract, proof and operational documentation; it adds no owner, lifecycle stage, deadline, or architecture. Direct owner reconciliation is complete; no new broad review cycle is warranted. This design review does not certify the unwritten helper change: build must validate and obtain the applicable focused source safety review before real destructive cleanup. **Human Decisions: none.** The original readiness blocker remains until implementation/proof; no deletion or closeout success is claimed.
+One initial required design review wave is complete. Reconciliation clarifies the already-scoped file-leaf contract, proof and operational documentation; it adds no owner, lifecycle stage, deadline, or architecture. This design review does not certify the implemented helper change: the primary must obtain the applicable focused source safety review before real destructive cleanup. **Human Decisions: none.** Real closeout success is not claimed.
 
-Document readback, current-source reconciliation, whitespace check and conflict/placeholder scan: **passed**. Product/helper tests, hook execution and real readiness/deletion: **not run**. No planning blocker or additional human decision remains; the local task-branch commit containing this record supplies the design handoff without changing helpers or other plans.
+Design-stage document readback, current-source reconciliation, whitespace check and conflict/placeholder scan: **passed**. The design commit remains in inherited history. Implementation evidence supersedes its earlier unrun-test state below.
 
-Next primary action is **build** to implement, validate and finish the already authorized local closeout. The retained product/clock records remain unchanged by this planning turn.
+## Sequential writer execution evidence (2026-10-31)
+
+- Source delta: only the existing classifier/owner mapping and regular-file validation in `scripts/agent-workflow-local.sh`; no lifecycle/removal/timeout changes. `.husky/_/` unknown descendants are rejected before broad generated-folder cases. No obsolete subsystem/file was removed.
+- Earliest falsifier: `TMPDIR="$PWD/artifacts" bash tests/AgentLocalWorkflow.Tests.sh --cleanup-classification-focused-only` initially **failed** as intended on the old helper: 19 unknown leaves (two snapshot fixture outputs plus seventeen Husky leaves). After the classifier repair it **passed**, 43 groups, with 18 new-family owners and unchanged refs/artifacts.
+- Expanded hook fixture initially **failed** before its call log: Git's exported repository-local hook variables affected its cross-repository authority assertions. The fixture-only assertions now clear `GIT_DIR`, `GIT_WORK_TREE`, and `GIT_INDEX_FILE` for those reads. No product hook behavior or guard changed. Immediate focused reproof **passed**, 52 groups.
+- `bash -n scripts/agent-workflow-local.sh tests/AgentLocalWorkflow.Tests.sh`: **passed**.
+- Final `TMPDIR="$PWD/artifacts" bash tests/AgentLocalWorkflow.Tests.sh --cleanup-classification-focused-only`: **passed**, 52 cases/groups after the partial-admissible-inventory fixture update.
+- `TMPDIR="$PWD/artifacts" bash tests/AgentLocalWorkflow.Tests.sh`: **passed**, 108 cases/groups, including partial producer failure after apparently admissible snapshot/Husky inventory output. All fixture mutations stay under the task's ignored artifacts and the existing network guard; no real task lifecycle operation was run.
+- `PATH="$HOME/.bun/bin:$PATH" bash scripts/run-fast-tests.sh`: **passed**, 2,601 passed, 8 existing skipped, 0 failed; canonical 480-second watchdog completed normally. No tool installation or deadline override. Normal build/restore outputs were refreshed; the .NET SDK also reported its first-use development-certificate setup. This is not Windows or provider proof.
+- Fixture evidence: standalone readiness is non-deleting/ref-preserving; automatic rejection precedes fetch/ref changes; successful automatic readiness retains snapshots, wrappers and dependencies. Both normal and upstream-fast-forward/parent-divergence preparation invoke a generated dispatcher and tracked pre-push instrumentation, reject without advancing either authority, then succeed upstream-first. Post-containment cleanup removes 19 owners including dependency state, checked-rescans after inner-ignore deletion, and preserves root hook configuration and unrelated worktrees. Actual Bun compatibility/typecheck execution is left to real hooked integration, not claimed by fixtures.
+- Product source, component source/history, gitlink and sidecar pins remain unchanged from custody. New product slow/UI/provider/Windows checks: **not run** (not required for this shell-only repair; prior accepted product proof is not reopened).
+- Complete six-file source/test/doc diff review, `git diff --check`, conflict-marker scan, unchanged-product/component comparison, and protected-root/permanent-authority identity checks: **passed**. The only stale-phrase match is this plan's explicitly false old wording quoted as the repair target; the live playbook is corrected. No credentials/private artifacts or generated output are staged; historical commits are preserved.
+- Next writer action: inspect/commit the complete candidate, run permitted non-deleting actual readiness, and record its result. Next primary action: exact-source safety review and the already-authorized guarded local closeout; no new user switch or approval is requested.

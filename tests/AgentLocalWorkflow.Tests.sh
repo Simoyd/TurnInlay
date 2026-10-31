@@ -1430,7 +1430,11 @@ case "${OCA_PRODUCER_FAILURE_MODE:-}" in
   parent-inventory|upstream-inventory)
     if [ "$command_name" = status ] && [ "$repo" = "${OCA_PRODUCER_FAILURE_REPO:?}" ] \
       && [[ " $* " == *' --porcelain=v1 '* ]] && [[ " $* " == *' -z '* ]]; then
-      printf '?? partial-before-failure.txt\0'
+      if [ "$OCA_PRODUCER_FAILURE_MODE" = parent-inventory ]; then
+        printf '!! .ui-snapshots/run-local/frame.png\0'
+      else
+        printf '!! .husky/_/.gitignore\0'
+      fi
       exit 81
     fi
     ;;
@@ -1550,6 +1554,8 @@ test_cleanup_readiness_producer_failures() {
   install_readiness_producer_failure_wrappers "$producer_wrapper"
 
   start_cleanup_preservation_case producer-failures
+  task_root="$cleanup_target_root"
+  create_generated_cleanup_outputs
   run_injected_preflight_failure parent-inventory "$cleanup_target_root" \
     'Cleanup inventory producer failed for parent with status 81'
   run_injected_preflight_failure upstream-inventory "$cleanup_target_root/upstream/opencode" \
@@ -1809,6 +1815,58 @@ test_operation_and_artifact_safety() {
   tests_run=$((tests_run + 3))
 }
 
+generated_husky_leaves=(
+  .gitignore h husky.sh pre-commit pre-merge-commit prepare-commit-msg commit-msg
+  post-commit applypatch-msg pre-applypatch post-applypatch pre-rebase post-rewrite
+  post-checkout post-merge pre-push pre-auto-gc
+)
+
+create_generated_cleanup_outputs() {
+  local leaf upstream="$task_root/upstream/opencode"
+  printf '.ui-snapshots/\n' >> "$task_root/.gitignore"
+  mkdir -p "$task_root/.ui-snapshots/run-local" "$upstream/.husky/_"
+  printf 'snapshot\n' > "$task_root/.ui-snapshots/run-local/frame.png"
+  printf 'manifest\n' > "$task_root/.ui-snapshots/run-local/manifest.json"
+  printf '#!/bin/sh\nexit 0\n' > "$upstream/.husky/pre-push"
+  git -C "$upstream" switch --quiet -c generated-hooks
+  git -C "$upstream" add .husky/pre-push
+  git -C "$upstream" commit --quiet -m 'track project hook'
+  git -C "$task_root" add .gitignore upstream/opencode
+  git -C "$task_root" commit --quiet -m 'select generated-output fixture'
+  for leaf in "${generated_husky_leaves[@]}"; do
+    printf 'generated\n' > "$upstream/.husky/_/$leaf"
+  done
+  printf '*\n' > "$upstream/.husky/_/.gitignore"
+}
+
+test_generated_cleanup_readiness() {
+  local before after leaf owners
+  new_fixture generated-readiness
+  start_fixture_task generated-readiness
+  create_generated_cleanup_outputs
+  if git -C "$task_root/upstream/opencode" check-ignore --quiet .husky/_; then
+    fail 'fixture incorrectly ignores the Husky directory itself'
+  fi
+  before="$(capture_closeout_immutable_state "$task_root" ai/generated-readiness)"
+  run_in_fixture "$task_root" bash scripts/agent-closeout-dev-local.sh --cleanup-preflight
+  after="$(capture_closeout_immutable_state "$task_root" ai/generated-readiness)"
+  test "$before" = "$after" || fail 'generated readiness changed refs or artifacts'
+  owners="$(run_in_fixture "$task_root" bash -c '
+    set -euo pipefail
+    source "$1"
+    oca_assert_artifact_operation_readiness "$2" "$2/upstream/opencode"
+    printf "%s\n" "${OCA_KNOWN_ARTIFACTS[@]}"
+  ' _ "$task_root/scripts/agent-workflow-local.sh" "$task_root")"
+  test "$(printf '%s\n' "$owners" | wc -l)" -eq 18 || fail 'expected one snapshot tree and seventeen Husky leaf owners'
+  printf '%s\n' "$owners" | grep -Fxq .ui-snapshots || fail 'snapshot owner did not collapse'
+  for leaf in "${generated_husky_leaves[@]}"; do
+    printf '%s\n' "$owners" | grep -Fxq "upstream/opencode/.husky/_/$leaf" || fail "missing Husky leaf owner: $leaf"
+    test -f "$task_root/upstream/opencode/.husky/_/$leaf" || fail 'preflight removed a hook leaf'
+  done
+  test -f "$task_root/.ui-snapshots/run-local/frame.png" || fail 'preflight removed snapshot output'
+  tests_run=$((tests_run + 1))
+}
+
 run_direct_artifact_cleanup() {
   local root="$1"
   # The child Bash process, not this harness frame, expands the positional parameters and arrays.
@@ -1821,6 +1879,212 @@ run_direct_artifact_cleanup() {
     oca_assert_artifact_operation_readiness "$2" "$3"
     [ "${#OCA_KNOWN_ARTIFACTS[@]}" -eq 0 ]
   ' _ "$root/scripts/agent-workflow-local.sh" "$root" "$root/upstream/opencode"
+}
+
+test_generated_cleanup_boundaries() {
+  local path leaf before after output external saved relative display root expected
+  new_fixture generated-boundaries
+  start_fixture_task generated-boundaries
+  create_generated_cleanup_outputs
+  for path in .ui-snapshots .ui-snapshots/run-local/frame.png; do
+    expect_failure "unignored snapshot $path" '' bash -c \
+      'source "$1"; oca_is_known_disposable_artifact "$2" "??"' _ \
+      "$task_root/scripts/agent-workflow-local.sh" "$path"
+  done
+  for leaf in "${generated_husky_leaves[@]}"; do
+    expect_failure "unignored Husky $leaf" '' bash -c \
+      'source "$1"; oca_is_known_disposable_artifact "$2" "??"' _ \
+      "$task_root/scripts/agent-workflow-local.sh" "upstream/opencode/.husky/_/$leaf"
+  done
+  for path in \
+      .ui-snapshots-other/frame.png custom-out/frame.png elsewhere/.ui-snapshots/frame.png \
+      .husky/_/pre-push upstream/opencode/.husky/extra \
+      upstream/opencode/.husky/_/extra upstream/opencode/.husky/_/bin/item \
+      upstream/opencode/.husky/_/node_modules/pkg/item upstream/opencode/.husky/_/nested/obj/item; do
+    mkdir -p "$task_root/${path%/*}"
+    printf 'retain\n' > "$task_root/$path"
+    before="$(capture_closeout_immutable_state "$task_root" ai/generated-boundaries)"
+    expect_failure "standalone unknown $path" 'cleanup-readiness' \
+      run_in_fixture "$task_root" bash scripts/agent-closeout-dev-local.sh --cleanup-preflight
+    expect_failure "automatic unknown $path" 'cleanup-readiness' \
+      run_in_fixture "$task_root" bash scripts/agent-closeout-dev-local.sh --validation-evidence negative-fixture
+    expect_failure "worker unknown $path" 'cleanup-readiness' \
+      run_in_fixture "$task_root" bash -c 'set -euo pipefail; source "$1"; oca_cleanup_artifact_worker "$2" "$2/upstream/opencode"' _ \
+      "$task_root/scripts/agent-workflow-local.sh" "$task_root"
+    after="$(capture_closeout_immutable_state "$task_root" ai/generated-boundaries)"
+    test "$before" = "$after" || fail "unknown $path changed refs or artifacts"
+    test "$(cat "$task_root/$path")" = retain || fail 'unknown leaf was removed'
+    test -f "$task_root/upstream/opencode/.husky/_/.gitignore" || fail 'unknown blocked only after deletion'
+    rm "$task_root/$path"
+  done
+
+  # Validate shape at the production seam even when Git omits an empty directory.
+  relative=.husky/_/pre-push
+  display="upstream/opencode/$relative"
+  root="$task_root/upstream/opencode"
+  saved="$test_root/saved-generated-pre-push"
+  mv "$root/$relative" "$saved"
+  mkdir "$root/$relative"
+  expect_failure 'directory-shaped Husky leaf' 'not a regular file' \
+    run_in_fixture "$task_root" bash -c 'source "$1"; oca_assert_known_cleanup_artifact_safe "$2" "$3" "$4" "!!"' _ \
+    "$task_root/scripts/agent-workflow-local.sh" "$root" "$relative" "$display"
+  mkdir "$root/$relative/obj"
+  printf 'retain\n' > "$root/$relative/obj/item"
+  expect_failure 'nonempty directory-shaped Husky leaf' 'cleanup-readiness' run_direct_artifact_cleanup "$task_root"
+  rm "$root/$relative/obj/item"
+  rmdir "$root/$relative/obj"
+  rmdir "$root/$relative"
+  mv "$saved" "$root/$relative"
+
+  external="$test_root/generated-external"
+  mkdir "$external"
+  printf 'keep\n' > "$external/sentinel"
+  for relative in .husky/_/pre-push .husky/_ .husky; do
+    saved="$test_root/saved-link-owner"
+    mv "$root/$relative" "$saved"
+    ln -s "$external" "$root/$relative"
+    case "$relative" in
+      .husky/_/pre-push) expected='Symbolic-link cleanup owner' ;;
+      *) expected='Symbolic-link traversal' ;;
+    esac
+    expect_failure "Husky link $relative" "$expected" \
+      run_in_fixture "$task_root" bash -c 'source "$1"; oca_assert_known_cleanup_artifact_safe "$2" .husky/_/pre-push upstream/opencode/.husky/_/pre-push "!!"' _ \
+      "$task_root/scripts/agent-workflow-local.sh" "$root"
+    test -L "$root/$relative" || fail 'Husky link was deleted'
+    test "$(cat "$external/sentinel")" = keep || fail 'Husky link target changed'
+    rm "$root/$relative"
+    mv "$saved" "$root/$relative"
+  done
+  mv "$task_root/.ui-snapshots" "$test_root/saved-snapshots"
+  ln -s "$external" "$task_root/.ui-snapshots"
+  expect_failure 'snapshot owner link' 'Symbolic-link cleanup owner' \
+    run_in_fixture "$task_root" bash -c 'source "$1"; oca_assert_known_cleanup_artifact_safe "$2" .ui-snapshots .ui-snapshots "!!"' _ \
+    "$task_root/scripts/agent-workflow-local.sh" "$task_root"
+  rm "$task_root/.ui-snapshots"
+  mv "$test_root/saved-snapshots" "$task_root/.ui-snapshots"
+  mkdir "$task_root/.ui-snapshots/nested"
+  git init --quiet "$task_root/.ui-snapshots/nested"
+  expect_failure 'snapshot nested Git' 'Nested Git metadata' run_direct_artifact_cleanup "$task_root"
+  test -f "$root/.husky/_/.gitignore" || fail 'nested Git rejection deleted Husky ignore'
+  rm -rf "$task_root/.ui-snapshots/nested"
+
+  # The tree owner's interior links are unlinked, not traversed. The worker
+  # validates the whole Husky collection before deleting its inner ignore file.
+  ln -s "$external" "$task_root/.ui-snapshots/external-link"
+  run_in_fixture "$task_root" bash -c 'set -euo pipefail; source "$1"; oca_run_cleanup_artifact_phase "$2" "$2/upstream/opencode"' _ \
+    "$task_root/scripts/agent-workflow-local.sh" "$task_root"
+  test ! -e "$task_root/.ui-snapshots" || fail 'snapshot owner survived worker'
+  test -f "$root/.husky/pre-push" || fail 'tracked project hook removed'
+  for leaf in "${generated_husky_leaves[@]}"; do
+    test ! -e "$root/.husky/_/$leaf" || fail "generated leaf survived worker: $leaf"
+  done
+  test "$(cat "$external/sentinel")" = keep || fail 'snapshot interior link was traversed'
+  tests_run=$((tests_run + 6))
+
+  new_fixture generated-tracked
+  start_fixture_task generated-tracked
+  create_generated_cleanup_outputs
+  git -C "$task_root" add -f .ui-snapshots/run-local/frame.png
+  git -C "$task_root" commit --quiet -m 'track snapshot sentinel'
+  expect_failure 'tracked snapshot owner' 'Tracked files block cleanup' run_direct_artifact_cleanup "$task_root"
+  test -f "$task_root/.ui-snapshots/run-local/manifest.json" || fail 'tracked snapshot guard deleted sibling'
+  git -C "$task_root/upstream/opencode" add -f .husky/_/pre-push
+  git -C "$task_root/upstream/opencode" commit --quiet -m 'track generated-name sentinel'
+  expect_failure 'tracked Husky leaf' 'Tracked files block cleanup' \
+    run_in_fixture "$task_root" bash -c 'source "$1"; oca_assert_known_cleanup_artifact_safe "$2" .husky/_/pre-push upstream/opencode/.husky/_/pre-push "!!"' _ \
+    "$task_root/scripts/agent-workflow-local.sh" "$task_root/upstream/opencode"
+  tests_run=$((tests_run + 1))
+}
+
+test_generated_hook_lifecycle() {
+  local mode upstream parent_before authority_before task_before upstream_tip root_hooks hook_log unrelated unrelated_tip output leaf
+  for mode in normal prepare; do
+    new_fixture "generated-hooks-$mode"
+    start_fixture_task "generated-hooks-$mode-unrelated"
+    unrelated="$task_root"
+    unrelated_tip="$(git -C "$unrelated" rev-parse HEAD)"
+    start_fixture_task "generated-hooks-$mode"
+    create_generated_cleanup_outputs
+    upstream="$task_root/upstream/opencode"
+    hook_log="$test_root/hooks-$mode.log"
+    root_hooks="$test_root/root-hooks-$mode"
+    mkdir "$root_hooks"
+    printf '#!/bin/sh\nexit 0\n' > "$root_hooks/pre-push"
+    git -C "$fixture_root/upstream/opencode" config core.hooksPath "$root_hooks"
+    cat > "$upstream/.husky/pre-push" <<'EOF'
+#!/bin/sh
+set -eu
+test -f .husky/_/h
+test -f .husky/_/.gitignore
+test -f node_modules/fixture-dependency
+# Git exports repository-local variables to hooks; do not apply them to the
+# separate authorities inspected by this fixture-only ordering assertion.
+test "$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C "$OCA_HOOK_PARENT" rev-parse dev_local)" = "$OCA_HOOK_PARENT_BEFORE"
+test "$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C "$OCA_HOOK_AUTHORITY" rev-parse dev_local)" = "$OCA_HOOK_AUTHORITY_BEFORE"
+printf 'tracked-pre-push:%s\n' "$OCA_HOOK_RESULT" >> "$OCA_HOOK_LOG"
+test "$OCA_HOOK_RESULT" = allow
+EOF
+    git -C "$upstream" add .husky/pre-push
+    git -C "$upstream" commit --quiet -m 'instrument tracked pre-push'
+    git -C "$task_root" add upstream/opencode
+    git -C "$task_root" commit --quiet -m 'select instrumented hook'
+    # Fixture-only dispatcher models the generated launcher -> h -> tracked hook path.
+    printf '#!/bin/sh\n. "$(dirname "$0")/h"\n' > "$upstream/.husky/_/pre-push"
+    printf 'exec sh -e .husky/"$(basename "$0")" "$@"\n' > "$upstream/.husky/_/h"
+    chmod +x "$upstream/.husky/_/pre-push"
+    git -C "$upstream" config core.hooksPath .husky/_
+    mkdir "$upstream/node_modules"
+    printf 'dependency\n' > "$upstream/node_modules/fixture-dependency"
+    if [ "$mode" = prepare ]; then
+      commit_parent_change "$fixture_root" generated-divergence
+    fi
+    parent_before="$(git -C "$fixture_root" rev-parse dev_local)"
+    authority_before="$(git -C "$fixture_authority" rev-parse dev_local)"
+    task_before="$(git -C "$task_root" rev-parse HEAD)"
+    upstream_tip="$(git -C "$upstream" rev-parse HEAD)"
+    run_in_fixture "$task_root" bash scripts/agent-closeout-dev-local.sh --cleanup-preflight >/dev/null
+    local -a arguments=(--validation-evidence generated-hook-fixture)
+    [ "$mode" != prepare ] || arguments=(--prepare-divergence)
+    expect_failure "$mode tracked-hook rejection" 'Unable to fast-forward permanent upstream' \
+      run_in_fixture "$task_root" env OCA_HOOK_PARENT="$fixture_root" OCA_HOOK_PARENT_BEFORE="$parent_before" \
+      OCA_HOOK_AUTHORITY="$fixture_authority" OCA_HOOK_AUTHORITY_BEFORE="$authority_before" \
+      OCA_HOOK_LOG="$hook_log" OCA_HOOK_RESULT=reject bash scripts/agent-closeout-dev-local.sh "${arguments[@]}"
+    test "$(cat "$hook_log")" = tracked-pre-push:reject || fail 'tracked hook was not reached with dependencies intact'
+    test "$(git -C "$fixture_root" rev-parse dev_local)" = "$parent_before" || fail 'rejected hook advanced parent'
+    test "$(git -C "$fixture_authority" rev-parse dev_local)" = "$authority_before" || fail 'rejected hook advanced upstream'
+    test "$(git -C "$task_root" rev-parse HEAD)" = "$task_before" || fail 'rejected hook prepared parent merge'
+    run_in_fixture "$task_root" env OCA_HOOK_PARENT="$fixture_root" OCA_HOOK_PARENT_BEFORE="$parent_before" \
+      OCA_HOOK_AUTHORITY="$fixture_authority" OCA_HOOK_AUTHORITY_BEFORE="$authority_before" \
+      OCA_HOOK_LOG="$hook_log" OCA_HOOK_RESULT=allow bash scripts/agent-closeout-dev-local.sh "${arguments[@]}" >/dev/null
+    test "$(cat "$hook_log")" = $'tracked-pre-push:reject\ntracked-pre-push:allow' || fail 'successful integration bypassed tracked hook'
+    test "$(git -C "$fixture_authority" rev-parse dev_local)" = "$upstream_tip" || fail 'upstream authority did not advance'
+    if [ "$mode" = prepare ]; then
+      test "$(git -C "$fixture_root" rev-parse dev_local)" = "$parent_before" || fail 'prepare advanced parent'
+      test "$(git -C "$task_root" rev-parse MERGE_HEAD)" = "$parent_before" || fail 'prepare lacks exact parent merge'
+      git -C "$task_root" commit --quiet -m 'retain ordered parent merge'
+      test "$(git -C "$task_root" rev-parse HEAD^1)" = "$task_before" || fail 'wrong first merge parent'
+      test "$(git -C "$task_root" rev-parse HEAD^2)" = "$parent_before" || fail 'wrong second merge parent'
+      run_in_fixture "$task_root" bash scripts/agent-closeout-dev-local.sh --cleanup-preflight >/dev/null
+      close_fixture_task "$task_root"
+    fi
+    test "$(git -C "$fixture_root" rev-parse dev_local)" = "$(git -C "$task_root" rev-parse HEAD)" || fail 'parent containment missing'
+    for leaf in "${generated_husky_leaves[@]}"; do
+      test -f "$upstream/.husky/_/$leaf" || fail 'integration deleted generated hooks'
+    done
+    test -f "$upstream/node_modules/fixture-dependency" || fail 'integration deleted dependencies'
+    test -f "$task_root/.ui-snapshots/run-local/frame.png" || fail 'automatic preflight deleted snapshots'
+    output="$(run_in_fixture "$fixture_root" bash scripts/agent-cleanup-task-worktree.sh "$task_root" "ai/generated-hooks-$mode" 2>&1)" \
+      || fail "generated lifecycle cleanup failed: $output"
+    assert_output_in_order 'generated post-containment cleanup' "$output" \
+      'stage=safety-containment status=passed' 'deleted-owners=19 remaining-owners=0 unknown=0' 'stage=submodule-deinit status=started'
+    test ! -e "$task_root" || fail 'contained generated task survived cleanup'
+    test "$(git -C "$fixture_root/upstream/opencode" config core.hooksPath)" = "$root_hooks" || fail 'root hook configuration changed'
+    test "$(cat "$root_hooks/pre-push")" = $'#!/bin/sh\nexit 0' || fail 'root hook changed'
+    test "$(git -C "$unrelated" rev-parse HEAD)" = "$unrelated_tip" || fail 'unrelated task changed'
+    test -e "$unrelated/upstream/opencode/.git" || fail 'unrelated submodule deinitialized'
+    assert_fixture_root_upstream_ready 'generated hook cleanup'
+    tests_run=$((tests_run + 1))
+  done
 }
 
 test_cleanup_artifact_parity() {
@@ -2297,6 +2561,9 @@ test_cleanup_root_postcondition() {
 }
 
 if [ "${1:-}" = --cleanup-classification-focused-only ]; then
+  test_generated_cleanup_readiness
+  test_generated_cleanup_boundaries
+  test_generated_hook_lifecycle
   test_cleanup_preflight_parity_and_admission
   test_cleanup_readiness_producer_failures
   test_partial_allocation_nested_git_producer_failures
@@ -2338,6 +2605,9 @@ test_closeout_paths_and_failures
 test_upstream_final_transition_authentication
 test_root_recovery_and_cleanup
 test_cleanup_negative_gate_preservation
+test_generated_cleanup_readiness
+test_generated_cleanup_boundaries
+test_generated_hook_lifecycle
 test_cleanup_preflight_parity_and_admission
 test_cleanup_readiness_producer_failures
 test_partial_allocation_nested_git_producer_failures

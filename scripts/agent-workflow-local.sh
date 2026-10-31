@@ -1073,6 +1073,19 @@ oca_assert_all_local_upstream_branches_contained() {
 oca_is_known_disposable_artifact() {
   local path="${1%/}" status_code="${2:-}"
   case "$path" in
+    .ui-snapshots|.ui-snapshots/*)
+      [ "$status_code" = '!!' ]
+      return
+      ;;
+    upstream/opencode/.husky/_/*)
+      # Only pinned Husky generator leaves, never a recursive directory owner.
+      # Reject other contents here before the generic bin/node_modules cases.
+      case "${path#upstream/opencode/.husky/_/}" in
+        .gitignore|h|husky.sh|pre-commit|pre-merge-commit|prepare-commit-msg|commit-msg|post-commit|applypatch-msg|pre-applypatch|post-applypatch|pre-rebase|post-rewrite|post-checkout|post-merge|pre-push|pre-auto-gc)
+          [ "$status_code" = '!!' ]; return ;;
+      esac
+      return 1
+      ;;
     upstream/opencode/.opencode/node_modules|upstream/opencode/.opencode/node_modules/*|upstream/opencode/.opencode/package.json|upstream/opencode/.opencode/package-lock.json|upstream/opencode/.opencode/bun.lock)
       [ "$status_code" = '!!' ]
       return
@@ -1108,6 +1121,8 @@ oca_cleanup_artifact_owner_relative() {
   local display="${1%/}" relative="${2%/}" component owner="" upstream_generated=no
   local -a components=()
   case "$display" in
+    .ui-snapshots|.ui-snapshots/*) printf '.ui-snapshots\n'; return 0 ;;
+    upstream/opencode/.husky/_/*) printf '%s\n' "$relative"; return 0 ;;
     artifacts|artifacts/*) printf 'artifacts\n'; return 0 ;;
     TestResults|TestResults/*) printf 'TestResults\n'; return 0 ;;
     .vs|.vs/*) printf '.vs\n'; return 0 ;;
@@ -1365,6 +1380,12 @@ oca_assert_known_cleanup_artifact_safe() {
     oca_is_known_disposable_symlink_leaf "$display" \
       || oca_fail "Symbolic-link cleanup owner blocks deletion of $display."
   fi
+  case "$display" in
+    upstream/opencode/.husky/_/*)
+      [ -f "$target" ] && [ ! -L "$target" ] \
+        || oca_fail "Generated Husky cleanup owner is not a regular file: $display."
+      ;;
+  esac
   parent_physical="$(cd -- "${target%/*}" && pwd -P)" \
     || oca_fail "Unable to resolve cleanup parent for $display."
   case "$parent_physical" in
