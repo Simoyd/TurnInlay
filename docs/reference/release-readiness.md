@@ -9,7 +9,7 @@ This note records the current pre-release packaging and validation stance.
 | Surface | Current evidence | Honest conclusion |
 | --- | --- | --- |
 | Current release branch/commit | None designated | A working branch or local commit is not a release identity. Any authorized publication must record the exact commit and prove that the public default branch contains it. |
-| CI | Manual-only `workflow_dispatch`; no automatic push/PR gate | No CI-backed current release-quality claim. |
+| CI | Parent and sidecar workflow YAML removed from the local candidate; no GitHub Actions jobs defined | Validation is local-only; no CI-backed current release-quality claim or verified remote job-state change. |
 | Product tests | Deterministic, headless/fake, selected-artifact, and risk-focused subsets | Useful engineering evidence, not broad usability or security proof. |
 | Current-RID sidecar | Local selected development artifact, commonly with fake/deterministic provider | Does not prove real-provider quality, release packaging, or multi-platform support. |
 | Windows desktop/package | Source and focused tests plus incomplete operator checkpoints | `implemented-unvalidated`; no release claim. |
@@ -40,19 +40,18 @@ WSL agents use only applicable WSL-native Linux routes, such as the repository's
 - Portable ZIP creation is now exclusive to the Windows PowerShell/CMD route after exact current-RID and managed-WSL sidecar verification. `-SkipSidecarEnsure` fails before package launchers, marker, or ZIP creation. The WSL/Linux script emits only a loose `README-APP-ONLY.md` inspection folder with checksums and intentionally emits no package marker, provider launchers, or portable ZIP.
 
 ## First RC Scope
-- First RC is single/current-RID only: it supports exact stamped dev `1.18.22-avalonia.dev` supplied through the app-local or override path and pinned to gitlink/source/RID/executable-name/hash identity.
-- Fresh forced-build and live selected-artifact proof for source/gitlink `ad194a862a5b125cd6c1130ecba23b48bbe54e60` is recorded in `plans/2026-08-24-opencode-1-18-22-update-plan.md`. This is local current-RID development evidence only; it does not establish release packaging, publication, signing, attestation, multi-RID support, Windows proof, or real-provider quality.
+- First RC is single/current-RID only: it supports exact stamped dev `1.18.31-avalonia.dev` supplied through the app-local or override path and pinned to gitlink/source/RID/executable-name/hash identity.
+- Current source/gitlink is `b751f7c152e8a6cbf8fd171769ba5419d65531fb`, a workflow-YAML-only change from `37e427b685128cc3068282d1956699df9c0bd121`. Exact-candidate artifact and local validation results, including the initial intermittent failures and later full 75-test sidecar-group pass, are recorded in `plans/2026-09-22-remove-github-workflows-plan.md`. Forced-build and live compaction Task-result proof in `plans/2026-09-21-opencode-1-18-31-update-plan.md` remains evidence for the historical `37e427b6` baseline only. Local current-RID development evidence does not establish release packaging, publication, signing, attestation, multi-RID support, Windows proof, or real-provider quality.
 - First RC preserves RID-aware resolver/provenance seams for future multi-RID packaging, but it does not publish, download, bundle, validate, or claim a complete multi-RID sidecar matrix.
 - The one-step Debug sample sidecar workflow is a development convenience and proof path, not release artifact distribution.
 - Local current-RID sidecar proof can validate the selected app-local or override artifact against fake-provider runtime routes. It does not create CI, multi-RID, release packaging, signing, download, or real provider-quality evidence.
 - Source and focused tests exist for shared leasing, global-event fanout, bootstrap, catalog/navigation, isolation, startup safeguards, tools/actions, and snapshot/persistence paths. This is mixed `E1`–`E3` evidence, not proof that the integrated product is usable, secure, or release-ready.
 
-## CI
-- `.github/workflows/ci.yml` is temporarily manual-only through `workflow_dispatch`; it does not run automatically for push or pull request events.
-- When manually dispatched, the workflow runs restore, Release build, serialized fast tests, workflow-helper integration tests under PowerShell 7 and Windows PowerShell 5.1, and product pack smoke on Windows.
-- A Windows-native operator owns that manual dispatch. WSL agents never dispatch the workflow or use it as validation from the WSL context.
-- Slow risk groups, live custom-sidecar proof, and multi-platform/manual sample smoke are not part of this first CI workflow.
-- Current sidecar proof is local-only; CI does not build, publish, download, sign, or validate the custom sidecar matrix.
+## Local Validation And Removed CI
+- The parent `.github/workflows/ci.yml` and all 26 workflow YAML files in `upstream/opencode/.github/workflows/` are removed. This candidate defines no automatic or manually dispatched GitHub Actions jobs; the earlier manual-only CI plan is historical.
+- This is file-only cleanup. Other `.github` metadata and local build/test/pack tools remain; GitHub settings, Apps, remote refs, and publication are unchanged by the local work. Remote job state is not verified, and the file removals take effect on GitHub only after separately authorized publication to the relevant branches.
+- Record local build, fast-suite, workflow-harness, pack, and affected slow-risk results as applicable, using `docs/playbooks/test-selection.md`. Windows-native checks remain operator-owned; absence of native PowerShell is a proof limitation, not permission to install tools or invoke Windows interop.
+- Current sidecar proof remains local/current-RID only; no CI, publication, download, signing, or custom-sidecar matrix validation is claimed.
 
 ## Runtime Sidecar Stance
 - NuGet packages do not bundle a runtime sidecar yet.
@@ -92,7 +91,7 @@ WSL agents use only applicable WSL-native Linux routes, such as the repository's
 - Published multi-RID custom sidecar artifacts and integrity policy before claiming automatic downstream multi-RID sidecar availability.
 
 ## Release Evidence To Record
-- Exact commit and CI result URL/status.
+- Exact commit and local validation commands/results, including failures, skips, and blocked or unrun checks. CI is not applicable to this workflow-free candidate; no CI result URL is required or implied.
 - Pack output and package content inspection.
 - Current-RID custom sidecar provenance for any live runtime claim.
 - Full helper-driven `Risk=RuntimeSidecar` result when sidecar behavior changes or release claims depend on it.

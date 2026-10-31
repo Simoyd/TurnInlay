@@ -162,7 +162,7 @@ Describe the intended control/runtime/contracts boundary as architecture, not as
 
 6. Why an evaluator should trust the description
 
-Lead with the alpha warning, named known failures, evidence tiers, unavailable areas, manual-only CI, security-unaudited status, and explicit non-goals.
+Lead with the alpha warning, named known failures, evidence tiers, unavailable areas, local-only validation with no GitHub workflow jobs in the current candidate, security-unaudited status, and explicit non-goals. Do not imply the local workflow-file removals have been published or that remote GitHub job state has been verified.
 
 7. What remains unknown or unusable
 

@@ -349,12 +349,13 @@ public sealed class LiveSmokeTests
             new Program.LiveSmokeCompactionBaseline(state.MarkerIds, state.RegionIds),
             () =>
             {
-                if (state.State == OpenCodeSessionState.Running && state.IsBusy)
+                var snapshot = state;
+                if (snapshot.State == OpenCodeSessionState.Running && snapshot.IsBusy)
                 {
                     sampledActivity.TrySetResult(true);
                 }
 
-                return state;
+                return snapshot;
             },
             _ =>
             {
@@ -427,6 +428,7 @@ public sealed class LiveSmokeTests
     public async Task CompactionWaitUsesChangedNotificationsForMarkerActivityThenReady()
     {
         EventHandler<OpenCodeSessionChangedEventArgs>? changed = null;
+        var sampledActivity = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var state = new Program.LiveSmokeCompactionSnapshot(
             OpenCodeSessionState.Ready,
             false,
@@ -436,7 +438,16 @@ public sealed class LiveSmokeTests
         var started = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var wait = Program.LiveSmokeCompactionCompletion.WaitAsync(
             new Program.LiveSmokeCompactionBaseline(state.MarkerIds, state.RegionIds),
-            () => state,
+            () =>
+            {
+                var snapshot = state;
+                if (snapshot.State == OpenCodeSessionState.Running && snapshot.IsBusy)
+                {
+                    sampledActivity.TrySetResult(true);
+                }
+
+                return snapshot;
+            },
             _ =>
             {
                 started.SetResult(true);
@@ -455,7 +466,7 @@ public sealed class LiveSmokeTests
             MarkerIds = new HashSet<string>(["marker-1", "marker-2"], StringComparer.Ordinal),
         };
         changed?.Invoke(this, new OpenCodeSessionChangedEventArgs(OpenCodeSessionChangeKind.State));
-        await Task.Yield();
+        await sampledActivity.Task.WaitAsync(TimeSpan.FromSeconds(1));
         Assert.False(wait.IsCompleted);
         state = state with { State = OpenCodeSessionState.Ready, IsBusy = false };
         changed?.Invoke(this, new OpenCodeSessionChangedEventArgs(OpenCodeSessionChangeKind.State));

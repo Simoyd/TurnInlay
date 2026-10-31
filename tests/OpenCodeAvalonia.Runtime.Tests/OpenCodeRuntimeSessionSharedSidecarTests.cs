@@ -1646,6 +1646,13 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             lifecycle.InputClassification == OpenCodeTaskInputClassification.Fresh);
         Assert.Contains(server.MessageRequestPaths, path => path.StartsWith($"/session/{childSessionId}/message?limit=80", StringComparison.Ordinal));
 
+        // Snapshot initialization can finish before the global stream subscribes.
+        await WaitUntilAsync(
+            () => parent.ExportDiagnosticSnapshot().Events.Any(entry =>
+                entry.Kind == "global-hub"
+                && entry.EventType == "server.connected"
+                && entry.Action == "delivered"),
+            TimeSpan.FromSeconds(3));
         server.SetMessages(childSessionId, [CreateChildToolMessage(childSessionId, "child-message-reconnected", "child-part-reconnected", "child-call-reconnected", "read", "Recovered after reconnect")]);
         server.CloseGlobalEventStreams();
         await WaitUntilAsync(() => server.GlobalEventRequestPaths.Count >= 2, TimeSpan.FromSeconds(3));
@@ -3376,6 +3383,12 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
                 && summary.Title == "Initial resumed state",
             TimeSpan.FromSeconds(3));
 
+        await WaitUntilAsync(
+            () => parent.ExportDiagnosticSnapshot().Events.Any(entry =>
+                entry.Kind == "global-hub"
+                && entry.EventType == "server.connected"
+                && entry.Action == "delivered"),
+            TimeSpan.FromSeconds(3));
         server.SetMessages(childSessionId,
         [
             CreateChildUserMessage(childSessionId, oldTurnMessageId, 1_000),
@@ -7699,8 +7712,8 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 
     private static async Task WaitUntilAsync(Func<bool> predicate, TimeSpan timeout)
     {
-        var deadline = DateTimeOffset.UtcNow + timeout;
-        while (DateTimeOffset.UtcNow < deadline)
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        while (System.Diagnostics.Stopwatch.GetElapsedTime(started) < timeout)
         {
             if (predicate())
             {

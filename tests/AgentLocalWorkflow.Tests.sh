@@ -2427,9 +2427,13 @@ for relative in (
     text = (root / relative).read_text(encoding="utf-8")
     if "Assert-WorkflowCleanupOperationState" not in text:
         raise SystemExit(f"Operator PowerShell cleanup lost operation-state safety: {relative}")
-ci = (root / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-if "run: bash tests/AgentLocalWorkflow.Tests.sh" not in ci:
-    raise SystemExit("CI no longer routes the Linux workflow harness.")
+for relative in (".github/workflows", "upstream/opencode/.github/workflows"):
+    workflows = sorted(
+        path for path in (root / relative).glob("*")
+        if path.suffix in (".yml", ".yaml")
+    )
+    if workflows:
+        raise SystemExit(f"GitHub workflow definitions must remain absent: {workflows}")
 PY
 tests_run=$((tests_run + 1))
 

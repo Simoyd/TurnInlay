@@ -33,6 +33,84 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
 
     private CancellationToken AggregateToken => _aggregateDeadline.Token;
 
+    [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Risk", "RuntimeSidecar")]
+    public async Task CustomSidecarArtifactDeliversAutomaticChildCompactionSummaryToParentTask()
+    {
+        var testName = nameof(CustomSidecarArtifactDeliversAutomaticChildCompactionSummaryToParentTask);
+        var artifactRoot = GetRequiredArtifactRoot(testName);
+        var workspace = CreateTemporaryWorkspace(testName);
+        var environmentRoot = CreateTemporaryEnvironmentRoot(testName);
+        var stateRoot = GetSidecarEnvironmentRoot(environmentRoot);
+        await using var provider = await OpenAICompatibleCaptureServer.StartAsync();
+        provider.CompactionTaskProof = true;
+        var variables = new[] { "OPENCODE_CONFIG_CONTENT", "OPENCODE_CONFIG", "OPENCODE_DISABLE_PROJECT_CONFIG", "OPENCODE_AVALONIA_ENVIRONMENT_ROOT" }
+            .ToDictionary(name => name, Environment.GetEnvironmentVariable);
+        OpenCodeSidecarLease? lease = null;
+        IOpenCodeSession? session = null;
+        try
+        {
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG_CONTENT", null);
+            Environment.SetEnvironmentVariable("OPENCODE_CONFIG", null);
+            Environment.SetEnvironmentVariable("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", stateRoot);
+            WriteOpenAICompatibleConfig(stateRoot, provider.BaseUri, buildSteps: 4);
+            var plugin = Path.Combine(stateRoot, "config", "no-compaction-continuation.mjs");
+            File.WriteAllText(plugin, "export default async () => ({ 'experimental.compaction.autocontinue': async (_input, output) => { output.enabled = false } })");
+            var configPath = Path.Combine(stateRoot, "config", "opencode.json");
+            var config = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(configPath))!;
+            config["plugin"] = new System.Text.Json.Nodes.JsonArray(new Uri(plugin).AbsoluteUri);
+            config["permission"] = "allow";
+            File.WriteAllText(configPath, config.ToJsonString());
+
+            lease = await OpenCodeSharedSidecarLeaseManager.Shared.AcquireAsync(
+                new OpenCodeSidecarLeaseRequest(workspace, "127.0.0.1", 0, false, SidecarEnvironmentRoot: stateRoot), AggregateToken);
+            using var client = CreateSidecarHttpClient(lease.Endpoint, lease.Credentials, workspace);
+            session = await OpenCodeRuntime.StartSessionAsync(new OpenCodeRuntimeConfiguration
+            {
+                WorkspacePath = workspace,
+                PrivateSidecarStateRoot = stateRoot,
+                CreateSessionOnStart = true,
+                RestoreLatestAutosaveOnStart = false,
+                SessionTitle = "Automatic child compaction proof",
+                PreferredModel = new OpenCodeModelSelection("test", "test-model"),
+            }, GetRuntimeStorageRoot(environmentRoot), cancellationToken: AggregateToken);
+            await session.SubmitAsync("OCA_COMPACTION_PARENT", AggregateToken);
+            await WaitForSidecarTranscriptTextAsync(client, session.SessionId, "parent received compacted result",
+                _aggregateDeadline.Remaining(testName, TimeSpan.FromSeconds(60)), AggregateToken);
+            await WaitUntilAsync(() => session.State == OpenCodeSessionState.Ready,
+                _aggregateDeadline.Remaining(testName, TimeSpan.FromSeconds(30)));
+            using var parent = JsonDocument.Parse(await client.GetStringAsync($"/session/{session.SessionId}/message?limit=50", AggregateToken));
+            var task = Assert.Single(parent.RootElement.EnumerateArray().SelectMany(message => message.GetProperty("parts").EnumerateArray())
+                .Where(part => part.GetProperty("type").GetString() == "tool" && part.GetProperty("tool").GetString() == "task"));
+            var taskState = task.GetProperty("state");
+            Assert.Equal("completed", taskState.GetProperty("status").GetString());
+            Assert.Contains("<task_result>\nexact artifact child summary\n</task_result>", taskState.GetProperty("output").GetString());
+            var metadata = taskState.GetProperty("metadata");
+            var childId = metadata.GetProperty("sessionId").GetString();
+            using var child = JsonDocument.Parse(await client.GetStringAsync($"/session/{childId}/message?limit=50", AggregateToken));
+            var assistants = child.RootElement.EnumerateArray().Where(message => message.GetProperty("info").GetProperty("role").GetString() == "assistant").ToArray();
+            Assert.Equal(2, assistants.Length);
+            Assert.True(assistants[1].GetProperty("info").GetProperty("summary").GetBoolean());
+            Assert.Equal("exact artifact child summary", Assert.Single(assistants[1].GetProperty("parts").EnumerateArray()
+                .Where(part => part.GetProperty("type").GetString() == "text")).GetProperty("text").GetString());
+            Assert.DoesNotContain(assistants[0].GetProperty("parts").EnumerateArray(), part => part.GetProperty("type").GetString() == "text");
+            Assert.Equal(child.RootElement[0].GetProperty("info").GetProperty("id").GetString(), metadata.GetProperty("childTurnMessageId").GetString());
+            Assert.Equal(2, provider.CompactionChildRequests);
+            Assert.Equal(2, provider.CompactionParentRequests);
+            Assert.False(string.IsNullOrWhiteSpace(artifactRoot));
+        }
+        finally
+        {
+            if (session is not null) await session.DisposeAsync();
+            if (lease is not null) await lease.DisposeAsync();
+            foreach (var variable in variables) Environment.SetEnvironmentVariable(variable.Key, variable.Value);
+            TryDeleteDirectory(environmentRoot);
+            TryDeleteDirectory(workspace);
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -849,6 +927,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
                 var window = new Window { Width = 900, Height = 700, Content = control };
                 var host = new PumpedTaskControlHost(control);
                 window.Show();
+                await WaitForPumpedTaskControlLayoutAsync(AggregateToken);
                 uiReady.TrySetResult(host);
                 try
                 {
@@ -1094,6 +1173,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
         PumpedTaskControlState state;
         do
         {
+            await WaitForPumpedTaskControlLayoutAsync(cancellationToken);
             state = await Dispatcher.UIThread.InvokeAsync(
                 () => host.ReadState(key),
                 DispatcherPriority.Background,
@@ -1108,6 +1188,21 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
         while (DateTime.UtcNow < deadline);
 
         return state;
+    }
+
+    private static async Task WaitForPumpedTaskControlLayoutAsync(CancellationToken cancellationToken)
+    {
+        for (var index = 0; index < 4; index++)
+        {
+            await Dispatcher.UIThread.InvokeAsync(
+                static () => { },
+                DispatcherPriority.Render,
+                cancellationToken);
+            await Dispatcher.UIThread.InvokeAsync(
+                static () => { },
+                DispatcherPriority.Background,
+                cancellationToken);
+        }
     }
 
     private sealed record PumpedTaskControlState(
@@ -3966,6 +4061,10 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
 
         public Uri BaseUri { get; }
 
+        public bool CompactionTaskProof { get; set; }
+        public int CompactionChildRequests;
+        public int CompactionParentRequests;
+
         public int RequestBodyCount
         {
             get
@@ -4087,13 +4186,13 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
                 await Task.Delay(100, cancellationToken);
             }
 
-            string[] captured;
+            int captured;
             lock (_sync)
             {
-                captured = _requestBodies.ToArray();
+                captured = _requestBodies.Count;
             }
 
-            throw new Xunit.Sdk.XunitException($"Timed out waiting for matching provider request. Captured {captured.Length} request(s). Last body: {captured.LastOrDefault() ?? "<none>"}");
+            throw new Xunit.Sdk.XunitException($"Timed out waiting for matching provider request. Captured {captured} request(s); request bodies omitted.");
         }
 
         public async ValueTask DisposeAsync()
@@ -4230,6 +4329,27 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
                     && context.Request.Url?.AbsolutePath.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase) == true)
                 {
                     var unknownFinishTurn = ResolveUnknownFinishTurn(body);
+                    if (CompactionTaskProof && !body.Contains("Generate a title", StringComparison.Ordinal))
+                    {
+                        if (body.Contains("OCA_COMPACTION_PARENT", StringComparison.Ordinal))
+                        {
+                            if (Interlocked.Increment(ref CompactionParentRequests) == 1)
+                                await WriteSseToolCallAsync(context.Response, "compaction-task", "task",
+                                    new Dictionary<string, object?> { ["description"] = "compacting child", ["prompt"] = "OCA_COMPACTION_CHILD", ["subagent_type"] = "general" }, _cts.Token);
+                            else
+                                await WriteSseTextCompletionAsync(context.Response, "parent received compacted result", "stop", _cts.Token);
+                            return;
+                        }
+                        if (body.Contains("OCA_COMPACTION_CHILD", StringComparison.Ordinal))
+                        {
+                            if (Interlocked.Increment(ref CompactionChildRequests) == 1)
+                                await WriteSseToolCallAsync(context.Response, "child-todo", "todowrite",
+                                    new Dictionary<string, object?> { ["todos"] = Array.Empty<object>() }, _cts.Token, promptTokens: 95000);
+                            else
+                                await WriteSseTextCompletionAsync(context.Response, "exact artifact child summary", "stop", _cts.Token);
+                            return;
+                        }
+                    }
                     if (unknownFinishTurn == 1)
                     {
                         UnknownFinishProviderScript script;
@@ -4463,7 +4583,8 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
             string callId,
             string toolName,
             IReadOnlyDictionary<string, object?> arguments,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            int promptTokens = 1)
         {
             var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             var roleChunk = JsonSerializer.Serialize(new
@@ -4509,7 +4630,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
                 created = now,
                 model = "test-model",
                 choices = new[] { new { index = 0, delta = (object)new { }, finish_reason = "tool_calls" } },
-                usage = new { prompt_tokens = 1, completion_tokens = 1, total_tokens = 2 },
+                usage = new { prompt_tokens = promptTokens, completion_tokens = 1, total_tokens = promptTokens + 1 },
             });
             var chunks = new[]
             {

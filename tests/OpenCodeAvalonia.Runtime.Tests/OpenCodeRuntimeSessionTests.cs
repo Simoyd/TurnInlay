@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Collections.Concurrent;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
@@ -8710,9 +8711,30 @@ public sealed class OpenCodeRuntimeSessionTests
         Assert.Equal(1, server.CountRequests($"/session/{session.SessionId}/context/stage"));
         Assert.Equal(1, GetStagedReceiptCount(session));
 
-        server.CloseEventStreams();
-        await server.WaitForEventConnectionsAsync(2, TimeSpan.FromSeconds(3));
-        await WaitUntilAsync(() => GetStagedReceiptCount(session) == 0, TimeSpan.FromSeconds(3));
+        // Force replacement of a delivered subscription, not an empty server stream list.
+        await server.WaitForEventConnectionsAsync(1, TimeSpan.FromSeconds(3));
+        await WaitUntilAsync(
+            () => session.ExportDiagnosticSnapshot().Events.Any(entry =>
+                entry.Kind == "sse"
+                && entry.Action == "received"
+                && entry.EventType == "server.connected"),
+            TimeSpan.FromSeconds(3));
+        var baselineGate = server.DelayNextMessageRefreshRequest();
+        try
+        {
+            server.CloseEventStreams();
+            await server.WaitForEventConnectionsAsync(2, TimeSpan.FromSeconds(3));
+            await baselineGate.Started.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.Equal(1, GetStagedReceiptCount(session));
+            Assert.Equal(1, server.CountRequests($"/session/{session.SessionId}/context/stage"));
+
+            baselineGate.Release();
+            await WaitUntilAsync(() => GetStagedReceiptCount(session) == 0, TimeSpan.FromSeconds(3));
+        }
+        finally
+        {
+            baselineGate.Release();
+        }
 
         Assert.Equal(2, server.CountRequests($"/session/{session.SessionId}/context/stage"));
         Assert.Equal(new OpenCodeStagedContextStatus(1, 20, 5), stagedStatusSession.StagedContextStatus);
@@ -15351,8 +15373,8 @@ public sealed class OpenCodeRuntimeSessionTests
 
     private static async Task WaitUntilAsync(Func<bool> predicate, TimeSpan timeout)
     {
-        var deadline = DateTime.UtcNow + timeout;
-        while (DateTime.UtcNow < deadline)
+        var elapsed = Stopwatch.StartNew();
+        while (elapsed.Elapsed < timeout)
         {
             if (predicate())
             {

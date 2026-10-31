@@ -1,6 +1,6 @@
 # Upstream OpenCode Investigation
 
-Last updated: 2026-08-07
+Last updated: 2026-09-07
 
 This note captures the concrete findings from step 1 upstream research.
 
@@ -216,7 +216,7 @@ Implication:
 
 ### 12. Permission waits have one Effect owner and one pending-entry settlement owner
 
-Verified at current selected upstream merge `ad194a862a5b125cd6c1130ecba23b48bbe54e60`, whose exact parents are Q20 `66744099780f2a379219f23a4eb972e73a91a00f` then official v1.18.22 `47b6b6f5f4f9b42d2bce7af1c4e5bf6efaf22ba7`. The target unknown-finish continuation and provider/account/global changes do not replace these retained owners:
+Current selected upstream source `b751f7c152e8a6cbf8fd171769ba5419d65531fb` removes only workflow YAML from baseline `37e427b685128cc3068282d1956699df9c0bd121`. It retains ordered merge `868193d5ac8a91098fa68d2df647bfc5b7caa273` (prior selected custom source `d0d46c3a1b091bd4ff322be3894e37aab901c4d4` first, exact official v1.18.31 `014614d35b397775e5d397a490fc72368c894ec2` second), plus deterministic SDK-tier and isolated HttpApi test finishing. Current exact-candidate validation is routed through `plans/2026-09-22-remove-github-workflows-plan.md`; the v1.18.31 semantic/package/artifact proof in `plans/2026-09-21-opencode-1-18-31-update-plan.md`, the 1.18.29 upgrade, and the compaction result fix remain historical baseline evidence. The retained fix hands the exact persisted summary back to its run and shared Task extraction without replacing runner, replay, origin, or public protocol ownership. Target dependency/provider, ACP durable settings/reasoning, and remote-auth changes coexist with these owners; no public generation inputs changed:
 
 - ordinary, generic MCP, all three MCP-resource callbacks, and reached nested plugin tool callbacks run their exact tool Effect through the callback's existing abort signal; executable ToolRegistry-to-SessionTools proof covers the plugin's nested `ask`, pre-abort, repeated abort, request removal, callback rejection, late-reply NotFound, and absence of post-permission execution;
 - Permission and Question pending maps retain one entry containing the request and its Deferred. Reply/reject/disposal claim or remove that exact entry and settle the Deferred even when observational terminal-event publication is interrupted;
