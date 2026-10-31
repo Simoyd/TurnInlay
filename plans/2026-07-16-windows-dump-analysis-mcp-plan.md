@@ -1,6 +1,6 @@
 # Windows Dump MCP — Phase 1B: Existing CDB/SOS Toolchain Trial
 
-Date: 2026-10-31. Status: Plan v3 — Phase 1B implementation rechecked and finished; portable validation and final targeted source review passed. Local handoff commit is pending at this checkpoint. Actual Windows trial remains not run, with the current MCP status request timed out. CDB/SOS runtime suitability is unproved and is the purpose of that separate trial; portable completion is not whole-unit acceptance.
+Date: 2026-10-31. Status: Plan v3 — Phase 1B local implementation is complete and committed at `84f4217c3d5324d21b74d10ebf22dc7b71ba1fa0`; portable validation and final targeted source review passed, and the committed source was republished for delivery. Actual Windows trial remains not run, with the current MCP status request timed out. CDB/SOS runtime suitability is unproved and is the purpose of that separate trial; local implementation completion is not whole-trial acceptance.
 
 ## 1. Direction And Scope
 
@@ -158,7 +158,7 @@ The final focused read-only source review (`review-122fe4c786db`) covered debugg
 
 Both are adopted refinements of B3/B5/B7. Regression tests first **failed**, 9 failed / 1 passed, reproducing both gaps. After the direct repairs, the exact affected-name selection plus probe rendering **passed**, 11/11; the full tool suite **passed**, 129/129, zero skipped. Targeted source re-review (`review-9c100fc37f26`) **passed** with no remaining findings in either repaired mechanism. It checked documented `.catch` behavior, dependent context selection, raw-byte reconstruction, historical facts and resource disposal; it is not Windows execution proof.
 
-The primary also removed the obsolete `ready` admission spelling retained only by a test double: the sole production/test admission state is now `installed_not_verified`, never verified analysis. After this final subtraction, the focused suite again **passed**, 129/129, and `bash scripts/run-fast-tests.sh` again **passed**, 2,730 passed / 0 failed / 8 existing skips. No product/shared-infrastructure changes or matching slow-risk coverage were introduced. `bash -n tools/OpenCodeAvalonia.DumpMcp/publish-portable.sh` and the refreshed managed Release publisher **passed**. Native `pwsh` is still absent, so PowerShell parsing remains **blocked**, not represented as passed by source review. Final hygiene/local commit remain the only local handoff steps at this checkpoint.
+The primary also removed the obsolete `ready` admission spelling retained only by a test double: the sole production/test admission state is now `installed_not_verified`, never verified analysis. After this final subtraction, the focused suite again **passed**, 129/129, and `bash scripts/run-fast-tests.sh` again **passed**, 2,730 passed / 0 failed / 8 existing skips. No product/shared-infrastructure changes or matching slow-risk coverage were introduced. `bash -n tools/OpenCodeAvalonia.DumpMcp/publish-portable.sh` and the refreshed managed Release publisher **passed**. Native `pwsh` is still absent, so PowerShell parsing remains **blocked**, not represented as passed by source review.
 
 | Plan obligation | Rechecked implementation/evidence | Remaining proof |
 | --- | --- | --- |
@@ -170,10 +170,17 @@ The primary also removed the obsolete `ready` admission spelling retained only b
 | Existing evidence and deletion | P1 receipt provenance/decoder retained; exact known-file forget and partial-failure closure covered | Original deployed evidence remains untouched |
 | Known-value fixture | Owned C# child, native API capture helper under outer ownership, expected values/counts, ready publication after cleanup and target validation | Actual Windows dump and object/exception retrieval |
 | MCP/client surface | Real HTTP tests preserve all seven names/request shapes and auth; status/result access survives unavailable analyzer | Actual client reconnect to the new delivery |
-| Delivery/docs/local handoff | Updated operational/current-state/map/routing docs; refreshed portable Release delivery and source-reviewed Windows starter | Local commit and operator startup |
+| Delivery/docs/local handoff | Updated operational/current-state/map/routing docs; committed source, refreshed portable Release delivery and source-reviewed Windows starter | Operator startup |
 | Final phase gate | B8 remains evidence-dependent; no automatic architecture expansion | Windows trial and later direction |
 
 Authenticated `server_status` was attempted once during this recheck: **timed out** (`MCP -32001`). No current deployment identity was obtained, no dump/output was inspected, and no server/settings/token/firewall mutation occurred. This neither proves the old nor new Windows server is running; actual candidate trial remains **not run**.
+
+### Local Handoff
+
+- Implementation/source/tests/operational docs committed normally as `84f4217c3d5324d21b74d10ebf22dc7b71ba1fa0`, tree `856eba649e8d8cc3a2a79f1a9c3fd58156db7b40`. Task workspace was clean after that commit; this follow-up changes only the plan and routing ledger.
+- Full reviewed delta, staged equivalence, `git diff --check`, conflict and obsolete-active-backend checks **passed**. No secrets, runtime output, generated artifacts, product `src/`, upstream source/gitlink or `opencode.json` were staged. Protected root remained clean on `dev_local` at `f6c1751fd923c80b292ad220686e40abcdcd8d28`; initialized upstream remained clean at the unchanged gitlink.
+- Post-commit `bash tools/OpenCodeAvalonia.DumpMcp/publish-portable.sh` **passed** from clean `84f4217c3`. The final local delivery is `artifacts/dump-mcp/delivery/`, with Release build identity `1.0.0+84f4217c3d5324d21b74d10ebf22dc7b71ba1fa0` verified in the generated assembly metadata. The following ledger-only commit does not change its source or copied operator README. Earlier delivery directories are not the handoff.
+- Local implementation scope is finished; remaining checkboxes below are the actual Windows experiment and its later final-phase decision. No push, protected-root integration, worktree cleanup, Windows deployment or actual analyzer inspection was performed.
 
 ### Flat Done Ledger
 
@@ -188,7 +195,7 @@ Authenticated `server_status` was attempted once during this recheck: **timed ou
 - [x] Preserve historical P1 evidence, seven MCP request shapes and existing client configuration; reconcile operator/current-state/routing docs.
 - [x] Publish final post-repair portable delivery and finish hygiene checks.
 - [x] Recheck the whole implementation against every plan obligation; repair both final review findings and pass targeted re-review plus current 129-test and canonical fast proof.
-- [ ] Create the authorized local implementation/handoff commit and reconcile its identity in this ledger.
+- [x] Create the authorized local implementation/handoff commit and reconcile its identity in this ledger.
 - [ ] Operator installs missing prebuilt tools/starts candidate; agent runs actual Windows trial.
 - [ ] Reconcile trial evidence and choose the final simple bridge plan; no automatic implementation expansion.
 
@@ -201,7 +208,7 @@ Authenticated `server_status` was attempted once during this recheck: **timed ou
 | Unicode/error/output | CDB/SOS has not been tested here; some SOS limitations may remain. | Run the fixed known-value and real-dump trial through actual MCP. | No presumed success from Unicode-file encoding or exit zero. |
 | Known-value fixture | Managed source/build and portable seams implemented; actual Windows capture **not run**. | Operator starts updated delivery with `-PrepareFixture`; parent/agent then evaluates its private bundle through MCP. | No general live capture, native compilation or manual debugger relay. |
 | Native PowerShell parser | **blocked**: native `pwsh` absent in WSL. Source reviewed; Windows starter not executed. | Operator/parent validates parsing and startup in the appropriate context. | No machine install or Windows interop. |
-| Local handoff | Full implementation and finishing repairs reviewed/portable validated; task delta remains uncommitted. | Primary completes task-scoped local commit and records identity. | No push, protected-root integration or cleanup requested. |
+| Local handoff | **passed**: implementation committed as `84f4217c3`, clean-source delivery rebuilt with that identity; no local implementation blocker remains. | Retain the task branch/worktree and use `artifacts/dump-mcp/delivery/` for the Windows trial. | No push, protected-root integration or cleanup requested. |
 | Windows MCP connection | Resumed authenticated status request **timed out**; no current deployment identity obtained. | Operator starts the new delivery; agent checks identity before any trial inspection. | No polling/retry loop, settings rewrite or server launch from WSL. |
 | Existing data/settings | P1 results/dumps, repo registration and private home token exist. | Preserve; reconnect/restart client if needed after Windows server replacement. | No v0.1/token/firewall changes or silent result deletion. |
 | Final phase | Superseded custom-native plan is not active; final direction depends on 1B. | Design reconciles concrete trial results before a later build prompt. | No SDK/native-fork expansion to hide a failure. |
@@ -210,4 +217,4 @@ Human Decisions: none for implementation or architecture. All adopted bounded im
 
 ## Next Primary Action
 
-Primary creates the local handoff commit and reconciles this ledger. Operator then starts the updated portable delivery using stock CDB/SOS and `-PrepareFixture`, preserving the same connection/tool shapes; the agent first verifies the new build/backend identity, then runs the known-value falsifier and remaining trial matrix. Actual trial evidence informs final-phase design. No OpenCode-side rewrite, C/C++ compilation, custom analyzer SDK, persistent session framework, or final-phase implementation is part of this handoff.
+Operator starts the updated portable delivery using stock CDB/SOS and `-PrepareFixture`, preserving the same connection/tool shapes; the agent first verifies build `84f4217c3` and backend `cdb-stock-sos`, then runs the known-value falsifier and remaining trial matrix. Actual trial evidence informs final-phase design. No OpenCode-side rewrite, C/C++ compilation, custom analyzer SDK, persistent session framework, or final-phase implementation is part of this handoff.
