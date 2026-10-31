@@ -36,6 +36,8 @@ When docs disagree, use this order:
 
 ## Product Truth
 
+- Separate non-product tooling: `tools/OpenCodeAvalonia.DumpMcp` supplies the Phase 1 Windows offline managed-dump MCP probe, a portable managed directory and one Windows operator starter with optional completed-dump import. Deterministic Linux HTTP/boundary/job/output/child-fixture proof is recorded in [the active plan](../../plans/2026-07-16-windows-dump-analysis-mcp-plan.md). Windows startup/analyzer/DAC/symbol/Job Object/private-dump and actual OpenCode proof remain **not run**; protected pairing/profile registration is **not performed** and needs scoped approval. This does not change product runtime/control or authorize Windows interop. Phase 2 remains unimplemented and evidence-gated. See [the operational guide](../playbooks/windows-dump-mcp.md).
+
 - The intended product boundary is a control-first ADE framework foundation anchored by the reusable Avalonia `OpenCodeControl`.
 - Product code lives under `src/`: normalized contracts in `OpenCodeAvalonia.Core`, the reusable Avalonia control in `OpenCodeAvalonia.Controls`, and the OpenCode-backed adapter/runtime in `OpenCodeAvalonia.Runtime`.
 - Product, sample, and test projects target `.NET 10` only, with no active multi-targeting or earlier baseline retained.

@@ -1,0 +1,16 @@
+{
+  "bindAddress": "127.0.0.1",
+  "port": 47831,
+  "allowedPeer": "127.0.0.1",
+  "inbox": "C:\\PrivateDumpInbox",
+  "stateRoot": "C:\\PrivateDumpMcpState",
+  "limits": {
+    "deadlineSeconds": 600,
+    "cleanupSeconds": 5,
+    "outputBytes": 67108864,
+    "retainedResults": 8,
+    "retainedBytes": 536870912,
+    "pageScalars": 2048,
+    "discoveryEntries": 16
+  }
+}
