@@ -16,3 +16,7 @@ TestResults/
 # OS noise
 .DS_Store
 Thumbs.db
+
+# Checkout-local diagnostic pairing (never publish credentials or machine endpoints)
+/opencode.jsonc
+/.dump-mcp-local/
