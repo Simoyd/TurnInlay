@@ -3,11 +3,14 @@
 This is a standalone, non-product **capability probe for Windows evaluation**, not a
 validated Windows release or a persistent analyzer-session service. Linux tests
 cover HTTP MCP, typed commands, job ownership, raw output, import, and deterministic
-child-process fixtures. The user has started the Windows server; authenticated
-bootstrap initialize/catalog/status calls from WSL **passed** and the server reports
-the pinned analyzer ready. Actual OpenCode tool loading, dump analysis, symbols/DAC,
-Unicode and Job Object probe evidence are still **not run**. Phase 2 is not implemented;
-finalize it only after real Phase 1 evidence.
+child-process fixtures. Actual OpenCode MCP calls now **passed** representative
+Windows runtime, heap, object, GC-root and selected-stack checks, along with the
+fixed EOF/cancellation/helper-owner-loss recipe and public cancellation/retention
+checks. **Unicode preservation failed:** the pinned analyzer's console converter
+discards non-ASCII text. This is an analyzer fidelity limitation, not a connection
+failure; do not infer that missing characters were absent from the dump. Phase 2
+is not implemented or finalized; exact observations and unrun checks are in the
+active plan.
 
 ## Delivery and the one Windows starter
 
@@ -43,8 +46,9 @@ elevated. Keep the console open; Ctrl+C requests shutdown and owned-analysis
 cleanup. The foreground console is required: the server selects UTF-8 console code
 pages, the piped workers/analyzer retain that console association, and normal server
 exit restores the prior code pages. Missing or changed console encoding fails closed
-rather than silently treating ANSI analyzer bytes as UTF-8. No agent should launch
-this starter through WSL interop.
+rather than silently treating ANSI analyzer bytes as UTF-8. This does **not** repair
+the analyzer's upstream non-ASCII filtering before output encoding. No agent should
+launch this starter through WSL interop.
 
 To import your own existing captured dump while starting, use the **same starter**
 from a Windows console (this is setup, not a debugger command or output relay):
@@ -102,8 +106,9 @@ Published-schema validation, private file modes, verified copy-before-removal,
 preservation of unrelated project settings, and authenticated status matching
 implementation `d02d8b2bc` **passed**. Earlier initialize/seven-tool discovery also
 passed. These native Linux bootstrap calls use no proxy/redirect forwarding and
-are not proof of this running OpenCode session's catalog reload. No dump-content
-tool was called during setup, and no token was displayed, logged or staged.
+were not themselves proof of OpenCode catalog reload. Subsequent actual advertised
+MCP tools now work from the root-repo session, without another pairing change.
+No token was displayed, logged or staged.
 
 The default endpoint is `http://127.0.0.1:47831/mcp`, with exact loopback Host/peer.
 Mirrored WSL networking may reach it. NAT may need an explicit Windows WSL-facing
@@ -136,7 +141,9 @@ completion from meaning: exit zero is not analysis success. Both text and struct
 content carry state/cursors. The fixed probe records raw unescaped marker
 observations, invalid-command recovery, thread-selection evidence, EOF,
 cancellation, and helper owner loss. Marker collisions are not trustworthy RPC
-framing. Only the user-started Windows run can prove actual analyzer behavior.
+framing. The user-started Windows run now proves the bounded recipe and a public
+cancellation during heap analysis; it does not prove every interruption point or
+collision-free persistent sessions.
 
 Defaults are one active job/no queue; 600-second wall-clock analysis/probe budget;
 5-second cleanup budget; 64 MiB **combined raw stdout/stderr bytes** per job; eight
@@ -157,8 +164,13 @@ the live client checkpoint (no private profile was inspected during QA). Discove
 original 32-entry page likewise exceeded that default (65,439 bytes with admitted
 Unicode metadata); the 16-entry default/ceiling preserves every ID and cursor across
 more pages. Full discovery reconstruction is tested. The fixed probe includes an
-invalid-command Unicode sentinel to check actual analyzer producer encoding on Windows;
-UTF-8 fixture paging is not substituted for that proof.
+invalid-command Unicode sentinel to check actual analyzer fidelity on Windows.
+That check **failed**: Unicode remained intact in MCP metadata but vanished from
+the raw analyzer echo/error. Tagged `CharToLineConverter` source retains only tab
+and U+0020–U+007F (handling CR/LF separately). The MCP's byte capture and paging do
+not restore text the analyzer already discarded. A server-owned file-log comparison
+is a possible follow-up experiment, not a selected replacement or exposed tool;
+it also has known REPL error/marker and native-marshalling coverage limits.
 
 Restart never resumes an analysis. Retained `running` receipts become
 `interrupted_unknown`; clean terminal receipts remain readable. Cancellation waits
@@ -206,9 +218,17 @@ Windows Job Objects or analyzer correctness. Native PowerShell parsing is blocke
 when `pwsh` is absent; never install it or fall back to Windows interop in WSL.
 Exact run results and outstanding proof are recorded in the dated Phase 1 plan.
 
-After startup and approved pairing/reconnect, ask design to execute the Phase 1
-evidence checklist directly over MCP: actual tool discovery/auth, real runtime,
-heap/object/GC-root/stacks, paged output, failure/cancel/timeout behavior, fixed probe
-and actual analyzer/runtime identity. No debugger-command relay is required.
-Only then finalize Phase 2 in the same plan. Do not call Linux fixtures, source
-inspection or a successful `help` invocation real Windows dump proof.
+The resumed investigation has completed the representative runtime/heap/object/root,
+paging, selected-stack, fixed lifecycle, public cancellation and retention checks
+directly over MCP. The server remains ready/idle; seven results are retained, leaving
+one slot. Controlled timeout/output-cap/changed-dump/server-restart checks and
+non-default persistent selection have not been proven on Windows. Capture metadata
+does not identify the application's exact source revision, so the observed root is
+not by itself a leak diagnosis.
+
+Next, design should use the recorded evidence to resolve Unicode capture and
+command framing before finalizing Phase 2 in the same plan. No debugger-command
+relay or additional user setup is needed for the working ASCII/type/address path.
+Do not equate the fixed probe's zero exit with full capability acceptance, and do
+not substitute Linux fixtures or a successful `help` invocation for unrun Windows
+checks.

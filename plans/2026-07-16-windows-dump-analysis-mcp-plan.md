@@ -2,7 +2,7 @@
 
 Original proposal: 2026-07-16. Resumed: 2026-10-31.
 
-Status: Phase 1 implemented/portable-validated at `d02d8b2bc`; authenticated Windows bootstrap initialize/catalog/status checks passed. The user's revised setup explicitly authorizes a private home-directory token plus **tracked repository MCP registration** and guarded local closeout. The obsolete local overlay/token is removed; v0.1 configuration is unchanged. Actual OpenCode reload and dump/probe evidence are **not run**; Phase 2 remains evidence-gated/unimplemented. Local integration/cleanup outcome is reported in the final operational handoff.
+Status: Actual OpenCode MCP runtime verification completed for the bounded checks below. Runtime/heap/object/root inspection, selected stacks, EOF, cancellation, owner-loss containment and retention controls passed; analyzer Unicode preservation failed because its console converter discards non-ASCII text. No product source was changed. v0.1 configuration is unchanged; Phase 2 still requires design resolution and is not implemented or finalized by this verification turn.
 
 ## Outcome And Authority
 
@@ -17,9 +17,9 @@ Current authority remains `AGENTS.md`, `worktree-flow`, and the user's request. 
 ## Workspace And Ownership
 
 - Sole active plan: this file; it replaces the deferred text in place at the user's request. No competing plan or historical-plan rewrite.
-- Task worktree: `$HOME/source/repos/worktrees/OpenCodeAvalonia-windows-dump-mcp`.
-- Branch: `ai/windows-dump-mcp`; base: `babdb47143acd52212bb36ce986b06fa90db525f`; initialized, unchanged upstream gitlink: `86706faf99be0d88087172eb833a4a652208ee80`.
-- Historical planning/source/QA handoffs are preserved in Git, beginning at `16c0b6a80f003112adb9ca00fa9816f00a96f520`; Phase 1 implementation is `d02d8b2bc`. The latest user instruction authorizes private token relocation under Linux home, committed project registration, and guarded local `dev_local` closeout/cleanup. It does not authorize Internet publication, Windows interop, v0.1 profile edits or Phase 2 implementation.
+- Current verification worktree: `$HOME/source/repos/worktrees/OpenCodeAvalonia-dump-mcp-probe`, branch `ai/dump-mcp-probe`, base `f6c1751fd923c80b292ad220686e40abcdcd8d28`; unchanged upstream gitlink `86706faf99be0d88087172eb833a4a652208ee80`.
+- The former `ai/windows-dump-mcp` worktree was integrated and removed through guarded local closeout. Its planning/source/QA history remains below; it is not an active workspace.
+- Historical planning/source/QA handoffs are preserved in Git, beginning at `16c0b6a80f003112adb9ca00fa9816f00a96f520`; Phase 1 implementation is `d02d8b2bc` and prior local integration is `f6c1751fd`. The current request authorizes a fresh worktree and resumed capability investigation. Prior closeout authority was consumed; this turn does not authorize another integration/cleanup, Internet publication, Windows interop, profile edits or Phase 2 implementation.
 - Implementation stays in this retained worktree. Suggested non-product owner: `tools/OpenCodeAvalonia.DumpMcp`, matching tests under `tests/`, operational guide under `docs/playbooks/`. No Avalonia dependency, product `src/` change, sample orchestration, or upstream edit is needed.
 - Terminal subtraction: **none** for Phase 1; there is no existing implementation to preserve. Phase 2 removes the Phase-1-only probe surface after its evidence is retained; no compatibility promise or dual backend is implied.
 
@@ -60,7 +60,7 @@ The primary owns this list. D1–D8 are **used** in implementation/delivery, not
 | D11 | **used:** 2,048-scalar result pages replace the disproved 4,096 proposal; 16-entry discovery pages replace 32. Producers are raw capture/receipt metadata and admissible dump metadata; the consumer is OpenCode's JSON text envelope. These server-owned ceilings change page count, not retained bytes/admissible dumps, and are reversible after measured evidence. Failing cases were 59,978 and 65,439 bytes respectively; full reconstruction now passes. Additional bounded control inputs are documented with their breach behavior in the finishing evidence; none is a dump-size or RAM policy. |
 | D12 | **used:** destructive result forgetting has no transaction guarantee. A partial OS deletion removes the disposed entry and closes admission as `retention_review_required`; remaining evidence is preserved and restart stays fail-closed. A deterministic permission-failure test proves this; no retry, rollback store or recursive sweep is added. |
 | D13 | **used:** one ordinary-user Windows starter with private sibling defaults and optional startup-only dump import removes hand-written manifest work. Import copies the held original and publishes completion last; no arbitrary-path MCP surface or original deletion. Internal process/IO boundaries support deterministic proof without public fixture switches. |
-| D14 | **used:** establish UTF-8 at the analyzer producer: borrow the existing foreground console, select/verify code pages 65001, retain console association through worker/analyzer launches, and restore prior pages on normal server exit. `StandardOutputEncoding` alone only selects the parent's decoder. Missing/changed console encoding fails closed; no ANSI reinterpretation or new analyzer host. Portable launch-shape proof passes; the fixed Unicode invalid-command sentinel and real object strings remain Windows proof. |
+| D14 | **used, limited:** borrow the foreground console, select/verify code pages 65001, retain association through worker/analyzer launches, and restore prior pages on normal server exit. This controls encoding but does not prove Unicode preservation: the real sentinel failed because the pinned analyzer's `CharToLineConverter` discards non-ASCII characters before encoding. Do not treat this console gate or the clean process exit as a fidelity guarantee. No replacement backend/logging route is adopted in this verification turn. |
 
 ## Phase 1 — Build-Ready Capability Server
 
@@ -215,7 +215,8 @@ Historical planning-stage validation: source/document investigation **passed**; 
 - [x] Reconcile primary review/decision adoption, repair final output-path findings, and refresh focused/canonical/delivery proof; containing Git commit records the local Phase 1 handoff.
 - [x] User starts Windows server; authenticated bootstrap initialize/catalog/status passed and repo-local-only pairing installed without modifying v0.1.
 - [x] Under the user's revised authorization, relocate the token privately under home, remove the obsolete checkout overlay/token, and prepare tracked repository registration for guarded closeout.
-- [ ] After root integration and host restart, OpenCode loads the tracked MCP entry; design performs actual private-dump capability investigation.
+- [x] After root integration and host restart, actual OpenCode MCP tools authenticate and discover admissible dumps.
+- [x] Finish bounded real-dump/capability observations, including the failed Unicode check, and record the Phase 2 design evidence/limitations.
 - [ ] Finalize Phase 2 from evidence and obtain the second explicit build prompt.
 - [ ] Build/validate/document/locally commit Phase 2.
 
@@ -223,15 +224,16 @@ Historical planning-stage validation: source/document investigation **passed**; 
 
 | Item | Requirement at risk / status | Authority or resource needed | Next action / accepted bypass |
 | --- | --- | --- | --- |
-| Windows execution | Authenticated bootstrap transport/catalog/status **passed**; actual dump/probe proof **not run**. | Keep the user-started Windows server running; reload the root repo after local integration. | Design investigates through typed MCP tools after activation. No interop or command relay bypass. |
-| Runtime/tool/network setup | HTTP/auth reachability **passed**, expected build verified and analyzer `ready` reported; symbol/DAC and real dump behavior not yet verified. | Existing operator-started server and its scoped network configuration. | Continue actual dump/probe proof after tool activation. No Windows network/configuration changes were performed in this setup. |
-| Repository registration/pairing | Schema/authentication/private relocation **passed**; global/v0.1 registration is explicitly excluded. Effective profile overrides were not inspected. | Tracked entry reaches root via guarded integration, then host restart at an idle boundary. | Token remains outside Git and worktree cleanup. No secret sharing, profile edits or private built-in endpoint access. |
-| Representative dump | Availability/contents **not inspected**. | Existing private completed dump with sufficient managed memory; optional matching build/runtime assets. | Discover in private inbox; fixed Microsoft symbol retrieval handles standard assets; missing private assets or missing heap is a named evidence limitation. |
-| Persistent analyzer framing | Not established; Phase 2 mechanism intentionally open. | Phase 1 stdin/real-dump/failure evidence. | Finalize in design after proof; no hidden stateless fallback represented as preserved state. |
+| Windows execution | Actual advertised OpenCode MCP tools and representative dump/lifecycle checks **passed**, with the Unicode failure separately recorded. | Keep the user-started server running for any follow-up evidence. | No Windows executable interop, live attach or command relay is needed. |
+| Runtime/tool/network setup | Target/DAC inspection works for this dump; server .NET 10.0.8, analyzer .NET 8.x. Cold symbol download and .NET-10 analyzer roll-forward were **not run**. | No additional setup resource needed for the tested path. | Do not generalize this to missing-asset, cold-cache or other-architecture proof. |
+| Repository registration/pairing | Actual tool activation/authentication **passed** after root restart. | None for the current connection. | Home token and v0.1 configuration were not accessed or modified in this verification turn. |
+| Representative dump | First admissible imported bundle inspected; capture lacks source revision and distinguishing metadata. | No input blocker for capability proof. | Do not claim three distinct dumps, source-build provenance, leak diagnosis or before/after growth evidence. |
+| Unicode fidelity | **failed**: the fixed non-ASCII sentinel disappears in analyzer console output, despite completed/zero-exit invocation. | Phase 2 design must resolve the pinned analyzer output-loss mechanism before promising full text fidelity. | A server-owned raw-file comparison is source-supported but **not run/adopted**; no decoder-only fallback can recover discarded text. |
+| Persistent analyzer framing | Fixed markers observed, including error recovery, but collision-free/per-command semantic framing is not established. | Design decision after the output-fidelity gap is resolved. | Thread-zero selection remained zero; this is not independent proof of preserving a non-default selection across commands. |
 | Local plan handoff | **passed**; preserved as `16c0b6a80`. | None. | Planning provenance retained; no integration/publication. |
 | Native PowerShell validation | Script parser/execution **blocked**: native `pwsh` absent. | Existing native parser or later Windows operator context; no QA tool installation. | Direct script review completed; do not represent it as executable Windows proof. |
-| Final Phase 1 local handoff | Primary portable acceptance and boundary reconciliation **passed**; the containing implementation commit/final response identify the durable handoff. | User startup and separately approved pairing for Windows evaluation. | Retain task worktree and managed delivery; no publication, cleanup or Phase 2 implementation. |
-| Authorized local closeout | Earlier blocker's two files are removed under the user's explicit relocation/committed-registration instruction, with the secret verified at its private home destination. | Re-run normal readiness on the changed committed candidate and complete local closeout/cleanup. | No guard/policy bypass; integration/cleanup outcomes belong to the final operational handoff. |
+| Prior Phase 1 local handoff | **passed** at implementation `d02d8b2bc`, subsequently integrated at `f6c1751fd`. | None for source delivery/pairing. | Keep new verification evidence separate from the already deployed analyzer build; no Phase 2 implementation. |
+| Prior local closeout | **passed** in the previous turn at `f6c1751fd`; former task worktree removed and home token preserved. | No new closeout requested for this verification worktree. | Preserve the new local evidence commit/worktree for the design handoff. |
 
 No bypass is accepted. No additional product choice is required from the user now; setup authorization is obtained at the actual external-write boundary, and a changed Phase 2 mechanism requires a decision only if evidence makes it necessary.
 
@@ -284,7 +286,7 @@ Final owner validation after these repairs:
 
 ## Next Owner Action
 
-Complete the authorized guarded local closeout and cleanup, then keep the Windows server running and quit/restart OpenCode/the host with the **root repository workspace** selected. The committed project entry references the private home token, so the removed task checkout is not needed. Once tools are available, design performs the actual MCP evidence checklist and finalizes Phase 2 in this same plan. No manual analyzer-command/output relay, new agent environment, profile-global configuration, Internet publication or Phase 2 implementation is authorized.
+Design should use the actual MCP evidence below to resolve Unicode capture and persistent command framing, then finalize Phase 2 in this same plan before a separate build prompt. Current ASCII/type/address/heap/root investigation works without further user setup. Do not promise full text fidelity, change the analyzer host or expose logging paths as an incidental workaround. The new evidence worktree remains available; no new closeout, profile change, Windows executable launch or Phase 2 implementation is requested.
 
 ## Repo-Local Pairing Checkpoint — 2026-10-31
 
@@ -320,3 +322,54 @@ Relocation, public-schema validation of the prospective/interpolated project con
 Fresh pre-closeout `bash scripts/run-fast-tests.sh` **passed**, 2,694 passed / 8 pre-existing skipped / 0 failed (including DumpMcp 93/93). Configuration schema, private token modes, authenticated status, exact token exclusion from outgoing commit diffs/staged work, and `git diff --check` **passed**. No matching slow group is reached by this configuration/docs-only follow-up. Actual host reload and dump/probe checks remain **not run**, not inferred from bootstrap status.
 
 Guarded integration and dual-containment cleanup follow on the exact committed candidate. No workflow script or publication boundary is changed. Final ref/cleanup facts are reported in the operational handoff rather than preclaimed here or committed afterward from a new worktree.
+
+## Actual MCP Verification — 2026-10-31
+
+User requests a new worktree and resumption after restart. Allocated `ai/dump-mcp-probe` from clean local `dev_local` at `f6c1751fd`; no product/source replacement is planned (subtraction: none). This turn gathers Phase 1 executable evidence; Phase 2 design finalization/implementation remain separate. No profile, token, firewall or Windows launch change is needed.
+
+The actual advertised `windows_dump_*` tools—not a bootstrap HTTP script—successfully returned server status and the complete discovery page. Server build matches `d02d8b2bc`, server runtime reports .NET 10.0.8, analyzer pin is 10.0.750501, admission initially idle. Three completed imported bundles are discoverable. Capture metadata lacks source revision and distinguishing context; choose the first admissible bundle as a representative capability target, not proof of a particular source build or three distinct captures.
+
+Runtime-version inspection **passed**: real target reports `10.0.826.23019`, workstation GC and SOS `10.0.15.501`; full invocation output was read. Elapsed 0.543 seconds, observed analyzer peak working set 138,457,088 bytes, both exits zero, streams drained and owned job empty. Analyzer process reports an 8.0 runtime, distinct from the server and dumped target. Do not claim .NET-10 roll-forward was exercised merely because the server uses .NET 10. Raw output, private paths and object contents are not copied into this plan.
+
+### Representative Inspection And Paging
+
+- **passed — GC layout:** full 44,005-byte result read across 22 pages. Explicit GC totals: **1,828,978,576 allocated bytes**, **1,855,643,648 committed bytes**; reserved total was not reported. LOH rows total 338,347,368 allocated / 339,857,408 committed bytes; POH 58,240 / 69,632 bytes. A separately labelled NonGC heap is 647,528 / 655,360 bytes. Do not equate allocation with reachable/live data, the committed difference with reclaimable garbage, or any of these figures with the application's working set.
+- **passed — filtered enumeration:** full 55,599-byte type-filter result read across 28 pages. The broad MainWindow substring also matches generated/nested types (949 objects / 34,992 bytes); the exact `OpenCodeAvalonia.ZellijSampleHost.MainWindow` type has one 1,616-byte instance. A subsequent method-table query independently confirms that exact count and size.
+- **passed — object/root:** a no-fields object inspection confirms the exact type/size without exporting user strings. A root query limited to one result found a strong-handle route through Avalonia dispatcher state, a dispatcher timer and event handler to that window. This proves a reachable root for that instance; it is not a leak finding or proof that the window should already have been released.
+- **passed — selected managed stack:** the fixed probe's thread-zero stack contains the application's desktop message-loop frames. A separate thread-one request correctly selected index one but **failed** to obtain a managed stack because it is apparently not a managed thread. That invocation still exited zero with `completed_invocation`, directly demonstrating why process completion is not semantic success. The service consistently returned `semanticStatus=not_assessed`.
+- Runtimes output reports DAC signature verification enabled. Usable target inspection proves sufficient DAC resolution for this dump; cold downloads, missing-DAC diagnostics and source-line/PDB fidelity are not proven.
+
+Read-only evidence isolation: `review-7a881dd1919f` read all remaining GC pages and returned sanitized totals; `review-a3c065d70879` read all filtered-object pages and identified the exact type. The primary independently checked its no-fields object, root and exact method-table result. Neither child modified files, started jobs or received credentials.
+
+### Fixed Probe And Lifecycle
+
+The complete fixed probe finished in **10.689 seconds**, captured **1,703,143 bytes**, and observed a peak individual-analyzer working set of **1,293,447,168 bytes**. All five invocation stages reported drained streams and empty owned jobs. Batch/stdin/EOF stages exited zero; the intentional ready-state cancellation exited one; owner-loss helper exited 73 while the outer server remained available. These are actual Windows observations for the fixed ready-state recipe, not proof of every interruption point.
+
+The primary inspected the receipt, initial output and selected command-stage/tail windows using recorded output offsets. It did **not** read all 1.7 MB line by line or extract a complete heap-statistics ranking. Full raw output remains on the private server. Eleven stdin markers were observed with no backlog; errors were followed by successful thread queries. Selecting thread zero showed zero afterward, but the initial selection was also zero: non-default persistent-selection proof remains open. Unescaped marker collisions cannot be ruled out by this successful sample.
+
+A second probe was deliberately cancelled through the public MCP cancellation tool while its stdin heap-statistics operation was active. **passed:** terminal state `cancelled`, incomplete output explicitly marked, 855,882 prefix bytes retained, both owned invocations drained/empty, and server subsequently idle. This proves the public cancellation route rather than only the fixed internal termination check. It is not a 600-second timeout test.
+
+### Boundary And Retention Checks
+
+- **passed:** arbitrary extra command argument rejected as `unexpected_argument`; unknown dump ID rejected; malformed result cursor rejected.
+- **passed:** eight retained slots cause explicit capacity rejection; forgetting only an owned completed result frees capacity and a new exact-type inspection is admitted. Redundant completed runtime/type-list outputs were subsequently forgotten after their facts were recorded; no dump, symbol cache, active job or user file was deleted.
+- Final status: server ready/idle, **seven retained results**, one free slot. The complete probe and cancelled probe remain recoverable via server status, along with GC layout, object, root, method-table and selected-stack results. Tool-returned pages can persist downstream; server forgetting does not remove those copies.
+- A status call observed `busy`, but the attempted second start arrived 0.426 seconds **after** the first probe ended. It therefore does not prove live busy rejection or a concurrency bug. No overlapping admitted analyses were observed.
+
+### Unicode Failure And Focused Source Diagnosis
+
+**failed — analyzer Unicode preservation:** the probe receipt contains the complete fixed suffix `é漢字😀`, while raw analyzer echo/error output contains only the ASCII command prefix. Correct Unicode in MCP metadata is not proof of preserved dump text.
+
+Tagged upstream source `dotnet/diagnostics` **v10.0.750501** explains a destructive producer stage: `src/Microsoft.Diagnostics.Repl/CharToLineConverter.cs`, both `Input` overloads, retain only tab and U+0020–U+007F (CR discarded, LF flushed). `ConsoleService.WriteOutput` applies it to normal/warning/error text. Changing a downstream decoder or console code page cannot restore discarded characters.
+
+Targeted read-only consultation `review-acc8d92baba3` traced the exact logger/converter routes. Proposed for **later design consideration, not adopted or run**: a fixed server-owned `logopen` output-file comparison. `FileLoggingConsoleService` writes original managed strings, so it may preserve command echo and ordinary injected-console/SOS output, but REPL parsing errors and synthesized markers bypass that logger; some logger I/O failures are swallowed; native SOS `LPStr` marshalling is an additional unproved fidelity boundary. File existence or one successful Unicode echo would not prove complete/error-preserving capture or stable command framing. No arbitrary path/logging command is exposed or attempted.
+
+References: [converter](https://github.com/dotnet/diagnostics/blob/v10.0.750501/src/Microsoft.Diagnostics.Repl/CharToLineConverter.cs), [console service](https://github.com/dotnet/diagnostics/blob/v10.0.750501/src/Microsoft.Diagnostics.Repl/ConsoleService.cs), [file wrapper](https://github.com/dotnet/diagnostics/blob/v10.0.750501/src/Microsoft.Diagnostics.DebugServices.Implementation/FileLoggingConsoleService.cs), [analyzer](https://github.com/dotnet/diagnostics/blob/v10.0.750501/src/Tools/dotnet-dump/Analyzer.cs).
+
+### Verification Scope And Next Decision
+
+The requested resumed capability investigation produced real Windows evidence through this OpenCode session, not source-only/fake-process substitutes. No product source, MCP configuration, token, profile or firewall was changed, and no Windows executable was launched through WSL. Only sanitized evidence/current-state documentation is changed in the new task worktree.
+
+Still **not run**: remaining typed command variants; 600-second deadline and 64-MiB output breach on Windows; controlled changed/missing dump mutation; main-server crash/restart recovery; cold symbol acquisition; non-default persistent selection; complete probe-transcript review. Native PowerShell parser proof remains **blocked** by the previously absent tool, though the user-started path and actual analyzer execution now work. Product build/tests are **not applicable** to this evidence-only diff. Docs diff/scope/secret/conflict review and `git diff --check` **passed**; the containing docs commit identifies the local handoff. Raw dumps/output/credentials are excluded from it.
+
+Phase 2 design should now resolve the demonstrated output-fidelity gap and trustworthy command boundaries, using the measured roughly 1.3-GB per-analyzer peak before choosing concurrency/resource budgets. No new backend, alternate output path, limit, compatibility bridge or Phase 2 architecture is adopted by this evidence handoff. No additional human setup is needed for the currently working ASCII/type/address inspection path; a new engine/probe delivery would require its own later implementation and operator start.
