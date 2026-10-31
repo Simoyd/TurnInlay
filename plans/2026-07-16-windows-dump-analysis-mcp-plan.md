@@ -2,7 +2,7 @@
 
 Original proposal: 2026-07-16. Resumed: 2026-10-31.
 
-Status: Phase 1 implemented/portable-validated at `d02d8b2bc`; user-started Windows server now passed authenticated bootstrap initialize/catalog/status checks. Pairing/configuration is **checkout-local only** by explicit user approval; protected root and v0.1 profile unchanged. Actual OpenCode tool reload and dump/probe evidence are **not run**; Phase 2 remains evidence-gated/unimplemented. This is not completed Windows end-to-end validation.
+Status: Phase 1 implemented/portable-validated at `d02d8b2bc`; authenticated Windows bootstrap initialize/catalog/status checks passed. The user's revised setup explicitly authorizes a private home-directory token plus **tracked repository MCP registration** and guarded local closeout. The obsolete local overlay/token is removed; v0.1 configuration is unchanged. Actual OpenCode reload and dump/probe evidence are **not run**; Phase 2 remains evidence-gated/unimplemented. Local integration/cleanup outcome is reported in the final operational handoff.
 
 ## Outcome And Authority
 
@@ -19,7 +19,7 @@ Current authority remains `AGENTS.md`, `worktree-flow`, and the user's request. 
 - Sole active plan: this file; it replaces the deferred text in place at the user's request. No competing plan or historical-plan rewrite.
 - Task worktree: `$HOME/source/repos/worktrees/OpenCodeAvalonia-windows-dump-mcp`.
 - Branch: `ai/windows-dump-mcp`; base: `babdb47143acd52212bb36ce986b06fa90db525f`; initialized, unchanged upstream gitlink: `86706faf99be0d88087172eb833a4a652208ee80`.
-- Planning handoff is retained at `16c0b6a80f003112adb9ca00fa9816f00a96f520`. The authorized sequential QA assignment inherits terminal implementation writer `review-e221fd2ca428` and its dirty solution/new tooling tree. QA may finish source/tests/docs and delivery, but must not delegate, commit, publish, install tools, run Windows interop, touch external profiles/secrets, or implement Phase 2. The primary owns final review/acceptance/commit. No integration, push or cleanup is authorized.
+- Historical planning/source/QA handoffs are preserved in Git, beginning at `16c0b6a80f003112adb9ca00fa9816f00a96f520`; Phase 1 implementation is `d02d8b2bc`. The latest user instruction authorizes private token relocation under Linux home, committed project registration, and guarded local `dev_local` closeout/cleanup. It does not authorize Internet publication, Windows interop, v0.1 profile edits or Phase 2 implementation.
 - Implementation stays in this retained worktree. Suggested non-product owner: `tools/OpenCodeAvalonia.DumpMcp`, matching tests under `tests/`, operational guide under `docs/playbooks/`. No Avalonia dependency, product `src/` change, sample orchestration, or upstream edit is needed.
 - Terminal subtraction: **none** for Phase 1; there is no existing implementation to preserve. Phase 2 removes the Phase-1-only probe surface after its evidence is retained; no compatibility promise or dual backend is implied.
 
@@ -33,7 +33,7 @@ Current authority remains `AGENTS.md`, `worktree-flow`, and the user's request. 
 | Some commands print errors and return normally; other errors throw. | Separate transport/process completion, output completeness, and semantic interpretation. Do not classify success with a catalogue of SOS English error phrases. |
 | Startup loads `DOTNET_DIAGNOSTIC_EXTENSIONS` and adjacent `extensions/*.dll`, enables symbol lookup, and can enable logging via environment. | Server owns analyzer path, working directory, minimal environment, extensions absence, symbol setup and output destinations. An allowlist of command names alone is insufficient. |
 | Current OpenCode source supports remote Streamable HTTP, static headers, `oauth:false`, cancellation, and text/structured results. Actual call deadlines differ from some schema descriptions. | Use supported MCP, not a second REST API. Long analysis owns a server-side job/deadline; do not depend on an assumed client call timeout. |
-| This app selects `<environment-root>/config`, with project overrides, rather than always `~/.config/opencode`. External edits are not proven hot-reloaded; no host MCP-admin API was found. | Use only the user-approved checkout-local override; leave the profile unchanged. Plan one controlled OpenCode/host restart with this checkout selected, not environment switching. Never recover private built-in sidecar endpoint/auth to force a reload. |
+| This app selects `<environment-root>/config`, with project overrides, rather than always `~/.config/opencode`. External edits are not proven hot-reloaded; no host MCP-admin API was found. | Use the user-approved tracked repository entry; leave the profile unchanged. After guarded integration, restart the host with the root repo selected. Never recover private built-in sidecar endpoint/auth to force a reload. |
 | WSL mirrored mode supports Windows `127.0.0.1`; NAT usually needs the host gateway address. | Verify native Linux networking at setup; do not assume loopback, change WSL mode, or bind all Windows interfaces. |
 | MCP C# SDK `2.3.0` provides ASP.NET Core Streamable HTTP and explicit stateless mode; current OpenCode uses the initialize handshake. | Pin SDK `2.3.0`, use its protocol handling, and prove compatibility with this actual client. Do not add legacy SSE or a custom protocol. |
 
@@ -43,7 +43,7 @@ Local client anchors: `upstream/opencode/packages/core/src/environment.ts:66–8
 
 ## Adopted Decisions For Review
 
-The primary owns this list. D1–D8 are **used** in implementation/delivery, not blanket assertions of Windows runtime proof. D9 is **used** with the user's later repo-local-only restriction, superseding profile-global setup. D10 remains **planned** Phase 2. D11–D14 are adopted finishing decisions below; consultation suggestions are not separate adoption authority.
+The primary owns this list. D1–D8 are **used** in implementation/delivery, not blanket assertions of Windows runtime proof. D9 is **used** with the user's latest tracked-repository/home-token instruction, superseding both profile-global and private checkout-overlay setup. D10 remains **planned** Phase 2. D11–D14 are adopted finishing decisions below; consultation suggestions are not separate adoption authority.
 
 | ID | Decision, rationale, and follow-up |
 | --- | --- |
@@ -55,7 +55,7 @@ The primary owns this list. D1–D8 are **used** in implementation/delivery, not
 | D6 | **used:** fixed public Microsoft symbol lookup plus private cache, target DAC/signature verification retained in the implementation. This avoids making the user fetch standard runtime assets manually. Downloads expose symbol/module lookup identifiers, not an intentional dump upload; no air-gap guarantee. No user-supplied symbol URL or interactive credentials. Actual retrieval/verification behavior remains Windows proof. |
 | D7 | **used:** one active Phase 1 analysis job, explicit busy/cancel/status/paged-result semantics, no queue or automatic analysis retry. Long heap/root queries justify a small in-process job owner rather than long MCP calls; no durable scheduler/database. Bind child lifetime to the server from Phase 1, including owner loss; do not defer orphan prevention to Phase 2. Limits below are provisional probe budgets, not dump-size or product contracts. |
 | D8 | **used:** portable managed build output in WSL; Windows-owned launcher performs Windows dependency preparation/startup. Require existing .NET 10 SDK for initial developer-tool startup; privately install the pinned analyzer with documented runtime roll-forward, then prove it. No global tool/runtime installation or WSL Windows execution. |
-| D9 | **used:** the user explicitly approved token transfer/configuration only inside the repo and prohibited any v0.1 config change. Use a Git-excluded `opencode.jsonc` overlay and `0600` token in `0700` `.dump-mcp-local` under the retained task checkout. Preserve tracked `opencode.json`, protected root, profiles and existing permissions. OpenCode must load this checkout, not another worktree; no global fallback or private sidecar reload. This replaces, rather than supplements, the earlier profile-global proposal. |
+| D9 | **used:** the user explicitly authorized moving the token outside the repo into a private home folder, committing the MCP entry, and local closeout so root-workspace restart loads it. Store the token at `~/.opencode-dump-mcp/windows-dump-token` (`0600`, parent `0700`); track only its file reference in repository `opencode.json`, preserving C# LSP settings. Remove the obsolete ignored overlay/token/ignore rules after verified relocation. Root changes arrive through the guarded fast-forward; v0.1 and existing tool permissions stay unchanged. No global fallback or private sidecar reload. |
 | D10 | **planned:** retain the earlier multiple named session / 15-minute idle caching intent for Phase 2, but finalize its mechanism and numeric resource budgets after Phase 1 evidence. Preserve vs reopened must be truthful. No automatic fallback can conceal an unproven persistent-session mechanism. |
 | D11 | **used:** 2,048-scalar result pages replace the disproved 4,096 proposal; 16-entry discovery pages replace 32. Producers are raw capture/receipt metadata and admissible dump metadata; the consumer is OpenCode's JSON text envelope. These server-owned ceilings change page count, not retained bytes/admissible dumps, and are reversible after measured evidence. Failing cases were 59,978 and 65,439 bytes respectively; full reconstruction now passes. Additional bounded control inputs are documented with their breach behavior in the finishing evidence; none is a dump-size or RAM policy. |
 | D12 | **used:** destructive result forgetting has no transaction guarantee. A partial OS deletion removes the disposed entry and closes admission as `retention_review_required`; remaining evidence is preserved and restart stays fail-closed. A deterministic permission-failure test proves this; no retry, rollback store or recursive sweep is added. |
@@ -70,11 +70,11 @@ Build one console-hosted server (no GUI/Windows service) and deterministic tests
 
 The Windows launcher, **run by the user**, uses a trusted Windows-local working/state directory, checks x64 and the existing .NET 10 SDK, prepares the server, privately installs `dotnet-dump` **10.0.750501** using `--tool-path` and `--allow-roll-forward`, and launches the server. Reuse only a matching private tool install; no ambient `dotnet-dump`, global install, floating version, automatic upgrade, machine PATH change, or silent prerequisite installation. Use an explicit NuGet source configuration. Record actual analyzer/host runtime versions in authenticated status. Missing SDK/package retrieval is a precise startup prerequisite failure, not an instruction to relay debugger commands. .NET-8-tool-on-.NET-10 compatibility is a first Windows proof item, not assumed validated.
 
-Current setup scope, superseding the original global proposal: the Windows starter owns its secret; the authorized private Linux copy and MCP overlay are local to the retained task checkout. The user explicitly withheld v0.1 profile changes. Transfer without exposing secrets in chat/logs/Git or process arguments. Retain the checkout and its private files for this initial proof; do not present the local copy as a durable global registration or sweep it during artifact cleanup.
+Current setup scope supersedes the original global proposal and intermediate private checkout overlay: the Windows starter owns its secret, and the user explicitly authorizes the private Linux copy at `~/.opencode-dump-mcp/windows-dump-token`. MCP registration stays tracked in the repo. No v0.1 profile change is authorized. Transfer without exposing secrets in chat/logs/Git or process arguments; verify the private destination before removing the obsolete repo copy. The home file survives normal task-worktree cleanup.
 
 At setup, inspect **only WSL-native networking** to choose one configured endpoint. Loopback is preferred when reachable. NAT requires the exact Windows WSL-facing address and allowed Linux peer; no `0.0.0.0`, port forwarding, LAN tunnel, automatic network-mode change, or silent fallback. Windows startup checks the selected address locally. A required scoped firewall allowance is an explicit operator consent/setup boundary, not permission to disable the firewall. Endpoint/auth data must be paired before restarting OpenCode; do not make the user copy analyzer output.
 
-Register `windows_dump` only in the task checkout's Git-excluded root `opencode.jsonc`, preserving its tracked `opencode.json` and all profile configuration. The source loader merges the checkout-local JSON/JSONC files, and file references resolve relative to the declaring config. The current flat remote shape is supported by both the inspected source and published schema:
+Register `windows_dump` in tracked repository `opencode.json`, preserving its C# LSP and `$schema` fields and all profile configuration. The source loader expands `~/` file references against the actual Linux home directory. Guarded local integration makes the same tracked entry available in the root checkout. The current flat remote shape is supported by both the inspected source and published schema:
 
 ```jsonc
 {
@@ -84,7 +84,7 @@ Register `windows_dump` only in the task checkout's Git-excluded root `opencode.
       "url": "http://<approved-local-endpoint>/mcp",
       "enabled": true,
       "oauth": false,
-      "headers": { "Authorization": "Bearer {file:./.dump-mcp-local/windows-dump-token}" }
+      "headers": { "Authorization": "Bearer {file:~/.opencode-dump-mcp/windows-dump-token}" }
     }
   }
 }
@@ -214,7 +214,8 @@ Historical planning-stage validation: source/document investigation **passed**; 
 - [x] Refresh canonical/publish evidence after final output-envelope repair: focused 92/92 and canonical 2,693 passed / 8 skipped / 0 failed; managed delivery republished.
 - [x] Reconcile primary review/decision adoption, repair final output-path findings, and refresh focused/canonical/delivery proof; containing Git commit records the local Phase 1 handoff.
 - [x] User starts Windows server; authenticated bootstrap initialize/catalog/status passed and repo-local-only pairing installed without modifying v0.1.
-- [ ] OpenCode loads this task checkout's local MCP entry; design performs actual private-dump capability investigation.
+- [x] Under the user's revised authorization, relocate the token privately under home, remove the obsolete checkout overlay/token, and prepare tracked repository registration for guarded closeout.
+- [ ] After root integration and host restart, OpenCode loads the tracked MCP entry; design performs actual private-dump capability investigation.
 - [ ] Finalize Phase 2 from evidence and obtain the second explicit build prompt.
 - [ ] Build/validate/document/locally commit Phase 2.
 
@@ -222,15 +223,15 @@ Historical planning-stage validation: source/document investigation **passed**; 
 
 | Item | Requirement at risk / status | Authority or resource needed | Next action / accepted bypass |
 | --- | --- | --- | --- |
-| Windows execution | Authenticated bootstrap transport/catalog/status **passed**; actual dump/probe proof **not run**. | Keep the user-started Windows server running; load the task-local entry in OpenCode. | Design investigates through typed MCP tools after activation. No interop or command relay bypass. |
+| Windows execution | Authenticated bootstrap transport/catalog/status **passed**; actual dump/probe proof **not run**. | Keep the user-started Windows server running; reload the root repo after local integration. | Design investigates through typed MCP tools after activation. No interop or command relay bypass. |
 | Runtime/tool/network setup | HTTP/auth reachability **passed**, expected build verified and analyzer `ready` reported; symbol/DAC and real dump behavior not yet verified. | Existing operator-started server and its scoped network configuration. | Continue actual dump/probe proof after tool activation. No Windows network/configuration changes were performed in this setup. |
-| Local registration/pairing | **passed** for authorized task-checkout setup and authenticated bootstrap control calls; global/v0.1 registration is explicitly excluded. Effective profile overrides were not inspected. | OpenCode must load the retained task checkout; restart at an idle boundary if needed. | Do not modify the protected root or v0.1 to make another workspace see these files. No secret sharing or private built-in endpoint access. |
+| Repository registration/pairing | Schema/authentication/private relocation **passed**; global/v0.1 registration is explicitly excluded. Effective profile overrides were not inspected. | Tracked entry reaches root via guarded integration, then host restart at an idle boundary. | Token remains outside Git and worktree cleanup. No secret sharing, profile edits or private built-in endpoint access. |
 | Representative dump | Availability/contents **not inspected**. | Existing private completed dump with sufficient managed memory; optional matching build/runtime assets. | Discover in private inbox; fixed Microsoft symbol retrieval handles standard assets; missing private assets or missing heap is a named evidence limitation. |
 | Persistent analyzer framing | Not established; Phase 2 mechanism intentionally open. | Phase 1 stdin/real-dump/failure evidence. | Finalize in design after proof; no hidden stateless fallback represented as preserved state. |
 | Local plan handoff | **passed**; preserved as `16c0b6a80`. | None. | Planning provenance retained; no integration/publication. |
 | Native PowerShell validation | Script parser/execution **blocked**: native `pwsh` absent. | Existing native parser or later Windows operator context; no QA tool installation. | Direct script review completed; do not represent it as executable Windows proof. |
 | Final Phase 1 local handoff | Primary portable acceptance and boundary reconciliation **passed**; the containing implementation commit/final response identify the durable handoff. | User startup and separately approved pairing for Windows evaluation. | Retain task worktree and managed delivery; no publication, cleanup or Phase 2 implementation. |
-| Authorized local closeout | **blocked** by the non-deleting readiness guard: the intentionally retained local MCP overlay and token are non-disposable files. No integration/ref update or cleanup occurred. | Explicit disposition of the checkout-local pairing, or a separately authorized preserve-worktree closeout route; existing guards must not be bypassed. | Preserve both files and the task workspace. No deletion, relocation, global/v0.1 change, or unchanged retry is authorized by this blocker. |
+| Authorized local closeout | Earlier blocker's two files are removed under the user's explicit relocation/committed-registration instruction, with the secret verified at its private home destination. | Re-run normal readiness on the changed committed candidate and complete local closeout/cleanup. | No guard/policy bypass; integration/cleanup outcomes belong to the final operational handoff. |
 
 No bypass is accepted. No additional product choice is required from the user now; setup authorization is obtained at the actual external-write boundary, and a changed Phase 2 mechanism requires a decision only if evidence makes it necessary.
 
@@ -283,9 +284,11 @@ Final owner validation after these repairs:
 
 ## Next Owner Action
 
-Keep the Windows server running. Open the retained task checkout as the workspace in the same Linux host, then restart OpenCode/the host at an idle boundary if needed to load its local MCP entry. Restarting the protected-root workspace alone will not load another checkout's config. Once tools are available, design performs the actual MCP evidence checklist and finalizes Phase 2 in this same plan. No manual analyzer-command/output relay, new agent environment, profile-global configuration, Phase 2 implementation, publication or cleanup follows from this setup.
+Complete the authorized guarded local closeout and cleanup, then keep the Windows server running and quit/restart OpenCode/the host with the **root repository workspace** selected. The committed project entry references the private home token, so the removed task checkout is not needed. Once tools are available, design performs the actual MCP evidence checklist and finalizes Phase 2 in this same plan. No manual analyzer-command/output relay, new agent environment, profile-global configuration, Internet publication or Phase 2 implementation is authorized.
 
 ## Repo-Local Pairing Checkpoint — 2026-10-31
+
+Historical intermediate setup, superseded by the home-token/tracked-registration checkpoint below.
 
 The user approved reading/transferring the Windows pairing token and adding configuration **only inside the local repo**, with no v0.1 configuration change; stop rather than require a global fallback. Source inspection confirmed checkout-local `opencode.jsonc` merges after `opencode.json` (`config/paths.ts`, `config/config.ts:420–424`) and relative `{file:...}` substitution (`config/variable.ts:61–85`). The current session workspace is the protected root, so authorized writes were confined to the retained task checkout; activation requires opening that checkout.
 
@@ -305,3 +308,15 @@ The user's subsequent `Push` authorizes this repository's guarded **local `dev_l
 `bash scripts/agent-closeout-dev-local.sh --cleanup-preflight` **blocked** (bounded phase exited 1, not timed out). It classified 42 known generated owners and exactly two unknown/non-disposable leaves: ignored `opencode.jsonc` and `.dump-mcp-local/windows-dump-token`. The automatic closeout uses this same gate before local fetch/ref/root/provenance mutation; merely skipping final cleanup does not bypass it. No local/Internet fetch or push, root fast-forward, branch/worktree removal, submodule deinitialization, or private-file deletion was attempted.
 
 These files are the user-approved repo-local pairing, not disposable build output. Preserve them; do not hide them under an admitted artifact owner or change workflow policy as an incidental workaround. A human choice about their disposition or a separately authorized preservation route is required before retrying. The v0.1 configuration remains unchanged. Existing source/portable validation is recorded above; no new product tests were run after this prerequisite blocked integration. This blocker-only record changes no source or private configuration and receives a normal local task commit; the final response identifies its tip.
+
+## Authorized Home Token And Tracked Registration — 2026-10-31
+
+The user resolved the earlier closeout blocker by explicitly requesting a private folder under Linux home for the token, committed repository MCP configuration so root-workspace restart loads it, and local closeout. This is new authorization, not a bypass of the failed readiness check. v0.1 profile changes remain excluded.
+
+Terminal subtraction: remove only the obsolete task `opencode.jsonc`, `.dump-mcp-local/windows-dump-token` and its now-empty directory, plus their two task-specific ignore rules. Before removal, create `~/.opencode-dump-mcp/windows-dump-token` exclusively, verify identical bytes and private modes (`0600` file, `0700` directory), authenticate against the exact local endpoint, and recheck source identity. No credential is printed or staged; the Windows token is unchanged. Tracked `opencode.json` preserves C# LSP configuration and adds only `mcp.windows_dump`, using `Bearer {file:~/.opencode-dump-mcp/windows-dump-token}`. No v0.1 configuration is read or changed.
+
+Relocation, public-schema validation of the prospective/interpolated project configuration, private permissions, outgoing-delta token exclusion, and authenticated status **passed**. The server still reports implementation `d02d8b2bc` and analyzer readiness `ready`. No deep-dump tool was called. Other users require their own authorized home pairing file; missing file fails configuration loading rather than creating a global fallback. The committed URL represents the current local NAT route; address changes require explicit endpoint/bind/peer reconciliation.
+
+Fresh pre-closeout `bash scripts/run-fast-tests.sh` **passed**, 2,694 passed / 8 pre-existing skipped / 0 failed (including DumpMcp 93/93). Configuration schema, private token modes, authenticated status, exact token exclusion from outgoing commit diffs/staged work, and `git diff --check` **passed**. No matching slow group is reached by this configuration/docs-only follow-up. Actual host reload and dump/probe checks remain **not run**, not inferred from bootstrap status.
+
+Guarded integration and dual-containment cleanup follow on the exact committed candidate. No workflow script or publication boundary is changed. Final ref/cleanup facts are reported in the operational handoff rather than preclaimed here or committed afterward from a new worktree.

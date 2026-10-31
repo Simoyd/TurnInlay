@@ -64,42 +64,46 @@ No manual manifest authoring is needed. Optional matching binaries/PDB/runtime
 assets can be placed by the operator in that private bundle before analysis; no
 agent-selected asset path or download URL is exposed.
 
-## Checkout-local pairing (current user-selected scope)
+## Repository configuration and private home-directory token
 
 The Windows starter creates a random bearer token and private `state\pairing`
 directory containing `opencode-merge-fragment.json` and
 `secrets\windows-dump-token`. It does **not** register the MCP in Linux. Never paste
 the token or pairing bundle in chat, Git, logs, or a public upload.
 
-The user authorized **repo-local only** setup and explicitly prohibited changing
-the v0.1 profile. The retained `ai/windows-dump-mcp` task checkout now has:
+The user's updated setup keeps **MCP registration in the repository**, while the
+secret lives outside every checkout:
 
-- `opencode.jsonc`: Git-excluded project overlay containing only `$schema` and
-  `mcp.windows_dump`, with `oauth:false` and file-based authorization.
-- `.dump-mcp-local/windows-dump-token`: private Linux token copy, mode `0600`, in a
-  directory with mode `0700`. This entire directory is Git-excluded.
-- The original tracked `opencode.json`, including its C# LSP configuration, is
-  unchanged. The overlay refers to `{file:./.dump-mcp-local/windows-dump-token}`;
-  the Windows-generated merge fragment's relative path is not copied blindly.
+- Tracked `opencode.json` contains `mcp.windows_dump`, with `oauth:false`, the local
+  endpoint, and `Authorization: Bearer {file:~/.opencode-dump-mcp/windows-dump-token}`.
+  The existing C# LSP configuration is preserved.
+- `~/.opencode-dump-mcp/windows-dump-token` is the private Linux copy, mode `0600`,
+  inside a `0700` home directory. The user explicitly authorized this external
+  location; it is not the v0.1 profile and contains no global MCP registration.
+- The former untracked `opencode.jsonc` overlay and `.dump-mcp-local` token directory
+  are removed after verified relocation. Their task-specific ignore rules are also
+  removed; there is no second configuration path or secret left for worktree cleanup.
 
-This is **checkout-local**, not profile-wide and not automatically shared by other
-worktrees. The protected root and v0.1 configuration were not modified or configured.
-Open the retained task checkout as the workspace in the same Linux host, then
-restart OpenCode/the host at an idle boundary if required to load its local config.
-Restarting a session still attached to the protected root will not load another
-checkout's file. No built-in sidecar endpoint/secrets are used to force a reload.
+The committed project entry reaches the protected root through normal guarded
+local `dev_local` integration. Once integrated, keep the Windows server running
+and quit/restart OpenCode/the host with the **root repo workspace** selected. There
+is no need to select the old task checkout. No v0.1 configuration, existing tool
+permissions, Windows firewall rule or Windows token is changed. No private
+built-in sidecar endpoint/secrets are used to force a reload.
 
-The private files are deliberately not committed or copied during Git integration;
-retain this checkout while evaluating the MCP. Do not sweep them as generated
-build output. Another checkout or any later profile-wide registration requires
-its own authorized setup. No v0.1 change is needed for this local route.
+The home token survives worktree cleanup and is never committed. A missing token
+is a configuration prerequisite failure, not an automatic global-profile fallback.
+Another user/machine needs its own authorized pairing file or an explicit project
+configuration adjustment. The committed endpoint describes the current local NAT
+route; if WSL addresses change, the project URL and Windows bind/peer settings must
+be reconciled explicitly, not guessed or widened.
 
-Published-schema validation, preservation of the base project config, file modes,
-Git exclusion, authenticated MCP initialization, seven-tool discovery, and status
-matching implementation `d02d8b2bc` **passed**. Those control calls used a bounded
-native Linux bootstrap client with proxy/redirect forwarding disabled; they are
-not proof that this running OpenCode session has reloaded its tool catalog. No
-dump-content tool was called during pairing, and no token was displayed or logged.
+Published-schema validation, private file modes, verified copy-before-removal,
+preservation of unrelated project settings, and authenticated status matching
+implementation `d02d8b2bc` **passed**. Earlier initialize/seven-tool discovery also
+passed. These native Linux bootstrap calls use no proxy/redirect forwarding and
+are not proof of this running OpenCode session's catalog reload. No dump-content
+tool was called during setup, and no token was displayed, logged or staged.
 
 The default endpoint is `http://127.0.0.1:47831/mcp`, with exact loopback Host/peer.
 Mirrored WSL networking may reach it. NAT may need an explicit Windows WSL-facing
