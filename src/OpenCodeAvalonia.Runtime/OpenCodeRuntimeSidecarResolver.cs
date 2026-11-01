@@ -8,8 +8,8 @@ namespace OpenCodeAvalonia.Runtime;
 
 internal static class OpenCodeRuntimeSidecarResolver
 {
-    private const string CustomDevVersion = "1.18.35-avalonia.dev";
-    private const string ExpectedForkCommit = "21b1c4eb4e9284b033f07fbcb5433dd3fb92a265";
+    private const string CustomDevVersion = "1.19.5-avalonia.dev";
+    private const string ExpectedForkCommit = "4722f138748966c35caca78bd110cdecc4f8b12a";
     internal const string DevSidecarStampFileName = "opencode-dev-sidecar.stamp.json";
     internal const string DevSidecarAuthorityFilePrefix = "opencode-dev-sidecar.";
     internal const string DevSidecarAuthorityFileSuffix = ".authority.json";

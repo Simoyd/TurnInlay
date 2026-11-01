@@ -8,7 +8,7 @@ Accepted for the current pre-RC runtime. This decision narrows the custom-sideca
 
 ## Decision
 
-The built-in runtime accepts exactly one repo-selected identity for the current repository state: local upstream source `21b1c4eb4e9284b033f07fbcb5433dd3fb92a265` with version `1.18.35-avalonia.dev`. Earlier artifacts are historical only.
+The built-in runtime accepts exactly one repo-selected identity for the current repository state: local upstream source `4722f138748966c35caca78bd110cdecc4f8b12a` with version `1.19.5-avalonia.dev`. Earlier artifacts are historical only.
 
 Every app-local, override, and managed-WSL artifact must prove the exact source commit, parent gitlink, RID, development version, executable name, executable hash, and required build provenance through a bounded strict-UTF-8 duplicate-safe stamp before process creation. Candidate `--version` execution is not verification authority.
 

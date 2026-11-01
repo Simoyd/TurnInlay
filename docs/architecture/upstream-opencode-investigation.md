@@ -146,12 +146,12 @@ Implication:
 Relevant upstream route families already identified from local inspection:
 - `/session/{sessionID}/children`
 - `/session/{sessionID}/fork`
-- `/session/{sessionID}/share` and `/session/{sessionID}/unshare`
+- historical sharing through POST/DELETE `/session/{sessionID}/share`; 1.19.5 rejects publishing and DELETE only clears a local link
 - `/session/{sessionID}/revert` and `/session/{sessionID}/unrevert`
 - summary or compaction-related routes/events such as `session.compacted`
 
 Current implementation note:
-- OpenCodeAvalonia now has normalized contracts and runtime adapter calls for child-session references, existing-session attach, compact history, and compact/undo/redo/fork/share/unshare actions.
+- OpenCodeAvalonia has normalized contracts and runtime adapter calls for child-session references, existing-session attach, compact history, and compact/undo/redo/fork actions. Optional Share/Unshare contracts remain for supporting external/custom sessions, but the selected 1.19.5 sidecar no longer advertises them.
 - Historical note: no upstream OpenCode source edit was made in the original investigation pass. Intermediate fork work later added `/turns` and `/compacted_range`; Candidate B deleted both cleanly.
 - The current custom sidecar exposes the body-free cursor-paged `GET /session/{sessionID}/compaction` catalog. Runtime loads ordinary message pages only for the current seam and the one selected compact region, then publishes semantic transcript rows to Controls.
 
@@ -167,7 +167,7 @@ Relevant upstream areas re-checked during the 2026-04-25 parity review:
 - upstream UI transcript and tool rendering components as semantic reference only
 
 Concrete evidence:
-- Most OpenCodeAvalonia power-user parity is already backed by upstream runtime routes: agents, commands, prompt parts, file search, shell commands, child sessions, fork/share/revert/summarize actions, provider/model data, permissions, questions, and message/tool events.
+- Most OpenCodeAvalonia power-user parity is already backed by upstream runtime routes: agents, commands, prompt parts, file search, shell commands, child sessions, fork/revert/summarize actions, provider/model data, permissions, questions, and message/tool events. Sharing is retired on the selected 1.19.5 source.
 - The most likely remaining duplication pressure is in composer draft-to-prompt-part construction, command resolution/preview, event reconnect filtering, coherent startup snapshots, and friendly tool display descriptors.
 - The upstream CLI/TUI/app surfaces include useful behavior but are shell/UI-coupled. They should not be ported directly into `OpenCodeAvalonia.Controls`.
 - The runtime adapter now matches upstream first-submit lifecycle more closely for new conversations: startup can stop at runtime-ready/no-session, then first prompt, runtime slash command, or one-shot shell command creates the upstream session and dispatches through `/session/{id}/prompt_async`, `/command`, or `/shell` routes.
@@ -216,7 +216,7 @@ Implication:
 
 ### 12. Permission waits have one Effect owner and one pending-entry settlement owner
 
-Current selected upstream source `21b1c4eb4e9284b033f07fbcb5433dd3fb92a265` is the ordered merge of prior custom source `86706faf99be0d88087172eb833a4a652208ee80` and official v1.18.35 `53d1eabb61e21162157817bf677da0a4ad3332e3`. It retains the prior custom owners, durable retry facts, GPT-5.6 limits, SDK-tier fixes, isolated HttpApi tests and absent GitHub workflows. Incoming changes include provider timeout/transform/dependency fixes, namespaced session headers, GPT-6 Codex admission, browser URL validation and debug-config redaction; public Protocol/HttpApi schemas are unchanged. Current selected-artifact evidence is recorded in [Sidecar 1.18.35 Intake](current-state.md#sidecar-11835-intake). Earlier upgrade/compaction/retry/workflow records remain historical/component evidence. Retry parts do not enter provider input; no prompt reset, new transport/store, retry-policy change, or compaction/Task ownership replacement is introduced. Retained baseline behavior includes:
+Current selected upstream source `4722f138748966c35caca78bd110cdecc4f8b12a` is the ordered merge of prior custom source `21b1c4eb4e9284b033f07fbcb5433dd3fb92a265` and official v1.19.5 `810c0eba1a7348036f8bdf61e6632d0c36c6876c`. It retains the custom runtime owners, header-only authentication, durable retry facts, GPT-5.6 limits, typed local import validation and absent GitHub workflows. Incoming changes include configured reasoning variants, Copilot opaque reasoning, the OpenAI ultrafast tier, PTY preflight ordering and session-sharing retirement. Current selected-source evidence and the Bun 1.4.4 artifact-build blocker are recorded in [Sidecar 1.19.5 Intake](current-state.md#sidecar-1195-intake). Earlier artifact records do not validate this identity. Retry parts do not enter provider input; no prompt reset, new transport/store, retry-policy change, or compaction/Task ownership replacement is introduced. Retained baseline behavior includes:
 
 - ordinary, generic MCP, all three MCP-resource callbacks, and reached nested plugin tool callbacks run their exact tool Effect through the callback's existing abort signal; executable ToolRegistry-to-SessionTools proof covers the plugin's nested `ask`, pre-abort, repeated abort, request removal, callback rejection, late-reply NotFound, and absence of post-permission execution;
 - Permission and Question pending maps retain one entry containing the request and its Deferred. Reply/reject/disposal claim or remove that exact entry and settle the Deferred even when observational terminal-event publication is interrupted;

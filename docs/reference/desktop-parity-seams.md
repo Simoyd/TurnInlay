@@ -193,7 +193,7 @@ Composer parity is a CLI/runtime parity concern, not a Desktop app-shell clone. 
 - structured prompt submissions with text, file/image attachments, file parts, and agent mention parts;
 - `@` file and agent/subagent mention suggestions when capability metadata exposes them;
 - runtime `/` command discovery through `GET /command` and execution through `/session/{sessionID}/command`;
-- private control-local slash aliases such as `/compact`, `/summarize`, `/undo`, `/redo`, `/fork`, `/share`, and `/unshare` that execute through normalized runtime-action contracts rather than pretending every slash affordance is an upstream command;
+- capability-dependent private control-local slash aliases such as `/compact`, `/summarize`, `/undo`, `/redo`, and `/fork` that execute through normalized runtime-action contracts rather than pretending every slash affordance is an upstream command; `/share` and `/unshare` remain optional contracts for supporting custom sessions/external endpoints, but are unavailable on the selected 1.19.5 sidecar;
 - `/new` as control-local conversation lifecycle behavior that preserves the initialized runtime/server;
 - one-shot `!` shell submission through `/session/{sessionID}/shell` without embedding PTY terminal UI.
 

@@ -15,8 +15,8 @@ namespace OpenCodeAvalonia.SidecarEnsure;
 internal static class Program
 {
     private const string AuthoritativeSidecarWorkspacePath = "packages/opencode";
-    private const string DefaultDevVersion = "1.18.35-avalonia.dev";
-    private const string ExpectedForkSourceCommit = "21b1c4eb4e9284b033f07fbcb5433dd3fb92a265";
+    private const string DefaultDevVersion = "1.19.5-avalonia.dev";
+    private const string ExpectedForkSourceCommit = "4722f138748966c35caca78bd110cdecc4f8b12a";
     private const string StampFileName = "opencode-dev-sidecar.stamp.json";
     private const string AuthorityFilePrefix = "opencode-dev-sidecar.";
     private const string AuthorityFileSuffix = ".authority.json";
@@ -5424,7 +5424,7 @@ Options:
   --target-dir                   Required app output directory.
   --configuration                Build configuration recorded in the sidecar identity. Defaults to Debug.
   --repo-root                    Repository root. If omitted, the tool searches upward for OpenCodeAvalonia.sln.
-  --dev-version                  Custom sidecar version. Defaults to OPENCODE_AVALONIA_DEV_SIDECAR_VERSION or 1.18.35-avalonia.dev.
+  --dev-version                  Custom sidecar version. Defaults to OPENCODE_AVALONIA_DEV_SIDECAR_VERSION or 1.19.5-avalonia.dev.
   --force                        Rebuild even when cache stamp and executable hash are current.
   --include-managed-wsl-package  Also emit runtimes/linux-x64/native archive/manifest for packaged Ubuntu WSL use.
   --managed-wsl-package-only     Emit only the packaged Ubuntu WSL linux-x64 archive/manifest.

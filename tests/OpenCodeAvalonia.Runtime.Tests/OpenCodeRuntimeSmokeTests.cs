@@ -1595,6 +1595,13 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
                 _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactCanStartCreateStreamAndCancelWithFakeProvider) + " stage", TimeSpan.FromSeconds(30)),
                 () => $"State={session.State}; Status={session.StatusText}; LastError={session.LastError ?? "<none>"}; Regions={((IOpenCodeTranscriptHistorySession)session).TranscriptBaseline.Regions.Count}; Messages={session.Messages.Count}");
 
+            foreach (var action in new[] { OpenCodeRuntimeActionKind.Share, OpenCodeRuntimeActionKind.Unshare })
+            {
+                Assert.DoesNotContain(session.Capabilities.RuntimeActions, option => option.Kind == action);
+                await Assert.ThrowsAsync<NotSupportedException>(() =>
+                    ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(action, AggregateToken));
+            }
+
             var forkSourceMessage = session.Messages.Last(message => message.Role == OpenCodeMessageRole.User);
             var forkResult = await ((IOpenCodeRuntimeActionSession)session).ExecuteRuntimeActionAsync(
                 new OpenCodeRuntimeActionInvocation(OpenCodeRuntimeActionKind.Fork)

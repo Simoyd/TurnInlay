@@ -61,7 +61,7 @@ This is a direct semantic review method, not a subjective Markdown test, wording
 Use this canonical wording when relevant:
 
 ```text
-First RC is single/current-RID only: it supports exact stamped dev `1.18.35-avalonia.dev` supplied through the app-local or override path for the host's current RID and pinned to the repo gitlink/source/RID/executable-name/hash identity; it preserves RID-aware resolver/provenance seams for future multi-RID packaging and does not publish, download, bundle, validate, or claim a complete multi-RID sidecar matrix.
+First RC is single/current-RID only: it supports exact stamped dev `1.19.5-avalonia.dev` supplied through the app-local or override path for the host's current RID and pinned to the repo gitlink/source/RID/executable-name/hash identity; it preserves RID-aware resolver/provenance seams for future multi-RID packaging and does not publish, download, bundle, validate, or claim a complete multi-RID sidecar matrix.
 ```
 
 ## Docs-Only Validation Commands

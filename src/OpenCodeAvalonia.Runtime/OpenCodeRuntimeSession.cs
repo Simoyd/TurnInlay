@@ -16539,17 +16539,27 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         var hasUserMessages = sourceMessageIds.Length > 0;
         var needsUserMessage = hasUserMessages ? null : "A prior user message is required for this session action.";
         var needsRevert = string.IsNullOrWhiteSpace(_revertMessageId) ? "There is no reverted message to restore." : null;
-        var needsShare = _shareUri is null ? "The active session is not shared." : null;
-
-        return new OpenCodeRuntimeActionOption[]
+        var actions = new List<OpenCodeRuntimeActionOption>
         {
             new(OpenCodeRuntimeActionKind.Compact, "Compact") { DisabledReason = needsUserMessage },
             new(OpenCodeRuntimeActionKind.Undo, "Undo") { DisabledReason = needsUserMessage, SupportedSourceMessageIds = sourceMessageIds },
             new(OpenCodeRuntimeActionKind.Redo, "Redo") { DisabledReason = needsRevert },
             new(OpenCodeRuntimeActionKind.Fork, "Fork") { DisabledReason = needsUserMessage, SupportedSourceMessageIds = sourceMessageIds },
-            new(OpenCodeRuntimeActionKind.Share, "Share", RequiresHostPolicy: true) { ShareUri = _shareUri },
-            new(OpenCodeRuntimeActionKind.Unshare, "Unshare", RequiresHostPolicy: true) { DisabledReason = needsShare, ShareUri = _shareUri },
         };
+
+        // The selected sidecar discontinued sharing; its remaining unshare route only clears a local link.
+        // External endpoints retain their existing optional action contract.
+        if (_serverLease is null)
+        {
+            actions.Add(new(OpenCodeRuntimeActionKind.Share, "Share", RequiresHostPolicy: true) { ShareUri = _shareUri });
+            actions.Add(new(OpenCodeRuntimeActionKind.Unshare, "Unshare", RequiresHostPolicy: true)
+            {
+                DisabledReason = _shareUri is null ? "The active session is not shared." : null,
+                ShareUri = _shareUri,
+            });
+        }
+
+        return actions;
     }
 
     private OpenCodeCommandOption ResolveExecutableRuntimeCommand(string commandName)
