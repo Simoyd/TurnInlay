@@ -28,6 +28,14 @@ the bridge uses its normal isolated worker and stdin forwarding. This checks the
 real process/input/output path; HTTP tool-schema behavior is separately covered by
 portable tests. Actual Windows results must be read before claiming parity.
 
+Observed on build `daa76a573`: the Windows smoke completed and the exact mixed
+Unicode value was present in native `.printf "%mu"` output **both directly and
+through the bridge**. That route passed. SOS formatting is a separate unresolved
+comparison: direct `dumpobj` showed a blank Unicode value, the bridge report had
+no lines matching the strict `String:` collector, and `sameStringRendering=false`.
+Do not infer either full SOS parity or universal SOS Unicode failure from that
+summary. No new installation, code update or restart is needed for this result.
+
 The test uses its own directories under `state\unicode-tests`, does not consume
 normal result slots, and does not delete existing results, fixtures or dumps.
 Its summary is `state\unicode-test.json`. Raw test output stays private. A failed
@@ -131,8 +139,8 @@ bash tools/OpenCodeAvalonia.DumpMcp/publish-portable.sh
 ```
 
 Delivery: `artifacts/dump-mcp/delivery/`. WSL never launches Windows executables.
-The current minimal Unicode check is a test deliverable, not a claimed successful
-Windows result. Earlier blank SOS string/exception output was observed under the
-old launch path; it does **not** prove that SOS universally cannot handle Unicode.
-The direct-versus-bridge check is intended to distinguish the remaining possibilities.
-Current evidence and unrun checks live in the active dump-MCP plan.
+The minimal Windows smoke passed the tested native Unicode-output route directly
+and through the bridge. It does not establish SOS formatting parity, all commands,
+non-ASCII command input or every runtime/dump format. Earlier blank SOS output does
+**not** prove that SOS universally cannot handle Unicode. Current evidence and
+unrun checks live in the active dump-MCP plan.
