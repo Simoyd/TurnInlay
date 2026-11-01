@@ -16,11 +16,14 @@ ordinary user:
 ```
 
 That creates one test-owned fixture containing known ASCII and mixed Unicode
-strings. It runs the same `.load`, `dumpobj`, `du`, and native `.printf "%mu"`
+strings. It runs the same `.load`, `.sympath .`, `dumpobj`, `du`, and native `.printf "%mu"`
 commands in normal CDB and through the bridge's open/send/read path, then starts
 the MCP server. Keep the console open. **No manual debugger commands or output
 copying is needed.** `server_status` returns the `unicodeTest` report, including
-actual `String:` lines and separate ASCII/Unicode/native-rendering observations.
+actual `String:` lines, literal SOS extension-identity/initialization diagnostics,
+and separate ASCII/Unicode/native-rendering observations. The test explicitly uses
+the local working directory as its symbol path; this same-host fixture needs no
+symbol server. Ordinary MCP sessions still own their symbol configuration.
 `SameStringRendering=true` alone is not Unicode success: both routes might be blank.
 
 The direct comparison uses the ordinary Windows environment and CDB command file;
@@ -28,13 +31,17 @@ the bridge uses its normal isolated worker and stdin forwarding. This checks the
 real process/input/output path; HTTP tool-schema behavior is separately covered by
 portable tests. Actual Windows results must be read before claiming parity.
 
-Observed on build `daa76a573`: the Windows smoke completed and the exact mixed
-Unicode value was present in native `.printf "%mu"` output **both directly and
-through the bridge**. That route passed. SOS formatting is a separate unresolved
-comparison: direct `dumpobj` showed a blank Unicode value, the bridge report had
-no lines matching the strict `String:` collector, and `sameStringRendering=false`.
-Do not infer either full SOS parity or universal SOS Unicode failure from that
-summary. No new installation, code update or restart is needed for this result.
+Observed on build `daa76a573`: the native mixed-Unicode route **passed** directly
+and through the bridge. The original SOS comparison **failed**:
+`sameStringRendering=false`, with a blank direct Unicode `String:` value and no
+bridge `String:` lines. Fresh actual-MCP inspection reproduced SOS hosting failure
+`80070005` with CDB's default `srv*` symbol path. In a fresh session, setting
+`.sympath .` after `.load` and before inspection let the same installed SOS inspect
+the fixture. Its Unicode `String:` value was blank while native `.printf "%mu"`
+returned the exact value. No transport loss or collector defect was demonstrated.
+The corrected paired test still needs **one operator rerun**; its earlier raw
+test logs were not available through MCP. Do not call that earlier report parity
+success or generalize this observed SOS formatter behavior to all SOS commands.
 
 The test uses its own directories under `state\unicode-tests`, does not consume
 normal result slots, and does not delete existing results, fixtures or dumps.
@@ -73,6 +80,24 @@ extensions and set symbols explicitly as you would manually. For standard SOS,
 the existing `.load` syntax uses its full unquoted path; do not translate commands
 into bridge-specific operations. Unsupported formats/runtimes return debugger errors.
 The Windows CDB installation is not a claim of Linux/macOS dump support.
+
+Minimal agent flow (pseudocode; use returned IDs/cursors):
+
+```text
+dumpId = list_dumps().entries[chosen].dumpId
+jobId = open_dump(dumpId).jobId
+send_command(jobId, "r @$t0 = 0n41")
+send_command(jobId, "? @$t0 + 1")
+read_output(jobId)                 # follow nextCursor; observe 42 while running
+send_command(jobId, "q")           # then drain pages to terminal state and null cursor
+# Or close_dump(jobId) to cancel; forget_result(jobId) only after reviewing output.
+```
+
+For SOS, explicitly choose the symbol path **before the first inspection**. The
+same-host synthetic fixture works with `.unloadall`, `.load <full-sos-path>`,
+`.sympath .`, then `.chain` and SOS commands. Real dumps may need their matching
+runtime/DAC and a caller-chosen symbol store; `.` is not a universal symbol setup.
+The bridge never injects these commands or retries a failed extension load.
 
 This replaces `start_inspection`, `start_capability_probe`, `read_result`, and
 `cancel_inspection`; no compatibility aliases remain. Reconnect/restart the MCP
@@ -139,8 +164,12 @@ bash tools/OpenCodeAvalonia.DumpMcp/publish-portable.sh
 ```
 
 Delivery: `artifacts/dump-mcp/delivery/`. WSL never launches Windows executables.
-The minimal Windows smoke passed the tested native Unicode-output route directly
-and through the bridge. It does not establish SOS formatting parity, all commands,
-non-ASCII command input or every runtime/dump format. Earlier blank SOS output does
-**not** prove that SOS universally cannot handle Unicode. Current evidence and
-unrun checks live in the active dump-MCP plan.
+Actual MCP acceptance on deployed `daa76a573` **passed** retained state across
+separate sends, error-then-valid input, multiline input, incremental/multipage
+output before exit, graceful `q`/terminal EOF, and busy-command cancellation with
+drained streams, an empty owned job and successful reopening. The operator smoke
+also passed the native Unicode-output route directly and through the bridge.
+The corrected paired SOS test remains **not run**. None of this establishes all
+commands, non-ASCII command input or every runtime/dump format. Earlier blank SOS
+output does **not** prove that SOS universally cannot handle Unicode. Current
+evidence, deployment identity and unrun checks live in the active dump-MCP plan.

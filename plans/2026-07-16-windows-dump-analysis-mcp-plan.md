@@ -1,13 +1,13 @@
 # Generic .NET Debugger MCP — Final Finishing Plan
 
-**Status:** implementation-ready handoff. The generic bridge already exists; finish and verify it, do not redesign it. This planning turn changes only this file. Next primary action after an explicit implementation request: **build**.
+**Status:** local finishing repair validated and prepared for task-branch handoff. Actual-MCP transport acceptance passed on the existing deployed build. The SOS comparison's test-setup defect is repaired; final acceptance is **blocked** on one operator-native paired rerun/deployed identity verification. The generic bridge is unchanged; no redesign.
 
 This is the sole active plan. It preserves the user's agreed text-in/text-out contract and supersedes earlier typed-operation/native-engine directions. Do not replace that contract without explicit user approval. The example application dump is not the task. Detailed historical decisions, failures and receipts remain recoverable with `git show d51351500:plans/2026-07-16-windows-dump-analysis-mcp-plan.md`; they are evidence, not additional requirements.
 
 ## 1. Exact Starting Point
 
 - Worktree: `$HOME/source/repos/worktrees/OpenCodeAvalonia-dump-mcp-probe`; branch: `ai/dump-mcp-probe`.
-- Verified clean planning baseline: `d51351500569ff7dd7c7f6292cd0057ec3a8387e` (evidence/docs). Implemented and last-observed running build: `daa76a57386eb667ea1444786d8d3c8df6f5b4b0`.
+- Verified clean implementation starting tip: `a903d3d718183806648b7d97ed550c5a409cc606` (finishing plan), following evidence tip `d51351500569ff7dd7c7f6292cd0057ec3a8387e`. Implemented and observed running build: `daa76a57386eb667ea1444786d8d3c8df6f5b4b0`.
 - Delivery: `artifacts/dump-mcp/delivery/` in that worktree. Normal Windows start: `.\Start-DumpMcp.cmd`; optional comparison: `.\Test-Unicode.cmd`. No reinstall, recapture or restart is needed merely to begin the remaining checks against the running build.
 - Keep the existing endpoint, token, project registration, Windows settings, installed CDB/SOS, original dumps and retained evidence. No product `src/`, sample, upstream, firewall or external profile changes.
 - No merge is needed to construct this candidate. Root `dev_local` integration, publication and worktree cleanup are separate authorized operations, not part of finishing this plan.
@@ -46,13 +46,13 @@ Current path: `DumpTools` → `JobService.Open/Send/Read/Cancel` → `AnalyzerRu
 
 ## 4. Remaining Work — In Order
 
-### A. Prove the existing generic path before changing it
+### A. Prove the existing generic path before changing it — passed
 
 **Earliest falsifier:** through the advertised MCP tools, open an existing synthetic fixture, send two separate commands in the same process, and read observable output before closing it. For example set a CDB pseudo-register (`r @$t0 = 0n41`), then evaluate it (`? @$t0 + 1`) and observe 42. No application diagnosis is involved.
 
 In this small session also verify an invalid debugger command followed by a valid one, multiline input, and known output spanning more than one page. Send `q`, drain to terminal EOF, and check exit/ownership facts. Open again and use `close_dump` while active; verify cleanup and that another open is admitted. Use bounded synthetic commands, not a stress framework. Do not infer completion from a delay or add markers to production transport.
 
-Check status/discovery first. Last observed normal storage was full (eight retained results). If necessary, explicitly inspect and release only an already reviewed test-owned result; the prior synthetic exception result was `diagnostic-c84b2c1ae1b2`. Confirm identity/state before forgetting it. If ownership cannot be re-established, retain it and block only new admission pending an operator capacity decision; never sweep the original results or dumps.
+Status/discovery passed. The prior result `diagnostic-c84b2c1ae1b2` was confirmed completed and synthetic from its `KnownValueFixture.Child` exception stack, then explicitly forgotten. Only that reviewed result and this run's completed synthetic sessions were disposed; the seven original evidence results and all dumps are preserved.
 
 ### B. Qualify the SOS discrepancy; repair only an actual bridge defect
 
@@ -86,7 +86,8 @@ Update `docs/playbooks/windows-dump-mcp.md`, current-state/routing summaries whe
 - [x] Generic command surface implemented; obsolete domain API and forced analysis removed.
 - [x] Portable relay/schema/lifetime/output checks and initial managed delivery passed.
 - [x] Operator Unicode launcher demonstrated native mixed-Unicode output directly and through the bridge path.
-- [ ] Actual MCP calls prove retained state, incremental/multipage output, error-then-valid input, normal quit and close/cancel/reopen.
+- [x] Actual MCP calls prove retained state, incremental/multipage output, error-then-valid input, normal quit and close/cancel/reopen.
+- [x] Reproduce the SOS invocation defect, repair only the paired test's symbol setup, and pass focused/canonical local validation and managed publishing.
 - [ ] SOS comparison discrepancy classified from actual evidence; any bridge/collector defect repaired and reproved, or a specific tool limitation documented without claiming parity.
 - [ ] Changed paths have current applicable validation, concise usage/docs, honest limits and a durable local handoff; deployed proof matches changed code where applicable.
 
@@ -99,22 +100,41 @@ These criteria complete the agreed generic bridge, not analysis of the example d
 | G1 | used | Keep the implemented open/send/read/close contract. Backend knowledge stays in CDB/SOS; a new debugger command requires no server-code change. |
 | G2 | used | Reuse current process/output/authentication owners and disclosed limits. No redesign, compatibility layer or new command-completion machinery. |
 | G3 | used | Judge emitted-output fidelity separately from backend formatting. Keep the proven native Unicode route without a custom reconstruction layer. |
-| G4 | planned | Finish with actual-MCP acceptance and narrowly classify/fix the SOS report discrepancy. Preserve working code when no defect is demonstrated. |
+| G4 | used | Actual-MCP transport acceptance passed; preserve working transport and collector. Fresh raw output demonstrated an SOS initialization failure, not text loss. The old paired report's exact raw output remains unavailable; rerun the corrected test before claiming parity. |
+| G5 | used | Both test clients explicitly set `.sympath .` after loading SOS and before inspection. This same-host fixture needs no symbol server; a fresh MCP session proved that command sequence. Expose literal SOS identity/initialization lines in the existing test report for the operator rerun. No production setup/fallback, new tool, threshold or environment change. |
 
 ## 7. Manual Blocker And Bypass Ledger
 
 | Item | Current fact / next action | Bypass |
 | --- | --- | --- |
-| Actual-MCP acceptance | **not run** as the full sequence; build performs section A against the user-started server. | None; internal smoke is not full live MCP proof. |
-| Output capacity | Last observed eight slots occupied; deliberately release only confirmed test-owned completed output if needed. | No eviction, sweep or dump deletion. |
-| SOS comparison | Native Unicode route **passed**; SOS-specific parity remains unqualified. Build performs section B. | No assumed cause, fabricated text, native fork or automatic fallback. |
-| Windows availability / changes | Server was running `daa76a573` at last observation. Operator owns any required native test launch or updated deployment. | No WSL Windows executable, install, token/profile/firewall change, or pasted-debugger-output workflow. |
-| Source/root handoff | Candidate remains in the assigned task branch/worktree; root integration/publication are not requested. | No automatic push, root update or cleanup. |
+| Actual-MCP acceptance | **passed** against deployed `daa76a573`; details below. | None; actual advertised tools used. |
+| Output capacity | Capacity resolved by confirmed synthetic-result disposal. Latest completed synthetic negative-control proof `diagnostic-e72c285c75bf` is retained alongside the seven original results; it may be explicitly forgotten if a new normal session needs capacity. The operator comparison uses separate storage. | No eviction, sweep or dump deletion. |
+| SOS comparison | Fresh MCP reproduction and local test-setup repair **passed**; corrected paired direct/bridge run **not run**, pending operator deployment/test. The old `sameStringRendering=false` remains a failed comparison, not parity success. | No assumed collector bug, fabricated text, native fork or automatic fallback. |
+| Windows availability / changes | Server remains on `daa76a573`. One operator copy of the managed delivery plus `Test-Unicode.cmd` rerun is required; then retrieve status/identity and paired evidence through MCP. | No WSL Windows executable, install, token/profile/firewall change, or pasted-debugger-output workflow. |
+| Local validation | Focused tests **passed** 91/91; final canonical fast suite **passed** 2,692/0 failed/8 existing skips; managed publisher **passed**. Initial unrelated headless Controls setup failure and exact unchanged passing rerun are retained below. | No skipped failure, changed test assertion or product repair. |
+| Source/root handoff | Local code/tests/docs are preserved by the task commit containing this execution record. Restamp the delivery from that clean commit before copying; assigned task branch/worktree retained. Root integration/publication are not requested. | No automatic push, root update or cleanup. |
 
 **Human Decisions:** none before beginning this bounded finishing work. A material departure from the locked contract requires explicit approval, not an assistant-authored plan rewrite.
 
-**Planning proof:** source/record reconciliation only; no runtime checks, builds or application changes in this planning turn. **Review: not run - ordinary planning mode.** No max-confidence or additional independent review campaign was requested. Bootstrap was saved before focused source reconciliation; historical detail is preserved in Git, not repeated as competing instructions here.
+## 8. Finishing Execution Evidence
 
-Plan-only hygiene: diff/conflict/scope checks **passed**; product tests and rebuilding **not applicable**. This file alone is the repository-required local planning handoff; no application/configuration, Windows state, root ref or other plan is changed.
+Windows receipts date this run `2026-11-01` UTC (the WSL session date was October 31). Source subtraction: **none**; only `UnicodeSmoke.cs`, its tests and current evidence/usage docs change. No new review campaign: transport/lifecycle/security code is untouched; source review of the original bridge remains historical evidence.
 
-**Next primary action: build** from this baseline and perform A → B → C after the user's implementation prompt. After compaction, read this whole plan and repository guidance before mutation; preserve this contract rather than restarting discovery or investigating the user's application.
+| Check | Status / evidence |
+| --- | --- |
+| Deployed identity and discovery | **passed**: `daa76a573`, CDB/DbgEng `10.0.28000.2957`, .NET `10.0.8`, six completed bundles, admission idle before starting. |
+| Retained state / live output | **passed**, session `diagnostic-6ebca8da2e23`: separate `r @$t0 = 0n41` and `? @$t0 + 1` returned 42 while running. |
+| Error / multiline / paging | **passed**: invalid dot-command produced a syntax error, then multiline input returned 43 and `MULTILINE: 41`; a bounded 80-line print returned every line 00–79 across pages, including the split line 44, before exit. |
+| Graceful quit / EOF | **passed**: `q`, both exits zero, streams drained, owned job empty, `outputComplete=true`; following every cursor reached terminal `nextCursor=null`. |
+| Busy cancellation / reopen | **passed**, session `diagnostic-b1d68863319a`: `.sleep 0n30000` was active when closed; cancellation ended at 21.12 seconds total session age with drained streams and empty owned job. A subsequent open was admitted. Cancellation correctly reports incomplete output. |
+| SOS discrepancy reproduction | Initial session `diagnostic-fdff19f59048` **failed** SOS initialization (`80070005`, then no CLR runtime) with the same installed SOS `10.0.15.501` / `ad724c4b85e7ae775e42f393c6e95a7557a57954` shown by `.chain`. No missing-string collector assumption is needed: there was no rendered string. |
+| Minimal corrected invocation | **passed**, fresh session `diagnostic-aafbd62cbe22`: `.unloadall`, `.load <installed-sos>`, `.sympath .`, `.chain`, then `dumpobj` and `dumpheap` succeeded on the saved synthetic fixture. `.chain` showed the same selected SOS; `String:` was present but blank for mixed Unicode; native `%mu` returned the exact Latin/CJK/combining/supplementary value. Normal quit, complete output, drained streams and empty job. |
+| Negative control with `dumpobj` first | **passed** as a reproduction, session `diagnostic-e72c285c75bf`: the original smoke's unload/load/chain/register/evaluation sequence followed by `dumpobj` on the same string, without `.sympath .`, again emitted `SOS_HOSTING` errors `80070005`/`80004003` and no `String:` line. Native `%mu` still emitted the exact value. This rules out the earlier `dumpheap`-first ordering as the explanation. The synthetic result is retained; earlier reviewed synthetic sessions were explicitly forgotten for capacity. |
+| Scope of classification | Symbol configuration fixes the reproduced invocation failure; no transport or collector defect demonstrated. The original paired test's private raw logs are not exposed through MCP, so their exact failure is not retroactively asserted. Its corrected same-fixture direct/bridge comparison remains **not run** until the operator rerun. No universal SOS Unicode claim. |
+| Focused checks | **passed**, 91/91 with the exact section C command, including test command ordering and verbatim SOS identity/failure evidence without invented `String:` values. |
+| Initial fast suite / exact rerun | Canonical suite **failed**, 2,691 passed / 1 failed / 8 existing skips. `LegacyWaitingForFinalResponseStatusIsNormalizedBeforeDisplay` failed in Avalonia headless application setup (`Dispatcher.VerifyAccess`) before its test body. Exact unchanged `FullyQualifiedName=OpenCodeAvalonia.Controls.Tests.OpenCodeControlTests.LegacyWaitingForFinalResponseStatusIsNormalizedBeforeDisplay` rerun **passed**, 1/1. This is outside the non-product tool seam; no product/test-fixture change is authorized or made. |
+| Final canonical fast suite | **passed**, 2,692 passed / 0 failed / 8 existing skips, with no code changes after the initial failure. This does not erase the earlier headless setup failure. No matching slow-risk group is reached by the test-only repair (**not applicable**). |
+| Managed Release publisher | **passed** with `bash tools/OpenCodeAvalonia.DumpMcp/publish-portable.sh`; managed files and launcher/docs payload verified by the existing script. Windows execution of this changed candidate is **not run**. No script changes; native PowerShell parsing is **not applicable** to this repair. |
+| Final local hygiene / gap check | **passed**: complete six-file delta reviewed against the locked contract; diff/conflict/stale-routing checks clear, no unmerged files or unrelated edits, no secret/raw-log/configuration payloads. The only remaining acceptance gap is the paired operator rerun and deployed identity check. |
+
+**Next action:** one operator-native `Test-Unicode.cmd` run from the updated whole delivery, preserving state/inbox/settings. Retrieve its deployed identity, literal SOS diagnostics, `StringLines` and native Unicode observations through `server_status`; do not request pasted debugger output or restart the design.

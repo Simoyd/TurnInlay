@@ -6,7 +6,11 @@ namespace OpenCodeAvalonia.DumpMcp;
 
 // Operator-only smoke check, not a debugger API or a formatter workaround.
 public sealed record UnicodeObservation(string State, bool OutputComplete, bool AsciiPresent,
-    bool UnicodePresent, string[] StringLines, bool NativeUnicodePresent);
+    bool UnicodePresent, string[] StringLines, bool NativeUnicodePresent)
+{
+    // Literal test-output evidence, not a command-success verdict. Older reports lack it.
+    public string[] SosDiagnostics { get; init; } = [];
+}
 public sealed record UnicodeSmokeReport(string State, UnicodeObservation? Direct = null,
     UnicodeObservation? Bridge = null, bool? SameStringRendering = null, string? Failure = null);
 
@@ -92,7 +96,10 @@ internal static class UnicodeSmoke
     {
         SafePaths.Check(sos);
         if (sos.IndexOfAny([';', '\r', '\n', '"']) >= 0) throw new BoundaryException("unsupported_smoke_path");
-        var commands = new List<string> { ".unloadall", ".load " + sos, ".chain", "r @$t0 = 0n41", "? @$t0 + 1" };
+        // This same-host fixture needs no symbol server. CDB's default srv* caused SOS
+        // initialization to fail in the isolated worker; configure both test clients alike.
+        // Ordinary MCP sessions still leave symbol policy entirely to the caller.
+        var commands = new List<string> { ".unloadall", ".load " + sos, ".sympath .", ".chain", "r @$t0 = 0n41", "? @$t0 + 1" };
         foreach (var value in strings)
         {
             if (!value.Object.All(char.IsAsciiHexDigit) || !value.Characters.All(char.IsAsciiHexDigit))
@@ -108,10 +115,15 @@ internal static class UnicodeSmoke
     internal static UnicodeObservation Observe(string state, bool complete, string text)
     {
         var values = new KnownValues();
+        var lines = text.Split('\n').Select(l => l.TrimEnd('\r')).ToArray();
         return new(state, complete, text.Contains(values.Ascii, StringComparison.Ordinal),
             text.Contains(values.ExceptionMessage, StringComparison.Ordinal),
-            text.Split('\n').Where(l => l.StartsWith("String:", StringComparison.Ordinal)).Select(l => l.TrimEnd('\r')).ToArray(),
-            text.Contains("NATIVE: " + values.ExceptionMessage, StringComparison.Ordinal));
+            lines.Where(l => l.StartsWith("String:", StringComparison.Ordinal)).ToArray(),
+            text.Contains("NATIVE: " + values.ExceptionMessage, StringComparison.Ordinal))
+        {
+            SosDiagnostics = lines.Where(l => l.Contains("sos.dll: image ", StringComparison.OrdinalIgnoreCase) ||
+                l.StartsWith("SOS_HOSTING:", StringComparison.Ordinal)).ToArray()
+        };
     }
 
     private static async Task Direct(ServerConfiguration config, string dump, string script, string log, string work)
