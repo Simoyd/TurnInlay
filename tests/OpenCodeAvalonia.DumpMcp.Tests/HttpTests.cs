@@ -19,9 +19,14 @@ public sealed class TestWorkspace : IDisposable
         {
             BindAddress = "127.0.0.1", AllowedPeer = "127.0.0.1", Port = FreePort(),
             StateRoot = Directory.CreateDirectory(Path.Combine(Root, "state")).FullName,
-            Inbox = Directory.CreateDirectory(Path.Combine(Root, "inbox")).FullName,
             Limits = limits ?? new()
         };
+    }
+    public string Dump(string name = "fixture.dmp")
+    {
+        var path = Path.Combine(Root, name);
+        File.WriteAllBytes(path, new byte[256]);
+        return path;
     }
     private static int FreePort()
     {
@@ -59,13 +64,14 @@ public sealed class HttpTests
             var initialize = await Rpc("initialize", new { protocolVersion = "2025-11-25", capabilities = new { }, clientInfo = new { name = "deterministic-tests", version = "1" } });
             Assert.Equal("2025-11-25", initialize.GetProperty("protocolVersion").GetString());
             var listing = await Rpc("tools/list", new { });
-            Assert.Equal(7, listing.GetProperty("tools").GetArrayLength());
+            Assert.Equal(8, listing.GetProperty("tools").GetArrayLength());
             var expectedShapes = new Dictionary<string, string[]>
             {
-                ["server_status"] = [], ["list_dumps"] = ["cursor"],
-                ["open_dump"] = ["dumpId"], ["send_command"] = ["jobId", "text"],
+                ["server_status"] = [], ["list_sessions"] = ["cursor"],
+                ["open_dump"] = ["name", "path"], ["send_command"] = ["sessionId", "text"],
                 ["read_output"] = ["cursor", "jobId"],
-                ["close_dump"] = ["jobId"], ["forget_result"] = ["jobId"]
+                ["close_dump"] = ["sessionId"], ["forget_result"] = ["jobId"],
+                ["refresh_session"] = ["sessionId"]
             };
             foreach (var tool in listing.GetProperty("tools").EnumerateArray())
             {
@@ -75,7 +81,7 @@ public sealed class HttpTests
                 Assert.Equal(expectedShapes[tool.GetProperty("name").GetString()!], names);
             }
             var status = await Rpc("tools/call", new { name = "server_status", arguments = new { } });
-            Assert.Equal("idle", status.GetProperty("structuredContent").GetProperty("admission").GetString());
+            Assert.Equal("available", status.GetProperty("structuredContent").GetProperty("admission").GetString());
             Assert.Equal("unavailable", status.GetProperty("structuredContent").GetProperty("analyzer").GetProperty("readiness").GetString());
             var analyzer = status.GetProperty("structuredContent").GetProperty("analyzer");
             Assert.True(analyzer.TryGetProperty("defaultSosPath", out _));
@@ -84,9 +90,9 @@ public sealed class HttpTests
             Assert.Equal("ff", evidence.GetProperty("structuredContent").GetProperty("output")[0].GetProperty("text").GetString());
             Assert.Equal(typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion,
                 status.GetProperty("structuredContent").GetProperty("serverVersion").GetString());
-            var dumps = await Rpc("tools/call", new { name = "list_dumps", arguments = new { } });
+            var dumps = await Rpc("tools/call", new { name = "list_sessions", arguments = new { } });
             Assert.Empty(dumps.GetProperty("structuredContent").GetProperty("entries").EnumerateArray());
-            var invalid = await Rpc("tools/call", new { name = "send_command", arguments = new { jobId = new string('0', 32), text = "r", unexpected = true } });
+            var invalid = await Rpc("tools/call", new { name = "send_command", arguments = new { sessionId = new string('0', 32), text = "r", unexpected = true } });
             Assert.True(invalid.GetProperty("isError").GetBoolean());
             Assert.Equal("unexpected_argument", invalid.GetProperty("structuredContent").GetProperty("error").GetString());
             var unknown = await Rpc("tools/call", new { name = "server_status", arguments = new { unexpected = true } });

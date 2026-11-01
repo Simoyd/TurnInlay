@@ -26,16 +26,10 @@ public static class Program
                 configuration = configuration with { CdbPath = cdb };
                 action = remaining;
             }
-            if (action is not [] and not ["--import-dump", _] and not ["--prepare-fixture"] and not ["--unicode-test"])
+            if (action is not [] and not ["--prepare-fixture"] and not ["--unicode-test"])
                 throw new BoundaryException("invalid_startup_action");
             var lockPath = SafePaths.Child(configuration.StateRoot, "server.lock");
             using var ownership = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-            if (action is ["--import-dump", var source])
-            {
-                DumpImport.CopyCompletedDump(configuration, source);
-                Console.WriteLine("completed_dump_imported");
-                return 0;
-            }
             if (action is ["--prepare-fixture"])
             {
                 await KnownValueFixture.Prepare(configuration);

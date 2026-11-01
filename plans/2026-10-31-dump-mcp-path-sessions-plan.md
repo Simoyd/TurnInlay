@@ -1,8 +1,10 @@
 # Dump MCP — Path Access and Concurrent Session Correction
 
-**Status: Plan v1 — implementation-ready after the required focused boundary
-review and owner reconciliation.** Planning only; no implementation or new runtime
-proof is claimed. This plan requires a later implementation prompt.
+**Status: Plan v1 — local implementation validated; Windows acceptance pending.**
+The complete local path/session implementation, tests and operating docs are present;
+focused/canonical portable checks, managed publishing and the two implementation
+boundary reviews passed. The containing task commit is the local handoff. Changed Windows behavior is **not run** and
+awaits one operator deployment/test plus actual-MCP acceptance; no full acceptance claim.
 
 ## Requested Outcome
 
@@ -24,8 +26,9 @@ private tool installers, a custom debugger engine, or Unicode reconstruction.
 
 - Retained worktree: `$HOME/source/repos/worktrees/OpenCodeAvalonia-dump-mcp-probe`.
 - Branch: `ai/dump-mcp-probe`; clean starting tip: `5f4f03c8eea1020dcd0afe1581bdb17e0e76d9ac`.
-- Design writes only this plan. No product/tests/config/playbook edits, Windows
-  execution, external profile changes, integration, publication or cleanup.
+- Planning handoff `870120361` changed only this plan. Current implementation is
+  authorized by the later `doit` prompt; no external profile changes, Windows
+  interop, integration, publication or worktree cleanup are authorized.
 - The repository requires a durable plan and focused independent boundary review
   for this filesystem/session-ownership change. No max-confidence review requested.
 - Build remains confined to the non-product tool, matching tests, its launcher and
@@ -228,11 +231,13 @@ change limits. No manual debugger-output relay, WSL Windows interop or new analy
 
 | ID | State | Decision |
 | --- | --- | --- |
-| P1 | planned | Preserve raw CDB/SOS transport and repository-local pairing. Direct Windows-local file path replaces inbox IDs; no arbitrary filesystem browser or backend rewrite. |
-| P2 | planned | Stable generated session IDs plus existing per-run `jobId` output IDs; optional names are labels, not replacement keys. One independent analyzer per active session, including the same file. |
-| P3 | planned | Define idle as client inactivity and renew on live send/read/refresh. No command-completion inference; disclose possible cancellation after 15 minutes without contact even during a silent command. |
-| P4 | planned | Use the explicit resource defaults/reservations above; preserve raw evidence and existing settings at their real persistence boundary, not legacy analysis APIs. |
-| P5 | planned | Scoped close forgets only the session; idle/native exit caches the original file reference. Refresh reports preserved/reopened truthfully; caches are not durable across server restart. |
+| P1 | used | Preserve raw CDB/SOS transport and repository-local pairing. Direct Windows-local file path replaces inbox IDs; no arbitrary filesystem browser or backend rewrite. |
+| P2 | used | Stable generated session IDs plus existing per-run `jobId` output IDs; optional names are labels, not replacement keys. One independent analyzer per active session, including the same file. |
+| P3 | used | Define idle as client inactivity and renew on live send/read/refresh. No command-completion inference; disclose possible cancellation after 15 minutes without contact even during a silent command. |
+| P4 | used | Use the explicit resource defaults/reservations above; preserve raw evidence and existing settings at their real persistence boundary, not legacy analysis APIs. |
+| P5 | used | Scoped close forgets only the session; idle/native exit caches the original file reference. Refresh reports preserved/reopened truthfully; caches are not durable across server restart. |
+| P6 | used | If input delivery fails/cancels after writing starts, stop that run as `input_failed` and require explicit refresh, rather than letting a later command complete a partial line. Cancellation while merely queued does not stop the run. This uses the existing scoped cancellation owner, with no parsing/replay; focused proof passed. |
+| P7 | used | Extend only the optional operator check: a private test service uses a 5-second idle lease, fixed native commands and a 60-second CDB sleep for blocked-input cancellation; 16-KiB input chunks stay below the normal request envelope, with the existing output allowance bounding the test input attempt. The existing 600-second operator-test deadline bounds all stages. Normal service policy stays 900 seconds; the report labels the test setting. Native proof is pending. |
 
 ## Flat Done Ledger
 
@@ -240,17 +245,23 @@ change limits. No manual debugger-output relay, WSL Windows interop or new analy
 - [x] Trace the affected path and specify the minimal contract, subtraction and proof.
 - [x] Complete required independent boundary review and owner reconciliation.
 - [x] Save the implementation-ready plan and complete plan-only validation.
+- [x] Implement the complete direct-file/concurrent-session/idle-refresh path and subtract obsolete admission/timeout code.
+- [x] Update controlled consumers/tests/docs and pass focused/canonical portable checks and managed publishing.
+- [x] Complete implementation boundary review and any affected repairs/reproof.
+- [x] Prepare the validated local handoff and managed delivery; the containing task commit identifies its code.
+- [ ] Complete operator-native and actual-MCP acceptance on the changed deployed identity.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Current state / next action | Bypass |
 | --- | --- | --- |
-| Boundary review | **passed**, both focused lanes; source-only review and primary reconciliation below. | No competing plans, implementation by reviewers or extra broad review cycle. |
+| Boundary review | Planning and implementation reviews **passed**. Exact reviewed implementation tree and one comment-only finishing correction are recorded below. | No competing plans, implementation by reviewers or unrelated review campaign. |
 | Idle semantics | Defined explicitly as client inactivity, preserving the generic transport. Material default is P3; not yet executable proof. | No invented command completion or hidden fixed-lifetime cutoff. |
-| Windows proof | New behavior is not implemented/tested. Build performs portable proof, then operator deploys once and agent verifies through MCP. | No WSL Windows interop, manual debugger-output relay or fake native proof. |
+| Windows proof | Changed code and the existing operator test route are ready for deployment; native checks and actual-MCP acceptance are **not run**, pending operator copy/start and catalogue refresh. | No WSL Windows interop, manual debugger-output relay or fake native proof. |
 | Existing artifacts/settings | Preserve original dumps/results/token/endpoint and make existing saved settings readable without operator editing. Explicit configured resource limits are respected. | No cleanup, secret/profile mutation or legacy analysis dual path. |
+| Native PowerShell parser | **blocked**: WSL-native `pwsh` is absent. Changed launcher has been inspected; operator-native startup is required proof. | No installation or Windows interoperability fallback. |
 
-## Review and Validation
+## Planning Review and Validation
 
 Required independent read-only review of frozen Plan v1 against source tip
 `5f4f03c8eea1020dcd0afe1581bdb17e0e76d9ac`:
@@ -264,14 +275,67 @@ These clarify mechanisms/proof already in the plan; no architecture departure,
 new feature or material review invalidation. One owner reconciliation is complete;
 no max-confidence or additional review campaign. Source review is not runtime proof.
 
-**Decisions for Review:** P1–P5, especially the explicit client-inactivity meaning
+At planning handoff: **Decisions for Review:** P1–P5, especially client inactivity
 and resource defaults. **Human Decisions:** none required before implementation.
-**Planning blockers:** none. **Implementation/runtime validation:** not run.
+**Planning blockers:** none. Implementation/runtime checks were **not run** then.
 Plan-only scope/diff/conflict checks **passed**; product tests are **not applicable**.
 The containing plan-only task commit is the repository-required local handoff;
 no product, test, configuration, playbook or historical-plan file is changed.
 
-**Next primary action: build** this plan after the user's later implementation
-prompt, from the retained workspace. Preserve the raw bridge and scoped correction;
-do not restart discovery, restore old rejected tool designs or require per-dump
-operator work.
+## Implementation Evidence
+
+Implementation baseline: `8701203612374b16b18eb393656a65d345e52940`. Only the authorized
+non-product tool, matching tests, operating docs/AGENTS exception and this ledger change.
+No product/upstream, registration, external profile, source dump or old result mutation.
+
+- Subtraction completed first: removed inbox/import classes, old singleton owner and
+  obsolete inbox/single-admission tests; replaced the reached callers instead of
+  retaining an alternate inbox route. Existing persistent settings/results remain
+  readable at their actual boundaries.
+- Earliest two-session/same-file/close-isolation falsifier **passed**, 1/1, before
+  adding the expanded regression and native-proof finishing checks.
+- Focused `dotnet test tests/OpenCodeAvalonia.DumpMcp.Tests/OpenCodeAvalonia.DumpMcp.Tests.csproj --no-restore -m:1 --nologo`
+  **passed**, 112/112: distinct session/run IDs, temporal/renewal boundaries, preserved
+  and reopened state, concurrency/reservations, cancellation and input interruption,
+  read/forget lifetime, settings/legacy results, direct paths and schema/auth contracts.
+- Latest `bash scripts/run-fast-tests.sh` **passed**, 2,713 passed / 0 failed / 8
+  existing skips. Matching product slow-risk groups are **not applicable**.
+- `bash tools/OpenCodeAvalonia.DumpMcp/publish-portable.sh` and Bash syntax **passed**.
+  This is managed delivery, not Windows execution. Restamp after the local commit.
+- Native file sharing/final-path/junction semantics, 5-second test idle reap/reopen,
+  real blocked-write cleanup and direct/bridge Unicode checks are implemented in
+  the existing optional operator route but **not run** here. The report includes
+  its own fixture path so subsequent actual-MCP proof needs no manual path/output relay.
+
+### Implementation Boundary Review
+
+Owner proof preceded the frozen staged candidate tree
+`7cf033a09cac6f05c00824574eae6dea3e7ddf0b`, against baseline `870120361`.
+Both reviewers independently confirmed index/worktree identity; no writes ran
+during their review. Their findings are source evidence, not Windows acceptance.
+
+| Lane | Result | Primary disposition |
+| --- | --- | --- |
+| Direct-file/settings/authorization — `review-3f576c4458dc` | **passed**, no material findings; one obsolete `-ImportDump` launcher comment. | Corrected that comment to describe MCP path opening. No code/API change or new proof boundary; source inspection and docs hygiene cover it. |
+| Session/input/idle/output ownership — `review-114fe3a796b9` | **passed**, no material findings. | No repair needed. Windows-native/actual-MCP acceptance remains the explicit deployment checkpoint, not waived by this source review. |
+
+The owner's final consistency check also excluded cleanup-failed/closing records
+from the status cached count, asserted that fact in the existing cleanup-failure
+test, and synchronized the fixture's receipt update like the real producer.
+These are local metadata/test corrections, not a change to the reviewed ownership
+or path mechanism; no new broad review is needed. The exact cleanup-failure test
+**passed** 1/1, focused suite **passed** 112/112 and final canonical suite **passed**
+2,713/0 failed/8 existing skips after that correction. Final subtraction removed
+the unused inbox-root containment helper (no callers); the send-tool description
+now explicitly distinguishes its session ID from output IDs. These do not alter
+the execution mechanism; the focused build/schema suite covers the final delta.
+Restamp the delivery from
+the clean local handoff before copying; no executable change follows that commit.
+
+**Blockers:** native Windows/changed launcher/actual-MCP proof pending operator deployment.
+**Human Decisions:** none; the requested scope and defaults are implemented.
+
+**Next action:** one operator copy
+of the whole managed delivery (preserving state/token/settings/dumps) and
+`Test-Unicode.cmd` launch. Retrieve its report/build identity via MCP and exercise
+the new path/session tools after catalogue refresh. No per-dump operator work.

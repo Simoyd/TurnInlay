@@ -6,7 +6,7 @@ using System.Text.Json;
 namespace OpenCodeAvalonia.DumpMcp;
 
 internal sealed record WorkerRequest(string AnalyzerPath, string DumpPath,
-    string WorkingDirectory, string InitializationFile, string LogPath, int CleanupSeconds);
+    string WorkingDirectory, string InitializationFile, string LogPath, int CleanupSeconds, FileIdentity DumpIdentity);
 internal sealed record WorkerEvent(string Kind, string? Stream = null, string? Data = null,
     int? Pid = null, int? ExitCode = null, long PeakBytes = 0);
 
@@ -132,7 +132,8 @@ internal static class AnalyzerWorker
     internal static ProcessStartInfo CdbStart(WorkerRequest request)
     {
         var start = MinimalStart(request.AnalyzerPath, request.WorkingDirectory);
-        foreach (var path in new[] { request.DumpPath, request.InitializationFile, request.LogPath }) SafePaths.Check(path);
+        DumpLease.Normalize(request.DumpPath);
+        foreach (var path in new[] { request.InitializationFile, request.LogPath }) SafePaths.Check(path);
         foreach (var value in new[] { "-noshell", "-nosqm", "-sins", "-cf", request.InitializationFile,
                      "-logou", request.LogPath, "-z", request.DumpPath })
             start.ArgumentList.Add(value);
@@ -162,6 +163,9 @@ internal static class AnalyzerWorker
 
     internal static async Task<int> RunAnalyzer(WorkerRequest request, EventWriter writer, TextReader ownerInput)
     {
+        if (request.DumpIdentity is null) throw new BoundaryException("worker_protocol");
+        using var dump = DumpLease.Open(request.DumpPath, request.DumpIdentity);
+        request = request with { DumpPath = dump.Path };
         using var analyzer = new Process { StartInfo = CdbStart(request) };
         if (!analyzer.Start()) throw new BoundaryException("analyzer_start_failed");
         await writer.Write(new("analyzer_started", Pid: analyzer.Id));

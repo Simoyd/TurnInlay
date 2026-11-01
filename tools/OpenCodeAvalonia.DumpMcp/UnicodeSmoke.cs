@@ -12,7 +12,8 @@ public sealed record UnicodeObservation(string State, bool OutputComplete, bool 
     public string[] SosDiagnostics { get; init; } = [];
 }
 public sealed record UnicodeSmokeReport(string State, UnicodeObservation? Direct = null,
-    UnicodeObservation? Bridge = null, bool? SameStringRendering = null, string? Failure = null);
+    UnicodeObservation? Bridge = null, bool? SameStringRendering = null, string? Failure = null,
+    string? FixturePath = null, SessionSmokeReport? Sessions = null);
 
 internal static class UnicodeSmoke
 {
@@ -42,11 +43,12 @@ internal static class UnicodeSmoke
             var run = SafePaths.Child(root, Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(run);
             PrivateFiles.RequirePrivate(run);
-            // Separate test output/inbox: never consume or evict the user's retained results.
+            // Separate test output: never consume or evict the user's retained results.
             var state = Directory.CreateDirectory(SafePaths.Child(run, "state")).FullName;
-            var inbox = Directory.CreateDirectory(SafePaths.Child(run, "inbox")).FullName;
-            var test = config with { StateRoot = state, Inbox = inbox };
+            var test = config with { StateRoot = state };
             var bundle = await KnownValueFixture.Prepare(test);
+            var dump = SafePaths.Child(bundle, "dump café 漢字 😀.dmp");
+            File.Move(SafePaths.Child(bundle, "dump.dmp"), dump); // Test-owned path exercises native argument fidelity.
             var addresses = JsonSerializer.Deserialize<KnownValueFixture.StringAddress[]>(
                 File.ReadAllText(SafePaths.Child(bundle, "unicode-addresses.json")), JsonDefaults.Options)!;
             var commands = Commands(config.SosPath, addresses);
@@ -54,20 +56,19 @@ internal static class UnicodeSmoke
             File.WriteAllLines(script, commands, new UTF8Encoding(false));
 
             var directLog = SafePaths.Child(run, "direct.log");
-            await Direct(config, SafePaths.Child(bundle, "dump.dmp"), script, directLog, run);
+            await Direct(config, dump, script, directLog, run);
             var directText = File.ReadAllText(directLog, Encoding.Unicode);
             var direct = Observe("exited", true, directText);
 
             using var jobs = new JobService(test);
             await jobs.StartAsync(default);
-            var dump = jobs.ListDumps(null).Entries.Single().DumpId;
             var opened = jobs.Open(dump);
-            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(config.Limits.DeadlineSeconds));
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(KnownValueFixture.OperationSeconds));
             var text = new StringBuilder();
             ResultPage page;
             try
             {
-                foreach (var command in commands) await jobs.Send(opened.JobId, command, deadline.Token);
+                foreach (var command in commands) await jobs.Send(opened.SessionId, command, deadline.Token);
                 string? cursor = null;
                 do
                 {
@@ -80,7 +81,8 @@ internal static class UnicodeSmoke
             }
             finally { await jobs.StopAsync(default); }
             var bridge = Observe(page.Result.State, page.Result.OutputComplete, text.ToString());
-            Save(new("completed", direct, bridge, direct.StringLines.SequenceEqual(bridge.StringLines)));
+            var sessions = await SessionSmoke.Run(test, dump);
+            Save(new("completed", direct, bridge, direct.StringLines.SequenceEqual(bridge.StringLines), FixturePath: dump, Sessions: sessions));
             Console.WriteLine("unicode_test_completed; report available through server_status; no Unicode success inferred from exit zero");
         }
         catch (Exception ex)
@@ -138,7 +140,7 @@ internal static class UnicodeSmoke
         foreach (var value in new[] { "-noshell", "-nosqm", "-logou", log, "-cf", script, "-z", dump }) start.ArgumentList.Add(value);
         using var process = new Process { StartInfo = start };
         using var job = new WindowsJob();
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(config.Limits.DeadlineSeconds));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(KnownValueFixture.OperationSeconds));
         bool started = false, assigned = false;
         Task output = Task.CompletedTask, error = Task.CompletedTask;
         try

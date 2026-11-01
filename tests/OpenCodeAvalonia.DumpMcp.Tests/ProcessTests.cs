@@ -9,6 +9,13 @@ namespace OpenCodeAvalonia.DumpMcp.Tests;
 
 public sealed class ProcessTests
 {
+    private static WorkerRequest Request(TestWorkspace workspace, string executable, string name = "fixture.dmp")
+    {
+        var path = workspace.Dump(name);
+        using var lease = DumpLease.Open(path);
+        return new(executable, path, workspace.Root, Path.Combine(workspace.Root, "empty.ini"),
+            Path.Combine(workspace.Root, "cdb.log"), 5, lease.Identity);
+    }
     private sealed class Events : TextWriter
     {
         public override Encoding Encoding => Encoding.UTF8;
@@ -63,9 +70,8 @@ public sealed class ProcessTests
         using var events = new Events();
         using var input = new BlockingInput();
         using var synchronized = TextReader.Synchronized(input); // Like Console.In, even ReadLineAsync blocks synchronously.
-        var running = Task.Run(() => AnalyzerWorker.RunAnalyzer(new(executable,
-            Path.Combine(workspace.Root, "fixture.dmp"), workspace.Root,
-            Path.Combine(workspace.Root, "empty.ini"), Path.Combine(workspace.Root, "cdb.log"), 5), new(events), synchronized));
+        var request = Request(workspace, executable);
+        var running = Task.Run(() => AnalyzerWorker.RunAnalyzer(request, new(events), synchronized));
         Process? process = null;
         try
         {
@@ -111,8 +117,7 @@ public sealed class ProcessTests
         File.SetUnixFileMode(executable, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         using var events = new Events();
         using var controls = new Controls();
-        var running = AnalyzerWorker.RunAnalyzer(new(executable, Path.Combine(workspace.Root, "fixture.dmp"), workspace.Root,
-            Path.Combine(workspace.Root, "empty.ini"), Path.Combine(workspace.Root, "cdb.log"), 5), new(events), controls);
+        var running = AnalyzerWorker.RunAnalyzer(Request(workspace, executable), new(events), controls);
         Process? process = null;
         try
         {
@@ -203,7 +208,7 @@ public sealed class ProcessTests
         var dump = Path.Combine(workspace.Root, "dump with spaces.dmp");
         var ini = Path.Combine(workspace.Root, "empty.ini");
         var log = Path.Combine(workspace.Root, "cdb.log");
-        var start = AnalyzerWorker.CdbStart(new(typeof(Program).Assembly.Location, dump, workspace.Root, ini, log, 5));
+        var start = AnalyzerWorker.CdbStart(Request(workspace, typeof(Program).Assembly.Location, "dump with spaces.dmp"));
         Assert.Equal(new[] { "-noshell", "-nosqm", "-sins", "-cf", ini, "-logou", log, "-z", dump }, start.ArgumentList);
         Assert.DoesNotContain("INIT", start.Environment.Keys);
         Assert.DoesNotContain(start.Environment.Keys, key => key.StartsWith("_NT_", StringComparison.Ordinal));
@@ -221,8 +226,7 @@ public sealed class ProcessTests
         File.SetUnixFileMode(executable, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         using var events = new Events();
         using var input = new Controls();
-        var running = AnalyzerWorker.RunAnalyzer(new(executable, Path.Combine(workspace.Root, "a.dmp"), workspace.Root,
-            Path.Combine(workspace.Root, "empty.ini"), Path.Combine(workspace.Root, "cdb.log"), 5), new(events), input);
+        var running = AnalyzerWorker.RunAnalyzer(Request(workspace, executable, "a.dmp"), new(events), input);
         try
         {
             await events.Until(e => e.Kind == "analyzer_started");

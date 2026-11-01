@@ -18,22 +18,26 @@ Use the tools advertised by the connected client; it may prefix these server nam
 | Tool | Contract |
 | --- | --- |
 | `server_status()` | Read readiness, versions, default SOS path, active limits, admission state and retained result IDs. `installed_not_verified` permits attempting analysis; it is not a request to run a test suite first. |
-| `list_dumps(cursor?)` | Discover completed operator-imported bundles. Follow `nextCursor` to see further entries; use the returned opaque `dumpId`, not a filesystem path. |
-| `open_dump(dumpId)` | Start one owned CDB process and return `jobId` promptly. No automatic SOS load, analysis or quit. |
-| `send_command(jobId, text)` | Write text plus Enter. Multiline input is allowed; debugger state remains in that process. Acknowledges **writing**, not execution or success. |
-| `read_output(jobId, cursor?)` | Read one bounded output page plus process state, exit/capture facts and a continuation cursor. Does not rerun or extend the job. |
-| `close_dump(jobId)` | Cancel/terminate the named owned debugger, including a busy command, and wait for reap/drain. Completed output remains readable. |
+| `open_dump(path, name?)` | Open an existing Windows-local file directly, without import. Return independent `sessionId` and output `jobId` promptly. Multiple sessions may open the same file; optional names are labels, not replacement keys. No automatic SOS load, analysis or quit. |
+| `list_sessions(cursor?)` | Page active/cached session IDs, labels, states and current output IDs. Follow `nextCursor`; this is not a filesystem browser and does not renew idle leases. |
+| `send_command(sessionId, text)` | Write text plus Enter to that active session. Multiline input is allowed. Acknowledges **writing**, not execution or success; never silently reopens a cached session. |
+| `read_output(jobId, cursor?)` | Read one bounded output page and process/capture facts for that particular run. Current live-run reads renew its session's idle lease; historical reads do not. Never redirects old output to a replacement run. |
+| `refresh_session(sessionId)` | Return `preserved` with the same live run, or reopen the unchanged cached file and return `reopened` with a new `jobId`. Reopened debugger state is lost; commands are never replayed. |
+| `close_dump(sessionId)` | Cancel/reap only that session's analyzer and forget its cached file reference. Also closes cached sessions; retained output and the source file remain. |
 | `forget_result(jobId)` | Explicitly dispose completed service-owned output/receipt only. Does not delete dumps, active jobs, shared caches or downstream copies. |
 
 ### Session lifecycle, independent of the investigation
 
-1. Check status/discovery as needed to identify the intended dump and available
-   capacity. If the server is unavailable or the dump has not been imported, use
-   the operator setup route below; MCP does not start the server or capture a user
-   process. A stored Unicode-test report is evidence, not an admission gate.
-2. Open the dump and keep its `jobId` for the investigation. Send commands and read
-   their output in that same session; don't open a new process for every command.
-   Thread selection, loaded extensions, symbols and pseudo-registers persist there.
+1. Use the existing Windows dump path from the task context, for example
+   `C:\captures\application.dmp`. The agent sends it to `open_dump`; the operator
+   does not pass it to the server or prepare an inbox. MCP does not search the
+   filesystem, start the server or capture a user process. Check status/capacity
+   as needed; a stored test report is evidence, not an admission gate.
+2. Keep both returned IDs: **`sessionId` controls the debugger; `jobId` selects
+   that run's output**. Send/read repeatedly in that session, not a new process
+   for every command. Thread selection, extensions, symbols and pseudo-registers
+   persist while that analyzer survives. Other agents get independent sessions,
+   including when they supply the same path or display name.
 3. Start reading with no cursor, then pass each returned `nextCursor` back with
    the same `jobId`. Keep discovery and output cursors separate. While the process
    is running, an empty page can retain a cursor: read later from that cursor.
@@ -41,13 +45,19 @@ Use the tools advertised by the connected client; it may prefix these server nam
    Judge command results from the debugger output; the bridge supplies no per-command
    completion marker or semantic-success classifier. A debugger syntax/analysis
    error need not end the session; correct the command or pursue another approach.
-4. When finished, send native `q` for graceful exit, or call `close_dump` to cancel.
+   A transport failure after writing starts is different: the affected run is stopped
+   (`input_failed`) so a later command cannot complete a partial input line. No replay
+   occurs; explicit refresh reopens with lost debugger state. Cancelling a queued
+   request before it writes does not end the session.
+4. When finished, call `close_dump(sessionId)` to retire the session. Native `q`
+   gracefully ends the analyzer but leaves a cached reference until explicit close.
    For the complete captured result, continue reading until the process is terminal
    and `nextCursor` is null. Neither close nor read forgets the result. An interrupted
    capture can remain useful evidence, but is not a completed command result.
 
-Only one debugger may be active. `busy` is not permission to close somebody else's
-session. When retained output fills capacity, explicitly forget only completed
+Manage the session IDs returned for your investigation, not another agent's sessions.
+When session capacity fills, close your own finished/cached sessions. When retained
+output fills capacity, explicitly forget only completed
 results whose disposal is authorized; do not sweep earlier evidence. Cleanup or
 unclassified-retention failures require operator attention, not repeated opens.
 
@@ -56,6 +66,30 @@ facts, not successful SOS semantics or correctness of every displayed value.
 Primary text is `cdb-log/utf16le-bom`. Stdout/stderr diagnostics are separately
 labelled unknown-encoding raw hex, not additional decoded text. Malformed final
 bytes stay visible; a missing/corrupt log is incomplete capture.
+
+### Idle caching and refresh
+
+There is **no fixed total session lifetime**. After 15 minutes without successful
+send, refresh or current live-output reads, the server terminates/reaps the analyzer
+and releases the source-file lease. It keeps the session ID and original file
+reference cached in memory. List/status and old-output reads do not renew this lease;
+autonomous debugger output does not keep an abandoned session alive.
+
+Normal output reads keep long investigations alive. A command left unattended for
+15 minutes can be cancelled even if CDB was still executing: `idle_expired` is client
+inactivity, not a claim of command completion. To resume a cached session, explicitly
+refresh it and use the returned new `jobId`. `reopened` does not restore extensions,
+symbols, selected threads or pseudo-registers. Re-establish whatever the investigation
+needs; no commands are replayed. Changed/missing source files fail refresh without
+substitution. Cache refers to the path supplied to `open_dump`, not another target
+selected later through raw debugger commands. Server restart loses session caches,
+but previously retained output remains independently readable by `jobId`.
+
+Paths may be ordinary or extended-DOS Windows-local file paths, including local
+link/junction aliases. Sources need no private-inbox ACL, extension or size gate;
+they must be readable and available for an immutable read-sharing lease. Network
+shares, actual device targets and alternate streams are not supported by this
+local-file route. CDB still determines dump-format/runtime support.
 
 ## Optional debugging guidance
 
@@ -144,7 +178,7 @@ paths, and symbols; they are not validated against a bespoke analysis catalogue.
 No automatic symbol downloads or startup analysis are injected by the bridge.
 
 Windows execution remains operator-native or authorized offline MCP use, never
-WSL Windows-executable interoperability. Starting the server, importing dumps,
+WSL Windows-executable interoperability. Starting the server,
 installing tools or changing pairing/firewall/profile settings is not an implicit
 side effect of an agent's analysis request. Existing scoped authorization governs
 those operations; this guide does not expand it.
@@ -154,10 +188,12 @@ Forget deletes only the Windows service copy, not downstream copies or shared ca
 Use trusted own-application dumps. Earlier SOS status reported DAC signature
 verification disabled; the bridge makes no contrary guarantee.
 
-Use `server_status().limits` for active values. Current defaults: one active debugger,
-**600 seconds absolute lifetime from open**, not extended by sends/reads; 5-second
-cleanup; 64 MiB combined retained log/stdout/stderr per session; eight retained
-results/512 MiB; 2,048-scalar output pages and 16-entry discovery pages. The 100-ms
+Use `server_status().limits` for active values. Current defaults: **8 active/cached
+session records**, **900 seconds client inactivity**, 5-second cleanup, 64 MiB combined
+retained log/stdout/stderr per run, **16 retained runs/512 MiB**, 2,048-scalar output
+pages and 16-entry session pages. Admission reserves each active run's full output
+allowance, so eight records is not a promise of eight live runs beside old results.
+Explicit operator-configured limits remain respected. The 100-ms
 log-growth check is a fuse, not a hard disk quota; there is no RAM ceiling. Reads
 do not resume terminated sessions. No automatic eviction/retry/resume; cleanup
 failure closes admission and preserves evidence, and unknown files are never swept.
@@ -172,33 +208,34 @@ Windows-native start from the managed delivery, as the same ordinary user, is:
 ```
 
 When updating, stop the old server and copy the **whole** managed delivery outside
-the state directory. Preserve the existing endpoint, token, settings and inbox:
+the state directory. Preserve the existing endpoint, token, settings and dumps:
 
 - `%LOCALAPPDATA%\OpenCodeAvalonia\DumpMcp\state` — includes `bearer-token` and `server.json`.
-- `%LOCALAPPDATA%\OpenCodeAvalonia\DumpMcp\inbox` — completed imported dumps.
+- Previously imported inbox files, if present, are just existing dump files now;
+  their paths can be opened directly. No files are moved or deleted during upgrade.
 
 A custom `-StateRoot` keeps using that location. Existing project registration and
 the private Linux token are not changed. Never paste tokens into chat.
+Existing saved `inbox` and `limits.deadlineSeconds` fields are accepted but ignored;
+the old directory need not exist. Settings are not rewritten and no manual migration
+is required. A schema-changing upgrade may require reconnecting/reloading the MCP
+client catalogue once, not restarting for each new dump.
 The starter expects installed x64 .NET 10 SDK and x64 Debugging Tools for Windows
 (CDB). SOS is caller-loaded when needed, normally at `%USERPROFILE%\.dotnet\sos\sos.dll`;
 there is no required SOS version. Keep tools beside their dependencies.
 `-CdbPath "C:\...\cdb.exe"` selects a nonstandard installed toolset. The starter
 does not install dependencies or change machine PATH, firewall rules or system policy.
 
-To import a saved dump while starting:
+There are no `-ImportDump`/`-Inbox` startup options and no `list_dumps`/dump-ID opening
+overload. Normal startup takes no dump argument. No live user-process capture is
+exposed through MCP.
 
-```powershell
-.\Start-DumpMcp.cmd -ImportDump "C:\captures\application.dmp"
-```
-
-Import copies the source into a completed private bundle; it never moves/deletes
-the original. No live user-process capture is exposed through MCP.
-
-### Optional operator Unicode comparison
+### Optional operator transport checks
 
 Use `.\Test-Unicode.cmd` when deliberately checking a tool/deployment change or a
 suspected output regression—not before every investigation. It captures only its
-own known-string child, runs the same commands directly and via the bridge, then
+own known-string child, runs the same Unicode commands directly and via the bridge,
+checks concurrent sessions/idle refresh/native ownership on that fixture, then
 starts the server. Keep the console open; agents retrieve `unicodeTest` through
 `server_status`, without asking the operator to paste debugger output.
 
@@ -206,7 +243,13 @@ The test uses separate private `state\unicode-tests` storage, does not consume
 normal result slots and does not delete earlier evidence. Its report is
 `state\unicode-test.json`; raw logs stay private. A reported test failure does not
 prevent management-server startup. Both routes use the existing execution/cleanup
-budgets. Compare actual SOS identity/initialization diagnostics, literal `String:`
+budgets. `unicodeTest.fixturePath` identifies only that test-owned dump for subsequent
+actual-MCP checks. `unicodeTest.sessions` reports native session checks and their
+**test-only 5-second idle lease**; it does not change the normal 900-second policy.
+The checks cover same-file isolation, Unicode/space paths, local junction resolution,
+write denial while leased, idle reap/reopen, blocked-input cancellation and unchanged
+source bytes. A failed session check is not overall transport success even if the
+Unicode comparison finished. Compare actual SOS diagnostics, literal `String:`
 lines and native Unicode observations: `sameStringRendering=true` can mean both
 SOS values were blank, not that SOS rendered Unicode successfully.
 
@@ -222,9 +265,9 @@ bash tools/OpenCodeAvalonia.DumpMcp/publish-portable.sh
 
 Run from the assigned WSL task worktree. Delivery is `artifacts/dump-mcp/delivery/`;
 this guide is copied as its `README.md`. WSL never launches Windows executables.
-The completed repository record `plans/2026-07-16-windows-dump-analysis-mcp-plan.md`
-holds acceptance history: actual-MCP state/error/multiline/paging/exit/cancellation
-checks passed, and the corrected paired comparison passed on deployed `b31f3bb63`.
-That is not exhaustive command/runtime or non-ASCII command-input proof. Historical
+The active record `plans/2026-10-31-dump-mcp-path-sessions-plan.md` owns this correction
+and its current proof/remaining operator checkpoint. The completed July record
+holds the old single-session transport acceptance; it does not prove this changed
+file/session owner. Neither is exhaustive command/runtime or non-ASCII input proof. Historical
 test recipes and version observations are evidence, not an analysis checklist or
 an installation pin. Use the installed debugger's capabilities for the current task.

@@ -25,6 +25,7 @@ internal sealed class KnownValues
 
 internal static class KnownValueFixture
 {
+    internal const int OperationSeconds = 600; // Bounded operator test/capture, not a live-session deadline.
     internal sealed record StringAddress(string Object, string Characters, int Length);
     private static KnownValues? root;
     private sealed record CaptureRequest(string Bundle, string Work, int CleanupSeconds);
@@ -60,7 +61,7 @@ internal static class KnownValueFixture
     internal static async Task<string> Prepare(ServerConfiguration configuration)
     {
         configuration.Validate();
-        var bundle = SafePaths.Child(configuration.Inbox, Guid.NewGuid().ToString("N"));
+        var bundle = SafePaths.Child(Path.Combine(configuration.StateRoot, "fixtures"), Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(bundle);
         PrivateFiles.RequirePrivate(bundle);
         var work = SafePaths.Child(Path.Combine(configuration.StateRoot, "scratch"), Guid.NewGuid().ToString("N"));
@@ -74,7 +75,7 @@ internal static class KnownValueFixture
         using var helper = new Process { StartInfo = AnalyzerWorker.ManagedChildStart(work, "--fixture-capture-worker") };
         bool started = false, assigned = false;
         Task drain = Task.CompletedTask, errors = Task.CompletedTask;
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(configuration.Limits.DeadlineSeconds));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(OperationSeconds));
         try
         {
             started = helper.Start();
@@ -104,11 +105,7 @@ internal static class KnownValueFixture
                 catch { throw new BoundaryException("fixture_cleanup_failed_incomplete_bundle_retained"); }
             }
         }
-        // Only the outer owner publishes readiness, after every capture writer/target is reaped.
-        using var ready = new FileStream(SafePaths.Child(bundle, "ready.json"), FileMode.CreateNew, FileAccess.Write, FileShare.None);
-        JsonSerializer.Serialize(ready, new BundleManifest(true, "dump.dmp", "Phase 1B known-value fixture",
-            CaptureContext: "Owned C# fixture v1; expected-values.json in private bundle; Windows Unicode proof not run"), JsonDefaults.Options);
-        ready.Flush(true);
+        // Return only after every capture writer/target is reaped. No inbox manifest needed.
         return bundle;
     }
 

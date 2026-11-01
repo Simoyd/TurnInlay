@@ -2,8 +2,6 @@
 [CmdletBinding()]
 param(
     [string]$StateRoot = (Join-Path $env:LOCALAPPDATA 'OpenCodeAvalonia\DumpMcp\state'),
-    [string]$Inbox = (Join-Path $env:LOCALAPPDATA 'OpenCodeAvalonia\DumpMcp\inbox'),
-    [string]$ImportDump,
     [switch]$PrepareFixture,
     [switch]$TestUnicode,
     [string]$CdbPath,
@@ -81,20 +79,15 @@ $existingConfiguration = Test-Path -LiteralPath $configPath
 if ($existingConfiguration) {
     $saved = [IO.File]::ReadAllText($configPath) | ConvertFrom-Json
     if (-not $StateRoot.Equals((Assert-LocalPath $saved.stateRoot), [StringComparison]::OrdinalIgnoreCase)) { throw 'Existing configuration state root differs; not rewritten.' }
-    foreach ($setting in @('Inbox', 'BindAddress', 'AllowedPeer', 'Port')) {
+    foreach ($setting in @('BindAddress', 'AllowedPeer', 'Port')) {
         if ($PSBoundParameters.ContainsKey($setting) -and [string](Get-Variable -Name $setting -ValueOnly) -ne [string]$saved.$setting) {
-            throw 'An explicit endpoint/inbox option differs from existing configuration. Normal delivery preserves configuration; no rewrite performed.'
+            throw 'An explicit endpoint option differs from existing configuration. Normal delivery preserves configuration; no rewrite performed.'
         }
     }
-    $Inbox = $saved.inbox
     $BindAddress = $saved.bindAddress
     $AllowedPeer = $saved.allowedPeer
     $Port = $saved.port
 }
-$Inbox = Ensure-PrivateDirectory $Inbox
-if ($StateRoot.Equals($Inbox, [StringComparison]::OrdinalIgnoreCase) -or
-    $StateRoot.StartsWith($Inbox + '\', [StringComparison]::OrdinalIgnoreCase) -or
-    $Inbox.StartsWith($StateRoot + '\', [StringComparison]::OrdinalIgnoreCase)) { throw 'Inbox and service state must be separate roots.' }
 $bind = [Net.IPAddress]::Parse($BindAddress)
 $peer = [Net.IPAddress]::Parse($AllowedPeer)
 if ($bind.Equals([Net.IPAddress]::Any) -or $bind.Equals([Net.IPAddress]::IPv6Any) -or
@@ -158,7 +151,7 @@ try {
     $token = [IO.File]::ReadAllText($tokenFile).Trim()
     if ($token -notmatch '^[a-f0-9]{64}$') { throw 'Invalid private pairing token; refusing silent replacement.' }
     if (-not $existingConfiguration) {
-        $configuration = @{ bindAddress = $bind.ToString(); port = $Port; allowedPeer = $peer.ToString(); inbox = $Inbox; stateRoot = $StateRoot }
+        $configuration = @{ bindAddress = $bind.ToString(); port = $Port; allowedPeer = $peer.ToString(); stateRoot = $StateRoot }
         [IO.File]::WriteAllText($configPath, ($configuration | ConvertTo-Json))
     }
 
@@ -180,11 +173,6 @@ try {
     Write-Host 'Starting generic CDB command bridge. Commands are forwarded as text; this is not a read-only sandbox.'
 } finally {
     $ownership.Dispose()
-}
-if ($ImportDump) {
-    $ImportDump = Assert-LocalPath $ImportDump
-    & $dotnet (Join-Path $server 'OpenCodeAvalonia.DumpMcp.dll') --config $configPath --import-dump $ImportDump
-    if ($LASTEXITCODE -ne 0) { throw 'Dump import failed; source was not moved or deleted. No analyzer was started.' }
 }
 if ($PrepareFixture) {
     & $dotnet (Join-Path $server 'OpenCodeAvalonia.DumpMcp.dll') --config $configPath --prepare-fixture

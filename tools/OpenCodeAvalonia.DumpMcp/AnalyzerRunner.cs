@@ -16,8 +16,10 @@ internal interface IAnalyzerExecution
 {
     AnalyzerIdentity Identity { get; }
     Task InitializeAsync(CancellationToken cancellation);
-    Task RunAsync(DumpLease dump, StoredResult result, Action<TextWriter> inputConnected, CancellationToken cancellation, Action outputLimitReached);
+    Task RunAsync(DumpLease dump, StoredResult result, Action<AnalyzerInput> inputConnected, CancellationToken cancellation, Action outputLimitReached);
 }
+
+internal sealed record AnalyzerInput(TextWriter Writer, Func<bool> IsAlive);
 
 internal sealed class AnalyzerRunner(ServerConfiguration config) : IAnalyzerExecution
 {
@@ -43,7 +45,7 @@ internal sealed class AnalyzerRunner(ServerConfiguration config) : IAnalyzerExec
         return Task.CompletedTask;
     }
 
-    public async Task RunAsync(DumpLease dump, StoredResult result, Action<TextWriter> inputConnected,
+    public async Task RunAsync(DumpLease dump, StoredResult result, Action<AnalyzerInput> inputConnected,
         CancellationToken cancellation, Action outputLimitReached)
     {
         ValidateInstallation();
@@ -53,15 +55,14 @@ internal sealed class AnalyzerRunner(ServerConfiguration config) : IAnalyzerExec
         var initialization = SafePaths.Child(work, "empty.ini");
         using (File.Open(initialization, FileMode.CreateNew, FileAccess.Write, FileShare.Read)) { }
         var request = new WorkerRequest(config.AnalyzerPath, dump.Path, work,
-            initialization, result.LogPath, config.Limits.CleanupSeconds);
+            initialization, result.LogPath, config.Limits.CleanupSeconds, dump.Identity);
         await Invoke(request, result, inputConnected, cancellation, outputLimitReached);
     }
 
-    private async Task Invoke(WorkerRequest request, StoredResult result, Action<TextWriter> inputConnected,
+    private async Task Invoke(WorkerRequest request, StoredResult result, Action<AnalyzerInput> inputConnected,
         CancellationToken cancellation, Action outputLimitReached)
     {
         using var worker = await OwnedWorker.Start(request, cancellation);
-        inputConnected(worker.Process.StandardInput);
         Process? analyzer = null;
         var processGate = new object();
         int? analyzerExit = null;
@@ -79,6 +80,7 @@ internal sealed class AnalyzerRunner(ServerConfiguration config) : IAnalyzerExec
                         try { analyzer = Process.GetProcessById(value.Pid!.Value); _ = analyzer.SafeHandle; }
                         catch (ArgumentException) { /* Fast failed startup may already be gone. */ }
                     }
+                    inputConnected(new(worker.Process.StandardInput, IsAlive));
                 }
                 else if (value.Kind == "output")
                 {
@@ -145,6 +147,7 @@ internal sealed class AnalyzerRunner(ServerConfiguration config) : IAnalyzerExec
                     }
                     catch { cleanupFailed = true; }
                     analyzer.Dispose();
+                    analyzer = null;
                 }
             }
             lock (result.Sync) result.Receipt.Invocations.Add(new("cdb-session", analyzerExit,
@@ -202,11 +205,18 @@ internal sealed class AnalyzerRunner(ServerConfiguration config) : IAnalyzerExec
                             // come only from SOS eeversion / CDB lmvm output retained in the log.
                             var version = module.FileVersionInfo.ProductVersion;
                             lock (result.Sync) result.Receipt.AnalyzerRuntime = version;
-                            Volatile.Write(ref identity, Identity with { ActualRuntime = version });
                         }
                     }
                 }
                 catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { }
+            }
+        }
+        bool IsAlive()
+        {
+            lock (processGate)
+            {
+                try { return analyzer is not null && !analyzer.HasExited && !worker.Process.HasExited; }
+                catch (InvalidOperationException) { return false; }
             }
         }
     }

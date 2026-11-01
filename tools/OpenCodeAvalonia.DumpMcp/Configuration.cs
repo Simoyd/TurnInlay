@@ -3,16 +3,18 @@ using System.Net.NetworkInformation;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace OpenCodeAvalonia.DumpMcp;
 
 public sealed record Limits
 {
-    public int DeadlineSeconds { get; init; } = 600;
+    public int IdleSeconds { get; init; } = 900;
+    public int MaxSessions { get; init; } = 8;
     public int CleanupSeconds { get; init; } = 5;
     public long OutputBytes { get; init; } = 64L * 1024 * 1024;
-    public int RetainedResults { get; init; } = 8;
+    public int RetainedResults { get; init; } = 16;
     public long RetainedBytes { get; init; } = 512L * 1024 * 1024;
     // Supplementary Unicode can serialize as twelve ASCII bytes per scalar. Leave room for
     // the fixed probe receipt under the current client's 50 KiB decoded-text default.
@@ -21,7 +23,7 @@ public sealed record Limits
 
     public void Validate()
     {
-        if (DeadlineSeconds <= 0 || CleanupSeconds <= 0 || OutputBytes <= 0 ||
+        if (IdleSeconds <= 0 || MaxSessions <= 0 || CleanupSeconds <= 0 || OutputBytes <= 0 ||
             RetainedResults <= 0 || RetainedBytes < OutputBytes || PageScalars is < 2 or > 2048 ||
             DiscoveryEntries is <= 0 or > 16)
             throw new BoundaryException("invalid_limits");
@@ -33,7 +35,6 @@ public sealed record ServerConfiguration
     public required string BindAddress { get; init; }
     public int Port { get; init; } = 47831;
     public required string AllowedPeer { get; init; }
-    public required string Inbox { get; init; }
     public required string StateRoot { get; init; }
     public Limits Limits { get; init; } = new();
     // Supplied by the Windows operator starter, never by an MCP request or a backend selector.
@@ -50,7 +51,18 @@ public sealed record ServerConfiguration
     {
         SafePaths.Check(file);
         if (new FileInfo(file).Length > 16 * 1024) throw new BoundaryException("invalid_configuration");
-        var config = JsonSerializer.Deserialize<ServerConfiguration>(File.ReadAllText(file), JsonDefaults.Options)
+        // Accept only these retired fields at the persisted settings boundary. Do not
+        // loosen the shared strict receipt/worker decoder or rewrite the operator's file.
+        var settings = JsonNode.Parse(File.ReadAllText(file)) as JsonObject
+            ?? throw new BoundaryException("invalid_configuration");
+        foreach (var property in settings.ToArray())
+        {
+            if (property.Key.Equals("inbox", StringComparison.OrdinalIgnoreCase)) settings.Remove(property.Key);
+            if (property.Key.Equals("limits", StringComparison.OrdinalIgnoreCase) && property.Value is JsonObject limits)
+                foreach (var limit in limits.ToArray())
+                    if (limit.Key.Equals("deadlineSeconds", StringComparison.OrdinalIgnoreCase)) limits.Remove(limit.Key);
+        }
+        var config = settings.Deserialize<ServerConfiguration>(JsonDefaults.Options)
             ?? throw new BoundaryException("invalid_configuration");
         config.Validate();
         return config;
@@ -66,12 +78,9 @@ public sealed record ServerConfiguration
         if (!IPAddress.IsLoopback(bind) && !NetworkInterface.GetAllNetworkInterfaces()
                 .SelectMany(n => n.GetIPProperties().UnicastAddresses).Any(a => a.Address.Equals(bind)))
             throw new BoundaryException("bind_address_not_local");
-        SafePaths.Check(Inbox);
         SafePaths.Check(StateRoot);
-        if (!Directory.Exists(Inbox) || !Directory.Exists(StateRoot) ||
-            SafePaths.IsWithin(Inbox, StateRoot) || SafePaths.IsWithin(StateRoot, Inbox))
+        if (!Directory.Exists(StateRoot))
             throw new BoundaryException("invalid_roots");
-        PrivateFiles.RequirePrivate(Inbox);
         PrivateFiles.RequirePrivate(StateRoot);
     }
 }
@@ -122,10 +131,6 @@ public static class RequestBoundary
 
 public static class SafePaths
 {
-    public static bool IsWithin(string path, string root) =>
-        string.Equals(Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar), Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase) ||
-        Path.GetFullPath(path).StartsWith(Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
-
     public static void Check(string path)
     {
         if (!Path.IsPathFullyQualified(path) || path.StartsWith("\\\\", StringComparison.Ordinal) ||

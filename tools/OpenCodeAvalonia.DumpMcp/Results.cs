@@ -397,8 +397,17 @@ public sealed class ResultStore : IDisposable
     public StoredResult Create(string recipe)
     {
         if (UnclassifiedRetainedFiles) throw new BoundaryException("unclassified_retained_results_operator_review_required");
-        if (results.Count >= config.Limits.RetainedResults || results.Values.Sum(r => r.Snapshot().CapturedBytes) > config.Limits.RetainedBytes - config.Limits.OutputBytes)
+        if (results.Count >= config.Limits.RetainedResults)
             throw new BoundaryException("result_capacity_forget_completed_result");
+        // Reserve each live writer's entire allowance, not just the bytes written so far.
+        // JobService serializes creation and terminal publication under its registry gate.
+        var available = config.Limits.RetainedBytes - config.Limits.OutputBytes;
+        foreach (var receipt in Inventory())
+        {
+            var charge = receipt.State == "running" ? config.Limits.OutputBytes : receipt.CapturedBytes;
+            if (charge > available) throw new BoundaryException("result_capacity_forget_completed_result");
+            available -= charge;
+        }
         var id = Guid.NewGuid().ToString("N");
         StoredResult result;
         try { result = new StoredResult(SafePaths.Child(config.ResultsRoot, id), new()
