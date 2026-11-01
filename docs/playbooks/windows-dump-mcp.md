@@ -6,12 +6,18 @@ and the standard per-user SOS installation. No custom native build, ClrMD analys
 interactive prompt protocol or fallback analyzer exists. The seven MCP request
 shapes and existing connection remain unchanged.
 
-**Windows Phase 1B analysis is not yet accepted.** Startup/file checks passed and
-the premature SOS module gate is removed. The next real attempt exposed quoted
-`.load` path corruption, missing `PROGRAMFILES`, and a helper blocked on console
-input after CDB quit. Those wrapper issues are now corrected; the Windows retest
-must still prove the selected SOS and Unicode/exception output. The previous lookup
-used SDK SOS, not the intended installation, and is not accepted proof.
+**Windows Phase 1B verdict: partial; Unicode fidelity failed.** Deployed build
+`03fa62373` now loads the intended per-user SOS, hosts it successfully, finds the
+synthetic fixture and exits both analyzer/helper cleanly. However, a known nonempty
+Unicode string renders with a blank `String:` value in both the CDB Unicode log and
+raw stdout; its exception renders a blank `Message:` too. The text is missing before
+our byte paging, not recoverable by changing the page decoder. A native SOS
+wide-to-narrow formatting failure is a source-supported hypothesis, not a proven
+precise cause. The bridge is not accepted for faithful Unicode inspection.
+
+The current evidence update changes no code and needs no new copy, restart, install,
+or fixture capture. Further route selection needs direction under the active plan's
+partial/fail gate; no native fork, SDK rewrite or silent output fallback is authorized.
 Historical Phase 1 dotnet-dump inspection,
 cancellation and retention proof remains in Git at `ffce3e523`; its non-ASCII
 console loss remains a **failed** fidelity result, not repaired evidence. Existing
@@ -218,7 +224,14 @@ background task in the one-shot helper, ending on EOF or helper exit. A live own
 does not have to close stdin for a completed analyzer to finish. Cancellation still
 uses the existing Job Object and reap/drain path, not a retry or longer deadline.
 
-### Current translations — source checked, Windows execution not run
+### Current translations — partial Windows coverage
+
+On B11, the synthetic `ObjectsByType` lookup and `Object` field-reference display
+passed. `Object` string-value fidelity and `Exception` message fidelity failed;
+exception type and a fixture stack frame were visible. Setup's runtime-version and
+SOS-status output was also observed. Other operations/options and the remaining
+long-output, original-dump and interruption matrix are **not run** on this build
+after the decisive fidelity failure. The mappings below are not a full-coverage claim.
 
 | Operation | Stock command |
 | --- | --- |
@@ -299,9 +312,12 @@ Use trusted own-application dumps/DACs only. This ordinary-user analyzer is **no
 malicious-dump sandbox**. No agent-selectable filesystem API exists, but the
 trusted native analyzer can resolve dependencies from local runtime/module paths.
 Fixed public Microsoft symbol lookup may disclose module/symbol identifiers; this
-is offline captured-process analysis, not an air-gap guarantee. DAC signature
-verification stays enabled; no arbitrary symbol endpoint or inherited diagnostic
-extension/startup hook is admitted.
+is offline captured-process analysis, not an air-gap guarantee. Actual B11 SOS
+status reports **DAC signature verification disabled**; the earlier assertion that
+it stayed enabled was incorrect. The bridge does not claim to enable or verify that
+setting. This was not established as a cause of the string failure and does not
+expand support to untrusted dumps. No arbitrary symbol endpoint or inherited
+diagnostic extension/startup hook is admitted through the request surface.
 
 CDB starts directly with `ArgumentList`, `-noshell -nosqm -sins`, an explicit empty
 `-cf` file, private working/home/temp directories, cleared ambient `INIT`/`_NT_*`
@@ -358,12 +374,14 @@ Windows Job Objects or analyzer correctness. Native PowerShell parsing is blocke
 when `pwsh` is absent; never install it or fall back to Windows interop in WSL.
 Exact run results and outstanding proof are recorded in the dated Phase 1B plan.
 
-After local implementation handoff, the operator starts this delivery on Windows with the same
-saved endpoint/token/inbox. Then the agent can use the existing authenticated MCP
-connection to compare known-value strings/exception/long output with the raw CDB
-log, review `.chain`/versions, repeat representative saved-dump inspections, and test
-cancellation/timeout/output caps/owner loss. Do not call the old deployed server and
-describe its output as evidence for this candidate. No live Phase 1B result is
-claimed here. If stock CDB/SOS loses needed text, name the failed layer and obtain
-direction; do not revive a native fork or ClrMD replacement. Final-phase design
-depends on actual trial evidence.
+The current server can stay running at `03fa62373`; installation and the observed
+wrapper failures are resolved. The latest synthetic exception result remains
+retained alongside the seven original P1 results, so a subsequent admitted job
+requires explicitly forgetting an owned completed result. Original dumps/settings
+are untouched; no automatic eviction occurs.
+
+The observed string/exception fidelity failure triggers the existing stop gate.
+A possible next investigation is a stock CDB Unicode-inspection command route, but
+no such alternate route has yet been tested or added. Obtain direction before
+changing the command surface; do not revive a native fork or ClrMD replacement.
+Remaining unrun checks are not waived or represented as passed by the partial result.
