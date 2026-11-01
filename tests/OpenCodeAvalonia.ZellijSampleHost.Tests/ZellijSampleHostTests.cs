@@ -70,7 +70,7 @@ public sealed partial class ZellijSampleHostTests
             "abcdef1234567890",
             "local-alpha",
             "win-x64",
-            "1.18.31-avalonia.dev");
+            "1.18.35-avalonia.dev");
         ZellijSampleHostPackageManifest.Write(Path.Combine(appBase.Path, ZellijSampleHostPackageManifest.FileName), manifest);
 
         var settings = ZellijSampleHostSettings.FromArgs([], "C:\\current", appData.Path, appBase.Path);
@@ -212,7 +212,7 @@ public sealed partial class ZellijSampleHostTests
                 "abcdef1234567890",
                 "local-alpha",
                 "win-x64",
-                "1.18.31-avalonia.dev"));
+                "1.18.35-avalonia.dev"));
         var original = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT");
         try
         {
