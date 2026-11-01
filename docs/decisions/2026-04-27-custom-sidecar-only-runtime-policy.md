@@ -6,7 +6,7 @@ Date: 2026-04-27
 
 OpenCodeAvalonia's built-in runtime path must use the repo-recorded custom OpenCode fork sidecar only.
 
-Current selection is exact stamped dev `1.19.5-avalonia.dev` at repo-pinned source `4722f138748966c35caca78bd110cdecc4f8b12a`. Earlier selected identities are historical only.
+Current selection is exact stamped dev `1.19.5-avalonia.dev` at repo-pinned source `cdc77abf2ea24c182abd6ea4060a3f303d2daccf`. Earlier selected identities are historical only.
 
 Official `anomalyco/opencode` sidecars are no longer a supported fallback, compatibility path, cache download target, or acceptable app-local/override artifact for this repository's built-in runtime. If a valid custom sidecar cannot be resolved, startup must fail loudly.
 
