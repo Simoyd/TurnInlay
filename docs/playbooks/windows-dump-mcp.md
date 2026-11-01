@@ -39,9 +39,13 @@ bridge `String:` lines. Fresh actual-MCP inspection reproduced SOS hosting failu
 `.sympath .` after `.load` and before inspection let the same installed SOS inspect
 the fixture. Its Unicode `String:` value was blank while native `.printf "%mu"`
 returned the exact value. No transport loss or collector defect was demonstrated.
-The corrected paired test still needs **one operator rerun**; its earlier raw
-test logs were not available through MCP. Do not call that earlier report parity
-success or generalize this observed SOS formatter behavior to all SOS commands.
+The corrected paired test **passed** on deployed `b31f3bb63`: both routes reported
+the same SOS `10.0.15.501` identity, complete output, identical literal `String:`
+lines (ASCII value and blank mixed-Unicode value), and exact native mixed-Unicode
+output. `sameStringRendering=true` now confirms this specific comparison, not
+successful SOS Unicode formatting. The earlier failed report remains historical
+evidence; its private raw logs were not read through MCP. Do not generalize the
+observed `dumpobj` formatter limitation to all SOS commands.
 
 The test uses its own directories under `state\unicode-tests`, does not consume
 normal result slots, and does not delete existing results, fixtures or dumps.
@@ -169,7 +173,9 @@ separate sends, error-then-valid input, multiline input, incremental/multipage
 output before exit, graceful `q`/terminal EOF, and busy-command cancellation with
 drained streams, an empty owned job and successful reopening. The operator smoke
 also passed the native Unicode-output route directly and through the bridge.
-The corrected paired SOS test remains **not run**. None of this establishes all
-commands, non-ASCII command input or every runtime/dump format. Earlier blank SOS
-output does **not** prove that SOS universally cannot handle Unicode. Current
-evidence, deployment identity and unrun checks live in the active dump-MCP plan.
+The corrected paired test and deployed identity **passed** on `b31f3bb63`, closing
+the comparison gap without changing the generic transport. None of this establishes
+all commands, non-ASCII command input or every runtime/dump format. Earlier blank
+SOS output does **not** prove that SOS universally cannot handle Unicode. Evidence
+and scope limits live in the completed dump-MCP plan; no further update/restart is
+required for that accepted binary.
