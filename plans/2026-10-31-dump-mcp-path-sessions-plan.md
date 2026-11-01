@@ -1,10 +1,11 @@
 # Dump MCP — Path Access and Concurrent Session Correction
 
-**Status: Plan v1 — local implementation validated; Windows acceptance pending.**
-The complete local path/session implementation, tests and operating docs are present;
-focused/canonical portable checks, managed publishing and the two implementation
-boundary reviews passed. The containing task commit is the local handoff. Changed Windows behavior is **not run** and
-awaits one operator deployment/test plus actual-MCP acceptance; no full acceptance claim.
+**Status: Plan v1 — deployed core MCP checks passed; remaining native checks pending.**
+Code `260acef79` is running and the new tools are available. Direct-path opening,
+same-file concurrent state, close isolation, preserved refresh, native-exit caching,
+reopen/state loss, busy cancellation and native Unicode output passed through MCP.
+The stored operator report is older (`fixturePath`/`sessions` are null), so fresh
+idle-expiry/alias/sharing/blocked-write checks remain outstanding. No full acceptance claim.
 
 ## Requested Outcome
 
@@ -248,7 +249,8 @@ change limits. No manual debugger-output relay, WSL Windows interop or new analy
 - [x] Implement the complete direct-file/concurrent-session/idle-refresh path and subtract obsolete admission/timeout code.
 - [x] Update controlled consumers/tests/docs and pass focused/canonical portable checks and managed publishing.
 - [x] Complete implementation boundary review and any affected repairs/reproof.
-- [x] Prepare the validated local handoff and managed delivery; the containing task commit identifies its code.
+- [x] Commit and restamp the validated local handoff at `260acef79268624baefa194f676c1e642df5a1cc`.
+- [x] Verify deployed identity/catalogue and the core actual-MCP path/session workflow.
 - [ ] Complete operator-native and actual-MCP acceptance on the changed deployed identity.
 
 ## Manual Blocker And Bypass Ledger
@@ -256,8 +258,8 @@ change limits. No manual debugger-output relay, WSL Windows interop or new analy
 | Item | Current state / next action | Bypass |
 | --- | --- | --- |
 | Boundary review | Planning and implementation reviews **passed**. Exact reviewed implementation tree and one comment-only finishing correction are recorded below. | No competing plans, implementation by reviewers or unrelated review campaign. |
-| Idle semantics | Defined explicitly as client inactivity, preserving the generic transport. Material default is P3; not yet executable proof. | No invented command completion or hidden fixed-lifetime cutoff. |
-| Windows proof | Changed code and the existing operator test route are ready for deployment; native checks and actual-MCP acceptance are **not run**, pending operator copy/start and catalogue refresh. | No WSL Windows interop, manual debugger-output relay or fake native proof. |
+| Idle semantics | Controlled-clock tests passed; live status reports the 900-second lease and read renewal. Native expiry observation remains **not run** on this deployment. | No invented command completion or substitution of native `q` for idle-expiry proof. |
+| Windows proof | Build/catalogue and core actual-MCP flow **passed**. The current server has no fresh `unicodeTest.sessions` report; the remaining operator checks are **not run**. Run the already-delivered `Test-Unicode.cmd` once; no recopy is needed. | No WSL Windows interop, manual debugger-output relay or counting the retained old report as new proof. |
 | Existing artifacts/settings | Preserve original dumps/results/token/endpoint and make existing saved settings readable without operator editing. Explicit configured resource limits are respected. | No cleanup, secret/profile mutation or legacy analysis dual path. |
 | Native PowerShell parser | **blocked**: WSL-native `pwsh` is absent. Changed launcher has been inspected; operator-native startup is required proof. | No installation or Windows interoperability fallback. |
 
@@ -332,10 +334,43 @@ the execution mechanism; the focused build/schema suite covers the final delta.
 Restamp the delivery from
 the clean local handoff before copying; no executable change follows that commit.
 
-**Blockers:** native Windows/changed launcher/actual-MCP proof pending operator deployment.
-**Human Decisions:** none; the requested scope and defaults are implemented.
+At the local handoff, native Windows/launcher/actual-MCP proof was pending deployment.
+The latest checkpoint below supersedes that deployment status. **Human Decisions:**
+none; the requested scope and defaults are implemented.
 
-**Next action:** one operator copy
-of the whole managed delivery (preserving state/token/settings/dumps) and
-`Test-Unicode.cmd` launch. Retrieve its report/build identity via MCP and exercise
-the new path/session tools after catalogue refresh. No per-dump operator work.
+### Actual-MCP Checkpoint — 2026-11-01
+
+- **passed:** actual `server_status` reports `260acef79268624baefa194f676c1e642df5a1cc`,
+  900-second inactivity, eight session records and sixteen retained outputs. New
+  path/session tool signatures are available; no further catalogue refresh is needed.
+- **passed:** two concurrent `open_dump(path, name)` calls opened the same previously
+  captured synthetic fixture directly, without an import or server restart. Session
+  `diagnostic-135eabf8945c` / run `diagnostic-d2f10c8a4614` produced
+  `FIRST:41`; session `diagnostic-dd132587b0ab` / run
+  `diagnostic-446ca48a883e` produced `SECOND:99`. Both were listed active.
+- **passed:** closing the first left the second usable with `AFTER_CLOSE:99`.
+  Refresh of the surviving analyzer returned `preserved` and the same output ID.
+  Its native `%mu` output preserved the known Latin/CJK/combining/supplementary string.
+- **passed:** `q` produced zero exits, complete capture, drained streams and an empty
+  owned job; the session became cached. Refresh returned `reopened`, kept its session
+  ID and created run `diagnostic-37b6377cf0e1`. That run produced `REOPENED:0`;
+  old output remained attached to the original terminal run, not redirected.
+- **passed:** explicit close interrupted a native 30-second `.sleep` after its
+  command was observed active. Receipt state was `cancelled`, both streams drained
+  and the owned job was empty. All test sessions were closed and only these three
+  reviewed test-output results were forgotten. Final status showed zero active/cached
+  sessions and the seven original results unchanged; source dumps were not deleted.
+- **not run:** fresh operator suite, including Unicode/space filename, local-junction
+  resolution, write/delete denial, native idle expiry/reopen and blocked-input proof.
+  `unicodeTest` is a retained earlier report with null new fields; its prior `completed`
+  state is not evidence of running this version's test suite. Busy-command cancellation
+  above is not claimed as a genuinely blocked-input test. No defect was demonstrated.
+
+This follow-up is evidence/docs only; product tests and rebuilding are **not applicable**.
+The executable/delivery remains `260acef79` (tree `99a432337cc869112280bc567c541356b0fb849b`).
+
+**Remaining blocker:** a fresh operator-native transport-check report.
+**Next action:** stop the current server and run the already-delivered
+`Test-Unicode.cmd`, then leave its server console open. Retrieve the new report via
+MCP and finish only the outstanding proof. No recopy, manual debugger-output relay
+or per-dump operator work is requested.
