@@ -7,6 +7,9 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
     private const long MaxEstimatedSlotBytes = 32L * 1024 * 1024;
     private readonly object _gate = new();
     private readonly Dictionary<OpenCodeStreamingMarkdownRenderKey, RenderSlot> _slots = new();
+    // Removing a publication slot cannot cancel synchronous parsing. Own unfinished
+    // workers independently until settlement, including workers from earlier clears.
+    private readonly Dictionary<Task, string> _operations = new();
     private readonly Action<OpenCodeStreamingMarkdownRenderCompletion> _renderAvailable;
     private readonly Func<string, OpenCodeMarkdownParseResult> _renderer;
     private long _accessCounter;
@@ -95,11 +98,7 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
         lock (_gate)
         {
             _epoch++;
-            operations = _slots.Values
-                .Select(static slot => slot.Operation)
-                .Where(static operation => operation is not null)
-                .Cast<Task>()
-                .ToArray();
+            operations = _operations.Keys.ToArray();
             _slots.Clear();
         }
 
@@ -112,10 +111,9 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
         lock (_gate)
         {
             var keys = _slots.Keys.Where(key => string.Equals(key.MessageId, messageId, StringComparison.Ordinal)).ToArray();
-            operations = keys
-                .Select(key => _slots[key].Operation)
-                .Where(static operation => operation is not null)
-                .Cast<Task>()
+            operations = _operations
+                .Where(pair => string.Equals(pair.Value, messageId, StringComparison.Ordinal))
+                .Select(static pair => pair.Key)
                 .ToArray();
             foreach (var key in keys)
             {
@@ -145,6 +143,14 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
             slot);
     }
 
+    internal Task DrainAsync()
+    {
+        lock (_gate)
+        {
+            return Task.WhenAll(_operations.Keys);
+        }
+    }
+
     private void StartRenderIfNeeded(StartRequest? request)
     {
         if (request is null)
@@ -160,7 +166,15 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
                 && slot.InFlightGeneration == request.Value.Generation
                 && slot.Epoch == request.Value.Epoch)
             {
-                slot.Operation = Task.Run(() => RenderInBackground(request.Value));
+                var operation = Task.Run(() => RenderInBackground(request.Value));
+                _operations.Add(operation, request.Value.Key.MessageId);
+                _ = operation.ContinueWith(completed =>
+                {
+                    lock (_gate)
+                    {
+                        _operations.Remove(completed);
+                    }
+                }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
             }
         }
     }
@@ -198,7 +212,6 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
             }
 
             slot.IsInFlight = false;
-            slot.Operation = null;
             slot.InFlightText = null;
             slot.InFlightGeneration = 0;
 
@@ -520,8 +533,6 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
         public OpenCodeMarkdownParseResult? CompletedResult { get; set; }
 
         public AcceptedPresentation? AcceptedPresentation { get; set; }
-
-        public Task? Operation { get; set; }
 
         public HashSet<int>? RenderAvailableCallbackThreadIds { get; set; }
     }

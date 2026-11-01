@@ -68,10 +68,10 @@ public sealed partial class OpenCodeRuntimeSession
                 StagedContextStatus.ByteCount,
                 StagedContextStatus.EstimatedTokenCount)),
         new RuntimeTranscriptProjection(
-            ProjectValues(Messages, ProjectMessage),
-            ProjectTranscriptBaseline(TranscriptBaseline),
-            ProjectCompactionRegionBody(SelectedCompactionRegion),
-            RuntimeStringSetProjection.Capture(_physicallyRetiredTranscriptOwnerIds)),
+            Messages,
+            TranscriptBaseline,
+            SelectedCompactionRegion,
+            _physicallyRetiredTranscriptOwnerIds),
         new RuntimeApprovalProjection(
             ProjectApproval(PendingApproval),
             ProjectApproval(RoutedPendingApproval)),
@@ -110,7 +110,7 @@ public sealed partial class OpenCodeRuntimeSession
             changeKind |= OpenCodeSessionChangeKind.State;
         }
 
-        if (before.Transcript != after.Transcript)
+        if (!TranscriptEquals(before.Transcript, after.Transcript))
         {
             changeKind |= OpenCodeSessionChangeKind.Transcript;
         }
@@ -160,6 +160,54 @@ public sealed partial class OpenCodeRuntimeSession
 
     private static string? NormalizePublicTitle(string? title) =>
         string.IsNullOrWhiteSpace(title) ? null : title.Trim();
+
+    // These references are operation-scoped, not a retained body/projection cache.
+    // Runtime publishes replacement lists/records in RebuildCombinedState,
+    // PublishLiveTranscriptBaseline and PublishSelectedRegionResidency. Their
+    // parsers and lifecycle transitions construct new parts/metadata/diagnostics;
+    // they never mutate a published body. IReadOnlyList alone is NOT that proof.
+    // Keep computed/mutable lanes below as value snapshots, and use the existing
+    // message projection equality when a body really is replaced (including an
+    // equivalent hydration). Reference inequality is not a semantic change.
+    private static bool TranscriptEquals(RuntimeTranscriptProjection left, RuntimeTranscriptProjection right) =>
+        PublishedValuesEqual(left.Messages, right.Messages, PublishedMessageEquals)
+        && (ReferenceEquals(left.Baseline, right.Baseline)
+            || PublishedValuesEqual(left.Baseline.Regions, right.Baseline.Regions, static (a, b) => a == b)
+            && PublishedValuesEqual(left.Baseline.CurrentRows, right.Baseline.CurrentRows, PublishedRowEquals))
+        && (ReferenceEquals(left.SelectedRegion, right.SelectedRegion)
+            || left.SelectedRegion.Descriptor == right.SelectedRegion.Descriptor
+            && left.SelectedRegion.Status == right.SelectedRegion.Status
+            && left.SelectedRegion.Error == right.SelectedRegion.Error
+            && PublishedValuesEqual(left.SelectedRegion.Messages, right.SelectedRegion.Messages, PublishedMessageEquals)
+            && PublishedValuesEqual(left.SelectedRegion.Rows, right.SelectedRegion.Rows, PublishedRowEquals)
+            && PublishedRowEquals(left.SelectedRegion.PrecedingSummaryRow, right.SelectedRegion.PrecedingSummaryRow))
+        // PublishPhysicalRetirementSnapshot replaces a FrozenSet, unlike its
+        // mutable source dictionary of removal revisions.
+        && (ReferenceEquals(left.PhysicallyRetiredOwnerIds, right.PhysicallyRetiredOwnerIds)
+            || left.PhysicallyRetiredOwnerIds.SetEquals(right.PhysicallyRetiredOwnerIds));
+
+    private static bool PublishedMessageEquals(OpenCodeMessage left, OpenCodeMessage right) =>
+        ReferenceEquals(left, right) || ProjectMessage(left) == ProjectMessage(right);
+
+    private static bool PublishedRowEquals(OpenCodeTranscriptSemanticRow? left, OpenCodeTranscriptSemanticRow? right) =>
+        ReferenceEquals(left, right)
+        || left is not null && right is not null
+        && left.StableId == right.StableId
+        && left.Kind == right.Kind
+        && left.OwnerMarkerId == right.OwnerMarkerId
+        && left.SourceMessageId == right.SourceMessageId
+        && PublishedMessageEquals(left.Message, right.Message);
+
+    private static bool PublishedValuesEqual<T>(IReadOnlyList<T> left, IReadOnlyList<T> right, Func<T, T, bool> equals)
+    {
+        if (ReferenceEquals(left, right)) return true;
+        if (left.Count != right.Count) return false;
+        for (var index = 0; index < left.Count; index++)
+        {
+            if (!equals(left[index], right[index])) return false;
+        }
+        return true;
+    }
 
     private static RuntimeValueArrayProjection<TProjection> ProjectValues<TSource, TProjection>(
         IEnumerable<TSource> source,
@@ -220,40 +268,6 @@ public sealed partial class OpenCodeRuntimeSession
         summary.ToolCallCount,
         summary.Duration,
         summary.RetryAttempt);
-
-    private static RuntimeCompactionRegionDescriptorProjection? ProjectCompactionRegionDescriptor(
-        OpenCodeCompactionRegionDescriptor? descriptor) =>
-        descriptor is null
-            ? null
-            : new RuntimeCompactionRegionDescriptorProjection(
-                descriptor.StartMessageId,
-                descriptor.StartCreatedAt,
-                descriptor.MarkerId,
-                descriptor.MarkerCreatedAt,
-                descriptor.PhysicalMessageCount,
-                descriptor.SemanticMessageCount,
-                descriptor.SummaryMessageId,
-                descriptor.SummaryPreview,
-                descriptor.PrecedingSummaryMessageId);
-
-    private static RuntimeTranscriptSemanticRowProjection ProjectTranscriptSemanticRow(OpenCodeTranscriptSemanticRow row) => new(
-        row.StableId,
-        row.Kind,
-        ProjectMessage(row.Message),
-        row.OwnerMarkerId,
-        row.SourceMessageId);
-
-    private static RuntimeTranscriptBaselineProjection ProjectTranscriptBaseline(OpenCodeTranscriptBaseline baseline) => new(
-        ProjectValues(baseline.Regions, static descriptor => ProjectCompactionRegionDescriptor(descriptor)!.Value),
-        ProjectValues(baseline.CurrentRows, ProjectTranscriptSemanticRow));
-
-    private static RuntimeCompactionRegionBodyProjection ProjectCompactionRegionBody(OpenCodeCompactionRegionBody body) => new(
-        ProjectCompactionRegionDescriptor(body.Descriptor),
-        body.Status,
-        ProjectValues(body.Messages, ProjectMessage),
-        body.Error,
-        ProjectValues(body.Rows, ProjectTranscriptSemanticRow),
-        body.PrecedingSummaryRow is null ? null : ProjectTranscriptSemanticRow(body.PrecedingSummaryRow));
 
     private static RuntimeTodoItemProjection ProjectTodoItem(OpenCodeTodoItem item) => new(
         item.Content,
@@ -376,7 +390,9 @@ public sealed partial class OpenCodeRuntimeSession
                 action.Description,
                 action.DisabledReason,
                 action.ShareUri?.OriginalString,
-                RuntimeValueArrayProjection<string>.Capture(action.SupportedSourceMessageIds))),
+                // CreateRuntimeActionOptions owns this fresh array and never
+                // mutates it after publishing the Undo/Fork options.
+                RuntimeValueArrayProjection<string>.FromPublished(action.SupportedSourceMessageIds))),
         ProjectValues(capabilities.TodoItems, ProjectTodoItem));
 
     private static RuntimeMessageProjection ProjectMessage(OpenCodeMessage message) => new(
@@ -522,10 +538,10 @@ public sealed partial class OpenCodeRuntimeSession
     private readonly record struct RuntimeStagedContextStatusProjection(int Count, long ByteCount, long EstimatedTokenCount);
 
     private readonly record struct RuntimeTranscriptProjection(
-        RuntimeValueArrayProjection<RuntimeMessageProjection> Messages,
-        RuntimeTranscriptBaselineProjection Baseline,
-        RuntimeCompactionRegionBodyProjection SelectedRegion,
-        RuntimeStringSetProjection PhysicallyRetiredOwnerIds);
+        IReadOnlyList<OpenCodeMessage> Messages,
+        OpenCodeTranscriptBaseline Baseline,
+        OpenCodeCompactionRegionBody SelectedRegion,
+        IReadOnlySet<string> PhysicallyRetiredOwnerIds);
 
     private readonly record struct RuntimeApprovalProjection(
         RuntimeApprovalRequestProjection? Pending,
@@ -626,36 +642,6 @@ public sealed partial class OpenCodeRuntimeSession
         string ParentSessionId,
         string SourceMessageId,
         string ToolCallId);
-
-    private readonly record struct RuntimeCompactionRegionDescriptorProjection(
-        string StartMessageId,
-        DateTimeOffset StartCreatedAt,
-        string MarkerId,
-        DateTimeOffset MarkerCreatedAt,
-        int PhysicalMessageCount,
-        int SemanticMessageCount,
-        string SummaryMessageId,
-        string SummaryPreview,
-        string? PrecedingSummaryMessageId);
-
-    private readonly record struct RuntimeTranscriptSemanticRowProjection(
-        string StableId,
-        OpenCodeTranscriptSemanticRowKind Kind,
-        RuntimeMessageProjection Message,
-        string? OwnerMarkerId,
-        string? SourceMessageId);
-
-    private readonly record struct RuntimeTranscriptBaselineProjection(
-        RuntimeValueArrayProjection<RuntimeCompactionRegionDescriptorProjection> Regions,
-        RuntimeValueArrayProjection<RuntimeTranscriptSemanticRowProjection> CurrentRows);
-
-    private readonly record struct RuntimeCompactionRegionBodyProjection(
-        RuntimeCompactionRegionDescriptorProjection? Descriptor,
-        OpenCodeCompactionRegionBodyStatus Status,
-        RuntimeValueArrayProjection<RuntimeMessageProjection> Messages,
-        string? Error,
-        RuntimeValueArrayProjection<RuntimeTranscriptSemanticRowProjection> Rows,
-        RuntimeTranscriptSemanticRowProjection? PrecedingSummaryRow);
 
     private readonly record struct RuntimeTodoItemProjection(
         string Content,
@@ -851,18 +837,23 @@ public sealed partial class OpenCodeRuntimeSession
 
     private readonly struct RuntimeValueArrayProjection<T> : IEquatable<RuntimeValueArrayProjection<T>>
     {
-        private readonly ImmutableArray<T> _values;
+        private readonly IReadOnlyList<T>? _values;
 
-        private RuntimeValueArrayProjection(ImmutableArray<T> values)
+        private RuntimeValueArrayProjection(IReadOnlyList<T> values)
         {
             _values = values;
         }
 
         public static RuntimeValueArrayProjection<T> Capture(IEnumerable<T> values) =>
-            new(values.ToImmutableArray());
+            new(values.ToArray());
+
+        // Only for producer-audited replacement-only storage, never merely
+        // because a public contract exposes an IReadOnlyList.
+        public static RuntimeValueArrayProjection<T> FromPublished(IReadOnlyList<T> values) => new(values);
 
         public bool Equals(RuntimeValueArrayProjection<T> other) =>
-            Values.SequenceEqual(other.Values, EqualityComparer<T>.Default);
+            ReferenceEquals(_values, other._values)
+            || Values.SequenceEqual(other.Values, EqualityComparer<T>.Default);
 
         public override bool Equals(object? obj) =>
             obj is RuntimeValueArrayProjection<T> other && Equals(other);
@@ -875,7 +866,7 @@ public sealed partial class OpenCodeRuntimeSession
         public static bool operator !=(RuntimeValueArrayProjection<T> left, RuntimeValueArrayProjection<T> right) =>
             !left.Equals(right);
 
-        private ImmutableArray<T> Values => _values.IsDefault ? ImmutableArray<T>.Empty : _values;
+        private IReadOnlyList<T> Values => _values ?? Array.Empty<T>();
     }
 
     private readonly struct RuntimeStringMapProjection : IEquatable<RuntimeStringMapProjection>
@@ -906,30 +897,6 @@ public sealed partial class OpenCodeRuntimeSession
         public static bool operator ==(RuntimeStringMapProjection left, RuntimeStringMapProjection right) => left.Equals(right);
 
         public static bool operator !=(RuntimeStringMapProjection left, RuntimeStringMapProjection right) => !left.Equals(right);
-    }
-
-    private readonly struct RuntimeStringSetProjection : IEquatable<RuntimeStringSetProjection>
-    {
-        private readonly ImmutableHashSet<string>? _values;
-
-        private RuntimeStringSetProjection(ImmutableHashSet<string> values)
-        {
-            _values = values;
-        }
-
-        public static RuntimeStringSetProjection Capture(IEnumerable<string> values) =>
-            new(values.ToImmutableHashSet(StringComparer.Ordinal));
-
-        public bool Equals(RuntimeStringSetProjection other) =>
-            (_values ?? ImmutableHashSet<string>.Empty).SetEquals(other._values ?? ImmutableHashSet<string>.Empty);
-
-        public override bool Equals(object? obj) => obj is RuntimeStringSetProjection other && Equals(other);
-
-        public override int GetHashCode() => 0;
-
-        public static bool operator ==(RuntimeStringSetProjection left, RuntimeStringSetProjection right) => left.Equals(right);
-
-        public static bool operator !=(RuntimeStringSetProjection left, RuntimeStringSetProjection right) => !left.Equals(right);
     }
 
     private readonly struct RuntimeValueMapProjection<TKey, TValue> : IEquatable<RuntimeValueMapProjection<TKey, TValue>>

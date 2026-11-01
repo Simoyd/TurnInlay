@@ -1243,17 +1243,18 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         ThinkingIndicatorText = ResolveThinkingIndicatorText(state, statusText, messages);
     }
 
+    private OpenCodeMessageViewItem? _inlineThinkingIndicatorOwner;
+
     private void SyncInlineThinkingIndicator(bool transcriptSynced = false)
     {
         var activeMessage = ResolveInlineThinkingIndicatorHost(IsThinking, ThinkingIndicatorText, Messages, transcriptSynced);
 
-        foreach (var message in Messages)
+        if (!ReferenceEquals(_inlineThinkingIndicatorOwner, activeMessage))
         {
-            message.SetInlineThinkingIndicator(
-                ReferenceEquals(message, activeMessage),
-                ThinkingIndicatorText,
-                ThinkingIndicatorDots);
+            _inlineThinkingIndicatorOwner?.SetInlineThinkingIndicator(false, ThinkingIndicatorText, ThinkingIndicatorDots);
+            _inlineThinkingIndicatorOwner = activeMessage;
         }
+        activeMessage?.SetInlineThinkingIndicator(true, ThinkingIndicatorText, ThinkingIndicatorDots);
     }
 
     private OpenCodeMessageViewItem? ResolveInlineThinkingIndicatorHost(
@@ -1645,11 +1646,11 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             }
 
             applied++;
-            if (item.Apply(GetOrCreateRenderState(
+            if (ApplyMessageRenderState(item,
                 message,
                 renderOptions,
                 ShouldSuppressEmptyAssistantNotice(message, suppressEmptyAssistantNoticeMessageId),
-                ShouldUseStreamingMarkdown(message, streamingMarkdownMessageId))))
+                ShouldUseStreamingMarkdown(message, streamingMarkdownMessageId)))
             {
                 changed++;
             }
@@ -1891,11 +1892,11 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         for (var index = 0; index < projected.Count; index++)
         {
             var message = projected[index];
-            if (Messages[index].Apply(GetOrCreateRenderState(
+            if (ApplyMessageRenderState(Messages[index],
                 message,
                 renderOptions,
                 ShouldSuppressEmptyAssistantNotice(message, suppressEmptyAssistantNoticeMessageId),
-                ShouldUseStreamingMarkdown(message, streamingMarkdownMessageId))))
+                ShouldUseStreamingMarkdown(message, streamingMarkdownMessageId)))
             {
                 changed++;
             }
@@ -1991,7 +1992,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             _messagesById[message.Id] = item;
         }
 
-        changed = item.Apply(GetOrCreateRenderState(message, renderOptions, suppressEmptyAssistantNotice, useStreamingMarkdown));
+        changed = ApplyMessageRenderState(item, message, renderOptions, suppressEmptyAssistantNotice, useStreamingMarkdown);
         return item;
     }
 

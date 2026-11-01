@@ -1,6 +1,6 @@
 # Current State
 
-Last updated: 2026-10-31
+Last updated: 2026-11-01
 
 This is a contributor/agent mechanism dashboard, not public product-readiness evidence. “Implemented,” test results, and source-present behavior below describe engineering state only; they do not establish usability, support, security, or release fitness. Public functional status lives in `docs/reference/alpha-status-and-known-limitations.md`. Historical implementation detail belongs in dated plans under `plans/`.
 
@@ -52,6 +52,9 @@ When docs disagree, use this order:
 See `docs/architecture/product-boundary.md` for the normative product/sample split.
 
 ## Runtime And Sidecar Truth
+
+- The [memory/lifecycle repair](../../plans/2026-11-01-samplehost-memory-lifecycle-repair-plan.md) removes the startup-pane and stopped-thinking-timer retention roots, releases retired transcript recycling owners, retains unfinished renderer drains through terminal settlement, and clears obsolete source-conversation monitor state. Runtime releases completed SSE assembly storage and failed-start diagnostic subscriptions; unchanged render/state/search work, no-op persistence tasks, repeated delta serialization, and duplicate observer-readiness allocations are reduced without changing event limits or required delivery. These are source-present repairs with collection/functional/allocation regressions, not an exhaustive leak-free or Windows working-set claim.
+- Repair validation: solution build and canonical fast suite **passed** (2,773 passed, eight existing skips). Full slow validation is **blocked**: live-sidecar stalls recurred and two full runs **timed out** at the unchanged watchdog. Exact failing cases passed in isolation; one permission-test ordering assumption was corrected without changing product permission behavior. A concurrent 360-second diagnostic observed eleven backward realtime steps, largest 1.746 seconds. This violates the already documented stable-realtime assumption but does not prove every stall's cause. Do not widen deadlines or count partial/isolated passes as full acceptance; stabilize the host clock and rerun. Windows symptom remeasurement remains **not run**.
 
 Retry/failure **COMPLETE — primary QA accepted the local Linux/current-RID task**, with D1–D6 unchanged and no required local blockers. [The primary acceptance receipt](../../plans/2026-10-08-retry-failure-transcript-ui-plan.md#17-primary-local-acceptance-receipt-2026-10-31) records candidate `f4b4fa8db`, unchanged component/artifact identity and section 16's targeted reproof: original processor case and six artifact cases passed, with no backward realtime observed in 23,561 samples over 120.003 monotonic seconds. Prior broad/rendered proof remains applicable. Stable realtime remains assumed; inherited backward-clock sensitivity is not repaired, permanent stability is not proved, and earlier stalls are not all attributed. This is not release or product-wide reliability acceptance. Local integration requires an explicit user request; Windows-native build/matching-sidecar/manual deployment checks are separately operator-owned and **not run**. The original approximately 15-minute provider reset remains unresolved and excluded.
 

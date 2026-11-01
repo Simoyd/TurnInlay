@@ -66,7 +66,7 @@ public sealed class MainWindow : Window
     private readonly string? _paneStorageRoot;
     private readonly List<ZellijSampleModalMessage> _startupModalMessages = [];
     private readonly HashSet<string> _workspacesPendingRemoval = new(StringComparer.Ordinal);
-    private readonly IReadOnlyList<ZellijSamplePane> _seededPanes;
+    private IReadOnlyList<ZellijSamplePane> _seededPanes;
     private readonly DispatcherTimer _shellStateAutosaveTimer = new() { Interval = TimeSpan.FromMilliseconds(600) };
     private readonly DispatcherTimer _promptDraftPersistenceTimer = new() { Interval = PromptDraftPollInterval };
     private IReadOnlyList<ZellijLayoutOption> _layoutOptions = Array.Empty<ZellijLayoutOption>();
@@ -85,6 +85,8 @@ public sealed class MainWindow : Window
     private readonly HashSet<AllActiveSubagentKey> _activeAllActiveSubagentKeys = [];
     private readonly HashSet<AllActiveSubagentKey> _terminalAllActiveSubagentKeys = [];
     private readonly Dictionary<string, long> _subagentSourceGenerations = new(StringComparer.Ordinal);
+    // Includes canceled grace callbacks until their delay/close continuation has actually retired.
+    private readonly Dictionary<string, int> _subagentGraceOperations = new(StringComparer.Ordinal);
     private readonly Dictionary<string, PromptDraftPersistenceState> _promptDraftPersistenceStates = new(StringComparer.Ordinal);
     private readonly StackPanel _tabButtons = new() { Orientation = Orientation.Horizontal, Spacing = 0, Focusable = false };
     private readonly Border _workspaceHeaderCard = CreateWorkspaceHeaderHost("Workspace header card");
@@ -289,10 +291,9 @@ public sealed class MainWindow : Window
             _shellStateAutosaveTimer.Stop();
             _promptDraftPersistenceTimer.Stop();
             _shellStateLock?.Dispose();
-            foreach (var timer in _allActiveSubagentGraceTimers.Values)
+            foreach (var key in _allActiveSubagentGraceTimers.Keys.ToArray())
             {
-                timer.Cancel();
-                timer.Dispose();
+                CancelAllActiveGraceTimer(key);
             }
 
             _allActiveSubagentGraceTimers.Clear();
@@ -301,7 +302,10 @@ public sealed class MainWindow : Window
             _explicitAllActiveSubagentSlotCleanupIntents.Clear();
             _activeAllActiveSubagentKeys.Clear();
             _terminalAllActiveSubagentKeys.Clear();
-            _subagentSourceGenerations.Clear();
+            foreach (var sourceId in _subagentSourceGenerations.Keys.ToArray())
+            {
+                ReleaseRemovedSubagentSourceGeneration(sourceId);
+            }
 #if OPENCODE_AVALONIA_ZELLIJ_SAMPLEHOST_DIAGNOSTICS
             _diagnostics.Dispose();
 #endif
@@ -1380,11 +1384,11 @@ public sealed class MainWindow : Window
         {
             if (task.IsActive)
             {
-                ObserveSourcePaneTaskStarted(sourcePane, task);
+                ApplySourcePaneTaskStarted(sourcePane, task);
             }
             else if (task.IsFinished)
             {
-                ObserveSourcePaneTaskFinished(sourcePane, task);
+                ApplySourcePaneTaskFinished(sourcePane, task);
             }
         }
     }
@@ -1392,7 +1396,11 @@ public sealed class MainWindow : Window
     private void ObserveSourcePaneTaskStarted(ZellijSamplePane sourcePane, OpenCodeSessionBoundTask task)
     {
         ReconcileControlledSubagentNavigationPanesForSource(sourcePane);
+        ApplySourcePaneTaskStarted(sourcePane, task);
+    }
 
+    private void ApplySourcePaneTaskStarted(ZellijSamplePane sourcePane, OpenCodeSessionBoundTask task)
+    {
         if (!TryFindPaneOwner(sourcePane, out var ownerTab))
         {
             return;
@@ -1436,7 +1444,11 @@ public sealed class MainWindow : Window
     private void ObserveSourcePaneTaskFinished(ZellijSamplePane sourcePane, OpenCodeSessionBoundTask task)
     {
         ReconcileControlledSubagentNavigationPanesForSource(sourcePane);
+        ApplySourcePaneTaskFinished(sourcePane, task);
+    }
 
+    private void ApplySourcePaneTaskFinished(ZellijSamplePane sourcePane, OpenCodeSessionBoundTask task)
+    {
         if (GetEffectiveSubagentPanelsMode(sourcePane) != ZellijSampleSubagentPanelsMode.AllActive
             || !task.IsFinished
             || !IsSupportedAllActiveTask(sourcePane, task)
@@ -1446,6 +1458,12 @@ public sealed class MainWindow : Window
         }
 
         var key = CreateAllActiveSubagentKey(sourcePane, task);
+        if (!FindSubagentSlots(sourcePane).Any(slot => IsAllActiveSubagentSlotIdentity(sourcePane.Id, slot, key)
+                && string.Equals(slot.SubagentSessionReference?.SessionId, task.ChildSession.SessionId, StringComparison.Ordinal)))
+        {
+            return;
+        }
+
         _activeAllActiveSubagentKeys.Remove(key);
         _terminalAllActiveSubagentKeys.Add(key);
         StartAllActiveGraceTimer(sourcePane, task);
@@ -1638,6 +1656,7 @@ public sealed class MainWindow : Window
 
         var cts = new CancellationTokenSource();
         _allActiveSubagentGraceTimers[key] = cts;
+        _subagentGraceOperations[sourcePaneId] = _subagentGraceOperations.GetValueOrDefault(sourcePaneId) + 1;
         _ = CloseAllActiveSubagentPaneAfterGraceAsync(sourcePaneId, parentSessionId, childSessionId, sourceMessageId, toolCallId, key, sourceGeneration, cts);
     }
 
@@ -1659,7 +1678,6 @@ public sealed class MainWindow : Window
                 return;
             }
 
-            cts.Dispose();
             if (_activeAllActiveSubagentKeys.Contains(key))
             {
                 return;
@@ -1697,9 +1715,17 @@ public sealed class MainWindow : Window
         }
         finally
         {
-            if (TryRemoveAllActiveGraceTimer(key, cts))
+            TryRemoveAllActiveGraceTimer(key, cts);
+            cts.Dispose();
+            var remaining = _subagentGraceOperations[sourcePaneId] - 1;
+            if (remaining == 0)
             {
-                cts.Dispose();
+                _subagentGraceOperations.Remove(sourcePaneId);
+                ReleaseRemovedSubagentSourceGeneration(sourcePaneId);
+            }
+            else
+            {
+                _subagentGraceOperations[sourcePaneId] = remaining;
             }
         }
     }
@@ -1936,6 +1962,7 @@ public sealed class MainWindow : Window
 
         var fallbackStackSelection = FindStackSelectionAfterRemoval(tab, slot.Id);
         tab.Panes.Remove(slot);
+        ForgetRemovedPaneSubagentState(slot);
         ApplyStackSelection(tab, fallbackStackSelection);
         CancelAllActiveCloseIntent(key, closeIntentGeneration);
         CancelAllActiveCloseIntent(intent.Key, intent.Generation);
@@ -1958,6 +1985,7 @@ public sealed class MainWindow : Window
 
         var fallbackStackSelection = FindStackSelectionAfterRemoval(tab, slot.Id);
         tab.Panes.Remove(slot);
+        ForgetRemovedPaneSubagentState(slot);
         ApplyStackSelection(tab, fallbackStackSelection);
         CancelAllActiveCloseIntent(key, currentGeneration);
         RequestRender("all-active subagent panel superseded stale close completed");
@@ -1974,7 +2002,7 @@ public sealed class MainWindow : Window
         }
 
         cts.Cancel();
-        cts.Dispose();
+        // The callback owns disposal after the delay and any in-flight close have settled.
     }
 
     private bool TryRemoveAllActiveGraceTimer(AllActiveSubagentKey key, CancellationTokenSource cts)
@@ -2034,6 +2062,52 @@ public sealed class MainWindow : Window
         var next = CaptureSubagentSourceGeneration(sourcePane) + 1;
         _subagentSourceGenerations[sourcePane.Id] = next;
         return next;
+    }
+
+    private void ClearSourceConversationHistory(ZellijSamplePane sourcePane)
+    {
+        sourcePane.SubagentActivationRegistry.Clear();
+        sourcePane.LastKnownChildSessions = Array.Empty<OpenCodeSessionReference>();
+        ClearControlledSubagentNavigationPanesForSource(sourcePane);
+        if (_subagentSourceGenerations.ContainsKey(sourcePane.Id))
+        {
+            AdvanceSubagentSourceGeneration(sourcePane);
+        }
+
+        _activeAllActiveSubagentKeys.RemoveWhere(key => IsAllActiveSubagentKeyForSource(sourcePane.Id, key));
+        _terminalAllActiveSubagentKeys.RemoveWhere(key => IsAllActiveSubagentKeyForSource(sourcePane.Id, key));
+        foreach (var key in _allActiveSubagentGraceTimers.Keys.Where(key => IsAllActiveSubagentKeyForSource(sourcePane.Id, key)).ToArray())
+        {
+            CancelAllActiveGraceTimer(key);
+        }
+    }
+
+    private void ForgetRemovedPaneSubagentState(ZellijSamplePane pane)
+    {
+        if (pane.IsSubagentSlot && pane.SubagentSourcePaneId is { } sourceId)
+        {
+            var key = CreateAllActiveSubagentKey(sourceId, pane.SubagentSessionReference?.ParentSessionId, pane.SubagentSessionReference?.SourceMessageId, pane.SubagentSessionReference?.SourceToolCallId);
+            _activeAllActiveSubagentKeys.Remove(key);
+            _terminalAllActiveSubagentKeys.Remove(key);
+            CancelAllActiveGraceTimer(key);
+            CancelAllActiveCloseIntent(key);
+        }
+        ClearSourceConversationHistory(pane);
+        foreach (var key in _allActiveSubagentCloseIntentGenerations.Keys.Where(key => IsAllActiveSubagentKeyForSource(pane.Id, key)).ToArray())
+        {
+            CancelAllActiveCloseIntent(key);
+        }
+        ClearExplicitAllActiveCleanupIntentForSlot(pane.Id);
+        ReleaseRemovedSubagentSourceGeneration(pane.Id);
+    }
+
+    private void ReleaseRemovedSubagentSourceGeneration(string sourcePaneId)
+    {
+        if (!_subagentGraceOperations.ContainsKey(sourcePaneId)
+            && (_closeAfterShutdown || !TryFindPaneById(sourcePaneId, out _)))
+        {
+            _subagentSourceGenerations.Remove(sourcePaneId);
+        }
     }
 
     private long CaptureSubagentSourceGeneration(ZellijSamplePane sourcePane)
@@ -2547,6 +2621,10 @@ public sealed class MainWindow : Window
             var activeTab = _activeTabIndex >= 0 && _activeTabIndex < _tabs.Count ? _tabs[_activeTabIndex] : null;
             var removedPrimaryWorkspace = IsPrimaryWorkspace(tab);
             _tabs.RemoveAt(tabIndex);
+            foreach (var pane in paneSnapshot)
+            {
+                ForgetRemovedPaneSubagentState(pane);
+            }
             if (removedPrimaryWorkspace)
             {
                 _primaryWorkspaceId = _tabs[Math.Min(tabIndex, _tabs.Count - 1)].Id;
@@ -2599,6 +2677,13 @@ public sealed class MainWindow : Window
             if (IsWorkspaceRemovalPending(tab))
             {
                 _statusText = $"Skipped startup for {pane.Title} because workspace removal is pending for {tab.Title}.";
+                return;
+            }
+
+            // Repeated task snapshots can enqueue this same slot before the first
+            // yielded startup runs. Do not reset or fail an already-started owner.
+            if (pane.IsStarted || pane.IsOperationInProgress)
+            {
                 return;
             }
 
@@ -5728,7 +5813,11 @@ public sealed class MainWindow : Window
 
     private async Task StartSeededPanesAsync(CancellationToken cancellationToken, Task? startupCatalogTask = null)
     {
-        var orderedSeededPanes = _seededPanes
+        // The startup operation, not the window, owns this snapshot. Closed panes
+        // must become collectible once the one-shot startup work settles.
+        var seededPanes = _seededPanes;
+        _seededPanes = Array.Empty<ZellijSamplePane>();
+        var orderedSeededPanes = seededPanes
             .Select(pane => new
             {
                 Pane = pane,
@@ -6265,6 +6354,7 @@ public sealed class MainWindow : Window
             pane.IsStarted = false;
             ClearPaneStartupFailure(pane);
             pane.HasSubmittedPromptInCurrentRun = false;
+            ClearSourceConversationHistory(pane);
             pane.HasRecordedUserPrompt = false;
             pane.RestoredSessionId = null;
             pane.SessionRunTarget = null;
@@ -6337,6 +6427,7 @@ public sealed class MainWindow : Window
         {
             ClearPromptDraftSnapshot(pane);
             tab.Panes.Remove(pane);
+            ForgetRemovedPaneSubagentState(pane);
             ApplyStackSelection(tab, fallbackStackSelection);
             RequestRender("not-started pane closed");
             _statusText = $"Closed not-started sample pane {pane.Title}. No runtime shutdown, archive, or delete was performed.";
@@ -6375,6 +6466,7 @@ public sealed class MainWindow : Window
             var stackSelectionAfterClose = FindStackSelectionAfterRemoval(currentTab, paneId, fallbackStackSelection);
             ClearPromptDraftSnapshot(currentPane);
             currentTab.Panes.Remove(currentPane);
+            ForgetRemovedPaneSubagentState(currentPane);
             ApplyStackSelection(currentTab, stackSelectionAfterClose);
             RequestRender("pane closed");
             _statusText = $"Closed {currentPane.Title} after successful control shutdown. No archive, delete, or runtime kill was performed.";
@@ -7315,7 +7407,7 @@ public sealed class MainWindow : Window
                 return false;
             }
 
-            ClearControlledSubagentNavigationPanesForSource(pane);
+            ClearSourceConversationHistory(pane);
 
             if (WorkspaceReferencesEqual(normalizedWorkspace, ownerWorkspace))
             {
@@ -7420,7 +7512,7 @@ public sealed class MainWindow : Window
                 return false;
             }
 
-            ClearControlledSubagentNavigationPanesForSource(pane);
+            ClearSourceConversationHistory(pane);
 
             if (WorkspaceReferencesEqual(normalizedWorkspace, ownerWorkspace))
             {
@@ -8653,7 +8745,18 @@ public sealed class MainWindow : Window
             _diagnostics.Increment("control.child-sessions-changed.total");
             _diagnostics.Add("control.child-sessions.observed.total", args.ChildSessions.Count);
 #endif
+            if (TrackPaneSessionIdentity(pane))
+            {
+                MarkShellStateDirty($"child session source identity changed for {pane.Id}", ShellStateSaveUrgency.Immediate);
+            }
             ObserveSourcePaneChildSessions(pane, args.ChildSessions);
+        };
+        pane.Control.ChildTaskLifecyclesChanged += (_, _) =>
+        {
+            if (TrackPaneSessionIdentity(pane))
+            {
+                MarkShellStateDirty($"task source identity changed for {pane.Id}", ShellStateSaveUrgency.Immediate);
+            }
         };
         pane.Control.TaskStarted += (_, args) =>
         {
@@ -9026,6 +9129,11 @@ public sealed class MainWindow : Window
 
     private bool TrackPaneSessionIdentity(ZellijSamplePane pane)
     {
+        if (!TryFindPaneOwner(pane, out _))
+        {
+            return false;
+        }
+
         var previousRestoredSessionId = pane.RestoredSessionId;
         var previousRunTarget = pane.SessionRunTarget;
         var previousBinding = pane.RestoredSessionBinding;
@@ -9042,6 +9150,7 @@ public sealed class MainWindow : Window
             pane.RestoredSessionId = activeSessionId;
             pane.SessionRunTarget = ToRunTargetState(pane.Control.CurrentRunTarget) ?? pane.SessionRunTarget;
             pane.RestoredSessionBinding = (pane.AppliedWorkspace ?? NormalizeWorkspaceReference(GetEffectiveWorkspaceReference(FindPaneOwner(pane), pane))).ToSessionBinding();
+            RetireReplacedSourceConversation(pane, previousRestoredSessionId);
             return !string.Equals(previousRestoredSessionId, pane.RestoredSessionId, StringComparison.Ordinal)
                 || !Equals(previousRunTarget, pane.SessionRunTarget)
                 || !Equals(previousBinding, pane.RestoredSessionBinding);
@@ -9052,11 +9161,27 @@ public sealed class MainWindow : Window
             pane.RestoredSessionId = null;
             pane.SessionRunTarget = null;
             pane.RestoredSessionBinding = null;
+            RetireReplacedSourceConversation(pane, previousRestoredSessionId);
         }
 
         return !string.Equals(previousRestoredSessionId, pane.RestoredSessionId, StringComparison.Ordinal)
             || !Equals(previousRunTarget, pane.SessionRunTarget)
             || !Equals(previousBinding, pane.RestoredSessionBinding);
+    }
+
+    private void RetireReplacedSourceConversation(ZellijSamplePane pane, string? previousSessionId)
+    {
+        if (IsMonitorChildPane(pane)
+            || string.IsNullOrWhiteSpace(previousSessionId)
+            || string.Equals(previousSessionId, pane.RestoredSessionId, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        ClearSourceConversationHistory(pane);
+        // This boundary is observed synchronously; the existing authored-close path owns
+        // pending slot startup/shutdown and reports a failed close without deleting the pane.
+        _ = CloseOwnedSubagentSlotsForSourcePaneAsync(pane, $"Conversation changed for {pane.Title}");
     }
 
     private string? ResolvePaneHeaderTitleOverride(ZellijSamplePane pane, ZellijPaneAssignment? assignment = null)

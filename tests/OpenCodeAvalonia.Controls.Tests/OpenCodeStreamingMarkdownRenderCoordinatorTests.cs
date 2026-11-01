@@ -6,6 +6,42 @@ namespace OpenCodeAvalonia.Controls.Tests;
 public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
 {
     [Fact]
+    public async Task ClearAndDrainIncludePreviouslyRemovedParserWithoutBlockingFreshSlot()
+    {
+        using var renderer = new ControlledMarkdownRenderer();
+        await using var lifetime = new OpenCodeControlPresentationLifetime(null);
+        var completions = new List<OpenCodeStreamingMarkdownRenderCompletion>();
+        var coordinator = new OpenCodeStreamingMarkdownRenderCoordinator(completion =>
+        {
+            lock (completions) completions.Add(completion);
+            completion.Complete(false);
+        }, renderer.Render);
+        coordinator.GetOrSchedule("removed", 0, "# old", lifetime);
+        var old = await renderer.WaitForStartAsync("# old");
+        var removed = coordinator.RemoveAsync("removed");
+        var cleared = coordinator.ClearAsync();
+        var drained = coordinator.DrainAsync();
+        try
+        {
+            Assert.False(removed.IsCompleted);
+            Assert.False(cleared.IsCompleted);
+            Assert.False(drained.IsCompleted);
+            coordinator.GetOrSchedule("removed", 0, "# fresh", lifetime);
+            var fresh = await renderer.WaitForStartAsync("# fresh");
+            fresh.Complete();
+            await WaitUntilAsync(() => Snapshot(completions).Length == 1, TimeSpan.FromSeconds(2));
+            Assert.Equal("# fresh", Assert.Single(Snapshot(completions)).Markdown);
+        }
+        finally
+        {
+            old.Complete();
+            await Task.WhenAll(removed, cleared, drained).WaitAsync(TimeSpan.FromSeconds(2));
+            await coordinator.ClearAsync();
+        }
+        Assert.Single(Snapshot(completions));
+    }
+
+    [Fact]
     [Trait("Risk", "TranscriptRendering")]
     public async Task GetOrScheduleRunsOneMarkdownRenderPerKeyAndCoalescesPendingText()
     {
@@ -316,7 +352,7 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
 
         coordinator.GetOrSchedule("msg", 0, "# latest", lifetime);
 
-        Assert.Null(GetSingleSlotRenderOperation(coordinator));
+        await coordinator.DrainAsync();
         Assert.Equal(["# accepted"], renderer.StartedMarkdown);
         Assert.Single(Snapshot(completions));
 
@@ -582,17 +618,6 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
         Assert.Equal(0, rendererCalls);
     }
 
-    private static Task? GetSingleSlotRenderOperation(OpenCodeStreamingMarkdownRenderCoordinator coordinator)
-    {
-        var slotsField = typeof(OpenCodeStreamingMarkdownRenderCoordinator).GetField("_slots", BindingFlags.Instance | BindingFlags.NonPublic)
-                         ?? throw new MissingFieldException(nameof(OpenCodeStreamingMarkdownRenderCoordinator), "_slots");
-        var slots = (System.Collections.IDictionary)slotsField.GetValue(coordinator)!;
-        var slot = Assert.Single(slots.Values.Cast<object>());
-        var operationProperty = slot.GetType().GetProperty("Operation", BindingFlags.Instance | BindingFlags.Public)
-                                ?? throw new MissingMemberException(slot.GetType().Name, "Operation");
-        return (Task?)operationProperty.GetValue(slot);
-    }
-
     private static OpenCodeMessageRenderState InvokeGetOrCreateRenderState(
         OpenCodeControlViewModel viewModel,
         OpenCodeMessage message,
@@ -601,7 +626,8 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
     {
         var method = typeof(OpenCodeControlViewModel).GetMethod("GetOrCreateRenderState", BindingFlags.Instance | BindingFlags.NonPublic)
                      ?? throw new MissingMethodException(nameof(OpenCodeControlViewModel), "GetOrCreateRenderState");
-        return (OpenCodeMessageRenderState)method.Invoke(viewModel, [message, options, false, useStreamingMarkdown])!;
+        return (OpenCodeMessageRenderState)method.Invoke(viewModel, [message, options, false, useStreamingMarkdown,
+            OpenCodeMessageRenderState.ComputeFingerprint(message, options, false, useStreamingMarkdown)])!;
     }
 
     private static T[] Snapshot<T>(List<T> values)

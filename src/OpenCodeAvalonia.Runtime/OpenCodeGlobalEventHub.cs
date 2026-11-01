@@ -945,7 +945,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                     if (builder.Length > 0)
                     {
                         var data = builder.ToString();
-                        builder.Clear();
+                        builder = new StringBuilder();
                         var delivery = ParseEnvelope(
                             data,
                             firstEvent: !receivedFirstEvent,
@@ -2825,11 +2825,14 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                 await foreach (var firstDelivery in _deliveries.Reader.ReadAllAsync(_cts.Token).ConfigureAwait(false))
                 {
                     var batch = new List<OpenCodeGlobalEventDelivery>();
-                    AddToApplicationBatch(batch, firstDelivery);
+                    OpenCodeSelectedEventCoalescer? run = null;
+                    AddToApplicationBatch(batch, firstDelivery, ref run);
                     while (_deliveries.Reader.TryRead(out var queuedDelivery))
                     {
-                        AddToApplicationBatch(batch, queuedDelivery);
+                        AddToApplicationBatch(batch, queuedDelivery, ref run);
                     }
+                    batch[^1] = batch[^1] with { PayloadJson = run!.Finish() };
+                    run = null;
 
                     for (var index = 0; index < batch.Count; index++)
                     {
@@ -2972,28 +2975,25 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
 
         private void AddToApplicationBatch(
             List<OpenCodeGlobalEventDelivery> batch,
-            OpenCodeGlobalEventDelivery delivery)
+            OpenCodeGlobalEventDelivery delivery,
+            ref OpenCodeSelectedEventCoalescer? run)
         {
             var logicalBytes = Math.Max(0, delivery.LogicalByteCount);
             Interlocked.Decrement(ref _pendingItems);
             Interlocked.Add(ref _pendingLogicalBytes, -logicalBytes);
             _onDequeued(logicalBytes);
-            if (batch.Count > 0
-                && batch[^1].ConnectionEpoch == delivery.ConnectionEpoch
-                && OpenCodeSelectedEventCoalescer.TryMerge(
-                    batch[^1].Directory,
-                    batch[^1].PayloadJson,
-                    delivery.Directory,
-                    delivery.PayloadJson,
-                    out var mergedPayload))
+            if (run is not null && run.TryAppend(delivery.Directory, delivery.PayloadJson, delivery.ConnectionEpoch))
             {
-                batch[^1] = delivery with
-                {
-                    PayloadJson = mergedPayload,
-                };
+                // The last constituent owns the applied watermark and delivery metadata.
+                batch[^1] = delivery;
                 return;
             }
 
+            if (run is not null)
+            {
+                batch[^1] = batch[^1] with { PayloadJson = run.Finish() };
+            }
+            run = new OpenCodeSelectedEventCoalescer(delivery.Directory, delivery.PayloadJson, delivery.ConnectionEpoch);
             batch.Add(delivery);
         }
     }

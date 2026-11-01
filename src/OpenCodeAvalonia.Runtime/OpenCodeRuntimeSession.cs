@@ -1548,6 +1548,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private async Task CleanupFailedInitializationResourcesAsync()
     {
+        DetachGlobalEventHubDiagnostics();
         OpenCodeGlobalEventSubscription? globalEventSubscription;
         OpenCodeGlobalEventSubscription? catalogGlobalEventSubscription;
         CancellationTokenSource? eventLoopCts;
@@ -3380,6 +3381,11 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         RuntimeEventConnectionOwnership? connectionOwnership = null,
         CancellationToken eventCancellationToken = default)
     {
+        if (!captureRecoverableBoundary)
+        {
+            return;
+        }
+
         lock (_eventPersistenceSync)
         {
             if (_eventPersistenceClosed)
@@ -3398,8 +3404,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 {
                 }
 
-                if (captureRecoverableBoundary
-                    && !_disposed
+                if (!_disposed
                     && !eventCancellationToken.IsCancellationRequested
                     && (expectedEventSessionId is null
                         || connectionOwnership is not { } ownership
@@ -7570,7 +7575,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                     if (builder.Length > 0)
                     {
                         deliveries.Writer.TryWrite(new AdvancedSelectedEventDelivery(builder.ToString(), connectionEpoch));
-                        builder.Clear();
+                        builder = new StringBuilder();
                     }
 
                     continue;
@@ -7676,23 +7681,25 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                 }
 
                 var batch = new List<AdvancedSelectedEventDelivery>();
+                OpenCodeSelectedEventCoalescer? run = null;
                 foreach (var delivery in pending)
                 {
-                    if (batch.Count > 0
-                        && OpenCodeSelectedEventCoalescer.TryMerge(
-                            null,
-                            batch[^1].Payload,
-                            null,
-                            delivery.Payload,
-                            out var mergedPayload))
+                    if (run is not null && run.TryAppend(null, delivery.Payload, delivery.ConnectionEpoch))
                     {
-                        batch[^1] = batch[^1] with { Payload = mergedPayload };
+                        batch[^1] = delivery;
                     }
                     else
                     {
+                        if (run is not null)
+                        {
+                            batch[^1] = batch[^1] with { Payload = run.Finish() };
+                        }
+                        run = new OpenCodeSelectedEventCoalescer(null, delivery.Payload, delivery.ConnectionEpoch);
                         batch.Add(delivery);
                     }
                 }
+                batch[^1] = batch[^1] with { Payload = run!.Finish() };
+                run = null;
 
                 foreach (var delivery in batch)
                 {
@@ -8212,6 +8219,18 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
                             eventLoopSessionId,
                             connectionOwnership,
                             cancellationToken).ConfigureAwait(false);
+                        if (!observedRunIdle && !wasUpstreamBusy
+                            && State == OpenCodeSessionState.Ready
+                            && statusPreambleCommit.ChangeKind == OpenCodeSessionChangeKind.None)
+                        {
+                            // Duplicate idle has no ordered suffix, but a drained transcript
+                            // remains an observable fact and must still be published.
+                            PublishCommittedProjectionChange(pendingDeltaPublication.ChangeKind,
+                                connectionOwnership, eventLoopSessionId);
+                            QueueRuntimeTerminalBoundaryCapture(pendingDeltaPublication.CaptureTerminalBoundary,
+                                eventLoopSessionId, connectionOwnership, cancellationToken);
+                            return;
+                        }
                         if (pendingDeltaPublication.ChangeKind != OpenCodeSessionChangeKind.None)
                         {
                             pendingDeltaReservations = PublishCommittedProjectionChangeAndReserveAfterDequeue(
@@ -16591,8 +16610,15 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
 
     private IReadOnlyList<OpenCodeMessage> GetVisibleLiveMessages(IReadOnlyList<OpenCodeMessage> messages)
     {
+        var current = GetCurrentSeamMessages(messages);
+        if (string.IsNullOrWhiteSpace(_revertMessageId))
+        {
+            // No visibility transformation: retain the Runtime-owned publication
+            // instead of copying every body reference for each state commit.
+            return current;
+        }
         return OpenCodeTranscriptSemanticClassifier.ApplyVisibility(
-            GetCurrentSeamMessages(messages),
+            current,
             _livePartIdsByMessageId,
             _revertMessageId,
             _revertPartId);
@@ -16735,11 +16761,13 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             : MergeChildSessionReferences(Array.Empty<OpenCodeSessionReference>(), childSessions)
                 .Where(static reference => !string.IsNullOrWhiteSpace(reference.SessionId))
                 .ToDictionary(static reference => reference.SessionId.Trim(), StringComparer.Ordinal);
-        foreach (var message in messagesSnapshot)
+        for (var messageIndex = 0; messageIndex < messagesSnapshot.Count; messageIndex++)
         {
-            foreach (var toolPart in message.Parts.OfType<OpenCodeToolMessagePart>())
+            var message = messagesSnapshot[messageIndex];
+            for (var partIndex = 0; partIndex < message.Parts.Count; partIndex++)
             {
-                if (TryExtractTaskToolChildLifecycle(message, toolPart, parentSessionId, out var lifecycle))
+                if (message.Parts[partIndex] is OpenCodeToolMessagePart toolPart
+                    && TryExtractTaskToolChildLifecycle(message, toolPart, parentSessionId, out var lifecycle))
                 {
                     lifecycle = EnrichChildTaskLifecycleFromChildSession(lifecycle, childSessionEnrichmentById);
                     AddChildTaskLifecycleCandidate(candidatesByTaskCall, lifecycle, replaceExistingChildCandidate: true);
@@ -16747,7 +16775,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
             }
         }
 
-        if (childSessions is not null)
+        if (childSessions is { Count: > 0 })
         {
             var taskToolPartsByKey = BuildTaskToolPartIndex(messagesSnapshot, parentSessionId);
             foreach (var childSession in childSessions)
@@ -16775,16 +16803,23 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession,
         }
 
         var parentSessionId = expectedParentSessionId.Trim();
-        return messages
-            .Where(static message => !string.IsNullOrWhiteSpace(message.Id))
-            .SelectMany(message => message.Parts
-                .OfType<OpenCodeToolMessagePart>()
-                .Where(static toolPart => IsTaskToolPart(toolPart) && !string.IsNullOrWhiteSpace(toolPart.CallId))
-                .Select(toolPart => new
+        var candidates = new List<KeyValuePair<OpenCodeSessionBoundTaskKey, TaskToolPartReference>>();
+        for (var messageIndex = 0; messageIndex < messages.Count; messageIndex++)
+        {
+            var message = messages[messageIndex];
+            if (string.IsNullOrWhiteSpace(message.Id)) continue;
+            for (var partIndex = 0; partIndex < message.Parts.Count; partIndex++)
+            {
+                if (message.Parts[partIndex] is OpenCodeToolMessagePart toolPart
+                    && IsTaskToolPart(toolPart) && !string.IsNullOrWhiteSpace(toolPart.CallId))
                 {
-                    Key = new OpenCodeSessionBoundTaskKey(parentSessionId, message.Id.Trim(), toolPart.CallId.Trim()),
-                    Value = new TaskToolPartReference(message, toolPart),
-                }))
+                    candidates.Add(new(
+                        new OpenCodeSessionBoundTaskKey(parentSessionId, message.Id.Trim(), toolPart.CallId.Trim()),
+                        new TaskToolPartReference(message, toolPart)));
+                }
+            }
+        }
+        return candidates
             .GroupBy(static candidate => candidate.Key)
             .Where(static group => group.Count() == 1)
             .ToDictionary(static group => group.Key, static group => group.Single().Value);

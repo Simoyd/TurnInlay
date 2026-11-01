@@ -15,6 +15,9 @@ public partial class OpenCodeControl
     private bool _transcriptPresentationHandoffInProgress;
     private long _transcriptPresentationHandoffGeneration;
     private TranscriptPresentationHandoff? _activeTranscriptPresentationHandoff;
+    private string? _presentedConversationId;
+    private readonly object _retiredPresentationGate = new();
+    private readonly HashSet<Task> _retiredPresentationDrains = [];
 
     private bool IsCurrentTranscriptPresentationLifetime(OpenCodeControlPresentationLifetime? lifetime) =>
         lifetime is not null
@@ -143,6 +146,8 @@ public partial class OpenCodeControl
         _viewModel.ImportTranscriptPresentationState(null);
         _viewModel.SetStartupInProgress(false);
         _viewModel.SyncFromSession(EmptySessionInstance, OpenCodeControlSyncScope.All, true, null, Array.Empty<OpenCodeSessionBoundTask>(), EffectiveFeatureToggles(), DiagnosticsEnabled, AllowsOperatorInput, IsInteractive, AllowsMonitorChildSessionApprovalActions, HeaderTitle);
+        ReleaseRetiredTranscriptContainers();
+        _presentedConversationId = null;
         UpdateRecordedUserMessageState(EmptySessionInstance.Messages);
         PublishChildSessionsIfChanged(Array.Empty<OpenCodeSessionReference>(), force: true);
         ApplyPropertyState();
@@ -298,7 +303,7 @@ public partial class OpenCodeControl
         _isAttachedToVisualTree = false;
         UpdateTranscriptPresentationAvailability();
         UntrackPresentationVisibilityAncestors();
-        _thinkingAnimationTimer.Stop();
+        StopThinkingAnimation();
         _startupOverlayHideTimer.Stop();
         CancelUnreadOperatorInputClearTimer();
         ClearStartupBackdropSnapshot();
@@ -394,7 +399,7 @@ public partial class OpenCodeControl
         var retiredLifetime = _transcriptPresentationLifetime;
         _transcriptPresentationLifetime = null;
         var lifetimeDrain = retiredLifetime.RetireAsync();
-        _thinkingAnimationTimer.Stop();
+        StopThinkingAnimation();
         CancelQueuedTranscriptPresentationWork();
         _transcriptPresentationPendingScope = markPending && _activeSession is not null
             ? OpenCodeControlSyncScope.Transcript
@@ -402,11 +407,31 @@ public partial class OpenCodeControl
         DetachTranscriptPresentationIfNeeded(_activeSession);
         ResetSelectedCompactionPresentation();
         UpdateThinkingAnimation();
-        return Task.WhenAll(lifetimeDrain, _viewModel.DetachAndRetireAllRenderStatesAsync());
+        var drain = Task.WhenAll(lifetimeDrain, _viewModel.DetachAndRetireAllRenderStatesAsync());
+        lock (_retiredPresentationGate)
+        {
+            _retiredPresentationDrains.Add(drain);
+        }
+        _ = drain.ContinueWith(completed =>
+        {
+            lock (_retiredPresentationGate)
+            {
+                _retiredPresentationDrains.Remove(completed);
+            }
+        }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        return drain;
     }
 
     private Task SuspendTranscriptPresentationForLifecycleReset() =>
         RetireTranscriptPresentationLifetime(markPending: false);
+
+    private Task DrainOwnedRenderOperationsAsync()
+    {
+        lock (_retiredPresentationGate)
+        {
+            return Task.WhenAll(_retiredPresentationDrains.Append(_viewModel.DrainRenderOperationsAsync()));
+        }
+    }
 
     private TranscriptPresentationHandoff? BeginTranscriptPresentationHandoff(IOpenCodeSession session)
     {
@@ -472,7 +497,8 @@ public partial class OpenCodeControl
 
     private async Task DrainTranscriptPresentationHandoffAsync(TranscriptPresentationHandoff handoff)
     {
-        await Task.WhenAll(handoff.History.DrainPresentationAsync(), handoff.RenderDrain).ConfigureAwait(false);
+        await Task.WhenAll(handoff.History.DrainPresentationAsync(), handoff.RenderDrain,
+            DrainOwnedRenderOperationsAsync()).ConfigureAwait(false);
         Task renderDrain = Task.CompletedTask;
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
@@ -555,6 +581,17 @@ public partial class OpenCodeControl
         && !string.IsNullOrWhiteSpace(handoff.SessionId)
         && string.Equals(handoff.Session.SessionId, handoff.SessionId, StringComparison.Ordinal)
         && handoff.Session.State == handoff.State;
+
+    private void ReleaseRetiredTranscriptContainers()
+    {
+        // UI thread, after SyncFromSession has delivered the collection reset to the repeater.
+        // Taking with no owner removes the pooled element from its former parent's Children.
+        // Clearing Children first would violate RecyclePool's ownership contract.
+        var pool = RecyclePool.GetPoolInstance(_transcriptItems.ItemTemplate!);
+        while (pool?.TryGetElement(string.Empty, null) is not null)
+        {
+        }
+    }
 
     private readonly record struct TranscriptPresentationHandoff(
         long Generation,
@@ -904,6 +941,12 @@ public partial class OpenCodeControl
         }
 
         _viewModel.SyncFromSession(activeSession, scope, synchronizeTranscriptPresentation, presentationLifetime, normalizedSessionBoundTasks ?? _lastPublishedSessionBoundTasks, EffectiveFeatureToggles(), DiagnosticsEnabled, AllowsOperatorInput, IsInteractive, AllowsMonitorChildSessionApprovalActions, HeaderTitle);
+        if (synchronizeTranscriptPresentation && scope.HasFlag(OpenCodeControlSyncScope.Transcript)
+            && !string.Equals(_presentedConversationId, activeSession.SessionId, StringComparison.Ordinal))
+        {
+            ReleaseRetiredTranscriptContainers();
+            _presentedConversationId = activeSession.SessionId;
+        }
         if (synchronizeTranscriptPresentation)
         {
             ExpandWorkingPresentationContainingFocusedSelection(focusedSelectedMessageId);

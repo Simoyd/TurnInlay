@@ -31,9 +31,20 @@ internal sealed partial class OpenCodeControlViewModel
             _markdownRenderer);
     }
 
-    private OpenCodeMessageRenderState GetOrCreateRenderState(OpenCodeMessage message, OpenCodeMessageRenderOptions options, bool suppressEmptyAssistantNotice, bool useStreamingMarkdown = false)
+    private bool ApplyMessageRenderState(OpenCodeMessageViewItem item, OpenCodeMessage message, OpenCodeMessageRenderOptions options, bool suppressEmptyAssistantNotice, bool useStreamingMarkdown)
     {
         var fingerprint = OpenCodeMessageRenderState.ComputeFingerprint(message, options, suppressEmptyAssistantNotice, useStreamingMarkdown);
+        // Mounted rows remain authoritative after bounded cache eviction. Invalidation on
+        // accepted streaming completion or lifetime/options changes still forces reconstruction.
+        if (item.HasRenderState && item.RenderFingerprint == fingerprint)
+        {
+            return false;
+        }
+        return item.Apply(GetOrCreateRenderState(message, options, suppressEmptyAssistantNotice, useStreamingMarkdown, fingerprint));
+    }
+
+    private OpenCodeMessageRenderState GetOrCreateRenderState(OpenCodeMessage message, OpenCodeMessageRenderOptions options, bool suppressEmptyAssistantNotice, bool useStreamingMarkdown, int fingerprint)
+    {
         if (_messageRenderCache.TryGetValue(message.Id, out var cached)
             && cached.Fingerprint == fingerprint
             && cached.UsesStreamingMarkdown == useStreamingMarkdown)
@@ -263,6 +274,8 @@ internal sealed partial class OpenCodeControlViewModel
             ? Task.CompletedTask
             : Task.WhenAll(retired, cleared);
     }
+
+    internal Task DrainRenderOperationsAsync() => _streamingMarkdownRenderCoordinator.DrainAsync();
 
     private void RemoveMessageRenderCacheEntry(string messageId)
     {

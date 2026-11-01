@@ -6,6 +6,53 @@ namespace OpenCodeAvalonia.Runtime.Tests;
 
 public sealed class TranscriptSynchronizationPolicyTests
 {
+    [Theory]
+    [InlineData("sessionID")]
+    [InlineData("messageID")]
+    [InlineData("partID")]
+    [InlineData("field")]
+    public void SelectedEventCoalescerPreservesEveryIdentityBarrier(string field)
+    {
+        var first = DeltaPayload();
+        var next = System.Text.Json.Nodes.JsonNode.Parse(first)!;
+        next["properties"]![field] = "different";
+        var run = new OpenCodeSelectedEventCoalescer("d", first, 1);
+        Assert.False(run.TryAppend("d", next.ToJsonString(), 1));
+        Assert.False(run.TryAppend("d", first, 2));
+        Assert.False(run.TryAppend("other", first, 1));
+        Assert.False(run.TryAppend("d", "{\"type\":\"session.status\",\"properties\":{}}", 1));
+        Assert.Equal(first, run.Finish());
+    }
+
+    [Fact]
+    public void SelectedEventCoalescerAllocationScalesWithInputNotGrowingPrefix()
+    {
+        var payload = DeltaPayload(new string('x', 256));
+        long Measure(int count)
+        {
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            var run = new OpenCodeSelectedEventCoalescer("d", payload, 1);
+            for (var index = 1; index < count; index++)
+                Assert.True(run.TryAppend("d", payload, 1));
+            var output = run.Finish();
+            var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            using var document = JsonDocument.Parse(output);
+            Assert.Equal(new string('x', 256 * count), document.RootElement.GetProperty("properties").GetProperty("delta").GetString());
+            return allocated;
+        }
+        Measure(8);
+        var small = Measure(256);
+        var large = Measure(1_024);
+        // Four times the input should stay near linear, not quadratic (16x).
+        Assert.True(large < small * 6, $"Allocation growth was {large}/{small} for 4x inputs.");
+    }
+
+    private static string DeltaPayload(string delta = "a") => JsonSerializer.Serialize(new
+    {
+        type = "message.part.delta",
+        properties = new { sessionID = "s", messageID = "m", partID = "p", field = "text", delta },
+    });
+
     [Fact]
     public void SelectedEventCoalescerKeepsLatestAdjacentCompletePartPayload()
     {
@@ -16,8 +63,9 @@ public sealed class TranscriptSynchronizationPolicyTests
             {"type":"message.part.updated","properties":{"sessionID":"s","part":{"id":"p","messageID":"m","sessionID":"s","type":"text","text":"second"}}}
             """;
 
-        Assert.True(OpenCodeSelectedEventCoalescer.TryMerge("d", first, "d", second, out var merged));
-        Assert.Equal(second, merged);
+        var run = new OpenCodeSelectedEventCoalescer("d", first, 1);
+        Assert.True(run.TryAppend("d", second, 1));
+        Assert.Equal(second, run.Finish());
     }
 
     [Fact]
@@ -30,7 +78,7 @@ public sealed class TranscriptSynchronizationPolicyTests
             {"type":"message.part.updated","properties":{"sessionID":"s","part":{"id":"p","messageID":"m","sessionID":"s","type":"text","text":"valid"}}}
             """;
 
-        Assert.False(OpenCodeSelectedEventCoalescer.TryMerge("d", malformed, "d", valid, out _));
+        Assert.False(new OpenCodeSelectedEventCoalescer("d", malformed, 1).TryAppend("d", valid, 1));
     }
 
     [Fact]
@@ -43,7 +91,7 @@ public sealed class TranscriptSynchronizationPolicyTests
             {"type":"message.part.updated","properties":{"sessionID":"s2","part":{"id":"p","messageID":"m","sessionID":"s2","type":"text","text":"second"}}}
             """;
 
-        Assert.False(OpenCodeSelectedEventCoalescer.TryMerge("d", first, "d", second, out _));
+        Assert.False(new OpenCodeSelectedEventCoalescer("d", first, 1).TryAppend("d", second, 1));
     }
 
     [Fact]
@@ -56,10 +104,11 @@ public sealed class TranscriptSynchronizationPolicyTests
             {"type":"message.part.delta","properties":{"sessionID":"s","messageID":"m","partID":"p","field":"text","delta":"b"}}
             """;
 
-        Assert.True(OpenCodeSelectedEventCoalescer.TryMerge("d", first, "d", second, out var merged));
-        using var document = JsonDocument.Parse(merged);
+        var run = new OpenCodeSelectedEventCoalescer("d", first, 1);
+        Assert.True(run.TryAppend("d", second, 1));
+        using var document = JsonDocument.Parse(run.Finish());
         Assert.Equal("ab", document.RootElement.GetProperty("properties").GetProperty("delta").GetString());
-        Assert.False(OpenCodeSelectedEventCoalescer.TryMerge("d1", first, "d2", second, out _));
+        Assert.False(new OpenCodeSelectedEventCoalescer("d1", first, 1).TryAppend("d2", second, 1));
     }
 
     [Theory]

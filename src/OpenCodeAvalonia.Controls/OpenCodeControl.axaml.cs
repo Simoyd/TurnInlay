@@ -161,10 +161,7 @@ public partial class OpenCodeControl : UserControl
             ResolveDefaultWorkspacePath());
 
     private readonly OpenCodeControlViewModel _viewModel;
-    private DispatcherTimer _thinkingAnimationTimer = new(DispatcherPriority.Background)
-    {
-        Interval = TimeSpan.FromMilliseconds(450),
-    };
+    private DispatcherTimer? _thinkingAnimationTimer;
     private readonly DispatcherTimer _startupOverlayHideTimer = new() { Interval = TimeSpan.FromMilliseconds(140) };
     private readonly DispatcherTimer _unreadOperatorInputClearTimer = new() { Interval = TimeSpan.FromSeconds(3) };
     private readonly Grid _chromeRoot;
@@ -1348,6 +1345,9 @@ public partial class OpenCodeControl : UserControl
                 InvalidateApprovalHistoryLoads();
                 _viewModel.ClearApprovalHistoryRecords();
                 _viewModel.CloseApprovalsManager();
+                // /new retired the conversation, not just its visibility. Apply its empty
+                // transcript now so hidden controls release old containers too.
+                SyncFromSession(OpenCodeControlSyncScope.Transcript, true, _transcriptPresentationLifetime);
                 QueueSyncFromSession(OpenCodeControlSyncScope.All);
             });
         }

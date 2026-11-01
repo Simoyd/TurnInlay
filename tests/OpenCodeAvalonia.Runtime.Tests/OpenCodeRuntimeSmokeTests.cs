@@ -1752,6 +1752,8 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
                 _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactStopsFourExternalReadsAndAdvancesLaterRequests) + " two pending", TimeSpan.FromSeconds(30)),
                 () => DescribeSession(session));
             var firstRequestId = session.PendingApproval!.RequestId;
+            var approvedReadIndex = Enumerable.Range(0, advanceSentinels.Length)
+                .Single(index => session.PendingApproval.ToolCallId == $"call_oca_read_advance_{index + 1}");
 
             await session.RespondToApprovalAsync(
                 new OpenCodeApprovalDecision(firstRequestId, OpenCodeApprovalReply.Once),
@@ -1760,11 +1762,12 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
             Assert.NotNull(session.PendingApproval);
             Assert.NotEqual(firstRequestId, session.PendingApproval!.RequestId);
             await WaitUntilAsync(
-                () => SessionContainsToolOutput(session, advanceSentinels[0]),
+                () => SessionContainsToolOutput(session, advanceSentinels[approvedReadIndex]),
                 _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactStopsFourExternalReadsAndAdvancesLaterRequests) + " approved read", TimeSpan.FromSeconds(30)),
                 () => DescribeSession(session));
             Assert.DoesNotContain(stopSentinels, sentinel => SessionContainsToolOutput(session, sentinel));
-            Assert.False(SessionContainsToolOutput(session, advanceSentinels[1]));
+            Assert.DoesNotContain(advanceSentinels.Where((_, index) => index != approvedReadIndex),
+                sentinel => SessionContainsToolOutput(session, sentinel));
             await session.CancelAsync();
         }
         finally
@@ -1850,6 +1853,11 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
                 () => DescribeSession(session));
 
             var firstRequestId = session.PendingApproval!.RequestId;
+            // Tool execution is concurrent: the exposed first request need not
+            // belong to the provider's first array entry. Follow its exact call.
+            var approvedReadIndex = Enumerable.Range(0, sentinels.Length)
+                .Single(index => session.PendingApproval.ToolCallId == $"call_oca_read_stop_{index + 1}");
+            var unapprovedSentinels = sentinels.Where((_, index) => index != approvedReadIndex).ToArray();
             Assert.Equal(4, GetAuthoritativeInteractionRevisionCount(runtime));
             Assert.DoesNotContain(sentinels, sentinel => SessionContainsToolOutput(session, sentinel));
 
@@ -1861,10 +1869,10 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
             Assert.NotEqual(firstRequestId, session.PendingApproval!.RequestId);
             await WaitUntilAsync(
                 () => GetAuthoritativeInteractionRevisionCount(runtime) == 3
-                      && SessionContainsToolOutput(session, sentinels[0]),
+                      && SessionContainsToolOutput(session, sentinels[approvedReadIndex]),
                 _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactRejectsFourExternalReadsAndAdmitsSameSessionSuccessor) + " approved read", TimeSpan.FromSeconds(30)),
                 () => DescribeSession(session));
-            Assert.DoesNotContain(sentinels.Skip(1), sentinel => SessionContainsToolOutput(session, sentinel));
+            Assert.DoesNotContain(unapprovedSentinels, sentinel => SessionContainsToolOutput(session, sentinel));
 
             var rejectedRequestId = session.PendingApproval.RequestId;
             await session.RespondToApprovalAsync(
@@ -1882,7 +1890,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
                 () => DescribeSession(session));
             Assert.Equal(0, GetAuthoritativeInteractionRevisionCount(runtime));
             Assert.Contains(session.Messages, message => message.Metadata.FinishReason == "stop");
-            Assert.DoesNotContain(sentinels.Skip(1), sentinel => SessionContainsToolOutput(session, sentinel));
+            Assert.DoesNotContain(unapprovedSentinels, sentinel => SessionContainsToolOutput(session, sentinel));
 
             await session.SubmitAsync(successorPrompt, AggregateToken);
             await provider.WaitForRequestBodyAsync(
@@ -1895,7 +1903,7 @@ public sealed class OpenCodeRuntimeSmokeTests : IDisposable
                           .Any(part => part.Text.Contains("provider proof reply", StringComparison.Ordinal))),
                 _aggregateDeadline.Remaining(nameof(CustomSidecarArtifactRejectsFourExternalReadsAndAdmitsSameSessionSuccessor) + " successor terminal", TimeSpan.FromSeconds(60)),
                 () => DescribeSession(session));
-            Assert.DoesNotContain(sentinels.Skip(1), sentinel => SessionContainsToolOutput(session, sentinel));
+            Assert.DoesNotContain(unapprovedSentinels, sentinel => SessionContainsToolOutput(session, sentinel));
         }
         finally
         {

@@ -1,49 +1,60 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace OpenCodeAvalonia.Runtime;
 
-internal static class OpenCodeSelectedEventCoalescer
+internal sealed class OpenCodeSelectedEventCoalescer
 {
-    public static bool TryMerge(
-        string? currentDirectory,
-        string currentPayload,
-        string? nextDirectory,
-        string nextPayload,
-        out string mergedPayload)
+    private readonly string? _directory;
+    private readonly long _epoch;
+    private readonly CoalescibleEventKey _key;
+    private readonly bool _coalescible;
+    private string _lastPayload;
+    private StringBuilder? _delta;
+
+    public OpenCodeSelectedEventCoalescer(string? directory, string payload, long epoch)
     {
-        mergedPayload = nextPayload;
-        if (!string.Equals(currentDirectory, nextDirectory, StringComparison.Ordinal)
-            || !TryReadKey(currentPayload, out var current)
+        _directory = directory;
+        _epoch = epoch;
+        _lastPayload = payload;
+        _coalescible = TryReadKey(payload, out _key);
+    }
+
+    public bool TryAppend(string? nextDirectory, string nextPayload, long epoch)
+    {
+        if (!_coalescible || _epoch != epoch
+            || !string.Equals(_directory, nextDirectory, StringComparison.Ordinal)
             || !TryReadKey(nextPayload, out var next)
-            || current.Kind != next.Kind
-            || !string.Equals(current.SessionId, next.SessionId, StringComparison.Ordinal)
-            || !string.Equals(current.MessageId, next.MessageId, StringComparison.Ordinal)
-            || !string.Equals(current.PartId, next.PartId, StringComparison.Ordinal))
+            || _key.Kind != next.Kind
+            || !string.Equals(_key.SessionId, next.SessionId, StringComparison.Ordinal)
+            || !string.Equals(_key.MessageId, next.MessageId, StringComparison.Ordinal)
+            || !string.Equals(_key.PartId, next.PartId, StringComparison.Ordinal)
+            || !string.Equals(_key.Field, next.Field, StringComparison.Ordinal))
         {
             return false;
         }
 
-        if (current.Kind == CoalescibleEventKind.PartUpdated)
+        if (_key.Kind == CoalescibleEventKind.PartDelta)
         {
-            return true;
+            _delta ??= new StringBuilder().Append(_key.Delta);
+            _delta.Append(next.Delta);
         }
-
-        if (!string.Equals(current.Field, next.Field, StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        var root = JsonNode.Parse(nextPayload) as JsonObject;
-        var properties = root?["properties"] as JsonObject;
-        if (properties is null)
-        {
-            return false;
-        }
-
-        properties["delta"] = (current.Delta ?? string.Empty) + (next.Delta ?? string.Empty);
-        mergedPayload = root!.ToJsonString();
+        _lastPayload = nextPayload;
         return true;
+    }
+
+    public string Finish()
+    {
+        if (_delta is null)
+        {
+            return _lastPayload;
+        }
+
+        // Only serialize at the run boundary, never the growing prefix for each input.
+        var root = JsonNode.Parse(_lastPayload)!.AsObject();
+        root["properties"]!["delta"] = _delta.ToString();
+        return root.ToJsonString();
     }
 
     private static bool TryReadKey(string payload, out CoalescibleEventKey key)
@@ -53,7 +64,8 @@ internal static class OpenCodeSelectedEventCoalescer
         {
             using var document = JsonDocument.Parse(payload);
             var root = document.RootElement;
-            if (!root.TryGetProperty("type", out var typeElement)
+            if (root.ValueKind != JsonValueKind.Object
+                || !root.TryGetProperty("type", out var typeElement)
                 || typeElement.ValueKind != JsonValueKind.String
                 || !root.TryGetProperty("properties", out var properties)
                 || properties.ValueKind != JsonValueKind.Object)

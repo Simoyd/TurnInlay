@@ -342,6 +342,7 @@ console.log("markdown");
         public string? LastSelectedVariant { get; private set; }
 
         public IReadOnlyList<OpenCodeFileMentionOption>? FileMentionOptions { get; set; }
+        public Func<string, CancellationToken, Task<IReadOnlyList<OpenCodeFileMentionOption>>>? FileSearch { get; set; }
 
         public OpenCodeRuntimeActionKind? LastRuntimeAction { get; private set; }
 
@@ -1664,6 +1665,7 @@ var value = {index};
 
         public Task<IReadOnlyList<OpenCodeFileMentionOption>> SearchFilesAsync(string query, bool includeDirectories = true, int limit = 50, CancellationToken cancellationToken = default)
         {
+            if (FileSearch is not null) return FileSearch(query, cancellationToken);
             IReadOnlyList<OpenCodeFileMentionOption> files = FileMentionOptions ??
             [
                 new OpenCodeFileMentionOption("src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml.cs", "src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml.cs", false),

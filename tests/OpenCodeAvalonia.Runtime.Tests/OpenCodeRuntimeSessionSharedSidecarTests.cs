@@ -13,7 +13,7 @@ using OpenCodeAvalonia.Runtime;
 
 namespace OpenCodeAvalonia.Runtime.Tests;
 
-public sealed class OpenCodeRuntimeSessionSharedSidecarTests
+public sealed partial class OpenCodeRuntimeSessionSharedSidecarTests
 {
     private const string ActiveSessionDeletedErrorForTest = "The active OpenCode session was deleted. Retained transcript state remains inspectable, but this Runtime cannot recreate the deleted session.";
 
@@ -8124,6 +8124,19 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 
     private sealed class MultiSessionOpenCodeServer : IDisposable
     {
+        public Task PendingGlobalRead
+        {
+            get { lock (_sync) return _globalEventStreams.Single().PendingRead!; }
+        }
+
+        public Task PushGlobalBytesAndWaitForReadAsync(byte[] bytes)
+        {
+            lock (_sync)
+            {
+                return Task.WhenAll(_globalEventStreams.Select(stream => stream.WriteBytesAndWaitForNextRead(bytes)));
+            }
+        }
+
         private readonly object _sync = new();
         private readonly List<string> _eventRequestPaths = [];
         private readonly List<string> _globalEventRequestPaths = [];
@@ -9528,6 +9541,7 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
 
     private sealed class SseStream : Stream
     {
+        public Task? PendingRead { get; private set; }
         private readonly Channel<SseChunk> _chunks = Channel.CreateUnbounded<SseChunk>();
         private SseChunk? _currentChunk;
         private TaskCompletionSource? _readAfterCurrentChunkStarted;
@@ -9590,7 +9604,14 @@ public sealed class OpenCodeRuntimeSessionSharedSidecarTests
             return ReadAsync(buffer.AsMemory(offset, count)).AsTask().GetAwaiter().GetResult();
         }
 
-        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            var task = ReadCoreAsync(buffer, cancellationToken);
+            PendingRead = task;
+            return new ValueTask<int>(task);
+        }
+
+        private async Task<int> ReadCoreAsync(Memory<byte> buffer, CancellationToken cancellationToken)
         {
             if (TryCopyCurrentChunk(buffer.Span, out var copied))
             {

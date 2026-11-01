@@ -183,8 +183,9 @@ public partial class OpenCodeControl
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             var summaries = EnumerateCompactionSummaries().ToArray();
-            renderDrain = _viewModel.RetireMessageRenderStatesAsync(
+            var selectedDrain = _viewModel.RetireMessageRenderStatesAsync(
                 summaries.SelectMany(static summary => summary.Messages).Select(static message => message.Id));
+            renderDrain = Task.WhenAll(selectedDrain, DrainOwnedRenderOperationsAsync());
             foreach (var summary in summaries)
             {
                 _viewModel.DiscardNestedTranscriptExpansionState(summary.Messages);
@@ -192,6 +193,9 @@ public partial class OpenCodeControl
             }
         });
         await renderDrain.ConfigureAwait(false);
+        // Parsing publishes at Background priority before its task settles. Drain those
+        // queued callbacks too, so terminal callers do not leave retired publication behind.
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
     }
 
     private IEnumerable<OpenCodeCompactionSummaryViewItem> EnumerateCompactionSummaries() =>

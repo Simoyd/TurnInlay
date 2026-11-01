@@ -48,7 +48,7 @@ internal sealed class BoundedSemanticObserverLane<T>
 
     public AfterDequeueReservation? PublishAndReserveAfterDequeue(T notification)
     {
-        var dequeued = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task dequeued;
         var release = false;
         lock (_sync)
         {
@@ -58,7 +58,8 @@ internal sealed class BoundedSemanticObserverLane<T>
             }
 
             _reservations++;
-            release = EnqueueLocked(notification, dequeued);
+            var pending = EnqueueLocked(notification, out release);
+            dequeued = pending?.GetDequeueReadiness() ?? Task.CompletedTask;
         }
 
         if (release)
@@ -66,12 +67,11 @@ internal sealed class BoundedSemanticObserverLane<T>
             _signal.Release();
         }
 
-        return new AfterDequeueReservation(this, dequeued.Task);
+        return new AfterDequeueReservation(this, dequeued);
     }
 
     public AfterDequeueReservation? ReserveAfterPendingDequeue()
     {
-        var dequeued = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (_sync)
         {
             if (_admissionClosed || _stopped)
@@ -80,17 +80,9 @@ internal sealed class BoundedSemanticObserverLane<T>
             }
 
             _reservations++;
-            if (_pending.Last is { } pending)
-            {
-                pending.Value.Dequeued.Add(dequeued);
-            }
-            else
-            {
-                dequeued.TrySetResult();
-            }
+            return new AfterDequeueReservation(this,
+                _pending.Last?.Value.GetDequeueReadiness() ?? Task.CompletedTask);
         }
-
-        return new AfterDequeueReservation(this, dequeued.Task);
     }
 
     private void PublishCore(T notification)
@@ -103,7 +95,7 @@ internal sealed class BoundedSemanticObserverLane<T>
                 return;
             }
 
-            release = EnqueueLocked(notification, dequeued: null);
+            EnqueueLocked(notification, out release);
         }
 
         if (release)
@@ -170,9 +162,8 @@ internal sealed class BoundedSemanticObserverLane<T>
 
                     pending = first.Value;
                     _pending.RemoveFirst();
+                    CompleteDequeued(pending);
                 }
-
-                CompleteDequeued(pending);
 
                 try
                 {
@@ -197,41 +188,49 @@ internal sealed class BoundedSemanticObserverLane<T>
         }
     }
 
-    private bool EnqueueLocked(T notification, TaskCompletionSource? dequeued)
+    private PendingNotification? EnqueueLocked(T notification, out bool release)
     {
+        release = false;
         var key = _keySelector(notification);
         if (_pending.Count >= _capacity)
         {
             for (var node = _pending.Last; node is not null; node = node.Previous)
             {
-                if (!string.Equals(node.Value.Key, key, StringComparison.Ordinal))
+                if (node.Value.IsReserved || !string.Equals(node.Value.Key, key, StringComparison.Ordinal))
                 {
                     continue;
                 }
 
                 node.Value.Notification = _merge(node.Value.Notification, notification);
-                if (dequeued is not null)
-                {
-                    node.Value.Dequeued.Add(dequeued);
-                }
-                return false;
+                return node.Value;
             }
 
-            if (_replaceWhenFullWithDifferentKey is not null
-                && !_replaceWhenFullWithDifferentKey(_pending.First!.Value.Notification, notification))
+            // Reserved suffixes are genuine accepted obligations, not ordinary
+            // capacity slots. Neither merge nor eviction may erase them.
+            var replaceable = _pending.First;
+            while (replaceable is not null && replaceable.Value.IsReserved)
             {
-                dequeued?.TrySetResult();
-                return false;
+                replaceable = replaceable.Next;
             }
-
-            CompleteDequeued(_pending.First!.Value);
-            _pending.RemoveFirst();
-            _pending.AddLast(new PendingNotification(key, notification, dequeued));
-            return false;
+            if (replaceable is not null)
+            {
+                if (_replaceWhenFullWithDifferentKey is not null
+                    && !_replaceWhenFullWithDifferentKey(replaceable.Value.Notification, notification))
+                {
+                    return null;
+                }
+                CompleteDequeued(replaceable.Value);
+                _pending.Remove(replaceable);
+                var replacement = new PendingNotification(key, notification);
+                _pending.AddLast(replacement);
+                return replacement;
+            }
         }
 
-        _pending.AddLast(new PendingNotification(key, notification, dequeued));
-        return true;
+        var pending = new PendingNotification(key, notification);
+        _pending.AddLast(pending);
+        release = true;
+        return pending;
     }
 
     private void FulfillReservation(T notification)
@@ -253,7 +252,7 @@ internal sealed class BoundedSemanticObserverLane<T>
             _pending.AddLast(new PendingNotification(
                 _keySelector(notification),
                 notification,
-                dequeued: null));
+                isReserved: true));
             release = true;
             stopNow = _admissionClosed && _pending.Count == 0 && _reservations == 0;
         }
@@ -288,26 +287,28 @@ internal sealed class BoundedSemanticObserverLane<T>
 
     private static void CompleteDequeued(PendingNotification pending)
     {
-        foreach (var completion in pending.Dequeued)
-        {
-            completion.TrySetResult();
-        }
+        pending.Dequeued?.TrySetResult();
     }
 
     private sealed class PendingNotification
     {
-        public PendingNotification(string key, T notification, TaskCompletionSource? dequeued)
+        public PendingNotification(string key, T notification, bool isReserved = false)
         {
             Key = key;
             Notification = notification;
-            Dequeued = dequeued is null ? [] : [dequeued];
+            IsReserved = isReserved;
         }
 
         public string Key { get; }
 
         public T Notification { get; set; }
 
-        public List<TaskCompletionSource> Dequeued { get; }
+        public bool IsReserved { get; }
+
+        public TaskCompletionSource? Dequeued { get; private set; }
+
+        public Task GetDequeueReadiness() =>
+            (Dequeued ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
     }
 
     internal sealed class AfterDequeueReservation

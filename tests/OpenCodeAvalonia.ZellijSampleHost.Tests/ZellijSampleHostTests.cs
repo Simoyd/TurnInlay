@@ -22,7 +22,7 @@ using System.Text.Json;
 namespace OpenCodeAvalonia.ZellijSampleHost.Tests;
 
 [Collection(ZellijHeadlessCollection.Name)]
-public sealed class ZellijSampleHostTests
+public sealed partial class ZellijSampleHostTests
 {
     private const double ThinPaneGap = 1;
     private static readonly Thickness ZeroControlChromePadding = new(0);
@@ -8958,6 +8958,20 @@ public sealed class ZellijSampleHostTests
             graceDelays[0].SetResult();
             await WaitUntilAsync(() => !window.ActiveTab.Panes.Contains(slot));
 
+            for (var replay = 0; replay < 5; replay++)
+            {
+                window.ObserveChildTaskLifecyclesForTesting(source.Id, completed);
+                window.ObserveTaskFinishedForTesting(source.Id, CreateSessionBoundTask(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Completed));
+            }
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            Assert.Single(graceDelays);
+            Assert.Equal(0, ShellCollectionCount(window, "_terminalAllActiveSubagentKeys"));
+            Assert.Equal(0, ShellCollectionCount(window, "_allActiveSubagentGraceTimers"));
+            Assert.Equal(0, ShellCollectionCount(window, "_subagentGraceOperations"));
+
+            window.ObserveChildTaskLifecyclesForTesting(source.Id, running);
+            await WaitUntilAsync(() => window.ActiveTab.Panes.Any(pane => pane.IsSubagentSlot && pane.IsStarted));
+
             window.Close();
             return true;
         }, CancellationToken.None);
@@ -13150,7 +13164,7 @@ public sealed class ZellijSampleHostTests
 
                 window.ObserveChildTaskLifecyclesForTesting(source.Id, running with { Status = OpenCodeToolStatus.Completed });
                 await WaitUntilAsync(() => !window.ActiveTab.Panes.Contains(slot));
-                await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
+                await WaitForRenderHydrationAsync(window);
                 Assert.False(closeButton.IsHoldingForTesting);
                 Assert.False(closeButton.IsTimerEnabledForTesting);
             }
@@ -14099,9 +14113,25 @@ public sealed class ZellijSampleHostTests
         }
     }
 
-    private sealed class ZellijTestSession(string sessionId, OpenCodeSessionCapabilities? capabilities = null) : IOpenCodeSession, IOpenCodeChildTaskLifecycleSession
+    private sealed class ZellijTestSession(string sessionId, OpenCodeSessionCapabilities? capabilities = null) : IOpenCodeSession, IOpenCodeChildTaskLifecycleSession, IOpenCodeConversationLifecycleSession
     {
-        public string SessionId { get; } = sessionId;
+        public string SessionId { get; private set; } = sessionId;
+
+        public Task StartNewConversationAsync(CancellationToken cancellationToken = default)
+        {
+            ReplaceConversation(string.Empty);
+            return Task.CompletedTask;
+        }
+
+        public void ReplaceConversation(string sessionId)
+        {
+            SessionId = sessionId;
+            Messages = [];
+            ToolActivities = [];
+            ChildTaskLifecycles = [];
+            Capabilities = Capabilities with { ChildSessions = [] };
+            RaiseChanged(OpenCodeSessionChangeKind.All);
+        }
 
         public string? Title => null;
 

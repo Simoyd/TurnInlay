@@ -1126,6 +1126,7 @@ public partial class OpenCodeControl
         {
             if (tokenStart == 0 && token.StartsWith("/", StringComparison.Ordinal) && ShouldShowSlashCommandSuggestions())
             {
+                CancelFileMentionSearch();
                 var query = token[1..];
                 var controlBuiltinSuggestions = GetControlBuiltinCommandSuggestions(query, tokenStart, tokenEnd);
                 var runtimeCommandSuggestions = _viewModel.AvailableCommands
@@ -1149,6 +1150,18 @@ public partial class OpenCodeControl
                         .ToArray()
                     : Array.Empty<ComposerSuggestionViewItem>();
 
+                var identity = new FileMentionSearchIdentity(_activeSession, _activeSession?.SessionId,
+                    query, tokenStart, tokenEnd, _viewModel.ShowFileMentions);
+                if (identity == _fileMentionSearchIdentity
+                    && ReferenceEquals(identity.Session, _fileMentionSearchIdentity?.Session))
+                {
+                    SyncComposerSuggestions(agentSuggestions.Concat(_composerSuggestions.Where(suggestion =>
+                        suggestion.Kind is ComposerSuggestionKind.FileMention or ComposerSuggestionKind.Status)).ToArray());
+                    return;
+                }
+
+                CancelFileMentionSearch();
+                _fileMentionSearchIdentity = identity;
                 SyncComposerSuggestions(agentSuggestions);
                 StartFileMentionSearch(query, tokenStart, tokenEnd);
                 return;
@@ -1159,6 +1172,7 @@ public partial class OpenCodeControl
             && text.TrimStart().StartsWith("!", StringComparison.Ordinal)
             && _viewModel.ShowShellCommands)
         {
+            CancelFileMentionSearch();
             SyncComposerSuggestions([ComposerSuggestionViewItem.ForShellMode()]);
             return;
         }
@@ -1167,9 +1181,22 @@ public partial class OpenCodeControl
         RefreshComposerCommandHint(text);
     }
 
+    private sealed record FileMentionSearchIdentity(IOpenCodeSession? Session, string? ConversationId,
+        string Query, int TokenStart, int TokenEnd, bool Enabled);
+
+    private FileMentionSearchIdentity? _fileMentionSearchIdentity;
+
+    private void CancelFileMentionSearch()
+    {
+        _fileMentionSearchIdentity = null;
+        ++_fileMentionSearchGeneration;
+        _fileMentionSearchCts?.Cancel();
+        _fileMentionSearchCts = null;
+        // The running search owns disposal, after the provider and UI publication settle.
+    }
+
     private void StartFileMentionSearch(string query, int tokenStart, int tokenEnd)
     {
-        _fileMentionSearchCts?.Cancel();
         if (!_viewModel.ShowFileMentions || _activeSession is not IOpenCodeFileMentionSession fileMentionSession)
         {
             return;
@@ -1182,7 +1209,7 @@ public partial class OpenCodeControl
             .Where(suggestion => suggestion.Kind != ComposerSuggestionKind.FileMention && suggestion.Kind != ComposerSuggestionKind.Status)
             .Append(ComposerSuggestionViewItem.ForStatus("Searching files", "File mention results are loading."))
             .ToArray());
-        _ = SearchFileMentionsAsync(fileMentionSession, query, tokenStart, tokenEnd, generation, cts.Token);
+        _ = SearchFileMentionsAsync(fileMentionSession, query, tokenStart, tokenEnd, generation, cts);
     }
 
     private async Task SearchFileMentionsAsync(
@@ -1191,14 +1218,20 @@ public partial class OpenCodeControl
         int tokenStart,
         int tokenEnd,
         long generation,
-        CancellationToken cancellationToken)
+        CancellationTokenSource cts)
     {
+        var cancellationToken = cts.Token;
+        var conversationId = _activeSession?.SessionId;
+        bool IsCurrentSearch() => generation == _fileMentionSearchGeneration
+            && !cancellationToken.IsCancellationRequested
+            && ReferenceEquals(fileMentionSession, _activeSession)
+            && string.Equals(conversationId, _activeSession?.SessionId, StringComparison.Ordinal);
         try
         {
             var files = await fileMentionSession.SearchFilesAsync(query, includeDirectories: true, limit: 8, cancellationToken).ConfigureAwait(false);
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
-                if (generation != _fileMentionSearchGeneration || cancellationToken.IsCancellationRequested)
+                if (!IsCurrentSearch())
                 {
                     return;
                 }
@@ -1231,13 +1264,24 @@ public partial class OpenCodeControl
         {
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
-                if (generation == _fileMentionSearchGeneration)
+                if (IsCurrentSearch())
                 {
                     SyncComposerSuggestions(_composerSuggestions
                         .Where(suggestion => suggestion.Kind != ComposerSuggestionKind.FileMention && suggestion.Kind != ComposerSuggestionKind.Status)
                         .Append(ComposerSuggestionViewItem.ForStatus("File search failed", ex.Message))
                         .ToArray());
                 }
+            });
+        }
+        finally
+        {
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (ReferenceEquals(_fileMentionSearchCts, cts))
+                {
+                    _fileMentionSearchCts = null;
+                }
+                cts.Dispose();
             });
         }
     }
@@ -1398,7 +1442,7 @@ public partial class OpenCodeControl
 
     private void ClearComposerSuggestions()
     {
-        _fileMentionSearchCts?.Cancel();
+        CancelFileMentionSearch();
         _composerSuggestions.Clear();
         _selectedComposerSuggestionIndex = -1;
         SyncComposerSuggestionVisibility();

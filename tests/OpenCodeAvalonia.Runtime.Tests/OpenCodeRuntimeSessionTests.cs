@@ -17,7 +17,7 @@ using OpenCodeAvalonia.Runtime;
 
 namespace OpenCodeAvalonia.Runtime.Tests;
 
-public sealed class OpenCodeRuntimeSessionTests
+public sealed partial class OpenCodeRuntimeSessionTests
 {
     [Fact]
     public async Task SelectedRegionRetryAndFailureConvergeFromPersistedAndCompleteLiveFacts()
@@ -18301,6 +18301,19 @@ public sealed class OpenCodeRuntimeSessionTests
             }
         }
 
+        public Task PushRawEventBytesAndWaitForReadAsync(byte[] bytes)
+        {
+            lock (_sync)
+            {
+                return Task.WhenAll(_eventStreams.Select(stream => stream.WriteBytesAndWaitForNextRead(bytes)));
+            }
+        }
+
+        public Task PendingEventRead
+        {
+            get { lock (_sync) return _eventStreams.Single().PendingRead!; }
+        }
+
         public async Task WaitForEventConnectionsAsync(int expected, TimeSpan timeout)
         {
             await WaitUntilAsync(() => Volatile.Read(ref _eventConnectionCount) >= expected, timeout);
@@ -19766,9 +19779,11 @@ public sealed class OpenCodeRuntimeSessionTests
 
     private sealed class SseStream(string? sessionIdFilter) : Stream
     {
-        private readonly Channel<byte[]> _chunks = Channel.CreateUnbounded<byte[]>();
+        private readonly Channel<(byte[] Bytes, TaskCompletionSource? NextRead)> _chunks = Channel.CreateUnbounded<(byte[], TaskCompletionSource?)>();
         private byte[]? _currentChunk;
         private int _currentOffset;
+        private TaskCompletionSource? _nextRead;
+        public Task? PendingRead { get; private set; }
 
         public string? SessionIdFilter { get; } = sessionIdFilter;
 
@@ -19788,12 +19803,19 @@ public sealed class OpenCodeRuntimeSessionTests
 
         public void WriteEvent(string json)
         {
-            _chunks.Writer.TryWrite(Encoding.UTF8.GetBytes($"data: {json}\n\n"));
+            WriteBytes(Encoding.UTF8.GetBytes($"data: {json}\n\n"));
         }
 
         public void WriteBytes(byte[] bytes)
         {
-            _chunks.Writer.TryWrite(bytes);
+            _chunks.Writer.TryWrite((bytes, null));
+        }
+
+        public Task WriteBytesAndWaitForNextRead(byte[] bytes)
+        {
+            var next = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            Assert.True(_chunks.Writer.TryWrite((bytes, next)));
+            return next.Task;
         }
 
         public void Complete()
@@ -19810,13 +19832,22 @@ public sealed class OpenCodeRuntimeSessionTests
             return ReadAsync(buffer.AsMemory(offset, count)).AsTask().GetAwaiter().GetResult();
         }
 
-        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            var task = ReadCoreAsync(buffer, cancellationToken);
+            PendingRead = task;
+            return new ValueTask<int>(task);
+        }
+
+        private async Task<int> ReadCoreAsync(Memory<byte> buffer, CancellationToken cancellationToken)
         {
             if (TryCopyCurrentChunk(buffer.Span, out var copied))
             {
                 return copied;
             }
 
+            _nextRead?.TrySetResult();
+            _nextRead = null;
             while (await _chunks.Reader.WaitToReadAsync(cancellationToken).ConfigureAwait(false))
             {
                 if (!_chunks.Reader.TryRead(out var chunk))
@@ -19824,7 +19855,8 @@ public sealed class OpenCodeRuntimeSessionTests
                     continue;
                 }
 
-                _currentChunk = chunk;
+                _currentChunk = chunk.Bytes;
+                _nextRead = chunk.NextRead;
                 _currentOffset = 0;
                 if (TryCopyCurrentChunk(buffer.Span, out copied))
                 {

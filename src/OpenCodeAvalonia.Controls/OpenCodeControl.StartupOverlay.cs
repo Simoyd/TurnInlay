@@ -195,14 +195,14 @@ public partial class OpenCodeControl
     {
         if (_transcriptPresentationLifetime is null)
         {
-            _thinkingAnimationTimer.Stop();
+            StopThinkingAnimation();
             _thinkingAnimationFrame = 0;
             return;
         }
 
         if (_viewModel.IsThinking)
         {
-            if (!_thinkingAnimationTimer.IsEnabled)
+            if (_thinkingAnimationTimer is null)
             {
                 _thinkingAnimationFrame = 0;
                 _viewModel.ResetThinkingIndicatorFrame();
@@ -219,13 +219,17 @@ public partial class OpenCodeControl
             return;
         }
 
-        if (_thinkingAnimationTimer.IsEnabled)
-        {
-            _thinkingAnimationTimer.Stop();
-        }
+        StopThinkingAnimation();
 
         _thinkingAnimationFrame = 0;
         _viewModel.ResetThinkingIndicatorFrame();
+    }
+
+    private void StopThinkingAnimation()
+    {
+        _thinkingAnimationTimer?.Stop();
+        // A stopped timer still owns its delegate and the captured presentation lifetime.
+        _thinkingAnimationTimer = null;
     }
 
     private void OnThinkingAnimationTick(
