@@ -5,7 +5,8 @@ Deployed code `260acef79` passed core actual-MCP checks and the fresh operator-n
 session/Unicode suite. Actual MCP also opened the new Unicode-named fixture path.
 Native expiry was exercised with the explicit test-only five-second lease; controlled
 clock tests cover the production 900-second policy, which live status confirms.
-No implementation/acceptance blocker remains; integration/publication are not requested.
+No implementation/acceptance blocker remains. Local closeout was subsequently
+authorized as recorded below; Internet publication remains outside this task.
 
 ## Requested Outcome
 
@@ -411,3 +412,30 @@ Product tests are **not applicable** to this follow-up; the recorded 112 focused
 **Next action:** normal use via `Start-DumpMcp.cmd` with no dump argument; agents
 open paths and manage sessions through MCP. Root integration/publication/worktree
 cleanup require separate authorization and are not implicit in acceptance.
+
+### Authorized Local Closeout Preparation — 2026-11-01
+
+The user's later `push` authorizes the documented guarded local `dev_local`
+closeout and safe task cleanup, not Internet publication. Incoming protected-root
+tip is `f6c1751fd923c80b292ad220686e40abcdcd8d28`; accepted task tip before this
+preparation record is `060b50923ba205b61d3da72928cce81864bf94a3`. The root is an
+ancestor of the task (0 behind / 20 ahead); no merge or history substitution is needed.
+
+- Parent/task/root tracked state and provenance checks **passed**. Final/outgoing
+  gitlink is unchanged at `86706faf99be0d88087172eb833a4a652208ee80`, equal to the
+  canonical permanent upstream `dev_local`; no upstream source change/publication is needed.
+- Complete outgoing path/history inspection and redacted Gitleaks scan **passed**
+  for all 20 outgoing commits; no leaks found. The final tree preserves the accepted
+  executable/test content of `260acef79`; later changes are evidence/docs only.
+- Fresh `bash scripts/run-fast-tests.sh` **passed**: 2,713 passed, 0 failed,
+  8 existing skips. Accepted native/MCP evidence above remains applicable.
+- Standalone guarded `--cleanup-preflight` **passed**: 42 known generated owners,
+  zero unknown leaves. This did not integrate or delete anything and does not
+  replace the helper's mandatory fresh under-lock readiness gate.
+
+This preparation record is committed before closeout. The helper must still run
+its fixed readiness gate, local authority/root alignment, containment checks and
+guarded cleanup. Post-closeout ref/root/worktree/provenance results belong in the
+final operational response per repository procedure; do not create another docs
+worktree after cleanup. The running Windows server, its dumps/results and the
+private home pairing token are outside task-worktree cleanup and remain untouched.
