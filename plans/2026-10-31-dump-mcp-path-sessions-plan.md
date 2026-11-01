@@ -1,11 +1,11 @@
 # Dump MCP — Path Access and Concurrent Session Correction
 
-**Status: Plan v1 — deployed core MCP checks passed; remaining native checks pending.**
-Code `260acef79` is running and the new tools are available. Direct-path opening,
-same-file concurrent state, close isolation, preserved refresh, native-exit caching,
-reopen/state loss, busy cancellation and native Unicode output passed through MCP.
-The stored operator report is older (`fixturePath`/`sessions` are null), so fresh
-idle-expiry/alias/sharing/blocked-write checks remain outstanding. No full acceptance claim.
+**Status: Plan v1 — completed and accepted for the requested correction.**
+Deployed code `260acef79` passed core actual-MCP checks and the fresh operator-native
+session/Unicode suite. Actual MCP also opened the new Unicode-named fixture path.
+Native expiry was exercised with the explicit test-only five-second lease; controlled
+clock tests cover the production 900-second policy, which live status confirms.
+No implementation/acceptance blocker remains; integration/publication are not requested.
 
 ## Requested Outcome
 
@@ -238,7 +238,7 @@ change limits. No manual debugger-output relay, WSL Windows interop or new analy
 | P4 | used | Use the explicit resource defaults/reservations above; preserve raw evidence and existing settings at their real persistence boundary, not legacy analysis APIs. |
 | P5 | used | Scoped close forgets only the session; idle/native exit caches the original file reference. Refresh reports preserved/reopened truthfully; caches are not durable across server restart. |
 | P6 | used | If input delivery fails/cancels after writing starts, stop that run as `input_failed` and require explicit refresh, rather than letting a later command complete a partial line. Cancellation while merely queued does not stop the run. This uses the existing scoped cancellation owner, with no parsing/replay; focused proof passed. |
-| P7 | used | Extend only the optional operator check: a private test service uses a 5-second idle lease, fixed native commands and a 60-second CDB sleep for blocked-input cancellation; 16-KiB input chunks stay below the normal request envelope, with the existing output allowance bounding the test input attempt. The existing 600-second operator-test deadline bounds all stages. Normal service policy stays 900 seconds; the report labels the test setting. Native proof is pending. |
+| P7 | used | Extend only the optional operator check: a private test service uses a 5-second idle lease, fixed native commands and a 60-second CDB sleep for blocked-input cancellation; 16-KiB input chunks stay below the normal request envelope, with the existing output allowance bounding the test input attempt. The existing 600-second operator-test deadline bounds all stages. Native checks passed on `260acef79`; normal service policy remains 900 seconds. |
 
 ## Flat Done Ledger
 
@@ -251,17 +251,17 @@ change limits. No manual debugger-output relay, WSL Windows interop or new analy
 - [x] Complete implementation boundary review and any affected repairs/reproof.
 - [x] Commit and restamp the validated local handoff at `260acef79268624baefa194f676c1e642df5a1cc`.
 - [x] Verify deployed identity/catalogue and the core actual-MCP path/session workflow.
-- [ ] Complete operator-native and actual-MCP acceptance on the changed deployed identity.
+- [x] Complete operator-native and actual-MCP acceptance on the changed deployed identity, with the documented timing-proof split.
 
 ## Manual Blocker And Bypass Ledger
 
 | Item | Current state / next action | Bypass |
 | --- | --- | --- |
 | Boundary review | Planning and implementation reviews **passed**. Exact reviewed implementation tree and one comment-only finishing correction are recorded below. | No competing plans, implementation by reviewers or unrelated review campaign. |
-| Idle semantics | Controlled-clock tests passed; live status reports the 900-second lease and read renewal. Native expiry observation remains **not run** on this deployment. | No invented command completion or substitution of native `q` for idle-expiry proof. |
-| Windows proof | Build/catalogue and core actual-MCP flow **passed**. The current server has no fresh `unicodeTest.sessions` report; the remaining operator checks are **not run**. Run the already-delivered `Test-Unicode.cmd` once; no recopy is needed. | No WSL Windows interop, manual debugger-output relay or counting the retained old report as new proof. |
+| Idle semantics | **passed**: controlled-clock 900-second boundaries, live configured lease/read renewal, and actual Windows expiry/reopen under the report's explicit test-only five-second lease. A 15-minute wall-clock Windows soak is **not run** and is not claimed. | No invented command completion, changed production timeout or substitution of native `q` for expiry proof. |
+| Windows proof | **passed** on `260acef79`: fresh native suite, direct/bridge Unicode comparison, existing actual-MCP workflow and a final actual-MCP open/read/quit of the Unicode-named fixture. | No WSL Windows interop, manual debugger-output relay or use of the stale report as new proof. |
 | Existing artifacts/settings | Preserve original dumps/results/token/endpoint and make existing saved settings readable without operator editing. Explicit configured resource limits are respected. | No cleanup, secret/profile mutation or legacy analysis dual path. |
-| Native PowerShell parser | **blocked**: WSL-native `pwsh` is absent. Changed launcher has been inspected; operator-native startup is required proof. | No installation or Windows interoperability fallback. |
+| Native PowerShell parser/startup | WSL-native parser check remains **blocked** by absent `pwsh`; the actual operator-native `Test-Unicode.cmd`/PowerShell startup and changed suite **passed**, satisfying the required Windows route. No remaining product blocker. | No installation or Windows interoperability fallback. |
 
 ## Planning Review and Validation
 
@@ -369,8 +369,45 @@ none; the requested scope and defaults are implemented.
 This follow-up is evidence/docs only; product tests and rebuilding are **not applicable**.
 The executable/delivery remains `260acef79` (tree `99a432337cc869112280bc567c541356b0fb849b`).
 
-**Remaining blocker:** a fresh operator-native transport-check report.
-**Next action:** stop the current server and run the already-delivered
-`Test-Unicode.cmd`, then leave its server console open. Retrieve the new report via
-MCP and finish only the outstanding proof. No recopy, manual debugger-output relay
-or per-dump operator work is requested.
+### Final Native Acceptance — 2026-11-01
+
+The operator ran `Test-Unicode.cmd`; actual `server_status` still identified
+`260acef79268624baefa194f676c1e642df5a1cc` and now returned a fresh fixture path and
+`sessions.state=completed`, `sessions.idleSeconds=5`, no failure, and all seven checks:
+
+1. Direct Unicode/space path and independent same-file sessions.
+2. Active source write and delete denial.
+3. Close isolation and preserved refresh.
+4. Local-junction resolution.
+5. Native idle reap/reopen and old-output identity.
+6. Native blocked-write cancellation and survival of the other session.
+7. Source bytes unchanged.
+
+All are **passed**. The private test service shortened only its own idle lease;
+the normal server reports 900 seconds. This is the planned combination of
+deterministic production-policy proof and native owner/expiry proof, not a claim
+of waiting 15 minutes against the normal Windows service.
+
+The fresh direct and bridge Unicode observations both reported complete output,
+ASCII/mixed Unicode/native Unicode present, identical literal SOS `String:` lines
+and the same installed SOS identity. `sameStringRendering=true`; the mixed-Unicode
+SOS value is still blank on both routes, with exact native output. That documented
+formatter limitation is not bridge text loss or an unimplemented feature.
+
+Final actual-MCP path check **passed**: session `diagnostic-e678fb046518`
+opened the freshly reported filename containing spaces, accented text, CJK and a
+supplementary character. Run `diagnostic-642a65f25af3` returned
+`UNICODE_PATH_OK:42`, then native `q` exited with both exit codes zero, drained
+streams, an empty owned job and complete output. The cached session was explicitly
+closed and only its reviewed test output forgotten. Final session inventory was empty;
+the prior seven retained results and all source dumps were preserved.
+
+Final acceptance updates only evidence/docs. Accepted executable/delivery remains
+`260acef79`; no rebuild, copy, client restart or additional test run is required.
+Product tests are **not applicable** to this follow-up; the recorded 112 focused and
+2,713 fast passes remain applicable to unchanged code.
+
+**Blockers:** none for the requested correction. **Human Decisions:** none.
+**Next action:** normal use via `Start-DumpMcp.cmd` with no dump argument; agents
+open paths and manage sessions through MCP. Root integration/publication/worktree
+cleanup require separate authorization and are not implicit in acceptance.

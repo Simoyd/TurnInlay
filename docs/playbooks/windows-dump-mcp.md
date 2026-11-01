@@ -265,8 +265,12 @@ bash tools/OpenCodeAvalonia.DumpMcp/publish-portable.sh
 
 Run from the assigned WSL task worktree. Delivery is `artifacts/dump-mcp/delivery/`;
 this guide is copied as its `README.md`. WSL never launches Windows executables.
-The active record `plans/2026-10-31-dump-mcp-path-sessions-plan.md` owns this correction
-and its current proof/remaining operator checkpoint. The completed July record
+The completed record `plans/2026-10-31-dump-mcp-path-sessions-plan.md` documents
+acceptance on deployed `260acef79`: actual-MCP paths/session behavior and the fresh
+native operator suite passed, including Unicode filenames, aliases, source sharing,
+idle reap/reopen and blocked-input cancellation. Native expiry used the disclosed
+five-second test lease; deterministic tests cover the production 900-second policy.
+No repeat test is required for normal use. The completed July record
 holds the old single-session transport acceptance; it does not prove this changed
 file/session owner. Neither is exhaustive command/runtime or non-ASCII input proof. Historical
 test recipes and version observations are evidence, not an analysis checklist or
