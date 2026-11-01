@@ -10,7 +10,7 @@ Supersession note, 2026-05-02: initial references to sample orchestration are su
 
 Supersession note, 2026-05-08: Decision rows below that place sample orchestration second or describe a sample orchestration layer are historical only. Current starter paths are the one-control DebugHost and the Zellij sample host; common runtime/session/control integration belongs under `src/`.
 
-Supersession note, 2026-07-12: the broad nontrivial-plan rule in Decision 11 is narrowed by `docs/decisions/2026-07-12-proportional-workflow-coordination-and-purpose-routing.md`. Ordinary bounded work may use a lightweight acceptance/done check; broad, hard-risk, multi-owner/integration, upstream/runtime/artifact, release, explicitly durable-planned, or genuinely blocked work still requires a dated plan.
+Supersession note, updated 2026-11-01: the broad nontrivial-plan rule in Decision 11 and the former category-based triggers are superseded by `AGENTS.md` and the current correction in `docs/decisions/2026-07-12-proportional-workflow-coordination-and-purpose-routing.md`. Ordinary authorized implementation uses a lightweight acceptance checklist; formal planning and evidence ownership follow those current authorities. The original decision below remains historical context, not a new-plan prerequisite.
 
 ## Context
 The repository started empty but the product direction was already clear:

@@ -1,7 +1,7 @@
 # Upstream Submodule Local Completion And Publication Workflow
 
 Date: 2026-04-28
-Status: Accepted; local-completion boundary clarified 2026-07-20
+Status: Accepted; local-completion boundary clarified 2026-07-20; source/QA phase and evidence-location clarification 2026-11-01
 
 Correction note, 2026-08-23: ordinary agents integrate upstream changes into permanent filesystem `local` before parent `dev_local`; bare `push it` performs those two local integrations and no Internet mutation. Upstream task branches follow the current upstream repository's short hyphenated no-slash naming rule. The remote-publication procedure below is retained for a later separately authorized human/operator route, not ordinary local closeout or cleanup.
 
@@ -29,7 +29,9 @@ The submodule boundary is a normal implementation boundary, not a permission bar
 
 Agents should proceed with upstream OpenCode work when the task requires a runtime seam, server route, event, capability snapshot, command resolver, compose resolver, tool descriptor, or other generic OpenCode-side hook. The expected path is to initialize `upstream/opencode` in the assigned parent task worktree, make the smallest additive upstream change, commit it on a local task branch, commit the parent gitlink and integration changes locally, validate from that exact parent candidate, and defer publication to authorized closeout.
 
-The worker must continue past the upstream commit and complete the whole controlled unit: aligned parent pins/gitlink, all required parent code and callers, contracts, tests, docs/plan state, current-RID sidecar proof or fail-closed posture, final local validation, and the local parent handoff commit. A missing push instruction, publication credentials, publication network access, or remote reachability is not a local implementation failure and must not cause the worker to stop, wait, or report `Blocked`/`Incomplete`.
+Direct build/QA must continue past the upstream commit and complete the whole controlled unit: aligned parent pins/gitlink, all required parent code and callers, contracts, tests, owning docs/task evidence, current-RID sidecar proof or fail-closed posture, final local validation, and the local parent handoff commit. A missing push instruction, publication credentials, publication network access, or remote reachability is not a local implementation failure and must not cause the worker to stop, wait, or report `Blocked`/`Incomplete`.
+
+For an explicitly coordinated source pass, `AGENTS.md` owns phase readiness: supply the substantial upstream-plus-parent foundation and required candidate commits, then transfer ordinary finishing defects and unrun proof as required QA starting issues. An upstream-only commit is still insufficient. Final runtime/artifact acceptance and authorized closeout still require the complete local proof below; source readiness does not satisfy them. Use owning docs for actual evidence, or an existing plan when the active role may maintain it; no new formal plan is required merely for upstream work.
 
 During local implementation, agents should stop only for a concrete local process failure or unsafe state that prevents the next local step. Publication credentials and remote state become relevant only after authorized closeout begins. When a real failure occurs, the output must make the failed phase and boundary obvious enough to improve this process. Do not report a vague submodule blocker.
 
@@ -42,7 +44,7 @@ There are two separate Git repositories involved:
 There are also two separate durable commits:
 
 - upstream submodule commit: the OpenCode source change
-- parent OpenCodeAvalonia commit: the updated gitlink plus C# runtime/control changes, tests, docs, and plan notes
+- parent OpenCodeAvalonia commit: the updated gitlink plus C# runtime/control changes, phase-owned tests/docs, and required provenance/evidence
 
 The parent candidate is incomplete if only the submodule source changed. While its gitlink remains local-only, the assigned worktree must be retained and the candidate must not be represented as remotely recoverable. Runtime-consuming source changes are not supported merely because source exists; the custom sidecar artifact must contain the change or the feature must be capability-gated/fail-closed.
 
@@ -222,7 +224,7 @@ Examples:
 
 Validation failure must not leave a newly published upstream branch. Fix and rerun locally, or report the local candidate and exact failure while retaining the worktree.
 
-This local completion sequence is mandatory. Do not replace it with an early handoff after step 6, and do not wait for a push before completing steps 7 through 10.
+This sequence is mandatory for final direct-build/QA acceptance. Do not replace the complete upstream-plus-parent foundation with an early upstream-only handoff after step 6, and do not wait for publication to perform local work. A coordinated source transfer follows the phase clarification above; QA completes the outstanding proof before final acceptance.
 
 11. A local-only handoff must report all relevant pieces.
 
@@ -268,7 +270,7 @@ Use this report to improve the process. Do not bury the failure under generic Gi
 ## Agent Anti-Stall Rules
 - Do not avoid upstream OpenCode source edits solely because they require touching `upstream/opencode`.
 - Do not ask for or perform an upstream push merely to run local build/test; make the local parent candidate instead.
-- Do not stop after committing `upstream/opencode`; finish the complete parent implementation, docs/tests, required sidecar proof, final validation, and local parent handoff commit.
+- Do not stop at an upstream-only commit. Coordinated source supplies the complete parent foundation and candidate; direct build/QA finishes docs/tests, required sidecar proof, final validation, and the local parent handoff commit.
 - Do not report missing push authority, credentials, network access, or remote reachability as a local implementation blocker. Before authorized closeout those conditions are simply not applicable.
 - Treat generic unpublished-gitlink commit prohibitions as remote handoff/integration guards in this repo. They do not prohibit the retained local parent validation or handoff commits required by this decision.
 - After explicit closeout authorization, do not stop to ask again before the safe task-scoped `Simoyd/opencode` publication this decision requires.
@@ -316,7 +318,7 @@ Do not hardcode support for a new upstream seam merely because the source submod
 
 ## Block Conditions
 
-During local implementation, stop and report `Blocked` only when a concrete local condition prevents safe completion:
+For final local acceptance, stop and report `Blocked` only when a concrete local condition prevents safe completion. A coordinated source handoff reports pending QA as such rather than claiming these final checks passed:
 
 - upstream source commit contains secrets, unrelated edits, generated junk, or questionable artifacts
 - runtime-consuming source change has no sidecar proof and no capability-gated fail-closed behavior

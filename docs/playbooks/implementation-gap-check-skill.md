@@ -5,15 +5,15 @@ Use this prompting style after a substantial implementation lands and the user w
 This is a prompting skill, not product authority. Repo docs, plans, code, tests, validation output, and git state remain the source of truth.
 
 ## Intent
-- Review the current checkout state without mutation in read-only mode; get latest code only in durable gap-ledger/write mode.
+- Review the current checkout state without mutation in read-only mode; acquire required candidate evidence only in authorized durable evidence/docs mode.
 - Dispatch parallel expert lanes for broad coverage.
 - Compare landed work against the original requested plans, not just against the final commit message.
 - Separate implemented work from documented-only, fake-server-only, source-only, unvalidated, or artifact-unproven work.
-- Produce a new durable gap document that future agents can execute without rediscovering the same incomplete items.
+- When durable documentation is requested, record actionable gaps in the relevant owning docs so future agents need not rediscover them; do not automatically create a formal plan.
 
 ## Modes
 - Read-only review mode is for investigation, diagnosis, audit, or review requests where the user has not asked for durable documentation changes. It may inspect files and git state, but it must not create a task worktree, create or update a plan, edit docs, initialize submodules, stage, commit, push, merge, or otherwise mutate files. Report stale docs, missing evidence, and recommended edits in the response.
-- Durable gap-ledger mode is for requests that explicitly ask to write findings into `plans/` or `docs/`, implement recommended documentation changes, or otherwise create a handoff artifact. It is write work and must follow `AGENTS.md` plus `worktree-flow`, including an active dated plan, manual blocker/bypass ledger, validation, and a local task-branch commit.
+- Durable evidence/docs mode is for requests to write findings, correct documentation, or create a handoff artifact. It follows `AGENTS.md` and `worktree-flow`, with a lightweight acceptance checklist, actual blocker/proof records, validation, and a local task-branch commit. An explicit formal-plan request uses the configured planning role; an ordinary documentation correction does not require a new plan or design switch.
 - If read-only review mode discovers that the next honest step is a durable ledger or docs correction, stop at recommendations unless the user explicitly asks for implementation.
 
 ## Required Style
@@ -27,12 +27,12 @@ This is a prompting skill, not product authority. Repo docs, plans, code, tests,
 ## Required Repo Guardrails
 - Read `AGENTS.md` in full first and reread it after every compact, compaction, resume, or context loss.
 - In read-only review mode, do not mutate files and do not create a task worktree solely for the review.
-- In durable gap-ledger mode, load `worktree-flow` and use the thread's assigned exclusive WSL task worktree. If none exists, create one under `$HOME/source/repos/worktrees` from local `dev_local`.
-- Do not edit in the protected root checkout, another agent's worktree, or directly on `main`/`dev` when in durable gap-ledger mode.
+- In durable evidence/docs mode, load `worktree-flow` and use the thread's assigned exclusive WSL task worktree. If none exists, create one under `$HOME/source/repos/worktrees` from local `dev_local`.
+- Do not edit in the protected root checkout, another agent's worktree, or directly on `main`/`dev_local` when in durable evidence/docs mode.
 - Do not mutate files outside the repo or assigned worktree.
-- In read-only review mode, do not fetch; state the reviewed checkout/ref if known and call out freshness as a residual risk. In durable gap-ledger mode, compare with current local `dev_local` and prepare any true divergence as a real two-parent task-branch merge before reviewing landed work. Ordinary reads/fetches may inform evidence, but they do not change integration authority.
+- In read-only review mode, do not fetch; state the reviewed checkout/ref if known and call out freshness as a residual risk. In durable evidence/docs mode, compare with current local `dev_local` and prepare any required true divergence as a real two-parent task-branch merge before reviewing landed work, under existing integration authority. Ordinary reads/fetches may inform evidence, but they do not change that authority.
 - Keep all durable findings under `plans/` or `docs/`; avoid stray top-level notes. In read-only review mode, keep findings in the response only.
-- Commit resulting docs to the local task branch after validation in durable gap-ledger mode unless a safe commit is blocked.
+- Commit resulting docs to the local task branch after validation in durable evidence/docs mode unless a safe commit is blocked.
 - Do not push or merge unless explicitly authorized.
 
 ## Risk-Scaled Review Pattern
@@ -52,23 +52,23 @@ Use one lane per materially distinct risk/evidence seam, complete one initial wa
 
 ## Reusable Prompt
 
-This prompt is for durable gap-ledger mode. For read-only review mode, remove the worktree, plan-file, docs-update, validation-for-commit, and commit instructions, and require findings to be reported without file mutation.
+This prompt is for authorized durable evidence/docs mode. For read-only review mode, remove worktree, artifact-write, docs-update, validation-for-commit, and commit instructions; require findings without mutation. Formal planning remains a separately selected mode under the configured role's ownership.
 
 ```text
-Get latest code in this thread's assigned task worktree only if this is durable gap-ledger/write mode, then run an implementation gap check for:
+Inspect the appropriate current candidate in this thread's assigned task worktree if this is durable evidence/docs mode, then run an implementation gap check for:
 
 - <plan-or-doc-1>
 - <plan-or-doc-2>
 
 Before substantive work, read AGENTS.md in full, load `worktree-flow`, and follow repo authority. After every compact, compaction, resume, or context loss, reread AGENTS.md in full. This prompt is procedural only and does not replace repo authority.
 
-In durable gap-ledger/write mode, compare the assigned branch with local `dev_local` and, when they truly diverge, prepare and retain a real two-parent merge in the task worktree before reviewing. In read-only mode, do not fetch; inspect the current checkout and report freshness risk. Do not edit in the protected root checkout, another workspace, main, or `dev_local`. Do not mutate files outside the repo or assigned worktree. Internet remote reads/fetches and guarded exact-filesystem `local` fetch/push are allowed in write mode; Internet/network remote mutation is operator-owned.
+In durable evidence/docs mode, compare the assigned branch with local dev_local and handle required candidate integration under existing authority; preserve real two-parent history for divergence. In read-only mode, do not fetch; inspect the current checkout and report freshness risk. Do not edit in the protected root checkout, another workspace, main, or dev_local. Do not mutate files outside the repo or assigned worktree. Write mode alone does not authorize shared/protected ref updates, publication, or cleanup; use the separately authorized guarded routes. Internet/network remote mutation remains operator-owned.
 
 Dispatch only the read-only review lanes justified by named evidence gaps or hard-risk seams. Use `scout` for one bounded question and `investigate` for deep/comprehensive/root-cause/max-confidence or hard-risk coverage. Include requested model/reasoning intent separately when the tool exposes those controls. Possible lane scopes are runtime seams, locked incomplete work, docs truth, validation evidence, control/API/sample boundaries, and artifact provenance; omit irrelevant lanes and do not impose a fixed count without explicit user direction or distinct recorded risks.
 
 Each agent must return evidence-backed findings with implemented items, major incomplete gaps, file references where possible, and specific reasoning for why each gap is not 100% complete.
 
-Synthesize the review reports into a new dated plan under plans/YYYY-MM-DD-implementation-gap-check-plan.md. The plan must include:
+Synthesize the review evidence into the relevant owning repository documentation. If the user explicitly requested a formal gap plan, use the configured planning role and its artifact rules instead; do not make an ordinary docs correction depend on that mode. Record:
 
 - review method
 - current completion judgment
