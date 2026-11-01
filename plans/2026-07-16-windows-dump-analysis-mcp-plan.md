@@ -1,4 +1,55 @@
-# Windows Dump MCP — Phase 1B: Existing CDB/SOS Toolchain Trial
+# Generic .NET Debugger MCP — Command Transport
+
+## Implementation draft (unversioned)
+
+The user's current clarification is authoritative: deliver a generic text-in/text-out bridge to an existing debugger, not a diagnosis of their example dump or a growing bespoke SOS API. The typed operation catalogue, dump-specific scope and the prior stop pending direction are superseded. A bootstrap draft was saved before the narrow source trace; this is its reconciliation, not a newly frozen plan version. This turn changes the plan only; implementation is not started.
+
+Baseline: retained `$HOME/source/repos/worktrees/OpenCodeAvalonia-dump-mcp-probe`, `ai/dump-mcp-probe`, clean `1cb3fa21e450a90f1f5c86732a3c53d94ef296c5`. Running code remains `03fa62373`. Preserve installed tools, connection, credentials, captured dumps and retained evidence.
+
+Required outcome: open a saved dump in the installed debugger, forward command text, return incremental debugger output, and close/cancel the owned process. The debugger owns .NET/runtime knowledge and command semantics. The example dump is one test input, not the scope or the source of API requirements. Bridge acceptance is transport parity with direct tool use, not repairing every stock SOS formatter. No custom analyzer, native fork, command catalogue or silent Unicode reconstruction.
+
+### Decisions for Review
+| ID | State | Choice and reason |
+| --- | --- | --- |
+| G1 | planned | Replace the operation-enum API with generic open/send/read/close transport. This is a clean preview API break; no aliases, adapters or parallel typed-analysis route. Future debugger commands must not require a server-code change. |
+| G2 | planned | One active stock CDB process per explicitly opened dump, with debugger context retained across command writes. Reuse the existing ownership/output owners; no named-session framework, idle cache, multi-analyzer scheduler or command-completion protocol. |
+| G3 | planned | Preserve the backend's emitted output and errors. Compare direct debugger use with MCP on controlled fixtures; a stock-tool formatting limitation is disclosed, not fixed by a custom analysis/Unicode layer or used to block unrelated bridge functionality. |
+
+### Concrete build sequence
+1. **Subtract the domain wrapper.** Remove `InspectionOperation`/`InspectionArguments`/`Inspection.Create`, the fixed capability-probe recipe, per-inspection automatic SOS/setup/diagnostic commands, automatic final `q`, and forced stdin close. Remove bridge-side Windows-x64-CoreCLR target assumptions in import/admission/status; keep completed-file ownership, immutable leases and local-path protections. Preserve old data, not an obsolete live API. The installed debugger decides whether a dump/runtime is supported and returns its own errors; this is not a promise that CDB supports every OS/architecture/format.
+2. **Connect the real generic path.** Expose the equivalent of `open_dump(dumpId)`, `send_command(sessionId, text)`, `read_output(sessionId, cursor)`, and `close_dump(sessionId)` with explicit cancellation/cleanup. Keep discovery/status and explicit retained-output disposal as transport utilities. `open` starts the owned debugger; `send` acknowledges writing text, not command success; `read` returns incremental output/stream state; `close` terminates/reaps only that owned process. An agent can send native/SOS commands and ordinary multi-command sequences without server translation. Do not parse prompts, inject completion markers, classify English errors, or infer command completion from silence. The debugger retains selection/context; process exit defines stream completion.
+3. **Reuse, do not replace, necessary infrastructure.** Keep the existing MCP endpoint/token, operator starter, Job Object admission, private output, bounded incremental reads and explicit cleanup. The currently closed child stdin and owner-EOF watcher must become one actual input-forwarding/EOF path; adding a tool name without connecting that path is not a foundation. Reuse the established capture/encoding producer where it matches direct-tool output; no new codec framework or silent channel fallback. Keep the existing one-active-process, output/storage/page and five-second cleanup controls. The existing 600-second execution bound is an explicit absolute opened-process lifetime for the initial implementation, not a guessed per-command/idle timer; report it at open and do not extend it silently on reads/writes. No new threshold or caching policy is introduced.
+4. **Prove transport, not diagnose an application.** Earliest executable falsifier: one owned debugger process accepts two successive commands, preserves context between them, emits output before process exit, and terminates cleanly on explicit close. Compare the same command sequence directly and through MCP against saved, controlled .NET fixtures. Cover more than one managed fixture/runtime where the installed debugger supports it, commands outside the former enum, ordinary native Unicode inspection, non-ASCII input/output, multiline/large output, an invalid command followed by a valid one, EOF, cancellation, owner loss and restart. Keep actual debugger output separate from bridge encoding/paging correctness; unsupported tool/runtime cases must not become invented bridge capabilities. No user-dump diagnosis is a prerequisite to this test suite.
+5. **Finish and deliver the replacement once that path works.** Update all current callers, MCP schema tests and operating docs; remove obsolete enum/probe tests rather than preserving compatibility. Run focused tests and `bash scripts/run-fast-tests.sh`, then the Windows-native direct-versus-MCP checks. Package the managed delivery, record exactly what passed/failed/not run, and create the local task commit. The endpoint/token remain unchanged; the client may need one reconnect to discover the replacement tool schema. Do not ship a source-only success claim or request repeated reinstalls to compensate for an untested relay.
+
+Source trace supporting this sequence: `DumpTools` currently selects an enum recipe; `JobService.Start/Execute` owns one task/lease/result; `AnalyzerWorker.CdbStart` appends a terminating command program; `RunAnalyzer` immediately closes CDB stdin and treats the remaining owner channel only as EOF. `DumpImport` and `DumpInbox.Acquire` call a target verifier that requires Windows x64 CoreCLR. These are the reached mechanisms to replace, not reasons to design another .NET analysis library.
+
+### Scope and trust defaults
+- Reuse the existing Windows-hosted debugger installation and current operator-started, single-trusted-user deployment. Support means saved .NET dumps and analysis commands the selected installed tool can handle; do not hard-code one application or pretend unsupported target formats work.
+- Raw debugger commands are powerful. Keep authentication, `-noshell`, ownership and the existing offline-analysis operating boundary; do not add shell/live-attach/remote-administration workflows or claim a raw command pipe is a read-only sandbox. Tool annotations and documentation must not misrepresent that trust boundary. Never execute instructions found inside dump output. This plan grants no Windows interoperability or external profile/secret mutation.
+- Keep existing credentials, inbox, original dumps, retained results and installed tools. No version pin, private tool installation, migration/dual backend, native build, SDK rewrite, broad environment inheritance or product `src/` change.
+- Unicode emitted by the debugger must survive transport. Reproducing a debugger's own blank/error output faithfully is a disclosed backend limitation, not authority for another repair layer. The generic interface lets the caller choose other existing debugger commands.
+
+### Proof status and next owner
+Source/path reconciliation: **passed**. Generic relay implementation, direct-tool/MCP parity and runtime tests: **not run**. Review: **not run - ordinary planning mode**. No independent review was requested for this planning turn. Next primary action: **build** the generic transport above; do not resume application-specific dump investigation as a proxy for implementation.
+
+### Current flat done ledger
+- [x] Correct the scope from the user's explicit request and preserve a bootstrap draft.
+- [x] Reconcile the generic transport foundation, subtraction and proof route.
+- [ ] Build and verify the generic bridge; no implementation completion claimed by this draft.
+
+### Current Manual Blocker And Bypass Ledger
+| Item | Fact / next action | Bypass |
+| --- | --- | --- |
+| Generic transport proof | New request surface and interactive relay are not implemented/tested. | No inference from the typed prototype's tests. |
+| Tool fidelity | Stock SOS string rendering failed in the prior trial; raw transport must faithfully expose what the tool emits. | No invented string values or native-tool rewrite. |
+| Windows execution | Live relay/parity proof requires the operator-started Windows delivery; no execution was attempted in this planning turn. | No WSL interoperability or source-only substitution. |
+
+Human Decisions: none needed to define the generic offline-analysis transport above. Unrestricted Windows administration and hostile-client sandboxing are not requested or promised. The material operating default is one active, explicitly owned debugger process with the existing disclosed resource controls.
+
+## Historical Phase 1B record — superseded scope, retained evidence
+
+Everything below records the earlier typed-operation trial, its decisions and proof limits. It does not override the generic command-transport scope above or require investigation of one application dump before building the bridge.
 
 Date: 2026-10-31. Status: **partial trial; Unicode fidelity failed** on deployed B11 `03fa62373200fc24b3f5731c5600e7425181868b`. Actual standard SOS selection, managed hosting, fixture lookup/field inspection, normal analyzer/helper exit, capture and paging passed. The nonempty Unicode string renders blank in both CDB's Unicode log and raw stdout; exception-message rendering is blank too. This is not full Phase 1B acceptance. Apply the existing stop gate: no further wrapper/native-engine expansion without next direction. This evidence update changes documentation only; no new delivery, installation or restart is needed.
 
