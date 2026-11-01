@@ -111,7 +111,7 @@ Rejected/not-present paths: `samples/OpenCodeAvalonia.SampleHost`, `samples/Open
 | `docs/playbooks/` | Operating playbooks, including docs maintenance, test selection, dispatch prompts, preflight workflow, and Codex workflow summaries |
 | `docs/playbooks/agent-workflow-scripts.md` | Repo helper-script side effects, WSL workflow parameters, Windows launcher notes, and blocked-output reporting; reusable Git procedure lives in `worktree-flow` |
 | `docs/playbooks/csharp-lsp-broker.md` | Write-mode task-worktree C# LSP broker usage, state/security rules, lifecycle, freshness, and validation commands |
-| `docs/playbooks/windows-dump-mcp.md` | Generic debugger transport tools, preserved pairing, Windows Unicode test launcher and honest output/trust/validation limits |
+| `docs/playbooks/windows-dump-mcp.md` | MCP session mechanics, optional SOS/Unicode debugging guidance, operator setup and transport/trust limits; not an analysis command allowlist |
 | `docs/playbooks/code-style.md` | C#/.NET/Avalonia code style guidance without formatter/analyzer enforcement |
 | `docs/playbooks/debug-host-live-diagnostics.md` | Debug-only loopback diagnostics usage for DebugHost |
 | `docs/playbooks/ui-snapshot-vision.md` | Opt-in UI snapshot vision workflow, target catalog, artifact hygiene, and reporting rules |
