@@ -405,7 +405,7 @@ public sealed class ResultStore : IDisposable
         {
             JobId = id, Recipe = recipe, Backend = "cdb-stock-sos",
             CaptureFormat = "cdb-unicode-log-and-raw-pipes", LogEncoding = "pending",
-            ExtensionIdentity = "not_observed; inspect .chain in raw log"
+            ExtensionIdentity = "not_assessed; review actual .chain output for selected SOS; module sampling is not extension verification"
         }, config.Limits.OutputBytes, true); }
         catch { UnclassifiedRetainedFiles = true; throw; }
         results.Add(id, result);

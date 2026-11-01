@@ -131,8 +131,9 @@ internal static class AnalyzerWorker
         var start = MinimalStart(request.AnalyzerPath, request.WorkingDirectory);
         foreach (var path in new[] { request.DumpPath, request.InitializationFile, request.LogPath }) SafePaths.Check(path);
         // CDB errors abort the enclosing debugger program, not just the failing command.
-        // Keep dependent setup/context/inspection commands together, but always reach quit.
-        var batch = ".catch { " + string.Join("; ", request.Commands) + " }; q";
+        // Keep dependent setup/context/inspection commands together. Final native identity
+        // evidence and quit remain reachable even if setup, inspection or .chain errors.
+        var batch = ".catch { " + string.Join("; ", request.Commands) + " }; .catch { .chain }; .catch { version }; q";
         foreach (var value in new[] { "-noshell", "-nosqm", "-sins", "-cf", request.InitializationFile,
                      "-logou", request.LogPath, "-z", request.DumpPath, "-c", batch })
             start.ArgumentList.Add(value);

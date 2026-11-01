@@ -31,7 +31,9 @@ public sealed class InstallationTests
         Assert.False(Directory.Exists(Path.Combine(workspace.Configuration.StateRoot, "sos-package")));
         Assert.False(File.Exists(Path.Combine(Path.GetDirectoryName(sos)!, "payload-version")));
         using var store = new ResultStore(workspace.Configuration);
-        Assert.Equal("cdb-stock-sos", store.Create("installed-sos").Receipt.Backend);
+        var result = store.Create("installed-sos");
+        Assert.Equal("cdb-stock-sos", result.Receipt.Backend);
+        Assert.StartsWith("not_assessed;", result.Receipt.ExtensionIdentity);
     }
 
     [Theory]

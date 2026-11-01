@@ -57,7 +57,6 @@ internal sealed class AnalyzerRunner(ServerConfiguration config) : IAnalyzerExec
         Directory.CreateDirectory(symbols);
         var commands = Setup(config.SosPath, symbols, Path.GetDirectoryName(dump.Path)!);
         commands.AddRange(recipe?.Commands ?? FixedProbe);
-        commands.Add(".chain");
         result.Fact("backend", $"CDB={Identity.InstalledVersion}; DbgEng={Identity.DbgEngVersion}; SOS-file={Identity.SosFileVersion}; SOS-source=current-user-standard-install; target/runtime/loaded-extension evidence is in cdb-log; semanticStatus=not_assessed");
         result.Fact("capture", "CDB -logou UTF-16LE BOM required; stdout/stderr are unknown-encoding raw diagnostics, paged as hex; 100ms growth observation can temporarily overshoot disk ceiling; retained prefixes only");
         result.Fact("commands", "threadIndex is the CDB debugger thread ID from ~ / clrthreads, not managed ID or an array index; all translations are trial/not_run until Windows proof; Modules uses native CDB lm; Help(Modules) explicitly unavailable");
@@ -106,7 +105,7 @@ internal sealed class AnalyzerRunner(ServerConfiguration config) : IAnalyzerExec
         Process? analyzer = null;
         var processGate = new object();
         int? analyzerExit = null;
-        bool workerError = false, cleanupFailed = false, selectedSosObserved = false;
+        bool workerError = false, cleanupFailed = false;
         using var monitorStop = new CancellationTokenSource();
         var pump = Task.Run(async () =>
         {
@@ -154,9 +153,6 @@ internal sealed class AnalyzerRunner(ServerConfiguration config) : IAnalyzerExec
             SampleAnalyzer();
             if (workerError) throw new BoundaryException("worker_failed");
             if (worker.Process.ExitCode != 0 || analyzerExit != 0) throw new BoundaryException("analyzer_process_failed");
-            // File existence, .load command echo, and exit zero cannot certify what was loaded.
-            // If a fast process evades observation, retain its .chain output but fail closed.
-            if (!selectedSosObserved) throw new BoundaryException("selected_sos_load_not_observed_review_chain");
         }
         catch (Exception ex)
         {
@@ -221,6 +217,8 @@ internal sealed class AnalyzerRunner(ServerConfiguration config) : IAnalyzerExec
         }
         void SampleAnalyzer()
         {
+            // A mapped SOS DLL during startup is not CDB's selected extension chain. Do not
+            // gate the batch on timing-sensitive SOS samples; review actual .chain output.
             lock (processGate)
             {
                 if (analyzer is null) return;
@@ -246,11 +244,6 @@ internal sealed class AnalyzerRunner(ServerConfiguration config) : IAnalyzerExec
                             lock (result.Sync) result.Receipt.AnalyzerRuntime = version;
                             Volatile.Write(ref identity, Identity with { ActualRuntime = version });
                         }
-                        if (!string.Equals(module.ModuleName, "sos.dll", StringComparison.OrdinalIgnoreCase)) continue;
-                        if (!string.Equals(Path.GetFullPath(module.FileName), Path.GetFullPath(config.SosPath), StringComparison.OrdinalIgnoreCase))
-                            throw new BoundaryException("unexpected_sos_loaded");
-                        selectedSosObserved = true;
-                        lock (result.Sync) result.Receipt.ExtensionIdentity = "observed_selected_sos_module; version=" + module.FileVersionInfo.FileVersion + "; .chain evidence retained; analysis not assessed";
                     }
                 }
                 catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { }

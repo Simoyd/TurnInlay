@@ -143,7 +143,7 @@ public sealed class ProcessTests
         commands.Add("lm");
         var start = AnalyzerWorker.CdbStart(new(typeof(Program).Assembly.Location, dump, commands.ToArray(), workspace.Root, ini, log, 5));
         Assert.Equal(new[] { "-noshell", "-nosqm", "-sins", "-cf", ini, "-logou", log, "-z", dump,
-            "-c", ".catch { " + string.Join("; ", commands) + " }; q" }, start.ArgumentList);
+            "-c", ".catch { " + string.Join("; ", commands) + " }; .catch { .chain }; .catch { version }; q" }, start.ArgumentList);
         Assert.Contains(".load \"" + sos + "\"", commands);
         Assert.Contains(".unloadall", commands);
         Assert.Contains(".chain", commands);
@@ -164,7 +164,7 @@ public sealed class ProcessTests
             Path.Combine(workspace.Root, "empty.ini"), Path.Combine(workspace.Root, "cdb.log"), 5));
         // Both context selection and inspection share the block. An invalid context must not
         // fall through to a stack for the wrong thread; quit is outside the error boundary.
-        Assert.Equal(".catch { ~2147483647s; !sos.clrstack }; q", start.ArgumentList[^1]);
+        Assert.Equal(".catch { ~2147483647s; !sos.clrstack }; .catch { .chain }; .catch { version }; q", start.ArgumentList[^1]);
     }
 
     [Fact]
@@ -181,8 +181,21 @@ public sealed class ProcessTests
             Path.Combine(workspace.Root, "empty.ini"), Path.Combine(workspace.Root, "cdb.log"), 5));
         var batch = start.ArgumentList[^1];
         Assert.Contains(".catch { !sos.oca_phase1b_invalid_command }; .catch { !sos.dumpobj 0 }; .catch { !sos.clrthreads }", batch);
-        Assert.EndsWith(".catch { !sos.dumpheap -type OpenCodeAvalonia.DumpMcp.KnownValues } }; q", batch);
+        Assert.EndsWith(".catch { !sos.dumpheap -type OpenCodeAvalonia.DumpMcp.KnownValues } }; .catch { .chain }; .catch { version }; q", batch);
         // These are command-construction assertions, not execution by a CDB interpreter.
+    }
+
+    [Theory]
+    [InlineData(".load \"missing-sos.dll\"")]
+    [InlineData("!sos.oca_invalid_inspection")]
+    public void Cdb_final_extension_evidence_and_quit_survive_primary_batch_errors(string command)
+    {
+        using var workspace = new TestWorkspace();
+        var start = AnalyzerWorker.CdbStart(new(typeof(Program).Assembly.Location,
+            Path.Combine(workspace.Root, "dump.dmp"), [command], workspace.Root,
+            Path.Combine(workspace.Root, "empty.ini"), Path.Combine(workspace.Root, "cdb.log"), 5));
+        Assert.Equal(".catch { " + command + " }; .catch { .chain }; .catch { version }; q", start.ArgumentList[^1]);
+        // Source-level CDB program construction, not Windows execution or selected-SOS proof.
     }
 
     [Theory]

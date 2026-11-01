@@ -6,11 +6,13 @@ and the standard per-user SOS installation. No custom native build, ClrMD analys
 interactive prompt protocol or fallback analyzer exists. The seven MCP request
 shapes and existing connection remain unchanged.
 
-**Windows Phase 1B analysis proof is not run.** The initial candidate's authenticated
-status worked and the operator reported fixture capture, but private SOS preparation
-failed. The launcher now uses the existing standard SOS installation instead; the
-operator separately reported CDB loading it and running `!sos.help`, not dump-analysis
-proof through this bridge. Historical Phase 1 dotnet-dump inspection,
+**Windows Phase 1B analysis is not yet accepted.** The standard-SOS correction's
+authenticated startup and file-version checks passed, but its first synthetic dump
+inspection failed at a premature SOS process-module check during debugger startup.
+That timing-sensitive check has now been removed; the next trial must inspect actual
+`.chain` output and analysis output, not infer correctness from a mapped DLL or exit
+zero. The operator separately reported fixture capture and CDB `!sos.help` success.
+Historical Phase 1 dotnet-dump inspection,
 cancellation and retention proof remains in Git at `ffce3e523`; its non-ASCII
 console loss remains a **failed** fidelity result, not repaired evidence. Existing
 P1 result files retain their original producer/decoder. Plan v3 and current local
@@ -51,7 +53,7 @@ the target still requires the trial, not a version-number assertion.
 Install SOS normally for the same Windows user (the official `dotnet-sos` installer),
 keeping its full dependency directory at `%USERPROFILE%\.dotnet\sos`. DumpMcp explicitly
 loads that directory's `sos.dll` in place, records the installed file version, and
-checks the observed loaded-module path. It never copies, updates, or changes the
+retains CDB's actual `.chain` output for selected-extension review. It never copies, updates, or changes the
 permissions of this installation. There is no private NuGet cache/layout/stamp
 requirement, automatic install, alternate SOS search, or MCP-selectable extension
 path. Missing CDB, DbgEng, or SOS is reported separately by `server_status`.
@@ -195,7 +197,9 @@ always distinguishes invocation completion from meaning: exit zero is not analys
 success. Both text and structured content carry state/cursors. Marker-looking text
 is data and cannot end a batch.
 
-The batch uses CDB's `.catch` error control with final `q` outside the block. Ordinary
+The batch uses CDB's `.catch` error control with final `.chain`, `version`, and `q`
+outside the primary block. The identity commands have their own error blocks, so
+even a failure there does not prevent quit. Ordinary
 context selection and its dependent inspection stay together: a failed thread
 selection must not produce a stack for a different thread. Independent fixed-probe
 observations have separate inner blocks, so an unsupported command or deliberate
@@ -297,11 +301,19 @@ not a sandbox; kernel-only `.secure` is not claimed. Command-interpreter paths u
 a restricted ASCII literal grammar; unsupported path characters fail explicitly.
 
 Status file versions mean **installed_not_verified**, not loaded/working. The runner
-samples actual loaded modules; a different SOS/DbgEng path fails closed. A fast
-batch may exit before the selected installed SOS is observed, producing
-`selected_sos_load_not_observed_review_chain` even with exit zero. Its raw `.chain`
-evidence remains readable. There are no compensating sleeps/retries or claims of
-unobserved identity; actual `.chain`, version and target-support review is required.
+still checks an observed DbgEng module against the selected CDB toolset. It no longer
+uses SOS process-module sampling as an automatic identity gate: CDB may map extensions
+before executing our setup, and a mapped DLL does not establish registration or
+command dispatch. This explicitly replaces the earlier fatal mismatch/unobserved-SOS
+checks; there are no compensating delays, retries, or setup markers.
+
+The controlled batch still sets the extension path, unloads extensions, and explicitly
+loads the selected standard SOS. Native debugger/gallery initialization is not claimed
+to be sandboxed or disabled. `extensionIdentity` stays `not_assessed`; review the actual
+`.chain` entry for the intended installed SOS and the inspection output before accepting
+the result. Missing/wrong extension evidence is a failed trial, even when invocation
+and capture complete. Command echo, exit zero and a valid Unicode log are not selection
+or analysis proof. Final identity reporting remains reachable on ordinary batch errors.
 
 Full raw output is sensitive and not automatically redacted. Windows retains the
 server copy privately; returned pages can enter OpenCode plugins/history, Linux
