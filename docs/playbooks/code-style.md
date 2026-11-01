@@ -18,7 +18,7 @@ This playbook captures current C#/.NET/Avalonia style expectations for agents. I
 - Use records for immutable facts, DTOs, value-style options, and snapshot/contract data.
 - Use classes for services, stateful runtime/control behavior, Avalonia controls/view models, and mutable UI state.
 - Keep raw upstream/OpenCode payloads behind runtime parsing/adapters. Public contracts should expose normalized OpenCodeAvalonia types.
-- Do not add public placeholders, fake capability rows, temporary product seams, or broad wrapper surfaces for upstream APIs without a current plan and authority route.
+- Do not add public placeholders, fake capability rows, temporary product seams, or broad wrapper surfaces for upstream APIs without concrete current task authority and supported-path justification; a plan alone is not that authority.
 
 ## Async, Cancellation, And Disposal
 - Pass `CancellationToken` through runtime/session operations when the caller supplies one.
@@ -54,4 +54,4 @@ This playbook captures current C#/.NET/Avalonia style expectations for agents. I
 ## Formatting And Tooling
 - This playbook does not require `dotnet format` or introduce `.editorconfig`/analyzer enforcement.
 - For docs-only style changes, use `docs/playbooks/docs-maintenance.md` validation.
-- If a future task adds formatter or analyzer enforcement, it must establish scope in an active plan, inspect current code style first, and run the validation required by that plan.
+- If a future task adds formatter or analyzer enforcement, it must establish explicit current scope, record that scope in owning documentation, inspect current code style first, and run applicable validation. Follow `AGENTS.md` rather than creating a formal plan solely to record that authorization.

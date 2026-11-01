@@ -63,16 +63,16 @@ Then run all reads, edits, validation, docs updates, and commits from that task 
 
 Upstream work still starts from the assigned parent OpenCodeAvalonia task worktree. Use its already initialized `upstream/opencode` only. If upstream source edits are needed, create a clean local commit on a short hyphenated branch satisfying upstream `AGENTS.md`, update the parent gitlink and aligned pins/docs, and create a local parent candidate before SidecarEnsure validation because SidecarEnsure reads `HEAD:upstream/opencode`. Do not publish merely to unlock build/test.
 
-The local completion order is mandatory:
+The local completion order is mandatory for final direct-build/QA acceptance. A coordinated source pass must connect the substantial upstream-plus-parent foundation and preserve required candidate commits, then may transfer ordinary finishing issues/unrun proof to QA under `AGENTS.md`. It must not stop at an upstream-only commit; source readiness does not satisfy final sidecar proof or authorize closeout.
 
 1. commit the clean upstream source change locally on the short hyphenated upstream task branch;
 2. create a local parent candidate that records the gitlink and aligned pins;
-3. finish all required parent implementation, callers/contracts, tests, docs, and plan state;
+3. finish all required parent implementation, callers/contracts, tests, docs, and task evidence;
 4. build/prove the current-RID custom sidecar when the parent runtime consumes the upstream change;
 5. run final local validation and create the parent task-branch handoff commit;
 6. retain the worktree and report publication as `not requested` while the gitlink remains local-only.
 
-Do not stop between steps 1 and 5 because publication has not been authorized or because credentials, network access, or remote reachability are unavailable. Those are closeout concerns only. In this repo, generic unpublished-gitlink commit checks guard parent remote integration; they do not prohibit the local parent candidate or local handoff commit required for exact-gitlink validation.
+Do not stop the local unit between steps 1 and 5 because publication has not been authorized or because credentials, network access, or remote reachability are unavailable. A declared source-to-QA transfer changes the proof owner, not the final completion requirement. Publication concerns belong to closeout only. In this repo, generic unpublished-gitlink commit checks guard parent remote integration; they do not prohibit the local parent candidate or local handoff commit required for exact-gitlink validation.
 
 Use short hyphenated upstream task branches satisfying `upstream/opencode/AGENTS.md`; do not create the historical `avalonia/...` shape for ordinary local work. After local integration, later human Internet publication still publishes upstream history first, verifies outgoing gitlinks, and publishes the parent second.
 
@@ -135,7 +135,7 @@ The operation matrix targets the repository-supported Git 2.43/core operation fa
 
 The restored PowerShell publication, fast-path, submodule, and recovery helpers remain available only to an explicitly authorized operator route. They are not a second ordinary agent closeout algorithm.
 
-Implementation/QA must commit current source, tests, workflow docs, and the dated ledger before closeout. Post-closeout ref/root/worktree/branch/provenance facts belong in the final operational response and final state line; do not allocate a second docs-only worktree merely to rewrite a receipt after cleanup removes the owning worktree.
+The final closeout candidate must commit current source, tests, workflow docs, and applicable task evidence before closeout. Evidence can live in owning docs; an existing dated ledger is maintained only when the active role permits it. A provisional source handoff does not authorize closeout or waive final validation. Post-closeout ref/root/worktree/branch/provenance facts belong in the final operational response and final state line; do not allocate a second docs-only worktree merely to rewrite a receipt after cleanup removes the owning worktree.
 
 For docs-only changes that do not alter code/build/test/runtime/public contracts, use `docs/playbooks/docs-maintenance.md` and record why product build/tests are not applicable. For code/runtime changes, use `docs/playbooks/test-selection.md`.
 

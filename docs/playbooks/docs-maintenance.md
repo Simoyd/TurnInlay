@@ -23,7 +23,7 @@ Use this playbook when repo docs become noisy, stale, or contradictory.
 | Durable decisions | `docs/decisions/`, routed by `docs/decisions/README.md` |
 | Repeatable commands/workflows | `docs/playbooks/` |
 | Dated implementation or review record | `plans/` |
-| Manual blockers, unavailable resources, and bypass/fallback state for active work | active dated plan under `plans/`, using the ledger from `docs/decisions/2026-04-28-manual-blocker-and-bypass-ledger.md` |
+| Manual blockers, unavailable resources, and bypass/fallback state for active work | owning repository documentation, or an existing plan when the active role may maintain it; evidence requirements in `docs/decisions/2026-04-28-manual-blocker-and-bypass-ledger.md` |
 | Future/deferred/speculative classification and promotion decisions | `docs/playbooks/future-consideration-promotion-gate.md` for procedure; active plan or owning authority doc for explicit user promotion decisions |
 
 ## Supersession Rules
@@ -42,18 +42,18 @@ Use this playbook when repo docs become noisy, stale, or contradictory.
 ## Semantic Workflow-Policy Edits
 - Semantic changes to agent workflow, reasoning policy, filesystem boundaries, worktree or branch authority, merge/cleanup procedure, completion integrity, or subagent dispatch policy are not routine docs-only cleanup.
 - Before implementation, apply the risk-triggered workflow-policy review in `AGENTS.md`. Ordinary bounded edits need no independent lane solely because they are semantic; security, destructive cleanup, publication, filesystem/worktree/branch authority, parallel integration, broad cross-cutting policy, locked contracts, and equivalent hard-risk changes require one read-only lane per distinct risk/evidence seam.
-- When review is triggered, record scopes, task/session identifiers when available, synthesis, flat done ledger, and `Manual Blocker And Bypass Ledger` in the required active dated plan before editing. Honor explicit user-requested lane counts.
+- When review is triggered, record its scope, task/session identifiers when available, synthesis, and any blockers in owning repository documentation, or an existing plan when the active role may maintain it. Keep a lightweight acceptance checklist and satisfy the pre-edit review gate without automatically requiring a new formal plan or design switch. Honor explicit user-requested lane counts.
 - Preserve merge-conflict branch-intent investigation, protected-root/publication constraints, one initial review wave, direct owner remediation, and targeted re-review unless a named material invalidation requires a cumulative pass.
 
 ### Finite Current-Authority Graph Review
 
 For workflow-policy maintenance, review a finite authority graph instead of treating a named-file or zero-string scan as closure:
 
-1. Start at `AGENTS.md`, `.github/copilot-instructions.md`, `docs/README.md`, `docs/architecture/current-state.md`, `docs/architecture/repo-map.md`, `docs/decisions/README.md`, `plans/README.md`, and the active dated plan.
+1. Start at `AGENTS.md`, `.github/copilot-instructions.md`, `docs/README.md`, `docs/architecture/current-state.md`, `docs/architecture/repo-map.md`, `docs/decisions/README.md`, `plans/README.md`, and any designated plan. Do not create a plan merely to perform this review.
 2. Follow every current workflow edge from those roots, including the manual blocker/checkpoint decisions, out-of-repo boundary, upstream local-completion decisions, workflow/dispatch/docs-maintenance playbooks, current integration decision, and external `worktree-flow` precedence edge. Do not traverse unrelated product/release detail merely because an index links to it.
 3. Inspect semantic matches by category: identity (`origin/dev`, remote `dev`, `dev_local`); start/acquisition (fetch/fetched, remote-tracking, branch/worktree source); mutation (push, publication, `PublishCurrent`, refs, tags, releases, APIs, parent push); closeout (bare `push it`, merge-to-dev, root sync, fast-forward); cleanup (remote/local containment and post-push behavior); and ownership (ordinary agent, operator-only, historical/superseded, product/release-only, unrelated).
 4. Classify every reached match as `active ordinary`, `active operator-only`, `explicitly historical/corrected`, `product/release-only`, or `unrelated`. Historical and operator-only matches are expected evidence; do not delete them globally.
-5. Closure requires zero unscoped `active ordinary` remote-mutation or remote-integration routes. Record the reached node inventory, classifications, repairs, and any excluded historical/product branches in the active plan.
+5. Closure requires zero unscoped `active ordinary` remote-mutation or remote-integration routes. Record the reached node inventory, classifications, repairs, and excluded historical/product branches in the owning policy documentation, or an existing plan when the active role may maintain it.
 
 This is a direct semantic review method, not a subjective Markdown test, wording scorecard, or requirement to query an LLM.
 
@@ -105,5 +105,5 @@ Product build/tests are `not applicable` for wording-only docs updates when prod
 - Does the doc belong in `reference`, `architecture`, `decisions`, `playbooks`, or `plans`?
 - Does `repo-map.md` stay path-focused while `plans/README.md` owns plan archive routing?
 - Does any long current-behavior detail belong in a dedicated reference doc instead of `AGENTS.md`, `current-state.md`, or `plans/README.md`?
-- When proportional planning triggers apply, does the plan include a `Manual Blocker And Bypass Ledger`, and does status text say whether it is clear?
+- Does the evidence record preserve real blockers/bypasses and scoped manual acceptance without creating an unnecessary formal-plan prerequisite? If a formal plan is explicitly required, does its allowed owner include the ledger?
 - Could any future-looking, deferred, research-only, historical, external/upstream-owned, or transient item silently alter current scope, routing, validation, API promises, or completion criteria? If yes, use the future-consideration promotion gate.
