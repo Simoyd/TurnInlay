@@ -111,6 +111,9 @@ internal static class AnalyzerWorker
         var dotnet = Path.GetDirectoryName(Environment.ProcessPath)!;
         start.Environment["SystemRoot"] = windows;
         start.Environment["WINDIR"] = windows;
+        // SOS hostcoreclr checks this before trying even an explicit DOTNET_ROOT.
+        // Construct the x64 Windows known folder, never inherit arbitrary parent values.
+        start.Environment["PROGRAMFILES"] = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
         start.Environment["PATH"] = dotnet + ";" + Path.Combine(windows, "System32");
         start.Environment["DOTNET_ROOT"] = dotnet;
         start.Environment["DOTNET_ROOT_X64"] = dotnet;
@@ -169,7 +172,10 @@ internal static class AnalyzerWorker
         await writer.Write(new("analyzer_started", Pid: analyzer.Id));
         var stdout = Pump(analyzer.StandardOutput.BaseStream, "stdout", writer);
         var stderr = Pump(analyzer.StandardError.BaseStream, "stderr", writer);
-        var ownerLost = ownerInput.ReadLineAsync();
+        // Console.In is synchronized: its "async" read can block before returning a Task.
+        // Isolate that blocking wait so a live owner cannot prevent normal analyzer exit.
+        // The background wait ends on owner EOF or when this one-shot helper exits.
+        var ownerLost = Task.Run(() => ownerInput.ReadLineAsync());
         var exit = analyzer.WaitForExitAsync();
         if (await Task.WhenAny(exit, ownerLost) == ownerLost && !analyzer.HasExited) analyzer.Kill(true);
         await exit;

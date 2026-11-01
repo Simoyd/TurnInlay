@@ -39,6 +39,66 @@ public sealed class ProcessTests
         }
     }
 
+    private sealed class BlockingInput : TextReader
+    {
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<string?> Released { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public override string? ReadLine()
+        {
+            Entered.TrySetResult();
+            return Released.Task.GetAwaiter().GetResult();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public async Task Synchronous_console_style_owner_input_does_not_block_analyzer_exit_or_owner_loss(bool ownerLoss)
+    {
+        if (OperatingSystem.IsWindows()) return; // Native Linux child, actual BCL synchronized reader.
+        using var workspace = new TestWorkspace();
+        var executable = Path.Combine(workspace.Root, "console-input-fixture.sh");
+        File.WriteAllText(executable, "#!/bin/bash\nprintf 'finished'\n" +
+            (ownerLoss ? "while :; do :; done\n" : "exit 7\n"));
+        File.SetUnixFileMode(executable, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        using var events = new Events();
+        using var input = new BlockingInput();
+        using var synchronized = TextReader.Synchronized(input); // Like Console.In, even ReadLineAsync blocks synchronously.
+        var running = Task.Run(() => AnalyzerWorker.RunAnalyzer(new(executable,
+            Path.Combine(workspace.Root, "fixture.dmp"), [], workspace.Root,
+            Path.Combine(workspace.Root, "empty.ini"), Path.Combine(workspace.Root, "cdb.log"), 5), new(events), synchronized));
+        Process? process = null;
+        try
+        {
+            var started = await events.Until(e => e.Kind == "analyzer_started");
+            process = ownerLoss ? Process.GetProcessById(started.Pid!.Value) : null;
+            if (process is not null) _ = process.SafeHandle;
+            await input.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            if (ownerLoss) input.Released.TrySetResult(null);
+            Assert.Equal(0, await running.WaitAsync(TimeSpan.FromSeconds(5)));
+            var exit = await events.Until(e => e.Kind == "analyzer_exit");
+            if (!ownerLoss)
+            {
+                Assert.Equal(7, exit.ExitCode);
+                Assert.False(input.Released.Task.IsCompleted); // Live owner need not close stdin for normal completion.
+            }
+            if (process is not null) Assert.True(process.HasExited);
+        }
+        finally
+        {
+            input.Released.TrySetResult(null);
+            try
+            {
+                if (process is not null)
+                {
+                    if (!process.HasExited) process.Kill(true);
+                    await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+                }
+                await running.WaitAsync(TimeSpan.FromSeconds(5));
+            }
+            finally { process?.Dispose(); }
+        }
+    }
+
     [Theory]
     [InlineData(false)] [InlineData(true)]
     public async Task Owned_batch_fixture_drains_exit_or_terminates_on_owner_eof(bool ownerLoss)
@@ -53,12 +113,13 @@ public sealed class ProcessTests
         using var controls = new Controls();
         var running = AnalyzerWorker.RunAnalyzer(new(executable, Path.Combine(workspace.Root, "fixture.dmp"), [], workspace.Root,
             Path.Combine(workspace.Root, "empty.ini"), Path.Combine(workspace.Root, "cdb.log"), 5), new(events), controls);
-        var started = await events.Until(e => e.Kind == "analyzer_started");
-        // A normal one-shot child may already be reaped when its started event is consumed.
-        using var process = ownerLoss ? Process.GetProcessById(started.Pid!.Value) : null;
-        if (process is not null) _ = process.SafeHandle;
+        Process? process = null;
         try
         {
+            var started = await events.Until(e => e.Kind == "analyzer_started");
+            // A normal one-shot child may already be reaped when its started event is consumed.
+            process = ownerLoss ? Process.GetProcessById(started.Pid!.Value) : null;
+            if (process is not null) _ = process.SafeHandle;
             if (ownerLoss) controls.Lines.Writer.TryComplete();
             Assert.Equal(0, await running.WaitAsync(TimeSpan.FromSeconds(5)));
             var exit = await events.Until(e => e.Kind == "analyzer_exit");
@@ -68,12 +129,16 @@ public sealed class ProcessTests
         finally
         {
             controls.Lines.Writer.TryComplete();
-            if (process is not null)
+            try
             {
-                if (!process.HasExited) process.Kill(true);
-                await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+                if (process is not null)
+                {
+                    if (!process.HasExited) process.Kill(true);
+                    await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+                }
+                try { await running.WaitAsync(TimeSpan.FromSeconds(5)); } catch (BoundaryException) { }
             }
-            try { await running.WaitAsync(TimeSpan.FromSeconds(5)); } catch (BoundaryException) { }
+            finally { process?.Dispose(); }
         }
     }
 
@@ -144,13 +209,27 @@ public sealed class ProcessTests
         var start = AnalyzerWorker.CdbStart(new(typeof(Program).Assembly.Location, dump, commands.ToArray(), workspace.Root, ini, log, 5));
         Assert.Equal(new[] { "-noshell", "-nosqm", "-sins", "-cf", ini, "-logou", log, "-z", dump,
             "-c", ".catch { " + string.Join("; ", commands) + " }; .catch { .chain }; .catch { version }; q" }, start.ArgumentList);
-        Assert.Contains(".load \"" + sos + "\"", commands);
+        Assert.Contains(".load " + sos, commands);
         Assert.Contains(".unloadall", commands);
         Assert.Contains(".chain", commands);
         Assert.DoesNotContain("INIT", start.Environment.Keys);
         Assert.DoesNotContain(start.Environment.Keys, key => key.StartsWith("_NT_", StringComparison.Ordinal));
         Assert.Equal(workspace.Root, start.WorkingDirectory);
         Assert.DoesNotContain(start.ArgumentList, arg => arg is "-p" or "-remote" or "-server" or "-cfr");
+    }
+
+    [Theory]
+    [InlineData("Probe User")]
+    [InlineData(@"Probe User\.dotnet\sos")]
+    public void Cdb_load_uses_a_validated_unquoted_path_without_changing_other_path_grammars(string directory)
+    {
+        using var workspace = new TestWorkspace();
+        var sos = Path.Combine(workspace.Root, directory, "sos.dll");
+        var commands = AnalyzerRunner.Setup(sos, workspace.Root, workspace.Root);
+        Assert.Contains(".load " + sos, commands);
+        Assert.Contains(".extpath \"" + Path.GetDirectoryName(sos) + "\"", commands);
+        Assert.Contains(".sympath \"" + workspace.Root + ";srv*" + workspace.Root + "*https://msdl.microsoft.com/download/symbols\"", commands);
+        Assert.Contains(".load " + sos + "; .chain", string.Join("; ", commands));
     }
 
     [Fact]
@@ -232,6 +311,7 @@ public sealed class ProcessTests
         Assert.DoesNotContain("DOTNET_DIAGNOSTIC_EXTENSIONS", start.Environment.Keys);
         Assert.DoesNotContain("Authorization", start.Environment.Keys);
         Assert.Equal("0", start.Environment["DOTNET_EnableDiagnostics"]);
+        Assert.Equal(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), start.Environment["PROGRAMFILES"]);
         Assert.DoesNotContain("INIT", start.Environment.Keys);
         Assert.DoesNotContain("_NT_DEBUGGER_EXTENSION_PATH", start.Environment.Keys);
     }

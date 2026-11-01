@@ -6,12 +6,12 @@ and the standard per-user SOS installation. No custom native build, ClrMD analys
 interactive prompt protocol or fallback analyzer exists. The seven MCP request
 shapes and existing connection remain unchanged.
 
-**Windows Phase 1B analysis is not yet accepted.** The standard-SOS correction's
-authenticated startup and file-version checks passed, but its first synthetic dump
-inspection failed at a premature SOS process-module check during debugger startup.
-That timing-sensitive check has now been removed; the next trial must inspect actual
-`.chain` output and analysis output, not infer correctness from a mapped DLL or exit
-zero. The operator separately reported fixture capture and CDB `!sos.help` success.
+**Windows Phase 1B analysis is not yet accepted.** Startup/file checks passed and
+the premature SOS module gate is removed. The next real attempt exposed quoted
+`.load` path corruption, missing `PROGRAMFILES`, and a helper blocked on console
+input after CDB quit. Those wrapper issues are now corrected; the Windows retest
+must still prove the selected SOS and Unicode/exception output. The previous lookup
+used SDK SOS, not the intended installation, and is not accepted proof.
 Historical Phase 1 dotnet-dump inspection,
 cancellation and retention proof remains in Git at `ffce3e523`; its non-ASCII
 console loss remains a **failed** fidelity result, not repaired evidence. Existing
@@ -57,6 +57,12 @@ retains CDB's actual `.chain` output for selected-extension review. It never cop
 permissions of this installation. There is no private NuGet cache/layout/stamp
 requirement, automatic install, alternate SOS search, or MCP-selectable extension
 path. Missing CDB, DbgEng, or SOS is reported separately by `server_status`.
+
+The generated CDB `.load` command uses the validated full path **without quotes**,
+matching Microsoft's SOS/CDB usage. `.load` treats quoted backslashes differently;
+`.extpath` and `.sympath` keep their own existing quoting. This does not alter
+`ProcessStartInfo.ArgumentList` process-argument quoting or permit caller-supplied
+commands. Paths still reject command separators, expansion, quotes and control text.
 
 Existing `state\sos`, `state\sos-package` and old dependency-cache files are left
 untouched, but are no longer used. They are not a fallback or a reason to reinstall
@@ -206,6 +212,12 @@ observations have separate inner blocks, so an unsupported command or deliberate
 error does not suppress the following valid observation. Errors remain in the log;
 this is not semantic-success detection. Actual CDB execution remains a trial check.
 
+The worker observes owner EOF separately from normal CDB exit. `Console.In`'s
+synchronized `ReadLineAsync` can block synchronously; that single wait runs on a
+background task in the one-shot helper, ending on EOF or helper exit. A live owner
+does not have to close stdin for a completed analyzer to finish. Cancellation still
+uses the existing Job Object and reap/drain path, not a retry or longer deadline.
+
 ### Current translations — source checked, Windows execution not run
 
 | Operation | Stock command |
@@ -299,6 +311,12 @@ resolved in the server's user context before the worker receives an isolated hom
 `-noshell` is defense in depth,
 not a sandbox; kernel-only `.secure` is not claimed. Command-interpreter paths use
 a restricted ASCII literal grammar; unsupported path characters fail explicitly.
+
+The cleared child environment explicitly includes the Windows known-folder
+`PROGRAMFILES` value alongside the selected `DOTNET_ROOT`/`DOTNET_ROOT_X64`; SOS
+requires it before probing those runtime roots. It is constructed, not inherited
+from an arbitrary environment value. Other hooks, credentials and ambient paths
+remain excluded; no broad environment fallback is used.
 
 Status file versions mean **installed_not_verified**, not loaded/working. The runner
 still checks an observed DbgEng module against the selected CDB toolset. It no longer

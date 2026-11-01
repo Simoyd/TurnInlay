@@ -81,9 +81,11 @@ internal sealed class AnalyzerRunner(ServerConfiguration config) : IAnalyzerExec
     {
         // SafePaths alone protects filesystem traversal, not the CDB command interpreter.
         // Only these fixed commands and narrowly validated literals enter its language.
+        // .load takes a full unquoted path (including spaces); quotes invoke its escape
+        // handling and strip single backslashes. .extpath/.sympath have different grammars.
         var extension = Path.GetDirectoryName(sos)!;
         return [".prefer_dml 0", ".extpath " + QuotePath(extension), ".unloadall",
-            ".load " + QuotePath(sos), ".chain", "version",
+            ".load " + PathToken(sos), ".chain", "version",
             ".sympath \"" + PathToken(bundle) + ";srv*" + PathToken(symbols) + "*https://msdl.microsoft.com/download/symbols\"",
             "!sos.eeversion", "!sos.sosstatus"];
     }

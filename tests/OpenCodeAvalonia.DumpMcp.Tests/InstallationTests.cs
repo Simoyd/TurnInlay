@@ -16,7 +16,7 @@ public sealed class InstallationTests
         Assert.Equal(expected, (workspace.Configuration with { StateRoot = Path.Combine(workspace.Root, "other-state") }).SosPath);
         // The parent's absolute selection enters the command before the worker's home is scrubbed.
         var commands = AnalyzerRunner.Setup(workspace.Configuration.SosPath, workspace.Root, workspace.Root);
-        Assert.Contains(".load \"" + expected + "\"", commands);
+        Assert.Contains(".load " + expected, commands);
     }
 
     [Fact]
