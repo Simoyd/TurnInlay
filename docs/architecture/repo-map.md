@@ -52,7 +52,7 @@ This map describes path roles and test intent. It does not claim that a componen
 | `tools/OpenCodeAvalonia.UiSnapshots` | Non-packable UI snapshot vision runner that uses tool-local sanitized fixtures, Avalonia.Headless, Skia rendered-frame capture, manifest output, and a self-contained gallery under ignored `.ui-snapshots/` for opt-in visual review |
 | `tools/OpenCodeAvalonia.LiveSmoke` | Non-packable manual real-provider observation runner that requires one explicit prompt, copies propagated source-dev config/auth into an ignored run-local environment, verifies an exact live agent/model/variant catalog selection, submits once through the repo-selected custom sidecar, captures periodic real-control Avalonia.Headless frames plus bounded redacted runtime/task/child-state evidence, and never treats response content or model behavior as acceptance criteria |
 | `tools/OpenCodeAvalonia.LspBroker` | Non-packable repo-local C# LSP broker for write-mode task-worktree semantic queries through a loopback/token worker keyed by canonical root, solution, and resolved `csharp-ls` identity |
-| `tools/OpenCodeAvalonia.DumpMcp` | Standalone non-product Phase 1B installed CDB/standard per-user SOS trial (no version pin/private copy), typed one-shot batches, Unicode engine-log/raw diagnostic paging, private inbox/results, operator starter/import/own-child known-value fixture, and portable managed publisher; actual dump-analysis proof remains pending |
+| `tools/OpenCodeAvalonia.DumpMcp` | Standalone non-product generic CDB open/send/read/close transport, private inbox/results, operator import and direct-versus-bridge Unicode test launcher; no operation catalogue, tool pin or private installation |
 | `tests/OpenCodeAvalonia.DumpMcp.Tests` | Deterministic HTTP MCP, boundary/grammar, raw paging/retention, import/inbox, jobs and native Linux child-fixture tests; not Windows analyzer/Job Object proof |
 | `tests/OpenCodeAvalonia.Core.Tests` | Contract and model tests |
 | `tests/OpenCodeAvalonia.Controls.Tests` | Headless control, transcript, composer, lifecycle, and UI projection tests; `OpenCodeControlTests` is split into focused partial files with shared fixtures/helpers |
@@ -111,7 +111,7 @@ Rejected/not-present paths: `samples/OpenCodeAvalonia.SampleHost`, `samples/Open
 | `docs/playbooks/` | Operating playbooks, including docs maintenance, test selection, dispatch prompts, preflight workflow, and Codex workflow summaries |
 | `docs/playbooks/agent-workflow-scripts.md` | Repo helper-script side effects, WSL workflow parameters, Windows launcher notes, and blocked-output reporting; reusable Git procedure lives in `worktree-flow` |
 | `docs/playbooks/csharp-lsp-broker.md` | Write-mode task-worktree C# LSP broker usage, state/security rules, lifecycle, freshness, and validation commands |
-| `docs/playbooks/windows-dump-mcp.md` | Phase 1B Windows operator delivery/start/import/fixture, preserved pairing, stock CDB/SOS command mapping, sensitive-output boundaries and actual-Windows proof checkpoint |
+| `docs/playbooks/windows-dump-mcp.md` | Generic debugger transport tools, preserved pairing, Windows Unicode test launcher and honest output/trust/validation limits |
 | `docs/playbooks/code-style.md` | C#/.NET/Avalonia code style guidance without formatter/analyzer enforcement |
 | `docs/playbooks/debug-host-live-diagnostics.md` | Debug-only loopback diagnostics usage for DebugHost |
 | `docs/playbooks/ui-snapshot-vision.md` | Opt-in UI snapshot vision workflow, target catalog, artifact hygiene, and reporting rules |

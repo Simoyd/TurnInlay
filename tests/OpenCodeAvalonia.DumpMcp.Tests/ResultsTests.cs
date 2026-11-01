@@ -253,7 +253,7 @@ public sealed class ResultsTests
         int pages = 0;
         do
         {
-            var reply = new DumpTools(jobs).ReadResult(id, cursor);
+            var reply = new DumpTools(jobs).ReadOutput(id, cursor);
             var text = Assert.IsType<ModelContextProtocol.Protocol.TextContentBlock>(Assert.Single(reply.Content)).Text;
             Assert.True(Encoding.UTF8.GetByteCount(text) <= 50 * 1024, $"Tool text is {Encoding.UTF8.GetByteCount(text)} bytes");
             Assert.True(text.Split('\n').Length <= 2000);

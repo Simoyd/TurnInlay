@@ -3,11 +3,11 @@ using System.Runtime.InteropServices;
 
 namespace OpenCodeAvalonia.DumpMcp;
 
-public sealed record Admission(string JobId, string State, string Recipe, string Disclosure);
+public sealed record Admission(string JobId, string State, int LifetimeSeconds, string Disclosure);
 public sealed record ResultSummary(string JobId, string Recipe, string State, long CapturedBytes);
 public sealed record ServerStatus(string ServerVersion, string ServerRuntime, AnalyzerIdentity Analyzer,
-    string SupportedTarget, string[] Operations, Limits Limits, string Admission,
-    ResultSummary[] Results, string OutputPolicy, string DeploymentBoundary);
+    string SupportedTarget, Limits Limits, string Admission,
+    ResultSummary[] Results, string OutputPolicy, string DeploymentBoundary, UnicodeSmokeReport? UnicodeTest);
 
 public sealed class JobService : IHostedService, IDisposable
 {
@@ -21,6 +21,8 @@ public sealed class JobService : IHostedService, IDisposable
     private string? activeId;
     private Task? activeTask;
     private CancellationTokenSource? activeStop;
+    private TaskCompletionSource<TextWriter?>? activeInput;
+    private readonly SemaphoreSlim inputGate = new(1);
     private string? stopReason;
 
     public JobService(ServerConfiguration config) : this(config, new AnalyzerRunner(config)) { }
@@ -40,17 +42,17 @@ public sealed class JobService : IHostedService, IDisposable
     {
         lock (gate)
             return new(Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown",
-                RuntimeInformation.FrameworkDescription, runner.Identity, "Windows x64 / x64 CoreCLR minidump",
-                Enum.GetNames<InspectionOperation>(), config.Limits,
+                RuntimeInformation.FrameworkDescription, runner.Identity, "Saved dumps supported by the installed CDB; runtime and command support belong to the debugger", config.Limits,
                 stopping ? "stopping" : cleanupFailed ? "cleanup_failed" : results.UnclassifiedRetainedFiles ? "retention_review_required" : activeId is null ? "idle" : "busy",
                 results.Inventory().Select(r => new ResultSummary(r.JobId, r.Recipe, r.State, r.CapturedBytes)).ToArray(),
                 StoredResult.Disclosure,
-                "Single trusted user; ordinary-user Windows analyzer, not a malicious-dump sandbox. Fixed public Microsoft symbol downloads; no RAM ceiling or air-gap claim.");
+                "Single trusted user; powerful debugger command transport, not a read-only or malicious-dump sandbox. Offline dump analysis only; no RAM ceiling or air-gap claim.",
+                UnicodeSmoke.ReadReport(config));
     }
 
     public DumpPage ListDumps(string? cursor) => inbox.List(cursor);
 
-    public Admission Start(string dumpId, InspectionRecipe? recipe)
+    public Admission Open(string dumpId)
     {
         lock (gate)
         {
@@ -60,15 +62,42 @@ public sealed class JobService : IHostedService, IDisposable
             if (activeId is not null) throw new BoundaryException("busy");
             var lease = inbox.Acquire(dumpId);
             StoredResult result;
-            try { result = results.Create(recipe?.Identity ?? "capability-probe/cdb-fixed-v1"); }
+            try { result = results.Create("debugger-session"); }
             catch { lease.Dispose(); throw; }
             activeId = result.Receipt.JobId;
             activeStop = new();
+            var input = new TaskCompletionSource<TextWriter?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            activeInput = input;
             stopReason = null;
             // Admission owns the task, never the HTTP request's cancellation token.
-            activeTask = Task.Run(() => Execute(lease, recipe, result, activeStop.Token));
-            return new(result.Receipt.JobId, "running", result.Receipt.Recipe, StoredResult.Disclosure);
+            activeTask = Task.Run(() => Execute(lease, result, input, activeStop.Token));
+            return new(result.Receipt.JobId, "running", config.Limits.DeadlineSeconds, StoredResult.Disclosure);
         }
+    }
+
+    public async Task<object> Send(string id, string text, CancellationToken cancellation)
+    {
+        Task<TextWriter?> ready;
+        lock (gate)
+        {
+            _ = results.Get(id);
+            if (activeId != id || stopping) throw new BoundaryException("debugger_not_running");
+            ready = activeInput!.Task;
+        }
+        await inputGate.WaitAsync(cancellation);
+        try
+        {
+            var writer = await ready.WaitAsync(cancellation) ?? throw new BoundaryException("debugger_input_closed");
+            lock (gate)
+                if (activeId != id || stopping) throw new BoundaryException("debugger_not_running");
+            // The only addition is Enter. No command parsing, rewriting, success detection or retry.
+            await writer.WriteLineAsync(text.AsMemory(), cancellation);
+            await writer.FlushAsync(cancellation);
+            return new { jobId = id, state = "written", semanticStatus = "not_assessed" };
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+        { throw new BoundaryException("debugger_input_closed_or_failed"); }
+        finally { inputGate.Release(); }
     }
 
     public ResultPage Read(string id, string? cursor)
@@ -102,7 +131,7 @@ public sealed class JobService : IHostedService, IDisposable
         }
     }
 
-    private async Task Execute(DumpLease lease, InspectionRecipe? recipe, StoredResult result, CancellationToken cancellation)
+    private async Task Execute(DumpLease lease, StoredResult result, TaskCompletionSource<TextWriter?> input, CancellationToken cancellation)
     {
         using (lease)
         using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation))
@@ -112,7 +141,7 @@ public sealed class JobService : IHostedService, IDisposable
             string? failure = null;
             try
             {
-                await runner.RunAsync(lease, recipe, result, deadline.Token, () =>
+                await runner.RunAsync(lease, result, writer => input.TrySetResult(writer), deadline.Token, () =>
                 {
                     lock (gate) stopReason ??= "output_limited";
                     deadline.Cancel();
@@ -153,6 +182,8 @@ public sealed class JobService : IHostedService, IDisposable
                     state = "cleanup_failed";
                 }
                 cleanupFailed |= state == "cleanup_failed";
+                input.TrySetResult(null); // Release writes waiting on a failed/cancelled startup.
+                activeInput = null;
                 activeId = null;
                 activeStop?.Dispose();
                 activeStop = null;

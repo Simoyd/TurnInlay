@@ -14,9 +14,6 @@ public sealed class InstallationTests
         var expected = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".dotnet", "sos", "sos.dll");
         Assert.Equal(expected, workspace.Configuration.SosPath);
         Assert.Equal(expected, (workspace.Configuration with { StateRoot = Path.Combine(workspace.Root, "other-state") }).SosPath);
-        // The parent's absolute selection enters the command before the worker's home is scrubbed.
-        var commands = AnalyzerRunner.Setup(workspace.Configuration.SosPath, workspace.Root, workspace.Root);
-        Assert.Contains(".load " + expected, commands);
     }
 
     [Fact]
@@ -25,39 +22,37 @@ public sealed class InstallationTests
         using var workspace = new TestWorkspace();
         var (cdb, sos) = InstalledFiles(workspace);
         var before = File.ReadAllBytes(sos);
-        AnalyzerRunner.ValidateInstallationFiles(cdb, sos);
+        AnalyzerRunner.ValidateInstallationFiles(cdb);
         Assert.Equal(before, File.ReadAllBytes(sos));
         Assert.Single(Directory.GetFiles(Path.GetDirectoryName(sos)!));
         Assert.False(Directory.Exists(Path.Combine(workspace.Configuration.StateRoot, "sos-package")));
         Assert.False(File.Exists(Path.Combine(Path.GetDirectoryName(sos)!, "payload-version")));
         using var store = new ResultStore(workspace.Configuration);
         var result = store.Create("installed-sos");
-        Assert.Equal("cdb-stock-sos", result.Receipt.Backend);
+        Assert.Equal("cdb-command-transport", result.Receipt.Backend);
         Assert.StartsWith("not_assessed;", result.Receipt.ExtensionIdentity);
     }
 
     [Theory]
     [InlineData("cdb.exe", "cdb_missing_install_debugging_tools_x64")]
     [InlineData("dbgeng.dll", "dbgeng_missing_selected_cdb_toolset")]
-    [InlineData("sos.dll", "sos_missing_install_for_current_user")]
     public void Missing_installed_dependency_reports_which_prerequisite_is_absent(string name, string failure)
     {
         using var workspace = new TestWorkspace();
         var (cdb, sos) = InstalledFiles(workspace);
         File.Delete(name == "sos.dll" ? sos : Path.Combine(Path.GetDirectoryName(cdb)!, name));
-        Assert.Equal(failure, Assert.Throws<BoundaryException>(() => AnalyzerRunner.ValidateInstallationFiles(cdb, sos)).Code);
+        Assert.Equal(failure, Assert.Throws<BoundaryException>(() => AnalyzerRunner.ValidateInstallationFiles(cdb)).Code);
     }
 
     [Theory]
     [InlineData("cdb.exe")]
     [InlineData("dbgeng.dll")]
-    [InlineData("sos.dll")]
     public void Wrong_architecture_is_still_rejected_for_every_installed_dependency(string name)
     {
         using var workspace = new TestWorkspace();
         var (cdb, sos) = InstalledFiles(workspace);
         File.WriteAllBytes(name == "sos.dll" ? sos : Path.Combine(Path.GetDirectoryName(cdb)!, name), Image(Machine.I386));
-        Assert.Equal("backend_x64_required", Assert.Throws<BoundaryException>(() => AnalyzerRunner.ValidateInstallationFiles(cdb, sos)).Code);
+        Assert.Equal("backend_x64_required", Assert.Throws<BoundaryException>(() => AnalyzerRunner.ValidateInstallationFiles(cdb)).Code);
     }
 
     private static (string Cdb, string Sos) InstalledFiles(TestWorkspace workspace)

@@ -11,6 +11,7 @@
     <PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.3.0" />
     <None Update="Start-DumpMcp.ps1" CopyToPublishDirectory="PreserveNewest" />
     <None Update="Start-DumpMcp.cmd" CopyToPublishDirectory="PreserveNewest" />
+    <None Update="Test-Unicode.cmd" CopyToPublishDirectory="PreserveNewest" />
     <None Include="../../docs/playbooks/windows-dump-mcp.md" Link="README.md" CopyToPublishDirectory="PreserveNewest" />
     <None Update="server.example.json" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>

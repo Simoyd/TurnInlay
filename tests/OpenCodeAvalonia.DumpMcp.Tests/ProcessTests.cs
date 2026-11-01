@@ -64,7 +64,7 @@ public sealed class ProcessTests
         using var input = new BlockingInput();
         using var synchronized = TextReader.Synchronized(input); // Like Console.In, even ReadLineAsync blocks synchronously.
         var running = Task.Run(() => AnalyzerWorker.RunAnalyzer(new(executable,
-            Path.Combine(workspace.Root, "fixture.dmp"), [], workspace.Root,
+            Path.Combine(workspace.Root, "fixture.dmp"), workspace.Root,
             Path.Combine(workspace.Root, "empty.ini"), Path.Combine(workspace.Root, "cdb.log"), 5), new(events), synchronized));
         Process? process = null;
         try
@@ -107,11 +107,11 @@ public sealed class ProcessTests
         using var workspace = new TestWorkspace();
         var executable = Path.Combine(workspace.Root, "analyzer-fixture.sh");
         File.WriteAllText(executable, "#!/bin/bash\nprintf '😀output<END_COMMAND_OUTPUT>'; printf 'stderr' >&2\n" +
-            (ownerLoss ? "while :; do :; done\n" : "if IFS= read -r line; then exit 9; fi\nexit 7\n"));
+            (ownerLoss ? "while :; do :; done\n" : "exit 7\n"));
         File.SetUnixFileMode(executable, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         using var events = new Events();
         using var controls = new Controls();
-        var running = AnalyzerWorker.RunAnalyzer(new(executable, Path.Combine(workspace.Root, "fixture.dmp"), [], workspace.Root,
+        var running = AnalyzerWorker.RunAnalyzer(new(executable, Path.Combine(workspace.Root, "fixture.dmp"), workspace.Root,
             Path.Combine(workspace.Root, "empty.ini"), Path.Combine(workspace.Root, "cdb.log"), 5), new(events), controls);
         Process? process = null;
         try
@@ -197,93 +197,51 @@ public sealed class ProcessTests
     }
 
     [Fact]
-    public void Cdb_batch_arguments_are_separate_and_initialization_and_extension_paths_are_controlled()
+    public void Cdb_opens_without_domain_commands_or_automatic_quit()
     {
         using var workspace = new TestWorkspace();
         var dump = Path.Combine(workspace.Root, "dump with spaces.dmp");
         var ini = Path.Combine(workspace.Root, "empty.ini");
         var log = Path.Combine(workspace.Root, "cdb.log");
-        var sos = Path.Combine(workspace.Root, "installed sos", "sos.dll");
-        var commands = AnalyzerRunner.Setup(sos, workspace.Root, workspace.Root);
-        commands.Add("lm");
-        var start = AnalyzerWorker.CdbStart(new(typeof(Program).Assembly.Location, dump, commands.ToArray(), workspace.Root, ini, log, 5));
-        Assert.Equal(new[] { "-noshell", "-nosqm", "-sins", "-cf", ini, "-logou", log, "-z", dump,
-            "-c", ".catch { " + string.Join("; ", commands) + " }; .catch { .chain }; .catch { version }; q" }, start.ArgumentList);
-        Assert.Contains(".load " + sos, commands);
-        Assert.Contains(".unloadall", commands);
-        Assert.Contains(".chain", commands);
+        var start = AnalyzerWorker.CdbStart(new(typeof(Program).Assembly.Location, dump, workspace.Root, ini, log, 5));
+        Assert.Equal(new[] { "-noshell", "-nosqm", "-sins", "-cf", ini, "-logou", log, "-z", dump }, start.ArgumentList);
         Assert.DoesNotContain("INIT", start.Environment.Keys);
         Assert.DoesNotContain(start.Environment.Keys, key => key.StartsWith("_NT_", StringComparison.Ordinal));
         Assert.Equal(workspace.Root, start.WorkingDirectory);
         Assert.DoesNotContain(start.ArgumentList, arg => arg is "-p" or "-remote" or "-server" or "-cfr");
     }
 
-    [Theory]
-    [InlineData("Probe User")]
-    [InlineData(@"Probe User\.dotnet\sos")]
-    public void Cdb_load_uses_a_validated_unquoted_path_without_changing_other_path_grammars(string directory)
-    {
-        using var workspace = new TestWorkspace();
-        var sos = Path.Combine(workspace.Root, directory, "sos.dll");
-        var commands = AnalyzerRunner.Setup(sos, workspace.Root, workspace.Root);
-        Assert.Contains(".load " + sos, commands);
-        Assert.Contains(".extpath \"" + Path.GetDirectoryName(sos) + "\"", commands);
-        Assert.Contains(".sympath \"" + workspace.Root + ";srv*" + workspace.Root + "*https://msdl.microsoft.com/download/symbols\"", commands);
-        Assert.Contains(".load " + sos + "; .chain", string.Join("; ", commands));
-    }
-
     [Fact]
-    public void Cdb_context_error_skips_dependent_inspection_but_not_final_quit()
+    public async Task Interactive_input_preserves_state_and_emits_output_before_exit()
     {
+        if (OperatingSystem.IsWindows()) return;
         using var workspace = new TestWorkspace();
-        var recipe = Inspection.Create(InspectionOperation.ManagedStacks,
-            JsonDocument.Parse("{\"threadIndex\":2147483647}").RootElement);
-        var start = AnalyzerWorker.CdbStart(new(typeof(Program).Assembly.Location,
-            Path.Combine(workspace.Root, "dump.dmp"), recipe.Commands, workspace.Root,
-            Path.Combine(workspace.Root, "empty.ini"), Path.Combine(workspace.Root, "cdb.log"), 5));
-        // Both context selection and inspection share the block. An invalid context must not
-        // fall through to a stack for the wrong thread; quit is outside the error boundary.
-        Assert.Equal(".catch { ~2147483647s; !sos.clrstack }; .catch { .chain }; .catch { version }; q", start.ArgumentList[^1]);
-    }
-
-    [Fact]
-    public void Cdb_probe_isolates_errors_so_later_observations_and_quit_remain_reachable()
-    {
-        using var workspace = new TestWorkspace();
-        Assert.All(AnalyzerRunner.FixedProbe, command =>
+        var executable = Path.Combine(workspace.Root, "interactive.sh");
+        File.WriteAllText(executable, "#!/bin/bash\nvalue=''\nwhile IFS= read -r line; do\ncase \"$line\" in\nset*) value=\"${line:4}\"; printf 'stored\\n';;\nget) printf '%s\\n' \"$value\";;\nquit) exit 0;;\n*) printf 'invalid\\n' >&2;;\nesac\ndone\n");
+        File.SetUnixFileMode(executable, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        using var events = new Events();
+        using var input = new Controls();
+        var running = AnalyzerWorker.RunAnalyzer(new(executable, Path.Combine(workspace.Root, "a.dmp"), workspace.Root,
+            Path.Combine(workspace.Root, "empty.ini"), Path.Combine(workspace.Root, "cdb.log"), 5), new(events), input);
+        try
         {
-            Assert.StartsWith(".catch { ", command);
-            Assert.EndsWith(" }", command);
-        });
-        var start = AnalyzerWorker.CdbStart(new(typeof(Program).Assembly.Location,
-            Path.Combine(workspace.Root, "dump.dmp"), AnalyzerRunner.FixedProbe, workspace.Root,
-            Path.Combine(workspace.Root, "empty.ini"), Path.Combine(workspace.Root, "cdb.log"), 5));
-        var batch = start.ArgumentList[^1];
-        Assert.Contains(".catch { !sos.oca_phase1b_invalid_command }; .catch { !sos.dumpobj 0 }; .catch { !sos.clrthreads }", batch);
-        Assert.EndsWith(".catch { !sos.dumpheap -type OpenCodeAvalonia.DumpMcp.KnownValues } }; .catch { .chain }; .catch { version }; q", batch);
-        // These are command-construction assertions, not execution by a CDB interpreter.
-    }
-
-    [Theory]
-    [InlineData(".load \"missing-sos.dll\"")]
-    [InlineData("!sos.oca_invalid_inspection")]
-    public void Cdb_final_extension_evidence_and_quit_survive_primary_batch_errors(string command)
-    {
-        using var workspace = new TestWorkspace();
-        var start = AnalyzerWorker.CdbStart(new(typeof(Program).Assembly.Location,
-            Path.Combine(workspace.Root, "dump.dmp"), [command], workspace.Root,
-            Path.Combine(workspace.Root, "empty.ini"), Path.Combine(workspace.Root, "cdb.log"), 5));
-        Assert.Equal(".catch { " + command + " }; .catch { .chain }; .catch { version }; q", start.ArgumentList[^1]);
-        // Source-level CDB program construction, not Windows execution or selected-SOS proof.
-    }
-
-    [Theory]
-    [InlineData("bad;path")] [InlineData("$alias")] [InlineData("bad\"path")]
-    [InlineData("bad\npath")] [InlineData("漢字")] [InlineData("bad*path")]
-    public void Cdb_interpreter_paths_reject_expansion_separators_and_unproved_unicode(string name)
-    {
-        using var workspace = new TestWorkspace();
-        Assert.Throws<BoundaryException>(() => AnalyzerRunner.QuotePath(Path.Combine(workspace.Root, name)));
+            await events.Until(e => e.Kind == "analyzer_started");
+            input.Lines.Writer.TryWrite("set café漢字e\u0301😀");
+            await events.Until(e => e.Kind == "output" && Encoding.UTF8.GetString(Convert.FromBase64String(e.Data!)).Contains("stored"));
+            Assert.False(running.IsCompleted);
+            input.Lines.Writer.TryWrite("invalid");
+            await events.Until(e => e.Kind == "output" && e.Stream == "stderr");
+            input.Lines.Writer.TryWrite("get");
+            var output = await events.Until(e => e.Kind == "output" && e.Stream == "stdout");
+            Assert.Equal("café漢字e\u0301😀\n", Encoding.UTF8.GetString(Convert.FromBase64String(output.Data!)));
+            input.Lines.Writer.TryWrite("quit");
+            Assert.Equal(0, await running.WaitAsync(TimeSpan.FromSeconds(5)));
+        }
+        finally
+        {
+            input.Lines.Writer.TryComplete();
+            await running.WaitAsync(TimeSpan.FromSeconds(5));
+        }
     }
 
     [Fact]

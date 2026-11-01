@@ -5,7 +5,7 @@ using System.Text.Json;
 
 namespace OpenCodeAvalonia.DumpMcp;
 
-internal sealed record WorkerRequest(string AnalyzerPath, string DumpPath, string[] Commands,
+internal sealed record WorkerRequest(string AnalyzerPath, string DumpPath,
     string WorkingDirectory, string InitializationFile, string LogPath, int CleanupSeconds);
 internal sealed record WorkerEvent(string Kind, string? Stream = null, string? Data = null,
     int? Pid = null, int? ExitCode = null, long PeakBytes = 0);
@@ -133,12 +133,8 @@ internal static class AnalyzerWorker
     {
         var start = MinimalStart(request.AnalyzerPath, request.WorkingDirectory);
         foreach (var path in new[] { request.DumpPath, request.InitializationFile, request.LogPath }) SafePaths.Check(path);
-        // CDB errors abort the enclosing debugger program, not just the failing command.
-        // Keep dependent setup/context/inspection commands together. Final native identity
-        // evidence and quit remain reachable even if setup, inspection or .chain errors.
-        var batch = ".catch { " + string.Join("; ", request.Commands) + " }; .catch { .chain }; .catch { version }; q";
         foreach (var value in new[] { "-noshell", "-nosqm", "-sins", "-cf", request.InitializationFile,
-                     "-logou", request.LogPath, "-z", request.DumpPath, "-c", batch })
+                     "-logou", request.LogPath, "-z", request.DumpPath })
             start.ArgumentList.Add(value);
         return start;
     }
@@ -168,18 +164,24 @@ internal static class AnalyzerWorker
     {
         using var analyzer = new Process { StartInfo = CdbStart(request) };
         if (!analyzer.Start()) throw new BoundaryException("analyzer_start_failed");
-        analyzer.StandardInput.Close(); // No REPL, prompt detection, commands, or continuation input.
         await writer.Write(new("analyzer_started", Pid: analyzer.Id));
         var stdout = Pump(analyzer.StandardOutput.BaseStream, "stdout", writer);
         var stderr = Pump(analyzer.StandardError.BaseStream, "stderr", writer);
-        // Console.In is synchronized: its "async" read can block before returning a Task.
-        // Isolate that blocking wait so a live owner cannot prevent normal analyzer exit.
-        // The background wait ends on owner EOF or when this one-shot helper exits.
-        var ownerLost = Task.Run(() => ownerInput.ReadLineAsync());
+        // Forward lines, not debugger operations. Console.In's "async" read can block
+        // synchronously, so keep this input loop independent of output and child exit.
+        var input = Task.Run(async () =>
+        {
+            while (await ownerInput.ReadLineAsync() is { } line)
+            {
+                await analyzer.StandardInput.WriteLineAsync(line);
+                await analyzer.StandardInput.FlushAsync();
+            }
+        });
         var exit = analyzer.WaitForExitAsync();
-        if (await Task.WhenAny(exit, ownerLost) == ownerLost && !analyzer.HasExited) analyzer.Kill(true);
+        if (await Task.WhenAny(exit, input) == input && !analyzer.HasExited) analyzer.Kill(true);
         await exit;
         await Task.WhenAll(stdout, stderr);
+        if (input.IsFaulted) await input;
         long peak = 0;
         try { peak = analyzer.PeakWorkingSet64; } catch (InvalidOperationException) { }
         await writer.Write(new("analyzer_exit", ExitCode: analyzer.ExitCode, PeakBytes: peak));

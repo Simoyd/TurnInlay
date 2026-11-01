@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -43,7 +42,6 @@ public sealed class DumpInbox(ServerConfiguration config)
                     if (manifest is not { Complete: true } || !SafeMetadata(manifest.Label, 80) ||
                         !SafeMetadata(manifest.SourceRevision, 80) || !SafeMetadata(manifest.CaptureContext, 160)) continue;
                     var dump = SafePaths.Child(directory, manifest.Dump);
-                    if (!string.Equals(Path.GetExtension(dump), ".dmp", StringComparison.OrdinalIgnoreCase)) continue;
                     using var file = new FileStream(dump, FileMode.Open, FileAccess.Read, FileShare.Read);
                     var identity = FileIdentity.Read(file);
                     var id = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(dump + "\n" + identity)))[..32];
@@ -78,7 +76,6 @@ public sealed class DumpInbox(ServerConfiguration config)
                 if (FileIdentity.Read(manifest) != selection.ManifestIdentity) throw new BoundaryException("bundle_changed_or_in_progress");
                 file = new FileStream(selection.Path, FileMode.Open, FileAccess.Read, FileShare.Read);
                 if (FileIdentity.Read(file) != selection.Identity) throw new BoundaryException("dump_changed");
-                VerifyTarget(file);
                 file.Position = 0;
                 return new(file, manifest, selection.Path);
             }
@@ -109,56 +106,4 @@ public sealed class DumpInbox(ServerConfiguration config)
         int.TryParse(cursor, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) && n >= 0
             ? n : throw new BoundaryException("invalid_discovery_cursor");
 
-    internal static void VerifyTarget(FileStream file)
-    {
-        // MINIDUMP_HEADER, SystemInfoStream and ModuleListStream: reject non-Windows/x64/CoreCLR
-        // before loading any target DAC. Bounds derive from the actual file, not a dump-size policy.
-        byte[] Read(long offset, int count)
-        {
-            if (offset < 0 || count < 0 || offset > file.Length - count) throw new BoundaryException("invalid_minidump");
-            var buffer = new byte[count];
-            file.Position = offset;
-            file.ReadExactly(buffer);
-            return buffer;
-        }
-        var header = Read(0, 32);
-        if (BinaryPrimitives.ReadUInt32LittleEndian(header) != 0x504d444d) throw new BoundaryException("unsupported_dump_format");
-        var streams = BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(8));
-        var directory = BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(12));
-        if ((long)streams * 12 > file.Length - directory) throw new BoundaryException("invalid_minidump");
-        bool platform = false, coreclr = false;
-        for (long i = 0; i < streams; i++)
-        {
-            var entry = Read(directory + i * 12, 12);
-            var type = BinaryPrimitives.ReadUInt32LittleEndian(entry);
-            var size = BinaryPrimitives.ReadUInt32LittleEndian(entry.AsSpan(4));
-            var rva = BinaryPrimitives.ReadUInt32LittleEndian(entry.AsSpan(8));
-            if ((long)rva + size > file.Length) throw new BoundaryException("invalid_minidump");
-            if (type == 7 && size >= 32)
-            {
-                var system = Read(rva, 32);
-                platform = BinaryPrimitives.ReadUInt16LittleEndian(system) == 9 && BinaryPrimitives.ReadUInt32LittleEndian(system.AsSpan(20)) == 2;
-            }
-            if (type == 4 && size >= 4)
-            {
-                var modules = BinaryPrimitives.ReadUInt32LittleEndian(Read(rva, 4));
-                if ((long)modules * 108 + 4 > size) throw new BoundaryException("invalid_minidump");
-                for (long m = 0; m < modules; m++)
-                {
-                    var module = Read(rva + 4 + m * 108, 108);
-                    var nameRva = BinaryPrimitives.ReadUInt32LittleEndian(module.AsSpan(20));
-                    var bytes = BinaryPrimitives.ReadUInt32LittleEndian(Read(nameRva, 4));
-                    // Only need the fixed basename suffix, not an unbounded target string allocation.
-                    const string suffix = "coreclr.dll";
-                    if (bytes >= suffix.Length * 2 && bytes % 2 == 0)
-                    {
-                        var tail = Encoding.Unicode.GetString(Read((long)nameRva + 4 + bytes - suffix.Length * 2, suffix.Length * 2));
-                        var boundary = bytes == suffix.Length * 2 || Encoding.Unicode.GetString(Read((long)nameRva + 4 + bytes - suffix.Length * 2 - 2, 2)) is "\\" or "/";
-                        if (boundary && string.Equals(tail, suffix, StringComparison.OrdinalIgnoreCase)) coreclr = true;
-                    }
-                }
-            }
-        }
-        if (!platform || !coreclr) throw new BoundaryException("unsupported_target_requires_windows_x64_coreclr");
-    }
 }

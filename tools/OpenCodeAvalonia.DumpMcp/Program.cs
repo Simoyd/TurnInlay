@@ -20,13 +20,13 @@ public static class Program
             if (new WindowsPrincipal(user).IsInRole(WindowsBuiltInRole.Administrator)) throw new BoundaryException("run_as_ordinary_user_not_elevated");
             var configuration = ServerConfiguration.Load(args[1]);
             var action = args[2..];
-            if (action is ["--cdb", var cdb])
+            if (action is ["--cdb", var cdb, .. var remaining])
             {
                 SafePaths.Check(cdb);
                 configuration = configuration with { CdbPath = cdb };
-                action = [];
+                action = remaining;
             }
-            if (action is not [] and not ["--import-dump", _] and not ["--prepare-fixture"])
+            if (action is not [] and not ["--import-dump", _] and not ["--prepare-fixture"] and not ["--unicode-test"])
                 throw new BoundaryException("invalid_startup_action");
             var lockPath = SafePaths.Child(configuration.StateRoot, "server.lock");
             using var ownership = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
@@ -40,6 +40,11 @@ public static class Program
             {
                 await KnownValueFixture.Prepare(configuration);
                 Console.WriteLine("known_value_fixture_completed; Unicode_analysis_proof_not_run");
+                return 0;
+            }
+            if (action is ["--unicode-test"])
+            {
+                await UnicodeSmoke.Run(configuration);
                 return 0;
             }
             var tokenFile = SafePaths.Child(configuration.StateRoot, "bearer-token");

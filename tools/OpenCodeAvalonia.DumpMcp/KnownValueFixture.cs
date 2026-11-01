@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Win32.SafeHandles;
@@ -11,6 +12,7 @@ namespace OpenCodeAvalonia.DumpMcp;
 // These are synthetic values, not user data. Expected UTF-16/UTF-8/scalar lengths accompany them.
 internal sealed class KnownValues
 {
+    public string Ascii = "ASCII: hello";
     public string Latin = "Latin: café naïve Straße Ångström";
     public string Cjk = "CJK: 漢字 日本語 中文 한글";
     public string Combining = "Combining: e\u0301 A\u030a n\u0303";
@@ -23,6 +25,7 @@ internal sealed class KnownValues
 
 internal static class KnownValueFixture
 {
+    internal sealed record StringAddress(string Object, string Characters, int Length);
     private static KnownValues? root;
     private sealed record CaptureRequest(string Bundle, string Work, int CleanupSeconds);
 
@@ -33,19 +36,28 @@ internal static class KnownValueFixture
         if (await Console.In.ReadLineAsync() != "prepare-known-values-v1") return 1;
         if (!OperatingSystem.IsWindows() || RuntimeInformation.ProcessArchitecture != Architecture.X64) return 1;
         root = new();
+        // Test-owned pinned objects provide exact addresses without a dump-analysis SDK.
+        var asciiPin = GCHandle.Alloc(root.Ascii, GCHandleType.Pinned);
+        var unicodePin = GCHandle.Alloc(root.ExceptionMessage, GCHandleType.Pinned);
         try { throw new InvalidOperationException(root.ExceptionMessage); }
         catch (Exception exception)
         {
             root.Exception = exception;
-            Console.WriteLine("known-values-ready-v1");
+            object ascii = root.Ascii, unicode = root.ExceptionMessage;
+            Console.WriteLine(JsonSerializer.Serialize(new[]
+            {
+                new StringAddress(Unsafe.As<object, nint>(ref ascii).ToString("x"), asciiPin.AddrOfPinnedObject().ToString("x"), root.Ascii.Length),
+                new StringAddress(Unsafe.As<object, nint>(ref unicode).ToString("x"), unicodePin.AddrOfPinnedObject().ToString("x"), root.ExceptionMessage.Length)
+            }, JsonDefaults.Options));
             await Console.Out.FlushAsync();
             await Console.In.ReadLineAsync();
             GC.KeepAlive(root);
         }
+        finally { asciiPin.Free(); unicodePin.Free(); }
         return 0;
     }
 
-    internal static async Task Prepare(ServerConfiguration configuration)
+    internal static async Task<string> Prepare(ServerConfiguration configuration)
     {
         configuration.Validate();
         var bundle = SafePaths.Child(configuration.Inbox, Guid.NewGuid().ToString("N"));
@@ -92,12 +104,12 @@ internal static class KnownValueFixture
                 catch { throw new BoundaryException("fixture_cleanup_failed_incomplete_bundle_retained"); }
             }
         }
-        using (var dump = File.OpenRead(SafePaths.Child(bundle, "dump.dmp"))) DumpInbox.VerifyTarget(dump);
         // Only the outer owner publishes readiness, after every capture writer/target is reaped.
         using var ready = new FileStream(SafePaths.Child(bundle, "ready.json"), FileMode.CreateNew, FileAccess.Write, FileShare.None);
         JsonSerializer.Serialize(ready, new BundleManifest(true, "dump.dmp", "Phase 1B known-value fixture",
             CaptureContext: "Owned C# fixture v1; expected-values.json in private bundle; Windows Unicode proof not run"), JsonDefaults.Options);
         ready.Flush(true);
+        return bundle;
     }
 
     internal static async Task<int> CaptureWorker()
@@ -132,8 +144,9 @@ internal static class KnownValueFixture
             errors = child.StandardError.BaseStream.CopyToAsync(Stream.Null);
             await child.StandardInput.WriteLineAsync("prepare-known-values-v1");
             await child.StandardInput.FlushAsync();
-            if (await child.StandardOutput.ReadLineAsync() != "known-values-ready-v1")
-                throw new BoundaryException("fixture_not_ready");
+            var ready = await child.StandardOutput.ReadLineAsync() ?? throw new BoundaryException("fixture_not_ready");
+            var addresses = JsonSerializer.Deserialize<StringAddress[]>(ready, JsonDefaults.Options);
+            if (addresses?.Length != 2) throw new BoundaryException("fixture_not_ready");
             drain = child.StandardOutput.BaseStream.CopyToAsync(Stream.Null);
             // Standard Windows API, operating only on the contained child handle created above.
             // No live user process, externally selected PID, analyzer, shell, or diagnostic SDK.
@@ -143,8 +156,9 @@ internal static class KnownValueFixture
                 if (!MiniDumpWriteDump(child.SafeHandle, (uint)child.Id, dump.SafeFileHandle, fullMemoryWithMetadata, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero))
                     throw new BoundaryException("fixture_capture_failed");
                 dump.Flush(true);
-                DumpInbox.VerifyTarget(dump);
             }
+            File.WriteAllText(SafePaths.Child(request.Bundle, "unicode-addresses.json"),
+                JsonSerializer.Serialize(addresses, JsonDefaults.Options));
         }
         finally
         {

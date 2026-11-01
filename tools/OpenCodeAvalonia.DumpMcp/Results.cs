@@ -403,9 +403,9 @@ public sealed class ResultStore : IDisposable
         StoredResult result;
         try { result = new StoredResult(SafePaths.Child(config.ResultsRoot, id), new()
         {
-            JobId = id, Recipe = recipe, Backend = "cdb-stock-sos",
+            JobId = id, Recipe = recipe, Backend = "cdb-command-transport",
             CaptureFormat = "cdb-unicode-log-and-raw-pipes", LogEncoding = "pending",
-            ExtensionIdentity = "not_assessed; review actual .chain output for selected SOS; module sampling is not extension verification"
+            ExtensionIdentity = "not_assessed; extensions and inspection commands are caller-selected"
         }, config.Limits.OutputBytes, true); }
         catch { UnclassifiedRetainedFiles = true; throw; }
         results.Add(id, result);

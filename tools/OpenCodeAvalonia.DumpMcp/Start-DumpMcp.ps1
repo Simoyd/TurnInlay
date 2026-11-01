@@ -5,6 +5,7 @@ param(
     [string]$Inbox = (Join-Path $env:LOCALAPPDATA 'OpenCodeAvalonia\DumpMcp\inbox'),
     [string]$ImportDump,
     [switch]$PrepareFixture,
+    [switch]$TestUnicode,
     [string]$CdbPath,
     [string]$BindAddress = '127.0.0.1',
     [string]$AllowedPeer = '127.0.0.1',
@@ -176,7 +177,7 @@ try {
     $token = $null
     Write-Host 'Existing endpoint/configuration/token/pairing are preserved. Initial pairing material stays private under state-root/pairing; no automatic Linux registration. Never paste tokens into chat.'
     Write-Host 'No firewall rule was changed. Non-loopback WSL access may require an operator-approved interface/peer-scoped rule.'
-    Write-Host 'Starting Phase 1B stock CDB/SOS trial. Windows analysis, Unicode fidelity and containment proof remain NOT RUN until authenticated MCP evaluation.'
+    Write-Host 'Starting generic CDB command bridge. Commands are forwarded as text; this is not a read-only sandbox.'
 } finally {
     $ownership.Dispose()
 }
@@ -188,6 +189,12 @@ if ($ImportDump) {
 if ($PrepareFixture) {
     & $dotnet (Join-Path $server 'OpenCodeAvalonia.DumpMcp.dll') --config $configPath --prepare-fixture
     if ($LASTEXITCODE -ne 0) { throw 'Owned fixture preparation failed; incomplete private bundle retained. No user process was captured.' }
+}
+if ($TestUnicode) {
+    Write-Host 'Running the same known Unicode fixture commands directly in CDB and through the bridge. Results will appear in server_status.'
+    if ($CdbPath) { & $dotnet (Join-Path $server 'OpenCodeAvalonia.DumpMcp.dll') --config $configPath --cdb $CdbPath --unicode-test }
+    else { & $dotnet (Join-Path $server 'OpenCodeAvalonia.DumpMcp.dll') --config $configPath --unicode-test }
+    if ($LASTEXITCODE -ne 0) { throw 'Unicode test startup failed; existing state was preserved.' }
 }
 if ($CdbPath) { & $dotnet (Join-Path $server 'OpenCodeAvalonia.DumpMcp.dll') --config $configPath --cdb $CdbPath }
 else { & $dotnet (Join-Path $server 'OpenCodeAvalonia.DumpMcp.dll') --config $configPath }

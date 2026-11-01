@@ -6,9 +6,9 @@ namespace OpenCodeAvalonia.DumpMcp;
 
 public sealed record AnalyzerIdentity(string Readiness, string? InstalledVersion, string? ActualRuntime, string? Failure)
 {
-    public string Backend { get; init; } = "cdb-stock-sos";
+    public string Backend { get; init; } = "cdb-command-transport";
     public string? DbgEngVersion { get; init; }
-    public string? SosFileVersion { get; init; }
+    public string? DefaultSosPath { get; init; }
     public string AnalysisVerification { get; init; } = "not_run; file identity is not invocation or SOS target-support proof";
 }
 
@@ -16,7 +16,7 @@ internal interface IAnalyzerExecution
 {
     AnalyzerIdentity Identity { get; }
     Task InitializeAsync(CancellationToken cancellation);
-    Task RunAsync(DumpLease dump, InspectionRecipe? recipe, StoredResult result, CancellationToken cancellation, Action outputLimitReached);
+    Task RunAsync(DumpLease dump, StoredResult result, Action<TextWriter> inputConnected, CancellationToken cancellation, Action outputLimitReached);
 }
 
 internal sealed class AnalyzerRunner(ServerConfiguration config) : IAnalyzerExecution
@@ -33,7 +33,7 @@ internal sealed class AnalyzerRunner(ServerConfiguration config) : IAnalyzerExec
             identity = new("installed_not_verified", Version(config.AnalyzerPath), null, null)
             {
                 DbgEngVersion = Version(Path.Combine(Path.GetDirectoryName(config.AnalyzerPath)!, "dbgeng.dll")),
-                SosFileVersion = Version(config.SosPath)
+                DefaultSosPath = config.SosPath
             };
         }
         catch (Exception ex)
@@ -43,7 +43,7 @@ internal sealed class AnalyzerRunner(ServerConfiguration config) : IAnalyzerExec
         return Task.CompletedTask;
     }
 
-    public async Task RunAsync(DumpLease dump, InspectionRecipe? recipe, StoredResult result,
+    public async Task RunAsync(DumpLease dump, StoredResult result, Action<TextWriter> inputConnected,
         CancellationToken cancellation, Action outputLimitReached)
     {
         ValidateInstallation();
@@ -52,58 +52,16 @@ internal sealed class AnalyzerRunner(ServerConfiguration config) : IAnalyzerExec
         PrivateFiles.RequirePrivate(work);
         var initialization = SafePaths.Child(work, "empty.ini");
         using (File.Open(initialization, FileMode.CreateNew, FileAccess.Write, FileShare.Read)) { }
-        var symbols = Path.Combine(config.StateRoot, "symbols");
-        SafePaths.Check(symbols);
-        Directory.CreateDirectory(symbols);
-        var commands = Setup(config.SosPath, symbols, Path.GetDirectoryName(dump.Path)!);
-        commands.AddRange(recipe?.Commands ?? FixedProbe);
-        result.Fact("backend", $"CDB={Identity.InstalledVersion}; DbgEng={Identity.DbgEngVersion}; SOS-file={Identity.SosFileVersion}; SOS-source=current-user-standard-install; target/runtime/loaded-extension evidence is in cdb-log; semanticStatus=not_assessed");
-        result.Fact("capture", "CDB -logou UTF-16LE BOM required; stdout/stderr are unknown-encoding raw diagnostics, paged as hex; 100ms growth observation can temporarily overshoot disk ceiling; retained prefixes only");
-        result.Fact("commands", "threadIndex is the CDB debugger thread ID from ~ / clrthreads, not managed ID or an array index; all translations are trial/not_run until Windows proof; Modules uses native CDB lm; Help(Modules) explicitly unavailable");
-        var request = new WorkerRequest(config.AnalyzerPath, dump.Path, commands.ToArray(), work,
+        var request = new WorkerRequest(config.AnalyzerPath, dump.Path, work,
             initialization, result.LogPath, config.Limits.CleanupSeconds);
-        await Invoke(request, result, cancellation, outputLimitReached);
+        await Invoke(request, result, inputConnected, cancellation, outputLimitReached);
     }
 
-    // Each probe observation is independent: one unsupported command or intentional error
-    // must not suppress the subsequent valid observation. Ordinary inspections do not split
-    // their context selection from the dependent command this way.
-    internal static readonly string[] FixedProbe = new[]
-    {
-        "!sos.runtimes", "!sos.eeversion", "lm", "lmvm coreclr", "~", "!sos.clrthreads",
-        "!sos.clrstack", "!sos.eeheap -gc", "!sos.dumpheap -stat",
-        "!sos.help dumpobj", "!sos.help printexception", "!sos.help gcroot", "!sos.help dumpasync",
-        "!sos.oca_phase1b_invalid_command", "!sos.dumpobj 0", "!sos.clrthreads",
-        "!sos.dumpheap -type OpenCodeAvalonia.DumpMcp.KnownValues"
-    }.Select(command => ".catch { " + command + " }").ToArray();
-
-    internal static List<string> Setup(string sos, string symbols, string bundle)
-    {
-        // SafePaths alone protects filesystem traversal, not the CDB command interpreter.
-        // Only these fixed commands and narrowly validated literals enter its language.
-        // .load takes a full unquoted path (including spaces); quotes invoke its escape
-        // handling and strip single backslashes. .extpath/.sympath have different grammars.
-        var extension = Path.GetDirectoryName(sos)!;
-        return [".prefer_dml 0", ".extpath " + QuotePath(extension), ".unloadall",
-            ".load " + PathToken(sos), ".chain", "version",
-            ".sympath \"" + PathToken(bundle) + ";srv*" + PathToken(symbols) + "*https://msdl.microsoft.com/download/symbols\"",
-            "!sos.eeversion", "!sos.sosstatus"];
-    }
-
-    internal static string QuotePath(string path) => "\"" + PathToken(path) + "\"";
-    private static string PathToken(string path)
-    {
-        SafePaths.Check(path);
-        // Deliberately no aliases, expansion, separators, escapes or non-ASCII command text.
-        // Unicode dump VALUES are unrestricted; unproved Unicode command-path parsing is not.
-        if (path.Any(c => !(char.IsAsciiLetterOrDigit(c) || "\\/: ._()-".Contains(c))))
-            throw new BoundaryException("unsupported_cdb_command_path_characters");
-        return path;
-    }
-
-    private async Task Invoke(WorkerRequest request, StoredResult result, CancellationToken cancellation, Action outputLimitReached)
+    private async Task Invoke(WorkerRequest request, StoredResult result, Action<TextWriter> inputConnected,
+        CancellationToken cancellation, Action outputLimitReached)
     {
         using var worker = await OwnedWorker.Start(request, cancellation);
+        inputConnected(worker.Process.StandardInput);
         Process? analyzer = null;
         var processGate = new object();
         int? analyzerExit = null;
@@ -189,7 +147,7 @@ internal sealed class AnalyzerRunner(ServerConfiguration config) : IAnalyzerExec
                     analyzer.Dispose();
                 }
             }
-            lock (result.Sync) result.Receipt.Invocations.Add(new("cdb-batch", analyzerExit,
+            lock (result.Sync) result.Receipt.Invocations.Add(new("cdb-session", analyzerExit,
                 worker.Process.HasExited ? worker.Process.ExitCode : null,
                 pump.IsCompletedSuccessfully && stderr.IsCompletedSuccessfully, empty));
             // Never truncate an externally written file until all owned writers are gone.
@@ -206,7 +164,7 @@ internal sealed class AnalyzerRunner(ServerConfiguration config) : IAnalyzerExec
         if (cleanupFailed) throw new BoundaryException("cleanup_failed");
         if (cancellation.IsCancellationRequested) cancellation.ThrowIfCancellationRequested();
         if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
-        result.Fact("cdb-batch", "process-exited; redirected-streams-drained; Unicode-log-finalized; semanticStatus=not_assessed; .chain and version output require review");
+        result.Fact("cdb-session", "process-exited; redirected-streams-drained; Unicode-log-finalized; command semantics not assessed");
 
         async Task Monitor()
         {
@@ -260,18 +218,17 @@ internal sealed class AnalyzerRunner(ServerConfiguration config) : IAnalyzerExec
     {
         if (!OperatingSystem.IsWindows() || System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture != System.Runtime.InteropServices.Architecture.X64)
             throw new BoundaryException("windows_x64_required");
-        ValidateInstallationFiles(config.AnalyzerPath, config.SosPath);
+        ValidateInstallationFiles(config.AnalyzerPath);
     }
 
-    internal static void ValidateInstallationFiles(string cdb, string sos)
+    internal static void ValidateInstallationFiles(string cdb)
     {
         // Read installed binaries in place. Neither their version nor their package-cache
         // layout is an admission requirement; command/target compatibility is trial evidence.
         foreach (var (path, missing) in new[]
         {
             (cdb, "cdb_missing_install_debugging_tools_x64"),
-            (Path.Combine(Path.GetDirectoryName(cdb)!, "dbgeng.dll"), "dbgeng_missing_selected_cdb_toolset"),
-            (sos, "sos_missing_install_for_current_user")
+            (Path.Combine(Path.GetDirectoryName(cdb)!, "dbgeng.dll"), "dbgeng_missing_selected_cdb_toolset")
         })
         {
             SafePaths.Check(path);

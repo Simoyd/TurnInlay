@@ -59,13 +59,15 @@ public sealed class InboxTests
     }
 
     [Fact]
-    public void Import_rejects_invalid_target_before_creating_bundle()
+    public void Import_and_admission_leave_format_and_runtime_support_to_the_debugger()
     {
         using var workspace = new TestWorkspace();
-        var source = Path.Combine(workspace.Root, "own.dmp");
+        var source = Path.Combine(workspace.Root, "own.core");
         File.WriteAllBytes(source, new byte[32]);
-        Assert.Equal("unsupported_dump_format", Assert.Throws<BoundaryException>(() => DumpImport.CopyCompletedDump(workspace.Configuration, source)).Code);
-        Assert.Empty(Directory.EnumerateFileSystemEntries(workspace.Configuration.Inbox));
+        DumpImport.CopyCompletedDump(workspace.Configuration, source);
+        var inbox = new DumpInbox(workspace.Configuration);
+        using var lease = inbox.Acquire(Assert.Single(inbox.List(null).Entries).DumpId);
+        Assert.EndsWith(".core", lease.Path);
         Assert.True(File.Exists(source));
     }
 
@@ -113,7 +115,7 @@ public sealed class InboxTests
     }
 
     [Fact]
-    public void Manifest_change_and_unsupported_target_are_not_analyzed()
+    public void Manifest_change_is_rejected_but_target_architecture_is_not_guessed()
     {
         using var workspace = new TestWorkspace();
         var directory = Bundle(workspace);
@@ -124,7 +126,8 @@ public sealed class InboxTests
         var bytes = DumpBytes(); bytes[56] = 0;
         File.WriteAllBytes(Path.Combine(directory, "dump.dmp"), bytes);
         id = Assert.Single(inbox.List(null).Entries).DumpId;
-        Assert.Equal("unsupported_target_requires_windows_x64_coreclr", Assert.Throws<BoundaryException>(() => inbox.Acquire(id)).Code);
+        using var lease = inbox.Acquire(id);
+        Assert.Equal(bytes.Length, lease.Stream.Length);
     }
 
     [Fact]

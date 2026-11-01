@@ -63,9 +63,9 @@ public sealed class HttpTests
             var expectedShapes = new Dictionary<string, string[]>
             {
                 ["server_status"] = [], ["list_dumps"] = ["cursor"],
-                ["start_inspection"] = ["arguments", "dumpId", "operation"],
-                ["start_capability_probe"] = ["dumpId"], ["read_result"] = ["cursor", "jobId"],
-                ["cancel_inspection"] = ["jobId"], ["forget_result"] = ["jobId"]
+                ["open_dump"] = ["dumpId"], ["send_command"] = ["jobId", "text"],
+                ["read_output"] = ["cursor", "jobId"],
+                ["close_dump"] = ["jobId"], ["forget_result"] = ["jobId"]
             };
             foreach (var tool in listing.GetProperty("tools").EnumerateArray())
             {
@@ -78,15 +78,15 @@ public sealed class HttpTests
             Assert.Equal("idle", status.GetProperty("structuredContent").GetProperty("admission").GetString());
             Assert.Equal("unavailable", status.GetProperty("structuredContent").GetProperty("analyzer").GetProperty("readiness").GetString());
             var analyzer = status.GetProperty("structuredContent").GetProperty("analyzer");
-            Assert.True(analyzer.TryGetProperty("sosFileVersion", out _));
+            Assert.True(analyzer.TryGetProperty("defaultSosPath", out _));
             Assert.False(analyzer.TryGetProperty("sosPackage", out _)); // No fabricated package pin.
-            var evidence = await Rpc("tools/call", new { name = "read_result", arguments = new { jobId = retained } });
+            var evidence = await Rpc("tools/call", new { name = "read_output", arguments = new { jobId = retained } });
             Assert.Equal("ff", evidence.GetProperty("structuredContent").GetProperty("output")[0].GetProperty("text").GetString());
             Assert.Equal(typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion,
                 status.GetProperty("structuredContent").GetProperty("serverVersion").GetString());
             var dumps = await Rpc("tools/call", new { name = "list_dumps", arguments = new { } });
             Assert.Empty(dumps.GetProperty("structuredContent").GetProperty("entries").EnumerateArray());
-            var invalid = await Rpc("tools/call", new { name = "start_inspection", arguments = new { dumpId = new string('0', 32), operation = "Object", arguments = new { address = "1", command = "exit" } } });
+            var invalid = await Rpc("tools/call", new { name = "send_command", arguments = new { jobId = new string('0', 32), text = "r", unexpected = true } });
             Assert.True(invalid.GetProperty("isError").GetBoolean());
             Assert.Equal("unexpected_argument", invalid.GetProperty("structuredContent").GetProperty("error").GetString());
             var unknown = await Rpc("tools/call", new { name = "server_status", arguments = new { unexpected = true } });
