@@ -1,0 +1,324 @@
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace OpenCodeAvalonia.Runtime.Tests;
+
+public sealed partial class NativeArtifactTests
+{
+    [Theory, Trait("Speed", "Slow"), Trait("Risk", "RuntimeSidecar")]
+    [InlineData(OpenCodeApprovalReply.Once, false, false)]
+    [InlineData(OpenCodeApprovalReply.Always, false, false)]
+    [InlineData(OpenCodeApprovalReply.Reject, false, false)]
+    [InlineData(OpenCodeApprovalReply.Once, true, false)]
+    [InlineData(OpenCodeApprovalReply.Once, true, true)]
+    public async Task NativeArtifactChildPermissionsAndBackgroundOwnership(OpenCodeApprovalReply reply, bool background, bool resumeBackground)
+    {
+        using var isolation = new NativeArtifactEnvironment();
+        Assert.False(string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT")));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var root = Path.Combine(Path.GetTempPath(), "oca-native-child-permission-" + Guid.NewGuid().ToString("N"));
+        var workspace = Directory.CreateDirectory(Path.Combine(root, "workspace")).FullName;
+        var profile = Directory.CreateDirectory(Path.Combine(root, "profile")).FullName;
+        await using var provider = new ScriptedNativeProvider();
+        string? backgroundChild = null;
+        provider.Reply = body =>
+        {
+            var last = body["messages"]!.AsArray().Last()!;
+            if (body.ToJsonString().Contains("Reply with only the title.", StringComparison.Ordinal)) return (null, null, null);
+            if (last["role"]!.ToString() == "tool") return ("child permission result", null, null);
+            if (last["content"]!.ToString().Contains("child-shell-fixture", StringComparison.Ordinal))
+                return (null, "shell", new { command = "printf native-child-permission" });
+            if (last["content"]!.ToString() == "parent-permission-fixture")
+                return (null, "subagent", new { agent = "fixture-child", description = "Child permission fixture", prompt = "child-shell-fixture", background });
+            if (last["content"]!.ToString() == "parent-background-followup")
+                return (null, "subagent", new { agent = "fixture-child", description = "Background child followup", prompt = "child-background-followup", sessionID = backgroundChild });
+            return ("background notification received", null, null);
+        };
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(profile, "config"));
+            await File.WriteAllTextAsync(Path.Combine(profile, "config", "opencode.json"), JsonSerializer.Serialize(new
+            {
+                model = "native-fixture/probe-model",
+                agents = new Dictionary<string, object> { ["fixture-child"] = new { mode = "subagent",
+                    permissions = new[] { new { action = "shell", resource = "*", effect = "ask" } } } },
+                providers = new Dictionary<string, object> { ["native-fixture"] = new
+                {
+                    name = "Native fixture", package = "@opencode/ai/providers/openai-compatible",
+                    settings = new { apiKey = "fixture-only", baseURL = provider.Url + "v1" },
+                    models = new Dictionary<string, object> { ["probe-model"] = new { name = "Probe", limit = new { context = 64000, output = 4096 } } },
+                } },
+            }), deadline.Token);
+            var leases = new RecordingLeaseProvider();
+            await using var session = new OpenCodeRuntimeSession(new()
+            {
+                WorkspacePath = workspace, PrivateSidecarStateRoot = profile, CreateSessionOnStart = true,
+                RestoreLatestAutosaveOnStart = false, PureMode = true, PreferredModel = new("native-fixture", "probe-model"),
+            }, null, sidecarLeaseProvider: leases);
+            await session.InitializeAsync(deadline.Token);
+            await UntilAsync(session, () => background
+                    ? session.ChildTaskLifecycles.Any(child => child.OriginBackground == true) && session.ChildTaskActivitySummaries.Values.Any(summary => summary.ToolCallCount == 1)
+                    : session.RoutedPendingApproval is not null,
+                () => session.SubmitAsync("parent-permission-fixture", deadline.Token), deadline.Token);
+            var child = Assert.Single(session.ChildTaskLifecycles);
+            using var client = new HttpClient { BaseAddress = leases.Leases[0].Endpoint };
+            OpenCodeSidecarConnectionSecurity.ApplyAuthorization(client, leases.Leases[0].Credentials);
+            var route = $"/api/experimental/session/{session.SessionId}/subagent/{child.SourceMessageId}/{child.ToolCallId}";
+            var receipt = (await client.GetFromJsonAsync<JsonObject>(route, deadline.Token))!["data"]!;
+            await using var childSession = new OpenCodeRuntimeSession(new()
+            {
+                WorkspacePath = workspace, PrivateSidecarStateRoot = profile, ExistingSessionId = child.ChildSession.SessionId,
+                RestoreLatestAutosaveOnStart = false, PureMode = true,
+            });
+            await childSession.InitializeAsync(deadline.Token);
+            await UntilAsync(childSession, () => childSession.PendingApproval is not null, () => Task.CompletedTask, deadline.Token);
+            var pending = childSession.PendingApproval!;
+            var request = (await client.GetFromJsonAsync<JsonObject>($"/api/session/{pending.SessionId}/permission", deadline.Token))!["data"]![0]!;
+            var incorrect = request.DeepClone(); incorrect["resources"] = new JsonArray("different displayed command");
+            using (var rejected = await client.PostAsJsonAsync(route + "/interaction", new
+            {
+                promptID = receipt["origin"]!["promptID"]!.ToString(),
+                interaction = new { kind = "permission", id = pending.RequestId, request = background ? request : incorrect, decision = "always" },
+            }, deadline.Token)) Assert.Equal(System.Net.HttpStatusCode.Conflict, rejected.StatusCode);
+            var before = (await client.GetFromJsonAsync<JsonObject>($"/api/session/{pending.SessionId}", deadline.Token))!["data"]!;
+            Assert.DoesNotContain(before["permissions"]?.AsArray() ?? [], rule => rule?["effect"]?.ToString() == "allow" && rule?["action"]?.ToString() == "shell");
+            if (background)
+            {
+                Assert.Null(session.RoutedPendingApproval);
+                Assert.False(receipt["routing"]!.GetValue<bool>());
+                if (resumeBackground)
+                {
+                    backgroundChild = pending.SessionId;
+                    await UntilAsync(session, () => session.State == OpenCodeSessionState.Ready, () => Task.CompletedTask, deadline.Token);
+                    await UntilAsync(session, () => session.ChildTaskLifecycles.Count == 2,
+                        () => session.SubmitAsync("parent-background-followup", deadline.Token), deadline.Token);
+                    Assert.All(session.ChildTaskLifecycles, lifecycle => Assert.True(lifecycle.OriginBackground));
+                    Assert.Null(session.RoutedPendingApproval);
+                    var resumed = session.ChildTaskLifecycles.Single(lifecycle => lifecycle.ToolCallId != child.ToolCallId);
+                    var resumedReceipt = (await client.GetFromJsonAsync<JsonObject>(
+                        $"/api/experimental/session/{session.SessionId}/subagent/{resumed.SourceMessageId}/{resumed.ToolCallId}", deadline.Token))!["data"]!;
+                    Assert.True(resumedReceipt["origin"]!["resumed"]!.GetValue<bool>());
+                    Assert.True(resumedReceipt["origin"]!["background"]!.GetValue<bool>());
+                    Assert.NotEqual(receipt["origin"]!["promptID"]!.ToString(), resumedReceipt["origin"]!["promptID"]!.ToString());
+                    Assert.False(resumedReceipt["routing"]!.GetValue<bool>());
+                }
+                await childSession.RespondToApprovalAsync(new(pending.RequestId, reply), deadline.Token);
+            }
+            else
+            {
+                var displayed = Assert.IsType<OpenCodeApprovalRequest>(session.RoutedPendingApproval);
+                await session.RespondToRoutedApprovalAsync(displayed, new(displayed.RequestId, reply), deadline.Token);
+                await Assert.ThrowsAsync<InvalidOperationException>(() => session.RespondToRoutedApprovalAsync(displayed, new(displayed.RequestId, reply), deadline.Token));
+            }
+            await UntilAsync(session, () => session.ChildTaskLifecycles.All(item => item.IsFinished) && session.State == OpenCodeSessionState.Ready,
+                () => Task.CompletedTask, deadline.Token);
+            if (reply != OpenCodeApprovalReply.Reject && !resumeBackground)
+            {
+                Assert.Equal(1, Assert.Single(session.ChildTaskActivitySummaries).Value.ToolCallCount);
+                Assert.NotNull(Assert.Single(session.ChildTaskActivitySummaries).Value.Duration);
+            }
+            if (!background)
+            {
+                Assert.Equal(reply, Assert.Single(session.ApprovalHistory).Reply);
+                await using var attached = new OpenCodeRuntimeSession(new()
+                {
+                    WorkspacePath = workspace, PrivateSidecarStateRoot = profile, ExistingSessionId = session.SessionId,
+                    RestoreLatestAutosaveOnStart = false, PureMode = true,
+                });
+                await attached.InitializeAsync(deadline.Token);
+                Assert.Equal(reply, Assert.Single(await attached.LoadApprovalHistoryAsync(deadline.Token)).Reply);
+                await using var attachedChild = new OpenCodeRuntimeSession(new()
+                {
+                    WorkspacePath = workspace, PrivateSidecarStateRoot = profile, ExistingSessionId = pending.SessionId,
+                    RestoreLatestAutosaveOnStart = false, PureMode = true,
+                });
+                await attachedChild.InitializeAsync(deadline.Token);
+                Assert.Equal(reply, Assert.Single(attachedChild.ApprovalHistory).Reply);
+            }
+            var parentInfo = (await client.GetFromJsonAsync<JsonObject>($"/api/session/{session.SessionId}", deadline.Token))!["data"]!;
+            Assert.DoesNotContain(parentInfo["permissions"]?.AsArray() ?? [], rule => rule?["effect"]?.ToString() == "allow" && rule?["action"]?.ToString() == "shell");
+            var childInfo = (await client.GetFromJsonAsync<JsonObject>($"/api/session/{pending.SessionId}", deadline.Token))!["data"]!;
+            Assert.Equal(reply == OpenCodeApprovalReply.Always, (childInfo["permissions"]?.AsArray() ?? []).Any(rule => rule?["effect"]?.ToString() == "allow" && rule?["action"]?.ToString() == "shell"));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact, Trait("Speed", "Slow"), Trait("Risk", "RuntimeSidecar")]
+    public async Task NativeArtifactFreshChildRoutesFormAndReturnsInvocationResult()
+    {
+        using var isolation = new NativeArtifactEnvironment();
+        Assert.False(string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT")));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var root = Path.Combine(Path.GetTempPath(), "oca-native-child-" + Guid.NewGuid().ToString("N"));
+        var workspace = Directory.CreateDirectory(Path.Combine(root, "workspace")).FullName;
+        var profile = Directory.CreateDirectory(Path.Combine(root, "profile")).FullName;
+        await using var provider = new ScriptedNativeProvider();
+        string? resumeId = null;
+        provider.Reply = body =>
+        {
+            var messages = body["messages"]!.AsArray();
+            var last = messages.Last()!;
+            if (body.ToJsonString().Contains("Reply with only the title.", StringComparison.Ordinal)
+                || body.ToJsonString().Contains("You MUST use this format for your response", StringComparison.Ordinal)) return (null, null, null);
+            if (last["role"]!.ToString() == "tool") return (messages.Last(message => message?["role"]?.ToString() == "user")!["content"]!
+                .ToString().Contains("child-form-fixture resumed", StringComparison.Ordinal) ? "resumed child invocation result" : "exact child invocation result", null, null);
+            if (last["content"]!.ToString().Contains("child-form-fixture", StringComparison.Ordinal))
+                return (null, "question", new { questions = new[] { new { header = "Choice", question = "Child choice?", options = new[] { new { label = "Yes", description = "Continue" } } } } });
+            return resumeId is null
+                ? (null, "subagent", new { agent = "fixture-child", description = "Native child fixture", prompt = "child-form-fixture" })
+                : (null, "subagent", new { agent = "fixture-child", description = "Resumed child fixture", prompt = "child-form-fixture resumed", sessionID = resumeId });
+        };
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(profile, "config"));
+            await File.WriteAllTextAsync(Path.Combine(profile, "config", "opencode.json"), JsonSerializer.Serialize(new
+            {
+                model = "native-fixture/probe-model",
+                agents = new Dictionary<string, object> { ["fixture-child"] = new { mode = "subagent",
+                    permissions = new[] { new { action = "question", resource = "*", effect = "allow" } } } },
+                providers = new Dictionary<string, object> { ["native-fixture"] = new
+                {
+                    name = "Native fixture", package = "@opencode/ai/providers/openai-compatible",
+                    settings = new { apiKey = "fixture-only", baseURL = provider.Url + "v1" },
+                    models = new Dictionary<string, object> { ["probe-model"] = new { name = "Probe", limit = new { context = 64000, output = 4096 } } },
+                } },
+            }), deadline.Token);
+            var leases = new RecordingLeaseProvider();
+            await using var session = new OpenCodeRuntimeSession(new()
+            {
+                WorkspacePath = workspace, PrivateSidecarStateRoot = profile, CreateSessionOnStart = true,
+                RestoreLatestAutosaveOnStart = false, PureMode = true, PreferredModel = new("native-fixture", "probe-model"),
+            }, null, sidecarLeaseProvider: leases);
+            await session.InitializeAsync(deadline.Token);
+            try
+            {
+                await UntilAsync(session, () => session.RoutedPendingQuestion is not null,
+                    () => session.SubmitAsync("parent-child-fixture", deadline.Token), deadline.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                throw new InvalidOperationException("Child fixture did not route: " + JsonSerializer.Serialize(new
+                {
+                    session.State, session.LastError, Children = session.ChildTaskLifecycles.Count,
+                    ProviderRequests = provider.Bodies.Count,
+                }));
+            }
+            var question = Assert.IsType<OpenCodeQuestionRequest>(session.RoutedPendingQuestion);
+            var child = Assert.Single(session.ChildTaskLifecycles);
+            Assert.True(child.IsExactLiveOrigin);
+            Assert.True(child.IsFreshForegroundInvocation);
+            Assert.NotEqual(session.SessionId, question.SessionId);
+            Assert.Equal(child.ChildSession.SessionId, question.SessionId);
+            Assert.Equal(1, Assert.Single(session.ChildTaskActivitySummaries).Value.ToolCallCount);
+            using var client = new HttpClient { BaseAddress = leases.Leases[0].Endpoint };
+            OpenCodeSidecarConnectionSecurity.ApplyAuthorization(client, leases.Leases[0].Credentials);
+            var route = $"/api/experimental/session/{session.SessionId}/subagent/{child.SourceMessageId}/{child.ToolCallId}";
+            var receipt = (await client.GetFromJsonAsync<JsonObject>(route, deadline.Token))!["data"]!;
+            Assert.Equal(session.SessionId, receipt["origin"]!["parentSessionID"]!.ToString());
+            Assert.Equal(question.SessionId, receipt["origin"]!["childSessionID"]!.ToString());
+            var form = (await client.GetFromJsonAsync<JsonObject>($"/api/session/{question.SessionId}/form", deadline.Token))!["data"]![0]!;
+            using (var unauthenticated = new HttpClient { BaseAddress = leases.Leases[0].Endpoint })
+            {
+                using var deniedRead = await unauthenticated.GetAsync(route, deadline.Token);
+                Assert.Equal(System.Net.HttpStatusCode.Unauthorized, deniedRead.StatusCode);
+                using var deniedWrite = await unauthenticated.PostAsJsonAsync(route + "/interaction", new
+                {
+                    promptID = receipt["origin"]!["promptID"]!.ToString(),
+                    interaction = new { kind = "form", id = question.RequestId, request = form, answer = new { q0 = "Yes" } },
+                }, deadline.Token);
+                Assert.Equal(System.Net.HttpStatusCode.Unauthorized, deniedWrite.StatusCode);
+            }
+            foreach (var invalid in new[] { "prompt", "session", "facts" })
+            {
+                var displayed = form.DeepClone();
+                if (invalid == "facts") displayed["title"] = "different displayed facts";
+                using var rejected = await client.PostAsJsonAsync(invalid == "session" ? route.Replace(session.SessionId, question.SessionId) + "/interaction" : route + "/interaction",
+                    new { promptID = invalid == "prompt" ? "msg_wrong" : receipt["origin"]!["promptID"]!.ToString(),
+                        interaction = new { kind = "form", id = question.RequestId, request = displayed, answer = new { q0 = "Yes" } } }, deadline.Token);
+                Assert.Equal(System.Net.HttpStatusCode.Conflict, rejected.StatusCode);
+            }
+            try
+            {
+                await UntilAsync(session, () => session.State == OpenCodeSessionState.Ready && session.ChildTaskLifecycles.Single().Status == OpenCodeToolStatus.Completed,
+                    () => session.RespondToRoutedQuestionAsync(question, new(question.RequestId, [["Yes"]]), deadline.Token), deadline.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                throw new InvalidOperationException("Child completion fixture did not settle: " + JsonSerializer.Serialize(new
+                {
+                    session.State, session.LastError, Children = session.ChildTaskLifecycles.Count,
+                    ProviderRequests = provider.Bodies.Count,
+                }));
+            }
+            Assert.Equal(OpenCodeTaskActivitySummaryKind.FinalSummary, Assert.Single(session.ChildTaskActivitySummaries).Value.Kind);
+            Assert.NotNull(Assert.Single(session.ChildTaskActivitySummaries).Value.Duration);
+            Assert.Contains(session.Messages.SelectMany(message => message.Parts.OfType<OpenCodeToolMessagePart>()), tool => tool.Summary?.Contains("exact child invocation result", StringComparison.Ordinal) == true);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => session.RespondToRoutedQuestionAsync(question, new(question.RequestId, [["Yes"]]), deadline.Token));
+            // Compact the actual child, then resume it. Neither the summary nor previous tool
+            // count may be borrowed as the next invocation's result/activity.
+            await using var childSession = new OpenCodeRuntimeSession(new()
+            {
+                WorkspacePath = workspace, PrivateSidecarStateRoot = profile, ExistingSessionId = question.SessionId,
+                RestoreLatestAutosaveOnStart = false, PureMode = true,
+            });
+            await childSession.InitializeAsync(deadline.Token);
+            await UntilAsync(childSession, () => childSession.State == OpenCodeSessionState.Ready && childSession.TranscriptBaseline.Regions.Count == 1,
+                async () => await childSession.ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Compact, deadline.Token), deadline.Token);
+            var compactedReceipt = (await client.GetFromJsonAsync<JsonObject>(route, deadline.Token))!["data"]!;
+            Assert.Equal("exact child invocation result", compactedReceipt["output"]!.ToString());
+            Assert.Equal(1, compactedReceipt["toolCount"]!.GetValue<int>());
+            resumeId = question.SessionId;
+            await UntilAsync(session, () => session.RoutedPendingQuestion is { } pending && pending.RequestId != question.RequestId,
+                () => session.SubmitAsync("parent-resume-fixture", deadline.Token), deadline.Token);
+            var resumed = Assert.IsType<OpenCodeQuestionRequest>(session.RoutedPendingQuestion);
+            Assert.Equal(question.SessionId, resumed.SessionId);
+            var resumedChild = Assert.Single(session.ChildTaskLifecycles.Where(item => item.IsActive));
+            Assert.Equal(OpenCodeTaskInputClassification.Supplied, resumedChild.InputClassification);
+            Assert.NotEqual(child.ToolCallId, resumedChild.ToolCallId);
+            Assert.Equal(1, session.ChildTaskActivitySummaries[new(session.SessionId, resumedChild.SourceMessageId, resumedChild.ToolCallId)].ToolCallCount);
+            var resumedRoute = $"/api/experimental/session/{session.SessionId}/subagent/{resumedChild.SourceMessageId}/{resumedChild.ToolCallId}";
+            var resumedReceipt = (await client.GetFromJsonAsync<JsonObject>(resumedRoute, deadline.Token))!["data"]!;
+            Assert.NotEqual(receipt["origin"]!["promptID"]!.ToString(), resumedReceipt["origin"]!["promptID"]!.ToString());
+            Assert.Null(resumedReceipt["output"]);
+            await UntilAsync(session, () => session.State == OpenCodeSessionState.Ready && session.ChildTaskLifecycles.All(item => item.IsFinished),
+                () => session.RespondToRoutedQuestionAsync(resumed, new(resumed.RequestId, [["Yes"]]), deadline.Token), deadline.Token);
+            var resumedResult = (await client.GetFromJsonAsync<JsonObject>(resumedRoute, deadline.Token))!["data"]!;
+            Assert.Equal("resumed child invocation result", resumedResult["output"]!.ToString());
+            Assert.Equal(1, resumedResult["toolCount"]!.GetValue<int>());
+            Assert.Contains(session.Messages.SelectMany(message => message.Parts.OfType<OpenCodeToolMessagePart>()), tool =>
+                tool.CallId == resumedChild.ToolCallId && tool.Summary!.Contains("resumed child invocation result", StringComparison.Ordinal));
+            await UntilAsync(session, () => session.RoutedPendingQuestion is { } pending && pending.RequestId != resumed.RequestId,
+                () => session.SubmitAsync("parent-dismiss-fixture", deadline.Token), deadline.Token);
+            var dismissed = session.RoutedPendingQuestion!;
+            await UntilAsync(session, () => session.State == OpenCodeSessionState.Ready && session.ChildTaskLifecycles.All(item => item.IsFinished),
+                () => session.RejectRoutedQuestionAsync(dismissed, deadline.Token), deadline.Token);
+            Assert.Null(session.RoutedPendingQuestion);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => session.RejectRoutedQuestionAsync(dismissed, deadline.Token));
+            var originalAfterResume = (await client.GetFromJsonAsync<JsonObject>(route, deadline.Token))!["data"]!;
+            Assert.Equal("exact child invocation result", originalAfterResume["output"]!.ToString());
+            Assert.Equal(1, originalAfterResume["toolCount"]!.GetValue<int>());
+            Assert.False(originalAfterResume["current"]!.GetValue<bool>());
+            var source = session.Messages.First(message => message.Role == OpenCodeMessageRole.User).Id;
+            await UntilAsync(session, () => session.ChildTaskLifecycles.Count == 0,
+                async () => await session.ExecuteRuntimeActionAsync(new OpenCodeRuntimeActionInvocation(OpenCodeRuntimeActionKind.Undo) { SourceMessageId = source }, deadline.Token), deadline.Token);
+            Assert.Null((await client.GetFromJsonAsync<JsonObject>(route, deadline.Token))!["data"]);
+            await UntilAsync(session, () => session.ChildTaskLifecycles.Count == 3,
+                async () => await session.ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Redo, deadline.Token), deadline.Token);
+            await UntilAsync(session, () => session.State == OpenCodeSessionState.Ready && session.TranscriptBaseline.Regions.Count == 1,
+                async () => await session.ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Compact, deadline.Token), deadline.Token);
+            Assert.Empty(session.ChildTaskLifecycles);
+            var owner = new object(); session.AttachTranscriptPresentation(owner);
+            await session.SelectCompactionRegionAsync(Assert.Single(session.TranscriptBaseline.Regions), deadline.Token);
+            Assert.Equal(3, session.ChildTaskLifecycles.Count);
+            Assert.Null(session.RoutedPendingQuestion);
+            Assert.Contains(session.SelectedCompactionRegion.Messages.SelectMany(message => message.Parts.OfType<OpenCodeToolMessagePart>()),
+                tool => tool.CallId == child.ToolCallId && tool.Summary!.Contains("exact child invocation result", StringComparison.Ordinal));
+            session.DetachTranscriptPresentation(owner);
+            await session.DrainPresentationAsync(deadline.Token);
+            Assert.Empty(session.ChildTaskLifecycles);
+            Assert.Empty(session.ChildTaskActivitySummaries);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+}

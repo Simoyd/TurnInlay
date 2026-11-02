@@ -359,6 +359,6 @@ public sealed partial class OpenCodeRuntimeSession
     public Task<IReadOnlyList<OpenCodeApprovalHistoryRecord>> LoadApprovalHistoryAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        lock (_sync) return Task.FromResult<IReadOnlyList<OpenCodeApprovalHistoryRecord>>(_native.ApprovalHistory.Values.ToArray());
+        lock (_sync) return Task.FromResult(ApprovalHistory);
     }
 }

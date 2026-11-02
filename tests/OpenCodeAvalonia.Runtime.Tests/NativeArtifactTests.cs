@@ -8,11 +8,12 @@ using System.Text.Json.Nodes;
 
 namespace OpenCodeAvalonia.Runtime.Tests;
 
-public sealed class NativeArtifactTests
+public sealed partial class NativeArtifactTests
 {
     [Fact, Trait("Speed", "Slow"), Trait("Risk", "RuntimeSidecar")]
     public async Task NativeArtifactDirectPermissionsFormsAndActionsUseNativeAuthority()
     {
+        using var isolation = new NativeArtifactEnvironment();
         Assert.False(string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT")));
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var root = Path.Combine(Path.GetTempPath(), "oca-native-direct-" + Guid.NewGuid().ToString("N"));
@@ -92,6 +93,7 @@ public sealed class NativeArtifactTests
     [Fact, Trait("Speed", "Slow"), Trait("Risk", "RuntimeSidecar")]
     public async Task NativeArtifactHeldStopFollowupSuccessorAndLazyResetShareProcess()
     {
+        using var isolation = new NativeArtifactEnvironment();
         Assert.False(string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT")));
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var root = Path.Combine(Path.GetTempPath(), "oca-native-stop-" + Guid.NewGuid().ToString("N"));
@@ -192,6 +194,7 @@ public sealed class NativeArtifactTests
     [Fact, Trait("Speed", "Slow"), Trait("Risk", "RuntimeSidecar")]
     public async Task NativeArtifactCreatesStreamsContextAndRecallsCompactedHistory()
     {
+        using var isolation = new NativeArtifactEnvironment();
         // Fail closed on missing selected artifact; never substitute an ambient/source sidecar.
         Assert.False(string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT")));
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
@@ -320,6 +323,17 @@ public sealed class NativeArtifactTests
     }
 }
 
+// Runtime.Tests serializes process-global fixtures. Profiles are isolated separately;
+// disable native ancestor project-config discovery as these workspaces live inside the
+// task repository and must not activate its real MCP integrations.
+internal sealed class NativeArtifactEnvironment : IDisposable
+{
+    private const string Key = "OPENCODE_CONFIG_PROJECT_DISABLE";
+    private readonly string? _previous = Environment.GetEnvironmentVariable(Key);
+    public NativeArtifactEnvironment() => Environment.SetEnvironmentVariable(Key, "true");
+    public void Dispose() => Environment.SetEnvironmentVariable(Key, _previous);
+}
+
 // Local OpenAI-compatible scripted transport, not a provider/model-response evaluation.
 // Package/config shape and summary headings are from the selected native probe/compactor.
 internal sealed class ScriptedNativeProvider : IAsyncDisposable
@@ -330,6 +344,7 @@ internal sealed class ScriptedNativeProvider : IAsyncDisposable
     public string Url { get; }
     public ConcurrentQueue<string> Bodies { get; } = new();
     public Func<string, CancellationToken, Task>? BeforeReply { get; set; }
+    public Func<JsonObject, (string? Text, string? Tool, object? Arguments)>? Reply { get; set; }
     public ScriptedNativeProvider()
     {
         using var port = new TcpListener(IPAddress.Loopback, 0);
@@ -359,9 +374,21 @@ internal sealed class ScriptedNativeProvider : IAsyncDisposable
                         ? "## Objective\n- Verify native fixture behavior.\n\n## Requirements\n- Scripted fixture data only.\n\n## Decisions\n- Native protocol.\n\n## Work State\n### Completed\n- Fixture prompt.\n### Active\n- Recall.\n### Blocked\n- (none)\n\n## Next Move\n1. Verify recall.\n\n## Relevant Files\n- (none)\n\n## Important Context\n- Fixture only."
                         : body.Contains("Reply with only the title.", StringComparison.Ordinal) ? "fixture session title" : "native fixture reply";
                     var encoded = JsonSerializer.Serialize(text);
+                    var scripted = Reply?.Invoke(JsonNode.Parse(body)!.AsObject());
+                    if (scripted?.Text is { } scriptedText) encoded = JsonSerializer.Serialize(scriptedText);
                     var data = streaming
                         ? $"data: {{\"id\":\"fixture\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"probe-model\",\"choices\":[{{\"index\":0,\"delta\":{{\"role\":\"assistant\",\"content\":{encoded}}},\"finish_reason\":null}}]}}\n\ndata: {{\"id\":\"fixture\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"probe-model\",\"choices\":[{{\"index\":0,\"delta\":{{}},\"finish_reason\":\"stop\"}}],\"usage\":{{\"prompt_tokens\":10,\"completion_tokens\":3,\"total_tokens\":13}}}}\n\ndata: [DONE]\n\n"
                         : $"{{\"id\":\"fixture\",\"object\":\"chat.completion\",\"created\":1,\"model\":\"probe-model\",\"choices\":[{{\"index\":0,\"message\":{{\"role\":\"assistant\",\"content\":{encoded}}},\"finish_reason\":\"stop\"}}],\"usage\":{{\"prompt_tokens\":10,\"completion_tokens\":3,\"total_tokens\":13}}}}";
+                    if (scripted?.Tool is { } tool)
+                    {
+                        var call = new { index = 0, id = "call_" + Guid.NewGuid().ToString("N"), type = "function",
+                            function = new { name = tool, arguments = JsonSerializer.Serialize(scripted.Value.Arguments) } };
+                        Assert.True(streaming);
+                        data = "data: " + JsonSerializer.Serialize(new { id = "fixture", @object = "chat.completion.chunk", created = 1, model = "probe-model",
+                            choices = new[] { new { index = 0, delta = new { role = "assistant", tool_calls = new[] { call } }, finish_reason = (string?)null } } })
+                            + "\n\ndata: " + JsonSerializer.Serialize(new { id = "fixture", @object = "chat.completion.chunk", created = 1, model = "probe-model",
+                                choices = new[] { new { index = 0, delta = new { }, finish_reason = "tool_calls" } } }) + "\n\ndata: [DONE]\n\n";
+                    }
                     context.Response.ContentType = streaming ? "text/event-stream" : "application/json";
                     await context.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes(data), _lifetime.Token);
                 }

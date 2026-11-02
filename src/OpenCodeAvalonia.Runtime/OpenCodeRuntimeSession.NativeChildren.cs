@@ -9,7 +9,7 @@ public sealed partial class OpenCodeRuntimeSession
 {
     // Only invocation facts and pending requests are retained here, never child transcript bodies.
     private sealed record NativeChildTask(OpenCodeSessionBoundTaskKey Key, JsonObject Origin, OpenCodeToolStatus Status, DateTimeOffset Timestamp);
-    private sealed record NativeChildReceipt(JsonObject Data, JsonObject[] Permissions, JsonObject[] Forms);
+    private sealed record NativeChildReceipt(JsonObject Data, JsonObject[] Permissions, JsonObject[] Forms, OpenCodeApprovalHistoryRecord[] History);
     private readonly Dictionary<OpenCodeSessionBoundTaskKey, NativeChildReceipt> _childReceipts = [];
     private readonly SemaphoreSlim _childReads = new(1, 1);
 
@@ -27,6 +27,7 @@ public sealed partial class OpenCodeRuntimeSession
         ChildTaskLifecycles = [];
         ChildTaskActivitySummaries = new Dictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary>();
         RoutedPendingApproval = null; RoutedPendingQuestion = null;
+        ApprovalHistory = _native.ApprovalHistory.Values.ToArray();
     }
 
     // The selected body shares the same projection owner as the current window.
@@ -41,7 +42,7 @@ public sealed partial class OpenCodeRuntimeSession
             && String(origin, "agent") is { Length: > 0 })
         .Select(item => new NativeChildTask(new(SessionId, String(item.Message, "id")!, String(item.Tool, "id")!), Copy(item.Origin!),
             ToolStatus(String(item.Tool["state"], "status")), Time(item.Tool["time"])))
-        .DistinctBy(task => task.Key).ToArray();
+        .GroupBy(task => task.Key).Where(group => group.Count() == 1).Select(group => group.Single()).ToArray();
 
     private static OpenCodeToolStatus ToolStatus(string? status) => status switch
     {
@@ -51,15 +52,15 @@ public sealed partial class OpenCodeRuntimeSession
     private static string ChildPath(string id, string suffix = "") => "/api/session/" + Uri.EscapeDataString(id) + suffix;
     private static string ChildReceiptPath(OpenCodeSessionBoundTaskKey key) => "/api/experimental/session/"
         + Uri.EscapeDataString(key.ParentSessionId) + "/subagent/" + Uri.EscapeDataString(key.SourceMessageId) + "/" + Uri.EscapeDataString(key.ToolCallId);
-    private static bool SameInvocation(JsonNode? a, JsonNode? b) => new[] { "parentSessionID", "parentMessageID", "toolCallID", "childSessionID", "promptID", "agent" }
-        .All(field => String(a, field) is { } value && value == String(b, field));
+    private static bool SameInvocation(JsonNode? a, JsonNode? b) => new[] { "parentSessionID", "parentMessageID", "toolCallID", "childSessionID", "promptID", "agent", "description" }
+        .All(field => String(a, field) is { } value && value == String(b, field)) && Bool(a, "resumed") == Bool(b, "resumed");
     private static bool CanRoute(NativeChildTask task, JsonObject receipt) => task.Status == OpenCodeToolStatus.Running
         && !Bool(task.Origin, "background") && !Bool(receipt["origin"], "background")
         && Bool(receipt, "current") && Bool(receipt, "routing") && String(receipt, "status") == "running" && SameInvocation(task.Origin, receipt["origin"]);
     private static bool OwnsRequest(JsonObject receipt, JsonObject request, bool form)
     {
         var source = form ? request["metadata"]?["tool"] : request["source"];
-        return String(request, "sessionID") == String(receipt["origin"], "childSessionID")
+        return (form || String(source, "type") == "tool") && String(request, "sessionID") == String(receipt["origin"], "childSessionID")
             && Objects(receipt["tools"]).Any(tool => String(tool, "messageID") == String(source, "messageID")
                 && String(tool, "id") == String(source, "id") && String(tool, "status") == "running");
     }
@@ -96,16 +97,25 @@ public sealed partial class OpenCodeRuntimeSession
                 var response = await RequestAsync(HttpMethod.Get, ChildReceiptPath(task.Key), null, token).ConfigureAwait(false);
                 var receipt = response["data"] as JsonObject;
                 JsonObject[] permissions = [], forms = [];
-                if (receipt is not null && SameInvocation(task.Origin, receipt["origin"]) && CanRoute(task, receipt))
+                OpenCodeApprovalHistoryRecord[] history = [];
+                if (receipt is not null && SameInvocation(task.Origin, receipt["origin"]))
                 {
                     var id = String(task.Origin, "childSessionID")!;
                     var info = await RequestAsync(HttpMethod.Get, ChildPath(id), null, token).ConfigureAwait(false);
                     EnsureLocation(info["data"]?["location"]);
-                    if (String(info["data"], "parentID") != task.Key.ParentSessionId) throw new InvalidDataException("Child parent changed.");
-                    var permissionResponse = await RequestAsync(HttpMethod.Get, ChildPath(id, "/permission"), null, token).ConfigureAwait(false);
-                    var formResponse = await RequestAsync(HttpMethod.Get, ChildPath(id, "/form"), null, token).ConfigureAwait(false);
-                    permissions = Objects(permissionResponse["data"]).Where(request => OwnsRequest(receipt, request, false)).Select(Copy).ToArray();
-                    forms = Objects(formResponse["data"]).Where(request => OwnsRequest(receipt, request, true)).Select(Copy).ToArray();
+                    if (String(info["data"], "id") != id || String(info["data"], "parentID") != task.Key.ParentSessionId)
+                        throw new InvalidDataException("Child identity or parent changed.");
+                    history = Objects(info["data"]?["metadata"]?["ocaApprovalHistory"])
+                        .Select(node => node.Deserialize<OpenCodeApprovalHistoryRecord>()!)
+                        .Where(record => record.SessionId == id && Objects(receipt["tools"]).Any(tool =>
+                            String(tool, "messageID") == record.MessageId && String(tool, "id") == record.ToolCallId)).ToArray();
+                    if (CanRoute(task, receipt))
+                    {
+                        var permissionResponse = await RequestAsync(HttpMethod.Get, ChildPath(id, "/permission"), null, token).ConfigureAwait(false);
+                        var formResponse = await RequestAsync(HttpMethod.Get, ChildPath(id, "/form"), null, token).ConfigureAwait(false);
+                        permissions = Objects(permissionResponse["data"]).Where(request => OwnsRequest(receipt, request, false)).Select(Copy).ToArray();
+                        forms = Objects(formResponse["data"]).Where(request => OwnsRequest(receipt, request, true)).Select(Copy).ToArray();
+                    }
                 }
                 lock (_sync)
                 {
@@ -116,7 +126,7 @@ public sealed partial class OpenCodeRuntimeSession
                     else if (!_childReceipts.TryGetValue(task.Key, out var previous) || Number(receipt, "through") >= Number(previous.Data, "through"))
                     {
                         receipt.Remove("output"); // Full result belongs to the native parent tool, not an activity cache.
-                        _childReceipts[task.Key] = new(receipt, permissions, forms);
+                        _childReceipts[task.Key] = new(receipt, permissions, forms, history);
                     }
                     PublishChildTasks();
                 }
@@ -179,6 +189,8 @@ public sealed partial class OpenCodeRuntimeSession
         }
         ChildTaskLifecycles = lifecycles.ToArray();
         ChildTaskActivitySummaries = summaries;
+        ApprovalHistory = _native.ApprovalHistory.Values.Concat(_childReceipts.Values.SelectMany(receipt => receipt.History))
+            .DistinctBy(record => (record.SessionId, record.RequestId)).ToArray();
     }
 
     private async Task<JsonObject> RecheckRoutedRequestAsync(OpenCodeSessionBoundTaskKey? key, string? promptId,
@@ -215,11 +227,26 @@ public sealed partial class OpenCodeRuntimeSession
         => RunOperationAsync(async token =>
         {
             if (decision.RequestId != request.RequestId) throw new ArgumentException("Permission identity mismatch.");
-            await RecheckRoutedRequestAsync(request.RoutedTaskKey, request.ChildPromptId, request.SessionId, request.RequestId, false, request, token).ConfigureAwait(false);
-            var interaction = new JsonObject { ["kind"] = "permission", ["id"] = request.RequestId, ["decision"] = decision.Reply.ToString().ToLowerInvariant() };
+            var pending = await RecheckRoutedRequestAsync(request.RoutedTaskKey, request.ChildPromptId, request.SessionId, request.RequestId, false, request, token).ConfigureAwait(false);
+            var interaction = new JsonObject { ["kind"] = "permission", ["id"] = request.RequestId, ["request"] = pending, ["decision"] = decision.Reply.ToString().ToLowerInvariant() };
             if (decision.Message is { } message) interaction["message"] = message;
             await RequestAsync(HttpMethod.Post, ChildReceiptPath(request.RoutedTaskKey!) + "/interaction",
                 new JsonObject { ["promptID"] = request.ChildPromptId, ["interaction"] = interaction }, token).ConfigureAwait(false);
+            // Persist only a confirmed response, on the child that owns the approval. Native
+            // session-local Always is intentionally echoed as once; preserve the operator label.
+            var info = await RequestAsync(HttpMethod.Get, ChildPath(request.SessionId), null, token).ConfigureAwait(false);
+            EnsureLocation(info["data"]?["location"]);
+            if (String(info["data"], "id") != request.SessionId) throw new InvalidDataException("Child identity changed.");
+            var metadata = info["data"]?["metadata"]?.DeepClone() as JsonObject ?? new();
+            var history = metadata["ocaApprovalHistory"] as JsonArray ?? new();
+            if (history.Parent is null) metadata["ocaApprovalHistory"] = history;
+            var now = DateTimeOffset.UtcNow;
+            history.Add(JsonSerializer.SerializeToNode(new OpenCodeApprovalHistoryRecord(request.RequestId, request.SessionId,
+                request.Permission, request.Patterns, request.ToolCallId, request.MessageId,
+                decision.Reply == OpenCodeApprovalReply.Always ? OpenCodeApprovalRecordStatus.AlwaysAllowed
+                    : decision.Reply == OpenCodeApprovalReply.Reject ? OpenCodeApprovalRecordStatus.Rejected : OpenCodeApprovalRecordStatus.AllowedOnce,
+                now) { Reply = decision.Reply, ResolvedAtUtc = now }));
+            await RequestAsync(HttpMethod.Patch, ChildPath(request.SessionId), new JsonObject { ["metadata"] = metadata }, token).ConfigureAwait(false);
             await RefreshChildTasksAsync(_generation, request.SessionId, token).ConfigureAwait(false);
         }, cancellationToken);
 
@@ -231,16 +258,16 @@ public sealed partial class OpenCodeRuntimeSession
             var answer = FormAnswer(form, response);
             await RequestAsync(HttpMethod.Post, ChildReceiptPath(request.RoutedTaskKey!) + "/interaction",
                 new JsonObject { ["promptID"] = request.ChildPromptId,
-                    ["interaction"] = new JsonObject { ["kind"] = "form", ["id"] = request.RequestId, ["answer"] = answer } }, token).ConfigureAwait(false);
+                    ["interaction"] = new JsonObject { ["kind"] = "form", ["id"] = request.RequestId, ["request"] = form, ["answer"] = answer } }, token).ConfigureAwait(false);
             await RefreshChildTasksAsync(_generation, request.SessionId, token).ConfigureAwait(false);
         }, cancellationToken);
 
     public Task RejectRoutedQuestionAsync(OpenCodeQuestionRequest request, CancellationToken cancellationToken = default)
         => RunOperationAsync(async token =>
         {
-            await RecheckRoutedRequestAsync(request.RoutedTaskKey, request.ChildPromptId, request.SessionId, request.RequestId, true, request, token).ConfigureAwait(false);
+            var form = await RecheckRoutedRequestAsync(request.RoutedTaskKey, request.ChildPromptId, request.SessionId, request.RequestId, true, request, token).ConfigureAwait(false);
             await RequestAsync(HttpMethod.Post, ChildReceiptPath(request.RoutedTaskKey!) + "/interaction",
-                new { promptID = request.ChildPromptId, interaction = new { kind = "dismiss", id = request.RequestId } }, token).ConfigureAwait(false);
+                new { promptID = request.ChildPromptId, interaction = new { kind = "dismiss", id = request.RequestId, request = form } }, token).ConfigureAwait(false);
             await RefreshChildTasksAsync(_generation, request.SessionId, token).ConfigureAwait(false);
         }, cancellationToken);
 
