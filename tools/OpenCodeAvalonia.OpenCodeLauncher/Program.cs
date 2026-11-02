@@ -152,7 +152,10 @@ internal static class Program
         foreach (var arg in args)
         {
             var name = arg.Split('=', 2)[0];
-            if (name is "--server" or "--standalone" or "--service" or "--stdio" or "--header"
+            // Effect's registered header alias also accepts --H. Its wizard is
+            // an action even with a false/negated value, and can generate new
+            // connection arguments after this parent validation has completed.
+            if (name is "--server" or "--standalone" or "--service" or "--stdio" or "--header" or "--H" or "--wizard" or "--no-wizard"
                 || arg.StartsWith("-H", StringComparison.Ordinal)
                 || arg.StartsWith("//", StringComparison.Ordinal)
                 || (arg.StartsWith('/') && (arg.Contains('\\') || arg.Any(char.IsControl))))

@@ -21,6 +21,11 @@ public sealed class ProviderSetupTests
     [InlineData("attach")]
     [InlineData("acp")]
     [InlineData("--header=Authorization:synthetic")]
+    [InlineData("--H=Authorization:synthetic")]
+    [InlineData("--H")]
+    [InlineData("--wizard")]
+    [InlineData("--wizard=true")]
+    [InlineData("--no-wizard")]
     [InlineData("-HAuthorization:synthetic")]
     [InlineData("//other.invalid/api/info")]
     [InlineData("/\\other.invalid/api/info")]
@@ -34,12 +39,85 @@ public sealed class ProviderSetupTests
     public void DefaultSetupAndOrdinaryClientCommandsRemainAvailable()
     {
         LauncherProgram.ValidateClientArguments([]);
+        LauncherProgram.ValidateClientArguments(["auth", "login"]);
         LauncherProgram.ValidateClientArguments(["auth", "list", "--format", "json"]);
         LauncherProgram.ValidateClientArguments(["api", "GET", "/api/info"]);
         LauncherProgram.ValidateClientArguments(["run", "a normal prompt"]);
         Assert.True(OpenCodeServerProcess.TryReadEndpointFromStartupLine("{\"url\":\"http://127.0.0.1:12345\"}", false, out var endpoint, nativeStdio: true));
         Assert.Equal(12345, endpoint.Port);
         Assert.False(OpenCodeServerProcess.TryReadEndpointFromStartupLine("{\"url\":42}", false, out _, nativeStdio: true));
+    }
+
+    [Fact]
+    public void WindowsContainedAdapterAcceptsSetupStdinLeaseStartInfo()
+    {
+        // Execute the adapter's validation only, never Windows process creation.
+        // These are the foreground setup launch's actual stdio requirements.
+        var info = new ProcessStartInfo("verified-sidecar")
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            RedirectStandardInput = true,
+        };
+        info.ArgumentList.Add("serve");
+        info.ArgumentList.Add("--stdio");
+        var validate = typeof(WindowsJobContainedProcessHandle).GetMethod("ValidateStartInfo",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        validate.Invoke(null, [info]);
+    }
+
+    [Fact, Trait("Speed", "Slow"), Trait("Risk", "RuntimeSidecar")]
+    public async Task SelectedArtifactNativeParserCannotEscapePrivateRequestAuthority()
+    {
+        using var fixture = new SetupFixture();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var request = new OpenCodeSidecarLeaseRequest(fixture.Root, "127.0.0.1", 0, true, SidecarEnvironmentRoot: fixture.Profile);
+        var launch = await OpenCodeServerProcess.CreateLaunchAsync(request, deadline.Token, fixture.AssetRoot);
+        fixture.Isolate(launch.StartInfo);
+        launch.StartInfo.Environment["OPENCODE_AVALONIA_ENVIRONMENT_ROOT"] = fixture.Profile;
+        launch.StartInfo.Environment["OPENCODE_PASSWORD"] = launch.Credentials!.Password;
+        await using var server = await OpenCodeServerProcess.StartAsync(launch, deadline.Token);
+        using var receiver = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        receiver.Start();
+        var alternate = (IPEndPoint)receiver.LocalEndpoint;
+
+        // Invoke the exact compiled CLI, deliberately bypassing the parent raw
+        // validator. The handler/parser must enforce private ownership itself.
+        foreach (var args in new string[][]
+        {
+            ["api", "GET", $"//127.0.0.1:{alternate.Port}/escape"],
+            ["api", "GET", $"/\\127.0.0.1:{alternate.Port}/escape"],
+            ["api", "GET", "/api/info", "--H=Authorization:synthetic-override"],
+            ["api", "GET", "/api/info", "-H", "Authorization:synthetic-override"],
+            ["api", "--wizard"],
+            ["api", "--no-wizard"],
+        })
+        {
+            var info = new ProcessStartInfo(launch.StartInfo.FileName)
+            {
+                UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
+            };
+            fixture.Isolate(info);
+            info.Environment["OPENCODE_AVALONIA_ENVIRONMENT_ROOT"] = fixture.Profile;
+            info.Environment["OPENCODE_PASSWORD"] = launch.Credentials.Password;
+            info.ArgumentList.Add("--server");
+            info.ArgumentList.Add(server.Endpoint.AbsoluteUri);
+            foreach (var arg in args) info.ArgumentList.Add(arg);
+            using var ticket = launch.LaunchTicketFactory!();
+            await using var client = OpenCodeManagedSidecarProcessLauncher.Start(info, "synthetic private API client", ticket);
+            var stdout = client.StandardOutput.ReadToEndAsync(deadline.Token);
+            var stderr = client.StandardError.ReadToEndAsync(deadline.Token);
+            await client.WaitForExitAsync(deadline.Token);
+            Assert.NotEqual(0, client.ExitCode);
+            Assert.DoesNotContain("Command wizard", await stdout, StringComparison.Ordinal);
+            var error = await stderr;
+            Assert.True(error.Contains("Private provider setup", StringComparison.Ordinal)
+                || error.Contains("Unrecognized flag: --wizard", StringComparison.Ordinal)
+                || error.Contains("Unrecognized flag: --no-wizard", StringComparison.Ordinal), "Expected the private handler/parser rejection, not an unrelated startup failure.");
+            Assert.False(receiver.Pending(), "An alternate loopback receiver must never receive a connection, request or owned credentials.");
+        }
+        fixture.AssertPrivateStorage();
     }
 
     [Fact, Trait("Speed", "Slow"), Trait("Risk", "RuntimeSidecar")]

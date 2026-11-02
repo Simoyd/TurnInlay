@@ -573,10 +573,9 @@ internal sealed class WindowsJobContainedProcessHandle : IOpenCodeManagedSidecar
             throw new InvalidOperationException("Managed OpenCode sidecar startup requires redirected standard output and error for readiness parsing.");
         }
 
-        if (startInfo.RedirectStandardInput)
-        {
-            throw new InvalidOperationException("Managed OpenCode sidecar startup does not support redirected standard input; child stdin is closed after launch.");
-        }
+        // This adapter implements stdin redirection itself and retains the write
+        // end as the owner's liveness lease. Both ordinary launches and native
+        // serve --stdio use that same pipe; Process.Start must not create another.
     }
 
     internal static TimeSpan ResolveGracefulShutdownTimeout(ProcessStartInfo startInfo)
