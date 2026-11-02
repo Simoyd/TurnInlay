@@ -43,6 +43,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
     private bool _initialized;
     private bool _disposed;
     private Exception? _streamFailure;
+    private bool _reconnecting;
+    private Task? _reconnectTask;
     private long _generation;
     private long _diagnosticSequence;
     private OpenCodeRuntimeBootstrapFacts _bootstrap = OpenCodeRuntimeBootstrapFacts.Empty;
@@ -92,7 +94,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
     public string? LastError { get; private set; }
     public bool IsBusy => State is OpenCodeSessionState.Initializing or OpenCodeSessionState.Running or OpenCodeSessionState.WaitingForApproval or OpenCodeSessionState.WaitingForTool or OpenCodeSessionState.Cancelling;
     public bool CanCancel => State is OpenCodeSessionState.Running or OpenCodeSessionState.WaitingForApproval or OpenCodeSessionState.WaitingForTool;
-    public bool CanSubmitActiveRunPrompt => _initialized && _streamFailure is null && State is OpenCodeSessionState.Running or OpenCodeSessionState.WaitingForTool;
+    public bool CanSubmitActiveRunPrompt => _initialized && !_reconnecting && _streamFailure is null && State is OpenCodeSessionState.Running or OpenCodeSessionState.WaitingForTool;
     public IReadOnlyList<OpenCodeMessage> Messages { get; private set; } = [];
     public IReadOnlyList<OpenCodeToolActivity> ToolActivities { get; private set; } = [];
     public IReadOnlyList<OpenCodePendingInput> PendingInputs { get; private set; } = [];
@@ -134,6 +136,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
 
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime.Token);
+        cancellationToken = linked.Token;
         await _operations.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -201,6 +205,14 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_lease?.IsRunning() == false) throw new IOException("The owned OpenCode sidecar exited.");
+        if (method != HttpMethod.Get)
+        {
+            lock (_sync)
+            {
+                EnsureTransport();
+                if (_reconnecting) throw new InvalidOperationException("Native event baseline is being reconciled.");
+            }
+        }
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime.Token);
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
         using var request = new HttpRequestMessage(method, path) { Content = body is null ? null : JsonContent.Create(body) };
@@ -240,7 +252,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
             if (_configuration.SessionTitle is { } title) body["title"] = title;
             if (_model is not null) body["model"] = NativeJson.Model(_model);
             if (_agent is not null) body["agent"] = _agent;
-            await RequestAsync(HttpMethod.Post, "/api/session", body, cancellationToken).ConfigureAwait(false);
+            var created = await RequestAsync(HttpMethod.Post, "/api/session", body, cancellationToken).ConfigureAwait(false);
+            if (String(created["data"], "id") != id) throw new InvalidDataException("Native create response identity does not match the request.");
+            EnsureLocation(created["data"]?["location"]);
         }
         // All reads start after subscription. While they are in flight the single consumer records
         // native events; the baseline and their typed reductions publish atomically under _sync.
@@ -348,23 +362,76 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
 
     private void ObserveFailure(OpenCodeGlobalEventSubscription subscription, long? generation)
     {
+        var observedHub = _hub;
         _ = subscription.Completion.ContinueWith(task =>
         {
             if (!task.IsFaulted) return;
             lock (_sync)
             {
-                if (_disposed || generation is not null && generation != _generation) return;
+                if (_disposed || observedHub != _hub || generation is not null && generation != _generation) return;
+                if (_streamFailure is not null && _streamFailure is not NativeEventTransportException) return;
                 _streamFailure = task.Exception!.GetBaseException();
                 RetireSelectedRegion();
                 PublishState();
+                if (_initialized && !_lifetime.IsCancellationRequested && !_reconnecting && AcquisitionKind == OpenCodeRuntimeAcquisitionKind.ExternalEndpoint
+                    && _streamFailure is NativeEventTransportException)
+                {
+                    _reconnecting = true;
+                    _reconnectTask = Task.Run(ReconnectAsync);
+                }
             }
             Notify();
         }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
 
+    private async Task ReconnectAsync()
+    {
+        try
+        {
+            // Retain the previous external route's one-second reconnect cadence. No write is retried.
+            while (!_lifetime.IsCancellationRequested)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(1), _lifetime.Token).ConfigureAwait(false);
+                await _operations.WaitAsync(_lifetime.Token).ConfigureAwait(false);
+                try
+                {
+                    lock (_sync)
+                    {
+                        // A mutation/consumer failure may have superseded the original disconnect
+                        // while the operation gate was held. Never turn that terminal outcome into recovery.
+                        if (_streamFailure is not NativeEventTransportException) { _reconnecting = false; return; }
+                    }
+                    if (_events is not null) { await _events.DisposeAsync().ConfigureAwait(false); _events = null; }
+                    if (_catalogEvents is not null) { await _catalogEvents.DisposeAsync().ConfigureAwait(false); _catalogEvents = null; }
+                    if (_hub is not null) await _hub.DisposeAsync().ConfigureAwait(false);
+                    _hub = new(_client!.BaseAddress!, _clientFactory, workspaceIdentityComparer: _directories, acquisitionKind: AcquisitionKind);
+                    _catalogEvents = await _hub.SubscribeAsync(_directory, null, HandleCatalogEventAsync, _lifetime.Token).ConfigureAwait(false);
+                    ObserveFailure(_catalogEvents, null);
+                    await LoadCatalogAsync(_lifetime.Token).ConfigureAwait(false);
+                    if (SessionId.Length > 0) await BindAsync(SessionId, false, _lifetime.Token).ConfigureAwait(false);
+                    lock (_sync) { _streamFailure = null; _reconnecting = false; PublishState(); }
+                    Notify();
+                    return;
+                }
+                catch (Exception) when (!_lifetime.IsCancellationRequested && _hub?.Failure is NativeEventTransportException
+                    && (_streamFailure is null || _streamFailure is NativeEventTransportException))
+                { lock (_sync) _streamFailure = _hub.Failure; }
+                finally { _operations.Release(); }
+            }
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
+        { lock (_sync) _reconnecting = false; }
+        catch (Exception error)
+        {
+            lock (_sync) { _streamFailure = error; _reconnecting = false; PublishState(); }
+        }
+        finally { Notify(); }
+    }
+
     private void EnsureTransport()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_hub?.Failure is { } failure) throw new InvalidOperationException("Native event ownership was lost.", failure);
         if (_streamFailure is not null) throw new InvalidOperationException("Native event ownership was lost; reattach the session.", _streamFailure);
     }
     private void EnsureLocation(JsonNode? location)
@@ -436,9 +503,14 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
 
     private async Task RunOperationAsync(Func<CancellationToken, Task> action, CancellationToken cancellationToken)
     {
+        lock (_sync)
+        {
+            EnsureTransport();
+            if (_reconnecting) throw new InvalidOperationException("Native event baseline is being reconciled.");
+        }
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime.Token);
         await _operations.WaitAsync(linked.Token).ConfigureAwait(false);
-        try { EnsureTransport(); if (!_initialized) throw new InvalidOperationException("Initialize the session first."); await action(linked.Token).ConfigureAwait(false); }
+        try { EnsureTransport(); if (_reconnecting) throw new InvalidOperationException("Native event baseline is being reconciled."); if (!_initialized) throw new InvalidOperationException("Initialize the session first."); await action(linked.Token).ConfigureAwait(false); }
         catch (Exception error)
         {
             lock (_sync)
@@ -460,7 +532,21 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
     public Task StartNewConversationAsync(CancellationToken cancellationToken = default) => RunOperationAsync(async token =>
     {
         if (IsBusy) throw new InvalidOperationException("Stop the active execution before starting a new conversation.");
-        await BindAsync(CreateId("ses_"), true, token).ConfigureAwait(false);
+        lock (_sync)
+        {
+            ++_generation;
+            ClearChildTasks();
+            RetireSelectedRegion();
+            _retiredTranscriptOwners.Clear();
+            _stagedRetiredOwners.Clear();
+            _presentationRevertThrough = -1;
+            SessionId = ""; _native = new(); _baselineEvents = null;
+            PublishState();
+        }
+        if (_events is not null) { await _events.DisposeAsync().ConfigureAwait(false); _events = null; }
+        await DrainPresentationAsync(token).ConfigureAwait(false);
+        await SaveReferenceAsync(token).ConfigureAwait(false);
+        Notify();
     }, cancellationToken);
 
     public Task SubmitAsync(string text, CancellationToken cancellationToken = default) => SubmitAsync(new OpenCodePromptSubmission(text, []), cancellationToken);
@@ -483,10 +569,14 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
     public Task CancelAsync(CancellationToken cancellationToken = default) => RunOperationAsync(async token =>
     {
         if (SessionId.Length == 0) return;
-        await RequestAsync(HttpMethod.Post, SessionPath("/interrupt?resume=false"), null, token).ConfigureAwait(false);
+        var interrupted = await RequestAsync(HttpMethod.Post, SessionPath("/interrupt?resume=false"), null, token).ConfigureAwait(false);
+        if (interrupted["interrupted"] is not JsonValue value || !value.TryGetValue<bool>(out _))
+            throw new InvalidDataException("Native interrupt receipt is invalid.");
         // Stop never resumes steering work. Remove every still-pending item after the interrupt settles.
         var pending = await RequestAsync(HttpMethod.Get, SessionPath("/inbox"), null, token).ConfigureAwait(false);
-        foreach (var item in Objects(pending["data"]))
+        var items = ReadUniqueCatalog(pending["data"], "id");
+        if (items.Any(item => String(item, "sessionID") != SessionId)) throw new InvalidDataException("Native inbox does not belong to the active session.");
+        foreach (var item in items)
             await RequestAsync(HttpMethod.Delete, SessionPath("/inbox/" + Uri.EscapeDataString(String(item, "id")!)), null, token).ConfigureAwait(false);
         await _events!.DrainAsync(token).ConfigureAwait(false);
     }, cancellationToken);
@@ -503,6 +593,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
     public Task RetryLastTurnAsync(CancellationToken cancellationToken = default) => RunOperationAsync(async token =>
     {
         if (IsBusy) throw new InvalidOperationException("Cannot retry a running execution.");
+        if (!Messages.Any(message => message.AvailableActions.HasFlag(OpenCodeMessageActionAvailability.Retry)))
+            throw new InvalidOperationException("The last turn has no failed execution to retry.");
         JsonObject prompt;
         lock (_sync) prompt = Copy(_native.OrderedMessages().LastOrDefault(m => String(m, "type") == "user") ?? throw new InvalidOperationException("No user turn to retry."));
         var id = String(prompt, "id")!;
@@ -538,6 +630,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
     public async ValueTask DisposeAsync()
     {
         await _lifetime.CancelAsync().ConfigureAwait(false);
+        if (_reconnectTask is { } reconnect) await reconnect.ConfigureAwait(false);
         await _operations.WaitAsync().ConfigureAwait(false);
         try
         {

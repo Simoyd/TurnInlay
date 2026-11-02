@@ -5,6 +5,33 @@ namespace OpenCodeAvalonia.Runtime.Tests;
 
 public sealed class NativeEventHubTests
 {
+    [Fact]
+    public async Task BlockedSubscriberCannotStallPeerOnSharedStream()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var stream = new NativeEventStream();
+        using var handler = new NativeStreamHandler(stream);
+        stream.Send(NativeWire.Event("server.connected", new(), directory: null));
+        await using var hub = new OpenCodeGlobalEventHub(new("http://127.0.0.1:1234"), _ => new(handler, false));
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var received = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var blocked = await hub.SubscribeAsync(NativeWire.Directory, NativeWire.Session,
+            async (_, token) => { entered.TrySetResult(); await release.Task.WaitAsync(token); }, timeout.Token);
+        await using var peer = await hub.SubscribeAsync(NativeWire.Directory, NativeWire.Session,
+            (_, _) => { received.TrySetResult(); return Task.CompletedTask; }, timeout.Token);
+        try
+        {
+            stream.Send(NativeWire.Event("session.execution.started", NativeWire.Data(), directory: null));
+            await entered.Task.WaitAsync(timeout.Token);
+            await received.Task.WaitAsync(timeout.Token);
+            await peer.DrainAsync(timeout.Token);
+            Assert.False(blocked.Completion.IsCompleted);
+            Assert.Equal(1, handler.Requests);
+        }
+        finally { release.TrySetResult(); }
+    }
+
     [Theory]
     [InlineData("aggregate")]
     [InlineData("negative-sequence")]

@@ -58,6 +58,7 @@ internal sealed class NativeEventStream : Stream
 {
     private readonly Channel<byte[]> _chunks = Channel.CreateUnbounded<byte[]>();
     private ReadOnlyMemory<byte> _pending;
+    public bool IsDisposed { get; private set; }
     public void Send(JsonObject envelope) => SendRaw("data: " + envelope.ToJsonString() + "\n\n");
     public void SendRaw(string text) => _chunks.Writer.TryWrite(Encoding.UTF8.GetBytes(text));
     public void End() => _chunks.Writer.TryComplete();
@@ -72,7 +73,7 @@ internal sealed class NativeEventStream : Stream
         _pending[..count].CopyTo(buffer); _pending = _pending[count..];
         return count;
     }
-    protected override void Dispose(bool disposing) { End(); _pending = default; base.Dispose(disposing); }
+    protected override void Dispose(bool disposing) { IsDisposed = true; End(); _pending = default; base.Dispose(disposing); }
     public override bool CanRead => true;
     public override bool CanSeek => false;
     public override bool CanWrite => false;

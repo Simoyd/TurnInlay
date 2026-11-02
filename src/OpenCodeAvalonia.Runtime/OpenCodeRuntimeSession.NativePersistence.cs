@@ -30,6 +30,7 @@ public sealed partial class OpenCodeRuntimeSession
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         if (snapshot.SchemaVersion != OpenCodeSessionSnapshot.CurrentSchemaVersion) throw new InvalidDataException("Only native V2 session references are accepted.");
+        if (string.IsNullOrWhiteSpace(snapshot.SessionId)) throw new InvalidDataException("Native session reference identity is missing.");
         if (!_directories.AreEquivalent(snapshot.WorkspacePath, _configuration.WorkspacePath)) throw new InvalidDataException("Snapshot workspace does not match this runtime.");
         if (IsBusy) throw new InvalidOperationException("Stop the active execution before importing a session reference.");
         // Reattach to live native authority, never replay snapshot transcript or cached pending interactions.
@@ -51,6 +52,7 @@ public sealed partial class OpenCodeRuntimeSession
     {
         var path = ReferencePath;
         if (path is null) return;
+        if (SessionId.Length == 0) { File.Delete(path); return; }
         OpenCodeSessionSnapshot snapshot;
         lock (_sync) snapshot = Snapshot();
         OpenCodeSessionSnapshotEnvelope.EnsureWithinSizeLimit(snapshot);

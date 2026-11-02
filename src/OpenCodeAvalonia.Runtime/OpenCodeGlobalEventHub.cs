@@ -26,6 +26,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
     private Task? _stream;
     private Exception? _failure;
     private bool _disposed;
+    internal Exception? Failure { get { lock (_sync) return _failure; } }
 
     public OpenCodeGlobalEventHub(Uri endpoint, Func<Uri, HttpClient>? httpClientFactory = null,
         OpenCodeSidecarConnectionCredentials? credentials = null,
@@ -169,7 +170,8 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
         catch (Exception error)
         {
             // Do not publish response bodies or endpoint credentials to consumers.
-            var safe = new IOException(OpenCodeSidecarConnectionSecurity.RedactSensitiveText(error.Message, _credentials));
+            var message = OpenCodeSidecarConnectionSecurity.RedactSensitiveText(error.Message, _credentials);
+            IOException safe = IsTransientTransportFailure(error) ? new NativeEventTransportException(message) : new IOException(message);
             lock (_sync)
             {
                 _failure = safe;
@@ -178,6 +180,15 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
             _connected.TrySetException(safe);
         }
     }
+
+    private static bool IsTransientTransportFailure(Exception error) => error switch
+    {
+        InvalidDataException => false,
+        IOException => true,
+        HttpRequestException request => request.StatusCode is null || (int)request.StatusCode >= 500,
+        OperationCanceledException => true, // Existing connect/idle deadline, not lifetime disposal.
+        _ => false,
+    };
 
     private sealed class SseLineReader(TextReader reader, long? maximumBytes)
     {
@@ -249,6 +260,9 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
         _lifetime.Dispose();
     }
 }
+
+// Classification only; the hub never reconnects or replays. Session owns fresh baseline acquisition.
+internal sealed class NativeEventTransportException(string? message) : IOException(message);
 
 internal sealed class OpenCodeGlobalEventSubscription : IAsyncDisposable
 {

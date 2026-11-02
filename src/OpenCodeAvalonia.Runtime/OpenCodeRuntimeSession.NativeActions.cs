@@ -19,17 +19,26 @@ public sealed partial class OpenCodeRuntimeSession
             var agents = await RequestAsync(HttpMethod.Get, LocationPath("/api/agent"), null, cancellationToken).ConfigureAwait(false);
             var commands = await RequestAsync(HttpMethod.Get, LocationPath("/api/command"), null, cancellationToken).ConfigureAwait(false);
             foreach (var response in new[] { providers, models, effectiveDefault, agents, commands }) EnsureLocation(response["location"]);
-            var names = Objects(providers["data"]).ToDictionary(p => String(p, "id")!, p => String(p, "name"));
+            var names = ReadUniqueCatalog(providers["data"], "id").ToDictionary(p => String(p, "id")!, p => String(p, "name"));
+            var nativeModels = ReadUniqueCatalog(models["data"], "providerID", "id");
+            foreach (var model in nativeModels)
+            {
+                ReadUniqueCatalog(model["variants"], "id");
+                if (model["enabled"] is not JsonValue enabled || !enabled.TryGetValue<bool>(out _))
+                    throw new InvalidDataException("Native model enabled state is missing.");
+            }
             // Whitelist display facts. Never retain provider request headers, settings, bodies or credentials.
-            var options = Objects(models["data"]).Where(m => Bool(m, "enabled")).Select(m => new OpenCodeModelOption(
+            var options = nativeModels.Where(m => Bool(m, "enabled")).Select(m => new OpenCodeModelOption(
                 String(m, "providerID")!, String(m, "id")!, String(m, "name") ?? String(m, "id")!,
                 Objects(m["variants"]).Select(v => String(v, "id")!).ToArray(),
                 Objects(m["variants"]).Any() || m["capabilities"]?["output"] is JsonArray output && output.Any(n => n?.ToString() == "reasoning"))
             { ProviderName = names.GetValueOrDefault(String(m, "providerID")!) ?? String(m, "providerID")!, ContextWindowTokens = Number(m["limit"], "context") }).ToArray();
-            var agentOptions = Objects(agents["data"]).Select(a => new OpenCodeAgentOption(String(a, "id")!, String(a, "description"),
+            var agentOptions = ReadUniqueCatalog(agents["data"], "id").Select(a => new OpenCodeAgentOption(String(a, "id")!, String(a, "description"),
                 String(a, "mode") switch { "subagent" => OpenCodeAgentMode.Subagent, "all" => OpenCodeAgentMode.All, _ => OpenCodeAgentMode.Primary }, true, Bool(a, "hidden"))
                 { Color = String(a, "color"), DefaultModel = Model(a["model"]), DefaultVariant = String(a["model"], "variant") }).ToArray();
-            var commandOptions = Objects(commands["data"]).Select(c => new OpenCodeCommandOption(String(c, "name")!, String(c, "description"), OpenCodeCommandSource.RuntimeCommand)).ToArray();
+            var commandOptions = ReadUniqueCatalog(commands["data"], "name").Select(c => new OpenCodeCommandOption(String(c, "name")!, String(c, "description"), OpenCodeCommandSource.RuntimeCommand)).ToArray();
+            if (effectiveDefault["data"] is { } defaultData && Model(defaultData) is null)
+                throw new InvalidDataException("Native default model identity is invalid.");
             lock (_sync)
             {
                 _bootstrap = new(OpenCodeRuntimeRouteSupport.Supported, OpenCodeRuntimeRouteSupport.Supported,
@@ -39,6 +48,22 @@ public sealed partial class OpenCodeRuntimeSession
             Notify(OpenCodeSessionChangeKind.Capabilities);
         }
         finally { _catalogGate.Release(); }
+    }
+
+    private static JsonObject[] ReadUniqueCatalog(JsonNode? data, params string[] identityFields)
+    {
+        if (data is not JsonArray array) throw new InvalidDataException("Native catalog data is not an array.");
+        var identities = new HashSet<string>(StringComparer.Ordinal);
+        var entries = new List<JsonObject>();
+        foreach (var node in array)
+        {
+            if (node is not JsonObject item) throw new InvalidDataException("Native catalog item is not an object.");
+            var identity = string.Concat(identityFields.Select(field => String(item, field) is { Length: > 0 } value
+                ? value.Length.ToString(CultureInfo.InvariantCulture) + ":" + value : throw new InvalidDataException("Native catalog identity is missing.")));
+            if (!identities.Add(identity)) throw new InvalidDataException("Native catalog contains a duplicate identity.");
+            entries.Add(item);
+        }
+        return entries.ToArray();
     }
 
     public Task SetModelAsync(OpenCodeModelSelection selection, CancellationToken cancellationToken = default) => RunOperationAsync(token => SelectAsync(selection, selection.Variant, null, token), cancellationToken);
@@ -93,8 +118,8 @@ public sealed partial class OpenCodeRuntimeSession
 
     public Task ExecuteCommandAsync(OpenCodeCommandInvocation invocation, CancellationToken cancellationToken = default) => RunOperationAsync(async token =>
     {
-        await EnsureSessionAsync(token).ConfigureAwait(false);
         if (!_bootstrap.Commands.Any(c => c.Name == invocation.Name)) throw new ArgumentException("Native command is not available.");
+        await EnsureSessionAsync(token).ConfigureAwait(false);
         await SelectAsync(invocation.Model, invocation.Variant, invocation.Agent, token).ConfigureAwait(false);
         var body = PromptBody(new(invocation.Arguments, []) { Parts = invocation.FileParts });
         body["name"] = invocation.Name;
@@ -129,7 +154,11 @@ public sealed partial class OpenCodeRuntimeSession
         {
             if (invocation.Kind is OpenCodeRuntimeActionKind.Share or OpenCodeRuntimeActionKind.Unshare)
                 throw new NotSupportedException("Native OpenCode has no session sharing route.");
-            await EnsureSessionAsync(token).ConfigureAwait(false);
+            if (invocation.Kind is OpenCodeRuntimeActionKind.Undo or OpenCodeRuntimeActionKind.Fork
+                && invocation.SourceMessageId is { } sourceId
+                && !Messages.Any(message => message.Id == sourceId && message.Role == OpenCodeMessageRole.User))
+                throw new ArgumentException("The action source must be a current user message.", nameof(invocation));
+            if (SessionId.Length == 0) throw new InvalidOperationException("No active session for this action.");
             if (_native.Running && invocation.Kind != OpenCodeRuntimeActionKind.Compact) throw new InvalidOperationException("Stop the active execution first.");
             switch (invocation.Kind)
             {
@@ -144,6 +173,7 @@ public sealed partial class OpenCodeRuntimeSession
                     await _events!.DrainAsync(token).ConfigureAwait(false);
                     break;
                 case OpenCodeRuntimeActionKind.Redo:
+                    if (_native.RevertMessageId is null) throw new InvalidOperationException("No staged revert to restore.");
                     await RequestAsync(HttpMethod.Delete, SessionPath("/revert"), null, token).ConfigureAwait(false);
                     await _events!.DrainAsync(token).ConfigureAwait(false);
                     break;
@@ -151,7 +181,11 @@ public sealed partial class OpenCodeRuntimeSession
                     var body = new JsonObject();
                     if (invocation.SourceMessageId is { } before) body["before"] = before;
                     var fork = await RequestAsync(HttpMethod.Post, SessionPath("/fork"), body, token).ConfigureAwait(false);
-                    result = new(invocation.Kind, "Session forked") { SessionReference = CatalogItem((JsonObject)fork["data"]!).Reference };
+                    if (fork["data"] is not JsonObject forkData || String(forkData, "id") is not { Length: > 0 } forkId || forkId == SessionId
+                        || String(forkData["fork"], "sessionID") != SessionId)
+                        throw new InvalidDataException("Native fork response does not identify a new fork of the source session.");
+                    EnsureLocation(forkData["location"]);
+                    result = new(invocation.Kind, "Session forked") { SessionReference = CatalogItem(forkData).Reference };
                     break;
             }
             result ??= new(invocation.Kind, invocation.Kind == OpenCodeRuntimeActionKind.Compact ? "Compaction admitted" : "Session updated");
@@ -174,12 +208,14 @@ public sealed partial class OpenCodeRuntimeSession
         if (query?.SearchText is { Length: > 0 } search) path += "&search=" + Uri.EscapeDataString(search);
         if (parent is not null) path += "&parentID=" + Uri.EscapeDataString(parent);
         var cursors = new HashSet<string>(StringComparer.Ordinal);
+        var identities = new HashSet<string>(StringComparer.Ordinal);
         while (true)
         {
             var response = await RequestAsync(HttpMethod.Get, path, null, token).ConfigureAwait(false);
-            var items = Objects(response["data"]).ToArray();
+            var items = ReadUniqueCatalog(response["data"], "id");
             foreach (var item in items)
             {
+                if (!identities.Add(String(item, "id")!)) throw new InvalidDataException("Native session catalog repeated a session identity.");
                 if (!_directories.AreEquivalent(String(item["location"], "directory") ?? "", _directory)) continue;
                 result.Add(CatalogItem(item));
                 if (query?.Limit is { } limit && result.Count >= limit) return result;
@@ -198,7 +234,8 @@ public sealed partial class OpenCodeRuntimeSession
             try
             {
                 var response = await RequestAsync(HttpMethod.Get, "/api/session/" + Uri.EscapeDataString(sessionId), null, token).ConfigureAwait(false);
-                var data = (JsonObject)response["data"]!;
+                var data = response["data"] as JsonObject;
+                if (data is null || String(data, "id") != sessionId) throw new InvalidDataException("Native session response identity does not match the request.");
                 EnsureLocation(data["location"]); result = CatalogItem(data);
             }
             catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.NotFound) { }
@@ -228,7 +265,7 @@ public sealed partial class OpenCodeRuntimeSession
     public Task RespondToApprovalAsync(OpenCodeApprovalDecision decision, CancellationToken cancellationToken = default) => RunOperationAsync(async token =>
     {
         JsonObject request;
-        lock (_sync) request = Copy(_native.Permissions.GetValueOrDefault(decision.RequestId) ?? throw new InvalidOperationException("Permission request is no longer pending."));
+        lock (_sync) request = _native.Permissions.GetValueOrDefault(decision.RequestId) ?? throw new InvalidOperationException("Permission request is no longer pending.");
         if (decision.Reply == OpenCodeApprovalReply.Always)
         {
             // Native 'always' saves project-wide policy. The control's Always remains session-local:
@@ -239,6 +276,8 @@ public sealed partial class OpenCodeRuntimeSession
             foreach (var resource in resources) rules.Add(new JsonObject { ["action"] = String(request, "action"), ["resource"] = resource?.DeepClone(), ["effect"] = "allow" });
             await RequestAsync(HttpMethod.Patch, SessionPath(), new JsonObject { ["permissions"] = rules.DeepClone() }, token).ConfigureAwait(false);
             lock (_sync) _native.Info["permissions"] = rules;
+            lock (_sync) if (!ReferenceEquals(request, _native.Permissions.GetValueOrDefault(decision.RequestId)))
+                throw new InvalidOperationException("Permission request was replaced while saving session rules.");
         }
         var body = new JsonObject { ["decision"] = decision.Reply == OpenCodeApprovalReply.Reject ? "reject" : "once" };
         if (decision.Message is { } message) body["message"] = message;
@@ -246,7 +285,8 @@ public sealed partial class OpenCodeRuntimeSession
         await _events!.DrainAsync(token).ConfigureAwait(false);
         lock (_sync)
         {
-            _native.ResolvePermission(decision.RequestId, decision.Reply.ToString().ToLowerInvariant());
+            if (_native.Permissions.GetValueOrDefault(decision.RequestId) is not { } pending || ReferenceEquals(pending, request))
+                _native.ResolvePermission(decision.RequestId, decision.Reply.ToString().ToLowerInvariant());
             PublishState();
         }
         Notify();
@@ -265,10 +305,10 @@ public sealed partial class OpenCodeRuntimeSession
     public Task RespondToQuestionAsync(OpenCodeQuestionResponse response, CancellationToken cancellationToken = default) => RunOperationAsync(async token =>
     {
         JsonObject form;
-        lock (_sync) form = Copy(_native.Forms.GetValueOrDefault(response.RequestId) ?? throw new InvalidOperationException("Form is no longer pending."));
+        lock (_sync) form = _native.Forms.GetValueOrDefault(response.RequestId) ?? throw new InvalidOperationException("Form is no longer pending.");
         var answer = FormAnswer(form, response);
         await RequestAsync(HttpMethod.Post, SessionPath("/form/" + Uri.EscapeDataString(response.RequestId) + "/reply"), new JsonObject { ["answer"] = answer }, token).ConfigureAwait(false);
-        lock (_sync) { _native.Forms.Remove(response.RequestId); PublishState(); }
+        lock (_sync) { if (ReferenceEquals(form, _native.Forms.GetValueOrDefault(response.RequestId))) _native.Forms.Remove(response.RequestId); PublishState(); }
         Notify();
     }, cancellationToken);
 
@@ -310,9 +350,10 @@ public sealed partial class OpenCodeRuntimeSession
     }
     public Task RejectQuestionAsync(string requestId, CancellationToken cancellationToken = default) => RunOperationAsync(async token =>
     {
-        lock (_sync) if (!_native.Forms.ContainsKey(requestId)) throw new InvalidOperationException("Form is no longer pending.");
+        JsonObject form;
+        lock (_sync) form = _native.Forms.GetValueOrDefault(requestId) ?? throw new InvalidOperationException("Form is no longer pending.");
         await RequestAsync(HttpMethod.Delete, SessionPath("/form/" + Uri.EscapeDataString(requestId)), null, token).ConfigureAwait(false);
-        lock (_sync) { _native.Forms.Remove(requestId); PublishState(); }
+        lock (_sync) { if (ReferenceEquals(form, _native.Forms.GetValueOrDefault(requestId))) _native.Forms.Remove(requestId); PublishState(); }
         Notify();
     }, cancellationToken);
     public Task<IReadOnlyList<OpenCodeApprovalHistoryRecord>> LoadApprovalHistoryAsync(CancellationToken cancellationToken = default)

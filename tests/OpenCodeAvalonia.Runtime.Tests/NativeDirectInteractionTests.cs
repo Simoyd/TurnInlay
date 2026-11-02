@@ -1,0 +1,140 @@
+using System.Net;
+using System.Text.Json.Nodes;
+
+namespace OpenCodeAvalonia.Runtime.Tests;
+
+public sealed class NativeDirectInteractionTests
+{
+    private static JsonObject Permission(string id = "per_fixture") => NativeWire.Json($$$"""{"id":"{{{id}}}","sessionID":"ses_fixture","action":"shell","resources":["git status"],"save":["git *"],"metadata":{}}""");
+    private static JsonObject Form(string id = "frm_fixture") => NativeWire.Json($$"""{"id":"{{id}}","sessionID":"ses_fixture","title":"Fixture form","fields":[{"key":"mode","type":"string","title":"Mode","required":true,"options":[{"value":"safe","label":"Safe mode"}]},{"key":"count","type":"integer","title":"Count","required":true},{"key":"enabled","type":"boolean","title":"Enable","required":true},{"key":"tags","type":"multiselect","title":"Tags","options":[{"value":"a","label":"Alpha"},{"value":"b","label":"Beta"}]}]}""");
+
+    [Theory]
+    [InlineData(OpenCodeApprovalReply.Once, "once", OpenCodeApprovalRecordStatus.AllowedOnce)]
+    [InlineData(OpenCodeApprovalReply.Reject, "reject", OpenCodeApprovalRecordStatus.Rejected)]
+    [InlineData(OpenCodeApprovalReply.Always, "once", OpenCodeApprovalRecordStatus.AlwaysAllowed)]
+    public async Task PublicPermissionRepliesAreSingleUseAndAlwaysIsSessionScoped(OpenCodeApprovalReply reply, string wire, OpenCodeApprovalRecordStatus status)
+    {
+        using var fixture = new NativeSessionFixture();
+        fixture.Permissions.Add(Permission());
+        await using var session = fixture.Session();
+        await session.InitializeAsync();
+        await session.RespondToApprovalAsync(new("per_fixture", reply));
+        Assert.Null(session.PendingApproval);
+        Assert.Equal(status, Assert.Single(session.ApprovalHistory).Status);
+        var sent = Assert.Single(fixture.Requests, r => r.Path.EndsWith("/reply"));
+        Assert.Equal(wire, sent.Body!["decision"]!.GetValue<string>());
+        var rules = fixture.Requests.Where(r => r.Body?["permissions"] is not null).ToArray();
+        if (reply == OpenCodeApprovalReply.Always)
+        {
+            var patch = Assert.Single(rules);
+            Assert.Equal("/api/session/ses_fixture", patch.Path);
+            Assert.Equal("PATCH", patch.Method);
+            Assert.True(JsonNode.DeepEquals(NativeWire.Json("""{"action":"shell","resource":"git *","effect":"allow"}"""), patch.Body!["permissions"]![0]));
+        }
+        else Assert.Empty(rules);
+        Assert.DoesNotContain(fixture.Requests, r => r.Path == "/api/permission");
+        var count = fixture.Requests.Count;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => session.RespondToApprovalAsync(new("per_fixture", reply)));
+        Assert.Equal(count, fixture.Requests.Count);
+    }
+
+    [Theory]
+    [InlineData(OpenCodeApprovalReply.Once)]
+    [InlineData(OpenCodeApprovalReply.Always)]
+    public async Task FailedPermissionWriteDoesNotFalselySettleHistory(OpenCodeApprovalReply reply)
+    {
+        using var fixture = new NativeSessionFixture();
+        fixture.Permissions.Add(Permission());
+        fixture.Override = (path, _) => path.EndsWith("/reply")
+            ? throw new HttpRequestException("fixture write rejected", null, HttpStatusCode.Conflict) : Task.FromResult<JsonNode?>(null);
+        await using var session = fixture.Session();
+        await session.InitializeAsync();
+        await Assert.ThrowsAsync<HttpRequestException>(() => session.RespondToApprovalAsync(new("per_fixture", reply)));
+        Assert.Equal("per_fixture", session.PendingApproval?.RequestId);
+        Assert.Equal(OpenCodeApprovalRecordStatus.Pending, Assert.Single(session.ApprovalHistory).Status);
+        Assert.Null(Assert.Single(session.ApprovalHistory).Reply);
+        Assert.Single(fixture.Requests, r => r.Path.EndsWith("/reply"));
+    }
+
+    [Fact]
+    public async Task PublicFormAnswersUseNativeValuesAndCancelIsSingleUse()
+    {
+        using var fixture = new NativeSessionFixture();
+        fixture.Forms.Add(Form()); fixture.Forms.Add(Form("frm_cancel"));
+        await using var session = fixture.Session();
+        await session.InitializeAsync();
+        await session.RespondToQuestionAsync(new("frm_fixture", [["Safe mode"], ["7"], ["true"], ["Alpha", "Beta"]]));
+        Assert.True(JsonNode.DeepEquals(NativeWire.Json("""{"mode":"safe","count":7,"enabled":true,"tags":["a","b"]}"""),
+            Assert.Single(fixture.Requests, r => r.Path.EndsWith("/reply")).Body!["answer"]));
+        await session.RejectQuestionAsync("frm_cancel");
+        Assert.Null(session.PendingQuestion);
+        var count = fixture.Requests.Count;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => session.RespondToQuestionAsync(new("frm_fixture", [])));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => session.RejectQuestionAsync("frm_cancel"));
+        Assert.Equal(count, fixture.Requests.Count);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FormReplacementDuringReplyDoesNotRemoveTheNewPendingRequest(bool cancel)
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var fixture = new NativeSessionFixture();
+        fixture.Forms.Add(Form());
+        await using var session = fixture.Session();
+        await session.InitializeAsync(deadline.Token);
+        fixture.Override = async (path, _) =>
+        {
+            if (!(cancel ? path.EndsWith("/form/frm_fixture") : path.EndsWith("/reply"))) return null;
+            var replacement = Form(); replacement["fields"]![0]!["title"] = "Replacement";
+            await NativeArtifactTests.UntilAsync(session, () => session.PendingQuestion?.Questions[0].Header == "Replacement", () =>
+            {
+                fixture.Events.Send(NativeWire.Event("form.created", new() { ["form"] = replacement }));
+                return Task.CompletedTask;
+            }, deadline.Token);
+            return null;
+        };
+        if (cancel) await session.RejectQuestionAsync("frm_fixture", deadline.Token);
+        else await session.RespondToQuestionAsync(new("frm_fixture", [["Safe mode"], ["7"], ["true"], []]), deadline.Token);
+        Assert.Equal("Replacement", session.PendingQuestion?.Questions[0].Header);
+    }
+
+    [Fact]
+    public async Task PermissionReplacementDuringAlwaysPatchRejectsReplyAndKeepsPendingHistory()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var fixture = new NativeSessionFixture();
+        fixture.Permissions.Add(Permission());
+        await using var session = fixture.Session();
+        await session.InitializeAsync(deadline.Token);
+        fixture.Override = async (path, body) =>
+        {
+            if (body?["permissions"] is null) return null;
+            var replacement = Permission(); replacement["resources"] = new JsonArray("replacement resource");
+            await NativeArtifactTests.UntilAsync(session, () => session.PendingApproval?.Patterns.Contains("replacement resource") == true, () =>
+            {
+                fixture.Events.Send(NativeWire.Event("permission.asked", replacement)); return Task.CompletedTask;
+            }, deadline.Token);
+            return null;
+        };
+        await Assert.ThrowsAsync<InvalidOperationException>(() => session.RespondToApprovalAsync(new("per_fixture", OpenCodeApprovalReply.Always), deadline.Token));
+        Assert.DoesNotContain(fixture.Requests, request => request.Path.EndsWith("/reply"));
+        Assert.Contains("replacement resource", session.PendingApproval!.Patterns);
+        Assert.Equal(OpenCodeApprovalRecordStatus.Pending, Assert.Single(session.ApprovalHistory).Status);
+    }
+
+    [Fact]
+    public async Task FailedFormWriteLeavesRequestPending()
+    {
+        using var fixture = new NativeSessionFixture();
+        fixture.Forms.Add(Form());
+        fixture.Override = (path, _) => path.EndsWith("/reply")
+            ? throw new HttpRequestException("fixture write rejected", null, HttpStatusCode.Conflict) : Task.FromResult<JsonNode?>(null);
+        await using var session = fixture.Session();
+        await session.InitializeAsync();
+        await Assert.ThrowsAsync<HttpRequestException>(() => session.RespondToQuestionAsync(new("frm_fixture", [["Safe mode"], ["7"], ["true"], []])));
+        Assert.NotNull(session.PendingQuestion);
+        Assert.Single(fixture.Requests, request => request.Path.EndsWith("/reply"));
+    }
+}

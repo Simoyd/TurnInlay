@@ -63,6 +63,11 @@ public sealed partial class OpenCodeRuntimeSession
     private async Task<JsonObject> CommitContextRequestAsync(HttpMethod method, string path, object? body, CancellationToken token, long? maxResponseBytes = null)
     {
         token.ThrowIfCancellationRequested();
+        lock (_sync)
+        {
+            EnsureTransport();
+            if (_reconnecting) throw new InvalidOperationException("Native event baseline is being reconciled.");
+        }
         try
         {
             var response = await RequestAsync(method, path, body, _lifetime.Token, maxResponseBytes).ConfigureAwait(false);

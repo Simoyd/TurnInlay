@@ -6,6 +6,16 @@ Native V2 supersession: [the 2.2.5 clean-break decision](../decisions/2026-11-01
 
 > This is a source/API contract reference, not a guarantee that a feature is reliable, available, secure, or supported on a particular platform. The API is unstable and the project is a security-unaudited alpha. Consult `docs/reference/alpha-status-and-known-limitations.md` for functional status.
 
+### Current Native Lifecycle And Direct-Interaction Mapping
+
+The following native mappings supersede the older direct-path transport/persistence descriptions below; routed-child and expanded-history acceptance remain separately tracked in `current-state.md`.
+
+- Native acquisition uses `/api/event`. Only advanced `ExternalEndpoint` sessions reconnect automatically after classified transient stream loss, on the same route with the retained one-second cadence and a fresh subscribe-before-read authoritative baseline. Writes reject until reconciliation; malformed protocol/auth and owned built-in/managed streams fail closed. No mutation retry, polling, protocol fallback or durable event replay is provided.
+- `StartNewConversationAsync` drops the active session selection, pending interactions/history presentation and enabled autosave reference, but retains the initialized transport/shared lease. It creates no empty native session. The next content submission creates a session; an explicit `CreateSessionOnStart` still opts into eager initialization. The old native session's transcript, session rules and approval-history metadata remain with that old session, not as grants for the new conversation; `/new` is not native policy revocation or remote-session deletion.
+- Snapshots are schema-3 body-free references. Import and startup restoration attach the exact session only within the configured workspace and load current native authority. Autosave requires both host persistence opt-ins and an approved storage root; an explicit session ID wins over autosave. Legacy snapshots are rejected without a migration path.
+- Direct permissions use native session permission replies; `Always` appends session rules then replies `once`, never project-wide native `always`. Approval display history is native session metadata. Failed writes do not manufacture settled history, and replacing a pending interaction cannot let an old completion remove the replacement. Native Forms carry typed answers/cancellation. SSE convergence is event-driven; a response returning does not promise every later authoritative event has already arrived.
+- Native Undo stages `/api/session/{id}/revert/stage` with `messageID`; Redo deletes `/api/session/{id}/revert`. Fork uses `/api/session/{id}/fork` with optional `before`. Selected sources must be current user messages and malformed response identities fail closed. Sharing has no native route and rejects before HTTP. The existing Retry affordance is available only on the last failed/interrupted user turn when no execution/input is active; dispatch does not imply a successful retry outcome.
+
 ## Core Rule
 Host apps should be able to consume one black-box control without needing raw OpenCode runtime objects or a directly managed session object for the normal embedding path.
 

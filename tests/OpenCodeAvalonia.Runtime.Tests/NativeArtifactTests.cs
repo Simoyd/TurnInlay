@@ -1,13 +1,194 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
+using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace OpenCodeAvalonia.Runtime.Tests;
 
 public sealed class NativeArtifactTests
 {
+    [Fact, Trait("Speed", "Slow"), Trait("Risk", "RuntimeSidecar")]
+    public async Task NativeArtifactDirectPermissionsFormsAndActionsUseNativeAuthority()
+    {
+        Assert.False(string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT")));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var root = Path.Combine(Path.GetTempPath(), "oca-native-direct-" + Guid.NewGuid().ToString("N"));
+        var workspace = Directory.CreateDirectory(Path.Combine(root, "workspace")).FullName;
+        var profile = Directory.CreateDirectory(Path.Combine(root, "profile")).FullName;
+        try
+        {
+            var leases = new RecordingLeaseProvider();
+            await using var session = new OpenCodeRuntimeSession(new()
+            {
+                WorkspacePath = workspace, PrivateSidecarStateRoot = profile, CreateSessionOnStart = true,
+                RestoreLatestAutosaveOnStart = false, PureMode = true,
+            }, null, sidecarLeaseProvider: leases);
+            await session.InitializeAsync(deadline.Token);
+            using var client = new HttpClient { BaseAddress = leases.Leases[0].Endpoint };
+            OpenCodeSidecarConnectionSecurity.ApplyAuthorization(client, leases.Leases[0].Credentials);
+            var path = "/api/session/" + session.SessionId;
+            async Task<JsonNode?> Send(HttpMethod method, string route, object? body = null)
+            {
+                using var request = new HttpRequestMessage(method, route) { Content = body is null ? null : JsonContent.Create(body) };
+                using var response = await client.SendAsync(request, deadline.Token);
+                Assert.True(response.IsSuccessStatusCode, $"Native fixture request failed: {method} {route} ({(int)response.StatusCode})");
+                return response.StatusCode == HttpStatusCode.NoContent ? null : JsonNode.Parse(await response.Content.ReadAsStringAsync(deadline.Token));
+            }
+            await Send(HttpMethod.Patch, path, new { permissions = new[] { new { action = "fixture_action", resource = "*", effect = "ask" } } });
+            foreach (var reply in new[] { OpenCodeApprovalReply.Once, OpenCodeApprovalReply.Reject, OpenCodeApprovalReply.Always })
+            {
+                var id = "per_" + reply.ToString().ToLowerInvariant();
+                await UntilAsync(session, () => session.PendingApproval?.RequestId == id, async () =>
+                {
+                    var created = await Send(HttpMethod.Post, path + "/permission", new { id, action = "fixture_action", resources = new[] { "fixture-resource" }, save = new[] { "fixture-resource" } });
+                    Assert.Equal("ask", created!["data"]!["effect"]!.GetValue<string>());
+                }, deadline.Token);
+                await session.RespondToApprovalAsync(new(id, reply), deadline.Token);
+                Assert.Null(session.PendingApproval);
+                Assert.Equal(reply, session.ApprovalHistory.Single(record => record.RequestId == id).Reply);
+                await Assert.ThrowsAsync<InvalidOperationException>(() => session.RespondToApprovalAsync(new(id, reply), deadline.Token));
+            }
+            var info = await Send(HttpMethod.Get, path);
+            Assert.Contains(info!["data"]!["permissions"]!.AsArray(), rule => rule!["effect"]!.GetValue<string>() == "allow" && rule["resource"]!.GetValue<string>() == "fixture-resource");
+            // A different session at the same project retains ask: no project-wide Always grant.
+            var siblingId = OpenCodeRuntimeSession.CreateId("ses_");
+            await Send(HttpMethod.Post, "/api/session", new { id = siblingId, location = new { directory = workspace }, permissions = new[] { new { action = "fixture_action", resource = "*", effect = "ask" } } });
+            var siblingPermission = await Send(HttpMethod.Post, "/api/session/" + siblingId + "/permission", new { id = "per_sibling", action = "fixture_action", resources = new[] { "fixture-resource" } });
+            Assert.Equal("ask", siblingPermission!["data"]!["effect"]!.GetValue<string>());
+            await Send(HttpMethod.Post, "/api/session/" + siblingId + "/permission/per_sibling/reply", new { decision = "reject" });
+
+            foreach (var cancel in new[] { false, true })
+            {
+                var id = cancel ? "frm_cancel" : "frm_answer";
+                await UntilAsync(session, () => session.PendingQuestion?.RequestId == id, async () =>
+                    await Send(HttpMethod.Post, path + "/form", new { id, title = "Fixture form", fields = new[] { new { key = "choice", type = "string", required = true,
+                        options = new[] { new { value = "native-value", label = "Display value" } } } } }), deadline.Token);
+                if (cancel) await session.RejectQuestionAsync(id, deadline.Token);
+                else await session.RespondToQuestionAsync(new(id, [["Display value"]]), deadline.Token);
+                var detail = await Send(HttpMethod.Get, path + "/form/" + id);
+                Assert.Equal(cancel ? "cancelled" : "answered", detail!["data"]!["state"]!["status"]!.GetValue<string>());
+                if (!cancel) Assert.Equal("native-value", detail["data"]!["state"]!["answer"]!["choice"]!.GetValue<string>());
+                Assert.Null(session.PendingQuestion);
+            }
+            await session.AppendVisibleContextAsync(new("source for actions"), deadline.Token);
+            var source = session.Messages.Single(message => message.Role == OpenCodeMessageRole.User).Id;
+            var fork = await session.ExecuteRuntimeActionAsync(new OpenCodeRuntimeActionInvocation(OpenCodeRuntimeActionKind.Fork) { SourceMessageId = source }, deadline.Token);
+            Assert.NotNull(fork.SessionReference);
+            Assert.NotEqual(session.SessionId, fork.SessionReference.SessionId);
+            await UntilAsync(session, () => !Texts(session.Messages).Contains("source for actions"), async () =>
+                await session.ExecuteRuntimeActionAsync(new OpenCodeRuntimeActionInvocation(OpenCodeRuntimeActionKind.Undo) { SourceMessageId = source }, deadline.Token), deadline.Token);
+            await UntilAsync(session, () => Texts(session.Messages).Contains("source for actions"), async () =>
+                await session.ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Redo, deadline.Token), deadline.Token);
+            Assert.Contains("source for actions", Texts(session.Messages));
+            await UntilAsync(session, () => session.Messages.SelectMany(message => message.Parts.OfType<OpenCodeToolMessagePart>()).Any(tool => tool.Summary?.Contains("native-shell-fixture", StringComparison.Ordinal) == true),
+                () => session.ExecuteShellCommandAsync(new("printf native-shell-fixture"), deadline.Token), deadline.Token);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact, Trait("Speed", "Slow"), Trait("Risk", "RuntimeSidecar")]
+    public async Task NativeArtifactHeldStopFollowupSuccessorAndLazyResetShareProcess()
+    {
+        Assert.False(string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT")));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var root = Path.Combine(Path.GetTempPath(), "oca-native-stop-" + Guid.NewGuid().ToString("N"));
+        var workspace = Directory.CreateDirectory(Path.Combine(root, "workspace")).FullName;
+        var otherWorkspace = Directory.CreateDirectory(Path.Combine(root, "other")).FullName;
+        var profile = Directory.CreateDirectory(Path.Combine(root, "profile")).FullName;
+        await using var provider = new ScriptedNativeProvider();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var held = 0;
+        provider.BeforeReply = async (body, token) =>
+        {
+            if (body.Contains("held fixture prompt", StringComparison.Ordinal) && !body.Contains("Reply with only the title.", StringComparison.Ordinal)
+                && Interlocked.CompareExchange(ref held, 1, 0) == 0)
+            {
+                entered.TrySetResult();
+                await release.Task.WaitAsync(token);
+            }
+        };
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(profile, "config"));
+            await File.WriteAllTextAsync(Path.Combine(profile, "config", "opencode.json"), JsonSerializer.Serialize(new
+            {
+                model = "native-fixture/probe-model",
+                providers = new Dictionary<string, object> { ["native-fixture"] = new
+                {
+                    name = "Native fixture", package = "@opencode/ai/providers/openai-compatible",
+                    settings = new { apiKey = "fixture-only", baseURL = provider.Url + "v1" },
+                    models = new Dictionary<string, object> { ["probe-model"] = new { name = "Probe", limit = new { context = 64000, output = 4096 } } },
+                } },
+            }), deadline.Token);
+            var leases = new RecordingLeaseProvider();
+            OpenCodeRuntimeSession Create(string directory) => new(new()
+            {
+                WorkspacePath = directory, PrivateSidecarStateRoot = profile, CreateSessionOnStart = false,
+                RestoreLatestAutosaveOnStart = false, PureMode = true, PreferredModel = new("native-fixture", "probe-model"),
+            }, null, sidecarLeaseProvider: leases);
+            var starts = OpenCodeSharedSidecarLeaseManager.Shared.StartedProcessCount;
+            await using var session = Create(workspace);
+            await using var sibling = Create(workspace);
+            await using var other = Create(otherWorkspace);
+            await session.InitializeAsync(deadline.Token);
+            await sibling.InitializeAsync(deadline.Token);
+            await other.InitializeAsync(deadline.Token);
+            Assert.Equal(starts + 1, OpenCodeSharedSidecarLeaseManager.Shared.StartedProcessCount);
+            Assert.All(leases.Leases, lease => Assert.Same(leases.Leases[0].GlobalEventHub, lease.GlobalEventHub));
+            Assert.Empty(session.SessionId);
+            await session.SubmitAsync("held fixture prompt", deadline.Token);
+            await entered.Task.WaitAsync(deadline.Token);
+            await UntilAsync(session, () => session.PendingInputs.Count == 2, async () =>
+            {
+                await session.SubmitActiveRunPromptAsync(new("same followup", []) { Delivery = OpenCodePromptDelivery.Queue }, deadline.Token);
+                await session.SubmitActiveRunPromptAsync(new("same followup", []) { Delivery = OpenCodePromptDelivery.Queue }, deadline.Token);
+            }, deadline.Token);
+            Assert.Equal(2, session.PendingInputs.Select(input => input.Id).Distinct().Count());
+            await UntilAsync(session, () => session.State == OpenCodeSessionState.Ready && session.PendingInputs.Count == 0,
+                () => session.CancelAsync(deadline.Token), deadline.Token);
+            Assert.DoesNotContain("native fixture reply", Texts(session.Messages));
+            Assert.DoesNotContain("same followup", Texts(session.Messages));
+            Assert.Single(session.Messages.Where(message => message.AvailableActions.HasFlag(OpenCodeMessageActionAvailability.Retry)));
+            release.TrySetResult();
+            await UntilAsync(session, () => session.State == OpenCodeSessionState.Ready && Texts(session.Messages).Contains("native fixture reply"),
+                () => session.SubmitAsync("independent successor", deadline.Token), deadline.Token);
+            var oldId = session.SessionId;
+            await session.StartNewConversationAsync(deadline.Token);
+            Assert.Empty(session.SessionId);
+            Assert.Empty(session.Messages);
+            Assert.Single(await sibling.ListSessionsAsync(cancellationToken: deadline.Token));
+            Assert.Empty(await other.ListSessionsAsync(cancellationToken: deadline.Token));
+            await UntilAsync(session, () => session.State == OpenCodeSessionState.Ready && Texts(session.Messages).Contains("native fixture reply"),
+                () => session.SubmitAsync("first actual submission after reset", deadline.Token), deadline.Token);
+            Assert.NotEqual(oldId, session.SessionId);
+            Assert.DoesNotContain(session.Messages, message => message.AvailableActions.HasFlag(OpenCodeMessageActionAvailability.Retry));
+            Assert.Equal(2, (await sibling.ListSessionsAsync(cancellationToken: deadline.Token)).Count);
+            await session.DisposeAsync();
+            await UntilAsync(sibling, () => sibling.State == OpenCodeSessionState.Ready && Texts(sibling.Messages).Contains("native fixture reply"),
+                () => sibling.SubmitAsync("sibling survives", deadline.Token), deadline.Token);
+            Assert.NotEqual(oldId, sibling.SessionId);
+            Assert.Equal(starts + 1, OpenCodeSharedSidecarLeaseManager.Shared.StartedProcessCount);
+            Assert.Empty(other.Messages);
+            Assert.Empty(other.SessionId);
+        }
+        finally { release.TrySetResult(); Directory.Delete(root, recursive: true); }
+    }
+
+    private sealed class RecordingLeaseProvider : IOpenCodeSidecarLeaseProvider
+    {
+        public List<OpenCodeSidecarLease> Leases { get; } = [];
+        public async Task<OpenCodeSidecarLease> AcquireAsync(OpenCodeSidecarLeaseRequest request, CancellationToken token)
+        {
+            var lease = await OpenCodeSharedSidecarLeaseManager.Shared.AcquireAsync(request, token);
+            Leases.Add(lease);
+            return lease;
+        }
+    }
+
     [Fact, Trait("Speed", "Slow"), Trait("Risk", "RuntimeSidecar")]
     public async Task NativeArtifactCreatesStreamsContextAndRecallsCompactedHistory()
     {
@@ -54,8 +235,19 @@ public sealed class NativeArtifactTests
             Assert.Contains(Texts(session.Messages), t => t == "visible fixture context");
             Assert.Equal(before, provider.Bodies.Count);
             // Absent optional label must be omitted, not serialized as null (native schema rejects null).
+            await session.StageContextAsync(new("private replaced fixture context") { Id = "replace" }, deadline.Token);
+            await session.StageContextAsync(new("private replacement fixture context") { Id = "replace" }, deadline.Token);
+            Assert.Equal(1, session.StagedContextStatus.Count);
+            await session.StageContextAsync(new("private other fixture context") { Id = "other" }, deadline.Token);
+            Assert.Equal(2, session.StagedContextStatus.Count);
+            await session.ClearStagedContextAsync("replace", deadline.Token);
+            Assert.Equal(1, session.StagedContextStatus.Count);
+            await session.ClearStagedContextAsync(cancellationToken: deadline.Token);
+            Assert.Equal(0, session.StagedContextStatus.Count);
             await session.StageContextAsync(new("private staged fixture context") { Id = "fixture-stage" }, deadline.Token);
             Assert.Equal(1, session.StagedContextStatus.Count);
+            Assert.DoesNotContain("private staged fixture context", JsonSerializer.Serialize(await session.ExportSnapshotAsync(deadline.Token)));
+            Assert.DoesNotContain("private staged fixture context", JsonSerializer.Serialize(session.ExportDiagnosticSnapshot(includeRawPayload: true)));
             await UntilAsync(session, () => session.State == OpenCodeSessionState.Ready && Texts(session.Messages).Contains("native fixture reply"),
                 () => session.SubmitAsync("native fixture prompt", deadline.Token), deadline.Token);
             Assert.Contains(provider.Bodies, body => body.Contains("private staged fixture context", StringComparison.Ordinal));
@@ -96,6 +288,7 @@ public sealed class NativeArtifactTests
                 RestoreLatestAutosaveOnStart = false, PureMode = true,
             });
             await attached.InitializeAsync(deadline.Token);
+            await attached.ImportSnapshotAsync(snapshot, deadline.Token);
             Assert.Equal(session.SessionId, attached.SessionId);
             Assert.Contains("second native fixture prompt", Texts(attached.Messages));
             Assert.Equal(session.TranscriptBaseline.Regions, attached.TranscriptBaseline.Regions);
@@ -134,6 +327,7 @@ internal sealed class ScriptedNativeProvider : IAsyncDisposable
     private readonly Task _loop;
     public string Url { get; }
     public ConcurrentQueue<string> Bodies { get; } = new();
+    public Func<string, CancellationToken, Task>? BeforeReply { get; set; }
     public ScriptedNativeProvider()
     {
         using var port = new TcpListener(IPAddress.Loopback, 0);
@@ -156,6 +350,7 @@ internal sealed class ScriptedNativeProvider : IAsyncDisposable
                     using var reader = new StreamReader(context.Request.InputStream);
                     var body = await reader.ReadToEndAsync(_lifetime.Token);
                     Bodies.Enqueue(body);
+                    if (BeforeReply is { } beforeReply) await beforeReply(body, _lifetime.Token);
                     using var document = JsonDocument.Parse(body);
                     var streaming = document.RootElement.TryGetProperty("stream", out var stream) && stream.GetBoolean();
                     var text = body.Contains("You MUST use this format for your response", StringComparison.Ordinal)
@@ -168,6 +363,7 @@ internal sealed class ScriptedNativeProvider : IAsyncDisposable
                     context.Response.ContentType = streaming ? "text/event-stream" : "application/json";
                     await context.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes(data), _lifetime.Token);
                 }
+                catch (Exception error) when (error is HttpListenerException or IOException) { /* A cancelled provider request closes its response. */ }
                 finally { context.Response.Close(); }
             }
         }

@@ -111,10 +111,11 @@ internal sealed class OpenCodeNativeSessionState
     public void AskPermission(JsonObject request)
     {
         var id = String(request, "id")!;
+        if (JsonNode.DeepEquals(Permissions.GetValueOrDefault(id), request)) return;
         Permissions[id] = Copy(request);
         var core = NormalizePermission(request);
-        ApprovalHistory.TryAdd(id, new(id, core.SessionId, core.Permission, core.Patterns, core.ToolCallId,
-            core.MessageId, OpenCodeApprovalRecordStatus.Pending, DateTimeOffset.UtcNow));
+        ApprovalHistory[id] = new(id, core.SessionId, core.Permission, core.Patterns, core.ToolCallId,
+            core.MessageId, OpenCodeApprovalRecordStatus.Pending, DateTimeOffset.UtcNow);
     }
 
     public void ResolvePermission(string id, string reply)
@@ -399,8 +400,19 @@ internal sealed class OpenCodeNativeSessionState
 
     public IEnumerable<JsonObject> OrderedMessages() => Messages.Values.OrderBy(m => Number(m, "seq") ?? long.MaxValue);
 
-    public IReadOnlyList<OpenCodeMessage> ProjectMessages() => OrderedMessages()
-        .Select(NormalizeMessage).ToArray();
+    public IReadOnlyList<OpenCodeMessage> ProjectMessages()
+    {
+        var ordered = OrderedMessages().ToArray();
+        var user = Array.FindLastIndex(ordered, message => String(message, "type") == "user");
+        var idle = Array.FindLastIndex(ordered, message => String(message, "type") == "idle");
+        var retry = !Running && Inbox.Count == 0 && user >= 0 && idle > user
+            && String(ordered[idle], "outcome") is "failed" or "interrupted";
+        return ordered.Select((message, index) =>
+        {
+            var normalized = NormalizeMessage(message);
+            return retry && index == user ? normalized with { AvailableActions = normalized.AvailableActions | OpenCodeMessageActionAvailability.Retry } : normalized;
+        }).ToArray();
+    }
 
     public IReadOnlyList<OpenCodePendingInput> ProjectPendingInputs()
     {
