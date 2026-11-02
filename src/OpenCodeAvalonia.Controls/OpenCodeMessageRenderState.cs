@@ -233,34 +233,6 @@ internal sealed class OpenCodeMessageRenderState
                 null);
         }
 
-        if (OpenCodeTerminalBoundedTranscriptProjector.IsContinuationMessage(message))
-        {
-            return new OpenCodeMessageRenderState(
-                fingerprint,
-                nameof(OpenCodeMessageRole.Assistant),
-                string.Empty,
-                false,
-                Array.Empty<string>(),
-                Array.Empty<OpenCodeTextBlockViewItem>(),
-                [OpenCodeTranscriptBlockViewItem.CreatePassiveContinuation(
-                    message.Id,
-                    OpenCodeTerminalBoundedTranscriptProjector.ContinuationText)],
-                Array.Empty<string>(),
-                Array.Empty<OpenCodeToolDetailViewItem>(),
-                Array.Empty<OpenCodeCompactionMarkerViewItem>(),
-                Array.Empty<OpenCodeSessionReference>(),
-                Array.Empty<OpenCodeExternalTargetViewItem>(),
-                Array.Empty<OpenCodeDiagnosticViewItem>(),
-                OpenCodeMessageActionAvailability.None,
-                string.Empty,
-                null,
-                false,
-                false,
-                false,
-                false,
-                null);
-        }
-
         var visualMessageId = message.Id;
         var segment = message.Parts.OfType<OpenCodeRetrySegmentMessagePart>().FirstOrDefault();
         var source = segment?.Source ?? message;

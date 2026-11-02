@@ -1,5 +1,4 @@
 using OpenCodeAvalonia.Core;
-using OpenCodeAvalonia.Runtime;
 
 namespace OpenCodeAvalonia.Controls;
 
@@ -57,7 +56,7 @@ internal sealed partial class OpenCodeControlViewModel
         for (var index = 0; index < rows.Count; index++)
         {
             var row = rows[index];
-            if (groupWorkingByPrompt && OpenCodeTerminalBoundedTranscriptProjector.IsRealPrompt(row))
+            if (groupWorkingByPrompt && IsRealPrompt(row))
             {
                 promptStableId = row.StableId;
             }
@@ -86,7 +85,7 @@ internal sealed partial class OpenCodeControlViewModel
                 : row.SourceMessageId ?? row.StableId;
             if (string.IsNullOrWhiteSpace(ownerId)
                 || groupWorkingByPrompt
-                && !OpenCodeTerminalBoundedTranscriptProjector.HasVisibleWork(row.Message))
+                && !HasVisibleWork(row.Message))
             {
                 projected.Add(row.Message with { Id = row.StableId });
                 continue;
@@ -97,7 +96,7 @@ internal sealed partial class OpenCodeControlViewModel
                    && rows[index + 1] is { Kind: OpenCodeTranscriptSemanticRowKind.Working } next
                    && !HasProviderNotice(next.Message)
                    && (groupWorkingByPrompt
-                       ? OpenCodeTerminalBoundedTranscriptProjector.HasVisibleWork(next.Message)
+                        ? HasVisibleWork(next.Message)
                        : string.Equals(next.SourceMessageId ?? next.StableId, ownerId, StringComparison.Ordinal)))
             {
                 children.Add(next.Message);
@@ -115,6 +114,24 @@ internal sealed partial class OpenCodeControlViewModel
 
     private static bool HasProviderNotice(OpenCodeMessage message) =>
         message.Metadata.Failure is not null || message.Parts.OfType<OpenCodeRetryMessagePart>().Any();
+
+    // Presentation predicates belong to the semantic-row consumer, not a wire-protocol projector.
+    private static bool IsRealPrompt(OpenCodeTranscriptSemanticRow row) =>
+        row.Kind == OpenCodeTranscriptSemanticRowKind.Ordinary
+        && row.Message.Role == OpenCodeMessageRole.User
+        && !row.Message.HasCompactionMarker
+        && (row.Message.Parts.OfType<OpenCodeFileMessagePart>().Any()
+            || row.Message.Parts.OfType<OpenCodeTextMessagePart>().Any(part =>
+                !string.IsNullOrWhiteSpace(part.Text) && !part.IsSynthetic && !part.IsCompactionContinue && !part.IsCompactionReplay
+                && (!part.Metadata.TryGetValue("source", out var source) || source != "host_visible_context")));
+
+    private static bool HasVisibleWork(OpenCodeMessage message) => message.Parts.Any(part => part switch
+    {
+        OpenCodeTextMessagePart text => !string.IsNullOrWhiteSpace(text.Text),
+        OpenCodeReasoningMessagePart reasoning => !string.IsNullOrWhiteSpace(reasoning.Text),
+        OpenCodeToolMessagePart or OpenCodeChildSessionMessagePart or OpenCodeFileMessagePart or OpenCodeCompactionMessagePart => true,
+        _ => false,
+    });
 
     internal static IEnumerable<OpenCodeMessage> ProjectRetryAttempts(OpenCodeMessage message)
     {
@@ -176,14 +193,14 @@ internal sealed partial class OpenCodeControlViewModel
         string? promptStableId = null;
         foreach (var row in rows)
         {
-            if (OpenCodeTerminalBoundedTranscriptProjector.IsRealPrompt(row))
+            if (IsRealPrompt(row))
             {
                 promptStableId = row.StableId;
             }
 
             if (row.Kind == OpenCodeTranscriptSemanticRowKind.Working
                 && promptStableId is not null
-                && OpenCodeTerminalBoundedTranscriptProjector.HasVisibleWork(row.Message))
+                && HasVisibleWork(row.Message))
             {
                 AddProjectionOwner(owners, promptStableId);
                 AddProjectionOwner(owners, row.StableId);

@@ -847,7 +847,7 @@ public sealed record OpenCodeSessionSnapshot(
     IReadOnlyList<OpenCodeSnapshotNotice> RestoreNotices,
     string? Title = null)
 {
-    public const int CurrentSchemaVersion = 2;
+    public const int CurrentSchemaVersion = 3;
 
     public OpenCodeTranscriptPresentationState? TranscriptPresentationState { get; init; }
 }
@@ -1281,6 +1281,8 @@ public sealed record OpenCodePromptAgentMentionPart(string AgentName, string Sou
 
 public sealed record OpenCodePromptSubmission(string Text, IReadOnlyList<OpenCodePromptAttachment> Attachments)
 {
+    public OpenCodePromptDelivery Delivery { get; init; } = OpenCodePromptDelivery.Steer;
+
     public IReadOnlyList<OpenCodePromptPart> Parts { get; init; } = Array.Empty<OpenCodePromptPart>();
 
     public string? Agent { get; init; }
@@ -1292,6 +1294,20 @@ public sealed record OpenCodePromptSubmission(string Text, IReadOnlyList<OpenCod
     public bool HasContent => !string.IsNullOrWhiteSpace(Text)
                               || Attachments is { Count: > 0 }
                               || Parts is { Count: > 0 };
+}
+
+public enum OpenCodePromptDelivery { Steer, Queue }
+
+public enum OpenCodePendingInputStatus { Starting, Steering, Stranded, Queued }
+
+public sealed record OpenCodePendingInput(string Id, OpenCodePromptDelivery Delivery, OpenCodePendingInputStatus Status, string Kind);
+
+[EditorBrowsable(EditorBrowsableState.Advanced)]
+public interface IOpenCodePendingInputSession
+{
+    IReadOnlyList<OpenCodePendingInput> PendingInputs { get; }
+    Task CancelPendingInputAsync(string id, CancellationToken cancellationToken = default);
+    Task SetPendingInputDeliveryAsync(string id, OpenCodePromptDelivery delivery, CancellationToken cancellationToken = default);
 }
 
 [EditorBrowsable(EditorBrowsableState.Advanced)]

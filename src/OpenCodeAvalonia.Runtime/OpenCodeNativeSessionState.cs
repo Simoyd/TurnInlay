@@ -1,0 +1,386 @@
+using System.Text.Json.Nodes;
+using OpenCodeAvalonia.Core;
+using static OpenCodeAvalonia.Runtime.NativeJson;
+
+namespace OpenCodeAvalonia.Runtime;
+
+// Mutated only under the RuntimeSession state gate. Native data stays native until projection to Core.
+internal sealed class OpenCodeNativeSessionState
+{
+    public JsonObject Info { get; set; } = new();
+    public Dictionary<string, JsonObject> Messages { get; } = new(StringComparer.Ordinal);
+    public Dictionary<string, JsonObject> Inbox { get; } = new(StringComparer.Ordinal);
+    public Dictionary<string, JsonObject> Permissions { get; } = new(StringComparer.Ordinal);
+    public Dictionary<string, JsonObject> Forms { get; } = new(StringComparer.Ordinal);
+    public HashSet<string> SettledInbox { get; } = new(StringComparer.Ordinal);
+    public Dictionary<string, OpenCodeApprovalHistoryRecord> ApprovalHistory { get; } = new(StringComparer.Ordinal);
+    private readonly HashSet<JsonObject> _completeText = [];
+    private readonly HashSet<JsonObject> _completeToolInput = [];
+    private string? _compactionId;
+    public bool Running { get; set; }
+    public string? LastError { get; set; }
+    public string? RevertMessageId => String(Info["revert"], "messageID");
+
+    public void MarkBaselineText()
+    {
+        foreach (var message in Messages.Values)
+        foreach (var part in Objects(message["content"]))
+        {
+            if (String(part, "type") is "text" or "reasoning" && !string.IsNullOrEmpty(String(part, "text"))) _completeText.Add(part);
+            if (String(part, "type") == "tool" && !string.IsNullOrEmpty(String(part["state"], "input"))) _completeToolInput.Add(part);
+        }
+    }
+
+    public void Admit(JsonObject item)
+    {
+        var id = String(item, "id")!;
+        if (SettledInbox.Contains(id)) return;
+        Inbox[id] = Copy(item);
+        if (String(item, "type") is not ("user" or "synthetic")) return;
+        var message = Copy(item["payload"]!);
+        message["id"] = id;
+        message["type"] = String(item, "type");
+        message["time"] = item["time"]?.DeepClone();
+        Messages[id] = message;
+    }
+
+    public void AskPermission(JsonObject request)
+    {
+        var id = String(request, "id")!;
+        Permissions[id] = Copy(request);
+        var core = NormalizePermission(request);
+        ApprovalHistory.TryAdd(id, new(id, core.SessionId, core.Permission, core.Patterns, core.ToolCallId,
+            core.MessageId, OpenCodeApprovalRecordStatus.Pending, DateTimeOffset.UtcNow));
+    }
+
+    public void ResolvePermission(string id, string reply)
+    {
+        Permissions.Remove(id);
+        if (!ApprovalHistory.TryGetValue(id, out var record)) return;
+        // A delayed native 'once' echo must not erase the session-local Always decision.
+        if (record.Reply == OpenCodeApprovalReply.Always && reply == "once") return;
+        var decision = reply switch { "always" => OpenCodeApprovalReply.Always, "reject" => OpenCodeApprovalReply.Reject, _ => OpenCodeApprovalReply.Once };
+        ApprovalHistory[id] = record with
+        {
+            Reply = decision, ResolvedAtUtc = DateTimeOffset.UtcNow,
+            Status = decision switch { OpenCodeApprovalReply.Always => OpenCodeApprovalRecordStatus.AlwaysAllowed,
+                OpenCodeApprovalReply.Reject => OpenCodeApprovalRecordStatus.Rejected, _ => OpenCodeApprovalRecordStatus.AllowedOnce },
+        };
+    }
+
+    public void Apply(JsonObject envelope, bool baselineOverlap = false)
+    {
+        var type = String(envelope, "type")!;
+        var data = (JsonObject)envelope["data"]!;
+        var created = Number(envelope, "created") ?? 0;
+        var eventId = String(envelope, "id") ?? throw new InvalidDataException("Native event ID missing.");
+        var messageId = eventId.StartsWith("evt_", StringComparison.Ordinal) ? "msg_" + eventId[4..] : eventId;
+        JsonObject NewMessage(string kind, string? id = null) => new()
+        {
+            ["id"] = id ?? messageId, ["type"] = kind, ["time"] = new JsonObject { ["created"] = created },
+        };
+        switch (type)
+        {
+            case "session.renamed": Info["title"] = data["title"]?.DeepClone(); return;
+            case "session.metadata.updated": Info["metadata"] = data["metadata"]?.DeepClone(); return;
+            case "session.permissions": Info["permissions"] = data["permissions"]?.DeepClone(); return;
+            case "session.agent.selected":
+            case "session.model.selected":
+                var field = type == "session.agent.selected" ? "agent" : "model";
+                Info[field] = data[field]?.DeepClone();
+                var selected = NewMessage(field + "-switched");
+                selected[field] = data[field]?.DeepClone();
+                Messages.TryAdd(messageId, selected);
+                return;
+            case "session.moved":
+                Info["location"] = data["location"]?.DeepClone();
+                return;
+            case "session.deleted": throw new InvalidOperationException("The active native session was deleted.");
+            case "location.shutdown": throw new IOException("The native location shut down; reattach before continuing.");
+            case "session.inbox.enqueued":
+                var item = Copy(data["item"]!);
+                item["id"] = String(data, "inboxID");
+                item["sessionID"] = String(data, "sessionID");
+                item["time"] = new JsonObject { ["created"] = created };
+                Admit(item);
+                return;
+            case "session.inbox.delivered":
+            case "session.inbox.cancelled":
+                var inboxId = String(data, "inboxID")!;
+                SettledInbox.Add(inboxId);
+                Inbox.Remove(inboxId);
+                if (type.EndsWith("cancelled", StringComparison.Ordinal)) Messages.Remove(inboxId);
+                else if (Messages.TryGetValue(inboxId, out var delivered)) delivered["time"] = new JsonObject { ["created"] = created };
+                return;
+            case "session.inbox.delivery.changed":
+                if (Inbox.TryGetValue(String(data, "inboxID")!, out var pending)) pending["delivery"] = data["delivery"]?.DeepClone();
+                return;
+            case "permission.asked": AskPermission(data); return;
+            case "permission.replied": ResolvePermission(String(data, "requestID")!, String(data, "reply")!); return;
+            case "form.created":
+                var form = (JsonObject)data["form"]!;
+                Forms[String(form, "id")!] = Copy(form);
+                return;
+            case "form.replied":
+            case "form.cancelled": Forms.Remove(String(data, "id")!); return;
+            case "session.execution.started": Running = true; LastError = null; return;
+            case "session.execution.succeeded":
+            case "session.execution.failed":
+            case "session.execution.interrupted":
+                Running = false;
+                foreach (var current in Messages.Values.Where(m => String(m, "type") == "assistant")) current.Remove("retry");
+                if (type.EndsWith("failed", StringComparison.Ordinal)) LastError = Error(data["error"]);
+                if (String(data, "reason") == "shutdown") return;
+                var idle = NewMessage("idle");
+                idle["outcome"] = type.Split('.')[2];
+                idle["error"] = data["error"]?.DeepClone();
+                Messages.TryAdd(messageId, idle);
+                Info["outcome"] = idle["outcome"]?.DeepClone();
+                return;
+            case "session.revert.staged": Info["revert"] = data["revert"]?.DeepClone(); return;
+            case "session.revert.cleared": Info.Remove("revert"); return;
+            case "session.revert.committed":
+                Info.Remove("revert");
+                var boundary = String(data, "to")!;
+                foreach (var id in Messages.Keys.Where(id => string.CompareOrdinal(id, boundary) >= 0).ToArray()) Messages.Remove(id);
+                foreach (var id in Inbox.Keys.Where(id => string.CompareOrdinal(id, boundary) >= 0).ToArray()) { Inbox.Remove(id); SettledInbox.Add(id); }
+                return;
+            case "session.synthetic":
+            case "session.instructions.updated":
+            case "session.skill.activated":
+                if (String(data, "text") is not { } text) return;
+                var system = NewMessage(type == "session.synthetic" ? "synthetic" : "system");
+                system["text"] = text;
+                Messages.TryAdd(messageId, system);
+                return;
+            case "session.shell.started":
+            case "session.shell.ended":
+                var shell = data["shell"]!;
+                var shellMessage = Messages.Values.LastOrDefault(m => String(m, "shellID") == String(shell, "id"));
+                if (shellMessage is null)
+                {
+                    shellMessage = NewMessage("shell");
+                    shellMessage["shellID"] = String(shell, "id");
+                    Messages[messageId] = shellMessage;
+                }
+                if (baselineOverlap && Number(shellMessage["time"], "completed") >= created) return;
+                shellMessage["command"] = shell["command"]?.DeepClone();
+                shellMessage["status"] = shell["status"]?.DeepClone();
+                if (type == "session.shell.ended")
+                {
+                    shellMessage["output"] = data["output"]?.DeepClone();
+                    shellMessage["exit"] = shell["exit"]?.DeepClone();
+                    shellMessage["time"]!["completed"] = created;
+                }
+                return;
+        }
+
+        if (type.StartsWith("session.compaction.", StringComparison.Ordinal))
+        {
+            var id = String(data, "inputID") ?? messageId;
+            var compact = Messages.GetValueOrDefault(id) ?? (_compactionId is null ? null : Messages.GetValueOrDefault(_compactionId))
+                ?? Messages.Values.LastOrDefault(m => String(m, "type") == "compaction" && (baselineOverlap || String(m, "status") == "running"));
+            if (type == "session.compaction.started")
+            {
+                if (String(data, "inputID") is { } input) { SettledInbox.Add(input); Inbox.Remove(input); }
+                if (compact is not null && baselineOverlap) { _compactionId = String(compact, "id"); return; }
+                compact = NewMessage("compaction", id);
+                compact["status"] = "running"; compact["reason"] = data["reason"]?.DeepClone(); compact["summary"] = "";
+                Messages[id] = compact;
+                _compactionId = id;
+            }
+            else if (type == "session.compaction.delta")
+            {
+                if (compact is not null && String(compact, "status") == "running") compact["summary"] = (String(compact, "summary") ?? "") + String(data, "text");
+            }
+            else
+            {
+                compact ??= NewMessage("compaction", id);
+                compact["status"] = type == "session.compaction.failed" ? "failed" : "completed";
+                foreach (var field in new[] { "reason", "error", "model", "cost", "tokens" }) compact[field] = data[field]?.DeepClone();
+                compact["summary"] = String(data, "text");
+                Messages[String(compact, "id")!] = compact;
+            }
+            return;
+        }
+
+        if (String(data, "assistantMessageID") is not { } assistantId) return;
+        if (!Messages.TryGetValue(assistantId, out var assistant))
+        {
+            assistant = NewMessage("assistant", assistantId);
+            assistant["content"] = new JsonArray();
+            Messages[assistantId] = assistant;
+        }
+        if (baselineOverlap && Number(assistant["time"], "completed") >= created) return;
+        var content = (JsonArray)assistant["content"]!;
+        if (type == "session.step.started")
+        {
+            assistant["agent"] = data["agent"]?.DeepClone(); assistant["model"] = data["model"]?.DeepClone();
+            if (!baselineOverlap || Number(assistant["time"], "created") < Number(data, "started"))
+            {
+                assistant.Remove("retry"); assistant.Remove("error"); assistant.Remove("finish");
+                assistant["time"] = new JsonObject { ["created"] = Number(data, "started") ?? created };
+            }
+            return;
+        }
+        if (type is "session.step.ended" or "session.step.failed" or "session.step.streamed")
+        {
+            assistant["time"]![type == "session.step.streamed" ? "streamed" : "completed"] = created;
+            if (type != "session.step.streamed")
+            {
+                foreach (var field in new[] { "finish", "error", "cost", "tokens" }) assistant[field] = data[field]?.DeepClone();
+                assistant.Remove("retry");
+            }
+            return;
+        }
+        if (type == "session.retry.scheduled")
+        {
+            assistant["retry"] = new JsonObject { ["attempt"] = data["attempt"]?.DeepClone(), ["at"] = data["at"]?.DeepClone(), ["error"] = data["error"]?.DeepClone() };
+            return;
+        }
+        if (type.StartsWith("session.text.", StringComparison.Ordinal) || type.StartsWith("session.reasoning.", StringComparison.Ordinal))
+        {
+            var kind = type.Split('.')[1];
+            var ordinal = (int)(Number(data, "ordinal") ?? 0);
+            // Ordinals are per fragment kind; the native content array interleaves kinds.
+            var part = Objects(content).Where(p => String(p, "type") == kind).ElementAtOrDefault(ordinal);
+            if (part is null)
+            {
+                part = new JsonObject { ["type"] = kind, ["text"] = "" };
+                if (kind == "reasoning") part["time"] = new JsonObject { ["created"] = created };
+                content.Add(part);
+            }
+            if (type.EndsWith(".delta", StringComparison.Ordinal))
+            {
+                // HTTP stores full text only at the durable end boundary, never ephemeral deltas.
+                if (!_completeText.Contains(part)) part["text"] = (String(part, "text") ?? "") + String(data, "delta");
+            }
+            else if (type.EndsWith(".ended", StringComparison.Ordinal))
+            {
+                part["text"] = String(data, "text");
+                _completeText.Add(part);
+                if (kind == "reasoning") part["time"]!["completed"] = created;
+            }
+            return;
+        }
+        if (!type.StartsWith("session.tool.", StringComparison.Ordinal)) return;
+        var toolId = String(data, "id")!;
+        var tool = Objects(content).LastOrDefault(p => String(p, "type") == "tool" && String(p, "id") == toolId);
+        if (tool is null)
+        {
+            tool = new JsonObject { ["type"] = "tool", ["id"] = toolId, ["name"] = String(data, "name"),
+                ["time"] = new JsonObject { ["created"] = created }, ["state"] = new JsonObject { ["status"] = "streaming", ["input"] = "" } };
+            content.Add(tool);
+        }
+        if (baselineOverlap && Number(tool["time"], "completed") >= created) return;
+        var state = (JsonObject)tool["state"]!;
+        switch (type)
+        {
+            case "session.tool.input.delta":
+                if (String(state, "status") == "streaming" && !_completeToolInput.Contains(tool)) state["input"] = (String(state, "input") ?? "") + String(data, "delta");
+                break;
+            case "session.tool.input.ended":
+                if (String(state, "status") == "streaming") state["input"] = String(data, "text");
+                _completeToolInput.Add(tool);
+                break;
+            case "session.tool.called":
+                if (baselineOverlap && String(state, "status") is "completed" or "error") break;
+                state["status"] = "running"; state["input"] = data["input"]?.DeepClone(); tool["time"]!["ran"] = created; break;
+            case "session.tool.progress": if (String(state, "status") == "running") state["metadata"] = data["metadata"]?.DeepClone(); break;
+            case "session.tool.success":
+            case "session.tool.failed":
+                state["status"] = type == "session.tool.success" ? "completed" : "error";
+                foreach (var field in new[] { "content", "error", "metadata" }) state[field] = data[field]?.DeepClone();
+                tool["time"]!["completed"] = created;
+                break;
+        }
+    }
+
+    public IReadOnlyList<OpenCodeMessage> ProjectMessages() => Messages.Values
+        .Where(m => RevertMessageId is null || string.CompareOrdinal(String(m, "id"), RevertMessageId) < 0)
+        .OrderBy(m => Number(m["time"], "created") ?? 0).ThenBy(m => String(m, "id"), StringComparer.Ordinal)
+        .Select(NormalizeMessage).ToArray();
+
+    public IReadOnlyList<OpenCodePendingInput> ProjectPendingInputs()
+    {
+        var ordered = Messages.Values.OrderBy(message => Number(message["time"], "created") ?? 0).ThenBy(message => String(message, "id"), StringComparer.Ordinal).ToArray();
+        var boundary = Array.FindLastIndex(ordered, message => String(message, "type") == "idle");
+        var idleTime = boundary < 0 ? (long?)null : Number(ordered[boundary]["time"], "created");
+        var deliveredInTurn = ordered.Skip(boundary + 1).Any(message => String(message, "type") == "user" && !Inbox.ContainsKey(String(message, "id")!));
+        return Inbox.Values.Select(item => new OpenCodePendingInput(String(item, "id")!,
+            String(item, "delivery") == "queue" ? OpenCodePromptDelivery.Queue : OpenCodePromptDelivery.Steer,
+            String(item, "delivery") == "queue" ? OpenCodePendingInputStatus.Queued
+                : Running ? deliveredInTurn ? OpenCodePendingInputStatus.Steering : OpenCodePendingInputStatus.Starting
+                : idleTime is not null && Number(item["time"], "created") <= idleTime ? OpenCodePendingInputStatus.Stranded : OpenCodePendingInputStatus.Starting,
+            String(item, "type")!)).ToArray();
+    }
+
+    public static OpenCodeApprovalRequest NormalizePermission(JsonObject request) => new(
+        String(request, "id")!, String(request, "sessionID")!, String(request, "action")!,
+        request["resources"] is JsonArray resources ? resources.Select(v => v!.GetValue<string>()).ToArray() : [],
+        String(request["source"], "id"), String(request["source"], "messageID"),
+        request["metadata"] is JsonObject metadata ? metadata.ToDictionary(p => p.Key, p => p.Value?.ToString() ?? "") : new Dictionary<string, string>());
+
+    public static OpenCodeMessage NormalizeMessage(JsonObject message)
+    {
+        var id = String(message, "id")!;
+        var type = String(message, "type");
+        var parts = new List<OpenCodeMessagePart>();
+        var role = type == "user" ? OpenCodeMessageRole.User : type == "assistant" ? OpenCodeMessageRole.Assistant : OpenCodeMessageRole.System;
+        if (type is "user" or "synthetic" or "system" or "skill")
+        {
+            if (String(message, "text") is { } text) parts.Add(new OpenCodeTextMessagePart(text, OpenCodeTextFormat.Markdown) { IsSynthetic = type != "user" });
+            foreach (var file in Objects(message["files"])) parts.Add(new OpenCodeFileMessagePart(
+                String(file, "uri") ?? $"data:{String(file, "mime")};base64,{String(file, "data")}", String(file, "mime") ?? "application/octet-stream", String(file, "name")));
+        }
+        foreach (var part in Objects(message["content"]))
+        {
+            switch (String(part, "type"))
+            {
+                case "text": parts.Add(new OpenCodeTextMessagePart(String(part, "text") ?? "", OpenCodeTextFormat.Markdown)); break;
+                case "reasoning": parts.Add(new OpenCodeReasoningMessagePart(String(part, "text") ?? "", OpenCodeTextFormat.Markdown)
+                    { StartedAt = Time(part["time"]), CompletedAt = Number(part["time"], "completed") is { } completed ? DateTimeOffset.FromUnixTimeMilliseconds(completed) : null }); break;
+                case "tool": parts.Add(NormalizeTool(part)); break;
+            }
+        }
+        if (message["retry"] is { } retry) parts.Add(new OpenCodeRetryMessagePart(id + ":retry", (int)(Number(retry, "attempt") ?? 1), null,
+            Failure(retry["error"])!, Number(retry, "at") is { } at ? DateTimeOffset.FromUnixTimeMilliseconds(at) : null, null, null));
+        if (type == "compaction")
+        {
+            parts.Add(new OpenCodeCompactionMessagePart(String(message, "reason") == "auto", false) { MarkerId = id });
+            if (String(message, "summary") is { Length: > 0 } summary) parts.Add(new OpenCodeTextMessagePart(summary, OpenCodeTextFormat.Markdown));
+        }
+        if (type == "shell") parts.Add(new OpenCodeToolMessagePart(String(message, "shellID") ?? id, "shell",
+            String(message, "status") == "running" ? OpenCodeToolStatus.Running : String(message, "status") == "exited" && Number(message, "exit") == 0 ? OpenCodeToolStatus.Completed : OpenCodeToolStatus.Error,
+            String(message, "command"), String(message["output"], "output"), null) { Input = String(message, "command") });
+        if (type is "agent-switched" or "model-switched") parts.Add(new OpenCodeTextMessagePart(type == "agent-switched"
+            ? $"Agent: {String(message, "agent")}" : $"Model: {Model(message["model"])}"));
+        var failure = Failure(message["error"]);
+        if (type == "idle" && String(message, "outcome") == "interrupted") failure = new("interrupted", "Execution interrupted.", true);
+        return new(id, role, Time(message["time"]), parts, new(Model(message["model"]), String(message, "agent"))
+        {
+            CompletedAt = Number(message["time"], "completed") is { } end ? DateTimeOffset.FromUnixTimeMilliseconds(end) : null,
+            FinishReason = String(message, "finish") ?? (type == "idle" ? String(message, "outcome") : null),
+            Failure = failure, IsSummaryMessage = type == "compaction",
+        }, [new("native.type", type ?? "unknown")], parts.Count > 0 ? OpenCodeMessageActionAvailability.Copy : OpenCodeMessageActionAvailability.None);
+    }
+
+    private static OpenCodeToolMessagePart NormalizeTool(JsonObject part)
+    {
+        var state = part["state"]!;
+        var metadata = state["metadata"];
+        var input = state["input"];
+        var status = String(state, "status") switch { "streaming" => OpenCodeToolStatus.Pending, "running" => OpenCodeToolStatus.Running,
+            "completed" => OpenCodeToolStatus.Completed, _ => OpenCodeToolStatus.Error };
+        var output = string.Join("\n", Objects(state["content"]).Where(p => String(p, "type") == "text").Select(p => String(p, "text")));
+        return new(String(part, "id")!, String(part, "name") ?? "tool", status, String(metadata, "title"), output,
+            state["error"] is null ? null : Error(state["error"]))
+        {
+            Input = input?.ToString(),
+            Details = metadata is JsonObject obj ? obj.ToDictionary(p => p.Key, p => p.Value?.ToString() ?? "") : new Dictionary<string, string>(),
+            PresentationFacts = new() { Description = String(input, "description"), Command = String(input, "command"),
+                FilePath = String(input, "filePath"), Path = String(input, "path"), Pattern = String(input, "pattern"),
+                Url = String(input, "url"), Query = String(input, "query"), Name = String(input, "name") },
+        };
+    }
+}
