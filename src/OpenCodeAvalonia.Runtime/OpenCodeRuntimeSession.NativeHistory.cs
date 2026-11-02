@@ -187,7 +187,19 @@ public sealed partial class OpenCodeRuntimeSession
 
     private void PublishTranscript()
     {
-        TranscriptBaseline = new(_native.Regions.Select(Descriptor).ToArray()) { CurrentRows = SemanticRows(Messages) };
+        var rows = SemanticRows(Messages);
+        // A provider step can finish while the native turn continues. Only persisted
+        // turn completion permits grouping; keep the suffix raw, including on reattach.
+        var completedThrough = _native.Messages.Values.Where(message => String(message, "type") == "idle")
+            .Max(message => Number(message, "seq"));
+        var lastFinal = Array.FindLastIndex(rows, row => row.Kind == OpenCodeTranscriptSemanticRowKind.Final
+            && Number(_native.Messages.GetValueOrDefault(row.Message.Id), "seq") < completedThrough);
+        for (var index = lastFinal + 1; index < rows.Length; index++)
+        {
+            if (rows[index].Kind is OpenCodeTranscriptSemanticRowKind.Working or OpenCodeTranscriptSemanticRowKind.Final)
+                rows[index] = rows[index] with { Kind = OpenCodeTranscriptSemanticRowKind.Ordinary };
+        }
+        TranscriptBaseline = new(_native.Regions.Select(Descriptor).ToArray()) { CurrentRows = rows };
         if (SelectedCompactionRegion.Descriptor is { } descriptor && !TranscriptBaseline.Regions.Contains(descriptor)) RetireSelectedRegion();
     }
 

@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Interactivity;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -13,6 +14,58 @@ namespace OpenCodeAvalonia.Runtime.Tests;
 public sealed class NativeTurnPresentationTests(RuntimeHeadlessFixture fixture)
 {
     private readonly SharedHeadlessTestSession _headless = fixture.Headless;
+
+    [Theory]
+    [InlineData(900, false)]
+    [InlineData(900, true)]
+    [InlineData(360, false)]
+    [InlineData(360, true)]
+    public async Task LiveWorkRemainsVisibleUntilTurnCompletionThenUsesExistingDisclosure(double width, bool dark)
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var server = NativeWorkingProjectionTests.ActiveFixture();
+        await using var session = server.Session();
+        await session.InitializeAsync(deadline.Token);
+        await _headless.Dispatch(async () =>
+        {
+            var control = new OpenCodeControl { StartupMode = OpenCodeControlStartupMode.HostManaged, Session = session };
+            var window = new Window { Width = width, Height = 700, Content = control,
+                RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light };
+            async Task LayoutAsync()
+            {
+                await control.DrainPresentationAsync();
+                await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
+                window.UpdateLayout();
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
+            }
+            Button[] WorkingButtons() => window.GetVisualDescendants().OfType<Button>()
+                .Where(button => button.Name == "WorkingDetailToggleButton" && button.IsEffectivelyVisible).ToArray();
+            bool WorkIsVisible() => window.GetVisualDescendants().OfType<TextBlock>()
+                .Any(text => text.IsEffectivelyVisible && text.Text == "Live work remains visible");
+            try
+            {
+                window.Show(); await LayoutAsync();
+                Assert.Empty(WorkingButtons());
+                Assert.True(WorkIsVisible());
+
+                await NativeWorkingProjectionTests.EndProviderStepAsync(session, server, deadline.Token);
+                await LayoutAsync();
+                Assert.Empty(WorkingButtons());
+                Assert.True(WorkIsVisible());
+
+                await NativeWorkingProjectionTests.ApplyEventAsync(session, server,
+                    NativeWire.Event("session.execution.succeeded", NativeWire.Data(), 6, directory: null), deadline.Token);
+                await LayoutAsync();
+                var toggle = Assert.Single(WorkingButtons());
+                Assert.False(WorkIsVisible());
+                toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await LayoutAsync();
+                Assert.True(WorkIsVisible());
+            }
+            finally { await control.ShutdownAsync(); window.Close(); }
+        }, deadline.Token);
+    }
 
     [Theory]
     [InlineData(900, false)]

@@ -62,6 +62,9 @@ public sealed partial class NativeArtifactTests
                     : session.RoutedPendingApproval is not null,
                 () => session.SubmitAsync("parent-permission-fixture", deadline.Token), deadline.Token);
             var child = Assert.Single(session.ChildTaskLifecycles);
+            if (!background)
+                Assert.Equal(OpenCodeTranscriptSemanticRowKind.Ordinary,
+                    session.TranscriptBaseline.CurrentRows.Single(row => row.Message.Id == child.SourceMessageId).Kind);
             using var client = new HttpClient { BaseAddress = leases.Leases[0].Endpoint };
             OpenCodeSidecarConnectionSecurity.ApplyAuthorization(client, leases.Leases[0].Credentials);
             var route = $"/api/experimental/session/{session.SessionId}/subagent/{child.SourceMessageId}/{child.ToolCallId}";
@@ -74,6 +77,9 @@ public sealed partial class NativeArtifactTests
             await childSession.InitializeAsync(deadline.Token);
             await UntilAsync(childSession, () => childSession.PendingApproval is not null, () => Task.CompletedTask, deadline.Token);
             var pending = childSession.PendingApproval!;
+            Assert.Equal(OpenCodeTranscriptSemanticRowKind.Ordinary,
+                childSession.TranscriptBaseline.CurrentRows.Single(row => row.Message.Parts.OfType<OpenCodeToolMessagePart>()
+                    .Any(tool => tool.CallId == pending.ToolCallId)).Kind);
             var request = (await client.GetFromJsonAsync<JsonObject>($"/api/session/{pending.SessionId}/permission", deadline.Token))!["data"]![0]!;
             var incorrect = request.DeepClone(); incorrect["resources"] = new JsonArray("different displayed command");
             using (var rejected = await client.PostAsJsonAsync(route + "/interaction", new
@@ -113,6 +119,8 @@ public sealed partial class NativeArtifactTests
             }
             await UntilAsync(session, () => session.ChildTaskLifecycles.All(item => item.IsFinished) && session.State == OpenCodeSessionState.Ready,
                 () => Task.CompletedTask, deadline.Token);
+            Assert.Equal(OpenCodeTranscriptSemanticRowKind.Working,
+                session.TranscriptBaseline.CurrentRows.Single(row => row.Message.Id == child.SourceMessageId).Kind);
             if (reply != OpenCodeApprovalReply.Reject && !resumeBackground)
             {
                 Assert.Equal(1, Assert.Single(session.ChildTaskActivitySummaries).Value.ToolCallCount);
