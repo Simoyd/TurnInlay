@@ -21,8 +21,10 @@ public sealed partial class OpenCodeRuntimeSession
         if (id.Length > 4096 || context.Text.Length > 512 * 1024 || (context.Label?.Length ?? 0) > 4096)
             throw new InvalidDataException("The staged context exceeds the supported metadata profile.");
         await EnsureSessionAsync(token).ConfigureAwait(false);
+        var body = new JsonObject { ["id"] = id, ["text"] = context.Text };
+        if (context.Label is not null) body["label"] = context.Label;
         var response = await CommitContextRequestAsync(HttpMethod.Post, ContextPath("staged-context"),
-            new { id, text = context.Text, label = context.Label }, token).ConfigureAwait(false);
+            body, token).ConfigureAwait(false);
         lock (_sync) _native.ApplyContextStatus(response["data"]!);
         Notify();
     }, cancellationToken);
