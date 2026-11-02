@@ -46,9 +46,10 @@ Windows/managed-WSL execution, GUI and manual real-provider quality are **not ru
 
 - **D1 (used):** authorized native V2 replacement, no V1 engine/hybrid/compatibility path; required product behavior and security/ownership boundaries retained.
 - **D2 (used):** authorized fresh V2 storage and schema-3 references, no old-session migration or external-data deletion. User disposition and pre-policy review `review-a52223768175` are recorded in the decision.
-- **Technical blockers:** none reported for the completed local source/test scope. PowerShell and operator-platform proof limits above block only those claims.
+- **D3–D6 (planned):** keep operator Always grants non-inheritable without removing intentional native policy inheritance; defer Retry deletion to native prepared admission; retain the newest full canonical compaction summary once in the current view; connect private provider setup to an owned authenticated foreground server with verified launch authority. These are accepted corrections within existing mechanisms, not V1 compatibility restoration.
+- **Technical blockers:** independent review found four required repairs in those mechanisms. The prior passing suites did not cover these paths; clean acceptance is pending their targeted repair/reproof. PowerShell and operator-platform limits above remain separate.
 - **Human decisions:** none outstanding. **Bypasses:** none. Deferred publication is not a blocker.
-- **Remaining primary action:** independent final hard-risk review, synthesis and final local handoff/acceptance decision. These are pending; this docs-only reconciliation does not declare whole-upgrade acceptance or release readiness.
+- **Remaining primary action:** complete the consolidated review repairs, reprove affected behavior and request targeted verification of the corrected hard-risk mechanisms before final handoff. Initial read-only review lanes `review-885395953e95` (process/artifact/profile) and `review-fc2fd8762f61` (native session/ownership) reviewed frozen parent `104a8301b` / upstream `4135e9875c`; neither ran executable checks. No whole-upgrade acceptance is declared.
 
 ## Other Retained Evidence
 
