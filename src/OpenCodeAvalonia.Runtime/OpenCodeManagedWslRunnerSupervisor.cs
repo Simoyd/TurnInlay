@@ -167,7 +167,7 @@ os.execve(sealed_path, [sealed_path] + sidecar_args, os.environ)
 import json, sys
 
 MAX_LINE = 8192
-needle = b"opencode server listening on "
+needle = b"server listening on "
 port = sys.argv[1]
 ready_marker = sys.argv[2]
 child_prefix = sys.argv[3]
@@ -277,7 +277,7 @@ if buffer:
         startInfo.ArgumentList.Add(distro);
         startInfo.ArgumentList.Add("--exec");
         startInfo.ArgumentList.Add("/bin/sh");
-        startInfo.ArgumentList.Add("-lc");
+        startInfo.ArgumentList.Add("-c");
         startInfo.ArgumentList.Add(CreateRunnerScript());
         startInfo.ArgumentList.Add("oca-managed-wsl-runner");
         startInfo.ArgumentList.Add(linuxExecutablePath);
@@ -376,11 +376,13 @@ if buffer:
             "case \"$expected_facts\" in ''|*[!A-Za-z0-9_-]*) fail 'Managed WSL runner expected provenance facts are invalid.' ;; esac",
             "[ -x /usr/bin/python3 ] || fail 'Managed WSL runner requires executable /usr/bin/python3.'",
             "umask 077",
+            "owned_password=${OPENCODE_PASSWORD:-}",
+            "[ -n \"$owned_password\" ] || fail 'Managed WSL runner requires the injected native server password.'",
             "state_environment_label=${" + StateEnvironmentLabelEnvironmentVariable + ":-}",
             "case \"$state_environment_label\" in ''|.|..|*[!A-Za-z0-9._-]*) fail 'Managed WSL runner state environment label is invalid.' ;; esac",
             "command -v realpath >/dev/null 2>&1 || fail 'Managed WSL runner requires realpath to validate native Linux state storage.'",
             "command -v stat >/dev/null 2>&1 || fail 'Managed WSL runner requires stat to validate native Linux state storage.'",
-            "clear_unsupported_opencode_environment() { unset OPENCODE_AUTH_CONTENT OPENCODE_AUTO_SHARE OPENCODE_AVALONIA_BUN_PATH OPENCODE_AVALONIA_DISABLE_WORKSPACE_ROUTING OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH OPENCODE_AVALONIA_ENVIRONMENT_ROOT OPENCODE_AVALONIA_MANAGED_WSL_PARENT_GRACE_MS OPENCODE_AVALONIA_MANAGED_WSL_STATE_ENVIRONMENT_LABEL OPENCODE_AVALONIA_MANAGED_WSL_STATE_ENVIRONMENT_ROOT_HASH OPENCODE_AVALONIA_MANAGED_WSL_STATE_LAYOUT_VERSION OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT OPENCODE_AVALONIA_UPSTREAM_ROOT OPENCODE_AVALONIA_WSL_LINUX_SIDECAR_PATH OPENCODE_AVALONIA_WSL_PACKAGE_ASSET_ROOT OPENCODE_CLIENT OPENCODE_CONFIG OPENCODE_CONFIG_CONTENT OPENCODE_CONFIG_DIR OPENCODE_DB OPENCODE_DISABLE_CHANNEL_DB OPENCODE_EXPERIMENTAL OPENCODE_PERMISSION OPENCODE_PLUGIN_META_FILE OPENCODE_PURE OPENCODE_SERVER_PASSWORD OPENCODE_SERVER_USERNAME OPENCODE_TUI_CONFIG OPENCODE_WORKSPACE_ID " + SidecarEnvironmentRootEnvironmentVariable + "; }",
+            "clear_unsupported_opencode_environment() { unset OPENCODE_AUTH_CONTENT OPENCODE_AUTO_SHARE OPENCODE_AVALONIA_BUN_PATH OPENCODE_AVALONIA_DISABLE_WORKSPACE_ROUTING OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH OPENCODE_AVALONIA_ENVIRONMENT_ROOT OPENCODE_AVALONIA_MANAGED_WSL_PARENT_GRACE_MS OPENCODE_AVALONIA_MANAGED_WSL_STATE_ENVIRONMENT_LABEL OPENCODE_AVALONIA_MANAGED_WSL_STATE_ENVIRONMENT_ROOT_HASH OPENCODE_AVALONIA_MANAGED_WSL_STATE_LAYOUT_VERSION OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT OPENCODE_AVALONIA_UPSTREAM_ROOT OPENCODE_AVALONIA_WSL_LINUX_SIDECAR_PATH OPENCODE_AVALONIA_WSL_PACKAGE_ASSET_ROOT OPENCODE_CLIENT OPENCODE_CONFIG OPENCODE_CONFIG_CONTENT OPENCODE_CONFIG_DIR OPENCODE_DB OPENCODE_DISABLE_CHANNEL_DB OPENCODE_EXPERIMENTAL OPENCODE_PERMISSION OPENCODE_PLUGIN_META_FILE OPENCODE_PURE OPENCODE_PASSWORD OPENCODE_SERVER_PASSWORD OPENCODE_SERVER_USERNAME OPENCODE_TUI_CONFIG OPENCODE_WORKSPACE_ID " + SidecarEnvironmentRootEnvironmentVariable + "; }",
             "verify_native_state_path() { state_path=$1; state_description=$2; [ -d \"$state_path\" ] || fail \"Managed WSL runner requires $state_description to name an existing native Linux directory.\"; resolved_state_path=$(realpath \"$state_path\" 2>/dev/null) || fail \"Managed WSL runner could not resolve $state_description.\"; [ -n \"$resolved_state_path\" ] || fail \"Managed WSL runner could not resolve $state_description.\"; case \"$resolved_state_path\" in /mnt|/mnt/*) fail \"Managed WSL runner refuses to place mutable state under /mnt or DrvFs. Path: $state_description.\" ;; esac; state_path_fs=$(stat -f -c %T \"$resolved_state_path\" 2>/dev/null) || fail \"Managed WSL runner could not inspect $state_description filesystem.\"; [ -n \"$state_path_fs\" ] || fail \"Managed WSL runner could not inspect $state_description filesystem.\"; case \"$state_path_fs\" in drvfs|9p) fail \"Managed WSL runner refuses to place mutable state on DrvFs/9p filesystems. Path: $state_description.\" ;; esac; }",
             "verify_existing_state_ancestors() { target_path=$1; current_path=$target_path; while [ ! -e \"$current_path\" ]; do parent_path=${current_path%/*}; [ -n \"$parent_path\" ] && [ \"$parent_path\" != \"$current_path\" ] || fail 'Managed WSL runner could not find an existing native state root ancestor.'; current_path=$parent_path; done; verify_native_state_path \"$current_path\" 'native state root ancestor'; }",
             "native_home=${HOME:-}",
@@ -406,6 +408,9 @@ if buffer:
             "chmod 700 \"$sidecar_environment_root\" \"$sidecar_config_root\" \"$sidecar_data_root\" \"$sidecar_cache_root\" \"$sidecar_state_root\" \"$sidecar_locks_root\" 2>/dev/null || true",
             "unset " + StateEnvironmentLabelEnvironmentVariable,
             "clear_unsupported_opencode_environment",
+            "export OPENCODE_PASSWORD=\"$owned_password\"",
+            "unset owned_password",
+            "[ \"$pure\" = \"0\" ] || export OPENCODE_PURE=1",
             "cd \"$native_home\" || fail 'Managed WSL runner could not change to native HOME.'",
             "export OPENCODE_AVALONIA_ENVIRONMENT_ROOT=\"$sidecar_environment_root\"",
             "runtime_root=${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/opencodeavalonia/managed-wsl-runner",
@@ -432,7 +437,7 @@ if buffer:
             "trap cleanup EXIT INT TERM HUP",
             "/usr/bin/python3 -I -S -c \"$output_relay\" \"$port\" '" + ReadyMarker + "' '" + ChildOutputPrefix + "' < \"$stdout_pipe\" & stdout_reader=$!",
             "/usr/bin/python3 -I -S -c \"$output_relay\" \"$port\" '" + ReadyMarker + "' '" + ChildOutputPrefix + "' < \"$stderr_pipe\" & stderr_reader=$!",
-            "setsid -- /usr/bin/python3 -I -S -c \"$verifier\" \"$expected_facts\" \"$sidecar\" serve --hostname \"$hostname\" --port \"$port\" --print-logs $([ \"$pure\" = \"1\" ] && printf '%s' --pure) 3<&- </dev/null >\"$stdout_pipe\" 2>\"$stderr_pipe\" &",
+            "setsid -- /usr/bin/python3 -I -S -c \"$verifier\" \"$expected_facts\" \"$sidecar\" serve --hostname \"$hostname\" --port \"$port\" --print-logs 3<&- </dev/null >\"$stdout_pipe\" 2>\"$stderr_pipe\" &",
             "sidecar_pid=$!",
             "sidecar_pgid=$sidecar_pid",
             "sidecar_start=$(read_process_start \"/proc/$sidecar_pid/stat\" || true)",

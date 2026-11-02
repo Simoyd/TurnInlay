@@ -32,7 +32,7 @@ public sealed partial class OpenCodeRuntimeSession
         await ExecuteTransportAsync(cancellationToken, async operationToken =>
         {
             EnsureServerLeaseRunning();
-            using var request = new HttpRequestMessage(HttpMethod.Get, "/global/health");
+            using var request = new HttpRequestMessage(HttpMethod.Get, "/api/info");
             using var response = await SendTransportRequestAsync(request, operationToken).ConfigureAwait(false);
             EnsureNoRedirect(_httpClient!, request, response);
             await EnsureSuccessAsync(response, operationToken).ConfigureAwait(false);

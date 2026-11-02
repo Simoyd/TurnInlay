@@ -165,7 +165,9 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         startInfo.ArgumentList.Add("--print-logs");
         if (pureMode)
         {
-            startInfo.ArgumentList.Add("--pure");
+            // Native serve has no --pure flag. The process option disables only
+            // config-discovered external plugins, not built-in tools or providers.
+            startInfo.Environment["OPENCODE_PURE"] = "1";
         }
 
         return (startInfo, description);
@@ -407,7 +409,7 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
             return OpenCodeManagedWslRunnerSupervisor.TryParseReadiness(line, out endpoint);
         }
 
-        const string marker = "opencode server listening on ";
+        const string marker = "server listening on ";
         var index = line.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
         if (index < 0)
         {
@@ -531,11 +533,11 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         HttpResponseMessage response;
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, "/global/health");
+            using var request = new HttpRequestMessage(HttpMethod.Get, "/api/info");
             response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
             try
             {
-                OpenCodeSidecarConnectionSecurity.EnsureExactResponseUri(new Uri(endpoint, "/global/health"), response);
+                OpenCodeSidecarConnectionSecurity.EnsureExactResponseUri(new Uri(endpoint, "/api/info"), response);
             }
             catch
             {

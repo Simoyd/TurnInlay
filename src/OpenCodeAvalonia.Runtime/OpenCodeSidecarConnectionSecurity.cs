@@ -28,7 +28,7 @@ internal sealed class OpenCodeSidecarConnectionCredentials
     public static OpenCodeSidecarConnectionCredentials Generate()
     {
         return new OpenCodeSidecarConnectionCredentials(
-            "opencodeavalonia",
+            "opencode",
             Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)));
     }
 
@@ -51,7 +51,7 @@ internal sealed class OpenCodeSidecarConnectionCredentials
 internal static class OpenCodeSidecarConnectionSecurity
 {
     public const string UsernameEnvironmentVariable = "OPENCODE_SERVER_USERNAME";
-    public const string PasswordEnvironmentVariable = "OPENCODE_SERVER_PASSWORD";
+    public const string PasswordEnvironmentVariable = "OPENCODE_PASSWORD";
     public const string DisableWorkspaceRoutingEnvironmentVariable = "OPENCODE_AVALONIA_DISABLE_WORKSPACE_ROUTING";
     public const string SidecarEnvironmentRootEnvironmentVariable = "OPENCODE_AVALONIA_ENVIRONMENT_ROOT";
     private static readonly string[] UnsupportedInheritedEnvironmentKeys =
@@ -65,6 +65,7 @@ internal static class OpenCodeSidecarConnectionSecurity
         "OPENCODE_DB",
         "OPENCODE_DISABLE_CHANNEL_DB",
         "OPENCODE_SERVER_PASSWORD",
+        "OPENCODE_PASSWORD",
         "OPENCODE_SERVER_USERNAME",
         "OPENCODE_AVALONIA_BUN_PATH",
         DisableWorkspaceRoutingEnvironmentVariable,
@@ -197,9 +198,7 @@ internal static class OpenCodeSidecarConnectionSecurity
         ArgumentNullException.ThrowIfNull(credentials);
 
         ScrubUnsupportedInheritedEnvironment(startInfo);
-        startInfo.Environment[UsernameEnvironmentVariable] = credentials.Username;
         startInfo.Environment[PasswordEnvironmentVariable] = credentials.Password;
-        startInfo.Environment[DisableWorkspaceRoutingEnvironmentVariable] = "1";
     }
 
     public static void ApplyWslLaunchEnvironment(ProcessStartInfo startInfo, OpenCodeSidecarConnectionCredentials credentials)
@@ -208,12 +207,8 @@ internal static class OpenCodeSidecarConnectionSecurity
         ArgumentNullException.ThrowIfNull(credentials);
 
         ApplyWslHostEnvironmentAllowlist(startInfo);
-        startInfo.Environment[UsernameEnvironmentVariable] = credentials.Username;
         startInfo.Environment[PasswordEnvironmentVariable] = credentials.Password;
-        startInfo.Environment[DisableWorkspaceRoutingEnvironmentVariable] = "1";
-        AppendWslEnvironmentExport(startInfo, UsernameEnvironmentVariable, "u");
         AppendWslEnvironmentExport(startInfo, PasswordEnvironmentVariable, "u");
-        AppendWslEnvironmentExport(startInfo, DisableWorkspaceRoutingEnvironmentVariable, "u");
     }
 
     public static void ExportWslEnvironmentVariable(ProcessStartInfo startInfo, string variableName)
