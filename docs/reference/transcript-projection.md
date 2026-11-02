@@ -83,4 +83,4 @@ Schema **3** snapshots contain reference and bounded presentation overrides only
 
 ## Evidence Boundary
 
-Native history/retry/child and large-body source/artifact checks are recorded in [validation history](../architecture/2026-11-01-sidecar-validation-history.md). Independent final review is pending. Windows visual/lifecycle and real-provider quality remain operator proof, not inferred from headless or scripted-provider tests. Broader compose resolution, tool mediation and descriptor-provider contracts require explicit promotion; no replay protocol roadmap is implied.
+Native history/retry/child and large-body source/artifact checks are recorded in [validation history](../architecture/2026-11-01-sidecar-validation-history.md). Independent source review and targeted repair verification are complete. Windows visual/lifecycle and real-provider quality remain operator proof, not inferred from headless or scripted-provider tests. Broader compose resolution, tool mediation and descriptor-provider contracts require explicit promotion; no replay protocol roadmap is implied.

@@ -162,6 +162,6 @@ Runtime initializes through `/api/info` and location resolution, then uses `/api
 
 ## Validation And Excluded Work
 
-Current native source and Linux/current-RID proof are in [current state](../architecture/current-state.md); all intermediate failures and bounded receipts remain in [validation history](../architecture/2026-11-01-sidecar-validation-history.md). Independent final review is pending. Windows, managed-WSL execution, GUI/manual provider quality and release acceptance are not claimed.
+Accepted native source and Linux/current-RID proof are in [current state](../architecture/current-state.md); all intermediate failures and bounded receipts remain in [validation history](../architecture/2026-11-01-sidecar-validation-history.md). Independent source review and targeted repair verification are complete. Windows, managed-WSL execution, GUI/manual provider quality and release acceptance are not claimed.
 
 Host command executors, host tool override/mediation, provider/account UI, full desktop shell parity, broad third-party adapter compatibility and multi-RID distribution remain excluded/deferred unless explicitly promoted. Historical V1 plans preserve evidence, not current routes, retry policy or persistence requirements.

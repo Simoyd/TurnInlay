@@ -1,7 +1,7 @@
 # Native V2 And Clean Break
 
 Date: 2026-11-01
-Status: Accepted by explicit user direction; native implementation and local proof present, final independent review pending
+Status: Accepted by explicit user direction; native implementation, Linux/current-RID proof and independent source review complete
 
 ## Decision
 

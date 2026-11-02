@@ -2,6 +2,23 @@
 
 This is a retained evidence record, **not current policy or a current-state dashboard**. The sections below preserve the former dashboard through parent `eddce376a7ca06d04ade4f764106c67de15e0352`, including intermediate failures, incomplete handoffs, old selected identities and superseded V1 mechanism descriptions. Words such as “current”, “pending”, “unresolved” and “accepted” in those retained sections refer to their recorded candidate, not today's native implementation. Do not restore their obsolete routes, engine, retry policy, snapshot readers or architecture. [Current state](current-state.md), [the native decision](../decisions/2026-11-01-native-v2-clean-break.md), and current references own today's truth.
 
+## Final Primary Local Acceptance — 2026-11-02
+
+The primary accepts the requested native 2.2.5 implementation for the local Linux/current-RID scope on product candidate `00280cd7697078ef7e34d1c453df1f9b418435ef`, upstream `4b7448b822769a4faf4f67e102cc1f8dd9516529`. Final handoff edits only documentation; no product changes follow this proof. Native V2 and the data clean break were explicitly authorized. All task-owned source/history is committed locally; publication and protected-root closeout were not requested.
+
+| Final check | Status | Evidence / boundary |
+| --- | --- | --- |
+| `dotnet build OpenCodeAvalonia.sln -m:1` | passed | Primary rerun on the final product candidate: zero warnings/errors, both samples stage the exact native artifact without UI launch. |
+| `bash scripts/run-fast-tests.sh` | passed | Primary rerun: 2,196 passed, four existing Windows-only skips; Core 36, Runtime 928, Controls 630, DebugHost 89, Zellij 353, LSP 13, LiveSmoke 30, shaping 5, DumpMcp 112. |
+| `bash scripts/run-slow-tests-with-sidecar.sh` | passed | Primary rerun: Runtime 29 plus Controls 21, 50/50. Preflight/provision passed; existing watchdogs and no-dump policy unchanged. |
+| Selected executable identity | passed | Primary rehashed both sample `linux-x64` executables: `fc7c3da4aca3846545b20cb4355c782069e500d1c24d3bbf182af18a20d07da7`; clean selected source, gitlink and both pins agree. |
+| Upstream checks / focused source proof | passed | The final source owner ran root lint/SDK docs and 35/35 typecheck tasks, with warnings; native API/parser/connection/standalone 100/100 and exact artifact 4/4. The retained records below distinguish earlier proof and failures. |
+| Independent review closure | passed | Initial lanes `review-885395953e95` and `review-fc2fd8762f61` found concrete defects, consolidated into D3–D6. D3–D5 targeted verification `review-57dd5d927230` was clean; final D6 verification `review-ab983fccf81a` was clean at the final parent/upstream tips. These are read-only source reviews, not reviewer-executed runtime proof. |
+| Windows/managed-WSL execution, interactive GUI/TUI, real provider login/quality | not run | Operator-owned separate checkpoints; noninteractive synthetic-profile CLI and scripted-provider artifact proof do not substitute. |
+| Native PowerShell parser/runtime proof | blocked | `pwsh` unavailable; no installation or Windows interop attempted. Existing deterministic source assertions passed. |
+
+Final primary build/test runs used task-owned `artifacts/native-qa-tmp`. The temporary invalid `.git` fixture marker used for upstream non-repository tests is removed after proof; no actual repository Git metadata is changed. Initial failures, intermittent headless setup, fixture corrections, scoped retry-exhaustion proof and warning-bearing upstream checks remain below. No failure is erased by the final pass. There is no remaining local implementation/review blocker or human decision; no release, exhaustive reliability, clock repair or Windows deployment claim is made.
+
 ## D6 Targeted Boundary Follow-up — 2026-11-02
 
 Exclusive targeted repair inherited clean parent `fb4ac1485223885900c059764c11074506743751` / upstream `ef16cb7f6df369e0ecfc3ac076f0b17502286379`, with prior owners terminal and no parallel writer. Only the two adopted D6 findings from `review-0e6168d3760a` are repaired. D3–D5 targeted review remains clean and those mechanisms are unchanged. No new plan, delegation, external profile/provider access, Windows interop, publication or protected-root closeout.

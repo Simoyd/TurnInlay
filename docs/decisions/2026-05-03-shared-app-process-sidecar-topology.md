@@ -3,7 +3,7 @@
 Date: 2026-05-03
 
 ## Status
-Accepted. Immutable shared startup currently requires exact stamped dev `2.2.5-avalonia.dev` at repo-pinned source `4135e9875c8d4cd40ea7c6cba119a52766f0f22e` and matching RID/name/hash identity. Provider/account/config classification remains conservative.
+Accepted. Immutable shared startup currently requires exact stamped dev `2.2.5-avalonia.dev` at repo-pinned source `4b7448b822769a4faf4f67e102cc1f8dd9516529` and matching RID/name/hash identity. Provider/account/config classification remains conservative.
 
 ## Context
 
@@ -50,6 +50,6 @@ Before docs or release notes claim shared-sidecar support as implemented, valida
 
 ## Consequences
 
-The native implementation retains shared leases, failed-startup cleanup, manager-owned fanout, isolated session/catalog/interaction state and metadata-only diagnostics. [Current state](../architecture/current-state.md) owns exact Linux/current-RID proof and pending independent review. Windows/managed-WSL native execution and broader safety remain unproved; provider/account/config scope remains provider/model facts only, not credentials, OAuth, config mutation or settings UI.
+The native implementation retains shared leases, failed-startup cleanup, manager-owned fanout, isolated session/catalog/interaction state and metadata-only diagnostics. [Current state](../architecture/current-state.md) owns accepted Linux/current-RID proof and completed targeted independent review. Windows/managed-WSL native execution and broader safety remain unproved; provider/account/config scope remains provider/model facts only, not credentials, OAuth, config mutation or settings UI.
 
 This decision promotes shared sidecar topology as current architecture direction while preserving the control-first product boundary and host-owned shell composition.
