@@ -2,6 +2,24 @@
 
 This is a retained evidence record, **not current policy or a current-state dashboard**. The sections below preserve the former dashboard through parent `eddce376a7ca06d04ade4f764106c67de15e0352`, including intermediate failures, incomplete handoffs, old selected identities and superseded V1 mechanism descriptions. Words such as “current”, “pending”, “unresolved” and “accepted” in those retained sections refer to their recorded candidate, not today's native implementation. Do not restore their obsolete routes, engine, retry policy, snapshot readers or architecture. [Current state](current-state.md), [the native decision](../decisions/2026-11-01-native-v2-clean-break.md), and current references own today's truth.
 
+## Successful Turn-Marker Presentation Repair — 2026-11-02
+
+The user reported extra short white rails after completed turns. Source tracing from native `session.execution.succeeded` to `OpenCodeNativeSessionState.ProjectMessages`, the semantic current/selected projection and `TranscriptMessageRail` identified an empty normalized System message for each successful native `idle` marker. The existing template correctly draws every message's two-DIP-wide, minimum-20-DIP rail; no template/style defect or new separator was present.
+
+### Bounded UI Affordance Precedent Brief
+
+- **Precedent/local constraints:** the supplied screenshot and existing compact transcript rails, final-output metadata and one-scroller template are the reference. Preserve their margins, resources, colors, minimum heights and all meaningful user/assistant/Working/error content. No icon, glyph, chrome or density redesign is authorized.
+- **Repair/ownership:** omit only successful, error-free idle markers from visible Core message projection. Retain every canonical native row and sequence for lifecycle, inbox, retry and history-count validation. The same projection owns live, reattached and selected history. Do not mask all empty messages in AXAML, delete canonical markers or suppress failures/cancellations.
+- **Interaction/accessibility:** no new interactive affordance. Existing message copy, disclosure, focus and automation behavior stays unchanged; the empty state-only rail is no longer a presentation/focus owner. Hover/disabled/activation changes are not applicable. Failure notices and ordinary empty messages remain covered by regression assertions.
+- **Proof:** two completed native user/answer pairs render four content rails, not six, at 900 and 360 DIPs under light and dark themes. This is real headless control/template layout proof, not a claimed Windows screenshot or pixel comparison.
+
+### Validation And Handoff
+
+- Initial focused execution **failed** to compile because the fixture named the render-tick API on the wrong class; it was corrected to the existing `AvaloniaHeadlessPlatform.ForceRenderTimerTick` precedent. Before the product edit, six regressions **failed** (two native projection cases and four headless layouts, with six rails instead of four); the preservation case passed.
+- After the narrow projection fix, the exact focused selection **passed** 7/7. Canonical raw markers, event watermark and pending-input lifecycle remain; failures, cancellation and Retry eligibility are also covered by retained native cases. The large-body fixture now waits for Ready plus actual assistant completion/error instead of requiring a successful idle marker to appear in UI messages.
+- `bash scripts/run-fast-tests.sh` **passed** 2,203 with four existing Windows-only skips. `bash scripts/run-slow-tests-with-sidecar.sh` **passed** 50/50 (Runtime 29 + Controls 21), including strengthened no-empty-system-row checks after actual streaming, reattach and selected compaction recall. Test compilation and sidecar provisioning/build passed; no watchdog, assertion, skip or policy was relaxed.
+- Upstream source, sidecar identity, AXAML, styles and public APIs are unchanged. The same exact `4b7448b822...` artifact is consumed. No new runtime limit, alternate path, migration or persistence is added. Windows-native manual confirmation and new pixel snapshots are **not run**. No local blocker or human decision remains; no publication or protected-root integration is authorized by the repair request.
+
 ## Final Primary Local Acceptance — 2026-11-02
 
 The primary accepts the requested native 2.2.5 implementation for the local Linux/current-RID scope on product candidate `00280cd7697078ef7e34d1c453df1f9b418435ef`, upstream `4b7448b822769a4faf4f67e102cc1f8dd9516529`. Final handoff edits only documentation; no product changes follow this proof. Native V2 and the data clean break were explicitly authorized. All task-owned source/history is committed locally; publication and protected-root closeout were not requested.

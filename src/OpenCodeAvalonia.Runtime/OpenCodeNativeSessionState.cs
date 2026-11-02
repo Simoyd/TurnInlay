@@ -500,10 +500,14 @@ internal sealed class OpenCodeNativeSessionState
         var idle = Array.FindLastIndex(ordered, message => String(message, "type") == "idle");
         var retry = !Running && Inbox.Count == 0 && user >= 0 && idle > user
             && String(ordered[idle], "outcome") is "failed" or "interrupted";
-        return ordered.Select((message, index) =>
+        var retryPromptId = retry ? String(ordered[user], "id") : null;
+        // Successful idle is a turn boundary, not visible content. Retain the canonical
+        // row for lifecycle/inbox/retry facts, but do not give it an empty message rail.
+        return ordered.Where(message => String(message, "type") != "idle"
+            || String(message, "outcome") != "succeeded" || message["error"] is not null).Select(message =>
         {
             var normalized = NormalizeMessage(message);
-            return retry && index == user ? normalized with { AvailableActions = normalized.AvailableActions | OpenCodeMessageActionAvailability.Retry } : normalized;
+            return normalized.Id == retryPromptId ? normalized with { AvailableActions = normalized.AvailableActions | OpenCodeMessageActionAvailability.Retry } : normalized;
         }).ToArray();
     }
 

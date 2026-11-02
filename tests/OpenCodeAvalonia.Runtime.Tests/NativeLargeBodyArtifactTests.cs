@@ -63,7 +63,8 @@ public sealed partial class NativeArtifactTests
             });
             await session.InitializeAsync(deadline.Token);
             Assert.Equal(OpenCodeRuntimeAcquisitionKind.BuiltInCurrentRid, session.AcquisitionKind);
-            await UntilAsync(session, () => session.State == OpenCodeSessionState.Ready && session.Messages.Any(m => m.Metadata.FinishReason is "succeeded" or "failed"),
+            await UntilAsync(session, () => session.State == OpenCodeSessionState.Ready
+                && (session.LastError is not null || session.Messages.Any(m => m.Role == OpenCodeMessageRole.Assistant && m.Metadata.CompletedAt is not null)),
                 () => session.SubmitAsync("large fixture prompt", deadline.Token), deadline.Token);
             Assert.True(session.LastError is null, session.LastError);
             AssertLargeText(Assert.Single(Texts(session.Messages.Where(m => m.Role == OpenCodeMessageRole.Assistant))));

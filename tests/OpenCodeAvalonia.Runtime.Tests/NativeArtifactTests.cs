@@ -302,6 +302,7 @@ public sealed partial class NativeArtifactTests
             Assert.DoesNotContain("private staged fixture context", JsonSerializer.Serialize(session.ExportDiagnosticSnapshot(includeRawPayload: true)));
             await UntilAsync(session, () => session.State == OpenCodeSessionState.Ready && Texts(session.Messages).Contains("native fixture reply"),
                 () => session.SubmitAsync("native fixture prompt", deadline.Token), deadline.Token);
+            AssertNoEmptySystemRows(session.Messages);
             Assert.Contains(provider.Bodies, body => body.Contains("private staged fixture context", StringComparison.Ordinal));
             Assert.DoesNotContain(provider.Bodies, body => body.Contains("private superseded fixture context", StringComparison.Ordinal));
             Assert.DoesNotContain(Texts(session.Messages), t => t.Contains("private staged fixture context", StringComparison.Ordinal));
@@ -326,6 +327,7 @@ public sealed partial class NativeArtifactTests
             Assert.Equal(OpenCodeCompactionRegionBodyStatus.Complete, session.SelectedCompactionRegion.Status);
             Assert.Contains("native fixture prompt", Texts(session.SelectedCompactionRegion.Messages));
             Assert.Contains("native fixture reply", Texts(session.SelectedCompactionRegion.Messages));
+            AssertNoEmptySystemRows(session.SelectedCompactionRegion.Messages);
             Assert.DoesNotContain(Texts(session.SelectedCompactionRegion.Messages), t => t.Contains("private staged fixture context", StringComparison.Ordinal));
             session.DetachTranscriptPresentation(owner);
             await session.DrainPresentationAsync(deadline.Token);
@@ -370,6 +372,7 @@ public sealed partial class NativeArtifactTests
             await attached.ImportSnapshotAsync(snapshot, deadline.Token);
             Assert.Equal(session.SessionId, attached.SessionId);
             Assert.Contains("second native fixture prompt", Texts(attached.Messages));
+            AssertNoEmptySystemRows(attached.Messages);
             Assert.Equal(session.TranscriptBaseline.Regions, attached.TranscriptBaseline.Regions);
             Assert.Equal(Texts([latestSummary]), Texts(attached.Messages.Where(m => m.Id == latestSummary.Id)));
             var currentPrompt = attached.Messages.Single(m => m.Role == OpenCodeMessageRole.User).Id;
@@ -397,6 +400,10 @@ public sealed partial class NativeArtifactTests
 
     internal static IEnumerable<string> Texts(IEnumerable<OpenCodeMessage> messages) =>
         messages.SelectMany(m => m.Parts.OfType<OpenCodeTextMessagePart>()).Select(p => p.Text);
+
+    private static void AssertNoEmptySystemRows(IEnumerable<OpenCodeMessage> messages) =>
+        Assert.DoesNotContain(messages, message => message.Role == OpenCodeMessageRole.System
+            && message.Parts.Count == 0 && message.Metadata.Failure is null);
 
     internal static async Task UntilAsync(OpenCodeRuntimeSession session, Func<bool> predicate, Func<Task> action, CancellationToken token)
     {

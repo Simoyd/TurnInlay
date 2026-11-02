@@ -12,6 +12,67 @@ public sealed class NativeProjectionTests
     }
 
     [Fact]
+    public void SuccessfulIdleStaysInNativeStateWithoutCreatingAnEmptyTranscriptMessage()
+    {
+        var state = State(2,
+            NativeWire.Entry(1, NativeWire.Json("""{"id":"msg_user","type":"user","text":"prompt","time":{"created":1}}""")),
+            NativeWire.Entry(2, NativeWire.Assistant("msg_answer", "answer")));
+        state.Apply(NativeWire.Event("session.execution.started", NativeWire.Data(), directory: null));
+        state.Apply(NativeWire.Event("session.execution.succeeded", NativeWire.Data(), 3, directory: null));
+
+        Assert.False(state.Running);
+        Assert.Equal(3, state.Through);
+        Assert.Single(state.Messages.Values, message => message["type"]!.GetValue<string>() == "idle");
+        Assert.Equal(new[] { "msg_user", "msg_answer" }, state.ProjectMessages().Select(message => message.Id));
+        Assert.DoesNotContain(state.ProjectMessages(), message => message.AvailableActions.HasFlag(OpenCodeMessageActionAvailability.Retry));
+
+        var data = NativeWire.Data(); data["inboxID"] = "msg_next";
+        data["item"] = NativeWire.Json("""{"type":"user","delivery":"steer","payload":{"text":"next prompt"}}""");
+        state.Apply(NativeWire.Event("session.inbox.enqueued", data, 4));
+        Assert.Equal(OpenCodePendingInputStatus.Starting, Assert.Single(state.ProjectPendingInputs()).Status);
+    }
+
+    [Fact]
+    public void HydratedAndSelectedHistoryDoNotPublishSuccessfulIdleRows()
+    {
+        var entries = new[]
+        {
+            NativeWire.Entry(1, NativeWire.Json("""{"id":"msg_user","type":"user","text":"prompt","time":{"created":1}}""")),
+            NativeWire.Entry(2, NativeWire.Assistant("msg_answer", "answer")),
+            NativeWire.Entry(3, NativeWire.Json("""{"id":"msg_idle","type":"idle","outcome":"succeeded","time":{"created":3}}""")),
+        };
+        var current = State(3, entries);
+        Assert.Equal(new[] { "msg_user", "msg_answer" }, current.ProjectMessages().Select(message => message.Id));
+        Assert.Equal(3, current.Messages.Count);
+
+        var summary = NativeWire.Json("""{"id":"msg_summary","type":"compaction","status":"completed","reason":"manual","summary":"Full summary","time":{"created":4}}""");
+        var body = new JsonObject
+        {
+            ["through"] = 4,
+            ["region"] = NativeWire.Json("""{"id":"msg_summary","seq":4,"created":4,"startID":"msg_user","startCreated":1,"count":4,"summaryPreview":"Full summary"}"""),
+            ["entries"] = new JsonArray(entries.Select(entry => entry.DeepClone()).Append(NativeWire.Entry(4, summary)).ToArray()),
+        };
+        var selected = new OpenCodeNativeSessionState();
+        selected.LoadBody(NativeWire.Json(body.ToJsonString()), NativeWire.Session);
+        Assert.Equal(new[] { "msg_user", "msg_answer", "msg_summary" }, selected.ProjectMessages().Select(message => message.Id));
+        Assert.Equal(4, selected.Messages.Count);
+    }
+
+    [Fact]
+    public void LifecycleFilteringPreservesEmptyOrdinaryMessagesAndExplicitFailures()
+    {
+        var emptyAssistant = NativeWire.Assistant("msg_empty", "");
+        emptyAssistant["content"] = new JsonArray();
+        var state = State(2, NativeWire.Entry(1, emptyAssistant), NativeWire.Entry(2, NativeWire.Json("""
+            {"id":"msg_error","type":"idle","outcome":"succeeded","error":{"type":"provider.error","message":"Recorded failure"},"time":{"created":2}}
+            """)));
+        var messages = state.ProjectMessages();
+        Assert.Equal(2, messages.Count);
+        Assert.Empty(messages[0].Parts);
+        Assert.Equal("Recorded failure", messages[1].Metadata.Failure!.Reason);
+    }
+
+    [Fact]
     public void BaselineCoveredEventsAndLateDeltasDoNotDuplicateCompleteTextAndSequenceOwnsOrder()
     {
         var state = State(12, NativeWire.Entry(10, NativeWire.Assistant("msg_a", "complete")),
