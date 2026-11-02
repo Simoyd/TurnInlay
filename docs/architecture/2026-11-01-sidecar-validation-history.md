@@ -21,6 +21,24 @@ Parser evidence is the installed pinned Effect 4.0.6 source, not hypothetical fu
 - CLI `bun typecheck` **passed**; root `bun run check` **passed**, 35/35 typecheck tasks, SDK docs and lint with existing warnings. No Protocol/HttpApi change; client generation **not applicable**.
 - Parent exact selected artifact, full fast and affected slow reproof are **not run** at this pre-artifact checkpoint. Both parent pins/gitlink will be committed before SidecarEnsure. Windows/managed-WSL execution, GUI/TUI and real-provider login remain **not run**; native PowerShell execution remains **blocked** by the previously established missing `pwsh`. Primary-owned targeted independent review remains next, not whole-upgrade acceptance.
 
+### Exact Candidate Reproof
+
+Parent `afb44d4ddc282275dfb5df4b276f5476abe8e4d1` committed both pins and upstream gitlink `4b7448b822769a4faf4f67e102cc1f8dd9516529` before SidecarEnsure. The upstream checkout is clean on `sidecar-225`; no Protocol/HttpApi or client generation change. The helper built the exact source and verified/staged the `linux-x64` artifact. Both samples' stamps identify that source/gitlink and `2.2.5-avalonia.dev`; both executable hashes are `fc7c3da4aca3846545b20cb4355c782069e500d1c24d3bbf182af18a20d07da7`. Retained detached authority/immutable launch-ticket checks remain in force, not stamp-only trust.
+
+| Check | Status | Evidence / limit |
+| --- | --- | --- |
+| `run-slow-tests-with-sidecar.sh --filter 'FullyQualifiedName~ProviderSetupTests&Speed=Slow'` | passed | 4/4. The new case directly invokes the separately verified compiled CLI, bypassing parent validation, against a Runtime-owned verified server. URL authority replacements, `--H=value`, `-H value`, wizard and negated wizard reject at the expected native handler/parser; an alternate ephemeral loopback listener receives no connection, therefore no request or credentials. Existing fixture cases reprove authenticated info/auth list, normal/forced Linux owner cleanup, private storage, header-only auth and PureMode. |
+| Windows constructed start info | passed | Focused fast 21/21, repeated after final parent source/test/pin edits; actual contained-adapter validation accepts `serve --stdio` plus redirected stdin. Existing full-fast containment/image-verification source contracts pass. Windows runtime execution **not run**. |
+| `dotnet build OpenCodeAvalonia.sln -m:1` | passed | Zero warnings/errors; both samples staged exact selected bytes, no application/UI launch. |
+| `bash scripts/run-fast-tests.sh` | passed | 2,196 passed, four existing Windows-only skips. Fixed `-m:1`, 90-second no-dump per-test supervision and route watchdog unchanged. |
+| `run-slow-tests-with-sidecar.sh --filter 'Risk=RuntimeSidecar'` | passed | 74/74 including the four setup cases; this risk group includes source/identity tests and is not 74 live artifact/provider cases. No widened timeouts, retries, skips or weakened assertions. |
+| Upstream native source selection / root check | passed | Exact 10/10 then 100/100 across ten repetitions; root check 35/35, SDK docs and lint with existing warnings. All proof preceded the clean upstream commit; no hook mutations. |
+| Other slow risk groups / full all-slow rerun | not run | Not part of this two-finding repair; preceding all-slow 49/49 is historical, not recounted as fresh proof. D3–D5 code unchanged and prior targeted review remains clean. |
+| No-argument TUI / auth login / Windows / managed WSL | not run | Parent validation retains no-argument and `auth login` admission; actual noninteractive info/auth-list routes pass. No interactive TUI/wizard/provider-account or Windows execution claim. Native `pwsh` remains separately **blocked** by the inherited missing-tool limit. |
+| Primary targeted independent verification / whole acceptance | not run | Primary's next action is targeted review of these corrected D6 boundaries. No whole-upgrade acceptance or publication follows. |
+
+Both adopted D6 defects are locally repaired and reproved within these limits. All intentional changes are additive local task commits; history/provenance is preserved. Publication, root closeout and workspace cleanup were not requested and remain unperformed, not local completion blockers.
+
 ## D6 Provider Setup And Trust Boundary Repair — 2026-11-02
 
 Exclusive review-repair writer inherited clean parent `429a40d55f43219df872d0be055488dc44d0d8ac` / upstream `7a697428509e01b6d1d1c3a2cf20ab9029ac39b5`, with preceding owners terminal and no parallel writer. Scope is the adopted bootstrap finding from `review-885395953e95` plus focused trust proof, not D3–D5 reopening or whole acceptance.
