@@ -572,7 +572,7 @@ public sealed class OpenCodeRuntimeSidecarResolverIsolationTests : IDisposable
             parentGitlink = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
             upstreamCommit = OpenCodeRuntimeSidecarResolver.ExpectedForkSourceCommit,
             upstreamPackageVersion = "1.18.13",
-            distName = "opencode-linux-x64",
+            distName = "cli-linux-x64",
             executableName = asset.ExecutableName,
             installCommand = "bun install --frozen-lockfile",
             buildCommand = "bun run build",
@@ -589,7 +589,7 @@ public sealed class OpenCodeRuntimeSidecarResolverIsolationTests : IDisposable
             inputs = new
             {
                 rootPackageJsonSha256 = sha,
-                opencodePackageJsonSha256 = sha,
+                cliPackageJsonSha256 = sha,
                 bunLockSha256 = sha,
                 upstreamBuildScriptSha256 = sha,
                 ensureScriptSha256 = sha,

@@ -28,10 +28,10 @@ public sealed class SidecarEnsureIdentityTests : IDisposable
         var normalization = state.Identity.Normalization;
 
         Assert.Equal(BunBuildInputNormalizer.SchemaVersion, normalization.SchemaVersion);
-        Assert.Equal("packages/opencode", normalization.AuthoritativeWorkspacePath);
+        Assert.Equal("packages/cli", normalization.AuthoritativeWorkspacePath);
         Assert.Equal(state.Identity.Inputs.BunLockSha256, normalization.SourceLockSha256, ignoreCase: true);
         var pin = Assert.Single(normalization.Pins);
-        Assert.Equal("packages/opencode", pin.WorkspacePath);
+        Assert.Equal("packages/cli", pin.WorkspacePath);
         Assert.Equal("opencode", pin.WorkspaceName);
         Assert.Equal("dependencies", pin.DependencyGroup);
         Assert.Equal("ghostty-web", pin.DependencyKey);
@@ -39,9 +39,9 @@ public sealed class SidecarEnsureIdentityTests : IDisposable
         Assert.Equal(SourceRequest, pin.SourceRequest);
         Assert.Equal(SelectedRequest, pin.LockSelectedRequest);
         Assert.Equal(
-            new[] { "package.json", "packages/opencode/package.json" },
+            new[] { "package.json", "packages/cli/package.json" },
             normalization.SourceManifests.Select(static manifest => manifest.RelativePath));
-        Assert.Equal(new[] { "bun.lock", "packages/opencode/package.json" }, normalization.ChangedFiles.Select(static file => file.RelativePath));
+        Assert.Equal(new[] { "bun.lock", "packages/cli/package.json" }, normalization.ChangedFiles.Select(static file => file.RelativePath));
         Assert.All(normalization.ChangedFiles, static file => Assert.NotEqual(file.SourceSha256, file.NormalizedSha256));
         Assert.Equal(Sha256(repo.NormalizerPath), normalization.NormalizerSourceSha256, ignoreCase: true);
     }
@@ -84,8 +84,8 @@ public sealed class SidecarEnsureIdentityTests : IDisposable
         var normalizedOutputChanged = CreateIdentity(repo);
         Assert.NotEqual(baseline.IdentityHash, normalizedOutputChanged.IdentityHash);
         Assert.NotEqual(
-            baseline.Identity.Normalization.ChangedFiles.Single(static file => file.RelativePath == "packages/opencode/package.json").NormalizedSha256,
-            normalizedOutputChanged.Identity.Normalization.ChangedFiles.Single(static file => file.RelativePath == "packages/opencode/package.json").NormalizedSha256);
+            baseline.Identity.Normalization.ChangedFiles.Single(static file => file.RelativePath == "packages/cli/package.json").NormalizedSha256,
+            normalizedOutputChanged.Identity.Normalization.ChangedFiles.Single(static file => file.RelativePath == "packages/cli/package.json").NormalizedSha256);
     }
 
     [Fact]
@@ -124,7 +124,7 @@ public sealed class SidecarEnsureIdentityTests : IDisposable
             repo.Root,
             repo.UpstreamRoot,
             "linux-x64",
-            new SidecarLayout("opencode-linux-x64-baseline", "asset.tar.gz", "opencode"),
+            new SidecarLayout("cli-linux-x64-baseline", "asset.tar.gz", "opencode"),
             "1.19.5-avalonia.dev",
             "Debug",
             SyntheticParentGitlink,
@@ -178,7 +178,7 @@ public sealed class SidecarEnsureIdentityTests : IDisposable
             repo.Root,
             repo.UpstreamRoot,
             "linux-x64",
-            new SidecarLayout("opencode-linux-x64-baseline", "asset.tar.gz", "opencode"),
+            new SidecarLayout("cli-linux-x64-baseline", "asset.tar.gz", "opencode"),
             "1.19.5-avalonia.dev",
             "Debug",
             parentGitlink,
@@ -228,11 +228,11 @@ public sealed class SidecarEnsureIdentityTests : IDisposable
             Write(HelperManifestPath, "{\"name\":\"helper\",\"dependencies\":{\"example\":\"1.0.0\"}}");
             WriteManifest(SourceRequest);
             WriteLock();
-            Write(Path.Combine(UpstreamRoot, "packages", "opencode", "script", "build.ts"), "build source");
+            Write(Path.Combine(UpstreamRoot, "packages", "cli", "script", "build.ts"), "build source");
         }
 
         internal void WriteManifest(string sourceRequest) =>
-            Write(Path.Combine(UpstreamRoot, "packages", "opencode", "package.json"), $"{{\"name\":\"opencode\",\"version\":\"1.19.5\",\"dependencies\":{{\"ghostty-web\":\"{sourceRequest}\"}}}}");
+            Write(Path.Combine(UpstreamRoot, "packages", "cli", "package.json"), $"{{\"name\":\"opencode\",\"version\":\"2.2.5\",\"dependencies\":{{\"ghostty-web\":\"{sourceRequest}\"}}}}");
 
         internal void WriteLock(
             string sourceRequest = SourceRequest,
@@ -247,7 +247,7 @@ public sealed class SidecarEnsureIdentityTests : IDisposable
                       "name": "helper",
                       "dependencies": { "example": "1.0.0" }
                     },
-                    "packages/opencode": {
+                    "packages/cli": {
                       "name": "opencode",
                       "dependencies": { "ghostty-web": "{{sourceRequest}}" }
                     }

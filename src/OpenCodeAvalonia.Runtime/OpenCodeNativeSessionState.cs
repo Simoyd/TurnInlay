@@ -493,24 +493,73 @@ internal sealed class OpenCodeNativeSessionState
     {
         var state = part["state"]!;
         var metadata = state["metadata"];
-        var input = state["input"];
+        var input = state["input"] as JsonObject;
+        var name = String(part, "name");
+        var fileTool = name is "read" or "write" or "edit";
+        var path = String(input, "path");
+        var agent = String(input, "agent");
+        var query = OpenCodeToolPresentationFacts.NormalizeString(String(input, "query"));
+        bool? background = input?["background"] is JsonValue backgroundValue && backgroundValue.TryGetValue<bool>(out var backgroundFlag) ? backgroundFlag : null;
+        bool? replaceAll = input?["replaceAll"] is JsonValue replaceValue && replaceValue.TryGetValue<bool>(out var replaceFlag) ? replaceFlag : null;
         var status = String(state, "status") switch { "streaming" => OpenCodeToolStatus.Pending, "running" => OpenCodeToolStatus.Running,
             "completed" => OpenCodeToolStatus.Completed, _ => OpenCodeToolStatus.Error };
         var output = string.Join("\n", Objects(state["content"]).Where(p => String(p, "type") == "text").Select(p => String(p, "text")));
         return new(String(part, "id")!, ToolIdentity(String(part, "name")), status, String(metadata, "title"), output,
             state["error"] is null ? null : Error(state["error"]))
         {
-            Input = input?.ToString(),
+            Input = state["input"]?.ToString(),
+            DisplayDescriptor = name == "patch" ? new(null, null, null) { PatchProgress = ProjectPatch(input, metadata, status) } : null,
             Details = metadata is JsonObject obj ? obj.ToDictionary(p => p.Key, p => p.Value?.ToString() ?? "") : new Dictionary<string, string>(),
             PresentationFacts = new() { Description = String(input, "description"), Command = String(input, "command"),
-                SubagentType = String(input, "agent"), Background = Bool(input, "background"),
-                InputAgentProvenance = String(input, "agent") is null ? OpenCodeTaskInputAgentProvenance.Absent : OpenCodeTaskInputAgentProvenance.Valid,
+                SubagentType = agent, Background = background,
+                InputAgentProvenance = input is not JsonObject agentInput || !agentInput.ContainsKey("agent") ? OpenCodeTaskInputAgentProvenance.Absent
+                    : string.IsNullOrWhiteSpace(agent) ? OpenCodeTaskInputAgentProvenance.Malformed : OpenCodeTaskInputAgentProvenance.Valid,
+                BackgroundMalformed = input is JsonObject backgroundInput && backgroundInput.ContainsKey("background") && background is null,
                 TaskInputClassification = input is not JsonObject ? OpenCodeTaskInputClassification.Unknown
-                    : String(input, "sessionID") is null ? OpenCodeTaskInputClassification.Fresh : OpenCodeTaskInputClassification.Supplied,
-                FilePath = String(input, "path"), Path = String(input, "path"), Pattern = String(input, "pattern"),
-                Offset = (int?)Number(input, "offset"), Limit = (int?)Number(input, "limit"), ReplaceAll = Bool(input, "replaceAll"),
+                    : !((JsonObject)input).ContainsKey("sessionID") ? OpenCodeTaskInputClassification.Fresh
+                    : string.IsNullOrWhiteSpace(String(input, "sessionID")) ? OpenCodeTaskInputClassification.Malformed : OpenCodeTaskInputClassification.Supplied,
+                FilePath = fileTool ? path : null, Path = fileTool ? null : path, Pattern = String(input, "pattern"),
+                Offset = path is null ? null : Number(input, "offset"), Limit = path is null ? null : Number(input, "limit"), ReplaceAll = path is null ? null : replaceAll,
+                MatchCount = name is "glob" or "grep" && Number(metadata, name == "glob" ? "count" : "matches") is >= 0 and <= int.MaxValue
+                    ? (int?)Number(metadata, name == "glob" ? "count" : "matches") : null,
                 QuestionCount = input is JsonObject inputObject && inputObject["questions"] is JsonArray questions ? questions.Count : null,
-                Url = String(input, "url"), Query = String(input, "query"), Name = String(input, "name") },
+                Url = String(input, "url"), Query = query, Name = String(input, "name"),
+                SearchProvider = name == "websearch" && query is not null ? String(metadata, "provider") switch
+                    { "exa" => "Exa Web Search", "parallel" => "Parallel Web Search", _ => null } : null },
         };
+    }
+
+    private static OpenCodeToolPatchProgressDescriptor ProjectPatch(JsonNode? input, JsonNode? metadata, OpenCodeToolStatus status)
+    {
+        var phase = status switch { OpenCodeToolStatus.Pending => "Preparing patch", OpenCodeToolStatus.Running => "Applying patch",
+            OpenCodeToolStatus.Completed => "Applied patch", _ => "Patch failed" };
+        var files = Objects(metadata?["files"]).Where(file => String(file, "file") is not null).Select(file =>
+            new OpenCodeToolPatchProgressFileDescriptor(String(file, "file")!, String(file, "status"),
+                (int?)Number(file, "additions"), (int?)Number(file, "deletions"))).ToList();
+        // While the tool runs, native input owns the preview; completed native FileDiff
+        // metadata owns the actual result. Neither is a second transcript body store.
+        if (files.Count == 0 && String(input, "patchText") is { } patch)
+        {
+            using var reader = new StringReader(patch);
+            while (reader.ReadLine() is { } line)
+            {
+                var action = line.StartsWith("*** Add File: ", StringComparison.Ordinal) ? "added"
+                    : line.StartsWith("*** Update File: ", StringComparison.Ordinal) ? "modified"
+                    : line.StartsWith("*** Delete File: ", StringComparison.Ordinal) ? "deleted" : null;
+                if (action is not null)
+                {
+                    files.Add(new(line[(line.IndexOf(": ", StringComparison.Ordinal) + 2)..], action, 0, 0));
+                }
+                else if (files.Count > 0)
+                {
+                    var current = files[^1];
+                    if (line.StartsWith("*** Move to: ", StringComparison.Ordinal)) files[^1] = current with { Path = line[13..] };
+                    else if (line.StartsWith('+')) files[^1] = current with { Additions = current.Additions + 1 };
+                    else if (line.StartsWith('-')) files[^1] = current with { Deletions = current.Deletions + 1 };
+                }
+            }
+        }
+        return new(phase, files.Count == 0 ? "waiting for patch text"
+            : FormattableString.Invariant($"{files.Count} {(files.Count == 1 ? "file" : "files")}, +{files.Sum(file => file.Additions ?? 0)}/-{files.Sum(file => file.Deletions ?? 0)}")) { Files = files };
     }
 }

@@ -40,13 +40,13 @@ public sealed class SidecarEnsureNativeBunWorkspaceTests : IDisposable
         Assert.True(runner.ExecutableModeVisibleAtInstall);
         Assert.False(File.Exists(Path.Combine(install.WorkingDirectory, FakeRepo.UntrackedSentinelName)));
         var build = Assert.Single(runner.BunRequests.Where(static request =>
-            request.Arguments.SequenceEqual(["run", "build", "--single", "--baseline", "--skip-install"], StringComparer.Ordinal)));
+            request.Arguments.SequenceEqual(["run", "build", "--single", "--baseline", "--skip-install", "--skip-web-ui"], StringComparer.Ordinal)));
         Assert.NotNull(build.Environment);
         Assert.StartsWith(
             Path.GetDirectoryName(build.FilePath) + Path.PathSeparator,
             build.Environment!["PATH"],
             OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
-        Assert.Equal("1.19.5-avalonia.dev", build.Environment["OPENCODE_VERSION"]);
+        Assert.Equal(OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion, build.Environment["OPENCODE_VERSION"]);
         Assert.Equal(before, repo.SnapshotSelectedCheckout());
         Assert.Equal(["archive", "install", "build"], runner.Order);
     }
@@ -323,7 +323,7 @@ public sealed class SidecarEnsureNativeBunWorkspaceTests : IDisposable
                 {
                     Order.Add("install");
                     InstallRequests.Add(request);
-                    var manifest = File.ReadAllText(Path.Combine(request.WorkingDirectory, "packages", "opencode", "package.json"));
+                    var manifest = File.ReadAllText(Path.Combine(request.WorkingDirectory, "packages", "cli", "package.json"));
                     var bunLock = File.ReadAllText(Path.Combine(request.WorkingDirectory, "bun.lock"));
                     if (!manifest.Contains(FakeRepo.SelectedRequest, StringComparison.Ordinal)
                         || manifest.Contains(FakeRepo.SourceRequest, StringComparison.Ordinal)
@@ -337,12 +337,12 @@ public sealed class SidecarEnsureNativeBunWorkspaceTests : IDisposable
                     SafeSymlinkVisibleAtInstall = File.GetAttributes(safeLink).HasFlag(FileAttributes.ReparsePoint)
                         && File.ReadAllText(safeLink) == "build source";
                     ExecutableModeVisibleAtInstall = OperatingSystem.IsWindows()
-                        || File.GetUnixFileMode(Path.Combine(request.WorkingDirectory, "packages", "opencode", "script", "build.ts"))
+                        || File.GetUnixFileMode(Path.Combine(request.WorkingDirectory, "packages", "cli", "script", "build.ts"))
                             .HasFlag(UnixFileMode.UserExecute);
                     return Task.FromResult(Success(string.Empty));
                 }
 
-                if (request.Arguments.SequenceEqual(["run", "build", "--single", "--baseline", "--skip-install"], StringComparer.Ordinal))
+                if (request.Arguments.SequenceEqual(["run", "build", "--single", "--baseline", "--skip-install", "--skip-web-ui"], StringComparer.Ordinal))
                 {
                     Order.Add("build");
                     if (FailBuild)
@@ -350,7 +350,7 @@ public sealed class SidecarEnsureNativeBunWorkspaceTests : IDisposable
                         return Task.FromResult(new ProcessResult(1, string.Empty, "build failed"));
                     }
 
-                    var built = Path.Combine(request.WorkingDirectory, "dist", "opencode-linux-x64-baseline", "bin", "opencode");
+                    var built = Path.Combine(request.WorkingDirectory, "dist", "cli-linux-x64-baseline", "bin", "opencode");
                     Directory.CreateDirectory(Path.GetDirectoryName(built)!);
                     File.WriteAllText(built, "fake executable", Encoding.UTF8);
                     return Task.FromResult(Success(string.Empty));
@@ -359,7 +359,7 @@ public sealed class SidecarEnsureNativeBunWorkspaceTests : IDisposable
 
             if (request.Arguments.SequenceEqual(["--version"], StringComparer.Ordinal))
             {
-                return Task.FromResult(Success("1.19.5-avalonia.dev\n"));
+                return Task.FromResult(Success(OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion + "\n"));
             }
 
             return Task.FromResult(Success(string.Empty));
@@ -427,8 +427,8 @@ public sealed class SidecarEnsureNativeBunWorkspaceTests : IDisposable
             repo.AddRepoFile("tools/OpenCodeAvalonia.SidecarEnsure/OpenCodeAvalonia.SidecarEnsure.csproj", "<Project />");
             repo.AddTrackedFile("package.json", "{\"name\":\"root\",\"packageManager\":\"bun@1.3.14\"}");
             repo.AddTrackedFile("bun.lock", CreateBunLock());
-            repo.AddTrackedFile("packages/opencode/package.json", $"{{\"name\":\"opencode\",\"version\":\"1.19.5\",\"dependencies\":{{\"ghostty-web\":\"{SourceRequest}\"}}}}");
-            repo.AddTrackedFile("packages/opencode/script/build.ts", "build source", executable: true);
+            repo.AddTrackedFile("packages/cli/package.json", $"{{\"name\":\"opencode\",\"version\":\"2.2.5\",\"dependencies\":{{\"ghostty-web\":\"{SourceRequest}\"}}}}");
+            repo.AddTrackedFile("packages/cli/script/build.ts", "build source", executable: true);
             File.WriteAllText(Path.Combine(repo.UpstreamRoot, UntrackedSentinelName), "must not export", Encoding.UTF8);
             return repo;
         }
@@ -467,7 +467,7 @@ public sealed class SidecarEnsureNativeBunWorkspaceTests : IDisposable
                 WriteRegular(writer, path, bytes, path.EndsWith("build.ts", StringComparison.Ordinal));
             }
 
-            WriteSymlink(writer, "build-link.ts", "packages/opencode/script/build.ts");
+            WriteSymlink(writer, "build-link.ts", "packages/cli/script/build.ts");
             switch (variant)
             {
                 case ArchiveVariant.Duplicate:
@@ -610,7 +610,7 @@ public sealed class SidecarEnsureNativeBunWorkspaceTests : IDisposable
               "lockfileVersion": 1,
               "workspaces": {
                 "": { "name": "root" },
-                "packages/opencode": {
+                "packages/cli": {
                   "name": "opencode",
                   "dependencies": { "ghostty-web": "{{SourceRequest}}" }
                 }

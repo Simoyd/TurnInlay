@@ -199,30 +199,30 @@ public sealed class SidecarEnsureBunBuildInputNormalizerTests
         var upstreamRoot = Path.Combine(repoRoot, "upstream", "opencode");
         var lockBytes = File.ReadAllBytes(Path.Combine(upstreamRoot, "bun.lock"));
         var rootManifest = File.ReadAllBytes(Path.Combine(upstreamRoot, "package.json"));
-        var targetManifest = File.ReadAllBytes(Path.Combine(upstreamRoot, "packages", "opencode", "package.json"));
+        var targetManifest = File.ReadAllBytes(Path.Combine(upstreamRoot, "packages", "cli", "package.json"));
         var rootText = Utf8(rootManifest);
-        Assert.Contains("\"@modelcontextprotocol/sdk@1.29.0\"", rootText, StringComparison.Ordinal);
+        Assert.Contains("\"@modelcontextprotocol/client@2.3.1\"", rootText, StringComparison.Ordinal);
 
-        var analysis = BunBuildInputNormalizer.AnalyzeLock(lockBytes, "packages/opencode");
+        var analysis = BunBuildInputNormalizer.AnalyzeLock(lockBytes, "packages/cli");
         var plan = BunBuildInputNormalizer.CreatePlan(analysis, new Dictionary<string, byte[]>(StringComparer.Ordinal)
         {
             ["package.json"] = rootManifest,
-            ["packages/opencode/package.json"] = targetManifest,
+            ["packages/cli/package.json"] = targetManifest,
         });
         var result = BunBuildInputNormalizer.Apply(plan, new Dictionary<string, byte[]>(StringComparer.Ordinal)
         {
             ["bun.lock"] = lockBytes,
             ["package.json"] = rootManifest,
-            ["packages/opencode/package.json"] = targetManifest,
+            ["packages/cli/package.json"] = targetManifest,
         });
 
         Assert.Equal(2, plan.SchemaVersion);
-        Assert.Equal("packages/opencode", plan.AuthoritativeWorkspacePath);
+        Assert.Equal("packages/cli", plan.AuthoritativeWorkspacePath);
         Assert.Empty(plan.Pins);
         Assert.Empty(plan.ChangedFiles);
         Assert.Equal(lockBytes, result.Files["bun.lock"]);
         Assert.Equal(rootManifest, result.Files["package.json"]);
-        Assert.Equal(targetManifest, result.Files["packages/opencode/package.json"]);
+        Assert.Equal(targetManifest, result.Files["packages/cli/package.json"]);
     }
 
     [Fact]

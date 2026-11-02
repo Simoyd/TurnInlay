@@ -3,7 +3,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using System.Threading.Channels;
 
-namespace OpenCodeAvalonia.Runtime.Native.Tests;
+namespace OpenCodeAvalonia.Runtime.Tests;
 
 // Wire fixtures follow upstream packages/schema/src/{event,session-event,session-transcript}.ts
 // and packages/protocol/src/groups/session.ts. These are native envelopes, never V1 adapters.

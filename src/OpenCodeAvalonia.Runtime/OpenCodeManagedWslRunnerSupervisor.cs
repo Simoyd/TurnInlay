@@ -346,7 +346,7 @@ if buffer:
         }
 
         var execIndex = startInfo.ArgumentList.IndexOf("--exec");
-        var scriptIndex = startInfo.ArgumentList.IndexOf("-lc");
+        var scriptIndex = startInfo.ArgumentList.IndexOf("-c");
         return execIndex >= 0
             && execIndex + 1 < startInfo.ArgumentList.Count
             && string.Equals(startInfo.ArgumentList[execIndex + 1], "/bin/sh", StringComparison.Ordinal)

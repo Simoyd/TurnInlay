@@ -193,7 +193,7 @@ public sealed class OpenCodeSidecarConnectionSecurityTests
     }
 
     [Fact]
-    public void BuiltInLaunchEnvironmentAppliesAuthAndDisablesWorkspaceRoutingWithoutUnsupportedAmbientState()
+    public void BuiltInLaunchEnvironmentAppliesNativeAuthWithoutUnsupportedAmbientState()
     {
         var credentials = OpenCodeSidecarConnectionCredentials.CreateForTesting("opencodeavalonia", "env-secret");
         var startInfo = CreateCommonStartInfo("opencode");
@@ -214,9 +214,9 @@ public sealed class OpenCodeSidecarConnectionSecurityTests
 
         OpenCodeSidecarConnectionSecurity.ApplyLaunchEnvironment(startInfo, credentials);
 
-        Assert.Equal(credentials.Username, startInfo.Environment[OpenCodeSidecarConnectionSecurity.UsernameEnvironmentVariable]);
+        Assert.False(startInfo.Environment.ContainsKey(OpenCodeSidecarConnectionSecurity.UsernameEnvironmentVariable));
         Assert.Equal(credentials.Password, startInfo.Environment[OpenCodeSidecarConnectionSecurity.PasswordEnvironmentVariable]);
-        Assert.Equal("1", startInfo.Environment[OpenCodeSidecarConnectionSecurity.DisableWorkspaceRoutingEnvironmentVariable]);
+        Assert.False(startInfo.Environment.ContainsKey(OpenCodeSidecarConnectionSecurity.DisableWorkspaceRoutingEnvironmentVariable));
         Assert.False(startInfo.Environment.ContainsKey("OPENCODE_AUTO_SHARE"));
         Assert.False(startInfo.Environment.ContainsKey("OPENCODE_CONFIG_DIR"));
         Assert.False(startInfo.Environment.ContainsKey("OPENCODE_DB"));
@@ -299,7 +299,7 @@ public sealed class OpenCodeSidecarConnectionSecurityTests
             },
             credentials);
 
-        var exception = await Assert.ThrowsAsync<HttpRequestException>(() => hub.SubscribeAsync(
+        var exception = await Assert.ThrowsAsync<IOException>(() => hub.SubscribeAsync(
             Path.GetTempPath(),
             "ses_redaction",
             static (_, _) => Task.CompletedTask,

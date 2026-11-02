@@ -3,7 +3,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
 
-namespace OpenCodeAvalonia.Runtime.Native.Tests;
+namespace OpenCodeAvalonia.Runtime.Tests;
 
 internal sealed class NativeSessionFixture : HttpMessageHandler
 {

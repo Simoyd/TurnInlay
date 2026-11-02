@@ -865,14 +865,14 @@ public sealed class OpenCodeManagedWslSidecarProvisionerTests
             ["normalization"] = new Dictionary<string, object?>
             {
                 ["schemaVersion"] = 2,
-                ["authoritativeWorkspacePath"] = "packages/opencode",
+                ["authoritativeWorkspacePath"] = "packages/cli",
                 ["sourceLockSha256"] = new string('b', 64),
                 ["planFingerprint"] = new string('c', 64),
                 ["pins"] = new[]
                 {
                     new Dictionary<string, object?>
                     {
-                        ["workspacePath"] = "packages/opencode",
+                        ["workspacePath"] = "packages/cli",
                         ["workspaceName"] = "opencode",
                         ["dependencyGroup"] = "dependencies",
                         ["dependencyKey"] = "example",

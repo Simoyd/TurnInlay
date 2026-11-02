@@ -1,9 +1,24 @@
 using System.Text.Json.Nodes;
 
-namespace OpenCodeAvalonia.Runtime.Native.Tests;
+namespace OpenCodeAvalonia.Runtime.Tests;
 
 public sealed class NativeSessionTests
 {
+    [Fact]
+    public async Task RetiredSharingActionsAreRejectedBeforeHttp()
+    {
+        using var fixture = new NativeSessionFixture();
+        await using var session = fixture.Session();
+        await session.InitializeAsync();
+        var requests = fixture.Requests.Count;
+        foreach (var action in new[] { OpenCodeRuntimeActionKind.Share, OpenCodeRuntimeActionKind.Unshare })
+        {
+            Assert.DoesNotContain(session.Capabilities.RuntimeActions, option => option.Kind == action);
+            await Assert.ThrowsAsync<NotSupportedException>(() => session.ExecuteRuntimeActionAsync(action));
+            Assert.Equal(requests, fixture.Requests.Count);
+        }
+    }
+
     [Fact]
     public async Task SubscribeBeforeBaselineReconcilesCoveredAndNewerEventsAtomically()
     {

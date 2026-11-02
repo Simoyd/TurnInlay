@@ -514,7 +514,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
     public void WindowsBunInstallStateCleanupDeletesNodeModulesWithoutDeletingSourceWorkspace()
     {
         var buildRoot = Path.Combine(root, "windows-bun", "source");
-        var packageRoot = Path.Combine(buildRoot, "packages", "opencode");
+        var packageRoot = Path.Combine(buildRoot, "packages", "cli");
         var nestedSourceRoot = Path.Combine(packageRoot, "src");
         Directory.CreateDirectory(nestedSourceRoot);
         File.WriteAllText(Path.Combine(buildRoot, "package.json"), "{}", Encoding.UTF8);
@@ -623,11 +623,11 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Assert.DoesNotContain(scripts, script => script.Contains("rm -rf -- /", StringComparison.Ordinal));
         Assert.Equal(1, fakeRunner.PrepareVerificationCount);
         Assert.Contains("github:anomalyco/ghostty-web#20bd361", Encoding.UTF8.GetString(fakeRunner.PreparedSourceFiles["bun.lock"]), StringComparison.Ordinal);
-        Assert.Contains("github:anomalyco/ghostty-web#20bd361", Encoding.UTF8.GetString(fakeRunner.PreparedSourceFiles["packages/opencode/package.json"]), StringComparison.Ordinal);
+        Assert.Contains("github:anomalyco/ghostty-web#20bd361", Encoding.UTF8.GetString(fakeRunner.PreparedSourceFiles["packages/cli/package.json"]), StringComparison.Ordinal);
         Assert.DoesNotContain("#main", Encoding.UTF8.GetString(fakeRunner.PreparedSourceFiles["bun.lock"]), StringComparison.Ordinal);
-        Assert.DoesNotContain("#main", Encoding.UTF8.GetString(fakeRunner.PreparedSourceFiles["packages/opencode/package.json"]), StringComparison.Ordinal);
+        Assert.DoesNotContain("#main", Encoding.UTF8.GetString(fakeRunner.PreparedSourceFiles["packages/cli/package.json"]), StringComparison.Ordinal);
         Assert.Contains("#main", File.ReadAllText(Path.Combine(repo.UpstreamRoot, "bun.lock")), StringComparison.Ordinal);
-        Assert.Contains("#main", File.ReadAllText(Path.Combine(repo.UpstreamRoot, "packages", "opencode", "package.json")), StringComparison.Ordinal);
+        Assert.Contains("#main", File.ReadAllText(Path.Combine(repo.UpstreamRoot, "packages", "cli", "package.json")), StringComparison.Ordinal);
 
         var assetRoot = Path.Combine(output, "runtimes", "linux-x64", "native");
         var archivePath = Path.Combine(assetRoot, "opencode-linux-x64-baseline.tar.gz");
@@ -1428,7 +1428,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
             ResetProgramTestHooks();
         }
 
-        File.WriteAllText(Path.Combine(repo.UpstreamRoot, "packages", "opencode", "package.json"), "{ not-json", Encoding.UTF8);
+        File.WriteAllText(Path.Combine(repo.UpstreamRoot, "packages", "cli", "package.json"), "{ not-json", Encoding.UTF8);
 
         var strictRunner = new RecordingSidecarEnsureProcessRunner(repo);
         var error = new StringWriter();
@@ -2173,7 +2173,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
             Assert.Contains("OPENCODE_PLUGIN_META_FILE", script, StringComparison.Ordinal);
             Assert.Contains("OPENCODE_AVALONIA_ENVIRONMENT_ROOT", script, StringComparison.Ordinal);
             Assert.Contains("OPENCODE_SERVER_USERNAME", script, StringComparison.Ordinal);
-            Assert.Contains("OPENCODE_SERVER_PASSWORD", script, StringComparison.Ordinal);
+            Assert.Contains("OPENCODE_PASSWORD", script, StringComparison.Ordinal);
             Assert.Contains("OPENCODE_AVALONIA_DISABLE_WORKSPACE_ROUTING", script, StringComparison.Ordinal);
             Assert.Contains("OPENCODE_AVALONIA_MANAGED_WSL_STATE_ENVIRONMENT_LABEL", script, StringComparison.Ordinal);
             Assert.Contains("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", script, StringComparison.Ordinal);
@@ -2228,7 +2228,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Assert.Contains("clear_unsupported_opencode_environment", helper, StringComparison.Ordinal);
         Assert.Contains("OPENCODE_AUTH_CONTENT", helper, StringComparison.Ordinal);
         Assert.Contains("OPENCODE_SERVER_USERNAME", helper, StringComparison.Ordinal);
-        Assert.Contains("OPENCODE_SERVER_PASSWORD", helper, StringComparison.Ordinal);
+        Assert.Contains("OPENCODE_PASSWORD", helper, StringComparison.Ordinal);
         Assert.Contains("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT", helper, StringComparison.Ordinal);
         Assert.Contains("verify_existing_state_ancestors \"$sidecar_environment_root\"", helper, StringComparison.Ordinal);
         Assert.Contains("verify_native_state_path \"$sidecar_config_root\"", helper, StringComparison.Ordinal);
@@ -2473,7 +2473,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
     private static string SnapshotSelectedSource(FakeSidecarEnsureRepo repo)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        foreach (var relativePath in new[] { "package.json", "bun.lock", "packages/opencode/package.json", "packages/opencode/script/build.ts" })
+        foreach (var relativePath in new[] { "package.json", "bun.lock", "packages/cli/package.json", "packages/cli/script/build.ts" })
         {
             hash.AppendData(Encoding.UTF8.GetBytes(relativePath));
             hash.AppendData(File.ReadAllBytes(Path.Combine(repo.UpstreamRoot, relativePath.Replace('/', Path.DirectorySeparatorChar))));
@@ -2687,8 +2687,8 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
             WriteText(Path.Combine(repo.Root, "tools", "OpenCodeAvalonia.SidecarEnsure", "OpenCodeAvalonia.SidecarEnsure.csproj"), "<Project />");
             WriteText(Path.Combine(repo.UpstreamRoot, "package.json"), "{\"name\":\"root\",\"packageManager\":\"bun@1.2.3\"}");
             WriteText(Path.Combine(repo.UpstreamRoot, "bun.lock"), CreateBunLock());
-            WriteText(Path.Combine(repo.UpstreamRoot, "packages", "opencode", "package.json"), "{\"name\":\"opencode\",\"version\":\"1.19.5\",\"scripts\":{\"build\":\"bun run script/build.ts\"},\"dependencies\":{\"ghostty-web\":\"github:anomalyco/ghostty-web#main\"}}");
-            WriteText(Path.Combine(repo.UpstreamRoot, "packages", "opencode", "script", "build.ts"), "Bun.spawnSync([\"bun\",\"--version\"]);");
+            WriteText(Path.Combine(repo.UpstreamRoot, "packages", "cli", "package.json"), "{\"name\":\"opencode\",\"version\":\"2.2.5\",\"scripts\":{\"build\":\"bun run script/build.ts\"},\"dependencies\":{\"ghostty-web\":\"github:anomalyco/ghostty-web#main\"}}");
+            WriteText(Path.Combine(repo.UpstreamRoot, "packages", "cli", "script", "build.ts"), "Bun.spawnSync([\"bun\",\"--version\"]);");
             return repo;
         }
 
@@ -2707,7 +2707,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
               "lockfileVersion": 1,
               "workspaces": {
                 "": { "name": "root" },
-                "packages/opencode": {
+                "packages/cli": {
                   "name": "opencode",
                   "dependencies": { "ghostty-web": "github:anomalyco/ghostty-web#main" }
                 }
@@ -3004,8 +3004,8 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
                     WriteTarEntry(writer, "bun.lock", lockBytes);
                 }
             }
-            WriteTarEntry(writer, "packages/opencode/package.json", File.ReadAllBytes(Path.Combine(Repo.UpstreamRoot, "packages", "opencode", "package.json")));
-            WriteTarEntry(writer, "packages/opencode/script/build.ts", File.ReadAllBytes(Path.Combine(Repo.UpstreamRoot, "packages", "opencode", "script", "build.ts")));
+            WriteTarEntry(writer, "packages/cli/package.json", File.ReadAllBytes(Path.Combine(Repo.UpstreamRoot, "packages", "cli", "package.json")));
+            WriteTarEntry(writer, "packages/cli/script/build.ts", File.ReadAllBytes(Path.Combine(Repo.UpstreamRoot, "packages", "cli", "script", "build.ts")));
             WriteTarEntry(writer, "packages/console/README.txt", "archive-unrelated-original"u8.ToArray());
         }
 

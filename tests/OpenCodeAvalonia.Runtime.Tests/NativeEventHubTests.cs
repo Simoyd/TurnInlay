@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text.Json.Nodes;
 
-namespace OpenCodeAvalonia.Runtime.Native.Tests;
+namespace OpenCodeAvalonia.Runtime.Tests;
 
 public sealed class NativeEventHubTests
 {

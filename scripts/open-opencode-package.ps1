@@ -67,6 +67,7 @@ function Clear-OpenCodeEnvironment {
         "OPENCODE_PERMISSION",
         "OPENCODE_PLUGIN_META_FILE",
         "OPENCODE_PURE",
+        "OPENCODE_PASSWORD",
         "OPENCODE_SERVER_PASSWORD",
         "OPENCODE_SERVER_USERNAME",
         "OPENCODE_TUI_CONFIG",

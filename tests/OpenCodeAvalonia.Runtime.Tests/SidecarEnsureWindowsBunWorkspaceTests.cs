@@ -178,9 +178,9 @@ public sealed class SidecarEnsureWindowsBunWorkspaceTests : IDisposable
     {
         using var repo = FakeSidecarEnsureRepo.Create(root);
         using var environment = TestEnvironment.Create(root);
-        repo.RewriteWorkingTreeWithCrlf("packages/opencode/package.json");
-        var objectBytes = repo.ReadTrackedObject("packages/opencode/package.json");
-        var workingBytes = File.ReadAllBytes(Path.Combine(repo.UpstreamRoot, "packages", "opencode", "package.json"));
+        repo.RewriteWorkingTreeWithCrlf("packages/cli/package.json");
+        var objectBytes = repo.ReadTrackedObject("packages/cli/package.json");
+        var workingBytes = File.ReadAllBytes(Path.Combine(repo.UpstreamRoot, "packages", "cli", "package.json"));
         Assert.False(objectBytes.AsSpan().SequenceEqual(workingBytes));
 
         var runner = new RecordingSidecarEnsureProcessRunner(repo);
@@ -197,7 +197,7 @@ public sealed class SidecarEnsureWindowsBunWorkspaceTests : IDisposable
         Assert.Equal(0, runner.InvalidInstallWorkspaceCount);
         var stampPath = Directory.GetFiles(Path.Combine(repo.Root, "artifacts"), "opencode-dev-sidecar.stamp.json", SearchOption.AllDirectories).Single();
         var stamp = JsonNode.Parse(File.ReadAllText(stampPath))!.AsObject();
-        var stampedHash = stamp["identity"]!["inputs"]!["opencodePackageJsonSha256"]!.GetValue<string>();
+        var stampedHash = stamp["identity"]!["inputs"]!["cliPackageJsonSha256"]!.GetValue<string>();
         Assert.Equal(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(objectBytes)), stampedHash);
         Assert.NotEqual(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(workingBytes)), stampedHash);
     }
@@ -451,7 +451,7 @@ public sealed class SidecarEnsureWindowsBunWorkspaceTests : IDisposable
     }
 
     [Theory]
-    [InlineData("packages/opencode/script/build.ts")]
+    [InlineData("packages/cli/script/build.ts")]
     [InlineData("package.json")]
     public async Task MaterializedNonPlanSourceMutationImmediatelyBeforeBunFailsClosed(string relativePath)
     {
@@ -510,7 +510,7 @@ public sealed class SidecarEnsureWindowsBunWorkspaceTests : IDisposable
     public void ClearWindowsBunInstallStateRemovesReadOnlyNestedNodeModulesTree()
     {
         var buildRoot = Path.Combine(root, "build");
-        var packageRoot = Path.Combine(buildRoot, "packages", "opencode");
+        var packageRoot = Path.Combine(buildRoot, "packages", "cli");
         var nodeModulesRoot = Path.Combine(packageRoot, "node_modules");
         var lockedPackageRoot = Path.Combine(nodeModulesRoot, "@opencode", "core");
         var packageFile = Path.Combine(lockedPackageRoot, "package.json");
@@ -676,7 +676,7 @@ public sealed class SidecarEnsureWindowsBunWorkspaceTests : IDisposable
 
     private static void DriftWorkspace(string buildRoot, WorkspaceDrift drift)
     {
-        var manifestPath = Path.Combine(buildRoot, "packages", "opencode", "package.json");
+        var manifestPath = Path.Combine(buildRoot, "packages", "cli", "package.json");
         var lockPath = Path.Combine(buildRoot, "bun.lock");
         switch (drift)
         {
@@ -694,7 +694,7 @@ public sealed class SidecarEnsureWindowsBunWorkspaceTests : IDisposable
                 File.Delete(manifestPath);
                 break;
             case WorkspaceDrift.BuildScript:
-                File.AppendAllText(Path.Combine(buildRoot, "packages", "opencode", "script", "build.ts"), "\n", new UTF8Encoding(false));
+                File.AppendAllText(Path.Combine(buildRoot, "packages", "cli", "script", "build.ts"), "\n", new UTF8Encoding(false));
                 break;
             case WorkspaceDrift.RootPackage:
                 File.AppendAllText(Path.Combine(buildRoot, "package.json"), "\n", new UTF8Encoding(false));
@@ -816,8 +816,8 @@ public sealed class SidecarEnsureWindowsBunWorkspaceTests : IDisposable
             WriteText(Path.Combine(repo.Root, "tools", "OpenCodeAvalonia.SidecarEnsure", "OpenCodeAvalonia.SidecarEnsure.csproj"), "<Project />");
             WriteText(Path.Combine(repo.UpstreamRoot, "package.json"), "{\"name\":\"root\",\"packageManager\":\"bun@1.2.3\"}");
             WriteText(Path.Combine(repo.UpstreamRoot, "bun.lock"), CreateBunLock());
-            WriteText(Path.Combine(repo.UpstreamRoot, "packages", "opencode", "package.json"), "{\"name\":\"opencode\",\"version\":\"1.18.13\",\"scripts\":{\"build\":\"bun run script/build.ts\"},\"dependencies\":{\"ghostty-web\":\"github:anomalyco/ghostty-web#main\"}}");
-            WriteText(Path.Combine(repo.UpstreamRoot, "packages", "opencode", "script", "build.ts"), "Bun.spawnSync([\"bun\",\"--version\"]);");
+            WriteText(Path.Combine(repo.UpstreamRoot, "packages", "cli", "package.json"), "{\"name\":\"opencode\",\"version\":\"2.2.5\",\"scripts\":{\"build\":\"bun run script/build.ts\"},\"dependencies\":{\"ghostty-web\":\"github:anomalyco/ghostty-web#main\"}}");
+            WriteText(Path.Combine(repo.UpstreamRoot, "packages", "cli", "script", "build.ts"), "Bun.spawnSync([\"bun\",\"--version\"]);");
             var imagePath = Path.Combine(repo.UpstreamRoot, "packages", "app", "src", "assets", "icon.png");
             Directory.CreateDirectory(Path.GetDirectoryName(imagePath)!);
             File.WriteAllBytes(imagePath, [0x00, 0x11, 0x7f, 0x80, 0xff]);
@@ -825,7 +825,7 @@ public sealed class SidecarEnsureWindowsBunWorkspaceTests : IDisposable
             Directory.CreateDirectory(Path.GetDirectoryName(emailAssetPath)!);
             File.WriteAllBytes(emailAssetPath, [0xde, 0xad, 0xbe, 0xef]);
             WriteText(Path.Combine(repo.UpstreamRoot, "UNTRACKED-SENTINEL.txt"), "must not export");
-            foreach (var relativePath in new[] { "package.json", "bun.lock", "packages/opencode/package.json", "packages/opencode/script/build.ts", "packages/app/src/assets/icon.png", "packages/console/mail/emails/templates/static/logo.bin" })
+            foreach (var relativePath in new[] { "package.json", "bun.lock", "packages/cli/package.json", "packages/cli/script/build.ts", "packages/app/src/assets/icon.png", "packages/console/mail/emails/templates/static/logo.bin" })
             {
                 repo.trackedObjectFiles.Add(relativePath, File.ReadAllBytes(Combine(repo.UpstreamRoot, relativePath)));
             }
@@ -850,7 +850,7 @@ public sealed class SidecarEnsureWindowsBunWorkspaceTests : IDisposable
             using var output = File.Create(archivePath);
             WritePaxGlobalHeader(output, objectName);
             using var writer = new TarWriter(output, TarEntryFormat.Ustar, leaveOpen: false);
-            foreach (var relativePath in new[] { "package.json", "bun.lock", "packages/opencode/package.json", "packages/opencode/script/build.ts", "packages/app/src/assets/icon.png", "packages/console/mail/emails/templates/static/logo.bin" })
+            foreach (var relativePath in new[] { "package.json", "bun.lock", "packages/cli/package.json", "packages/cli/script/build.ts", "packages/app/src/assets/icon.png", "packages/console/mail/emails/templates/static/logo.bin" })
             {
                 var bytes = ReadTrackedObject(relativePath);
                 if (string.Equals(relativePath, driftPath, StringComparison.Ordinal))
@@ -904,7 +904,7 @@ public sealed class SidecarEnsureWindowsBunWorkspaceTests : IDisposable
               "lockfileVersion": 1,
               "workspaces": {
                 "": { "name": "root" },
-                "packages/opencode": {
+                "packages/cli": {
                   "name": "opencode",
                   "dependencies": { "ghostty-web": "github:anomalyco/ghostty-web#main" }
                 }
@@ -1028,7 +1028,7 @@ public sealed class SidecarEnsureWindowsBunWorkspaceTests : IDisposable
                     return Task.FromResult(new ProcessResult(1, string.Empty, "Error: node_modules/.bun/vite/vite/dist/client/client.mjs was not found\n"));
                 }
 
-                var builtExecutable = Path.Combine(request.WorkingDirectory, "dist", "opencode-windows-x64-baseline", "bin", "opencode.exe");
+                var builtExecutable = Path.Combine(request.WorkingDirectory, "dist", "cli-windows-x64-baseline", "bin", "opencode.exe");
                 Directory.CreateDirectory(Path.GetDirectoryName(builtExecutable)!);
                 File.WriteAllText(builtExecutable, "fake opencode", Encoding.UTF8);
                 return Task.FromResult(Success(string.Empty));
@@ -1110,7 +1110,7 @@ public sealed class SidecarEnsureWindowsBunWorkspaceTests : IDisposable
 
         private static bool WorkspaceIsExactlyNormalized(string workspaceRoot)
         {
-            var manifest = File.ReadAllText(Path.Combine(workspaceRoot, "packages", "opencode", "package.json"));
+            var manifest = File.ReadAllText(Path.Combine(workspaceRoot, "packages", "cli", "package.json"));
             var bunLock = File.ReadAllText(Path.Combine(workspaceRoot, "bun.lock"));
             var materializedLink = Path.Combine(workspaceRoot, "packages", "app", "src", "assets", "icon-dark.png");
             var linkIsRegularCopy = File.Exists(materializedLink)

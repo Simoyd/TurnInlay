@@ -288,12 +288,12 @@ public sealed class OpenCodeServerProcessLaunchTests
             Assert.Contains("Ubuntu", launch.StartInfo.ArgumentList);
             Assert.Contains("--exec", launch.StartInfo.ArgumentList);
             Assert.Contains("/bin/sh", launch.StartInfo.ArgumentList);
-            Assert.Contains("-lc", launch.StartInfo.ArgumentList);
+            Assert.Contains("-c", launch.StartInfo.ArgumentList);
             Assert.Contains("/home/operator/.opencode/bin/opencode", launch.StartInfo.ArgumentList);
             Assert.False(launch.StartInfo.RedirectStandardInput);
             Assert.DoesNotContain("serve", launch.StartInfo.ArgumentList);
             var execIndex = launch.StartInfo.ArgumentList.IndexOf("--exec");
-            var lcIndex = launch.StartInfo.ArgumentList.IndexOf("-lc");
+            var lcIndex = launch.StartInfo.ArgumentList.IndexOf("-c");
             var scriptIndex = lcIndex + 1;
             var script = launch.StartInfo.ArgumentList[scriptIndex];
             var launchId = launch.StartInfo.ArgumentList[scriptIndex + 7];
@@ -409,7 +409,7 @@ public sealed class OpenCodeServerProcessLaunchTests
             wslExecutablePath: "wsl.exe",
             managedWslStateScope: CreateManagedWslStateScope());
 
-        var scriptIndex = launch.StartInfo.ArgumentList.IndexOf("-lc") + 1;
+        var scriptIndex = launch.StartInfo.ArgumentList.IndexOf("-c") + 1;
         Assert.Equal(request.Port.ToString(), launch.StartInfo.ArgumentList[scriptIndex + 5]);
         Assert.NotEqual("0", launch.StartInfo.ArgumentList[scriptIndex + 5]);
         Assert.NotEqual("4096", launch.StartInfo.ArgumentList[scriptIndex + 5]);
@@ -469,14 +469,15 @@ public sealed class OpenCodeServerProcessLaunchTests
             wslExecutablePath: "wsl.exe",
             managedWslStateScope: CreateManagedWslStateScope());
 
-        var script = launch.StartInfo.ArgumentList[launch.StartInfo.ArgumentList.IndexOf("-lc") + 1];
+        var script = launch.StartInfo.ArgumentList[launch.StartInfo.ArgumentList.IndexOf("-c") + 1];
         Assert.StartsWith("set -eu\n", script, StringComparison.Ordinal);
         Assert.EndsWith("\n", script, StringComparison.Ordinal);
         Assert.DoesNotContain("\r", script, StringComparison.Ordinal);
         Assert.Contains("/usr/bin/python3 -I -S -c \"$verifier\"", script, StringComparison.Ordinal);
         Assert.Contains("os.memfd_create", script, StringComparison.Ordinal);
         Assert.Contains("os.execve(sealed_path", script, StringComparison.Ordinal);
-        Assert.Contains("--pure", script, StringComparison.Ordinal);
+        Assert.Contains("[ \"$pure\" = \"0\" ] || export OPENCODE_PURE=1", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("--pure", script, StringComparison.Ordinal);
         Assert.Contains(OpenCodeManagedWslRunnerSupervisor.ReadyMarker, script, StringComparison.Ordinal);
         Assert.Contains(OpenCodeManagedWslRunnerSupervisor.ChildOutputPrefix, script, StringComparison.Ordinal);
         Assert.Contains("MAX_LINE = 8192", script, StringComparison.Ordinal);
@@ -610,7 +611,7 @@ public sealed class OpenCodeServerProcessLaunchTests
                 "printf 'OPENCODE_CONFIG_CONTENT=%s\\n' \"${OPENCODE_CONFIG_CONTENT-__unset__}\"\n" +
                 "} > \"$OCA_FAKE_ENV_FILE\"\n" +
                 "printf '%s\\n' \"$$\" > \"$OCA_FAKE_PID_FILE\"\n" +
-                "printf '%s\\n' 'opencode server listening on http://127.0.0.1:18080/'\n" +
+                "printf '%s\\n' 'server listening on http://127.0.0.1:18080/'\n" +
                 "trap 'exit 0' TERM\n" +
                 "while :; do sleep 1; done\n");
 
@@ -673,7 +674,7 @@ public sealed class OpenCodeServerProcessLaunchTests
             await WriteExecutableShellScriptAsync(sidecar,
                 "#!/bin/sh\n" +
                 "printf '%s\\n' \"$$\" > \"$OCA_FAKE_PID_FILE\"\n" +
-                "printf '%s\\n' 'opencode server listening on http://127.0.0.1:18080/'\n" +
+                "printf '%s\\n' 'server listening on http://127.0.0.1:18080/'\n" +
                 $"printf '%s\\n' '{secret}'\n" +
                 "trap 'exit 0' TERM\n" +
                 "while :; do sleep 1; done\n");
@@ -748,7 +749,7 @@ public sealed class OpenCodeServerProcessLaunchTests
                 "printf '" + OpenCodeManagedWslRunnerSupervisor.SidecarEnvironmentRootEnvironmentVariable + "=%s\\n' \"${" + OpenCodeManagedWslRunnerSupervisor.SidecarEnvironmentRootEnvironmentVariable + "-__unset__}\"\n" +
                 "} > \"$OCA_FAKE_ENV_FILE\"\n" +
                 "printf '%s\\n' \"$$\" > \"$OCA_FAKE_PID_FILE\"\n" +
-                "printf '%s\\n' 'opencode server listening on http://127.0.0.1:18080/'\n" +
+                "printf '%s\\n' 'server listening on http://127.0.0.1:18080/'\n" +
                 "trap 'exit 0' TERM\n" +
                 "while :; do sleep 1; done\n");
 
@@ -993,7 +994,7 @@ public sealed class OpenCodeServerProcessLaunchTests
             await WriteExecutableShellScriptAsync(sidecar,
                 "#!/bin/sh\n" +
                 "printf '%s\\n' \"$$\" > \"$OCA_FAKE_PID_FILE\"\n" +
-                "printf '%s\\n' 'opencode server listening on http://127.0.0.1:18080/'\n" +
+                "printf '%s\\n' 'server listening on http://127.0.0.1:18080/'\n" +
                 "trap 'exit 0' TERM\n" +
                 "while :; do sleep 1; done\n");
             await WriteExecutableShellScriptAsync(unrelatedScript,
@@ -1182,14 +1183,14 @@ public sealed class OpenCodeServerProcessLaunchTests
 
         Assert.True(parsed);
         Assert.Equal(new Uri("http://127.0.0.1:18080/"), endpoint);
-        Assert.False(OpenCodeManagedWslRunnerSupervisor.TryParseReadiness("opencode server listening on http://127.0.0.1:18080/", out _));
+        Assert.False(OpenCodeManagedWslRunnerSupervisor.TryParseReadiness("server listening on http://127.0.0.1:18080/", out _));
     }
 
     [Fact]
     public void StartupReadinessParsingIsRunnerMarkerAuthoritativeForManagedWsl()
     {
         var readyLine = OpenCodeManagedWslRunnerSupervisor.ReadyMarker + " {\"endpoint\":\"http://127.0.0.1:18080/\"}";
-        var rawReadyLine = "opencode server listening on http://127.0.0.1:18080/";
+        var rawReadyLine = "server listening on http://127.0.0.1:18080/";
         var spoofedChildLine = OpenCodeManagedWslRunnerSupervisor.ChildOutputPrefix + " " + readyLine;
 
         Assert.True(OpenCodeServerProcess.TryReadEndpointFromStartupLine(readyLine, managedWslRunnerLaunch: true, out var runnerEndpoint));
@@ -1512,7 +1513,7 @@ public sealed class OpenCodeServerProcessLaunchTests
         {
             var startInfo = CreateCommonStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "cmd.exe"));
             startInfo.ArgumentList.Add("/c");
-            startInfo.ArgumentList.Add($"echo opencode server listening on {reportedEndpoint} & ping -n 30 127.0.0.1 > nul");
+            startInfo.ArgumentList.Add($"echo server listening on {reportedEndpoint} & ping -n 30 127.0.0.1 > nul");
             return startInfo;
         }
 
@@ -1521,7 +1522,7 @@ public sealed class OpenCodeServerProcessLaunchTests
         var pidCommand = string.IsNullOrWhiteSpace(pidPath)
             ? string.Empty
             : $"printf '%s\\n' $$ > '{pidPath}'; ";
-        shellStartInfo.ArgumentList.Add($"{pidCommand}printf '%s\n' 'opencode server listening on {reportedEndpoint}'; sleep 30");
+        shellStartInfo.ArgumentList.Add($"{pidCommand}printf '%s\n' 'server listening on {reportedEndpoint}'; sleep 30");
         return shellStartInfo;
     }
 
@@ -1602,7 +1603,7 @@ public sealed class OpenCodeServerProcessLaunchTests
             "cat > \"$sidecar\" <<'OCAEOF'\n" +
             "#!/bin/sh\n" +
             "printf '%s\\n' \"$$\" > \"__OCA_PID_PATH__\"\n" +
-            "printf '%s\\n' 'opencode server listening on http://127.0.0.1:18080/'\n" +
+            "printf '%s\\n' 'server listening on http://127.0.0.1:18080/'\n" +
             "trap 'exit 0' TERM\n" +
             "while :; do sleep 1; done\n" +
             "OCAEOF\n" +
@@ -1688,7 +1689,7 @@ public sealed class OpenCodeServerProcessLaunchTests
         startInfo.ArgumentList.Add(distro);
         startInfo.ArgumentList.Add("--exec");
         startInfo.ArgumentList.Add("/bin/sh");
-        startInfo.ArgumentList.Add("-lc");
+        startInfo.ArgumentList.Add("-c");
         startInfo.ArgumentList.Add(command);
 
         var result = await BoundedTestProcess.RunAsync(
@@ -1750,6 +1751,7 @@ public sealed class OpenCodeServerProcessLaunchTests
         };
         startInfo.Environment["XDG_RUNTIME_DIR"] = runtimeRoot;
         startInfo.Environment["OCA_FAKE_PID_FILE"] = sidecarPidPath;
+        startInfo.Environment[OpenCodeSidecarConnectionSecurity.PasswordEnvironmentVariable] = "runner-fixture-secret";
         startInfo.Environment["HOME"] = homeRoot ?? runtimeRoot;
         startInfo.Environment["PATH"] = string.IsNullOrWhiteSpace(pathPrefix)
             ? "/usr/bin:/bin"
@@ -1776,7 +1778,7 @@ public sealed class OpenCodeServerProcessLaunchTests
         }
 
         startInfo.ArgumentList.Add("/bin/sh");
-        startInfo.ArgumentList.Add("-lc");
+        startInfo.ArgumentList.Add("-c");
         startInfo.ArgumentList.Add(OpenCodeManagedWslRunnerSupervisor.CreateRunnerScript());
         startInfo.ArgumentList.Add("oca-managed-wsl-runner");
         startInfo.ArgumentList.Add(sidecarPath);

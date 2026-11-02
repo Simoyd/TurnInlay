@@ -1,146 +1,49 @@
 using System.Globalization;
-using System.Reflection;
 using System.Text.Json;
-using OpenCodeAvalonia.Core;
+using System.Text.Json.Nodes;
 
 namespace OpenCodeAvalonia.Runtime.Tests;
 
 public sealed class OpenCodeToolPresentationFactParsingTests
 {
-    [Fact]
-    public void CanonicalTypedFactsAcceptSoleAndEqualDuplicateSources()
-    {
-        var glob = ParseTool("""
-            {
-              "type": "tool",
-              "callID": "call-glob",
-              "tool": "glob",
-              "input": { "pattern": "**/*.cs", "path": "src" },
-              "metadata": { "count": 2 },
-              "state": {
-                "status": "completed",
-                "input": { "pattern": "**/*.cs", "path": "src" },
-                "metadata": { "count": 2 }
-              }
-            }
-            """);
-        var facts = Assert.IsType<OpenCodeToolPresentationFacts>(glob.PresentationFacts);
-
-        Assert.Equal("**/*.cs", facts.Pattern);
-        Assert.Equal("src", facts.Path);
-        Assert.Equal(2, facts.MatchCount);
-        Assert.Null(facts.Query);
-        Assert.Equal(OpenCodeTaskInputClassification.Unknown, facts.TaskInputClassification);
-    }
-
-    [Fact]
-    public void FactConflictsAndWrongTypesOmitOnlyAffectedClaims()
-    {
-        var tool = ParseTool("""
-            {
-              "type": "tool",
-              "callID": "call-edit",
-              "tool": "edit",
-              "input": { "path": "one.cs", "replaceAll": false, "description": "safe" },
-              "state": {
-                "status": "completed",
-                "input": { "path": "two.cs", "replaceAll": "false", "description": "safe" }
-              }
-            }
-            """);
-        var facts = Assert.IsType<OpenCodeToolPresentationFacts>(tool.PresentationFacts);
-
-        Assert.Null(facts.Path);
-        Assert.Null(facts.ReplaceAll);
-        Assert.Equal("safe", facts.Description);
-    }
-
     [Theory]
-    [InlineData("{}", OpenCodeTaskInputClassification.Fresh)]
-    [InlineData("{\"task_id\":\"\"}", OpenCodeTaskInputClassification.Fresh)]
-    [InlineData("{\"task_id\":\"  \"}", OpenCodeTaskInputClassification.Fresh)]
-    [InlineData("{\"task_id\":\"child\"}", OpenCodeTaskInputClassification.Supplied)]
-    [InlineData("{\"task_id\":null}", OpenCodeTaskInputClassification.Malformed)]
-    [InlineData("{\"task_id\":\"one\",\"TASK_ID\":\"two\"}", OpenCodeTaskInputClassification.Ambiguous)]
-    public void TaskInputClassificationIsTriStateAndFailClosed(
-        string inputJson,
-        OpenCodeTaskInputClassification expected)
+    [InlineData("streaming", OpenCodeToolStatus.Pending)]
+    [InlineData("running", OpenCodeToolStatus.Running)]
+    [InlineData("completed", OpenCodeToolStatus.Completed)]
+    [InlineData("error", OpenCodeToolStatus.Error)]
+    public void NativeToolStatusIdentityAndOutputAreProjected(string status, OpenCodeToolStatus expected)
     {
-        var tool = ParseTool($$"""
-            {
-              "type": "tool",
-              "callID": "call-task",
-              "tool": "task",
-              "state": { "status": "completed", "input": {{inputJson}} }
-            }
-            """);
-
-        Assert.Equal(expected, tool.PresentationFacts?.TaskInputClassification);
+        var part = Tool("shell", new() { ["command"] = "fixture command", ["description"] = "Run fixture" },
+            new() { ["title"] = "Fixture", ["exit"] = 0 }, status);
+        Assert.Equal("call_fixture", part.CallId);
+        Assert.Equal("bash", part.ToolName);
+        Assert.Equal(expected, part.Status);
+        Assert.Equal("Fixture", part.Title);
+        Assert.Equal("fixture output", part.Summary);
+        Assert.Equal("0", part.Details["exit"]);
+        Assert.Equal("fixture command", part.PresentationFacts?.Command);
+        Assert.Equal("Run fixture", part.PresentationFacts?.Description);
     }
 
     [Fact]
-    public void ConflictingPartAndStateTaskIdsAreAmbiguous()
+    public void NativeFileAndSearchFactsUseTheirCanonicalInputAndMetadata()
     {
-        var tool = ParseTool("""
-            {
-              "type": "tool",
-              "callID": "call-task",
-              "tool": "task",
-              "input": { "task_id": "one" },
-              "state": { "status": "completed", "input": { "task_id": "two" } }
-            }
-            """);
-
-        Assert.Equal(OpenCodeTaskInputClassification.Ambiguous, tool.PresentationFacts?.TaskInputClassification);
-    }
-
-    [Fact]
-    public void InputAgentProvenanceDistinguishesAbsentValidAndMalformedOrConflicting()
-    {
-        var absent = ParseTool("""
-            {"type":"tool","callID":"call","tool":" task ","state":{"status":"running","input":{}}}
-            """);
-        var equivalent = ParseTool("""
-            {"type":"tool","callID":"call","tool":"task","input":{"subagent_type":"  ExPlOrE  "},"state":{"status":"running","input":{"agent":"explore"}}}
-            """);
-        var conflicting = ParseTool("""
-            {"type":"tool","callID":"call","tool":"task","input":{"subagent_type":"explore"},"state":{"status":"running","input":{"agent":"general"}}}
-            """);
-        var duplicate = ParseTool("""
-            {"type":"tool","callID":"call","tool":"task","state":{"status":"running","input":{"subagent_type":"explore","agent":"explore"}}}
-            """);
-        var wrongType = ParseTool("""
-            {"type":"tool","callID":"call","tool":"task","state":{"status":"running","input":{"subagent_type":42}}}
-            """);
-
-        Assert.Equal(OpenCodeTaskInputAgentProvenance.Absent, absent.PresentationFacts?.InputAgentProvenance);
-        Assert.Equal(OpenCodeTaskInputAgentProvenance.Valid, equivalent.PresentationFacts?.InputAgentProvenance);
-        Assert.Equal("ExPlOrE", equivalent.PresentationFacts?.SubagentType);
-        Assert.All(
-            new[] { conflicting, duplicate, wrongType },
-            tool =>
-            {
-                Assert.Equal(OpenCodeTaskInputAgentProvenance.Malformed, tool.PresentationFacts?.InputAgentProvenance);
-                Assert.Null(tool.PresentationFacts?.SubagentType);
-            });
-    }
-
-    [Fact]
-    public void DependentFactsAreOmittedWhenPrimaryFactIsMissingMalformedOrConflicting()
-    {
-        var read = ParseTool("""
-            {"type":"tool","callID":"read","tool":"read","state":{"status":"completed","input":{"offset":4,"limit":20,"filePath":42}}}
-            """);
-        var edit = ParseTool("""
-            {"type":"tool","callID":"edit","tool":"edit","input":{"filePath":"one.cs","replaceAll":true},"state":{"status":"completed","input":{"filePath":"two.cs","replaceAll":true}}}
-            """);
-        var search = ParseTool("""
-            {"type":"tool","callID":"search","tool":"websearch","state":{"status":"completed","input":{"query":42},"metadata":{"provider":"exa"}}}
-            """);
-        Assert.Null(read.PresentationFacts?.Offset);
-        Assert.Null(read.PresentationFacts?.Limit);
-        Assert.Null(edit.PresentationFacts?.ReplaceAll);
-        Assert.Null(search.PresentationFacts?.SearchProvider);
+        var read = Tool("read", NativeWire.Json("""{"path":"src/read.cs","offset":4,"limit":20}"""));
+        var edit = Tool("edit", NativeWire.Json("""{"path":"src/edit.cs","replaceAll":true}"""));
+        var glob = Tool("glob", NativeWire.Json("""{"pattern":"**/*.cs","path":"src"}"""), new() { ["count"] = 2 });
+        var grep = Tool("grep", NativeWire.Json("""{"pattern":"needle","path":"src"}"""), new() { ["matches"] = 3 });
+        var question = Tool("question", NativeWire.Json("""{"questions":[{},{}]}"""));
+        Assert.Equal("src/read.cs", read.PresentationFacts?.FilePath);
+        Assert.Null(read.PresentationFacts?.Path);
+        Assert.Equal(4, read.PresentationFacts?.Offset);
+        Assert.Equal(20, read.PresentationFacts?.Limit);
+        Assert.True(edit.PresentationFacts?.ReplaceAll);
+        Assert.Equal("**/*.cs", glob.PresentationFacts?.Pattern);
+        Assert.Equal("src", glob.PresentationFacts?.Path);
+        Assert.Null(glob.PresentationFacts?.FilePath);
+        Assert.Equal(2, glob.PresentationFacts?.MatchCount);
+        Assert.Equal(3, grep.PresentationFacts?.MatchCount);
+        Assert.Equal(2, question.PresentationFacts?.QuestionCount);
     }
 
     [Theory]
@@ -148,547 +51,82 @@ public sealed class OpenCodeToolPresentationFactParsingTests
     [InlineData("  \t\r\n  ", null)]
     [InlineData("\u0001\u200D", null)]
     [InlineData("  Avalonia\t\u200D controls  ", "Avalonia controls")]
-    public void WebSearchQueryMustNormalizeToVisibleSingleLineText(string query, string? expected)
+    public void NativeSearchNormalizesVisibleQueryAndOnlyPublishesKnownProvider(string query, string? expected)
     {
-        var encodedQuery = JsonSerializer.Serialize(query);
-        var live = ParseTool($$"""
-            {
-              "type": "tool",
-              "callID": "search",
-              "tool": "websearch",
-              "state": {
-                "status": "completed",
-                "input": { "query": {{encodedQuery}} },
-                "metadata": { "provider": "exa" }
-              }
-            }
-            """);
-        Assert.Equal(expected, live.PresentationFacts?.Query);
-        Assert.Equal(expected is null ? null : "Exa Web Search", live.PresentationFacts?.SearchProvider);
+        var tool = Tool("websearch", new() { ["query"] = query }, new() { ["provider"] = "exa" });
+        Assert.Equal(expected, tool.PresentationFacts?.Query);
+        Assert.Equal(expected is null ? null : "Exa Web Search", tool.PresentationFacts?.SearchProvider);
+        Assert.Null(Tool("websearch", new() { ["query"] = query }, new() { ["provider"] = "unknown" }).PresentationFacts?.SearchProvider);
     }
 
     [Fact]
-    public void LiveTypedStringFactsAreBoundedBeforePublication()
+    public void NativeTypedStringsRemainBoundedAndEphemeralWithoutTruncatingDetails()
     {
-        var oversized = new string('q', OpenCodeToolPresentationFacts.MaxStringSourceCodeUnits + 5000) + "unreachable";
-        var live = ParseTool(JsonSerializer.Serialize(new
-        {
-            type = "tool",
-            callID = "search",
-            tool = "websearch",
-            state = new
-            {
-                status = "completed",
-                input = new { query = oversized, description = oversized, command = oversized },
-                metadata = new { provider = "exa" },
-            },
-        }));
-        AssertBoundedFactString(live.PresentationFacts?.Query);
-        AssertBoundedFactString(live.PresentationFacts?.Description);
-        AssertBoundedFactString(live.PresentationFacts?.Command);
-        Assert.Equal("Exa Web Search", live.PresentationFacts?.SearchProvider);
-    }
-
-    [Fact]
-    public void WebSearchDuplicateSourcesMergeByFieldSpecificNormalizedEquivalence()
-    {
-        var equivalent = ParseTool("""
-            {
-              "type": "tool",
-              "callID": "equivalent",
-              "tool": "websearch",
-              "input": { "query": "  Avalonia\t\u200Dcontrols  " },
-              "metadata": { "provider": "  EXA   WEB SEARCH  " },
-              "state": {
-                "status": "completed",
-                "input": { "query": "Avalonia \u0001controls" },
-                "metadata": { "provider": "exa web search" }
-              }
-            }
-            """);
-        var queryConflict = ParseTool("""
-            {"type":"tool","callID":"query-conflict","tool":"websearch","input":{"query":"Avalonia"},"state":{"status":"completed","input":{"query":"Different"},"metadata":{"provider":"exa"}}}
-            """);
-        var blankConflict = ParseTool("""
-            {"type":"tool","callID":"blank","tool":"websearch","input":{"query":"  \u200D  "},"state":{"status":"completed","input":{"query":"Avalonia"},"metadata":{"provider":"exa"}}}
-            """);
-        var providerConflict = ParseTool("""
-            {"type":"tool","callID":"provider-conflict","tool":"websearch","input":{"query":"Avalonia"},"metadata":{"provider":"exa"},"state":{"status":"completed","input":{"query":"Avalonia"},"metadata":{"provider":"parallel"}}}
-            """);
-        var providerMalformed = ParseTool("""
-            {"type":"tool","callID":"provider-malformed","tool":"websearch","input":{"query":"Avalonia"},"metadata":{"provider":"unknown"},"state":{"status":"completed","input":{"query":"Avalonia"},"metadata":{"provider":"UNKNOWN"}}}
-            """);
-        var genericRawConflict = ParseTool("""
-            {"type":"tool","callID":"bash","tool":"bash","input":{"description":" work "},"state":{"status":"completed","input":{"description":"work"}}}
-            """);
-
-        Assert.Equal("Avalonia controls", equivalent.PresentationFacts?.Query);
-        Assert.Equal("Exa Web Search", equivalent.PresentationFacts?.SearchProvider);
-        Assert.Null(queryConflict.PresentationFacts?.Query);
-        Assert.Null(queryConflict.PresentationFacts?.SearchProvider);
-        Assert.Null(blankConflict.PresentationFacts?.Query);
-        Assert.Null(blankConflict.PresentationFacts?.SearchProvider);
-        Assert.Equal("Avalonia", providerConflict.PresentationFacts?.Query);
-        Assert.Null(providerConflict.PresentationFacts?.SearchProvider);
-        Assert.Equal("Avalonia", providerMalformed.PresentationFacts?.Query);
-        Assert.Null(providerMalformed.PresentationFacts?.SearchProvider);
-        Assert.Null(genericRawConflict.PresentationFacts?.Description);
-    }
-
-    [Fact]
-    public void WebSearchDuplicateQueryComparisonNeverInfersEqualityFromTruncation()
-    {
-        var displayPrefix = new string('a', OpenCodeToolPresentationFacts.MaxStringTextElements - 1);
-        var afterDisplayLimit = ParseDuplicateWebSearch(displayPrefix + "x-one", displayPrefix + "y-two");
-        var boundaryPrefix = new string('b', OpenCodeToolPresentationFacts.MaxStringSourceCodeUnits - 1);
-        var differentAtBoundary = ParseDuplicateWebSearch(boundaryPrefix + "x", boundaryPrefix + "y");
-        var overBudgetPrefix = new string('c', OpenCodeToolPresentationFacts.MaxStringSourceCodeUnits);
-        var sameOverBudgetPrefix = ParseDuplicateWebSearch(overBudgetPrefix + "same", overBudgetPrefix + "same");
-        var differentAfterBudget = ParseDuplicateWebSearch(overBudgetPrefix + "left", overBudgetPrefix + "right");
-        var surrogateBoundary = ParseDuplicateWebSearch(
-            new string('d', OpenCodeToolPresentationFacts.MaxStringSourceCodeUnits - 1) + "😀same",
-            new string('d', OpenCodeToolPresentationFacts.MaxStringSourceCodeUnits - 1) + "😀same");
-        var shortEquivalent = ParseDuplicateWebSearch("  Avalonia\t\u200Dcontrols  ", "Avalonia \u0001controls");
-        var genuineConflict = ParseDuplicateWebSearch("Avalonia controls", "Different controls");
-        var singleOversized = ParseSingleSourceWebSearch(overBudgetPrefix + "single-tail");
-
-        Assert.All(
-            new[] { afterDisplayLimit, differentAtBoundary, sameOverBudgetPrefix, differentAfterBudget, surrogateBoundary, genuineConflict },
-            tool =>
-            {
-                Assert.Null(tool.PresentationFacts?.Query);
-                Assert.Null(tool.PresentationFacts?.SearchProvider);
-            });
-        Assert.Equal("Avalonia controls", shortEquivalent.PresentationFacts?.Query);
-        Assert.Equal("Exa Web Search", shortEquivalent.PresentationFacts?.SearchProvider);
-        AssertBoundedFactString(singleOversized.PresentationFacts?.Query, 'c');
-        Assert.Equal("Exa Web Search", singleOversized.PresentationFacts?.SearchProvider);
-    }
-
-    [Fact]
-    public void WebSearchProviderUsesCanonicalProviderFieldOnly()
-    {
-        var soleEngine = ParseTool("""
-            {"type":"tool","callID":"engine","tool":"websearch","state":{"status":"completed","input":{"query":"Avalonia"},"metadata":{"engine":"exa"}}}
-            """);
-        var soleService = ParseTool("""
-            {"type":"tool","callID":"service","tool":"websearch","state":{"status":"completed","input":{"query":"Avalonia"},"metadata":{"service":"exa"}}}
-            """);
-        var canonicalAndAlias = ParseTool("""
-            {"type":"tool","callID":"mixed","tool":"websearch","state":{"status":"completed","input":{"query":"Avalonia"},"metadata":{"provider":"exa","engine":"exa"}}}
-            """);
-        var aliasPartCanonicalState = ParseTool("""
-            {"type":"tool","callID":"cross-one","tool":"websearch","metadata":{"engine":"exa"},"state":{"status":"completed","input":{"query":"Avalonia"},"metadata":{"provider":"exa"}}}
-            """);
-        var canonicalPartAliasState = ParseTool("""
-            {"type":"tool","callID":"cross-two","tool":"websearch","metadata":{"provider":"exa"},"state":{"status":"completed","input":{"query":"Avalonia"},"metadata":{"service":"exa"}}}
-            """);
-        var canonicalEquivalent = ParseTool("""
-            {"type":"tool","callID":"equivalent-provider","tool":"websearch","input":{"query":"Avalonia"},"metadata":{"provider":"  EXA   WEB SEARCH "},"state":{"status":"completed","input":{"query":"Avalonia"},"metadata":{"provider":"exa web search"}}}
-            """);
-        var canonicalConflict = ParseTool("""
-            {"type":"tool","callID":"provider-conflict-two","tool":"websearch","input":{"query":"Avalonia"},"metadata":{"provider":"exa"},"state":{"status":"completed","input":{"query":"Avalonia"},"metadata":{"provider":"parallel"}}}
-            """);
-        var blankCanonical = ParseTool("""
-            {"type":"tool","callID":"blank-provider","tool":"websearch","input":{"query":"Avalonia"},"metadata":{"provider":" "},"state":{"status":"completed","input":{"query":"Avalonia"},"metadata":{"provider":"exa"}}}
-            """);
-        Assert.All(
-            new[] { soleEngine, soleService, canonicalAndAlias, aliasPartCanonicalState, canonicalPartAliasState, canonicalConflict, blankCanonical },
-            tool =>
-            {
-                Assert.Equal("Avalonia", tool.PresentationFacts?.Query);
-                Assert.Null(tool.PresentationFacts?.SearchProvider);
-            });
-        Assert.Equal("Avalonia", canonicalEquivalent.PresentationFacts?.Query);
-        Assert.Equal("Exa Web Search", canonicalEquivalent.PresentationFacts?.SearchProvider);
-    }
-
-    [Fact]
-    public void TypedProviderQuestionAndCountClaimsAreAllowlisted()
-    {
-        var search = ParseTool("""
-            {
-              "type": "tool",
-              "callID": "call-search",
-              "tool": "websearch",
-              "state": {
-                "status": "completed",
-                "input": { "query": "query", "numResults": 99 },
-                "metadata": { "provider": "parallel", "count": 99 }
-              }
-            }
-            """);
-        var question = ParseTool("""
-            {
-              "type": "tool",
-              "callID": "call-question",
-              "tool": "question",
-              "state": {
-                "status": "completed",
-                "input": { "questions": [{}, {}, {}] }
-              }
-            }
-            """);
-
-        Assert.Equal("Parallel Web Search", search.PresentationFacts?.SearchProvider);
-        Assert.Null(search.PresentationFacts?.MatchCount);
-        Assert.Equal(3, question.PresentationFacts?.QuestionCount);
+        var oversized = new string('q', OpenCodeToolPresentationFacts.MaxStringSourceCodeUnits + 5000);
+        var tool = Tool("websearch", new() { ["query"] = oversized, ["description"] = oversized }, new() { ["provider"] = "parallel" });
+        Assert.Equal(new string('q', OpenCodeToolPresentationFacts.MaxStringTextElements - 1) + "…", tool.PresentationFacts?.Query);
+        Assert.Equal(OpenCodeToolPresentationFacts.MaxStringTextElements, new StringInfo(tool.PresentationFacts!.Description!).LengthInTextElements);
+        Assert.Equal("Parallel Web Search", tool.PresentationFacts.SearchProvider);
+        Assert.Equal(oversized, JsonNode.Parse(tool.Input!)!["query"]!.GetValue<string>());
+        Assert.DoesNotContain(nameof(OpenCodeToolMessagePart.PresentationFacts), JsonSerializer.Serialize(tool));
     }
 
     [Theory]
-    [InlineData("cancelled")]
-    [InlineData("canceled")]
-    [InlineData("error")]
-    public void ErrorAndCancellationStatesMapToLiteralErrorStatus(string protocolStatus)
+    [InlineData("{}", OpenCodeTaskInputClassification.Fresh)]
+    [InlineData("{\"sessionID\":\"ses_child\"}", OpenCodeTaskInputClassification.Supplied)]
+    [InlineData("{\"sessionID\":42}", OpenCodeTaskInputClassification.Malformed)]
+    public void NativeSubagentFactsDoNotInventFreshIdentityForMalformedInput(string input, OpenCodeTaskInputClassification classification)
     {
-        var tool = ParseTool($$"""
-            {
-              "type": "tool",
-              "callID": "call",
-              "tool": "bash",
-              "state": { "status": "{{protocolStatus}}", "input": {} }
-            }
-            """);
-
-        Assert.Equal(OpenCodeToolStatus.Error, tool.Status);
+        var tool = Tool("subagent", NativeWire.Json(input));
+        Assert.Equal("task", tool.ToolName);
+        Assert.Equal(classification, tool.PresentationFacts?.TaskInputClassification);
+        Assert.Null(tool.PresentationFacts?.TaskChildSessionId); // Input alone is not child authority.
     }
 
     [Fact]
-    public void DuplicateExactTaskOriginPropertiesFailClosed()
+    public void NativeAgentAndBackgroundFactsPreserveMalformedProvenance()
     {
-        var payloads = new[]
-        {
-            """
-            [{
-              "id": "child",
-              "parentSessionId": "parent",
-              "metadata": {
-                "taskOrigin": {
-                  "parentSessionId": "parent",
-                  "sourceMessageId": "message",
-                  "toolCallId": "call",
-                  "childSessionId": "child",
-                  "agent": "general",
-                  "agent": "other"
-                }
-              }
-            }]
-            """,
-            """
-            [{
-              "id": "child",
-              "parentSessionId": "parent",
-              "metadata": {
-                "taskOrigin": {
-                  "parentSessionId": "parent",
-                  "sourceMessageId": "message",
-                  "toolCallId": "call",
-                  "childSessionId": "child",
-                  "agent": "general"
-                },
-                "taskOrigin": {
-                  "parentSessionId": "parent",
-                  "sourceMessageId": "message",
-                  "toolCallId": "call",
-                  "childSessionId": "child",
-                  "agent": "general"
-                }
-              }
-            }]
-            """,
-            """
-            [{
-              "id": "other",
-              "id": "child",
-              "parentSessionId": "parent",
-              "metadata": {
-                "taskOrigin": {
-                  "parentSessionId": "parent",
-                  "sourceMessageId": "message",
-                  "toolCallId": "call",
-                  "childSessionId": "child",
-                  "agent": "general"
-                }
-              }
-            }]
-            """,
-            """
-            [{
-              "id": "child",
-              "parentID": "parent",
-              "parentSessionId": "parent",
-              "metadata": {
-                "taskOrigin": {
-                  "parentSessionId": "parent",
-                  "sourceMessageId": "message",
-                  "toolCallId": "call",
-                  "childSessionId": "child",
-                  "agent": "general"
-                }
-              }
-            }]
-            """,
-            """
-            [{
-              "id": "child",
-              "parentSessionId": "parent",
-              "metadata": {},
-              "metadata": {
-                "taskOrigin": {
-                  "parentSessionId": "parent",
-                  "sourceMessageId": "message",
-                  "toolCallId": "call",
-                  "childSessionId": "child",
-                  "agent": "general"
-                }
-              }
-            }]
-            """,
-        };
-
-        foreach (var payload in payloads)
-        {
-            var reference = Assert.Single(ParseChildReferences(payload));
-            Assert.Null(reference.TaskOrigin);
-        }
+        var valid = Tool("subagent", NativeWire.Json("""{"agent":"explore","background":true}"""));
+        Assert.Equal(OpenCodeTaskInputAgentProvenance.Valid, valid.PresentationFacts?.InputAgentProvenance);
+        Assert.Equal("explore", valid.PresentationFacts?.SubagentType);
+        Assert.True(valid.PresentationFacts?.Background);
+        var malformed = Tool("subagent", NativeWire.Json("""{"agent":42,"background":"true"}"""));
+        Assert.Equal(OpenCodeTaskInputAgentProvenance.Malformed, malformed.PresentationFacts?.InputAgentProvenance);
+        Assert.True(malformed.PresentationFacts?.BackgroundMalformed);
     }
 
-    [Fact]
-    public void CanonicalFilePathAndAgreeingLegacyFallbackAreMaterializedForFileTools()
+    [Theory]
+    [InlineData(false, "running", "Applying patch")]
+    [InlineData(true, "completed", "Applied patch")]
+    public void NativePatchPreviewProjectsDisplayAndFileFacts(bool completed, string status, string phase)
     {
-        var read = ParseTool("""
-            {
-              "type": "tool",
-              "callID": "call-read",
-              "tool": "read",
-              "state": { "status": "completed", "input": { "filePath": "src/read.cs" } }
-            }
-            """);
-        var write = ParseTool("""
-            {
-              "type": "tool",
-              "callID": "call-write",
-              "tool": "write",
-              "state": { "status": "completed", "input": { "path": "src/write.cs" } }
-            }
-            """);
-        var edit = ParseTool("""
-            {
-              "type": "tool",
-              "callID": "call-edit",
-              "tool": "edit",
-              "state": { "status": "completed", "input": { "filePath": "src/edit.cs", "path": "src/edit.cs" } }
-            }
-            """);
-        var conflict = ParseTool("""
-            {
-              "type": "tool",
-              "callID": "call-conflict",
-              "tool": "edit",
-              "state": { "status": "completed", "input": { "filePath": "one.cs", "path": "two.cs" } }
-            }
-            """);
-
-        Assert.Equal("src/read.cs", read.PresentationFacts?.FilePath);
-        Assert.Equal("src/write.cs", write.PresentationFacts?.FilePath);
-        Assert.Equal("src/edit.cs", edit.PresentationFacts?.FilePath);
-        Assert.Null(conflict.PresentationFacts?.FilePath);
-        Assert.All(new[] { read, write, edit, conflict }, tool => Assert.Null(tool.PresentationFacts?.Path));
-    }
-
-    [Fact]
-    public void ApplyPatchProgressIsPrecomputedByRuntimeParser()
-    {
-        var tool = ParseTool("""
-            {
-              "type": "tool",
-              "callID": "call-patch",
-              "tool": "apply_patch",
-              "state": {
-                "status": "running",
-                "input": {
-                  "patchText": "*** Begin Patch\n*** Update File: src/App.cs\n@@\n-old\n+new\n*** End Patch"
-                }
-              }
-            }
-            """);
-
+        var tool = Tool("patch", new() { ["patchText"] = "*** Begin Patch\n*** Update File: src/App.cs\n@@\n-old\n+new\n*** End Patch" },
+            completed ? NativeWire.Json("""{"files":[{"file":"src/App.cs","patch":"@@\n-old\n+new","additions":1,"deletions":1,"status":"modified"}]}""") : null, status);
+        Assert.Equal("apply_patch", tool.ToolName);
         var progress = Assert.IsType<OpenCodeToolPatchProgressDescriptor>(tool.DisplayDescriptor?.PatchProgress);
-        Assert.Equal("Applying patch", progress.PhaseText);
+        Assert.Equal(phase, progress.PhaseText);
         Assert.Equal("1 file, +1/-1", progress.SummaryText);
         var file = Assert.Single(progress.Files);
         Assert.Equal("src/App.cs", file.Path);
+        Assert.Equal(1, file.Additions);
+        Assert.Equal(1, file.Deletions);
+        if (completed) Assert.Contains("@@", tool.Details["files"]);
     }
 
-    [Fact]
-    public void DuplicateChildRowsPoisonExactOriginRegardlessOfOrderOrMissingOrigin()
+    private static OpenCodeToolMessagePart Tool(string name, JsonObject input, JsonObject? metadata = null, string status = "completed")
     {
-        const string valid = """
-            {"id":"child","parentSessionId":"parent","metadata":{"taskOrigin":{"parentSessionId":"parent","sourceMessageId":"message","toolCallId":"call","childSessionId":"child","agent":"general","background":false}}}
-            """;
-        const string malformed = """
-            {"id":"child","parentSessionId":"parent","metadata":{"taskOrigin":{"parentSessionId":"parent","sourceMessageId":"message","toolCallId":"call","childSessionId":"child","agent":42,"background":false}}}
-            """;
-        const string conflicting = """
-            {"id":"child","parentSessionId":"parent","metadata":{"taskOrigin":{"parentSessionId":"parent","sourceMessageId":"other-message","toolCallId":"call","childSessionId":"child","agent":"general","background":false}}}
-            """;
-        const string absent = """
-            {"id":"child","parentSessionId":"parent"}
-            """;
-
-        foreach (var other in new[] { malformed, conflicting, absent })
+        var message = NativeWire.Assistant("msg_fixture", "");
+        message["content"] = new JsonArray(new JsonObject
         {
-            foreach (var payload in new[] { $"[{valid},{other}]", $"[{other},{valid}]" })
+            ["type"] = "tool", ["id"] = "call_fixture", ["name"] = name,
+            ["state"] = new JsonObject
             {
-                var references = ParseChildReferences(payload);
-                Assert.Equal(2, references.Count);
-                Assert.All(references, reference =>
-                {
-                    Assert.Null(reference.TaskOrigin);
-                    Assert.True(reference.TaskOriginAmbiguous);
-                });
-                Assert.Empty(ExtractChildTaskLifecycles(CreateTaskMessages("general"), references));
-            }
-        }
-    }
-
-    [Fact]
-    public void ExactOriginAgentProvenanceSupportsAbsentEquivalentAndRejectsMalformedOrConflicting()
-    {
-        var absent = ParseChildReferences("""
-            [{"id":"child","parentSessionId":"parent","metadata":{"taskOrigin":{"parentSessionId":"parent","sourceMessageId":"message","toolCallId":"call","childSessionId":"child","background":false}}}]
-            """);
-        var valid = ParseChildReferences("""
-            [{"id":"child","parentSessionId":"parent","metadata":{"taskOrigin":{"parentSessionId":"parent","sourceMessageId":"message","toolCallId":"call","childSessionId":"child","agent":"Explore","background":false}}}]
-            """);
-        var malformed = ParseChildReferences("""
-            [{"id":"child","parentSessionId":"parent","metadata":{"taskOrigin":{"parentSessionId":"parent","sourceMessageId":"message","toolCallId":"call","childSessionId":"child","agent":42,"background":false}}}]
-            """);
-
-        var absentLifecycle = Assert.Single(ExtractChildTaskLifecycles(CreateTaskMessages("explore"), absent));
-        Assert.Equal("explore", absentLifecycle.OriginAgent);
-        Assert.Equal(OpenCodeTaskOriginAgentProvenance.Absent, absentLifecycle.OriginAgentProvenance);
-        var validLifecycle = Assert.Single(ExtractChildTaskLifecycles(CreateTaskMessages("  EXPLORE  "), valid));
-        Assert.Equal("Explore", validLifecycle.OriginAgent);
-        Assert.Equal(OpenCodeTaskOriginAgentProvenance.Valid, validLifecycle.OriginAgentProvenance);
-        Assert.Empty(ExtractChildTaskLifecycles(CreateTaskMessages("general"), valid));
-        Assert.Empty(ExtractChildTaskLifecycles(CreateTaskMessages("explore"), malformed));
-        Assert.True(Assert.Single(malformed).TaskOriginAmbiguous);
-    }
-
-    [Fact]
-    public void PresentationFactsAreEphemeralAcrossSerialization()
-    {
-        var tool = new OpenCodeToolMessagePart("call", "glob", OpenCodeToolStatus.Completed, "title", "summary", null)
-        {
-            Input = "{\"pattern\":\"*.cs\"}",
-            PresentationFacts = new OpenCodeToolPresentationFacts { Pattern = "*.cs", MatchCount = 4 },
-        };
-        var serialized = JsonSerializer.Serialize(tool);
-
-        Assert.DoesNotContain(nameof(OpenCodeToolMessagePart.PresentationFacts), serialized, StringComparison.Ordinal);
-    }
-
-    private static OpenCodeToolMessagePart ParseDuplicateWebSearch(string partQuery, string stateQuery)
-    {
-        return ParseTool(JsonSerializer.Serialize(new
-        {
-            type = "tool",
-            callID = Guid.NewGuid().ToString("N"),
-            tool = "websearch",
-            input = new { query = partQuery },
-            metadata = new { provider = "exa" },
-            state = new
-            {
-                status = "completed",
-                input = new { query = stateQuery },
-                metadata = new { provider = "EXA WEB SEARCH" },
+                ["status"] = status, ["input"] = input, ["metadata"] = metadata ?? new(),
+                ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = "fixture output" }),
             },
-        }));
+        });
+        var state = new OpenCodeNativeSessionState();
+        state.LoadTranscript(NativeWire.Json(NativeWire.Transcript(1, NativeWire.Entry(1, message)).ToJsonString()));
+        return Assert.Single(Assert.Single(state.ProjectMessages()).Parts.OfType<OpenCodeToolMessagePart>());
     }
-
-    private static OpenCodeToolMessagePart ParseSingleSourceWebSearch(string query)
-    {
-        return ParseTool(JsonSerializer.Serialize(new
-        {
-            type = "tool",
-            callID = "single-oversized",
-            tool = "websearch",
-            state = new
-            {
-                status = "completed",
-                input = new { query },
-                metadata = new { provider = "exa" },
-            },
-        }));
-    }
-
-    private static void AssertBoundedFactString(string? value, char expectedCharacter = 'q')
-    {
-        var expected = new string(expectedCharacter, OpenCodeToolPresentationFacts.MaxStringTextElements - 1) + "…";
-        Assert.NotNull(value);
-        Assert.True(value!.Length <= OpenCodeToolPresentationFacts.MaxStringSourceCodeUnits + 1);
-        Assert.Equal(expected, value);
-        Assert.Equal(OpenCodeToolPresentationFacts.MaxStringTextElements, new StringInfo(value).LengthInTextElements);
-        Assert.EndsWith("…", value, StringComparison.Ordinal);
-        Assert.DoesNotContain("unreachable", value, StringComparison.Ordinal);
-    }
-
-    private static IReadOnlyList<OpenCodeMessage> CreateTaskMessages(string? inputAgent)
-    {
-        var tool = new OpenCodeToolMessagePart("call", "task", OpenCodeToolStatus.Running, "Task", null, null)
-        {
-            PresentationFacts = new OpenCodeToolPresentationFacts
-            {
-                Description = "work",
-                SubagentType = inputAgent,
-                Background = false,
-                TaskInputClassification = OpenCodeTaskInputClassification.Fresh,
-            },
-        };
-        return
-        [
-            new OpenCodeMessage(
-                "message",
-                OpenCodeMessageRole.Assistant,
-                DateTimeOffset.UnixEpoch,
-                [tool],
-                new OpenCodeMessageMetadata(null, null),
-                Array.Empty<OpenCodeDiagnosticItem>(),
-                OpenCodeMessageActionAvailability.None),
-        ];
-    }
-
-    private static IReadOnlyList<OpenCodeChildTaskLifecycle> ExtractChildTaskLifecycles(
-        IReadOnlyList<OpenCodeMessage> messages,
-        IReadOnlyList<OpenCodeSessionReference> references)
-    {
-        var method = typeof(OpenCodeRuntimeSession).GetMethod(
-            "ExtractChildTaskLifecycles",
-            BindingFlags.Static | BindingFlags.NonPublic)!;
-        return (IReadOnlyList<OpenCodeChildTaskLifecycle>)method.Invoke(
-            null,
-            new object?[] { messages, "parent", references })!;
-    }
-
-    private static OpenCodeToolMessagePart ParseTool(string json)
-    {
-        using var document = JsonDocument.Parse(json);
-        var method = typeof(OpenCodeRuntimeSession).GetMethod(
-            "ParseToolPart",
-            BindingFlags.Static | BindingFlags.NonPublic)!;
-        return (OpenCodeToolMessagePart)method.Invoke(null, new object[] { document.RootElement })!;
-    }
-
-    private static IReadOnlyList<OpenCodeSessionReference> ParseChildReferences(string json)
-    {
-        using var document = JsonDocument.Parse(json);
-        var method = typeof(OpenCodeRuntimeSession).GetMethod(
-            "ParseSessionReferences",
-            BindingFlags.Static | BindingFlags.NonPublic)!;
-        return (IReadOnlyList<OpenCodeSessionReference>)method.Invoke(
-            null,
-            new object?[] { document.RootElement, "parent", null, null, null, null, false })!;
-    }
-
 }
