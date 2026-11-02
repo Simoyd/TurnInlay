@@ -161,7 +161,7 @@ internal static class Program
             }
             // Reject reserved control words even after global flags. The helper
             // does not reimplement native parsing or guess which token is a value.
-            if (arg is "serve" or "service" or "upgrade" or "update" or "uninstall" or "attach" or "pair" or "web")
+            if (arg is "serve" or "service" or "upgrade" or "update" or "uninstall" or "attach" or "pair" or "web" or "acp")
             {
                 throw new ArgumentException("Control-command tokens are unsupported by the private provider-setup launcher; use client commands such as auth list or api GET /api/info.");
             }

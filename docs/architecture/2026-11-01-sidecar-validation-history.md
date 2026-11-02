@@ -14,6 +14,25 @@ Early proof: initial test invocation was **blocked** because Bun was not on PATH
 
 All fixtures use task-owned ignored artifacts and synthetic credentials. Windows/managed-WSL live execution, GUI/TUI and real-provider accounts are **not run**; native PowerShell parsing is **blocked** by absent `pwsh`. No publication, root closeout, user-profile/credential access or cleanup is authorized or claimed. Primary owns the next targeted independent review.
 
+### D6 Final Local Proof
+
+Parent `ab7d8f5e4c10fecec53048a3544478f8437bba53` recorded the clean upstream commit and both pins before the helper built selected source. Both DebugHost and Zellij app-local `linux-x64` executables have SHA-256 `4365e97b8fcbf7b6869d8894b4c546ba0976f85579778bc9caa45a8364bb8ac1`; the stamp identifies `ef16cb7f6df369e0ecfc3ac076f0b17502286379` as source and parent gitlink, `2.2.5-avalonia.dev`, Debug, and native `packages/cli` frozen-install build provenance. Detached staging authority remains the trust root; no stamp-only trust or version execution substitute was used.
+
+| Check / boundary | Status | Evidence / limit |
+| --- | --- | --- |
+| Selected-artifact setup bootstrap | passed | `ProviderSetupTests` focused slow 3/3. Real launcher `api GET /api/info`, `auth list --format json`, and empty session list succeed. Server PID exits after the client; forced Linux owner kill closes stdin and both observed server/client children stop. No interactive TUI launch. |
+| Private storage | passed | Synthetic default HOME/XDG roots remain file-empty; new private `data/opencode-v2.db` exists, prewritten V1 sentinel `data/opencode.db` stays byte-equivalent and no old session is imported. Tests never open a real profile or account. |
+| Header-only native auth | passed | Actual selected artifact: owned Basic header succeeds; password query token, valid signed-session Basic token, valid signed cookie, ticket and pairing bypass representatives return 401. Native-services fixture also rejects a genuinely issued pairing code without Basic. Existing ordinary session-token tests remain green. |
+| PureMode and environment | passed | Actual artifact retains builtin plugin inventory but does not load the external marker plugin. Native-services fixture proves the same plugin is discovered when external plugins are enabled, using the existing activation barrier. Shared filter/real child/Claude boundary and real PTY checks preserve ordinary environment while stripping owned controls; no live Claude/provider account is used. |
+| `dotnet build OpenCodeAvalonia.sln -m:1` | passed | Zero warnings/errors; both samples staged selected bytes; no app launch. |
+| Canonical fast suite | passed | 2,190 passed, four existing Windows-only skips. |
+| Helper-driven all-slow suite | passed | 49/49: Runtime 28 (including three new D6 artifact cases) + Controls 21; original route/per-test watchdogs unchanged. |
+| Upstream source checks | passed | Standalone exact then 10/10 repetitions; private auth/PureMode plus existing auth 4/4; private environment/process 28/28; PTY 8/8; root check 35/35 with lint warnings, final PTY addition Core typecheck. |
+| Managed WSL / Windows / PowerShell | not run | Runtime runner and verified CLI handoff source assertions pass in the fast suite. Windows/managed-WSL live, TUI and provider login remain operator-owned and not run; native PowerShell parsing is separately **blocked** by missing `pwsh`. |
+| Independent review / primary acceptance | not run | Next primary action; this writer does not declare whole acceptance. |
+
+Additional failure retained: first canonical fast run **failed** one stale source assertion expecting `ResolveFromRootAsync` in the launcher and forbidding any `serve` substring. Resolution now belongs to `OpenCodeServerProcess`; the assertion was updated to trace that call and still reject direct `serve`/`--service`/`--standalone` launcher injection. Exact rerun **passed** 1/1, then full fast **passed**. Adjacent handler inspection found native ACP unconditionally self-spawns even with global `--server`; the launcher now rejects that unsupported control token before resolution/startup, with regression coverage. No assertions were suppressed and no watchdog, retry, skip or trait was changed to obtain passing results. The added Linux owner-death test has an explicit non-Linux capability skip because it inspects only its synthetic owner's `/proc` children; it ran and passed here.
+
 ## Targeted Native Session Review Repairs — 2026-11-02
 
 Exclusive review-repair assignment inherited clean parent `ff8ebc273e30ab64cdf5cfca96db254fbe2ef5e0` and upstream `4135e9875c8d4cd40ea7c6cba119a52766f0f22e`; prior owners were terminal. Scope is the three adopted findings from `review-fc2fd8762f61`, not a full re-review or acceptance. The separate launcher/auth/environment-bootstrap finding is untouched.

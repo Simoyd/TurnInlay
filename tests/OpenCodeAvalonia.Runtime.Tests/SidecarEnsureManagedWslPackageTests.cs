@@ -2356,7 +2356,9 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         var helper = File.ReadAllText(Path.Combine(repoRoot, "tools", "OpenCodeAvalonia.OpenCodeLauncher", "Program.cs"));
         var processBoundary = File.ReadAllText(Path.Combine(repoRoot, "src", "OpenCodeAvalonia.Runtime", "OpenCodeManagedWslSidecarProvisioner.cs"));
 
-        Assert.Contains("ResolveFromRootAsync", helper, StringComparison.Ordinal);
+        var serverProcess = File.ReadAllText(Path.Combine(repoRoot, "src", "OpenCodeAvalonia.Runtime", "OpenCodeServerProcess.cs"));
+        Assert.Contains("OpenCodeServerProcess.CreateLaunchAsync", helper, StringComparison.Ordinal);
+        Assert.Contains("ResolveFromRootAsync(runtimeAssetRoot", serverProcess, StringComparison.Ordinal);
         Assert.Contains("ResolveManagedWslAsync", helper, StringComparison.Ordinal);
         Assert.Contains("launch-managed-wsl", helper, StringComparison.Ordinal);
         Assert.Contains("--state-label", helper, StringComparison.Ordinal);
@@ -2375,7 +2377,9 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Assert.Contains("IsSupportedManagedUbuntuDistroName(resolvedDistro)", helper, StringComparison.Ordinal);
         AssertScriptOrder(helper, "ValidateResolvedManagedWslDistro(resolved.Distro)", "var wslExe = ResolveWslExe()");
         AssertScriptContainsAfter(processBoundary, "var arguments = CreateDistroArguments(distro, command)", "OpenCodeRuntimeSidecarResolver.ResolveWslExecutablePath()");
-        Assert.DoesNotContain("serve", helper, StringComparison.Ordinal);
+        Assert.DoesNotContain("ArgumentList.Add(\"serve\")", helper, StringComparison.Ordinal);
+        Assert.DoesNotContain("ArgumentList.Add(\"--standalone\")", helper, StringComparison.Ordinal);
+        Assert.DoesNotContain("ArgumentList.Add(\"--service\")", helper, StringComparison.Ordinal);
         Assert.DoesNotContain("--print-logs", helper, StringComparison.Ordinal);
     }
 

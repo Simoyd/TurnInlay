@@ -19,6 +19,7 @@ public sealed class ProviderSetupTests
     [InlineData("serve")]
     [InlineData("upgrade")]
     [InlineData("attach")]
+    [InlineData("acp")]
     [InlineData("--header=Authorization:synthetic")]
     [InlineData("-HAuthorization:synthetic")]
     [InlineData("//other.invalid/api/info")]
