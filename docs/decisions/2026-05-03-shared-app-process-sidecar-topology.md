@@ -7,6 +7,8 @@ Accepted. Immutable shared startup currently requires exact stamped dev `1.19.5-
 
 ## Context
 
+Protocol supersession: [native V2](2026-11-01-native-v2-clean-break.md) replaces the V1 `/global/event` and per-session event endpoint requirements below with native delivery. Shared process/lease ownership, manager-owned fanout and isolation remain required.
+
 OpenCode Desktop runs one app-level OpenCode server/sidecar and hosts many sessions inside that server. The desktop shell owns app navigation and session selection, while session data flows through server routes and event streams.
 
 Before the 2026-05-03 shared-topology implementation, each built-in `OpenCodeControl`/`OpenCodeRuntimeSession` started its own `OpenCodeServerProcess` unless an advanced `ServerEndpoint` was supplied. That was safe for a one-control debug/proof path, but it was the wrong default topology for a host with multiple tabs or panes because it could start one sidecar process per control.

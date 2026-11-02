@@ -8,6 +8,8 @@ Accepted for the current pre-RC runtime. This decision narrows the custom-sideca
 
 ## Decision
 
+Protocol supersession: [native V2](2026-11-01-native-v2-clean-break.md) replaces the V1-specific event endpoint/shape requirements below. Exact artifact and immutable-launch requirements remain unchanged.
+
 The built-in runtime accepts exactly one repo-selected identity for the current repository state: local upstream source `cdc77abf2ea24c182abd6ea4060a3f303d2daccf` with version `1.19.5-avalonia.dev`. Earlier artifacts are historical only.
 
 Every app-local, override, and managed-WSL artifact must prove the exact source commit, parent gitlink, RID, development version, executable name, executable hash, and required build provenance through a bounded strict-UTF-8 duplicate-safe stamp before process creation. Candidate `--version` execution is not verification authority.

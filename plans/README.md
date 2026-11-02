@@ -6,6 +6,8 @@ Upstream publication-first wording in older plans is superseded. Current upstrea
 
 ## Current Routing
 
+Native 2.2.5 supersession: [the explicit V2/clean-break decision](../docs/decisions/2026-11-01-native-v2-clean-break.md) replaces V1-only protocol restrictions in Candidate B and the historical records below. Their V1 wire formats, routes and compaction representations are no longer implementation constraints. Retained product behavior and safety boundaries still apply; no V1 migration, compatibility server or hybrid is required. The implementation and proof state lives in `docs/architecture/current-state.md`, not in rewritten historical ledgers.
+
 Current sidecar selection and validated Linux/current-RID evidence live in [Sidecar 1.19.5 Intake](../docs/architecture/current-state.md#sidecar-1195-intake), including the resolved Bun prerequisite, single-target build correction and retained intermittent-test history. Older rows below that name the workflow-removal or retry ledgers as current selected-identity proof are historical routing for those baselines, not proof of 1.19.5.
 
 | Area | Current file |

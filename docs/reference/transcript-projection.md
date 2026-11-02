@@ -6,6 +6,8 @@ This reference is the current agent route for transcript rendering, semantic tim
 
 ## Authority
 
+The [native V2 clean-break decision](../decisions/2026-11-01-native-v2-clean-break.md) supersedes V1-only body authority, marker/summary/replay representation and selected V1 event/catalog requirements below. These are pre-upgrade mechanism descriptions, not native-V2 constraints. Required visible behavior, one presentation owner/expanded region, body-free snapshots and stale-work retirement remain; native replacement proof is tracked in `docs/architecture/current-state.md`.
+
 - `docs/reference/control-contract.md` owns public host-facing API and lifecycle contracts.
 - This file owns current transcript projection rules for agents reviewing or changing rendering behavior.
 - Dated compaction plans are execution evidence only unless `plans/README.md` routes to them for current gap context.

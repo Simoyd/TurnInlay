@@ -2,6 +2,8 @@
 
 This document captures the current host-facing contract for the reusable Avalonia control.
 
+Native V2 supersession: [the 2.2.5 clean-break decision](../decisions/2026-11-01-native-v2-clean-break.md) replaces V1-specific wire formats, endpoints and persistence assumptions below. Those descriptions identify the pre-upgrade implementation, not a prohibition on native V2. Product behavior remains required while the native implementation is completed; old session/snapshot migration and V1 compatibility are not required. Implementation/proof status is recorded in `docs/architecture/current-state.md`.
+
 > This is a source/API contract reference, not a guarantee that a feature is reliable, available, secure, or supported on a particular platform. The API is unstable and the project is a security-unaudited alpha. Consult `docs/reference/alpha-status-and-known-limitations.md` for functional status.
 
 ## Core Rule

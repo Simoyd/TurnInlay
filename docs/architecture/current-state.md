@@ -52,9 +52,9 @@ When docs disagree, use this order:
 
 See `docs/architecture/product-boundary.md` for the normative product/sample split.
 
-## Sidecar 2.2.5 Intake — Contract Decision Outstanding
+## Sidecar 2.2.5 Intake — Native Upgrade In Progress
 
-The requested 2.2.5 upgrade is **blocked before product mutation**, not implemented or validated. The selected source, gitlink and version remain `cdc77abf2ea24c182abd6ea4060a3f303d2daccf` / `1.19.5-avalonia.dev`; the validated baseline is recorded below. Discovery ran from parent `d5536167c8325838850eb4c3ed4bff3d394d7c3b` in task branch `ai/sidecar-225`. Official `v2.2.5` was fetched from the official Internet remote into the assigned submodule and resolves to `9bbb8ce18c80f099e0e448775f59d965ead40a21`; no Internet ref was mutated. No merge, selected-source checkout change, dependency installation, application launch or user-data migration occurred.
+The user explicitly approved native V2, removal of V1-only restrictions, and a clean break without legacy-session migration. [The durable decision](../decisions/2026-11-01-native-v2-clean-break.md) resolves the earlier B1/B2 policy/data decisions; implementation is **in progress**, not validated. At policy intake, the selected source, gitlink and version remain `cdc77abf2ea24c182abd6ea4060a3f303d2daccf` / `1.19.5-avalonia.dev`; the validated baseline is recorded below. Discovery ran from parent `d5536167c8325838850eb4c3ed4bff3d394d7c3b` in task branch `ai/sidecar-225`. Official `v2.2.5` is `9bbb8ce18c80f099e0e448775f59d965ead40a21`. No user database was inspected or migrated, and no external profile deletion is part of the implementation.
 
 ### Verified Interface Changes
 
@@ -73,10 +73,10 @@ The comparison used the selected custom source, official 1.19.5 `810c0eba1a73480
 
 ### Decisions And Blockers
 
-- **D1 (used):** leave the selected working baseline unchanged pending resolution; do not create a nominal version bump, resurrect the deleted V1 server, introduce a compatibility fallback, or advertise approximate native features as parity. Product subtraction performed: **none**. This decision does not adopt a replacement architecture.
-- **B1 (blocked):** [Candidate B's current behavioral contract](../../plans/2026-07-21-transcript-history-architecture-plan-final.md) explicitly fixes V1 body authority, the selected complete-event projection and metadata-only compact-history acquisition; it excludes V2 bodies (Decisions for Review, Closed Scope, and Required Architecture). Native 2.2.5 necessarily changes those reached contracts. The recommendation is an explicit native-V2 replacement through `design`, followed by a later implementation prompt, preserving user-facing behavior and independently useful constraints such as one presentation owner, one expanded region, body-free snapshots and no fallback. No policy or plan has been silently superseded by this intake.
-- **B2 (unresolved data disposition):** official `packages/core/src/database/v1-migration.bun.ts` transforms V1 rows into V2 representations, clears old event rows, pairs compaction markers/summaries, and maps assistant content without the fork's historical retry parts. It retains original V1 session/message/part rows, but that is not proof of fork-aware round-trip or restored-session fidelity. No user database was inspected or migrated. Decide whether this upgrade must preserve existing sessions through a verified fork-aware conversion or use a separate fresh V2 profile while retaining the old profile untouched; no destructive reset or automatic migration bypass is authorized here.
-- **Human decisions:** authorize replacement of the reached V1-specific contract and settle existing-session preservation versus an explicitly separate fresh profile. Native protocol convergence is recommended; weakening the current visible feature set merely to reduce custom line count is not adopted.
+- **D1 (used):** native V2 replaces the obsolete V1 protocol/engine, with no hybrid, compatibility fallback or nominal version bump. Required product behavior remains the acceptance target; old protocol-specific implementation is not preserved merely to satisfy historical fixtures.
+- **D2 (used):** clean break with fresh V2-owned session storage; no legacy conversion/backfill or external profile deletion. The user states that sessions are closed and nothing needs preserving. Upstream's V1 converter is not a prerequisite or accepted shortcut for this task.
+- **B1/B2 (resolved):** explicit user authority supersedes Candidate B's V1-specific restrictions and settles legacy-data disposition. The former design-routing recommendation is superseded; ordinary authorized implementation continues directly. Independently useful presentation, lifecycle, security and ownership requirements remain.
+- **Human decisions:** none currently outstanding. Protocol substitution approval does not authorize silently dropping required visible behavior.
 - **Bypasses:** none. Missing publication authority is not a blocker; no publication or local closeout was requested or attempted.
 
 ### Evidence And Validation

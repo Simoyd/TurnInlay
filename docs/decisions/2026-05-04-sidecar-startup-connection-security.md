@@ -8,6 +8,8 @@ Accepted.
 
 ## Context
 
+Protocol supersession: [native V2](2026-11-01-native-v2-clean-break.md) replaces V1 endpoint and credential-variable spellings below where upstream changed them. Loopback-only startup, generated private credentials, header-only authentication and no unauthenticated fallback remain required.
+
 The built-in runtime path starts the repo-selected custom OpenCode sidecar for normal black-box control use. After shared app/process sidecar leasing and cross-workspace manager-owned event fanout landed, first-RC startup needed an explicit local transport security posture before DebugHost/SampleHost smoke and Windows/current-RID validation could make release-readiness claims.
 
 OpenCode already supports server Basic auth through `OPENCODE_SERVER_USERNAME` and `OPENCODE_SERVER_PASSWORD`, and OpenCode Desktop passes generated sidecar credentials through those environment variables. OpenCodeAvalonia should use that selected-sidecar seam for built-in launches without becoming a credential store, general auth framework, or stronger process-environment secrecy boundary than Desktop.

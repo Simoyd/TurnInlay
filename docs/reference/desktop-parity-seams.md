@@ -6,6 +6,8 @@ This reference captures the current seam-level parity posture between OpenCode D
 
 ## Mental Model
 
+The [native V2 decision](../decisions/2026-11-01-native-v2-clean-break.md) supersedes old V1 endpoint/event-shape requirements in this reference, not the shared-runtime, product-boundary or security requirements.
+
 OpenCode Desktop and OpenCodeAvalonia both talk to OpenCode runtime state through HTTP/SSE server routes. The difference is not the core runtime transport; the difference is which layer owns native shell concerns.
 
 | Layer | OpenCode Desktop | OpenCodeAvalonia |
