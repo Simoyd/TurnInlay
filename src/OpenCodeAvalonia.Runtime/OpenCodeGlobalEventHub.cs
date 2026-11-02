@@ -116,14 +116,20 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                 }
                 if (type == "server.connected") throw new InvalidDataException("Unexpected second native connection boundary.");
                 var directory = NativeJson.String(envelope["location"], "directory");
-                if (directory is null) continue; // Global/plugin events have no authority over a session.
                 var body = envelope["data"]!;
                 var sessionId = NativeJson.String(body, "sessionID") ?? NativeJson.String(body["form"], "sessionID");
                 lock (_sync)
                 {
                     foreach (var subscriber in _subscriptions)
                     {
-                        if (!_directories.AreEquivalent(subscriber.Directory, directory)) continue;
+                        // Native process-global execution events have no envelope location. Only
+                        // an exact attached session or its verified child may consume those facts;
+                        // a workspace-wide catalog subscription cannot infer their location.
+                        if (directory is null)
+                        {
+                            if (sessionId is null || subscriber.SessionId is null || !subscriber.AcceptsSession(sessionId)) continue;
+                        }
+                        else if (!_directories.AreEquivalent(subscriber.Directory, directory)) continue;
                         if (!subscriber.AcceptsSession(sessionId) && type != "location.shutdown") continue;
                         subscriber.Publish(envelope);
                     }
