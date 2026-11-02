@@ -211,9 +211,19 @@ public sealed partial class OpenCodeRuntimeSession
         await RunOperationAsync(async token => result = (await ReadCatalogAsync(null, sessionId, token).ConfigureAwait(false)).Select(item => item.Reference).ToArray(), cancellationToken).ConfigureAwait(false);
         return result;
     }
-    private static OpenCodeSessionCatalogItem CatalogItem(JsonObject data) => new(
-        new(String(data, "id")!, String(data, "parentID"), String(data, "title"), null, String(data, "agent"), Model(data["model"]), null, null),
-        Time(data["time"]), Time(data["time"], "updated")) { WorkspacePath = String(data["location"], "directory") };
+    private static OpenCodeSessionCatalogItem CatalogItem(JsonObject data)
+    {
+        var nativeOrigin = data["metadata"]?["experimental"]?["subagent"];
+        var origin = String(nativeOrigin, "childSessionID") == String(data, "id")
+            && String(nativeOrigin, "parentSessionID") == String(data, "parentID")
+            && String(nativeOrigin, "parentMessageID") is { } message && String(nativeOrigin, "toolCallID") is { } call
+            && String(nativeOrigin, "promptID") is { } prompt
+            ? new OpenCodeTaskOrigin(String(data, "parentID")!, message, call, String(data, "id")!, String(nativeOrigin, "agent"), Bool(nativeOrigin, "background"))
+                { ChildTurnMessageId = prompt } : null;
+        return new(new(String(data, "id")!, String(data, "parentID"), String(data, "title"), String(nativeOrigin, "description"),
+            String(data, "agent"), Model(data["model"]), origin?.SourceMessageId, origin?.ToolCallId) { TaskOrigin = origin },
+            Time(data["time"]), Time(data["time"], "updated")) { WorkspacePath = String(data["location"], "directory") };
+    }
 
     public Task RespondToApprovalAsync(OpenCodeApprovalDecision decision, CancellationToken cancellationToken = default) => RunOperationAsync(async token =>
     {
@@ -250,12 +260,20 @@ public sealed partial class OpenCodeRuntimeSession
             String(field, "type") == "boolean" ? [new("true", "Yes"), new("false", "No")]
                 : Objects(field["options"]).Select(option => new OpenCodeQuestionOption(String(option, "label") ?? String(option, "value")!, String(option, "description") ?? "")).ToArray(),
             String(field, "type") == "multiselect", Bool(field, "custom") || field["options"] is null && String(field, "type") != "external")).ToArray(),
-        String(form["metadata"], "toolCallID"), String(form["metadata"], "messageID"));
+        String(form["metadata"]?["tool"], "id"), String(form["metadata"]?["tool"], "messageID"));
 
     public Task RespondToQuestionAsync(OpenCodeQuestionResponse response, CancellationToken cancellationToken = default) => RunOperationAsync(async token =>
     {
         JsonObject form;
         lock (_sync) form = Copy(_native.Forms.GetValueOrDefault(response.RequestId) ?? throw new InvalidOperationException("Form is no longer pending."));
+        var answer = FormAnswer(form, response);
+        await RequestAsync(HttpMethod.Post, SessionPath("/form/" + Uri.EscapeDataString(response.RequestId) + "/reply"), new JsonObject { ["answer"] = answer }, token).ConfigureAwait(false);
+        lock (_sync) { _native.Forms.Remove(response.RequestId); PublishState(); }
+        Notify();
+    }, cancellationToken);
+
+    private static JsonObject FormAnswer(JsonObject form, OpenCodeQuestionResponse response)
+    {
         var answer = new JsonObject();
         var index = 0;
         foreach (var field in Objects(form["fields"]))
@@ -288,10 +306,8 @@ public sealed partial class OpenCodeRuntimeSession
                 _ => JsonValue.Create(Value(values[0])),
             };
         }
-        await RequestAsync(HttpMethod.Post, SessionPath("/form/" + Uri.EscapeDataString(response.RequestId) + "/reply"), new JsonObject { ["answer"] = answer }, token).ConfigureAwait(false);
-        lock (_sync) { _native.Forms.Remove(response.RequestId); PublishState(); }
-        Notify();
-    }, cancellationToken);
+        return answer;
+    }
     public Task RejectQuestionAsync(string requestId, CancellationToken cancellationToken = default) => RunOperationAsync(async token =>
     {
         lock (_sync) if (!_native.Forms.ContainsKey(requestId)) throw new InvalidOperationException("Form is no longer pending.");

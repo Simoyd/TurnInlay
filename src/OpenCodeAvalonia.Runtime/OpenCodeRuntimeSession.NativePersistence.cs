@@ -131,9 +131,11 @@ public sealed partial class OpenCodeRuntimeSession
             .TakeLast(Math.Clamp(historyLimit, 0, 1000)).Select(e =>
             {
                 var tool = Messages.FirstOrDefault(m => m.Id == e.MessageId)?.Parts.OfType<OpenCodeToolMessagePart>().FirstOrDefault(t => t.CallId == e.PartId);
-                return new OpenCodeRuntimeTaskMetadataTransition(e.Sequence, e.TimestampUtc, "native", e.EventType!, e.MessageId, null,
-                    e.PartId, tool?.Status.ToString(), tool?.ToolName == "task", tool?.Details.Count > 0, false, false, false, false,
-                    null, SessionId, "native-child-authority-not-connected");
+                var child = ChildTaskLifecycles.FirstOrDefault(c => c.SourceMessageId == e.MessageId && c.ToolCallId == e.PartId);
+                return new OpenCodeRuntimeTaskMetadataTransition(e.Sequence, e.TimestampUtc, "native-current-projection", e.EventType!, e.MessageId, null,
+                    e.PartId, tool?.Status.ToString(), tool?.ToolName == "task", tool?.Details.Count > 0, false,
+                    child is not null, false, child is not null, child?.ChildSession.SessionId, SessionId,
+                    child is null ? "no-verified-invocation-in-current-presentation" : "native-invocation-verified");
             }).ToArray();
     }
     internal OpenCodeRuntimePermissionDebugProjection ExportPermissionDebugProjection(string? requestId, string? sessionId, int historyLimit = 80)
@@ -141,12 +143,16 @@ public sealed partial class OpenCodeRuntimeSession
         lock (_sync)
         {
             var events = _diagnostics.Where(e => e.EventType is "permission.asked" or "permission.replied").TakeLast(Math.Clamp(historyLimit, 0, 1000)).ToArray();
-            var requests = _native.Permissions.Values.Where(p => String(p, "sessionID") == sessionId).ToArray();
+            var requests = _native.Permissions.Values.Concat(_childReceipts.Values.SelectMany(receipt => receipt.Permissions))
+                .Where(p => String(p, "sessionID") == sessionId).ToArray();
             var counts = requests.Select(p => new OpenCodeRuntimePermissionDebugIdCount(String(p, "id")!, 1)).ToArray();
+            var tasks = NativeChildTasks().Where(task => String(task.Origin, "childSessionID") == sessionId).ToArray();
+            var routed = tasks.Count(task => _childReceipts.TryGetValue(task.Key, out var receipt) && CanRoute(task, receipt.Data));
             return new(events.Length, events.LastOrDefault()?.EventType, events.LastOrDefault()?.Action, false, false, events.Length > 0,
                 _baselineEvents is null && SessionId.Length > 0, requests.Any(p => String(p, "id") == requestId), requests.Count(p => String(p, "id") == requestId),
-                _native.Permissions.Count, null, null, "native-session-only", requests.Length, counts, [], [],
-                new(sessionId, 0, 0, 0, []), new("native-child-authority-not-connected", null, null, null, null, false, 0), []);
+                requests.Length, RoutedPendingApproval is null ? 0 : 1, RoutedPendingApproval?.RequestId == requestId,
+                "native-current-invocation", requests.Length, counts, [], [],
+                new(sessionId, tasks.Length, routed, routed, []), new("native-event-driven-read-model", null, null, null, null, routed > 0, 0), []);
         }
     }
 }

@@ -21,6 +21,7 @@ internal sealed class OpenCodeNativeSessionState
     public JsonObject[] Regions { get; private set; } = [];
     public bool Running { get; set; }
     public string? LastError { get; set; }
+    public IReadOnlyList<OpenCodeTodoItem> Todos { get; private set; } = [];
     public string? RevertMessageId => String(Info["revert"], "messageID");
 
     public void LoadTranscript(JsonObject view)
@@ -28,6 +29,7 @@ internal sealed class OpenCodeNativeSessionState
         Info = Copy(view["session"]!);
         Through = Number(view, "through") ?? throw new InvalidDataException("Native transcript sequence missing.");
         Regions = Objects(view["regions"]).Select(Copy).ToArray();
+        Todos = NormalizeTodos(view["todos"]);
         Messages.Clear(); Inbox.Clear(); SettledInbox.Clear(); _completeText.Clear(); _completeToolInput.Clear();
         _compactionId = null;
         foreach (var entry in Objects(view["inbox"]))
@@ -340,6 +342,10 @@ internal sealed class OpenCodeNativeSessionState
         var state = (JsonObject)tool["state"]!;
         switch (type)
         {
+            case "session.tool.subagent.bound":
+                state["metadata"] ??= new JsonObject();
+                state["metadata"]!["experimental"] = data["experimental"]?.DeepClone();
+                break;
             case "session.tool.input.delta":
                 if (String(state, "status") == "streaming" && !_completeToolInput.Contains(tool)) state["input"] = (String(state, "input") ?? "") + String(data, "delta");
                 break;
@@ -355,6 +361,7 @@ internal sealed class OpenCodeNativeSessionState
                 state["status"] = type == "session.tool.success" ? "completed" : "error";
                 foreach (var field in new[] { "content", "error", "metadata" }) state[field] = data[field]?.DeepClone();
                 tool["time"]!["completed"] = created;
+                if (type == "session.tool.success" && String(tool, "name") == "todowrite") Todos = NormalizeTodos(state["metadata"]?["todos"]);
                 break;
         }
     }
@@ -423,7 +430,7 @@ internal sealed class OpenCodeNativeSessionState
             parts.Add(new OpenCodeCompactionMessagePart(String(message, "reason") == "auto", false) { MarkerId = id });
             if (String(message, "summary") is { Length: > 0 } summary) parts.Add(new OpenCodeTextMessagePart(summary, OpenCodeTextFormat.Markdown));
         }
-        if (type == "shell") parts.Add(new OpenCodeToolMessagePart(String(message, "shellID") ?? id, "shell",
+        if (type == "shell") parts.Add(new OpenCodeToolMessagePart(String(message, "shellID") ?? id, ToolIdentity("shell"),
             String(message, "status") == "running" ? OpenCodeToolStatus.Running : String(message, "status") == "exited" && Number(message, "exit") == 0 ? OpenCodeToolStatus.Completed : OpenCodeToolStatus.Error,
             String(message, "command"), String(message["output"], "output"), null) { Input = String(message, "command") });
         if (type is "agent-switched" or "model-switched") parts.Add(new OpenCodeTextMessagePart(type == "agent-switched"
@@ -438,6 +445,14 @@ internal sealed class OpenCodeNativeSessionState
         }, [new("native.type", type ?? "unknown")], parts.Count > 0 ? OpenCodeMessageActionAvailability.Copy : OpenCodeMessageActionAvailability.None);
     }
 
+    internal static string ToolIdentity(string? name) => name switch { "subagent" => "task", "shell" => "bash", "patch" => "apply_patch", _ => name ?? "tool" };
+
+    private static IReadOnlyList<OpenCodeTodoItem> NormalizeTodos(JsonNode? node) => Objects(node).Select(item => new OpenCodeTodoItem(
+        String(item, "content") ?? "", String(item, "status") switch
+        { "pending" => OpenCodeTodoStatus.Pending, "in_progress" => OpenCodeTodoStatus.InProgress, "completed" => OpenCodeTodoStatus.Completed,
+            "cancelled" => OpenCodeTodoStatus.Cancelled, _ => OpenCodeTodoStatus.Unknown }, OpenCodeTodoPriority.Unknown)
+        { RawStatus = String(item, "status") }).ToArray();
+
     private static OpenCodeToolMessagePart NormalizeTool(JsonObject part)
     {
         var state = part["state"]!;
@@ -446,13 +461,19 @@ internal sealed class OpenCodeNativeSessionState
         var status = String(state, "status") switch { "streaming" => OpenCodeToolStatus.Pending, "running" => OpenCodeToolStatus.Running,
             "completed" => OpenCodeToolStatus.Completed, _ => OpenCodeToolStatus.Error };
         var output = string.Join("\n", Objects(state["content"]).Where(p => String(p, "type") == "text").Select(p => String(p, "text")));
-        return new(String(part, "id")!, String(part, "name") ?? "tool", status, String(metadata, "title"), output,
+        return new(String(part, "id")!, ToolIdentity(String(part, "name")), status, String(metadata, "title"), output,
             state["error"] is null ? null : Error(state["error"]))
         {
             Input = input?.ToString(),
             Details = metadata is JsonObject obj ? obj.ToDictionary(p => p.Key, p => p.Value?.ToString() ?? "") : new Dictionary<string, string>(),
             PresentationFacts = new() { Description = String(input, "description"), Command = String(input, "command"),
-                FilePath = String(input, "filePath"), Path = String(input, "path"), Pattern = String(input, "pattern"),
+                SubagentType = String(input, "agent"), Background = Bool(input, "background"),
+                InputAgentProvenance = String(input, "agent") is null ? OpenCodeTaskInputAgentProvenance.Absent : OpenCodeTaskInputAgentProvenance.Valid,
+                TaskInputClassification = input is not JsonObject ? OpenCodeTaskInputClassification.Unknown
+                    : String(input, "sessionID") is null ? OpenCodeTaskInputClassification.Fresh : OpenCodeTaskInputClassification.Supplied,
+                FilePath = String(input, "path"), Path = String(input, "path"), Pattern = String(input, "pattern"),
+                Offset = (int?)Number(input, "offset"), Limit = (int?)Number(input, "limit"), ReplaceAll = Bool(input, "replaceAll"),
+                QuestionCount = input is JsonObject inputObject && inputObject["questions"] is JsonArray questions ? questions.Count : null,
                 Url = String(input, "url"), Query = String(input, "query"), Name = String(input, "name") },
         };
     }

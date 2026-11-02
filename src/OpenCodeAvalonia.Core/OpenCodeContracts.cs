@@ -747,7 +747,11 @@ public sealed record OpenCodeApprovalRequest(
     IReadOnlyList<string> Patterns,
     string? ToolCallId,
     string? MessageId,
-    IReadOnlyDictionary<string, string> Metadata);
+    IReadOnlyDictionary<string, string> Metadata)
+{
+    internal OpenCodeSessionBoundTaskKey? RoutedTaskKey { get; init; }
+    internal string? ChildPromptId { get; init; }
+}
 
 public sealed record OpenCodeApprovalDecision(
     string RequestId,
@@ -785,7 +789,11 @@ public sealed record OpenCodeQuestionRequest(
     string SessionId,
     IReadOnlyList<OpenCodeQuestionPrompt> Questions,
     string? ToolCallId,
-    string? MessageId);
+    string? MessageId)
+{
+    internal OpenCodeSessionBoundTaskKey? RoutedTaskKey { get; init; }
+    internal string? ChildPromptId { get; init; }
+}
 
 public sealed record OpenCodeQuestionResponse(
     string RequestId,

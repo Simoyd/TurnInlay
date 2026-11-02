@@ -13,7 +13,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
     IOpenCodeActiveRunPromptSession, IOpenCodePendingInputSession, IOpenCodeAgentSession,
     IOpenCodeCommandSession, IOpenCodeShellCommandSession, IOpenCodeFileMentionSession,
     IOpenCodeConversationLifecycleSession, IOpenCodeSessionCatalogSession, IOpenCodeRuntimeActionSession,
-    IOpenCodeSnapshotSession, IOpenCodeApprovalHistorySession, IOpenCodeTranscriptHistorySession
+    IOpenCodeSnapshotSession, IOpenCodeApprovalHistorySession, IOpenCodeTranscriptHistorySession,
+    IOpenCodeChildTaskLifecycleSession, IOpenCodeChildTaskActivitySession, IOpenCodeRoutedPendingInteractionSession, IOpenCodeTaskProgressSession
 {
     private readonly OpenCodeRuntimeConfiguration _configuration;
     private readonly string? _storageRoot;
@@ -219,10 +220,12 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
         lock (_sync)
         {
             generation = ++_generation;
+            ClearChildTasks();
             RetireSelectedRegion();
             _retiredTranscriptOwners.Clear();
             _stagedRetiredOwners.Clear();
             SessionId = id; _native = new(); _baselineEvents = []; _streamFailure = null;
+            TodoItems = [];
             TranscriptBaseline = OpenCodeTranscriptBaseline.Empty; Messages = [];
             State = OpenCodeSessionState.Initializing; StatusText = "Loading native session";
         }
@@ -266,6 +269,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
             transcript = await RequestAsync(HttpMethod.Get, TranscriptPath(), null, cancellationToken).ConfigureAwait(false);
             active = await RequestAsync(HttpMethod.Get, "/api/session/active", null, cancellationToken).ConfigureAwait(false);
         }
+        await RefreshChildTasksAsync(generation, null, cancellationToken).ConfigureAwait(false);
         Notify();
         await SaveReferenceAsync(cancellationToken).ConfigureAwait(false);
     }
@@ -275,6 +279,13 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
         // Compaction/revert change the canonical window. Refresh only at these native boundaries,
         // not by polling or replaying archived bodies. The event consumer remains serial.
         var type = String(envelope, "type");
+        var eventSession = String(envelope["data"], "sessionID") ?? String(envelope["data"]?["form"], "sessionID");
+        lock (_sync) if (_disposed || generation != _generation) return;
+        if (eventSession != SessionId && type != "location.shutdown")
+        {
+            await HandleChildEventAsync(generation, eventSession, envelope, cancellationToken).ConfigureAwait(false);
+            return;
+        }
         bool refresh;
         lock (_sync)
         {
@@ -303,6 +314,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
             }
             RecordEvent(envelope);
         }
+        if (type is "session.tool.subagent.bound" or "session.tool.progress" or "session.tool.success" or "session.tool.failed" || refresh)
+            await RefreshChildTasksAsync(generation, null, cancellationToken).ConfigureAwait(false);
         Notify();
     }
 
@@ -364,6 +377,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
         PendingApproval = _native.Permissions.Values.Select(OpenCodeNativeSessionState.NormalizePermission).FirstOrDefault();
         PendingQuestion = _native.Forms.Values.Select(NormalizeForm).FirstOrDefault();
         ApprovalHistory = _native.ApprovalHistory.Values.ToArray();
+        TodoItems = _native.Todos;
+        PublishChildTasks();
         PendingInputs = _native.ProjectPendingInputs();
         LastError = _streamFailure is null ? _native.LastError : SafeError(_streamFailure);
         State = _disposed ? OpenCodeSessionState.Disposed : _streamFailure is not null ? OpenCodeSessionState.Faulted
@@ -393,10 +408,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
             SupportsApprovalHandling = true, SupportsDiagnostics = true, SupportsMessageActions = true,
             SupportsAgentSelection = true, SupportsAgentMentions = true, SupportsFileMentions = true,
             SupportsSlashCommands = true, SupportsShellCommands = true, SupportsRuntimeActions = true,
-            SupportsSessionCatalog = true, SupportsActiveRunPromptFollowUp = true,
+            SupportsSessionCatalog = true, SupportsActiveRunPromptFollowUp = true, SupportsTaskProgress = true,
             ProviderCatalogRouteState = OpenCodeRuntimeRouteSupport.Supported, SessionCatalogRouteState = OpenCodeRuntimeRouteSupport.Supported,
             CompactionRecallRouteState = OpenCodeRuntimeRouteSupport.Supported, StagedContextRouteState = OpenCodeRuntimeRouteSupport.Unsupported,
-            VisibleContextHistoryRouteState = OpenCodeRuntimeRouteSupport.Unsupported, TaskProgressRouteState = OpenCodeRuntimeRouteSupport.Unsupported,
+            VisibleContextHistoryRouteState = OpenCodeRuntimeRouteSupport.Unsupported, TaskProgressRouteState = OpenCodeRuntimeRouteSupport.Supported,
             AvailableModels = _bootstrap.Models, CurrentModel = _model, CurrentVariant = _model?.Variant, AvailableVariants = selected?.Variants ?? [],
             AvailableAgents = _bootstrap.Agents, CurrentAgent = _agent, AvailableCommands = _bootstrap.Commands, RuntimeActions = actions,
         };
@@ -508,7 +523,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
         try
         {
             if (_disposed) return;
-            lock (_sync) { _disposed = true; ++_generation; RetireSelectedRegion(); PublishState(); }
+            lock (_sync) { _disposed = true; ++_generation; ClearChildTasks(); RetireSelectedRegion(); PublishState(); }
             await DrainPresentationAsync().ConfigureAwait(false);
             await ReleaseTransportAsync().ConfigureAwait(false);
             lock (_sync) { foreach (var observer in _observers) observer.Lane.Stop(); _observers.Clear(); }

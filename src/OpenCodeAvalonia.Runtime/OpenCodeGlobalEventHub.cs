@@ -124,7 +124,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                     foreach (var subscriber in _subscriptions)
                     {
                         if (!_directories.AreEquivalent(subscriber.Directory, directory)) continue;
-                        if (subscriber.SessionId is not null && subscriber.SessionId != sessionId && type != "location.shutdown") continue;
+                        if (!subscriber.AcceptsSession(sessionId) && type != "location.shutdown") continue;
                         subscriber.Publish(envelope);
                     }
                 }
@@ -173,6 +173,9 @@ internal sealed class OpenCodeGlobalEventSubscription : IAsyncDisposable
     private int _disposed;
     public string Directory { get; }
     public string? SessionId { get; }
+    private IReadOnlySet<string> _relatedSessions = new HashSet<string>(StringComparer.Ordinal);
+    public void SetRelatedSessions(IEnumerable<string> ids) => Volatile.Write(ref _relatedSessions, ids.ToHashSet(StringComparer.Ordinal));
+    public bool AcceptsSession(string? id) => SessionId is null || SessionId == id || id is not null && Volatile.Read(ref _relatedSessions).Contains(id);
     public Task Completion { get; }
 
     public OpenCodeGlobalEventSubscription(string directory, string? sessionId,

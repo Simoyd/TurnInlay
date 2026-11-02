@@ -53,6 +53,7 @@ public sealed partial class OpenCodeRuntimeSession
         _selectedNative = null;
         _selectedEvents = null;
         SelectedCompactionRegion = OpenCodeCompactionRegionBody.Empty;
+        PublishChildTasks();
     }
 
     private void RetireRevertedPresentation(JsonObject envelope)
@@ -122,6 +123,7 @@ public sealed partial class OpenCodeRuntimeSession
                 _selectedEvents = null;
                 PublishSelectedBody(descriptor);
             }
+            await RefreshChildTasksAsync(generation, null, cancellation.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
@@ -195,5 +197,6 @@ public sealed partial class OpenCodeRuntimeSession
             Rows = SemanticRows(body),
             PrecedingSummaryRow = preceding is null ? null : new(preceding.Id, OpenCodeTranscriptSemanticRowKind.PrecedingSummary, preceding),
         };
+        PublishChildTasks();
     }
 }
