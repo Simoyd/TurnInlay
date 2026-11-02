@@ -1,0 +1,140 @@
+using System.Text.Json.Nodes;
+
+namespace OpenCodeAvalonia.Runtime.Native.Tests;
+
+public sealed class NativeProjectionTests
+{
+    private static OpenCodeNativeSessionState State(long through = 0, params JsonObject[] entries)
+    {
+        var state = new OpenCodeNativeSessionState();
+        state.LoadTranscript(NativeWire.Json(NativeWire.Transcript(through, entries).ToJsonString()));
+        return state;
+    }
+
+    [Fact]
+    public void BaselineCoveredEventsAndLateDeltasDoNotDuplicateCompleteTextAndSequenceOwnsOrder()
+    {
+        var state = State(12, NativeWire.Entry(10, NativeWire.Assistant("msg_a", "complete")),
+            NativeWire.Entry(2, NativeWire.Json("""{"id":"msg_z","type":"user","text":"first","time":{"created":2000}}""")));
+        var data = NativeWire.Data("msg_a"); data["ordinal"] = 0; data["text"] = "stale";
+        state.Apply(NativeWire.Event("session.text.ended", data, 11));
+        data.Remove("text"); data["delta"] = "late fragment";
+        state.Apply(NativeWire.Event("session.text.delta", data));
+        Assert.Equal(new[] { "msg_z", "msg_a" }, state.ProjectMessages().Select(m => m.Id));
+        Assert.Equal("complete", Assert.Single(state.ProjectMessages()[1].Parts.OfType<OpenCodeTextMessagePart>()).Text);
+        Assert.Equal(12, state.Through);
+    }
+
+    [Fact]
+    public void TypedTextReasoningToolAndExecutionFailureProjectWithoutRawResponseBody()
+    {
+        var state = State();
+        var step = NativeWire.Data("msg_a"); step["agent"] = "build"; step["model"] = NativeWire.Model(); step["started"] = 1;
+        state.Apply(NativeWire.Event("session.step.started", step, 1));
+        var fragment = NativeWire.Data("msg_a"); fragment["ordinal"] = 0;
+        state.Apply(NativeWire.Event("session.reasoning.started", fragment, 2));
+        fragment["delta"] = "thinking"; state.Apply(NativeWire.Event("session.reasoning.delta", fragment));
+        fragment.Remove("delta"); fragment["text"] = "thought"; state.Apply(NativeWire.Event("session.reasoning.ended", fragment, 3));
+        fragment["text"] = "answer"; state.Apply(NativeWire.Event("session.text.ended", fragment, 4));
+        var tool = NativeWire.Data("msg_a"); tool["id"] = "call_1"; tool["name"] = "shell";
+        state.Apply(NativeWire.Event("session.tool.input.started", tool, 5));
+        tool.Remove("name"); tool["input"] = new JsonObject { ["command"] = "fixture command" }; tool["executed"] = false;
+        state.Apply(NativeWire.Event("session.tool.called", tool, 6));
+        tool.Remove("input"); tool["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = "fixture output" });
+        state.Apply(NativeWire.Event("session.tool.success", tool, 7));
+        var failure = NativeWire.Data(); failure["error"] = NativeWire.Json("""{"type":"provider","message":"safe failure","status":503,"response":{"body":"PRIVATE_RESPONSE"}}""");
+        state.Apply(NativeWire.Event("session.execution.failed", failure, 8, directory: null));
+        var messages = state.ProjectMessages();
+        var assistant = Assert.Single(messages, m => m.Role == OpenCodeMessageRole.Assistant);
+        Assert.Equal("thought", Assert.Single(assistant.Parts.OfType<OpenCodeReasoningMessagePart>()).Text);
+        Assert.Equal("answer", Assert.Single(assistant.Parts.OfType<OpenCodeTextMessagePart>()).Text);
+        var projectedTool = Assert.Single(assistant.Parts.OfType<OpenCodeToolMessagePart>());
+        Assert.Equal("bash", projectedTool.ToolName);
+        Assert.Equal(OpenCodeToolStatus.Completed, projectedTool.Status);
+        Assert.Equal("fixture output", projectedTool.Summary);
+        Assert.False(state.Running);
+        Assert.DoesNotContain("PRIVATE_RESPONSE", System.Text.Json.JsonSerializer.Serialize(messages));
+        Assert.NotNull(messages.Last().Metadata.Failure);
+    }
+
+    [Fact]
+    public void InboxAdmissionDeliveryCancellationAndIdleNeverCreateOptimisticAssistant()
+    {
+        var state = State();
+        var data = NativeWire.Data(); data["inboxID"] = "msg_prompt";
+        data["item"] = NativeWire.Json("""{"type":"user","delivery":"steer","payload":{"text":"prompt"}}""");
+        state.Apply(NativeWire.Event("session.inbox.enqueued", data, 1));
+        Assert.Equal(OpenCodeMessageRole.User, Assert.Single(state.ProjectMessages()).Role);
+        Assert.Single(state.ProjectPendingInputs());
+        state.Apply(NativeWire.Event("session.execution.started", NativeWire.Data(), directory: null));
+        data.Remove("item"); state.Apply(NativeWire.Event("session.inbox.delivered", data, 2));
+        state.Apply(NativeWire.Event("session.inbox.delivered", data, 2));
+        Assert.Empty(state.ProjectPendingInputs());
+        Assert.Single(state.ProjectMessages());
+        data["inboxID"] = "msg_followup";
+        data["item"] = NativeWire.Json("""{"type":"user","delivery":"queue","payload":{"text":"followup"}}""");
+        state.Apply(NativeWire.Event("session.inbox.enqueued", data, 3));
+        Assert.Equal(OpenCodePendingInputStatus.Queued, Assert.Single(state.ProjectPendingInputs()).Status);
+        data.Remove("item"); state.Apply(NativeWire.Event("session.inbox.cancelled", data, 4));
+        var stop = NativeWire.Data(); stop["reason"] = "user";
+        state.Apply(NativeWire.Event("session.execution.interrupted", stop, 5, directory: null));
+        Assert.Empty(state.ProjectPendingInputs());
+        Assert.DoesNotContain(state.ProjectMessages(), m => m.Id == "msg_followup" || m.Role == OpenCodeMessageRole.Assistant);
+        Assert.False(state.Running);
+        Assert.True(state.ProjectMessages().Last().Metadata.Failure!.IsInterrupted);
+    }
+
+    [Fact]
+    public void RetryFactsSurviveSettlementAndBaselineReloadAtOriginalContentPosition()
+    {
+        var state = State(1, NativeWire.Entry(1, NativeWire.Assistant("msg_a", "partial")));
+        var retry = NativeWire.Data("msg_a"); retry["attempt"] = 1; retry["at"] = 2000;
+        retry["error"] = NativeWire.Json("""{"type":"provider","message":"retryable","status":503}""");
+        retry["experimental"] = new JsonObject { ["budget"] = 5 };
+        state.Apply(NativeWire.Event("session.retry.scheduled", retry, 2));
+        var changed = NativeWire.Data("msg_a"); changed["attempt"] = 1; changed["started"] = 2000;
+        changed["disposition"] = "completed"; changed["nextMessageID"] = "msg_next";
+        state.Apply(NativeWire.Event("session.retry.changed", changed, 3));
+        state.Apply(NativeWire.Event("session.execution.succeeded", NativeWire.Data(), 4, directory: null));
+        var fact = Assert.Single(state.ProjectMessages()[0].Parts.OfType<OpenCodeRetryMessagePart>());
+        Assert.Equal(0, fact.Attempt); Assert.Equal(5, fact.MaxRetries);
+        Assert.Equal(OpenCodeRetryDisposition.Completed, fact.Disposition);
+        Assert.Equal("msg_next", fact.NextAttemptMessageId);
+        Assert.NotNull(fact.StartedAt);
+        Assert.Null(state.Messages["msg_a"]["retry"]);
+        var reloaded = State(4, NativeWire.Entry(1, state.Messages["msg_a"]));
+        Assert.Equal(fact, Assert.Single(reloaded.ProjectMessages()[0].Parts.OfType<OpenCodeRetryMessagePart>()));
+    }
+
+    [Fact]
+    public void OnceEchoDoesNotDowngradeSessionLocalAlwaysHistory()
+    {
+        var state = State();
+        state.AskPermission(NativeWire.Json("""{"id":"per_fixture","sessionID":"ses_fixture","action":"shell","resources":["fixture"],"save":["fixture"],"metadata":{}}"""));
+        state.ResolvePermission("per_fixture", "always");
+        state.ResolvePermission("per_fixture", "once");
+        Assert.Equal(OpenCodeApprovalRecordStatus.AlwaysAllowed, state.ApprovalHistory["per_fixture"].Status);
+        Assert.Empty(state.Permissions);
+    }
+
+    [Fact]
+    public void StaleContextStatusCannotRestoreConsumedItems()
+    {
+        var state = State();
+        state.ApplyContextStatus(NativeWire.Json("""{"through":2,"count":1,"byteCount":12,"estimatedTokenCount":3}"""));
+        state.ApplyContextStatus(NativeWire.Json("""{"through":3,"count":0,"byteCount":0,"estimatedTokenCount":0}"""));
+        state.ApplyContextStatus(NativeWire.Json("""{"through":2,"count":1,"byteCount":12,"estimatedTokenCount":3}"""));
+        Assert.Equal(0, state.StagedContextStatus.Count);
+    }
+
+    [Fact]
+    public void ArchivedShellCompletionDoesNotResurrectInCurrentWindow()
+    {
+        var state = State(10);
+        var data = NativeWire.Data();
+        data["shell"] = NativeWire.Json("""{"id":"sh_old","command":"fixture","status":"exited","exit":0,"cwd":"/native-fixture","shell":"/bin/sh","file":"/native-fixture/output","metadata":{},"time":{"started":1,"completed":2}}""");
+        data["output"] = NativeWire.Json("""{"output":"archived output","cursor":15,"size":15,"truncated":false}""");
+        state.Apply(NativeWire.Event("session.shell.ended", data, 11));
+        Assert.Empty(state.ProjectMessages());
+    }
+}

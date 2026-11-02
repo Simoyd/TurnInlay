@@ -27,14 +27,20 @@ internal sealed class OpenCodeNativeSessionState
 
     public void ApplyContextStatus(JsonNode status)
     {
-        var through = Number(status, "through") ?? throw new InvalidDataException("Native context status sequence missing.");
+        var (through, value) = ReadContextStatus(status);
         if (through < _contextThrough) return;
+        _contextThrough = through;
+        StagedContextStatus = value;
+    }
+
+    internal static (long Through, OpenCodeStagedContextStatus Status) ReadContextStatus(JsonNode status)
+    {
+        var through = Number(status, "through") ?? throw new InvalidDataException("Native context status sequence missing.");
         var count = Number(status, "count") ?? throw new InvalidDataException("Native context count missing.");
         var bytes = Number(status, "byteCount") ?? throw new InvalidDataException("Native context byte count missing.");
         var tokens = Number(status, "estimatedTokenCount") ?? throw new InvalidDataException("Native context estimate missing.");
         if (count < 0 || count > int.MaxValue || bytes < 0 || tokens < 0) throw new InvalidDataException("Invalid native context status.");
-        _contextThrough = through;
-        StagedContextStatus = new((int)count, bytes, tokens);
+        return (through, new((int)count, bytes, tokens));
     }
     public string? RevertMessageId => String(Info["revert"], "messageID");
 
@@ -233,6 +239,9 @@ internal sealed class OpenCodeNativeSessionState
                 var shellMessage = Messages.Values.LastOrDefault(m => String(m, "shellID") == String(shell, "id"));
                 if (shellMessage is null)
                 {
+                    // Completion can arrive after compaction moved its physical owner out of
+                    // the current window. Only the selected body may update that existing row.
+                    if (type == "session.shell.ended") return;
                     shellMessage = NewMessage("shell");
                     shellMessage["shellID"] = String(shell, "id");
                     Messages[messageId] = shellMessage;

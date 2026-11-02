@@ -112,7 +112,9 @@ public sealed partial class OpenCodeRuntimeSession
         _diagnostics.Enqueue(new(++_diagnosticSequence, DateTimeOffset.UtcNow, "native-event", type, true, "applied",
             String(data, "assistantMessageID"), String(data, "id"), null, null,
             DeltaLength: String(data, "delta")?.Length, DirectoryMatched: true,
-            GlobalEventLogicalByteCount: Encoding.UTF8.GetByteCount(envelope.ToJsonString()), GlobalEventType: type,
+            // Payload size is unavailable here: reserialization would allocate and traverse the
+            // entire body solely for diagnostics. Never retain raw envelope text for this field.
+            GlobalEventType: type,
             GlobalEventAcquisitionMode: AcquisitionKind.ToString(), GlobalEventOutcome: "native-reducer"));
         while (_diagnostics.Count > 1000) _diagnostics.Dequeue();
     }

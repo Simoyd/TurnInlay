@@ -1,0 +1,117 @@
+using System.Collections.Concurrent;
+using System.Text.Json.Nodes;
+
+namespace OpenCodeAvalonia.Runtime.Native.Tests;
+
+public sealed class NativeEventHubTests
+{
+    [Theory]
+    [InlineData("aggregate")]
+    [InlineData("negative-sequence")]
+    [InlineData("missing-id")]
+    [InlineData("duplicate-session")]
+    [InlineData("conflicting-form-session")]
+    public async Task InvalidNativeEnvelopeFailsClosedBeforeDispatch(string invalid)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var stream = new NativeEventStream();
+        using var handler = new NativeStreamHandler(stream);
+        stream.Send(NativeWire.Event("server.connected", new(), directory: null));
+        await using var hub = new OpenCodeGlobalEventHub(new("http://127.0.0.1:1234"), _ => new(handler, false));
+        var delivered = false;
+        await using var subscription = await hub.SubscribeAsync(NativeWire.Directory, NativeWire.Session,
+            (_, _) => { delivered = true; return Task.CompletedTask; }, timeout.Token);
+        var envelope = NativeWire.Event("session.execution.succeeded", NativeWire.Data(), 1, directory: null);
+        if (invalid == "aggregate") envelope["durable"]!["aggregateID"] = "ses_other";
+        if (invalid == "negative-sequence") envelope["durable"]!["seq"] = -1;
+        if (invalid == "missing-id") envelope.Remove("id");
+        if (invalid == "conflicting-form-session") envelope["data"]!["form"] = new JsonObject { ["sessionID"] = "ses_other" };
+        var json = envelope.ToJsonString();
+        if (invalid == "duplicate-session") json = json.Replace("\"sessionID\":\"ses_fixture\"", "\"sessionID\":\"ses_other\",\"sessionID\":\"ses_fixture\"", StringComparison.Ordinal);
+        stream.SendRaw("data: " + json + "\n\n");
+        // EOF distinguishes accepted malformed input from the required rejection before dispatch.
+        stream.End();
+        await Assert.ThrowsAsync<IOException>(() => subscription.Completion.WaitAsync(timeout.Token));
+        Assert.False(delivered);
+        Assert.Equal(1, handler.Requests);
+    }
+
+    [Fact]
+    public async Task LocationlessExecutionOnlyReachesExactSessionAndVerifiedChildNotWorkspaceWildcard()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var stream = new NativeEventStream();
+        using var handler = new NativeStreamHandler(stream);
+        stream.Send(NativeWire.Event("server.connected", new(), directory: null));
+        await using var hub = new OpenCodeGlobalEventHub(new("http://127.0.0.1:1234"), _ => new(handler, false));
+        var exact = new ConcurrentQueue<string>();
+        var wildcard = new ConcurrentQueue<string>();
+        var other = new ConcurrentQueue<string>();
+        var received = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task Record(ConcurrentQueue<string> target, JsonObject e)
+        {
+            target.Enqueue(e["type"]!.GetValue<string>());
+            if (e["type"]!.GetValue<string>() == "session.renamed" && ReferenceEquals(target, exact)) received.TrySetResult();
+            return Task.CompletedTask;
+        }
+        await using var a = await hub.SubscribeAsync(NativeWire.Directory, NativeWire.Session, (e, _) => Record(exact, e), timeout.Token);
+        await using var b = await hub.SubscribeAsync(NativeWire.Directory, null, (e, _) => Record(wildcard, e), timeout.Token);
+        await using var c = await hub.SubscribeAsync("/other", "ses_other", (e, _) => Record(other, e), timeout.Token);
+        a.SetRelatedSessions(["ses_child"]);
+        stream.Send(NativeWire.Event("session.execution.started", NativeWire.Data(), directory: null));
+        stream.Send(NativeWire.Event("session.execution.succeeded", new() { ["sessionID"] = "ses_child" }, 2, directory: null));
+        stream.Send(NativeWire.Event("session.execution.started", new() { ["sessionID"] = "ses_unknown" }, directory: null));
+        stream.Send(NativeWire.Event("session.renamed", new() { ["sessionID"] = NativeWire.Session, ["title"] = "barrier" }, 3));
+        await received.Task.WaitAsync(timeout.Token);
+        await b.DrainAsync(timeout.Token); await c.DrainAsync(timeout.Token);
+        Assert.Equal(new[] { "session.execution.started", "session.execution.succeeded", "session.renamed" }, exact);
+        Assert.Equal(new[] { "session.renamed" }, wildcard);
+        Assert.Empty(other);
+        Assert.Equal(1, handler.Requests);
+    }
+
+    [Theory, Trait("Speed", "Slow"), Trait("Risk", "RuntimeLifecycle")]
+    [InlineData(OpenCodeRuntimeAcquisitionKind.BuiltInCurrentRid, true, false)]
+    [InlineData(OpenCodeRuntimeAcquisitionKind.BuiltInCurrentRid, true, true)]
+    [InlineData(OpenCodeRuntimeAcquisitionKind.ExternalEndpoint, false, false)]
+    [InlineData(OpenCodeRuntimeAcquisitionKind.ManagedWsl, false, false)]
+    public async Task CompleteEventOverEightyMiBUtf8PreservesAcquisitionPolicy(OpenCodeRuntimeAcquisitionKind kind, bool accepted, bool ascii)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var stream = new NativeEventStream();
+        using var handler = new NativeStreamHandler(stream);
+        stream.Send(NativeWire.Event("server.connected", new(), directory: null));
+        await using var hub = new OpenCodeGlobalEventHub(new("http://127.0.0.1:1234"), _ => new(handler, false), acquisitionKind: kind);
+        var received = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var subscription = await hub.SubscribeAsync(NativeWire.Directory, NativeWire.Session,
+            (e, _) => { received.TrySetResult(e["data"]!["text"]!.GetValue<string>().Length); return Task.CompletedTask; }, timeout.Token);
+        // Both >80M UTF-16 ASCII and raw Unicode <80M units but >80MiB UTF-8.
+        var text = new string(ascii ? 'x' : '\u00e9', (ascii ? 84 : 42) * 1024 * 1024);
+        stream.SendRaw("data: {\"id\":\"evt_large\",\"type\":\"session.text.ended\",\"created\":1,\"durable\":{\"aggregateID\":\"ses_fixture\",\"seq\":1,\"version\":1},\"location\":{\"directory\":\"/native-fixture\"},\"data\":{\"sessionID\":\"ses_fixture\",\"assistantMessageID\":\"msg_a\",\"ordinal\":0,\"text\":\"" + text + "\"}}\n\n");
+        if (accepted) Assert.Equal(text.Length, await received.Task.WaitAsync(timeout.Token));
+        else
+        {
+            await Assert.ThrowsAsync<IOException>(() => subscription.Completion.WaitAsync(timeout.Token));
+            Assert.False(received.Task.IsCompleted);
+        }
+    }
+
+    [Fact]
+    public async Task SubscriptionDisposalWaitsForActiveHandlerAndCancelsQueuedDrain()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var subscription = new OpenCodeGlobalEventSubscription(NativeWire.Directory, NativeWire.Session,
+            async (_, _) => { entered.TrySetResult(); await release.Task; }, _ => { });
+        subscription.Publish(NativeWire.Event("session.execution.started", NativeWire.Data()));
+        await entered.Task.WaitAsync(timeout.Token);
+        var drain = subscription.DrainAsync(timeout.Token);
+        var dispose = subscription.DisposeAsync().AsTask();
+        Assert.False(dispose.IsCompleted);
+        release.TrySetResult();
+        await dispose.WaitAsync(timeout.Token);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => drain);
+        await subscription.DisposeAsync();
+    }
+}

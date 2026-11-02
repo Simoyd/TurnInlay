@@ -6,7 +6,13 @@ namespace OpenCodeAvalonia.Runtime;
 internal static class NativeJson
 {
     public static string? String(JsonNode? node, string key) => node is JsonObject obj && obj[key] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
-    public static long? Number(JsonNode? node, string key) => node is JsonObject obj && obj[key] is JsonValue value && value.TryGetValue<long>(out var number) ? number : null;
+    public static long? Number(JsonNode? node, string key)
+    {
+        if (node is not JsonObject obj || obj[key] is not JsonValue value) return null;
+        // Parsed wire integers and reducer-created integer fields share one numeric contract.
+        if (value.TryGetValue<long>(out var number)) return number;
+        return value.TryGetValue<int>(out var integer) ? integer : null;
+    }
     public static bool Bool(JsonNode? node, string key) => node is JsonObject obj && obj[key] is JsonValue value && value.TryGetValue<bool>(out var boolean) && boolean;
     public static IEnumerable<JsonObject> Objects(JsonNode? node) => node is JsonArray array ? array.OfType<JsonObject>() : [];
     public static DateTimeOffset Time(JsonNode? node, string key = "created") => DateTimeOffset.FromUnixTimeMilliseconds(Number(node, key) ?? 0);

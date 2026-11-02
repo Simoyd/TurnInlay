@@ -226,6 +226,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
             RetireSelectedRegion();
             _retiredTranscriptOwners.Clear();
             _stagedRetiredOwners.Clear();
+            _presentationRevertThrough = -1;
             SessionId = id; _native = new(); _baselineEvents = []; _streamFailure = null;
             TodoItems = [];
             TranscriptBaseline = OpenCodeTranscriptBaseline.Empty; Messages = [];
@@ -255,8 +256,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
                 EnsureTransport();
                 if (!_baselineEvents!.Any(e => IsTranscriptBoundary(e) && Number(e["durable"], "seq") > Number(transcript["data"], "through")))
                 {
-                    _native.LoadTranscript((JsonObject)transcript["data"]!);
-                    EnsureLocation(_native.Info["location"]);
+                    LoadNativeTranscript(transcript);
                     RestoreApprovalHistory();
                     foreach (var request in Objects(permissions["data"]).Where(p => String(p, "sessionID") == id)) _native.AskPermission(request);
                     foreach (var form in Objects(forms["data"]).Where(p => String(p, "sessionID") == id)) _native.Forms[String(form, "id")!] = Copy(form);
@@ -293,8 +293,14 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
         {
             refresh = !_disposed && generation == _generation && _baselineEvents is null
                 && Number(envelope["durable"], "seq") > _native.Through && IsTranscriptBoundary(envelope);
-            if (refresh && type?.StartsWith("session.revert.", StringComparison.Ordinal) == true)
+            // Physical ownership is not a read-model watermark: a refresh may already cover
+            // a later commit whose retirement side effect still has to run exactly once.
+            if (_baselineEvents is null && type?.StartsWith("session.revert.", StringComparison.Ordinal) == true
+                && Number(envelope["durable"], "seq") is { } revertSequence && revertSequence > _presentationRevertThrough)
+            {
+                _presentationRevertThrough = revertSequence;
                 RetireRevertedPresentation(envelope);
+            }
         }
         var transcript = refresh ? await RequestAsync(HttpMethod.Get, TranscriptPath(), null, cancellationToken).ConfigureAwait(false) : null;
         var active = refresh ? await RequestAsync(HttpMethod.Get, "/api/session/active", null, cancellationToken).ConfigureAwait(false) : null;
@@ -306,7 +312,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
             {
                 if (transcript is not null)
                 {
-                    _native.LoadTranscript((JsonObject)transcript["data"]!);
+                    LoadNativeTranscript(transcript);
                     _native.Running = active!["data"]?[SessionId] is not null;
                 }
                 _native.Apply(envelope);
@@ -365,6 +371,14 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
     {
         if (String(location, "directory") is not { } directory || !_directories.AreEquivalent(directory, _directory))
             throw new InvalidDataException("Native session location does not match this runtime's location.");
+    }
+
+    private void LoadNativeTranscript(JsonObject response)
+    {
+        if (response["data"] is not JsonObject view || String(view["session"], "id") != SessionId)
+            throw new InvalidDataException("Native transcript does not belong to the attached session.");
+        EnsureLocation(view["session"]?["location"]);
+        _native.LoadTranscript(view);
     }
 
     private void PublishState()
@@ -499,7 +513,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
         foreach (var file in Objects(prompt["files"])) files.Add(PromptFile($"data:{String(file, "mime")};base64,{String(file, "data")}", String(file, "name")));
         if (files.Count > 0) body["files"] = files;
         if (prompt["agents"] is { } agents) body["agents"] = agents.DeepClone();
-        await RequestAsync(HttpMethod.Post, SessionPath("/prompt"), body, token).ConfigureAwait(false);
+        await CommitContextRequestAsync(HttpMethod.Post, SessionPath("/prompt"), body, token).ConfigureAwait(false);
         await _events!.DrainAsync(token).ConfigureAwait(false);
     }, cancellationToken);
 

@@ -9,6 +9,11 @@ namespace OpenCodeAvalonia.Runtime;
 // reconnecting without a new authoritative baseline would silently lose native deltas.
 internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
 {
+    // Retained acquisition policy: complete selected current-RID events are unbounded;
+    // external/managed-WSL events retain the old UTF-8 (not UTF-16) transport bounds.
+    private const long MaxEventDataBytes = 80L * 1024 * 1024;
+    private const long MaxPhysicalLineBytes = MaxEventDataBytes + 4 * 1024;
+    private readonly bool _acceptCompleteSelectedEvents;
     private readonly object _sync = new();
     private readonly Uri _endpoint;
     private readonly Func<Uri, HttpClient>? _clientFactory;
@@ -33,6 +38,7 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
         _credentials = credentials;
         _directories = workspaceIdentityComparer ?? OpenCodeWorkspaceIdentityComparer.Default;
         _isEndpointRunning = isEndpointRunning;
+        _acceptCompleteSelectedEvents = acquisitionKind == OpenCodeRuntimeAcquisitionKind.BuiltInCurrentRid;
     }
 
     public async Task<OpenCodeGlobalEventSubscription> SubscribeAsync(string directory, string? sessionId,
@@ -83,7 +89,9 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                 throw new InvalidDataException("Native events require text/event-stream.");
             await using var stream = await response.Content.ReadAsStreamAsync(_lifetime.Token).ConfigureAwait(false);
             using var reader = new StreamReader(stream, new UTF8Encoding(false, true));
+            var lines = new SseLineReader(reader, _acceptCompleteSelectedEvents ? null : MaxPhysicalLineBytes);
             var data = new StringBuilder();
+            long dataBytes = 0;
             var first = true;
             while (!_lifetime.IsCancellationRequested)
             {
@@ -91,22 +99,45 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                 using var idle = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
                 idle.CancelAfter(TimeSpan.FromSeconds(30));
                 // Native keepalive comments count as activity, not just data events.
-                var line = await reader.ReadLineAsync(idle.Token).ConfigureAwait(false)
+                var line = await lines.ReadLineAsync(idle.Token).ConfigureAwait(false)
                     ?? throw new IOException("The native event stream disconnected; reattach to acquire a new baseline.");
                 if (line.Length != 0)
                 {
                     if (!line.StartsWith("data:", StringComparison.Ordinal)) continue;
+                    var value = line.AsMemory(5);
+                    // SSE strips one optional space, not arbitrary leading data whitespace.
+                    if (value.Span.StartsWith(" ")) value = value[1..];
+                    dataBytes += (data.Length == 0 ? 0 : 1) + Encoding.UTF8.GetByteCount(value.Span);
+                    if (!_acceptCompleteSelectedEvents && dataBytes > MaxEventDataBytes)
+                        throw new InvalidDataException("Native event exceeds the transport event byte limit.");
                     if (data.Length != 0) data.Append('\n');
-                    data.Append(line.AsSpan(5).TrimStart(' '));
-                    if (data.Length > 80_000_000) throw new InvalidDataException("Native event exceeds the transport event limit.");
+                    data.Append(value.Span);
                     continue;
                 }
                 if (data.Length == 0) continue;
                 var envelope = JsonNode.Parse(data.ToString()) as JsonObject
                     ?? throw new InvalidDataException("Invalid native event envelope.");
-                data.Clear();
+                // Do not keep a body-sized builder for the remainder of a long-lived stream.
+                data = new StringBuilder();
+                dataBytes = 0;
                 var type = NativeJson.String(envelope, "type") ?? throw new InvalidDataException("Native event type is missing.");
                 if (envelope["data"] is not JsonObject) throw new InvalidDataException("Native event data is missing.");
+                // The native HTTP handler's connection frame intentionally has no created field;
+                // ordinary EventFeed envelopes do (packages/server/src/handlers/event.ts).
+                if (type.Length == 0 || NativeJson.String(envelope, "id") is not { } eventId || !eventId.StartsWith("evt_", StringComparison.Ordinal)
+                    || type != "server.connected" && (envelope["created"] is not JsonValue created
+                        || !created.TryGetValue<double>(out var timestamp) || !double.IsFinite(timestamp)))
+                    throw new InvalidDataException("Invalid native event identity or timestamp.");
+                var body = envelope["data"]!;
+                var directSession = NativeJson.String(body, "sessionID");
+                var formSession = NativeJson.String(body["form"], "sessionID");
+                if (directSession is not null && formSession is not null && directSession != formSession)
+                    throw new InvalidDataException("Native event has conflicting session ownership.");
+                var sessionId = directSession ?? formSession;
+                if (envelope["durable"] is { } durable && (NativeJson.Number(durable, "seq") is not >= 0
+                    || NativeJson.Number(durable, "version") is not >= 1 || NativeJson.String(durable, "aggregateID") is not { Length: > 0 } aggregate
+                    || type.StartsWith("session.", StringComparison.Ordinal) && aggregate != sessionId))
+                    throw new InvalidDataException("Invalid native durable event ownership or position.");
                 if (first)
                 {
                     if (type != "server.connected") throw new InvalidDataException("Native event stream did not begin with server.connected.");
@@ -116,8 +147,6 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                 }
                 if (type == "server.connected") throw new InvalidDataException("Unexpected second native connection boundary.");
                 var directory = NativeJson.String(envelope["location"], "directory");
-                var body = envelope["data"]!;
-                var sessionId = NativeJson.String(body, "sessionID") ?? NativeJson.String(body["form"], "sessionID");
                 lock (_sync)
                 {
                     foreach (var subscriber in _subscriptions)
@@ -147,6 +176,58 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                 foreach (var subscriber in _subscriptions) subscriber.Fail(safe);
             }
             _connected.TrySetException(safe);
+        }
+    }
+
+    private sealed class SseLineReader(TextReader reader, long? maximumBytes)
+    {
+        private readonly char[] _buffer = new char[4096];
+        private int _offset;
+        private int _length;
+
+        public async Task<string?> ReadLineAsync(CancellationToken token)
+        {
+            var line = new StringBuilder();
+            long bytes = 0;
+            var highSurrogate = false;
+            while (true)
+            {
+                if (_offset == _length)
+                {
+                    _length = await reader.ReadAsync(_buffer.AsMemory(), token).ConfigureAwait(false);
+                    _offset = 0;
+                    if (_length == 0)
+                    {
+                        if (highSurrogate) throw new InvalidDataException("Incomplete Unicode scalar in native SSE.");
+                        return line.Length == 0 ? null : line.ToString();
+                    }
+                }
+                var ch = _buffer[_offset++];
+                if (ch == '\n')
+                {
+                    if (highSurrogate) throw new InvalidDataException("Incomplete Unicode scalar in native SSE.");
+                    if (line.Length > 0 && line[^1] == '\r') line.Length--;
+                    return line.ToString();
+                }
+                if (char.IsHighSurrogate(ch))
+                {
+                    if (highSurrogate) throw new InvalidDataException("Invalid Unicode scalar in native SSE.");
+                    highSurrogate = true;
+                }
+                else if (char.IsLowSurrogate(ch))
+                {
+                    if (!highSurrogate) throw new InvalidDataException("Invalid Unicode scalar in native SSE.");
+                    bytes += 4; highSurrogate = false;
+                }
+                else
+                {
+                    if (highSurrogate) throw new InvalidDataException("Invalid Unicode scalar in native SSE.");
+                    bytes += ch <= '\u007f' ? 1 : ch <= '\u07ff' ? 2 : 3;
+                }
+                if (maximumBytes is { } limit && bytes > limit)
+                    throw new InvalidDataException("Native SSE physical line exceeds the transport byte limit.");
+                line.Append(ch);
+            }
         }
     }
 
@@ -196,6 +277,11 @@ internal sealed class OpenCodeGlobalEventSubscription : IAsyncDisposable
             {
                 await foreach (var item in _queue.Reader.ReadAllAsync(_lifetime.Token).ConfigureAwait(false))
                 {
+                    if (_lifetime.IsCancellationRequested)
+                    {
+                        item.Barrier?.TrySetCanceled();
+                        break;
+                    }
                     if (item.Event is not null) await handler(item.Event, _lifetime.Token).ConfigureAwait(false);
                     item.Barrier?.TrySetResult();
                 }

@@ -186,20 +186,12 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
-    public async Task PassiveContinuationUsesExactCompactNonInteractivePresentation()
+    public async Task NativeFollowupUsesWorkingAndFinalRowsWithoutLegacyContinuationNotice()
     {
         await _session.Dispatch(async () =>
         {
             var promptA = CreateTestMessage("prompt-a", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Prompt A")]);
             var workingA = CreateTestMessage("working-a", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("Working A")]);
-            var continuation = new OpenCodeMessage(
-                "oca-continuation:v1:test",
-                OpenCodeMessageRole.Assistant,
-                DateTimeOffset.UnixEpoch,
-                [new OpenCodeTextMessagePart("Continued with follow-up") { IsSynthetic = true }],
-                new OpenCodeMessageMetadata(null, null),
-                Array.Empty<OpenCodeDiagnosticItem>(),
-                OpenCodeMessageActionAvailability.None);
             var promptB = CreateTestMessage("prompt-b", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Prompt B")]);
             var workingB = CreateTestMessage("working-b", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("Working B")]);
             var finalB = new OpenCodeMessage(
@@ -214,7 +206,6 @@ public sealed partial class OpenCodeControlTests
             {
                 new(promptA.Id, OpenCodeTranscriptSemanticRowKind.Ordinary, promptA),
                 new(workingA.Id, OpenCodeTranscriptSemanticRowKind.Working, workingA),
-                new(continuation.Id, OpenCodeTranscriptSemanticRowKind.Ordinary, continuation),
                 new(promptB.Id, OpenCodeTranscriptSemanticRowKind.Ordinary, promptB),
                 new(workingB.Id, OpenCodeTranscriptSemanticRowKind.Working, workingB),
                 new(finalB.Id, OpenCodeTranscriptSemanticRowKind.Final, finalB),
@@ -231,43 +222,17 @@ public sealed partial class OpenCodeControlTests
             window.Show();
             await WaitForLayoutAsync(4);
 
-            var continuationMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == continuation.Id);
-            Assert.False(ReadBoolProperty(continuationMessage, "HasTurnFooter"));
-            var continuationBlock = Assert.Single(ReadTranscriptBlocks(continuationMessage));
-            Assert.Equal("ProtocolNotice", ReadEnumName(continuationBlock, "Kind"));
-            Assert.True(ReadProperty<bool>(continuationBlock, "IsPassiveContinuation"));
-            Assert.False(ReadProperty<bool>(continuationBlock, "IsSelectableProtocolNotice"));
-            Assert.Equal("Continued with follow-up", ReadProperty<string>(continuationBlock, "ProtocolNoticeText"));
+            // Native inbox delivery adds the real follow-up row. It does not manufacture
+            // the removed V1 continuation owner or a synthetic assistant notice.
+            Assert.DoesNotContain(ReadViewModelMessages(control).SelectMany(ReadTranscriptBlocks),
+                block => ReadProperty<bool>(block, "IsPassiveContinuation"));
+            Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == promptB.Id);
             var finalMessage = Assert.Single(ReadViewModelMessages(control), message => ReadProperty<string>(message, "Id") == finalB.Id);
             Assert.True(ReadBoolProperty(finalMessage, "HasTurnFooter"));
             Assert.Equal("build - openai · gpt-5.6 · low", ReadProperty<string>(finalMessage, "TurnFooterText"));
 
-            var border = Assert.Single(window.GetVisualDescendants().OfType<Border>(), candidate =>
-                candidate.Name == "ProtocolNoticeBlock"
-                && candidate.IsVisible
-                && ReferenceEquals(candidate.DataContext, continuationBlock));
-            Assert.False(border.Focusable);
-            Assert.False(border.IsHitTestVisible);
-            Assert.Equal("Continued with follow-up", AutomationProperties.GetName(border));
-            Assert.Equal(default, border.BorderThickness);
-            Assert.Equal(0, Assert.IsAssignableFrom<ISolidColorBrush>(border.Background).Color.A);
-            var text = Assert.Single(border.GetVisualDescendants().OfType<TextBlock>(), candidate =>
-                candidate.GetType() == typeof(TextBlock)
-                && string.Equals(candidate.Text, "Continued with follow-up", StringComparison.Ordinal));
-            Assert.False(text.Focusable);
-            Assert.False(text.IsHitTestVisible);
-            Assert.Equal(TextWrapping.Wrap, text.TextWrapping);
-            Assert.NotNull(text.Foreground);
-            Assert.DoesNotContain(border.GetVisualDescendants().OfType<SelectableTextBlock>(), candidate => candidate.IsVisible);
-            var continuationGroup = Assert.Single(window.GetVisualDescendants().OfType<Grid>(), candidate =>
-                candidate.Name == "TranscriptMessageGroup"
-                && ReferenceEquals(candidate.DataContext, continuationMessage));
-            Assert.DoesNotContain(continuationGroup.GetVisualDescendants().OfType<Button>(), IsEffectivelyVisible);
-
             window.RequestedThemeVariant = ThemeVariant.Light;
             await WaitForLayoutAsync(2);
-            Assert.NotNull(text.Foreground);
-            Assert.True(text.Bounds.Width <= border.Bounds.Width);
 
             var firstWorking = Assert.Single(ReadViewModelMessages(control), message =>
                 ReadProperty<string>(message, "Id") == OpenCodeTranscriptProjectionKeys.CreateWorkingMessageId(promptA.Id, workingA.Id));

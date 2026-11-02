@@ -12,6 +12,7 @@ public sealed partial class OpenCodeRuntimeSession
     private readonly HashSet<Task> _historyReads = [];
     private readonly HashSet<string> _retiredTranscriptOwners = new(StringComparer.Ordinal);
     private readonly HashSet<string> _stagedRetiredOwners = new(StringComparer.Ordinal);
+    private long _presentationRevertThrough = -1;
     private OpenCodeNativeSessionState? _selectedNative;
     private List<JsonObject>? _selectedEvents;
 
@@ -164,7 +165,9 @@ public sealed partial class OpenCodeRuntimeSession
 
     private void ApplyToSelected(JsonObject envelope)
     {
-        if (String(envelope["data"], "assistantMessageID") is { } id && _selectedNative!.Messages.ContainsKey(id))
+        if (String(envelope["data"], "assistantMessageID") is { } id && _selectedNative!.Messages.ContainsKey(id)
+            || String(envelope, "type") == "session.shell.ended" && String(envelope["data"]?["shell"], "id") is { } shellId
+                && _selectedNative!.Messages.Values.Any(m => String(m, "shellID") == shellId))
             _selectedNative.Apply(envelope);
     }
 

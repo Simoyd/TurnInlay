@@ -63,7 +63,33 @@ public sealed partial class OpenCodeRuntimeSession
     private async Task<JsonObject> CommitContextRequestAsync(HttpMethod method, string path, object? body, CancellationToken token, long? maxResponseBytes = null)
     {
         token.ThrowIfCancellationRequested();
-        try { return await RequestAsync(method, path, body, _lifetime.Token, maxResponseBytes).ConfigureAwait(false); }
+        try
+        {
+            var response = await RequestAsync(method, path, body, _lifetime.Token, maxResponseBytes).ConfigureAwait(false);
+            // A successful HTTP status is not admission proof. Validate the native response
+            // inside the uncertain-write boundary, before publishing any success locally.
+            if (response["data"] is not JsonObject data) throw new InvalidDataException("Native mutation response data is missing.");
+            var sent = body as JsonObject;
+            if (path.EndsWith("/prompt", StringComparison.Ordinal))
+            {
+                if (String(data, "id") != String(sent, "id") || String(data, "sessionID") != SessionId
+                    || String(data, "type") != "user" || String(data, "delivery") is not ("queue" or "steer")
+                    || String(data["payload"], "text") is null || Number(data["time"], "created") is null)
+                    throw new InvalidDataException("Native prompt admission receipt is invalid.");
+            }
+            else if (path.EndsWith("/visible-context", StringComparison.Ordinal))
+            {
+                if (Number(data, "seq") is null || String(data["message"], "id") != String(sent, "id")
+                    || String(data["message"], "type") != "user" || String(data["message"], "text") != String(sent, "text"))
+                    throw new InvalidDataException("Native visible context receipt is invalid.");
+            }
+            else
+            {
+                // Staging/clearing return the same body-free status schema as events/baselines.
+                OpenCodeNativeSessionState.ReadContextStatus(data);
+            }
+            return response;
+        }
         catch (Exception error) when (error is not HttpRequestException { StatusCode: HttpStatusCode.BadRequest or HttpStatusCode.NotFound or HttpStatusCode.Conflict or HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden })
         {
             lock (_sync) _streamFailure = new IOException("Native context or prompt admission outcome is unknown; recreate the session connection to load authoritative state.");

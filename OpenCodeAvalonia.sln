@@ -53,6 +53,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "OpenCodeAvalonia.DumpMcp", 
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "OpenCodeAvalonia.DumpMcp.Tests", "tests\OpenCodeAvalonia.DumpMcp.Tests\OpenCodeAvalonia.DumpMcp.Tests.csproj", "{F245C656-791D-4783-A00E-E2EA44FF6795}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "OpenCodeAvalonia.Runtime.Native.Tests", "tests\OpenCodeAvalonia.Runtime.Native.Tests\OpenCodeAvalonia.Runtime.Native.Tests.csproj", "{B36BB42F-1A9D-4A43-A2B2-B2266E95DFE2}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -63,6 +65,18 @@ Global
 		Release|x86 = Release|x86
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{B36BB42F-1A9D-4A43-A2B2-B2266E95DFE2}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B36BB42F-1A9D-4A43-A2B2-B2266E95DFE2}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B36BB42F-1A9D-4A43-A2B2-B2266E95DFE2}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{B36BB42F-1A9D-4A43-A2B2-B2266E95DFE2}.Debug|x64.Build.0 = Debug|Any CPU
+		{B36BB42F-1A9D-4A43-A2B2-B2266E95DFE2}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{B36BB42F-1A9D-4A43-A2B2-B2266E95DFE2}.Debug|x86.Build.0 = Debug|Any CPU
+		{B36BB42F-1A9D-4A43-A2B2-B2266E95DFE2}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B36BB42F-1A9D-4A43-A2B2-B2266E95DFE2}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B36BB42F-1A9D-4A43-A2B2-B2266E95DFE2}.Release|x64.ActiveCfg = Release|Any CPU
+		{B36BB42F-1A9D-4A43-A2B2-B2266E95DFE2}.Release|x64.Build.0 = Release|Any CPU
+		{B36BB42F-1A9D-4A43-A2B2-B2266E95DFE2}.Release|x86.ActiveCfg = Release|Any CPU
+		{B36BB42F-1A9D-4A43-A2B2-B2266E95DFE2}.Release|x86.Build.0 = Release|Any CPU
 		{7C16E54D-2DFB-4D7F-A2F9-0641F6205005}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{7C16E54D-2DFB-4D7F-A2F9-0641F6205005}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{7C16E54D-2DFB-4D7F-A2F9-0641F6205005}.Debug|x64.ActiveCfg = Debug|Any CPU
@@ -320,6 +334,7 @@ Global
 		HideSolutionNode = FALSE
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
+		{B36BB42F-1A9D-4A43-A2B2-B2266E95DFE2} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 		{7C16E54D-2DFB-4D7F-A2F9-0641F6205005} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{41C8AB8D-3486-4C40-8D93-770078DED9DB} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{68BEF358-05BD-445E-9829-20E4D42E9350} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
