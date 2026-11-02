@@ -130,15 +130,24 @@ public sealed class NativeChildTests
     [Theory]
     [InlineData("id")]
     [InlineData("parentID")]
-    [InlineData("directory")]
-    public async Task ChildInformationMustMatchExactWorkspaceParentAndSession(string field)
+    public async Task ChildInformationMustMatchExactParentAndSession(string field)
     {
         using var child = new ChildFixture();
-        if (field == "directory") child.Info["location"]![field] = "/other-workspace";
-        else child.Info[field] = "ses_other";
+        child.Info[field] = "ses_other";
         await using var session = child.Wire.Session();
         await Assert.ThrowsAsync<InvalidDataException>(() => session.InitializeAsync());
         Assert.Null(session.RoutedPendingApproval);
+    }
+
+    [Fact]
+    public async Task VerifiedChildRetainsItsOwnLocationAfterParentMoves()
+    {
+        using var child = new ChildFixture();
+        child.Info["location"]!["directory"] = "/child-worktree";
+        await using var session = child.Wire.Session();
+        await session.InitializeAsync();
+        Assert.Equal("ses_child", session.RoutedPendingApproval?.SessionId);
+        Assert.Single(session.ChildTaskLifecycles);
     }
 
     [Fact]

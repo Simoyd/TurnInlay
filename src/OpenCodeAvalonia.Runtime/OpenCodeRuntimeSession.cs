@@ -37,7 +37,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
     private OpenCodeGlobalEventSubscription? _catalogEvents;
     private OpenCodeNativeSessionState _native = new();
     private List<JsonObject>? _baselineEvents;
-    private string _directory;
+    // Pane identity is fixed; native session placement may move repeatedly during its lifetime.
+    private string _rootDirectory;
+    private volatile string _directory;
     private OpenCodeModelSelection? _model;
     private string? _agent;
     private bool _initialized;
@@ -80,7 +82,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
             throw new ArgumentException("Managed WSL requires a supported explicit distro and absolute Linux workspace.", nameof(configuration));
         if (AcquisitionKind == OpenCodeRuntimeAcquisitionKind.BuiltInCurrentRid && ExecutionTarget.Kind != OpenCodeRuntimeTargetKind.CurrentProcess)
             throw new ArgumentException("Built-in current-RID acquisition requires the current process target.", nameof(configuration));
-        _directory = AcquisitionKind == OpenCodeRuntimeAcquisitionKind.ManagedWsl ? ExecutionTarget.WorkspacePath!
+        _rootDirectory = _directory = AcquisitionKind == OpenCodeRuntimeAcquisitionKind.ManagedWsl ? ExecutionTarget.WorkspacePath!
             : configuration.ServerWorkspacePath ?? _directories.NormalizePath(configuration.WorkspacePath);
         _client = httpClient;
         _model = configuration.PreferredModel;
@@ -143,6 +145,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (_initialized) return;
+            _directory = _rootDirectory;
             State = OpenCodeSessionState.Initializing; StatusText = "Starting native OpenCode"; Notify();
             if (_client is null)
             {
@@ -161,11 +164,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
             }
             _client.Timeout = Timeout.InfiniteTimeSpan;
             OpenCodeSidecarConnectionSecurity.ApplyAuthorization(_client, _lease?.Credentials);
-            SetDirectoryHeader();
             await RequestAsync(HttpMethod.Get, "/api/info", null, cancellationToken).ConfigureAwait(false);
             var location = await RequestAsync(HttpMethod.Get, LocationPath("/api/location"), null, cancellationToken).ConfigureAwait(false);
-            _directory = String(location, "directory") ?? throw new InvalidDataException("Native location did not resolve a directory.");
-            SetDirectoryHeader();
+            _rootDirectory = _directory = ReadDirectory(location);
             _hub = _lease?.GlobalEventHub;
             if (_hub is null)
             {
@@ -193,12 +194,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
         finally { _operations.Release(); }
     }
 
-    private void SetDirectoryHeader()
-    {
-        _client!.DefaultRequestHeaders.Remove("x-opencode-directory");
-        _client.DefaultRequestHeaders.Add("x-opencode-directory", Uri.EscapeDataString(_directory));
-    }
-    private string LocationPath(string path) => path + (path.Contains('?') ? "&" : "?") + "location[directory]=" + Uri.EscapeDataString(_directory);
+    // V2 session routes resolve their own placement by exact ID. Location routes carry an
+    // explicit captured location instead of mutating HttpClient headers during concurrent reads.
+    private string LocationPath(string path, string? directory = null) => path + (path.Contains('?') ? "&" : "?") + "location[directory]=" + Uri.EscapeDataString(directory ?? _directory);
     private string SessionPath(string suffix = "") => "/api/session/" + Uri.EscapeDataString(SessionId) + suffix;
 
     private async Task<JsonObject> RequestAsync(HttpMethod method, string path, object? body, CancellationToken cancellationToken, long? maxResponseBytes = null)
@@ -262,6 +260,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
         var permissions = await RequestAsync(HttpMethod.Get, SessionPath("/permission"), null, cancellationToken).ConfigureAwait(false);
         var forms = await RequestAsync(HttpMethod.Get, SessionPath("/form"), null, cancellationToken).ConfigureAwait(false);
         var active = await RequestAsync(HttpMethod.Get, "/api/session/active", null, cancellationToken).ConfigureAwait(false);
+        bool moved;
         while (true)
         {
             await _events.DrainAsync(cancellationToken).ConfigureAwait(false);
@@ -275,8 +274,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
                     foreach (var request in Objects(permissions["data"]).Where(p => String(p, "sessionID") == id)) _native.AskPermission(request);
                     foreach (var form in Objects(forms["data"]).Where(p => String(p, "sessionID") == id)) _native.Forms[String(form, "id")!] = Copy(form);
                     _native.Running = active["data"]?[id] is not null;
-                    foreach (var envelope in _baselineEvents) _native.Apply(envelope);
+                    foreach (var envelope in _baselineEvents) ApplyNativeEvent(envelope);
                     _baselineEvents = null;
+                    moved = AdoptNativeDirectory();
                     PublishState();
                     break;
                 }
@@ -285,6 +285,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
             transcript = await RequestAsync(HttpMethod.Get, TranscriptPath(), null, cancellationToken).ConfigureAwait(false);
             active = await RequestAsync(HttpMethod.Get, "/api/session/active", null, cancellationToken).ConfigureAwait(false);
         }
+        if (moved) await LoadCatalogAsync(cancellationToken).ConfigureAwait(false);
         await RefreshChildTasksAsync(generation, null, cancellationToken).ConfigureAwait(false);
         Notify();
         await SaveReferenceAsync(cancellationToken).ConfigureAwait(false);
@@ -318,6 +319,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
         }
         var transcript = refresh ? await RequestAsync(HttpMethod.Get, TranscriptPath(), null, cancellationToken).ConfigureAwait(false) : null;
         var active = refresh ? await RequestAsync(HttpMethod.Get, "/api/session/active", null, cancellationToken).ConfigureAwait(false) : null;
+        bool moved = false;
         lock (_sync)
         {
             if (_disposed || generation != _generation) return;
@@ -329,13 +331,16 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
                     LoadNativeTranscript(transcript);
                     _native.Running = active!["data"]?[SessionId] is not null;
                 }
-                _native.Apply(envelope);
+                ApplyNativeEvent(envelope);
                 ApplySelectedEvent(envelope);
-                EnsureLocation(_native.Info["location"]);
+                moved = AdoptNativeDirectory();
                 PublishState();
             }
             RecordEvent(envelope);
         }
+        // Catalog I/O belongs to its existing independent consumer. Blocking this lane
+        // would prevent a later move from retiring a slow/failing old-directory read.
+        if (moved) _catalogEvents?.EnqueueOperation(LoadCatalogAsync);
         if (type is "session.tool.subagent.bound" or "session.tool.progress" or "session.tool.success" or "session.tool.failed" || refresh)
             await RefreshChildTasksAsync(generation, null, cancellationToken).ConfigureAwait(false);
         Notify();
@@ -347,6 +352,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
     private async Task HandleCatalogEventAsync(JsonObject envelope, CancellationToken cancellationToken)
     {
         var type = String(envelope, "type")!;
+        // The catalog lane may still contain old-location notifications after a move.
+        if (!_directories.AreEquivalent(ReadDirectory(envelope["location"]), _directory)) return;
         if (type is "provider.updated" or "model.updated" or "agent.updated" or "command.updated")
             await LoadCatalogAsync(cancellationToken).ConfigureAwait(false);
         if (type is "session.created" or "session.deleted" or "session.renamed" or "session.archived" or "session.unarchived")
@@ -434,17 +441,38 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
         if (_hub?.Failure is { } failure) throw new InvalidOperationException("Native event ownership was lost.", failure);
         if (_streamFailure is not null) throw new InvalidOperationException("Native event ownership was lost; reattach the session.", _streamFailure);
     }
-    private void EnsureLocation(JsonNode? location)
+    private static string ReadDirectory(JsonNode? location) => String(location, "directory") is { } directory && !string.IsNullOrWhiteSpace(directory)
+        ? directory : throw new InvalidDataException("Native location did not resolve a directory.");
+
+    private void EnsureLocation(JsonNode? location, string? expectedDirectory = null)
     {
-        if (String(location, "directory") is not { } directory || !_directories.AreEquivalent(directory, _directory))
+        if (!_directories.AreEquivalent(ReadDirectory(location), expectedDirectory ?? _directory))
             throw new InvalidDataException("Native session location does not match this runtime's location.");
+    }
+
+    private void ApplyNativeEvent(JsonObject envelope)
+    {
+        // Shutdown has no session ID. Check it in the ordered consumer, after any preceding
+        // moves (including buffered moves covered by a newer baseline), not in the shared reader.
+        if (String(envelope, "type") == "location.shutdown"
+            && !_directories.AreEquivalent(ReadDirectory(envelope["location"]), ReadDirectory(_native.Info["location"]))) return;
+        _native.Apply(envelope);
+    }
+
+    private bool AdoptNativeDirectory()
+    {
+        var directory = ReadDirectory(_native.Info["location"]);
+        if (string.Equals(directory, _directory, StringComparison.Ordinal)) return false;
+        _directory = directory;
+        _catalogEvents?.SetDirectory(directory);
+        return true;
     }
 
     private void LoadNativeTranscript(JsonObject response)
     {
         if (response["data"] is not JsonObject view || String(view["session"], "id") != SessionId)
             throw new InvalidDataException("Native transcript does not belong to the attached session.");
-        EnsureLocation(view["session"]?["location"]);
+        _ = ReadDirectory(view["session"]?["location"]);
         _native.LoadTranscript(view);
     }
 
@@ -532,6 +560,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
     public Task StartNewConversationAsync(CancellationToken cancellationToken = default) => RunOperationAsync(async token =>
     {
         if (IsBusy) throw new InvalidOperationException("Stop the active execution before starting a new conversation.");
+        bool moved;
         lock (_sync)
         {
             ++_generation;
@@ -541,10 +570,14 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
             _stagedRetiredOwners.Clear();
             _presentationRevertThrough = -1;
             SessionId = ""; _native = new(); _baselineEvents = null;
+            moved = !string.Equals(_directory, _rootDirectory, StringComparison.Ordinal);
+            _directory = _rootDirectory;
+            _catalogEvents?.SetDirectory(_directory);
             PublishState();
         }
         if (_events is not null) { await _events.DisposeAsync().ConfigureAwait(false); _events = null; }
         await DrainPresentationAsync(token).ConfigureAwait(false);
+        if (moved) await LoadCatalogAsync(token).ConfigureAwait(false);
         await SaveReferenceAsync(token).ConfigureAwait(false);
         Notify();
     }, cancellationToken);

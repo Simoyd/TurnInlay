@@ -7,12 +7,15 @@ namespace OpenCodeAvalonia.Runtime.Tests;
 public sealed partial class NativeArtifactTests
 {
     [Theory, Trait("Speed", "Slow"), Trait("Risk", "RuntimeSidecar")]
-    [InlineData(OpenCodeApprovalReply.Once, false, false)]
-    [InlineData(OpenCodeApprovalReply.Always, false, false)]
-    [InlineData(OpenCodeApprovalReply.Reject, false, false)]
-    [InlineData(OpenCodeApprovalReply.Once, true, false)]
-    [InlineData(OpenCodeApprovalReply.Once, true, true)]
-    public async Task NativeArtifactChildPermissionsAndBackgroundOwnership(OpenCodeApprovalReply reply, bool background, bool resumeBackground)
+    [InlineData(OpenCodeApprovalReply.Once, false, false, false)]
+    [InlineData(OpenCodeApprovalReply.Always, false, false, false)]
+    [InlineData(OpenCodeApprovalReply.Reject, false, false, false)]
+    [InlineData(OpenCodeApprovalReply.Once, true, false, false)]
+    [InlineData(OpenCodeApprovalReply.Once, true, true, false)]
+    [InlineData(OpenCodeApprovalReply.Once, false, false, true)]
+    [InlineData(OpenCodeApprovalReply.Always, false, false, true)]
+    [InlineData(OpenCodeApprovalReply.Reject, false, false, true)]
+    public async Task NativeArtifactChildPermissionsAndBackgroundOwnership(OpenCodeApprovalReply reply, bool background, bool resumeBackground, bool movedParent)
     {
         using var isolation = new NativeArtifactEnvironment();
         Assert.False(string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT")));
@@ -22,6 +25,7 @@ public sealed partial class NativeArtifactTests
         var profile = Directory.CreateDirectory(Path.Combine(root, "profile")).FullName;
         await using var provider = new ScriptedNativeProvider();
         string? backgroundChild = null;
+        string? existingChild = null;
         provider.Reply = body =>
         {
             var last = body["messages"]!.AsArray().Last()!;
@@ -30,7 +34,9 @@ public sealed partial class NativeArtifactTests
             if (last["content"]!.ToString().Contains("child-shell-fixture", StringComparison.Ordinal))
                 return (null, "shell", new { command = "printf native-child-permission" });
             if (last["content"]!.ToString() == "parent-permission-fixture")
-                return (null, "subagent", new { agent = "fixture-child", description = "Child permission fixture", prompt = "child-shell-fixture", background });
+                return existingChild is null
+                    ? (null, "subagent", new { agent = "fixture-child", description = "Child permission fixture", prompt = "child-shell-fixture", background })
+                    : (null, "subagent", new { agent = "fixture-child", description = "Child permission fixture", prompt = "child-shell-fixture", sessionID = existingChild });
             if (last["content"]!.ToString() == "parent-background-followup")
                 return (null, "subagent", new { agent = "fixture-child", description = "Background child followup", prompt = "child-background-followup", sessionID = backgroundChild });
             return ("background notification received", null, null);
@@ -57,6 +63,15 @@ public sealed partial class NativeArtifactTests
                 RestoreLatestAutosaveOnStart = false, PureMode = true, PreferredModel = new("native-fixture", "probe-model"),
             }, null, sidecarLeaseProvider: leases);
             await session.InitializeAsync(deadline.Token);
+            using var client = new HttpClient { BaseAddress = leases.Leases[0].Endpoint };
+            OpenCodeSidecarConnectionSecurity.ApplyAuthorization(client, leases.Leases[0].Credentials);
+            if (movedParent)
+            {
+                using var created = await client.PostAsJsonAsync("/api/session", new { parentID = session.SessionId, agent = "fixture-child" }, deadline.Token);
+                created.EnsureSuccessStatusCode();
+                existingChild = (await created.Content.ReadFromJsonAsync<JsonObject>(deadline.Token))!["data"]!["id"]!.ToString();
+                await MoveNativeSessionAsync(session, client, Directory.CreateDirectory(Path.Combine(root, "parent-worktree")).FullName, deadline.Token);
+            }
             await UntilAsync(session, () => background
                     ? session.ChildTaskLifecycles.Any(child => child.OriginBackground == true) && session.ChildTaskActivitySummaries.Values.Any(summary => summary.ToolCallCount == 1)
                     : session.RoutedPendingApproval is not null,
@@ -65,8 +80,6 @@ public sealed partial class NativeArtifactTests
             if (!background)
                 Assert.Equal(OpenCodeTranscriptSemanticRowKind.Ordinary,
                     session.TranscriptBaseline.CurrentRows.Single(row => row.Message.Id == child.SourceMessageId).Kind);
-            using var client = new HttpClient { BaseAddress = leases.Leases[0].Endpoint };
-            OpenCodeSidecarConnectionSecurity.ApplyAuthorization(client, leases.Leases[0].Credentials);
             var route = $"/api/experimental/session/{session.SessionId}/subagent/{child.SourceMessageId}/{child.ToolCallId}";
             var receipt = (await client.GetFromJsonAsync<JsonObject>(route, deadline.Token))!["data"]!;
             await using var childSession = new OpenCodeRuntimeSession(new()
@@ -154,8 +167,10 @@ public sealed partial class NativeArtifactTests
         finally { Directory.Delete(root, true); }
     }
 
-    [Fact, Trait("Speed", "Slow"), Trait("Risk", "RuntimeSidecar")]
-    public async Task NativeArtifactFreshChildRoutesFormAndReturnsInvocationResult()
+    [Theory, Trait("Speed", "Slow"), Trait("Risk", "RuntimeSidecar")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NativeArtifactFreshChildRoutesFormAndReturnsInvocationResult(bool movedParent)
     {
         using var isolation = new NativeArtifactEnvironment();
         Assert.False(string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT")));
@@ -279,6 +294,12 @@ public sealed partial class NativeArtifactTests
             Assert.Equal("exact child invocation result", compactedReceipt["output"]!.ToString());
             Assert.Equal(1, compactedReceipt["toolCount"]!.GetValue<int>());
             resumeId = question.SessionId;
+            if (movedParent)
+            {
+                await MoveNativeSessionAsync(session, client, Directory.CreateDirectory(Path.Combine(root, "parent-worktree")).FullName, deadline.Token);
+                Assert.Equal(workspace, (await session.GetSessionAsync(question.SessionId, deadline.Token))!.WorkspacePath);
+                Assert.Single(session.ChildTaskLifecycles);
+            }
             await UntilAsync(session, () => session.RoutedPendingQuestion is { } pending && pending.RequestId != question.RequestId,
                 () => session.SubmitAsync("parent-resume-fixture", deadline.Token), deadline.Token);
             var resumed = Assert.IsType<OpenCodeQuestionRequest>(session.RoutedPendingQuestion);

@@ -152,15 +152,14 @@ internal sealed class OpenCodeGlobalEventHub : IAsyncDisposable
                 {
                     foreach (var subscriber in _subscriptions)
                     {
-                        // Native process-global execution events have no envelope location. Only
-                        // an exact attached session or its verified child may consume those facts;
-                        // a workspace-wide catalog subscription cannot infer their location.
-                        if (directory is null)
+                        if (subscriber.SessionId is null)
                         {
-                            if (sessionId is null || subscriber.SessionId is null || !subscriber.AcceptsSession(sessionId)) continue;
+                            // Workspace catalogs remain location scoped, never process wildcards.
+                            if (directory is null || !_directories.AreEquivalent(subscriber.Directory, directory)) continue;
                         }
-                        else if (!_directories.AreEquivalent(subscriber.Directory, directory)) continue;
-                        if (!subscriber.AcceptsSession(sessionId) && type != "location.shutdown") continue;
+                        // Session identity survives a move. Filtering its destination events by
+                        // the lagging consumer's directory would silently drop them before adoption.
+                        else if (sessionId is null ? type != "location.shutdown" : !subscriber.AcceptsSession(sessionId)) continue;
                         subscriber.Publish(envelope);
                     }
                 }
@@ -267,12 +266,14 @@ internal sealed class NativeEventTransportException(string? message) : IOExcepti
 internal sealed class OpenCodeGlobalEventSubscription : IAsyncDisposable
 {
     // Preserve the existing lossless per-consumer queue. No cross-consumer blocking or delta coalescing.
-    private readonly Channel<(JsonObject? Event, TaskCompletionSource? Barrier)> _queue = Channel.CreateUnbounded<(JsonObject?, TaskCompletionSource?)>(
+    private readonly Channel<(JsonObject? Event, Func<CancellationToken, Task>? Operation, TaskCompletionSource? Barrier)> _queue = Channel.CreateUnbounded<(JsonObject?, Func<CancellationToken, Task>?, TaskCompletionSource?)>(
         new UnboundedChannelOptions { SingleReader = true, AllowSynchronousContinuations = false });
     private readonly CancellationTokenSource _lifetime = new();
     private readonly Action<OpenCodeGlobalEventSubscription> _remove;
     private int _disposed;
-    public string Directory { get; }
+    private string _directory;
+    public string Directory => Volatile.Read(ref _directory);
+    public void SetDirectory(string directory) => Volatile.Write(ref _directory, directory);
     public string? SessionId { get; }
     private IReadOnlySet<string> _relatedSessions = new HashSet<string>(StringComparer.Ordinal);
     public void SetRelatedSessions(IEnumerable<string> ids) => Volatile.Write(ref _relatedSessions, ids.ToHashSet(StringComparer.Ordinal));
@@ -282,7 +283,7 @@ internal sealed class OpenCodeGlobalEventSubscription : IAsyncDisposable
     public OpenCodeGlobalEventSubscription(string directory, string? sessionId,
         Func<JsonObject, CancellationToken, Task> handler, Action<OpenCodeGlobalEventSubscription> remove)
     {
-        Directory = directory;
+        _directory = directory;
         SessionId = sessionId;
         _remove = remove;
         Completion = Task.Run(async () =>
@@ -297,6 +298,7 @@ internal sealed class OpenCodeGlobalEventSubscription : IAsyncDisposable
                         break;
                     }
                     if (item.Event is not null) await handler(item.Event, _lifetime.Token).ConfigureAwait(false);
+                    if (item.Operation is not null) await item.Operation(_lifetime.Token).ConfigureAwait(false);
                     item.Barrier?.TrySetResult();
                 }
             }
@@ -309,12 +311,13 @@ internal sealed class OpenCodeGlobalEventSubscription : IAsyncDisposable
         _ = Completion.ContinueWith(static task => _ = task.Exception, TaskContinuationOptions.OnlyOnFaulted);
     }
 
-    public void Publish(JsonObject envelope) => _queue.Writer.TryWrite((envelope, null));
+    public void Publish(JsonObject envelope) => _queue.Writer.TryWrite((envelope, null, null));
+    public void EnqueueOperation(Func<CancellationToken, Task> operation) => _queue.Writer.TryWrite((null, operation, null));
     public void Fail(Exception error) => _queue.Writer.TryComplete(error);
     public async Task DrainAsync(CancellationToken cancellationToken = default)
     {
         var barrier = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        if (!_queue.Writer.TryWrite((null, barrier))) { await Completion.ConfigureAwait(false); return; }
+        if (!_queue.Writer.TryWrite((null, null, barrier))) { await Completion.ConfigureAwait(false); return; }
         await barrier.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
     }
     public async ValueTask DisposeAsync()

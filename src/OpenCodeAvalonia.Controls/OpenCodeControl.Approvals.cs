@@ -118,7 +118,7 @@ public partial class OpenCodeControl
         }
         catch (Exception ex)
         {
-            RaiseError(ex);
+            RaiseError(ex, () => IsCurrentApprovalHistoryLoad(session, loadVersion));
         }
     }
 

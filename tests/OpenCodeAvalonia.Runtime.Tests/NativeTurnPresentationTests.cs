@@ -54,8 +54,16 @@ public sealed class NativeTurnPresentationTests(RuntimeHeadlessFixture fixture)
                 Assert.Empty(WorkingButtons());
                 Assert.True(WorkIsVisible());
 
+                // Runtime observers have independent delivery lanes. Runtime settlement alone
+                // does not mean the control observer has published its terminal UI state.
+                var controlReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                control.SessionStateChanged += (_, args) =>
+                {
+                    if (args.State == OpenCodeSessionState.Ready) controlReady.TrySetResult();
+                };
                 await NativeWorkingProjectionTests.ApplyEventAsync(session, server,
                     NativeWire.Event("session.execution.succeeded", NativeWire.Data(), 6, directory: null), deadline.Token);
+                await controlReady.Task.WaitAsync(deadline.Token);
                 await LayoutAsync();
                 var toggle = Assert.Single(WorkingButtons());
                 Assert.False(WorkIsVisible());

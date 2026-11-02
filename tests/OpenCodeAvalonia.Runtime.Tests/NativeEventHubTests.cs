@@ -6,6 +6,38 @@ namespace OpenCodeAvalonia.Runtime.Tests;
 public sealed class NativeEventHubTests
 {
     [Fact]
+    public async Task LocatedDestinationEventsReachOnlyExactSessionAndVerifiedChildren()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var stream = new NativeEventStream();
+        using var handler = new NativeStreamHandler(stream);
+        stream.Send(NativeWire.Event("server.connected", new(), directory: null));
+        await using var hub = new OpenCodeGlobalEventHub(new("http://127.0.0.1:1234"), _ => new(handler, false));
+        var exact = new ConcurrentQueue<string>();
+        var workspace = new ConcurrentQueue<string>();
+        var peer = new ConcurrentQueue<string>();
+        var delivered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task Record(ConcurrentQueue<string> target, JsonObject e)
+        {
+            var title = e["data"]!["title"]!.ToString();
+            target.Enqueue(title);
+            if (ReferenceEquals(target, exact) && title == "barrier") delivered.TrySetResult();
+            return Task.CompletedTask;
+        }
+        await using var attached = await hub.SubscribeAsync(NativeWire.Directory, NativeWire.Session, (e, _) => Record(exact, e), timeout.Token);
+        await using var catalog = await hub.SubscribeAsync(NativeWire.Directory, null, (e, _) => Record(workspace, e), timeout.Token);
+        await using var other = await hub.SubscribeAsync(NativeWire.Directory, "ses_peer", (e, _) => Record(peer, e), timeout.Token);
+        attached.SetRelatedSessions(["ses_child"]);
+        foreach (var (id, title) in new[] { (NativeWire.Session, "moved"), ("ses_child", "child elsewhere"), ("ses_unknown", "unrelated"), (NativeWire.Session, "barrier") })
+            stream.Send(NativeWire.Event("session.renamed", new() { ["sessionID"] = id, ["title"] = title }, directory: "/destination"));
+        await delivered.Task.WaitAsync(timeout.Token);
+        await catalog.DrainAsync(timeout.Token); await other.DrainAsync(timeout.Token);
+        Assert.Equal(new[] { "moved", "child elsewhere", "barrier" }, exact);
+        Assert.Empty(workspace);
+        Assert.Empty(peer);
+    }
+
+    [Fact]
     public async Task BlockedSubscriberCannotStallPeerOnSharedStream()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -123,15 +155,19 @@ public sealed class NativeEventHubTests
         }
     }
 
-    [Fact]
-    public async Task SubscriptionDisposalWaitsForActiveHandlerAndCancelsQueuedDrain()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SubscriptionDisposalWaitsForActiveHandlerAndCancelsQueuedDrain(bool queuedOperation)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        async Task Work(CancellationToken _) { entered.TrySetResult(); await release.Task; }
         var subscription = new OpenCodeGlobalEventSubscription(NativeWire.Directory, NativeWire.Session,
-            async (_, _) => { entered.TrySetResult(); await release.Task; }, _ => { });
-        subscription.Publish(NativeWire.Event("session.execution.started", NativeWire.Data()));
+            (_, token) => Work(token), _ => { });
+        if (queuedOperation) subscription.EnqueueOperation(Work);
+        else subscription.Publish(NativeWire.Event("session.execution.started", NativeWire.Data()));
         await entered.Task.WaitAsync(timeout.Token);
         var drain = subscription.DrainAsync(timeout.Token);
         var dispose = subscription.DisposeAsync().AsTask();

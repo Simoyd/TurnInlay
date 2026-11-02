@@ -26,10 +26,10 @@ public sealed class NativeLifecycleActionTests
     }
 
     [Fact]
-    public async Task ForeignWorkspaceBaselineIsRejectedBeforePublication()
+    public async Task BaselineWithoutNativeLocationIsRejectedBeforePublication()
     {
         using var fixture = new NativeSessionFixture();
-        fixture.Transcript["session"]!["location"]!["directory"] = "/other-workspace";
+        fixture.Transcript["session"]!.AsObject().Remove("location");
         await using var session = fixture.Session();
         await Assert.ThrowsAsync<InvalidDataException>(() => session.InitializeAsync());
         Assert.Empty(session.Messages);

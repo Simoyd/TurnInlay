@@ -102,7 +102,7 @@ public sealed partial class OpenCodeRuntimeSession
                 {
                     var id = String(task.Origin, "childSessionID")!;
                     var info = await RequestAsync(HttpMethod.Get, ChildPath(id), null, token).ConfigureAwait(false);
-                    EnsureLocation(info["data"]?["location"]);
+                    _ = ReadDirectory(info["data"]?["location"]);
                     if (String(info["data"], "id") != id || String(info["data"], "parentID") != task.Key.ParentSessionId)
                         throw new InvalidDataException("Child identity or parent changed.");
                     history = Objects(info["data"]?["metadata"]?["ocaApprovalHistory"])
@@ -235,7 +235,7 @@ public sealed partial class OpenCodeRuntimeSession
             // Persist only a confirmed response, on the child that owns the approval. Native
             // session-local Always is intentionally echoed as once; preserve the operator label.
             var info = await RequestAsync(HttpMethod.Get, ChildPath(request.SessionId), null, token).ConfigureAwait(false);
-            EnsureLocation(info["data"]?["location"]);
+            _ = ReadDirectory(info["data"]?["location"]);
             if (String(info["data"], "id") != request.SessionId) throw new InvalidDataException("Child identity changed.");
             var metadata = info["data"]?["metadata"]?.DeepClone() as JsonObject ?? new();
             var history = metadata["ocaApprovalHistory"] as JsonArray ?? new();

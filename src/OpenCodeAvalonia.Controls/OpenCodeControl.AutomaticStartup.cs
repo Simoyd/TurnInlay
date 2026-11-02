@@ -243,6 +243,8 @@ public partial class OpenCodeControl
 
     private async Task RunAutomaticStartupAsync(CancellationToken cancellationToken)
     {
+        var lifecycleVersion = Interlocked.Read(ref _lifecycleVersion);
+        bool IsCurrent() => !cancellationToken.IsCancellationRequested && lifecycleVersion == Interlocked.Read(ref _lifecycleVersion);
         try
         {
             await StartAsync(cancellationToken).ConfigureAwait(false);
@@ -255,10 +257,11 @@ public partial class OpenCodeControl
         {
             await RunOnUiThreadAsync(() =>
             {
+                if (!IsCurrent()) return;
                 _viewModel.SetControlStatus("Startup failed", ex.Message);
                 ApplyPropertyState();
             }).ConfigureAwait(false);
-            RaiseError(ex);
+            RaiseError(ex, IsCurrent);
             throw;
         }
     }

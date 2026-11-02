@@ -981,6 +981,8 @@ public sealed partial class OpenCodeControlTests
             Assert.Contains("Change workspace", selector.StatusText, StringComparison.Ordinal);
             Assert.True(selector.IsStatusError);
             Assert.Contains("provider credentials missing", raisedErrors[0], StringComparison.Ordinal);
+            Assert.True(control.FindControl<Border>("SessionErrorCard")!.IsEffectivelyVisible);
+            Assert.Contains("provider credentials missing", control.FindControl<SelectableTextBlock>("SessionErrorText")!.Text, StringComparison.Ordinal);
             var selectorStatus = selector.FindControl<TextBlock>("StatusTextBlock");
             var homeButton = selector.FindControl<Button>("HomeButton");
             var browseButton = selector.FindControl<Button>("BrowseButton");
@@ -2479,7 +2481,7 @@ public sealed partial class OpenCodeControlTests
             control.ErrorRaised += (_, args) =>
                 errorRaised.TrySetResult((Dispatcher.UIThread.CheckAccess(), args.Message));
 
-            await Task.Run(() => InvokeNonPublicHandler(control, "RaiseError", new InvalidOperationException("background failure")));
+            await Task.Run(() => InvokeNonPublicHandler(control, "RaiseError", new InvalidOperationException("background failure"), null));
 
             var result = await errorRaised.Task.WaitAsync(TimeSpan.FromSeconds(2));
             Assert.True(result.OnUiThread);

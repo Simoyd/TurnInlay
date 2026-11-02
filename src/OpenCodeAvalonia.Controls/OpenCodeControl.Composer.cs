@@ -312,6 +312,7 @@ public partial class OpenCodeControl
 
     private async Task RespondToApprovalAsync(OpenCodeApprovalReply reply, OpenCodeApprovalRequest? clickedRequest)
     {
+        var lifecycleVersion = Interlocked.Read(ref _lifecycleVersion);
         try
         {
             EnsureApprovalActionSurface("Approval response");
@@ -337,12 +338,13 @@ public partial class OpenCodeControl
         }
         catch (Exception ex)
         {
-            RaiseError(ex);
+            RaiseError(ex, () => lifecycleVersion == Interlocked.Read(ref _lifecycleVersion));
         }
     }
 
     private async Task CopyPendingApprovalDebugInfoAsync(OpenCodeApprovalRequest? clickedRequest)
     {
+        var lifecycleVersion = Interlocked.Read(ref _lifecycleVersion);
         try
         {
             if (!AllowsMonitorChildSessionApprovalActions)
@@ -364,7 +366,7 @@ public partial class OpenCodeControl
         }
         catch (Exception ex)
         {
-            RaiseError(ex);
+            RaiseError(ex, () => lifecycleVersion == Interlocked.Read(ref _lifecycleVersion));
         }
     }
 
@@ -482,6 +484,7 @@ public partial class OpenCodeControl
 
     private async void OnQuestionSubmitClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
+        var lifecycleVersion = Interlocked.Read(ref _lifecycleVersion);
         try
         {
             EnsureInteractiveOperation("Question response");
@@ -513,12 +516,13 @@ public partial class OpenCodeControl
         }
         catch (Exception ex)
         {
-            RaiseError(ex);
+            RaiseError(ex, () => lifecycleVersion == Interlocked.Read(ref _lifecycleVersion));
         }
     }
 
     private async void OnQuestionRejectClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
+        var lifecycleVersion = Interlocked.Read(ref _lifecycleVersion);
         try
         {
             EnsureInteractiveOperation("Question rejection");
@@ -549,7 +553,7 @@ public partial class OpenCodeControl
         }
         catch (Exception ex)
         {
-            RaiseError(ex);
+            RaiseError(ex, () => lifecycleVersion == Interlocked.Read(ref _lifecycleVersion));
         }
     }
 

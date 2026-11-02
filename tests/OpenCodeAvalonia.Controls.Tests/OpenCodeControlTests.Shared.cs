@@ -614,6 +614,12 @@ console.log("markdown");
             RaiseChanged(changeKind);
         }
 
+        public void SetErrorForTest(OpenCodeSessionState state, string? error)
+        {
+            LastError = error;
+            SetStateForTest(state, error ?? state.ToString(), OpenCodeSessionChangeKind.State | OpenCodeSessionChangeKind.Error);
+        }
+
         public static FakeSession CreateWithState(OpenCodeSessionState state, string? statusText = null)
         {
             return new FakeSession

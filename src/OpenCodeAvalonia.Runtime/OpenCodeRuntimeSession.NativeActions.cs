@@ -11,14 +11,15 @@ public sealed partial class OpenCodeRuntimeSession
     private async Task LoadCatalogAsync(CancellationToken cancellationToken)
     {
         await _catalogGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var directory = _directory;
         try
         {
-            var providers = await RequestAsync(HttpMethod.Get, LocationPath("/api/provider"), null, cancellationToken).ConfigureAwait(false);
-            var models = await RequestAsync(HttpMethod.Get, LocationPath("/api/model"), null, cancellationToken).ConfigureAwait(false);
-            var effectiveDefault = await RequestAsync(HttpMethod.Get, LocationPath("/api/model/default"), null, cancellationToken).ConfigureAwait(false);
-            var agents = await RequestAsync(HttpMethod.Get, LocationPath("/api/agent"), null, cancellationToken).ConfigureAwait(false);
-            var commands = await RequestAsync(HttpMethod.Get, LocationPath("/api/command"), null, cancellationToken).ConfigureAwait(false);
-            foreach (var response in new[] { providers, models, effectiveDefault, agents, commands }) EnsureLocation(response["location"]);
+            var providers = await RequestAsync(HttpMethod.Get, LocationPath("/api/provider", directory), null, cancellationToken).ConfigureAwait(false);
+            var models = await RequestAsync(HttpMethod.Get, LocationPath("/api/model", directory), null, cancellationToken).ConfigureAwait(false);
+            var effectiveDefault = await RequestAsync(HttpMethod.Get, LocationPath("/api/model/default", directory), null, cancellationToken).ConfigureAwait(false);
+            var agents = await RequestAsync(HttpMethod.Get, LocationPath("/api/agent", directory), null, cancellationToken).ConfigureAwait(false);
+            var commands = await RequestAsync(HttpMethod.Get, LocationPath("/api/command", directory), null, cancellationToken).ConfigureAwait(false);
+            foreach (var response in new[] { providers, models, effectiveDefault, agents, commands }) EnsureLocation(response["location"], directory);
             var names = ReadUniqueCatalog(providers["data"], "id").ToDictionary(p => String(p, "id")!, p => String(p, "name"));
             var nativeModels = ReadUniqueCatalog(models["data"], "providerID", "id");
             foreach (var model in nativeModels)
@@ -41,12 +42,16 @@ public sealed partial class OpenCodeRuntimeSession
                 throw new InvalidDataException("Native default model identity is invalid.");
             lock (_sync)
             {
+                if (_disposed || !string.Equals(directory, _directory, StringComparison.Ordinal)) return;
                 _bootstrap = new(OpenCodeRuntimeRouteSupport.Supported, OpenCodeRuntimeRouteSupport.Supported,
                     OpenCodeRuntimeRouteSupport.Supported, options, Model(effectiveDefault["data"]), agentOptions, commandOptions);
                 if (_initialized && _baselineEvents is null) PublishState();
             }
             Notify(OpenCodeSessionChangeKind.Capabilities);
         }
+        // A completed move supersedes this read even if the former directory was removed
+        // before the response arrived. The move owner loads the new catalog; no request is retried.
+        catch (Exception) when (!_lifetime.IsCancellationRequested && !string.Equals(directory, _directory, StringComparison.Ordinal)) { }
         finally { _catalogGate.Release(); }
     }
 
@@ -139,8 +144,10 @@ public sealed partial class OpenCodeRuntimeSession
         IReadOnlyList<OpenCodeFileMentionOption> result = [];
         await RunOperationAsync(async token =>
         {
-            var response = await RequestAsync(HttpMethod.Get, LocationPath($"/api/fs/find?query={Uri.EscapeDataString(query)}&limit={limit}" + (includeDirectories ? "" : "&type=file")), null, token).ConfigureAwait(false);
-            EnsureLocation(response["location"]);
+            var directory = _directory;
+            var response = await RequestAsync(HttpMethod.Get, LocationPath($"/api/fs/find?query={Uri.EscapeDataString(query)}&limit={limit}" + (includeDirectories ? "" : "&type=file"), directory), null, token).ConfigureAwait(false);
+            EnsureLocation(response["location"], directory);
+            if (!string.Equals(directory, _directory, StringComparison.Ordinal)) return;
             result = Objects(response["data"]).Select(entry => new OpenCodeFileMentionOption(String(entry, "path")!, String(entry, "path")!, String(entry, "type") == "directory")).ToArray();
         }, cancellationToken).ConfigureAwait(false);
         return result;
@@ -184,7 +191,7 @@ public sealed partial class OpenCodeRuntimeSession
                     if (fork["data"] is not JsonObject forkData || String(forkData, "id") is not { Length: > 0 } forkId || forkId == SessionId
                         || String(forkData["fork"], "sessionID") != SessionId)
                         throw new InvalidDataException("Native fork response does not identify a new fork of the source session.");
-                    EnsureLocation(forkData["location"]);
+                    _ = ReadDirectory(forkData["location"]);
                     result = new(invocation.Kind, "Session forked") { SessionReference = CatalogItem(forkData).Reference };
                     break;
             }
@@ -204,7 +211,9 @@ public sealed partial class OpenCodeRuntimeSession
     {
         if (query?.Limit is <= 0) throw new ArgumentOutOfRangeException(nameof(query));
         var result = new List<OpenCodeSessionCatalogItem>();
-        var path = "/api/session?directory=" + Uri.EscapeDataString(_directory) + "&order=desc";
+        var directory = _directory;
+        var path = "/api/session?order=desc";
+        if (parent is null) path += "&directory=" + Uri.EscapeDataString(directory);
         if (query?.SearchText is { Length: > 0 } search) path += "&search=" + Uri.EscapeDataString(search);
         if (parent is not null) path += "&parentID=" + Uri.EscapeDataString(parent);
         var cursors = new HashSet<string>(StringComparer.Ordinal);
@@ -216,7 +225,8 @@ public sealed partial class OpenCodeRuntimeSession
             foreach (var item in items)
             {
                 if (!identities.Add(String(item, "id")!)) throw new InvalidDataException("Native session catalog repeated a session identity.");
-                if (!_directories.AreEquivalent(String(item["location"], "directory") ?? "", _directory)) continue;
+                if (parent is null && !_directories.AreEquivalent(ReadDirectory(item["location"]), directory)) continue;
+                if (parent is not null && String(item, "parentID") != parent) throw new InvalidDataException("Native child catalog parent mismatch.");
                 result.Add(CatalogItem(item));
                 if (query?.Limit is { } limit && result.Count >= limit) return result;
             }
@@ -236,7 +246,7 @@ public sealed partial class OpenCodeRuntimeSession
                 var response = await RequestAsync(HttpMethod.Get, "/api/session/" + Uri.EscapeDataString(sessionId), null, token).ConfigureAwait(false);
                 var data = response["data"] as JsonObject;
                 if (data is null || String(data, "id") != sessionId) throw new InvalidDataException("Native session response identity does not match the request.");
-                EnsureLocation(data["location"]); result = CatalogItem(data);
+                _ = ReadDirectory(data["location"]); result = CatalogItem(data);
             }
             catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.NotFound) { }
         }, cancellationToken).ConfigureAwait(false);

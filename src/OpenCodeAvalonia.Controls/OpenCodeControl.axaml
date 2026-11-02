@@ -829,6 +829,13 @@
 
           <Border x:Name="ComposerInputSurface" Padding="{DynamicResource OpenCodeControlComposerSurfacePadding}" Background="{DynamicResource OpenCodeControlComposerInputBrush}" BorderBrush="{DynamicResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlComposerSurfaceCornerRadius}" HorizontalAlignment="Stretch">
             <StackPanel Spacing="{DynamicResource OpenCodeControlComposerInnerRowSpacing}">
+              <Border x:Name="SessionErrorCard" Padding="{DynamicResource OpenCodeControlComposerCardPadding}" Background="{DynamicResource OpenCodeControlToolErrorBackgroundBrush}" BorderBrush="{DynamicResource OpenCodeControlErrorStrokeBrush}" BorderThickness="1" CornerRadius="14" IsVisible="{Binding HasError}" automation:AutomationProperties.Name="Session error" automation:AutomationProperties.HelpText="{Binding ErrorText}">
+                <StackPanel Spacing="{DynamicResource OpenCodeControlComposerCardGap}">
+                  <TextBlock FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlErrorTextBrush}" Text="Session error" />
+                  <SelectableTextBlock x:Name="SessionErrorText" FontSize="12" Foreground="{DynamicResource OpenCodeControlErrorTextBrush}" Text="{Binding ErrorText}" TextWrapping="Wrap" automation:AutomationProperties.Name="{Binding ErrorText}" />
+                </StackPanel>
+              </Border>
+
               <Border x:Name="ApprovalCard" Padding="{DynamicResource OpenCodeControlComposerCardPadding}" Background="#19202A" BorderBrush="{DynamicResource OpenCodeControlStrokeBrush}" BorderThickness="1" CornerRadius="14" IsVisible="{Binding HasPendingApproval}" automation:AutomationProperties.Name="Pending approval prompt">
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlComposerCardColumnGap}">
                   <StackPanel Spacing="{DynamicResource OpenCodeControlDiagnosticsIndicatorGap}">

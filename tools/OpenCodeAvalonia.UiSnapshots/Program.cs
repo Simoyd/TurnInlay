@@ -376,6 +376,8 @@ internal static class SnapshotTargetCatalog
             new("control-reasoning-lines", "OpenCodeControl with sanitized collapsed, expanded, active, long, and title-free reasoning lines.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.ReasoningLines)),
             new("control-retry-failure", "Separate retry attempt rails with preserved partial content and stopped failure.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.RetryFailure)),
             new("control-retry-success", "Successful retry preserves the earlier failure without a stale pending notice.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.RetrySuccess)),
+            new("control-session-error-light", "Visible session fault and preserved draft without opening a menu, light theme.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.SessionErrorLight)),
+            new("control-session-error-dark", "Visible session fault and preserved draft without opening a menu, dark theme.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.SessionErrorDark)),
             new("control-tool-projection", "OpenCodeControl with sanitized known-tool grammar and exact foreground Task states.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.ToolProjection)),
             new("control-normal-dropdown", "Standalone Fluent ComboBox dropdown reference to prove popup pixel capture.", true, () => NormalDropdownScene.Create(), RequiresPopupProof: true),
             new("control-run-target-flyout", "OpenCodeControl run-target flyout open with sanitized provider/model labels.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.RunTargetFlyout), RequiresPopupProof: true),
@@ -409,6 +411,8 @@ internal enum ControlFixtureKind
     ToolProjection,
     RetryFailure,
     RetrySuccess,
+    SessionErrorLight,
+    SessionErrorDark,
 }
 
 internal sealed class ControlSnapshotScene : ISnapshotScene
@@ -437,6 +441,8 @@ internal sealed class ControlSnapshotScene : ISnapshotScene
 
     public async Task<PopupProof> PrepareAsync(Window window)
     {
+        if (_kind is ControlFixtureKind.SessionErrorLight or ControlFixtureKind.SessionErrorDark)
+            window.RequestedThemeVariant = _kind == ControlFixtureKind.SessionErrorDark ? Avalonia.Styling.ThemeVariant.Dark : Avalonia.Styling.ThemeVariant.Light;
         switch (_kind)
         {
             case ControlFixtureKind.AgentPickerOpen:
@@ -454,6 +460,11 @@ internal sealed class ControlSnapshotScene : ISnapshotScene
             case ControlFixtureKind.ConstrainedWidth:
                 _control.SetDraftText("Inspect the fixture-only renderer notes.");
                 return PopupProof.NotApplicable;
+            case ControlFixtureKind.SessionErrorLight:
+            case ControlFixtureKind.SessionErrorDark:
+                _control.SetDraftText("Keep this unsent fixture draft.");
+                return _control.FindControl<Border>("SessionErrorCard")?.IsVisible == true
+                    ? PopupProof.NotApplicable : PopupProof.Failed("The session fault must be visible without opening a menu.");
             case ControlFixtureKind.MixedTranscript:
                 return PopupProof.NotApplicable;
             case ControlFixtureKind.ReasoningLines:
@@ -870,7 +881,7 @@ internal sealed class SnapshotFakeSession : IOpenCodeSession, IOpenCodeAgentSess
 
     public bool CanCancel { get; private init; }
 
-    public string? LastError => null;
+    public string? LastError { get; private init; }
 
     public IReadOnlyList<OpenCodeMessage> Messages { get; private init; } = Array.Empty<OpenCodeMessage>();
 
@@ -894,9 +905,12 @@ internal sealed class SnapshotFakeSession : IOpenCodeSession, IOpenCodeAgentSess
     {
         var session = new SnapshotFakeSession
         {
-            State = kind is ControlFixtureKind.ReasoningLines or ControlFixtureKind.ToolProjection ? OpenCodeSessionState.Running : OpenCodeSessionState.Ready,
+            State = kind is ControlFixtureKind.SessionErrorLight or ControlFixtureKind.SessionErrorDark ? OpenCodeSessionState.Faulted
+                : kind is ControlFixtureKind.ReasoningLines or ControlFixtureKind.ToolProjection ? OpenCodeSessionState.Running : OpenCodeSessionState.Ready,
             StatusText = kind == ControlFixtureKind.ReasoningLines ? "Thinking" : kind == ControlFixtureKind.ToolProjection ? "Running tools" : "Ready",
             CanCancel = kind is ControlFixtureKind.ReasoningLines or ControlFixtureKind.ToolProjection,
+            LastError = kind is ControlFixtureKind.SessionErrorLight or ControlFixtureKind.SessionErrorDark
+                ? "The runtime connection was lost. This conversation cannot accept another prompt until it is reattached; your unsent draft is preserved." : null,
             Messages = kind switch
             {
                 ControlFixtureKind.MixedTranscript => MixedMessages(),

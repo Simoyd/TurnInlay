@@ -120,6 +120,7 @@ public partial class OpenCodeControl
 
     private async void OnWorkspaceBrowseClick(object? sender, EventArgs e)
     {
+        var lifecycleVersion = Interlocked.Read(ref _lifecycleVersion);
         var storageProvider = TopLevel.GetTopLevel(this)?.StorageProvider;
         if (storageProvider is null || !storageProvider.CanPickFolder)
         {
@@ -136,6 +137,7 @@ public partial class OpenCodeControl
                 SuggestedStartLocation = await OpenCodeStoragePickerStartLocations.ResolveExistingDirectoryStartLocationAsync(storageProvider, _workspaceSelector.EditorPath).ConfigureAwait(true),
             });
 
+            if (lifecycleVersion != Interlocked.Read(ref _lifecycleVersion)) return;
             var path = folders.FirstOrDefault()?.TryGetLocalPath();
             if (!string.IsNullOrWhiteSpace(path))
             {
@@ -145,8 +147,9 @@ public partial class OpenCodeControl
         }
         catch (Exception ex)
         {
+            if (lifecycleVersion != Interlocked.Read(ref _lifecycleVersion)) return;
             SetWorkspaceMenuStatus($"Folder picker failed: {ex.Message} Enter an existing local directory path, or try Browse again.", isError: true);
-            RaiseError(ex);
+            RaiseError(ex, () => lifecycleVersion == Interlocked.Read(ref _lifecycleVersion));
         }
     }
 

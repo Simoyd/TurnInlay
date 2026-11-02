@@ -1874,7 +1874,8 @@ public partial class OpenCodeControl
         }
         catch (Exception ex)
         {
-            RaiseError(ex);
+            RaiseError(ex, () => invocation.Value.Version == Interlocked.Read(ref _hostBridgeVersion)
+                && ReferenceEquals(originatingSession, _activeSession));
         }
     }
 
@@ -1911,26 +1912,27 @@ public partial class OpenCodeControl
         }
         catch (Exception ex)
         {
-            RaiseError(ex);
+            RaiseError(ex, () => invocation.Value.Version == Interlocked.Read(ref _hostBridgeVersion)
+                && ReferenceEquals(originatingSession, _activeSession));
         }
     }
 
-    private void RaiseError(Exception ex)
+    private void RaiseError(Exception ex, Func<bool>? isCurrent = null)
     {
-        if (_activeSession is null)
+        PostOnUiThread(() =>
         {
-            PostOnUiThread(() =>
+            if (isCurrent?.Invoke() == false) return;
+            // Keep the causal runtime error when a later action is rejected because of it.
+            // Control-only failures also need visible feedback with an attached session.
+            var error = _activeSession?.LastError ?? ex.Message;
+            if (!_viewModel.HasError || !string.Equals(_viewModel.ErrorText, error, StringComparison.Ordinal))
             {
-                if (!_viewModel.HasError || !string.Equals(_viewModel.ErrorText, ex.Message, StringComparison.Ordinal))
-                {
-                    _viewModel.SetControlStatus("Error", ex.Message);
-                }
+                _viewModel.SetControlStatus(_activeSession?.StatusText ?? "Error", error);
+            }
 
-                ApplyPropertyState();
-            });
-        }
-
-        RaiseOnUiThread(ErrorRaised, new OpenCodeErrorRaisedEventArgs(ex.Message));
+            ApplyPropertyState();
+            ErrorRaised?.Invoke(this, new OpenCodeErrorRaisedEventArgs(ex.Message));
+        });
     }
 
     private void RaiseOnUiThread(EventHandler? handler, EventArgs args)
@@ -2023,13 +2025,14 @@ public partial class OpenCodeControl
 
     private async Task RunUiActionAsync(Func<Task> action)
     {
+        var lifecycleVersion = Interlocked.Read(ref _lifecycleVersion);
         try
         {
             await action().ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            RaiseError(ex);
+            RaiseError(ex, () => lifecycleVersion == Interlocked.Read(ref _lifecycleVersion));
         }
     }
 

@@ -11,7 +11,7 @@ public sealed partial class OpenCodeRuntimeSession
 {
     // Native references deliberately use a new namespace. No V1 snapshot discovery/import.
     private string? ReferencePath => !_persistence.Enabled || !_persistence.AutosaveEnabled || string.IsNullOrWhiteSpace(_storageRoot) ? null
-        : Path.Combine(_storageRoot, "native-v2", Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(_directory))) + ".json");
+        : Path.Combine(_storageRoot, "native-v2", Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(_rootDirectory))) + ".json");
 
     private OpenCodeSessionSnapshot Snapshot() => new(OpenCodeSessionSnapshot.CurrentSchemaVersion, SessionId, DateTimeOffset.UtcNow,
         _configuration.WorkspacePath, State, OpenCodeSessionState.Ready, StatusText, LastError, _model, _model?.Variant, _agent, [], [], Title);

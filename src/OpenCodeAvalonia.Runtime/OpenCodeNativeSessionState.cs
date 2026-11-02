@@ -264,7 +264,13 @@ internal sealed class OpenCodeNativeSessionState
                 Messages.TryAdd(messageId, selected);
                 return;
             case "session.moved":
+                if (sequence is null || String(data["location"], "directory") is not { Length: > 0 }
+                    || String(data, "projectID") is not { Length: > 0 })
+                    throw new InvalidDataException("Native session move requires durable placement facts.");
                 Info["location"] = data["location"]?.DeepClone();
+                Info["projectID"] = data["projectID"]?.DeepClone();
+                if (data["subpath"] is { } subpath) Info["subpath"] = subpath.DeepClone();
+                else Info.Remove("subpath");
                 return;
             case "session.deleted": throw new InvalidOperationException("The active native session was deleted.");
             case "location.shutdown": throw new IOException("The native location shut down; reattach before continuing.");
