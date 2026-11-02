@@ -14,9 +14,9 @@ namespace OpenCodeAvalonia.SidecarEnsure;
 
 internal static class Program
 {
-    private const string AuthoritativeSidecarWorkspacePath = "packages/opencode";
-    private const string DefaultDevVersion = "1.19.5-avalonia.dev";
-    private const string ExpectedForkSourceCommit = "cdc77abf2ea24c182abd6ea4060a3f303d2daccf";
+    private const string AuthoritativeSidecarWorkspacePath = "packages/cli";
+    private const string DefaultDevVersion = "2.2.5-avalonia.dev";
+    private const string ExpectedForkSourceCommit = "05a8b70a8d614f5314b049e49e13ff841970aa02";
     private const string StampFileName = "opencode-dev-sidecar.stamp.json";
     private const string AuthorityFilePrefix = "opencode-dev-sidecar.";
     private const string AuthorityFileSuffix = ".authority.json";
@@ -206,7 +206,7 @@ internal static class Program
             "Unable to inspect upstream/opencode status.").ConfigureAwait(false);
         if (!string.IsNullOrWhiteSpace(trackedChanges))
         {
-            Fail("upstream/opencode has tracked local changes. Commit/revert them or use the explicit dev-source launch path before building a repo-recorded dev sidecar.");
+            Fail("upstream/opencode has tracked local changes. Commit the intended source candidate before building a repo-recorded dev sidecar; source launch is not supported.");
         }
 
         var parentGitlink = await InvokeGitTextAsync(
@@ -255,7 +255,7 @@ internal static class Program
 
         var bunWorkspace = await CopyUpstreamForWindowsBunBuildAsync(repoRoot, upstreamRoot, buildInputProof, options.Force, git).ConfigureAwait(false);
         var bunBuildRoot = bunWorkspace.BuildRoot;
-        var bunPackageRoot = Path.Combine(bunBuildRoot, "packages", "opencode");
+        var bunPackageRoot = Path.Combine(bunBuildRoot, "packages", "cli");
         var bunPath = ResolveBunCommandPath();
         var bunVersion = await InvokeToolTextAsync(bunPath, ["--version"], repoRoot, "Unable to run bun --version.").ConfigureAwait(false);
         WriteStep($"Building dev sidecar for {rid} from upstream commit {upstreamCommit} with Bun {bunVersion}.");
@@ -275,7 +275,7 @@ internal static class Program
                 git,
                 "after a reused workspace install/build failure").ConfigureAwait(false);
             bunBuildRoot = bunWorkspace.BuildRoot;
-            bunPackageRoot = Path.Combine(bunBuildRoot, "packages", "opencode");
+            bunPackageRoot = Path.Combine(bunBuildRoot, "packages", "cli");
 
             try
             {
@@ -627,7 +627,7 @@ internal static class Program
         var workspaceRoot = CombineLinuxPath(CombineLinuxPath(cacheHome, "opencodeavalonia"), $"dev-builds/{workspaceKey[..32]}");
         workspaceRoot = await ValidateCanonicalWslLinuxPathAsync(wslPath, selectedDistro, workspaceRoot).ConfigureAwait(false);
         var sourceRoot = CombineLinuxPath(workspaceRoot, "source");
-        var packageRoot = CombineLinuxPath(sourceRoot, "packages/opencode");
+        var packageRoot = CombineLinuxPath(sourceRoot, "packages/cli");
         var outputRoot = CombineLinuxPath(workspaceRoot, "output");
         var builtExecutable = CombineLinuxPath(CombineLinuxPath(packageRoot, "dist"), $"{layout.DistName}/bin/{layout.ExecutableName}");
 
@@ -663,7 +663,7 @@ internal static class Program
         await InvokeManagedWslBuildWithTransientRetryAsync(
             wslPath,
             selectedDistro,
-            ["--cd", packageRoot, "--exec", "/bin/sh", "-lc", "set -eu; bun_dir=${2%/*}; if [ -z \"$bun_dir\" ]; then bun_dir=/; elif [ \"$bun_dir\" = \"$2\" ]; then bun_dir=.; fi; PATH=\"$bun_dir${PATH:+:$PATH}\"; export PATH; OPENCODE_VERSION=\"$1\" \"$2\" run build --single --baseline --skip-install", "oca-managed-wsl-build", identity.Identity.DevVersion, bunTool.Path],
+            ["--cd", packageRoot, "--exec", "/bin/sh", "-lc", "set -eu; bun_dir=${2%/*}; if [ -z \"$bun_dir\" ]; then bun_dir=/; elif [ \"$bun_dir\" = \"$2\" ]; then bun_dir=.; fi; PATH=\"$bun_dir${PATH:+:$PATH}\"; export PATH; OPENCODE_VERSION=\"$1\" \"$2\" run build --single --baseline --skip-install --skip-web-ui", "oca-managed-wsl-build", identity.Identity.DevVersion, bunTool.Path],
             TimeSpan.FromSeconds(WslBuildTimeoutSeconds)).ConfigureAwait(false);
 
         Directory.CreateDirectory(cacheNativeDirectory);
@@ -2315,12 +2315,12 @@ internal static class Program
     {
         return rid switch
         {
-            "win-x64" => new SidecarLayout("opencode-windows-x64-baseline", "opencode-windows-x64-baseline.zip", "opencode.exe"),
-            "win-arm64" => new SidecarLayout("opencode-windows-arm64", "opencode-windows-arm64.zip", "opencode.exe"),
-            "linux-x64" => new SidecarLayout("opencode-linux-x64-baseline", "opencode-linux-x64-baseline.tar.gz", "opencode"),
-            "linux-arm64" => new SidecarLayout("opencode-linux-arm64", "opencode-linux-arm64.tar.gz", "opencode"),
-            "osx-x64" => new SidecarLayout("opencode-darwin-x64-baseline", "opencode-darwin-x64-baseline.zip", "opencode"),
-            "osx-arm64" => new SidecarLayout("opencode-darwin-arm64", "opencode-darwin-arm64.zip", "opencode"),
+            "win-x64" => new SidecarLayout("cli-windows-x64-baseline", "opencode-windows-x64-baseline.zip", "opencode.exe"),
+            "win-arm64" => new SidecarLayout("cli-windows-arm64", "opencode-windows-arm64.zip", "opencode.exe"),
+            "linux-x64" => new SidecarLayout("cli-linux-x64-baseline", "opencode-linux-x64-baseline.tar.gz", "opencode"),
+            "linux-arm64" => new SidecarLayout("cli-linux-arm64", "opencode-linux-arm64.tar.gz", "opencode"),
+            "osx-x64" => new SidecarLayout("cli-darwin-x64-baseline", "opencode-darwin-x64-baseline.zip", "opencode"),
+            "osx-arm64" => new SidecarLayout("cli-darwin-arm64", "opencode-darwin-arm64.zip", "opencode"),
             _ => throw new ToolFailureException($"Unsupported dev sidecar RID '{rid}'."),
         };
     }
@@ -2364,9 +2364,9 @@ internal static class Program
     private static bool HasRequiredIdentityInputs(string repoRoot, string upstreamRoot)
     {
         return File.Exists(Path.Combine(upstreamRoot, "package.json"))
-            && File.Exists(Path.Combine(upstreamRoot, "packages", "opencode", "package.json"))
+            && File.Exists(Path.Combine(upstreamRoot, "packages", "cli", "package.json"))
             && File.Exists(Path.Combine(upstreamRoot, "bun.lock"))
-            && File.Exists(Path.Combine(upstreamRoot, "packages", "opencode", "script", "build.ts"))
+            && File.Exists(Path.Combine(upstreamRoot, "packages", "cli", "script", "build.ts"))
             && File.Exists(Path.Combine(repoRoot, "tools", "OpenCodeAvalonia.SidecarEnsure", "Program.cs"))
             && File.Exists(Path.Combine(repoRoot, "tools", "OpenCodeAvalonia.SidecarEnsure", "BunBuildInputNormalizer.cs"))
             && File.Exists(Path.Combine(repoRoot, "tools", "OpenCodeAvalonia.SidecarEnsure", "OpenCodeAvalonia.SidecarEnsure.csproj"));
@@ -2394,7 +2394,7 @@ internal static class Program
         }
 
         var plan = BunBuildInputNormalizer.CreatePlan(lockAnalysis, manifests);
-        var buildScriptBytes = ReadBuildInputOnce(upstreamRoot, "packages/opencode/script/build.ts", sourceFiles);
+        var buildScriptBytes = ReadBuildInputOnce(upstreamRoot, "packages/cli/script/build.ts", sourceFiles);
         return CreateSidecarBuildInputProofFromSnapshot(
             repoRoot,
             rid,
@@ -2438,7 +2438,7 @@ internal static class Program
             git,
             upstreamRoot,
             parentGitlink,
-            "packages/opencode/script/build.ts",
+            "packages/cli/script/build.ts",
             sourceFiles).ConfigureAwait(false);
         return CreateSidecarBuildInputProofFromSnapshot(
             repoRoot,
@@ -2474,8 +2474,8 @@ internal static class Program
         var programBytes = ReadBuildInputOnce(repoRoot, "tools/OpenCodeAvalonia.SidecarEnsure/Program.cs", toolFiles);
         var normalizerBytes = ReadBuildInputOnce(repoRoot, "tools/OpenCodeAvalonia.SidecarEnsure/BunBuildInputNormalizer.cs", toolFiles);
         var projectBytes = ReadBuildInputOnce(repoRoot, "tools/OpenCodeAvalonia.SidecarEnsure/OpenCodeAvalonia.SidecarEnsure.csproj", toolFiles);
-        var opencodePackageBytes = manifests["packages/opencode/package.json"];
-        var upstreamPackageVersion = ReadPackageVersion(opencodePackageBytes, "packages/opencode/package.json");
+        var cliPackageBytes = manifests["packages/cli/package.json"];
+        var upstreamPackageVersion = ReadPackageVersion(cliPackageBytes, "packages/cli/package.json");
         var normalization = CreateNormalizationIdentity(plan, manifests, normalizerBytes);
 
         var identity = new SidecarIdentity(
@@ -2493,7 +2493,7 @@ internal static class Program
             Normalization: normalization,
             Inputs: new SidecarIdentityInputs(
                 RootPackageJsonSha256: Sha256Hex(manifests["package.json"]),
-                OpencodePackageJsonSha256: Sha256Hex(opencodePackageBytes),
+                CliPackageJsonSha256: Sha256Hex(cliPackageBytes),
                 BunLockSha256: Sha256Hex(lockBytes),
                 UpstreamBuildScriptSha256: Sha256Hex(buildScriptBytes),
                 EnsureScriptSha256: Sha256Hex(programBytes),
@@ -2693,7 +2693,7 @@ internal static class Program
 
     private static string GetBuildCommand(string devVersion)
     {
-        return $"OPENCODE_VERSION={devVersion} bun run build --single --baseline --skip-install";
+        return $"OPENCODE_VERSION={devVersion} bun run build --single --baseline --skip-install --skip-web-ui";
     }
 
     private static string GetAppLocalStampPath(string appLocalExecutable)
@@ -2795,7 +2795,7 @@ internal static class Program
 
         return IsStampedNormalizationCurrent(normalization, expected.Normalization)
             && HasStringProperty(inputs, "rootPackageJsonSha256", expected.Inputs.RootPackageJsonSha256)
-            && HasStringProperty(inputs, "opencodePackageJsonSha256", expected.Inputs.OpencodePackageJsonSha256)
+            && HasStringProperty(inputs, "cliPackageJsonSha256", expected.Inputs.CliPackageJsonSha256)
             && HasStringProperty(inputs, "bunLockSha256", expected.Inputs.BunLockSha256)
             && HasStringProperty(inputs, "upstreamBuildScriptSha256", expected.Inputs.UpstreamBuildScriptSha256)
             && HasStringProperty(inputs, "ensureScriptSha256", expected.Inputs.EnsureScriptSha256)
@@ -3091,7 +3091,7 @@ internal static class Program
         bunEnvironment["OPENCODE_VERSION"] = devVersion;
         await InvokeToolAsync(
             bunPath,
-            ["run", "build", "--single", "--baseline", "--skip-install"],
+            ["run", "build", "--single", "--baseline", "--skip-install", "--skip-web-ui"],
             bunPackageRoot,
             bunEnvironment,
             "OpenCode sidecar build failed.").ConfigureAwait(false);
@@ -4048,9 +4048,9 @@ internal static class Program
     private static bool HasRequiredWindowsBuildWorkspaceInputs(string buildRoot)
     {
         return File.Exists(Path.Combine(buildRoot, "package.json"))
-            && File.Exists(Path.Combine(buildRoot, "packages", "opencode", "package.json"))
+            && File.Exists(Path.Combine(buildRoot, "packages", "cli", "package.json"))
             && File.Exists(Path.Combine(buildRoot, "bun.lock"))
-            && File.Exists(Path.Combine(buildRoot, "packages", "opencode", "script", "build.ts"));
+            && File.Exists(Path.Combine(buildRoot, "packages", "cli", "script", "build.ts"));
     }
 
     internal static void ClearWindowsBunInstallState(string buildRoot)
@@ -5424,7 +5424,7 @@ Options:
   --target-dir                   Required app output directory.
   --configuration                Build configuration recorded in the sidecar identity. Defaults to Debug.
   --repo-root                    Repository root. If omitted, the tool searches upward for OpenCodeAvalonia.sln.
-  --dev-version                  Custom sidecar version. Defaults to OPENCODE_AVALONIA_DEV_SIDECAR_VERSION or 1.19.5-avalonia.dev.
+  --dev-version                  Custom sidecar version. Defaults to OPENCODE_AVALONIA_DEV_SIDECAR_VERSION or 2.2.5-avalonia.dev.
   --force                        Rebuild even when cache stamp and executable hash are current.
   --include-managed-wsl-package  Also emit runtimes/linux-x64/native archive/manifest for packaged Ubuntu WSL use.
   --managed-wsl-package-only     Emit only the packaged Ubuntu WSL linux-x64 archive/manifest.
@@ -5697,7 +5697,7 @@ internal sealed record SidecarNormalizationFile(
 
 internal sealed record SidecarIdentityInputs(
     string RootPackageJsonSha256,
-    string OpencodePackageJsonSha256,
+    string CliPackageJsonSha256,
     string BunLockSha256,
     string UpstreamBuildScriptSha256,
     string EnsureScriptSha256,

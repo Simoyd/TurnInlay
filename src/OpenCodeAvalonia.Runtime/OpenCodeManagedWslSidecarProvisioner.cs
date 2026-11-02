@@ -957,7 +957,7 @@ finally:
         if (!HasIntProperty(normalization, "schemaVersion", 2)
             || !string.Equals(
                 GetRequiredString(normalization, "authoritativeWorkspacePath", manifestPath),
-                "packages/opencode",
+                "packages/cli",
                 StringComparison.Ordinal))
         {
             throw new InvalidOperationException($"Managed WSL sidecar manifest '{manifestPath}' has unsupported normalization ownership or schemaVersion.");
