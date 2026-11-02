@@ -953,7 +953,7 @@ public sealed record OpenCodeMessageMetadata(OpenCodeModelSelection? Model, stri
 
 public sealed record OpenCodeMessageFailure(string Category, string Reason, bool IsInterrupted, int? StatusCode = null);
 
-public enum OpenCodeRetryDisposition { Completed, Exhausted, Stopped, Interrupted }
+public enum OpenCodeRetryDisposition { Completed, Exhausted, Stopped, Interrupted, Failed }
 
 public sealed record OpenCodeRetryMessagePart(
     string SourcePartId,
@@ -962,7 +962,11 @@ public sealed record OpenCodeRetryMessagePart(
     OpenCodeMessageFailure Failure,
     DateTimeOffset? ScheduledAt,
     DateTimeOffset? StartedAt,
-    OpenCodeRetryDisposition? Disposition) : OpenCodeMessagePart;
+    OpenCodeRetryDisposition? Disposition) : OpenCodeMessagePart
+{
+    public DateTimeOffset? RecordedAt { get; init; }
+    public string? NextAttemptMessageId { get; init; }
+}
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
 [JsonDerivedType(typeof(OpenCodeTextMessagePart), "text")]

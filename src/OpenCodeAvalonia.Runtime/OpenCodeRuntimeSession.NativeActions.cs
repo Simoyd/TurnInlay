@@ -134,19 +134,18 @@ public sealed partial class OpenCodeRuntimeSession
             switch (invocation.Kind)
             {
                 case OpenCodeRuntimeActionKind.Compact:
-                    var admission = await RequestAsync(HttpMethod.Post, SessionPath("/compact"), new { id = CreateId("msg_"), delivery = "steer" }, token).ConfigureAwait(false);
+                    await RequestAsync(HttpMethod.Post, SessionPath("/compact"), new { id = CreateId("msg_"), delivery = "steer" }, token).ConfigureAwait(false);
                     await _events!.DrainAsync(token).ConfigureAwait(false);
-                    lock (_sync) { _native.Admit((JsonObject)admission["data"]!); PublishState(); }
                     break;
                 case OpenCodeRuntimeActionKind.Undo:
                     var source = invocation.SourceMessageId ?? Messages.LastOrDefault(m => m.Role == OpenCodeMessageRole.User)?.Id
                         ?? throw new InvalidOperationException("No user message to revert.");
-                    var staged = await RequestAsync(HttpMethod.Post, SessionPath("/revert/stage"), new { messageID = source, files = true }, token).ConfigureAwait(false);
-                    lock (_sync) { _native.Info["revert"] = staged["data"]?.DeepClone(); PublishState(); }
+                    await RequestAsync(HttpMethod.Post, SessionPath("/revert/stage"), new { messageID = source, files = true }, token).ConfigureAwait(false);
+                    await _events!.DrainAsync(token).ConfigureAwait(false);
                     break;
                 case OpenCodeRuntimeActionKind.Redo:
                     await RequestAsync(HttpMethod.Delete, SessionPath("/revert"), null, token).ConfigureAwait(false);
-                    lock (_sync) { _native.Info.Remove("revert"); PublishState(); }
+                    await _events!.DrainAsync(token).ConfigureAwait(false);
                     break;
                 case OpenCodeRuntimeActionKind.Fork:
                     var body = new JsonObject();

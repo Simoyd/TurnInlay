@@ -1,0 +1,199 @@
+using System.Text.Json.Nodes;
+using OpenCodeAvalonia.Core;
+using static OpenCodeAvalonia.Runtime.NativeJson;
+
+namespace OpenCodeAvalonia.Runtime;
+
+public sealed partial class OpenCodeRuntimeSession
+{
+    private object? _presentationOwner;
+    private long _selection;
+    private CancellationTokenSource? _selectionCancellation;
+    private readonly HashSet<Task> _historyReads = [];
+    private readonly HashSet<string> _retiredTranscriptOwners = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _stagedRetiredOwners = new(StringComparer.Ordinal);
+    private OpenCodeNativeSessionState? _selectedNative;
+    private List<JsonObject>? _selectedEvents;
+
+    public OpenCodeTranscriptBaseline TranscriptBaseline { get; private set; } = OpenCodeTranscriptBaseline.Empty;
+    public OpenCodeCompactionRegionBody SelectedCompactionRegion { get; private set; } = OpenCodeCompactionRegionBody.Empty;
+    public IReadOnlySet<string> PhysicallyRetiredTranscriptOwnerIds { get { lock (_sync) return _retiredTranscriptOwners.ToHashSet(StringComparer.Ordinal); } }
+
+    private string TranscriptPath(string? marker = null) => "/api/experimental/session/" + Uri.EscapeDataString(SessionId)
+        + "/transcript" + (marker is null ? "" : "/" + Uri.EscapeDataString(marker));
+
+    public void AttachTranscriptPresentation(object owner)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        lock (_sync)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_presentationOwner is not null && !ReferenceEquals(owner, _presentationOwner))
+                throw new InvalidOperationException("This session already has a transcript presentation owner.");
+            _presentationOwner = owner;
+        }
+    }
+
+    public void DetachTranscriptPresentation(object owner)
+    {
+        lock (_sync)
+        {
+            if (!ReferenceEquals(owner, _presentationOwner)) return;
+            _presentationOwner = null;
+            RetireSelectedRegion();
+        }
+        Notify();
+    }
+
+    private void RetireSelectedRegion()
+    {
+        ++_selection;
+        _selectionCancellation?.Cancel();
+        _selectionCancellation = null;
+        _selectedNative = null;
+        _selectedEvents = null;
+        SelectedCompactionRegion = OpenCodeCompactionRegionBody.Empty;
+    }
+
+    private void RetireRevertedPresentation(JsonObject envelope)
+    {
+        if (String(envelope, "type") == "session.revert.staged")
+        {
+            _stagedRetiredOwners.Clear();
+            var id = String(envelope["data"]?["revert"], "messageID");
+            var known = _native.Messages.Values.Concat(_selectedNative?.Messages.Values ?? Enumerable.Empty<JsonObject>()).ToArray();
+            var boundary = known.FirstOrDefault(m => String(m, "id") == id);
+            if (Number(boundary, "seq") is { } seq)
+            {
+                _stagedRetiredOwners.UnionWith(known.Where(m => Number(m, "seq") >= seq).Select(m => String(m, "id")!));
+                _stagedRetiredOwners.UnionWith(_native.Regions.Where(r => Number(r, "seq") >= seq).Select(r => String(r, "id")!));
+            }
+        }
+        else
+        {
+            if (String(envelope, "type") == "session.revert.committed") _retiredTranscriptOwners.UnionWith(_stagedRetiredOwners);
+            _stagedRetiredOwners.Clear();
+        }
+        RetireSelectedRegion();
+        Notify();
+    }
+
+    public Task SelectCompactionRegionAsync(OpenCodeCompactionRegionDescriptor? descriptor, CancellationToken cancellationToken = default)
+    {
+        Task task;
+        lock (_sync)
+        {
+            RetireSelectedRegion();
+            if (descriptor is null) { Notify(); return Task.CompletedTask; }
+            EnsureTransport();
+            if (_presentationOwner is null) throw new InvalidOperationException("Attach a transcript presentation before selecting history.");
+            if (!TranscriptBaseline.Regions.Contains(descriptor)) throw new InvalidOperationException("The compaction region is no longer current.");
+            var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime.Token);
+            _selectionCancellation = cancellation;
+            _selectedEvents = [];
+            SelectedCompactionRegion = new(descriptor, OpenCodeCompactionRegionBodyStatus.Loading, []);
+            task = ReadSelectedRegionAsync(descriptor, TranscriptPath(descriptor.MarkerId), _generation, _selection, cancellation);
+            _historyReads.Add(task);
+        }
+        _ = task.ContinueWith(completed => { lock (_sync) _historyReads.Remove(completed); }, CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        Notify();
+        return task;
+    }
+
+    private async Task ReadSelectedRegionAsync(OpenCodeCompactionRegionDescriptor descriptor, string path, long generation,
+        long selection, CancellationTokenSource cancellation)
+    {
+        // Defer HTTP until the selection task is registered under the ownership gate.
+        await Task.Yield();
+        bool Current() => !_disposed && generation == _generation && selection == _selection && _presentationOwner is not null
+            && TranscriptBaseline.Regions.Contains(descriptor);
+        try
+        {
+            var response = await RequestAsync(HttpMethod.Get, path, null, cancellation.Token).ConfigureAwait(false);
+            lock (_sync)
+            {
+                if (!Current() || cancellation.IsCancellationRequested) return;
+                var body = (JsonObject)response["data"]!;
+                if (Descriptor((JsonObject)body["region"]!) != descriptor) throw new InvalidDataException("The canonical region changed during selection.");
+                _selectedNative = new();
+                _selectedNative.LoadBody(body, SessionId);
+                foreach (var envelope in _selectedEvents!) ApplyToSelected(envelope);
+                _selectedEvents = null;
+                PublishSelectedBody(descriptor);
+            }
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            lock (_sync) if (Current()) RetireSelectedRegion();
+        }
+        catch (Exception error)
+        {
+            lock (_sync) if (Current())
+            {
+                _selectedNative = null; _selectedEvents = null;
+                SelectedCompactionRegion = new(descriptor, OpenCodeCompactionRegionBodyStatus.Error, [], SafeError(error));
+            }
+        }
+        finally
+        {
+            lock (_sync) if (ReferenceEquals(_selectionCancellation, cancellation)) _selectionCancellation = null;
+            cancellation.Dispose();
+            Notify();
+        }
+    }
+
+    public async Task DrainPresentationAsync(CancellationToken cancellationToken = default)
+    {
+        Task[] reads;
+        lock (_sync) reads = _historyReads.ToArray();
+        await Task.WhenAll(reads).WaitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private void ApplySelectedEvent(JsonObject envelope)
+    {
+        if (_selectedEvents is not null) _selectedEvents.Add(Copy(envelope));
+        else if (_selectedNative is not null && SelectedCompactionRegion.Descriptor is { } descriptor)
+        {
+            ApplyToSelected(envelope);
+            PublishSelectedBody(descriptor);
+        }
+    }
+
+    private void ApplyToSelected(JsonObject envelope)
+    {
+        if (String(envelope["data"], "assistantMessageID") is { } id && _selectedNative!.Messages.ContainsKey(id))
+            _selectedNative.Apply(envelope);
+    }
+
+    private static OpenCodeCompactionRegionDescriptor Descriptor(JsonObject region) => new(
+        String(region, "startID")!, DateTimeOffset.FromUnixTimeMilliseconds(Number(region, "startCreated")!.Value),
+        String(region, "id")!, DateTimeOffset.FromUnixTimeMilliseconds(Number(region, "created")!.Value),
+        (int)Number(region, "count")!.Value, (int)Number(region, "count")!.Value, String(region, "id")!, String(region, "summaryPreview") ?? "")
+    { PrecedingSummaryMessageId = String(region, "precedingID") };
+
+    private static OpenCodeTranscriptSemanticRow[] SemanticRows(IEnumerable<OpenCodeMessage> messages) => messages.Select(message =>
+        new OpenCodeTranscriptSemanticRow(message.Id,
+            message.Role != OpenCodeMessageRole.Assistant ? OpenCodeTranscriptSemanticRowKind.Ordinary
+                : message.Metadata.Failure is null && message.Metadata.FinishReason is "stop" or "end-turn"
+                    ? OpenCodeTranscriptSemanticRowKind.Final : OpenCodeTranscriptSemanticRowKind.Working, message)
+        { SourceMessageId = message.Id }).ToArray();
+
+    private void PublishTranscript()
+    {
+        TranscriptBaseline = new(_native.Regions.Select(Descriptor).ToArray()) { CurrentRows = SemanticRows(Messages) };
+        if (SelectedCompactionRegion.Descriptor is { } descriptor && !TranscriptBaseline.Regions.Contains(descriptor)) RetireSelectedRegion();
+    }
+
+    private void PublishSelectedBody(OpenCodeCompactionRegionDescriptor descriptor)
+    {
+        var messages = _selectedNative!.ProjectMessages();
+        var preceding = messages.FirstOrDefault(m => m.Id == descriptor.PrecedingSummaryMessageId);
+        var body = messages.Where(m => m.Id != descriptor.PrecedingSummaryMessageId).ToArray();
+        SelectedCompactionRegion = new(descriptor, OpenCodeCompactionRegionBodyStatus.Complete, body)
+        {
+            Rows = SemanticRows(body),
+            PrecedingSummaryRow = preceding is null ? null : new(preceding.Id, OpenCodeTranscriptSemanticRowKind.PrecedingSummary, preceding),
+        };
+    }
+}

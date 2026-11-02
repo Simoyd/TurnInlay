@@ -1600,7 +1600,12 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
                      .Select(static block => block.CompactionSummary)
                      .Where(static summary => summary?.IsExpanded == true))
         {
-            summary!.ApplySelectedRegion(history.SelectedCompactionRegion);
+            if (summary!.Descriptor != history.SelectedCompactionRegion.Descriptor)
+            {
+                summary.ResetVolatileState();
+                summary.RestoreExpansionState(false, false);
+            }
+            else summary.ApplySelectedRegion(history.SelectedCompactionRegion);
         }
     }
 

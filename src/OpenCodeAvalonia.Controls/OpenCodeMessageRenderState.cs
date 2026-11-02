@@ -239,7 +239,8 @@ internal sealed class OpenCodeMessageRenderState
         var prefix = segment is null ? Array.Empty<OpenCodeMessagePart>() : source.Parts.Take(segment.Start).ToArray();
         var isLastSegment = segment is null || segment.End == source.Parts.Count
             && !(source.Parts.LastOrDefault() is OpenCodeRetryMessagePart { StartedAt: not null } lastRetry
-                 && segment.Preceding?.SourcePartId != lastRetry.SourcePartId);
+                  && (lastRetry.NextAttemptMessageId is null || lastRetry.NextAttemptMessageId == source.Id)
+                  && segment.Preceding?.SourcePartId != lastRetry.SourcePartId);
         if (segment is not null)
         {
             message = source with

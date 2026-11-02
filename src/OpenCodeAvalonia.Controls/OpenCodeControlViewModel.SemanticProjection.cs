@@ -151,7 +151,8 @@ internal sealed partial class OpenCodeControlViewModel
             preceding = retry;
         }
         // A scheduled, cancelled retry is not an attempt that actually started.
-        if (start < message.Parts.Count || preceding?.StartedAt is not null)
+        if (start < message.Parts.Count || preceding?.StartedAt is not null
+            && (preceding.NextAttemptMessageId is null || preceding.NextAttemptMessageId == message.Id))
             yield return Segment(message.Parts.Count);
 
         OpenCodeMessage Segment(int end) => message with

@@ -13,7 +13,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
     IOpenCodeActiveRunPromptSession, IOpenCodePendingInputSession, IOpenCodeAgentSession,
     IOpenCodeCommandSession, IOpenCodeShellCommandSession, IOpenCodeFileMentionSession,
     IOpenCodeConversationLifecycleSession, IOpenCodeSessionCatalogSession, IOpenCodeRuntimeActionSession,
-    IOpenCodeSnapshotSession, IOpenCodeApprovalHistorySession
+    IOpenCodeSnapshotSession, IOpenCodeApprovalHistorySession, IOpenCodeTranscriptHistorySession
 {
     private readonly OpenCodeRuntimeConfiguration _configuration;
     private readonly string? _storageRoot;
@@ -219,7 +219,11 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
         lock (_sync)
         {
             generation = ++_generation;
+            RetireSelectedRegion();
+            _retiredTranscriptOwners.Clear();
+            _stagedRetiredOwners.Clear();
             SessionId = id; _native = new(); _baselineEvents = []; _streamFailure = null;
+            TranscriptBaseline = OpenCodeTranscriptBaseline.Empty; Messages = [];
             State = OpenCodeSessionState.Initializing; StatusText = "Loading native session";
         }
         _events = await _hub!.SubscribeAsync(_directory, id, (envelope, token) => HandleSessionEventAsync(generation, envelope, token), cancellationToken).ConfigureAwait(false);
@@ -234,56 +238,76 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
         }
         // All reads start after subscription. While they are in flight the single consumer records
         // native events; the baseline and their typed reductions publish atomically under _sync.
-        var info = await RequestAsync(HttpMethod.Get, SessionPath(), null, cancellationToken).ConfigureAwait(false);
-        var inbox = await RequestAsync(HttpMethod.Get, SessionPath("/inbox"), null, cancellationToken).ConfigureAwait(false);
-        var context = await RequestAsync(HttpMethod.Get, SessionPath("/context"), null, cancellationToken).ConfigureAwait(false);
+        var transcript = await RequestAsync(HttpMethod.Get, TranscriptPath(), null, cancellationToken).ConfigureAwait(false);
         var permissions = await RequestAsync(HttpMethod.Get, SessionPath("/permission"), null, cancellationToken).ConfigureAwait(false);
         var forms = await RequestAsync(HttpMethod.Get, SessionPath("/form"), null, cancellationToken).ConfigureAwait(false);
         var active = await RequestAsync(HttpMethod.Get, "/api/session/active", null, cancellationToken).ConfigureAwait(false);
-        await _events.DrainAsync(cancellationToken).ConfigureAwait(false);
-        lock (_sync)
+        while (true)
         {
-            EnsureTransport();
-            _native.Info = Copy(info["data"]!);
-            EnsureLocation(_native.Info["location"]);
-            RestoreApprovalHistory();
-            foreach (var item in Objects(inbox["data"])) _native.Admit(item);
-            foreach (var message in Objects(context["data"]))
+            await _events.DrainAsync(cancellationToken).ConfigureAwait(false);
+            lock (_sync)
             {
-                var messageId = String(message, "id")!;
-                _native.Messages[messageId] = Copy(message);
-                _native.SettledInbox.Add(messageId);
-                _native.Inbox.Remove(messageId);
+                EnsureTransport();
+                if (!_baselineEvents!.Any(e => IsTranscriptBoundary(e) && Number(e["durable"], "seq") > Number(transcript["data"], "through")))
+                {
+                    _native.LoadTranscript((JsonObject)transcript["data"]!);
+                    EnsureLocation(_native.Info["location"]);
+                    RestoreApprovalHistory();
+                    foreach (var request in Objects(permissions["data"]).Where(p => String(p, "sessionID") == id)) _native.AskPermission(request);
+                    foreach (var form in Objects(forms["data"]).Where(p => String(p, "sessionID") == id)) _native.Forms[String(form, "id")!] = Copy(form);
+                    _native.Running = active["data"]?[id] is not null;
+                    foreach (var envelope in _baselineEvents) _native.Apply(envelope);
+                    _baselineEvents = null;
+                    PublishState();
+                    break;
+                }
             }
-            foreach (var request in Objects(permissions["data"]).Where(p => String(p, "sessionID") == id)) _native.AskPermission(request);
-            foreach (var form in Objects(forms["data"]).Where(p => String(p, "sessionID") == id)) _native.Forms[String(form, "id")!] = Copy(form);
-            _native.Running = active["data"]?[id] is not null;
-            _native.MarkBaselineText();
-            foreach (var envelope in _baselineEvents!) _native.Apply(envelope, baselineOverlap: true);
-            _baselineEvents = null;
-            PublishState();
+            // A boundary arrived during this read, so its new seam must be loaded before publication.
+            transcript = await RequestAsync(HttpMethod.Get, TranscriptPath(), null, cancellationToken).ConfigureAwait(false);
+            active = await RequestAsync(HttpMethod.Get, "/api/session/active", null, cancellationToken).ConfigureAwait(false);
         }
         Notify();
         await SaveReferenceAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    private Task HandleSessionEventAsync(long generation, JsonObject envelope, CancellationToken cancellationToken)
+    private async Task HandleSessionEventAsync(long generation, JsonObject envelope, CancellationToken cancellationToken)
     {
+        // Compaction/revert change the canonical window. Refresh only at these native boundaries,
+        // not by polling or replaying archived bodies. The event consumer remains serial.
+        var type = String(envelope, "type");
+        bool refresh;
         lock (_sync)
         {
-            if (_disposed || generation != _generation) return Task.CompletedTask;
+            refresh = !_disposed && generation == _generation && _baselineEvents is null
+                && Number(envelope["durable"], "seq") > _native.Through && IsTranscriptBoundary(envelope);
+            if (refresh && type?.StartsWith("session.revert.", StringComparison.Ordinal) == true)
+                RetireRevertedPresentation(envelope);
+        }
+        var transcript = refresh ? await RequestAsync(HttpMethod.Get, TranscriptPath(), null, cancellationToken).ConfigureAwait(false) : null;
+        var active = refresh ? await RequestAsync(HttpMethod.Get, "/api/session/active", null, cancellationToken).ConfigureAwait(false) : null;
+        lock (_sync)
+        {
+            if (_disposed || generation != _generation) return;
             if (_baselineEvents is not null) _baselineEvents.Add(Copy(envelope));
             else
             {
+                if (transcript is not null)
+                {
+                    _native.LoadTranscript((JsonObject)transcript["data"]!);
+                    _native.Running = active!["data"]?[SessionId] is not null;
+                }
                 _native.Apply(envelope);
+                ApplySelectedEvent(envelope);
                 EnsureLocation(_native.Info["location"]);
                 PublishState();
             }
             RecordEvent(envelope);
         }
         Notify();
-        return Task.CompletedTask;
     }
+
+    private static bool IsTranscriptBoundary(JsonObject envelope) => String(envelope, "type") is { } type
+        && (type == "session.compaction.ended" || type.StartsWith("session.revert.", StringComparison.Ordinal));
 
     private async Task HandleCatalogEventAsync(JsonObject envelope, CancellationToken cancellationToken)
     {
@@ -310,6 +334,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
             {
                 if (_disposed || generation is not null && generation != _generation) return;
                 _streamFailure = task.Exception!.GetBaseException();
+                RetireSelectedRegion();
                 PublishState();
             }
             Notify();
@@ -333,6 +358,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
         _model = Model(_native.Info["model"]) ?? _model ?? _bootstrap.DefaultModel;
         _agent = String(_native.Info, "agent") ?? _agent;
         Messages = _native.ProjectMessages();
+        PublishTranscript();
         ToolActivities = Messages.SelectMany(message => message.Parts.OfType<OpenCodeToolMessagePart>().Select(tool =>
             new OpenCodeToolActivity(tool.CallId, tool.ToolName, tool.Status, tool.Title, tool.Summary, message.CreatedAt) { SourceMessageId = message.Id })).ToArray();
         PendingApproval = _native.Permissions.Values.Select(OpenCodeNativeSessionState.NormalizePermission).FirstOrDefault();
@@ -363,13 +389,13 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
         Capabilities = new()
         {
             SupportsModelSelection = true, SupportsVariantSelection = selected?.Variants.Count > 0,
-            SupportsMarkdown = true, SupportsReasoning = true, SupportsCompactionMarkers = true,
+            SupportsMarkdown = true, SupportsReasoning = true, SupportsCompactionMarkers = true, SupportsCompactionRecall = true,
             SupportsApprovalHandling = true, SupportsDiagnostics = true, SupportsMessageActions = true,
             SupportsAgentSelection = true, SupportsAgentMentions = true, SupportsFileMentions = true,
             SupportsSlashCommands = true, SupportsShellCommands = true, SupportsRuntimeActions = true,
             SupportsSessionCatalog = true, SupportsActiveRunPromptFollowUp = true,
             ProviderCatalogRouteState = OpenCodeRuntimeRouteSupport.Supported, SessionCatalogRouteState = OpenCodeRuntimeRouteSupport.Supported,
-            CompactionRecallRouteState = OpenCodeRuntimeRouteSupport.Unsupported, StagedContextRouteState = OpenCodeRuntimeRouteSupport.Unsupported,
+            CompactionRecallRouteState = OpenCodeRuntimeRouteSupport.Supported, StagedContextRouteState = OpenCodeRuntimeRouteSupport.Unsupported,
             VisibleContextHistoryRouteState = OpenCodeRuntimeRouteSupport.Unsupported, TaskProgressRouteState = OpenCodeRuntimeRouteSupport.Unsupported,
             AvailableModels = _bootstrap.Models, CurrentModel = _model, CurrentVariant = _model?.Variant, AvailableVariants = selected?.Variants ?? [],
             AvailableAgents = _bootstrap.Agents, CurrentAgent = _agent, AvailableCommands = _bootstrap.Commands, RuntimeActions = actions,
@@ -416,10 +442,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
         var id = CreateId("msg_"); // Allocate before admission; no optimistic assistant or successful terminal output.
         var body = PromptBody(submission);
         body["id"] = id; body["delivery"] = submission.Delivery == OpenCodePromptDelivery.Queue ? "queue" : "steer";
-        var response = await RequestAsync(HttpMethod.Post, SessionPath("/prompt"), body, token).ConfigureAwait(false);
+        await RequestAsync(HttpMethod.Post, SessionPath("/prompt"), body, token).ConfigureAwait(false);
         await _events!.DrainAsync(token).ConfigureAwait(false);
-        lock (_sync) { _native.Admit((JsonObject)response["data"]!); PublishState(); }
-        Notify();
     }, cancellationToken);
 
     public Task CancelAsync(CancellationToken cancellationToken = default) => RunOperationAsync(async token =>
@@ -446,7 +470,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
     {
         if (IsBusy) throw new InvalidOperationException("Cannot retry a running execution.");
         JsonObject prompt;
-        lock (_sync) prompt = Copy(_native.Messages.Values.LastOrDefault(m => String(m, "type") == "user") ?? throw new InvalidOperationException("No user turn to retry."));
+        lock (_sync) prompt = Copy(_native.OrderedMessages().LastOrDefault(m => String(m, "type") == "user") ?? throw new InvalidOperationException("No user turn to retry."));
         var id = String(prompt, "id")!;
         await RequestAsync(HttpMethod.Post, SessionPath("/revert/stage"), new { messageID = id, files = true }, token).ConfigureAwait(false);
         await RequestAsync(HttpMethod.Post, SessionPath("/revert/commit"), null, token).ConfigureAwait(false);
@@ -455,10 +479,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
         foreach (var file in Objects(prompt["files"])) files.Add(PromptFile($"data:{String(file, "mime")};base64,{String(file, "data")}", String(file, "name")));
         if (files.Count > 0) body["files"] = files;
         if (prompt["agents"] is { } agents) body["agents"] = agents.DeepClone();
-        var response = await RequestAsync(HttpMethod.Post, SessionPath("/prompt"), body, token).ConfigureAwait(false);
+        await RequestAsync(HttpMethod.Post, SessionPath("/prompt"), body, token).ConfigureAwait(false);
         await _events!.DrainAsync(token).ConfigureAwait(false);
-        lock (_sync) { _native.Admit((JsonObject)response["data"]!); PublishState(); }
-        Notify();
     }, cancellationToken);
 
     private string SafeError(Exception error) => OpenCodeSidecarConnectionSecurity.RedactSensitiveText(error.Message, _lease?.Credentials) ?? "Native runtime failed.";
@@ -486,7 +508,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
         try
         {
             if (_disposed) return;
-            lock (_sync) { _disposed = true; ++_generation; PublishState(); }
+            lock (_sync) { _disposed = true; ++_generation; RetireSelectedRegion(); PublishState(); }
+            await DrainPresentationAsync().ConfigureAwait(false);
             await ReleaseTransportAsync().ConfigureAwait(false);
             lock (_sync) { foreach (var observer in _observers) observer.Lane.Stop(); _observers.Clear(); }
         }

@@ -17,11 +17,52 @@ internal sealed class OpenCodeNativeSessionState
     private readonly HashSet<JsonObject> _completeText = [];
     private readonly HashSet<JsonObject> _completeToolInput = [];
     private string? _compactionId;
+    public long Through { get; private set; } = -1;
+    public JsonObject[] Regions { get; private set; } = [];
     public bool Running { get; set; }
     public string? LastError { get; set; }
     public string? RevertMessageId => String(Info["revert"], "messageID");
 
-    public void MarkBaselineText()
+    public void LoadTranscript(JsonObject view)
+    {
+        Info = Copy(view["session"]!);
+        Through = Number(view, "through") ?? throw new InvalidDataException("Native transcript sequence missing.");
+        Regions = Objects(view["regions"]).Select(Copy).ToArray();
+        Messages.Clear(); Inbox.Clear(); SettledInbox.Clear(); _completeText.Clear(); _completeToolInput.Clear();
+        _compactionId = null;
+        foreach (var entry in Objects(view["inbox"]))
+        {
+            var item = Copy(entry["item"]!);
+            item["seq"] = Number(entry, "seq");
+            Admit(item);
+        }
+        LoadEntries(view["current"]);
+        LastError = Messages.Values.LastOrDefault(m => String(m, "type") == "idle") is { } idle ? ErrorOrNull(idle["error"]) : null;
+    }
+
+    private static string? ErrorOrNull(JsonNode? error) => error is null ? null : Error(error);
+
+    public void LoadEntries(JsonNode? entries)
+    {
+        foreach (var entry in Objects(entries))
+        {
+            var message = Copy(entry["message"]!);
+            var id = String(message, "id")!;
+            message["seq"] = Number(entry, "seq");
+            Messages[id] = message;
+            SettledInbox.Add(id); Inbox.Remove(id);
+        }
+        MarkBaselineText();
+    }
+
+    public void LoadBody(JsonObject body, string sessionId)
+    {
+        Info["id"] = sessionId;
+        Through = Number(body, "through") ?? throw new InvalidDataException("Native body sequence missing.");
+        LoadEntries(body["entries"]);
+    }
+
+    private void MarkBaselineText()
     {
         foreach (var message in Messages.Values)
         foreach (var part in Objects(message["content"]))
@@ -34,7 +75,7 @@ internal sealed class OpenCodeNativeSessionState
     public void Admit(JsonObject item)
     {
         var id = String(item, "id")!;
-        if (SettledInbox.Contains(id)) return;
+        if (SettledInbox.Contains(id) || Inbox.ContainsKey(id)) return;
         Inbox[id] = Copy(item);
         if (String(item, "type") is not ("user" or "synthetic")) return;
         var message = Copy(item["payload"]!);
@@ -68,8 +109,14 @@ internal sealed class OpenCodeNativeSessionState
         };
     }
 
-    public void Apply(JsonObject envelope, bool baselineOverlap = false)
+    public void Apply(JsonObject envelope)
     {
+        var sequence = String(envelope["durable"], "aggregateID") == String(Info, "id") ? Number(envelope["durable"], "seq") : null;
+        if (sequence is not null)
+        {
+            if (sequence <= Through) return;
+            Through = sequence.Value;
+        }
         var type = String(envelope, "type")!;
         var data = (JsonObject)envelope["data"]!;
         var created = Number(envelope, "created") ?? 0;
@@ -77,7 +124,7 @@ internal sealed class OpenCodeNativeSessionState
         var messageId = eventId.StartsWith("evt_", StringComparison.Ordinal) ? "msg_" + eventId[4..] : eventId;
         JsonObject NewMessage(string kind, string? id = null) => new()
         {
-            ["id"] = id ?? messageId, ["type"] = kind, ["time"] = new JsonObject { ["created"] = created },
+            ["id"] = id ?? messageId, ["type"] = kind, ["seq"] = sequence, ["time"] = new JsonObject { ["created"] = created },
         };
         switch (type)
         {
@@ -101,6 +148,7 @@ internal sealed class OpenCodeNativeSessionState
                 var item = Copy(data["item"]!);
                 item["id"] = String(data, "inboxID");
                 item["sessionID"] = String(data, "sessionID");
+                item["seq"] = sequence;
                 item["time"] = new JsonObject { ["created"] = created };
                 Admit(item);
                 return;
@@ -110,7 +158,11 @@ internal sealed class OpenCodeNativeSessionState
                 SettledInbox.Add(inboxId);
                 Inbox.Remove(inboxId);
                 if (type.EndsWith("cancelled", StringComparison.Ordinal)) Messages.Remove(inboxId);
-                else if (Messages.TryGetValue(inboxId, out var delivered)) delivered["time"] = new JsonObject { ["created"] = created };
+                else if (Messages.TryGetValue(inboxId, out var delivered))
+                {
+                    delivered["time"] = new JsonObject { ["created"] = created };
+                    delivered["seq"] = sequence;
+                }
                 return;
             case "session.inbox.delivery.changed":
                 if (Inbox.TryGetValue(String(data, "inboxID")!, out var pending)) pending["delivery"] = data["delivery"]?.DeepClone();
@@ -141,9 +193,7 @@ internal sealed class OpenCodeNativeSessionState
             case "session.revert.cleared": Info.Remove("revert"); return;
             case "session.revert.committed":
                 Info.Remove("revert");
-                var boundary = String(data, "to")!;
-                foreach (var id in Messages.Keys.Where(id => string.CompareOrdinal(id, boundary) >= 0).ToArray()) Messages.Remove(id);
-                foreach (var id in Inbox.Keys.Where(id => string.CompareOrdinal(id, boundary) >= 0).ToArray()) { Inbox.Remove(id); SettledInbox.Add(id); }
+                // Runtime reloads the canonical read model on every revert boundary, including archived boundaries.
                 return;
             case "session.synthetic":
             case "session.instructions.updated":
@@ -163,7 +213,6 @@ internal sealed class OpenCodeNativeSessionState
                     shellMessage["shellID"] = String(shell, "id");
                     Messages[messageId] = shellMessage;
                 }
-                if (baselineOverlap && Number(shellMessage["time"], "completed") >= created) return;
                 shellMessage["command"] = shell["command"]?.DeepClone();
                 shellMessage["status"] = shell["status"]?.DeepClone();
                 if (type == "session.shell.ended")
@@ -179,11 +228,10 @@ internal sealed class OpenCodeNativeSessionState
         {
             var id = String(data, "inputID") ?? messageId;
             var compact = Messages.GetValueOrDefault(id) ?? (_compactionId is null ? null : Messages.GetValueOrDefault(_compactionId))
-                ?? Messages.Values.LastOrDefault(m => String(m, "type") == "compaction" && (baselineOverlap || String(m, "status") == "running"));
+                ?? Messages.Values.LastOrDefault(m => String(m, "type") == "compaction" && String(m, "status") == "running");
             if (type == "session.compaction.started")
             {
                 if (String(data, "inputID") is { } input) { SettledInbox.Add(input); Inbox.Remove(input); }
-                if (compact is not null && baselineOverlap) { _compactionId = String(compact, "id"); return; }
                 compact = NewMessage("compaction", id);
                 compact["status"] = "running"; compact["reason"] = data["reason"]?.DeepClone(); compact["summary"] = "";
                 Messages[id] = compact;
@@ -207,20 +255,18 @@ internal sealed class OpenCodeNativeSessionState
         if (String(data, "assistantMessageID") is not { } assistantId) return;
         if (!Messages.TryGetValue(assistantId, out var assistant))
         {
+            // Old-window changes belong only to an explicitly selected body, never resurrect archived rows.
+            if (type != "session.step.started") return;
             assistant = NewMessage("assistant", assistantId);
             assistant["content"] = new JsonArray();
             Messages[assistantId] = assistant;
         }
-        if (baselineOverlap && Number(assistant["time"], "completed") >= created) return;
         var content = (JsonArray)assistant["content"]!;
         if (type == "session.step.started")
         {
             assistant["agent"] = data["agent"]?.DeepClone(); assistant["model"] = data["model"]?.DeepClone();
-            if (!baselineOverlap || Number(assistant["time"], "created") < Number(data, "started"))
-            {
-                assistant.Remove("retry"); assistant.Remove("error"); assistant.Remove("finish");
-                assistant["time"] = new JsonObject { ["created"] = Number(data, "started") ?? created };
-            }
+            assistant.Remove("retry"); assistant.Remove("error"); assistant.Remove("finish");
+            assistant["time"] = new JsonObject { ["created"] = Number(data, "started") ?? created };
             return;
         }
         if (type is "session.step.ended" or "session.step.failed" or "session.step.streamed")
@@ -236,6 +282,25 @@ internal sealed class OpenCodeNativeSessionState
         if (type == "session.retry.scheduled")
         {
             assistant["retry"] = new JsonObject { ["attempt"] = data["attempt"]?.DeepClone(), ["at"] = data["at"]?.DeepClone(), ["error"] = data["error"]?.DeepClone() };
+            if (data["experimental"] is { } facts)
+            {
+                assistant["experimental"] ??= new JsonObject();
+                assistant["experimental"]!["retryHistory"] ??= new JsonArray();
+                ((JsonArray)assistant["experimental"]!["retryHistory"]!).Add(new JsonObject
+                {
+                    ["id"] = eventId, ["contentIndex"] = content.Count, ["attempt"] = data["attempt"]?.DeepClone(),
+                    ["budget"] = facts["budget"]?.DeepClone(), ["scheduled"] = created,
+                    ["at"] = data["at"]?.DeepClone(), ["error"] = data["error"]?.DeepClone(),
+                });
+            }
+            return;
+        }
+        if (type == "session.retry.changed")
+        {
+            var retry = Objects(assistant["experimental"]?["retryHistory"]).LastOrDefault(r => Number(r, "attempt") == Number(data, "attempt"));
+            if (retry is null) return;
+            foreach (var field in new[] { "started", "disposition", "nextMessageID" }) if (data[field] is { } value) retry[field] = value.DeepClone();
+            if (data["disposition"] is not null) assistant.Remove("retry");
             return;
         }
         if (type.StartsWith("session.text.", StringComparison.Ordinal) || type.StartsWith("session.reasoning.", StringComparison.Ordinal))
@@ -272,7 +337,6 @@ internal sealed class OpenCodeNativeSessionState
                 ["time"] = new JsonObject { ["created"] = created }, ["state"] = new JsonObject { ["status"] = "streaming", ["input"] = "" } };
             content.Add(tool);
         }
-        if (baselineOverlap && Number(tool["time"], "completed") >= created) return;
         var state = (JsonObject)tool["state"]!;
         switch (type)
         {
@@ -284,7 +348,6 @@ internal sealed class OpenCodeNativeSessionState
                 _completeToolInput.Add(tool);
                 break;
             case "session.tool.called":
-                if (baselineOverlap && String(state, "status") is "completed" or "error") break;
                 state["status"] = "running"; state["input"] = data["input"]?.DeepClone(); tool["time"]!["ran"] = created; break;
             case "session.tool.progress": if (String(state, "status") == "running") state["metadata"] = data["metadata"]?.DeepClone(); break;
             case "session.tool.success":
@@ -296,22 +359,22 @@ internal sealed class OpenCodeNativeSessionState
         }
     }
 
-    public IReadOnlyList<OpenCodeMessage> ProjectMessages() => Messages.Values
-        .Where(m => RevertMessageId is null || string.CompareOrdinal(String(m, "id"), RevertMessageId) < 0)
-        .OrderBy(m => Number(m["time"], "created") ?? 0).ThenBy(m => String(m, "id"), StringComparer.Ordinal)
+    public IEnumerable<JsonObject> OrderedMessages() => Messages.Values.OrderBy(m => Number(m, "seq") ?? long.MaxValue);
+
+    public IReadOnlyList<OpenCodeMessage> ProjectMessages() => OrderedMessages()
         .Select(NormalizeMessage).ToArray();
 
     public IReadOnlyList<OpenCodePendingInput> ProjectPendingInputs()
     {
-        var ordered = Messages.Values.OrderBy(message => Number(message["time"], "created") ?? 0).ThenBy(message => String(message, "id"), StringComparer.Ordinal).ToArray();
+        var ordered = OrderedMessages().ToArray();
         var boundary = Array.FindLastIndex(ordered, message => String(message, "type") == "idle");
-        var idleTime = boundary < 0 ? (long?)null : Number(ordered[boundary]["time"], "created");
+        var idleSequence = boundary < 0 ? (long?)null : Number(ordered[boundary], "seq");
         var deliveredInTurn = ordered.Skip(boundary + 1).Any(message => String(message, "type") == "user" && !Inbox.ContainsKey(String(message, "id")!));
         return Inbox.Values.Select(item => new OpenCodePendingInput(String(item, "id")!,
             String(item, "delivery") == "queue" ? OpenCodePromptDelivery.Queue : OpenCodePromptDelivery.Steer,
             String(item, "delivery") == "queue" ? OpenCodePendingInputStatus.Queued
                 : Running ? deliveredInTurn ? OpenCodePendingInputStatus.Steering : OpenCodePendingInputStatus.Starting
-                : idleTime is not null && Number(item["time"], "created") <= idleTime ? OpenCodePendingInputStatus.Stranded : OpenCodePendingInputStatus.Starting,
+                : idleSequence is not null && Number(item, "seq") <= idleSequence ? OpenCodePendingInputStatus.Stranded : OpenCodePendingInputStatus.Starting,
             String(item, "type")!)).ToArray();
     }
 
@@ -333,8 +396,20 @@ internal sealed class OpenCodeNativeSessionState
             foreach (var file in Objects(message["files"])) parts.Add(new OpenCodeFileMessagePart(
                 String(file, "uri") ?? $"data:{String(file, "mime")};base64,{String(file, "data")}", String(file, "mime") ?? "application/octet-stream", String(file, "name")));
         }
-        foreach (var part in Objects(message["content"]))
+        var content = Objects(message["content"]).ToArray();
+        var retries = Objects(message["experimental"]?["retryHistory"]).ToArray();
+        for (var index = 0; index <= content.Length; index++)
         {
+            foreach (var retry in retries.Where(r => Number(r, "contentIndex") == index))
+                parts.Add(new OpenCodeRetryMessagePart(String(retry, "id")!, (int)(Number(retry, "attempt") ?? 1) - 1,
+                    (int?)Number(retry, "budget"), Failure(retry["error"])!,
+                    Number(retry, "at") is { } at ? DateTimeOffset.FromUnixTimeMilliseconds(at) : null,
+                    Number(retry, "started") is { } started ? DateTimeOffset.FromUnixTimeMilliseconds(started) : null,
+                    Enum.TryParse<OpenCodeRetryDisposition>(String(retry, "disposition"), true, out var disposition) ? disposition : null)
+                { RecordedAt = Number(retry, "scheduled") is { } scheduled ? DateTimeOffset.FromUnixTimeMilliseconds(scheduled) : null,
+                    NextAttemptMessageId = String(retry, "nextMessageID") });
+            if (index == content.Length) break;
+            var part = content[index];
             switch (String(part, "type"))
             {
                 case "text": parts.Add(new OpenCodeTextMessagePart(String(part, "text") ?? "", OpenCodeTextFormat.Markdown)); break;
@@ -343,8 +418,6 @@ internal sealed class OpenCodeNativeSessionState
                 case "tool": parts.Add(NormalizeTool(part)); break;
             }
         }
-        if (message["retry"] is { } retry) parts.Add(new OpenCodeRetryMessagePart(id + ":retry", (int)(Number(retry, "attempt") ?? 1), null,
-            Failure(retry["error"])!, Number(retry, "at") is { } at ? DateTimeOffset.FromUnixTimeMilliseconds(at) : null, null, null));
         if (type == "compaction")
         {
             parts.Add(new OpenCodeCompactionMessagePart(String(message, "reason") == "auto", false) { MarkerId = id });
