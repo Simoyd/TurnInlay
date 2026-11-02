@@ -345,6 +345,7 @@ internal sealed class ScriptedNativeProvider : IAsyncDisposable
     public ConcurrentQueue<string> Bodies { get; } = new();
     public Func<string, CancellationToken, Task>? BeforeReply { get; set; }
     public Func<JsonObject, (string? Text, string? Tool, object? Arguments)>? Reply { get; set; }
+    public Func<HttpListenerResponse, string, CancellationToken, Task<bool>>? Respond { get; set; }
     public ScriptedNativeProvider()
     {
         using var port = new TcpListener(IPAddress.Loopback, 0);
@@ -368,6 +369,7 @@ internal sealed class ScriptedNativeProvider : IAsyncDisposable
                     var body = await reader.ReadToEndAsync(_lifetime.Token);
                     Bodies.Enqueue(body);
                     if (BeforeReply is { } beforeReply) await beforeReply(body, _lifetime.Token);
+                    if (Respond is { } respond && await respond(context.Response, body, _lifetime.Token)) continue;
                     using var document = JsonDocument.Parse(body);
                     var streaming = document.RootElement.TryGetProperty("stream", out var stream) && stream.GetBoolean();
                     var text = body.Contains("You MUST use this format for your response", StringComparison.Ordinal)

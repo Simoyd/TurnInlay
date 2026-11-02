@@ -88,16 +88,16 @@ public sealed class NativeProjectionTests
     public void RetryFactsSurviveSettlementAndBaselineReloadAtOriginalContentPosition()
     {
         var state = State(1, NativeWire.Entry(1, NativeWire.Assistant("msg_a", "partial")));
-        var retry = NativeWire.Data("msg_a"); retry["attempt"] = 1; retry["at"] = 2000;
+        var retry = NativeWire.Data("msg_a"); retry["attempt"] = 2; retry["at"] = 2000;
         retry["error"] = NativeWire.Json("""{"type":"provider","message":"retryable","status":503}""");
-        retry["experimental"] = new JsonObject { ["budget"] = 5 };
+        retry["experimental"] = new JsonObject { ["budget"] = 10 };
         state.Apply(NativeWire.Event("session.retry.scheduled", retry, 2));
-        var changed = NativeWire.Data("msg_a"); changed["attempt"] = 1; changed["started"] = 2000;
+        var changed = NativeWire.Data("msg_a"); changed["attempt"] = 2; changed["started"] = 2000;
         changed["disposition"] = "completed"; changed["nextMessageID"] = "msg_next";
         state.Apply(NativeWire.Event("session.retry.changed", changed, 3));
         state.Apply(NativeWire.Event("session.execution.succeeded", NativeWire.Data(), 4, directory: null));
         var fact = Assert.Single(state.ProjectMessages()[0].Parts.OfType<OpenCodeRetryMessagePart>());
-        Assert.Equal(0, fact.Attempt); Assert.Equal(5, fact.MaxRetries);
+        Assert.Equal(1, fact.Attempt); Assert.Equal(10, fact.MaxRetries);
         Assert.Equal(OpenCodeRetryDisposition.Completed, fact.Disposition);
         Assert.Equal("msg_next", fact.NextAttemptMessageId);
         Assert.NotNull(fact.StartedAt);

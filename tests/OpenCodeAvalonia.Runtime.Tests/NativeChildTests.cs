@@ -28,11 +28,11 @@ public sealed class NativeChildTests
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var child = new ChildFixture();
-        var region = NativeWire.Json("""{"id":"msg_compact","seq":10,"created":10,"startID":"msg_parent","startCreated":1,"count":1,"summaryPreview":"summary"}""");
+        var region = NativeWire.Json("""{"id":"msg_compact","seq":10,"created":10,"startID":"msg_parent","startCreated":1,"count":2,"summaryPreview":"summary"}""");
         child.Wire.Transcript = NativeWire.Transcript(10);
         child.Wire.Transcript["regions"]!.AsArray().Add(region.DeepClone());
         child.Wire.SelectedBody = new JsonObject { ["through"] = 10, ["region"] = region,
-            ["entries"] = new JsonArray(NativeWire.Entry(1, child.Message)) };
+            ["entries"] = new JsonArray(NativeWire.Entry(1, child.Message), NativeWire.Entry(10, NativeHistoryTests.Summary("msg_compact"))) };
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var handle = child.Wire.Override!;

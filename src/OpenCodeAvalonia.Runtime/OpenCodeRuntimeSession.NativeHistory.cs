@@ -117,7 +117,8 @@ public sealed partial class OpenCodeRuntimeSession
             {
                 if (!Current() || cancellation.IsCancellationRequested) return;
                 var body = (JsonObject)response["data"]!;
-                if (Descriptor((JsonObject)body["region"]!) != descriptor) throw new InvalidDataException("The canonical region changed during selection.");
+                var canonical = _native.Regions.Single(region => String(region, "id") == descriptor.MarkerId);
+                if (!JsonNode.DeepEquals(body["region"], canonical)) throw new InvalidDataException("The canonical region changed during selection.");
                 _selectedNative = new();
                 _selectedNative.LoadBody(body, SessionId);
                 foreach (var envelope in _selectedEvents!) ApplyToSelected(envelope);
@@ -192,7 +193,12 @@ public sealed partial class OpenCodeRuntimeSession
 
     private void PublishSelectedBody(OpenCodeCompactionRegionDescriptor descriptor)
     {
-        var messages = _selectedNative!.ProjectMessages();
+        // Historical content is copy-only; its terminal failure never authorizes retrying
+        // the active session's last prompt or another archived turn.
+        var messages = _selectedNative!.ProjectMessages().Select(message => message with
+        {
+            AvailableActions = message.AvailableActions & OpenCodeMessageActionAvailability.Copy,
+        }).ToArray();
         var preceding = messages.FirstOrDefault(m => m.Id == descriptor.PrecedingSummaryMessageId);
         var body = messages.Where(m => m.Id != descriptor.PrecedingSummaryMessageId).ToArray();
         SelectedCompactionRegion = new(descriptor, OpenCodeCompactionRegionBodyStatus.Complete, body)

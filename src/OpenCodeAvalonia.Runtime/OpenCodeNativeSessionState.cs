@@ -46,9 +46,34 @@ internal sealed class OpenCodeNativeSessionState
 
     public void LoadTranscript(JsonObject view)
     {
+        // Validate the complete seam before replacing any published state. Dictionary assignment
+        // and OfType must never turn malformed canonical rows into silent deduplication/loss.
+        var through = ReadThrough(view);
+        var regions = RequiredObjects(view["regions"]);
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        var sequences = new HashSet<long>();
+        long lower = -1;
+        string? preceding = null;
+        foreach (var region in regions)
+        {
+            ValidateRegion(region, through);
+            var seq = Number(region, "seq")!.Value;
+            if (!ids.Add(String(region, "id")!) || !sequences.Add(seq) || seq <= lower || String(region, "precedingID") != preceding)
+                throw new InvalidDataException("Invalid native region ordering or identity.");
+            lower = seq; preceding = String(region, "id");
+        }
+        ValidateEntries(view["current"], through, ids, sequences, lower);
+        foreach (var entry in RequiredObjects(view["inbox"]))
+        {
+            var item = entry["item"] as JsonObject ?? throw new InvalidDataException("Native inbox item missing.");
+            ValidateIdentity(entry, item, through, ids, sequences);
+            if (String(item, "sessionID") != String(view["session"], "id")) throw new InvalidDataException("Native inbox session mismatch.");
+        }
+        _ = RequiredObjects(view["todos"]);
+        _ = ReadContextStatus(view["stagedContext"] ?? throw new InvalidDataException("Native staged context status missing."));
         Info = Copy(view["session"]!);
-        Through = Number(view, "through") ?? throw new InvalidDataException("Native transcript sequence missing.");
-        Regions = Objects(view["regions"]).Select(Copy).ToArray();
+        Through = through;
+        Regions = regions.Select(Copy).ToArray();
         Todos = NormalizeTodos(view["todos"]);
         ApplyContextStatus(view["stagedContext"] ?? throw new InvalidDataException("Native staged context status missing."));
         Messages.Clear(); Inbox.Clear(); SettledInbox.Clear(); _completeText.Clear(); _completeToolInput.Clear();
@@ -80,9 +105,68 @@ internal sealed class OpenCodeNativeSessionState
 
     public void LoadBody(JsonObject body, string sessionId)
     {
+        var through = ReadThrough(body);
+        var region = body["region"] as JsonObject ?? throw new InvalidDataException("Native region missing.");
+        ValidateRegion(region, through);
+        var entries = ValidateEntries(body["entries"], through, new(StringComparer.Ordinal), [], -1)
+            .OrderBy(entry => Number(entry, "seq")).ToArray();
+        var preceding = String(region, "precedingID");
+        var offset = preceding is null ? 0 : 1;
+        if (entries.Length != Number(region, "count") + offset
+            || String(entries[offset]["message"], "id") != String(region, "startID")
+            || String(entries[^1]["message"], "id") != String(region, "id")
+            || Number(entries[^1], "seq") != Number(region, "seq")
+            || !CompletedSummary(entries[^1]["message"])
+            || preceding is not null && (String(entries[0]["message"], "id") != preceding || !CompletedSummary(entries[0]["message"])))
+            throw new InvalidDataException("Native region body does not match its canonical descriptor.");
         Info["id"] = sessionId;
-        Through = Number(body, "through") ?? throw new InvalidDataException("Native body sequence missing.");
+        Through = through;
         LoadEntries(body["entries"]);
+    }
+
+    private static bool CompletedSummary(JsonNode? message) => String(message, "type") == "compaction" && String(message, "status") == "completed";
+
+    private static JsonObject[] RequiredObjects(JsonNode? node)
+    {
+        if (node is not JsonArray array || array.Any(item => item is not JsonObject))
+            throw new InvalidDataException("Native transcript requires an array of objects.");
+        return array.Cast<JsonObject>().ToArray();
+    }
+
+    private static long ReadThrough(JsonObject view) => Number(view, "through") is >= 0 and var through
+        ? through : throw new InvalidDataException("Invalid native transcript sequence.");
+
+    private static void ValidateRegion(JsonObject region, long through)
+    {
+        if (string.IsNullOrWhiteSpace(String(region, "id")) || string.IsNullOrWhiteSpace(String(region, "startID"))
+            || Number(region, "seq") is not (>= 0) || Number(region, "seq") > through
+            || Number(region, "count") is not (>= 1 and <= int.MaxValue)
+            || Number(region, "created") is null || Number(region, "startCreated") is null
+            || String(region, "summaryPreview") is not { Length: <= 80 })
+            throw new InvalidDataException("Invalid native region descriptor.");
+        try { _ = Time(region); _ = Time(region, "startCreated"); }
+        catch (ArgumentOutOfRangeException error) { throw new InvalidDataException("Invalid native region timestamp.", error); }
+    }
+
+    private static JsonObject[] ValidateEntries(JsonNode? node, long through, HashSet<string> ids, HashSet<long> sequences, long lower)
+    {
+        var entries = RequiredObjects(node);
+        foreach (var entry in entries)
+        {
+            var message = entry["message"] as JsonObject ?? throw new InvalidDataException("Native message missing.");
+            ValidateIdentity(entry, message, through, ids, sequences);
+            if (Number(entry, "seq") <= lower) throw new InvalidDataException("Native current row overlaps archived history.");
+        }
+        return entries;
+    }
+
+    private static void ValidateIdentity(JsonObject entry, JsonObject message, long through, HashSet<string> ids, HashSet<long> sequences)
+    {
+        if (String(message, "id") is not { Length: > 0 } id || string.IsNullOrWhiteSpace(id)
+            || String(message, "type") is not { Length: > 0 }
+            || Number(entry, "seq") is not (>= 0 and var seq) || seq > through
+            || !ids.Add(id) || !sequences.Add(seq))
+            throw new InvalidDataException("Invalid or duplicate native transcript identity/sequence.");
     }
 
     private void MarkBaselineText()
