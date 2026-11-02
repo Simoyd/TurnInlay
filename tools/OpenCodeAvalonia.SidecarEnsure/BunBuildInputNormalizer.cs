@@ -451,6 +451,13 @@ internal static partial class BunBuildInputNormalizer
             return false;
         }
 
+        // Native CLI catalogs alias TypeScript packages to exact registry versions.
+        // These are not Git requests and need no rewriting; frozen Bun install owns resolution.
+        if (value.StartsWith("npm:", StringComparison.Ordinal))
+        {
+            return PinnedNpmAliasRegex().IsMatch(value);
+        }
+
         if (value.StartsWith("workspace:", StringComparison.Ordinal) ||
             value.StartsWith("file:", StringComparison.Ordinal) ||
             value.StartsWith("link:", StringComparison.Ordinal) ||
@@ -952,6 +959,9 @@ internal static partial class BunBuildInputNormalizer
 
     [GeneratedRegex("^(?:@[A-Za-z0-9._-]+/)?[A-Za-z0-9._-]+$", RegexOptions.CultureInvariant)]
     private static partial Regex PackageNameRegex();
+
+    [GeneratedRegex(@"\Anpm:(?:@[A-Za-z0-9._-]+/)?[A-Za-z0-9._-]+@[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?(?:\+[A-Za-z0-9.-]+)?\z", RegexOptions.CultureInvariant)]
+    private static partial Regex PinnedNpmAliasRegex();
 
     private enum RequestKind { Unrelated, Canonical, Catalog, Unsupported }
 
