@@ -2219,8 +2219,13 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Assert.Contains("ResolveWslExe", helper, StringComparison.Ordinal);
         Assert.Contains("verified WSL launch context", helper, StringComparison.Ordinal);
         Assert.Contains("ValidateResolvedManagedWslDistro(resolved.Distro)", helper, StringComparison.Ordinal);
-        Assert.Contains("ApplyWslHostEnvironmentAllowlist(startInfo)", helper, StringComparison.Ordinal);
-        Assert.Contains("VerifiedSidecarLaunchTicket.Create", helper, StringComparison.Ordinal);
+        Assert.Contains("ApplyWslLaunchEnvironment(startInfo, launch.Credentials!)", helper, StringComparison.Ordinal);
+        Assert.Contains("launch.LaunchTicketFactory!()", helper, StringComparison.Ordinal);
+        Assert.Contains("OpenCodeServerProcess.StartAsync(launch", helper, StringComparison.Ordinal);
+        Assert.Contains("launch.StartInfo.ArgumentList.Add(\"--stdio\")", helper, StringComparison.Ordinal);
+        Assert.Contains("launch.StartInfo.RedirectStandardInput = true", helper, StringComparison.Ordinal);
+        Assert.Contains("export OPENCODE_PASSWORD=\"$owned_password\"", helper, StringComparison.Ordinal);
+        Assert.Contains("\"$sidecar\" --server \"$endpoint\"", helper, StringComparison.Ordinal);
         Assert.Contains("StartInteractive(startInfo, ticket)", helper, StringComparison.Ordinal);
         Assert.DoesNotContain("resolve-current", helper, StringComparison.Ordinal);
         Assert.DoesNotContain("resolve-managed-wsl", helper, StringComparison.Ordinal);
@@ -2243,7 +2248,7 @@ public sealed class SidecarEnsureManagedWslPackageTests : IDisposable
         Assert.DoesNotContain("exec \"$sidecar\" \"$@\"", helper, StringComparison.Ordinal);
         Assert.DoesNotContain("Start-Process", helper, StringComparison.OrdinalIgnoreCase);
         AssertScriptOrder(helper, "ValidateResolvedManagedWslDistro(resolved.Distro)", "var wslExe = ResolveWslExe()");
-        AssertScriptOrder(helper, "ApplyWslHostEnvironmentAllowlist(startInfo)", "startInfo.ArgumentList.Add(\"--distribution\")");
+        AssertScriptOrder(helper, "ApplyWslLaunchEnvironment(startInfo, launch.Credentials!)", "startInfo.ArgumentList.Add(\"--distribution\")");
 
         AssertScriptOrder(
             devScript,

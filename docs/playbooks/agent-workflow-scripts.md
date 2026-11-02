@@ -188,11 +188,15 @@ Launcher defaults:
 
 - no arguments opens the OpenCode TUI for provider setup while preserving the normal user/tool environment;
 - raw OpenCode CLI arguments require the explicit PowerShell `-Cli` switch;
-- `serve`, `--print-logs`, managed WSL runner readiness markers, redirected runtime process IO, `start /wait`, official sidecars, old caches, and ambient `PATH` OpenCode executables are not launcher execution paths;
+- the helper owns a verified authenticated foreground server, waits for Runtime's authenticated readiness, then launches a separately verified client with native `--server`; current-RID uses `serve --stdio` and a retained stdin lease, managed WSL uses Runtime's fd-3 runner. Client exit disposes the server; owner loss closes its liveness lease. No native background service or `--standalone` self-spawn is used;
+- raw client arguments cannot override `--server`, `--standalone`, `--service` or `--stdio`; custom `--header`/`-H` arguments and authority-changing API paths are rejected. Reserved control words (`serve`, `service`, `upgrade`, `update`, `uninstall`, `attach`, `pair`, `web`) are rejected anywhere in passthrough tokens, including after global flags. This intentionally fails clearly rather than implementing another native CLI parser;
+- official sidecars, old caches, ambient `PATH` OpenCode executables and `start /wait` are not launch paths;
 - Windows source-dev state is `%LOCALAPPDATA%/OpenCodeAvalonia/source-dev/sidecar-state/`; Windows package state is `%LOCALAPPDATA%/OpenCodeAvalonia/<installId>/sidecar-state/`;
 - WSL state uses the same logical label but a separate native Linux store: `$HOME/.local/state/opencodeavalonia/<label>/sidecar-state/` inside the selected Ubuntu WSL distro;
 - Windows and WSL credentials/config are profile-label aligned but physically separate; launchers do not copy credentials between stores;
-- launchers set only `OPENCODE_AVALONIA_ENVIRONMENT_ROOT` and `OPENCODE_DISABLE_AUTOUPDATE=1` for OpenCode-owned state isolation, scrub unsupported legacy OpenCode state/control variables while preserving provider/user variables, and verify each WSL mutable child root is native/non-DrvFs before exec.
+- launchers set `OPENCODE_AVALONIA_ENVIRONMENT_ROOT`, `OPENCODE_DISABLE_AUTOUPDATE=1` and an internal per-owner `OPENCODE_PASSWORD`; the foreground server uses PureMode (builtins retained, external plugin discovery excluded). They scrub unsupported inherited OpenCode controls while preserving provider/user variables, and verify each WSL mutable child root is native/non-DrvFs before exec. Passwords are never command-line arguments or launcher diagnostics.
+
+Operator-owned Windows-native examples after staging: `opencode-dev-windows.cmd` (default setup TUI), `opencode-dev-windows.cmd -Cli auth list --format json`, and `opencode-dev-wsl.cmd -Distro Ubuntu -Cli api GET /api/info`. Package counterparts retain the install-label profile. These commands are not authorization for a WSL agent to invoke Windows interop. Noninteractive Linux synthetic-profile proof uses the same `launch-current` helper with `api GET /api/info` and `auth list --format json`; it does not certify Windows launch, TUI or real provider login.
 
 Close DebugHost/Zellij SampleHost before running provider setup for the same profile unless a future task adds a real same-profile lock. Provider setup mutates auth/config/DB state and requires operator-owned credentials; report it as manual validation when not explicitly run.
 

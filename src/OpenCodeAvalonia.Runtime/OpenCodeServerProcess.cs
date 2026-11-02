@@ -60,12 +60,13 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
 
     internal static async Task<OpenCodeSidecarLaunch> CreateLaunchAsync(
         OpenCodeSidecarLeaseRequest request,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? runtimeAssetRoot = null)
     {
         request = OpenCodeSidecarConnectionSecurity.NormalizeBuiltInRequest(request);
         if (request.AcquisitionKind == OpenCodeRuntimeAcquisitionKind.ManagedWsl)
         {
-            return await CreateManagedWslLaunchAsync(request, cancellationToken).ConfigureAwait(false);
+            return await CreateManagedWslLaunchAsync(request, cancellationToken, runtimeAssetRoot).ConfigureAwait(false);
         }
 
         var credentials = OpenCodeSidecarConnectionCredentials.Generate();
@@ -73,7 +74,9 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var supportedSidecar = await OpenCodeRuntimeSidecarResolver.ResolveAsync(request.SidecarEnvironmentRoot, cancellationToken).ConfigureAwait(false);
+            var supportedSidecar = runtimeAssetRoot is null
+                ? await OpenCodeRuntimeSidecarResolver.ResolveAsync(request.SidecarEnvironmentRoot, cancellationToken).ConfigureAwait(false)
+                : await OpenCodeRuntimeSidecarResolver.ResolveFromRootAsync(runtimeAssetRoot, request.SidecarEnvironmentRoot, cancellationToken).ConfigureAwait(false);
             var supportedLaunch = CreateBinaryLaunch(
                 supportedSidecar.ExecutablePath,
                 supportedSidecar.Description,
@@ -204,7 +207,8 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
 
     private static async Task<OpenCodeSidecarLaunch> CreateManagedWslLaunchAsync(
         OpenCodeSidecarLeaseRequest request,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? runtimeAssetRoot)
     {
         var launchRequest = ResolveManagedWslPortIfNeeded(request);
         if (launchRequest.ManagedWslStateScope is null)
@@ -214,10 +218,12 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         }
 
         var credentials = OpenCodeSidecarConnectionCredentials.Generate();
-        var resolved = await OpenCodeRuntimeSidecarResolver.ResolveManagedWslAsync(
-            request.TargetAuthority,
-            launchRequest.ManagedWslStateScope,
-            cancellationToken).ConfigureAwait(false);
+        var resolved = runtimeAssetRoot is null
+            ? await OpenCodeRuntimeSidecarResolver.ResolveManagedWslAsync(
+                request.TargetAuthority, launchRequest.ManagedWslStateScope, cancellationToken).ConfigureAwait(false)
+            : await OpenCodeRuntimeSidecarResolver.ResolveManagedWslAsync(
+                request.TargetAuthority, runtimeAssetRoot, OpenCodeManagedWslProcessCommandRunner.Shared,
+                requireWindowsHost: true, launchRequest.ManagedWslStateScope, cancellationToken).ConfigureAwait(false);
         var launch = CreateManagedWslRunnerLaunch(
             resolved.Distro,
             resolved.LinuxExecutablePath,
@@ -335,7 +341,7 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
                 }
             }
 
-            if (TryReadEndpointFromStartupLine(line, managedWslRunnerLaunch, out var endpoint))
+            if (TryReadEndpointFromStartupLine(line, managedWslRunnerLaunch, out var endpoint, startInfo.ArgumentList.Contains("--stdio")))
             {
                 ready.TrySetResult(endpoint);
             }
@@ -396,7 +402,7 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         return new OpenCodeServerProcess(process, endpoint);
     }
 
-    internal static bool TryReadEndpointFromStartupLine(string? line, bool managedWslRunnerLaunch, out Uri endpoint)
+    internal static bool TryReadEndpointFromStartupLine(string? line, bool managedWslRunnerLaunch, out Uri endpoint, bool nativeStdio = false)
     {
         endpoint = null!;
         if (string.IsNullOrWhiteSpace(line))
@@ -407,6 +413,22 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         if (managedWslRunnerLaunch)
         {
             return OpenCodeManagedWslRunnerSupervisor.TryParseReadiness(line, out endpoint);
+        }
+
+        if (nativeStdio)
+        {
+            try
+            {
+                using var document = JsonDocument.Parse(line);
+                return document.RootElement.ValueKind == JsonValueKind.Object
+                    && document.RootElement.TryGetProperty("url", out var url)
+                    && url.ValueKind == JsonValueKind.String
+                    && Uri.TryCreate(url.GetString(), UriKind.Absolute, out endpoint!);
+            }
+            catch (JsonException)
+            {
+                return false;
+            }
         }
 
         const string marker = "server listening on ";
