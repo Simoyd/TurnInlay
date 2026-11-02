@@ -116,7 +116,7 @@ public sealed partial class NativeArtifactTests
                 RestoreLatestAutosaveOnStart = false, PureMode = true,
             });
             await session.InitializeAsync(deadline.Token);
-            Assert.Empty(session.Messages);
+            Assert.Equal("second full summary", Assert.Single(Texts(session.Messages)));
             Assert.Equal(2, session.TranscriptBaseline.Regions.Count);
             var a = session.TranscriptBaseline.Regions[0]; var b = session.TranscriptBaseline.Regions[1];
             Assert.Equal(summaryPrefix + "...", a.SummaryPreview);

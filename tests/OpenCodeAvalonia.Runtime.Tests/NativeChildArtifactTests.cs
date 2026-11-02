@@ -135,6 +135,8 @@ public sealed partial class NativeArtifactTests
                 });
                 await attachedChild.InitializeAsync(deadline.Token);
                 Assert.Equal(reply, Assert.Single(attachedChild.ApprovalHistory).Reply);
+                if (reply == OpenCodeApprovalReply.Always)
+                    await AssertGrantDoesNotInheritAsync(client, attachedChild.SessionId, "shell", "printf native-child-permission", deadline.Token);
             }
             var parentInfo = (await client.GetFromJsonAsync<JsonObject>($"/api/session/{session.SessionId}", deadline.Token))!["data"]!;
             Assert.DoesNotContain(parentInfo["permissions"]?.AsArray() ?? [], rule => rule?["effect"]?.ToString() == "allow" && rule?["action"]?.ToString() == "shell");

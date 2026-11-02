@@ -273,7 +273,8 @@ public sealed partial class OpenCodeRuntimeSession
             JsonArray rules;
             lock (_sync) rules = _native.Info["permissions"]?.DeepClone() as JsonArray ?? new();
             var resources = request["save"] as JsonArray ?? request["resources"] as JsonArray ?? new();
-            foreach (var resource in resources) rules.Add(new JsonObject { ["action"] = String(request, "action"), ["resource"] = resource?.DeepClone(), ["effect"] = "allow" });
+            foreach (var resource in resources) rules.Add(new JsonObject { ["action"] = String(request, "action"), ["resource"] = resource?.DeepClone(), ["effect"] = "allow",
+                ["experimental"] = new JsonObject { ["inherit"] = false } });
             await RequestAsync(HttpMethod.Patch, SessionPath(), new JsonObject { ["permissions"] = rules.DeepClone() }, token).ConfigureAwait(false);
             lock (_sync) _native.Info["permissions"] = rules;
             lock (_sync) if (!ReferenceEquals(request, _native.Permissions.GetValueOrDefault(decision.RequestId)))

@@ -1605,7 +1605,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
                 summary.ResetVolatileState();
                 summary.RestoreExpansionState(false, false);
             }
-            else summary.ApplySelectedRegion(history.SelectedCompactionRegion);
+            else summary.ApplySelectedRegion(history.SelectedCompactionRegion, history.TranscriptBaseline);
         }
     }
 

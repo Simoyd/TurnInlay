@@ -29,7 +29,7 @@ public sealed class NativeDirectInteractionTests
             var patch = Assert.Single(rules);
             Assert.Equal("/api/session/ses_fixture", patch.Path);
             Assert.Equal("PATCH", patch.Method);
-            Assert.True(JsonNode.DeepEquals(NativeWire.Json("""{"action":"shell","resource":"git *","effect":"allow"}"""), patch.Body!["permissions"]![0]));
+            Assert.True(JsonNode.DeepEquals(NativeWire.Json("""{"action":"shell","resource":"git *","effect":"allow","experimental":{"inherit":false}}"""), patch.Body!["permissions"]![0]));
         }
         else Assert.Empty(rules);
         Assert.DoesNotContain(fixture.Requests, r => r.Path == "/api/permission");

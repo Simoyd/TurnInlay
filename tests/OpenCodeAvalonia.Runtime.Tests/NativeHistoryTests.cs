@@ -5,13 +5,39 @@ namespace OpenCodeAvalonia.Runtime.Tests;
 public sealed class NativeHistoryTests
 {
     [Theory]
+    [InlineData("missing")]
+    [InlineData("identity")]
+    [InlineData("sequence")]
+    [InlineData("incomplete")]
+    [InlineData("duplicate")]
+    [InlineData("older")]
+    public void CurrentSummaryMustMatchLatestCanonicalBoundaryExactly(string defect)
+    {
+        var view = NativeWire.Transcript(30, NativeWire.Entry(10, Summary("msg_compact")));
+        view["regions"] = new JsonArray(Region());
+        var current = view["current"]!.AsArray();
+        switch (defect)
+        {
+            case "missing": current.Clear(); break;
+            case "identity": current[0]!["message"]!["id"] = "msg_foreign"; break;
+            case "sequence": current[0]!["seq"] = 11; break;
+            case "incomplete": current[0]!["message"]!["status"] = "running"; break;
+            case "duplicate": current.Add(current[0]!.DeepClone()); break;
+            case "older": current.Add(NativeWire.Entry(9, NativeWire.Assistant("msg_old", "archived"))); break;
+        }
+        var state = new OpenCodeNativeSessionState();
+        Assert.Throws<InvalidDataException>(() => state.LoadTranscript(view));
+        Assert.Empty(state.Messages); Assert.Empty(state.Regions);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task CompactionBoundaryDuringBaselinePublishesOnlyCoherentCurrentAndCatalog(bool baselineCoversBoundary)
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var fixture = new NativeSessionFixture();
-        var authoritative = NativeWire.Transcript(20);
+        var authoritative = NativeWire.Transcript(20, NativeWire.Entry(10, Summary("msg_compact")));
         authoritative["regions"]!.AsArray().Add(Region());
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -35,7 +61,7 @@ public sealed class NativeHistoryTests
         }, 10), deadline.Token);
         Assert.Empty(session.Messages);
         release.TrySetResult(); await initialize;
-        Assert.Empty(session.Messages);
+        Assert.Equal("full summary", Assert.Single(NativeArtifactTests.Texts(session.Messages)));
         Assert.Single(session.TranscriptBaseline.Regions);
         Assert.Equal(baselineCoversBoundary ? 1 : 2, reads);
         Assert.DoesNotContain(fixture.Requests, r => r.Path.Contains("/transcript/"));
@@ -80,7 +106,7 @@ public sealed class NativeHistoryTests
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var fixture = new NativeSessionFixture();
         var region = Region();
-        fixture.Transcript = NativeWire.Transcript(30); fixture.Transcript["regions"]!.AsArray().Add(region.DeepClone());
+        fixture.Transcript = NativeWire.Transcript(30, NativeWire.Entry(10, Summary("msg_compact"))); fixture.Transcript["regions"]!.AsArray().Add(region.DeepClone());
         var message = NativeWire.Assistant("msg_old", "old text");
         message["content"]!.AsArray().Add(NativeWire.Json("""{"type":"tool","id":"call_old","name":"shell","time":{"created":1},"state":{"status":"completed","input":{},"content":[{"type":"text","text":"baseline tool"}]}}"""));
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -99,7 +125,7 @@ public sealed class NativeHistoryTests
         data["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = "late tool" });
         await UntilEvent(session, fixture, NativeWire.Event("session.tool.success", data, sequence), deadline.Token);
         release.TrySetResult(); await selected;
-        Assert.Empty(session.Messages);
+        Assert.Equal("msg_compact", Assert.Single(session.Messages).Id);
         Assert.Equal(expected, Assert.Single(session.SelectedCompactionRegion.Messages.SelectMany(m => m.Parts.OfType<OpenCodeToolMessagePart>())).Summary);
     }
 
@@ -109,7 +135,7 @@ public sealed class NativeHistoryTests
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var fixture = new NativeSessionFixture();
         var region = Region();
-        var full = NativeWire.Transcript(30, NativeWire.Entry(20, NativeWire.Assistant("msg_current", "current")));
+        var full = NativeWire.Transcript(30, NativeWire.Entry(10, Summary("msg_compact")), NativeWire.Entry(20, NativeWire.Assistant("msg_current", "current")));
         full["regions"]!.AsArray().Add(region.DeepClone()); fixture.Transcript = full;
         fixture.SelectedBody = Body(region, NativeWire.Entry(1, NativeWire.Assistant("msg_old", "old")), NativeWire.Entry(10, Summary("msg_compact")));
         await using var session = fixture.Session(); await session.InitializeAsync(deadline.Token);
@@ -126,7 +152,7 @@ public sealed class NativeHistoryTests
         Assert.Empty(session.PhysicallyRetiredTranscriptOwnerIds);
         fixture.Transcript = (JsonObject)full.DeepClone(); fixture.Transcript["through"] = 33;
         await UntilEvent(session, fixture, NativeWire.Event("session.revert.cleared", NativeWire.Data(), 33), deadline.Token);
-        Assert.Equal("msg_current", Assert.Single(session.Messages).Id);
+        Assert.Equal(new[] { "msg_compact", "msg_current" }, session.Messages.Select(m => m.Id));
         Assert.Empty(session.PhysicallyRetiredTranscriptOwnerIds);
         await session.SelectCompactionRegionAsync(Assert.Single(session.TranscriptBaseline.Regions), deadline.Token);
         await Stage(34);
@@ -212,7 +238,7 @@ public sealed class NativeHistoryTests
     {
         using var fixture = new NativeSessionFixture();
         var region = Region();
-        fixture.Transcript = NativeWire.Transcript(30);
+        fixture.Transcript = NativeWire.Transcript(30, NativeWire.Entry(10, Summary("msg_compact")));
         fixture.Transcript["regions"]!.AsArray().Add(region.DeepClone());
         fixture.SelectedBody = Body(region, NativeWire.Entry(1, NativeWire.Assistant("msg_old", "archived")), NativeWire.Entry(10, Summary("msg_compact")));
         var entries = fixture.SelectedBody["entries"]!.AsArray();
@@ -232,7 +258,7 @@ public sealed class NativeHistoryTests
         await session.SelectCompactionRegionAsync(Assert.Single(session.TranscriptBaseline.Regions));
         Assert.Equal(OpenCodeCompactionRegionBodyStatus.Error, session.SelectedCompactionRegion.Status);
         Assert.Empty(session.SelectedCompactionRegion.Messages);
-        Assert.Empty(session.Messages);
+        Assert.Equal("msg_compact", Assert.Single(session.Messages).Id);
     }
 
     [Theory]
@@ -247,7 +273,7 @@ public sealed class NativeHistoryTests
         using var fixture = new NativeSessionFixture();
         var a = Region();
         var b = Region("msg_second", 20, "msg_next"); b["precedingID"] = "msg_compact";
-        fixture.Transcript = NativeWire.Transcript(30);
+        fixture.Transcript = NativeWire.Transcript(30, NativeWire.Entry(20, Summary("msg_second", "second summary")));
         fixture.Transcript["regions"] = new JsonArray(a.DeepClone(), b.DeepClone());
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -290,6 +316,7 @@ public sealed class NativeHistoryTests
             Assert.All(session.SelectedCompactionRegion.Messages, m => Assert.Equal(OpenCodeMessageActionAvailability.Copy, m.AvailableActions));
         }
         else Assert.Equal(OpenCodeCompactionRegionBodyStatus.None, session.SelectedCompactionRegion.Status);
-        Assert.Empty(session.Messages);
+        if (operation == "reset") Assert.Empty(session.Messages);
+        else Assert.Equal("msg_second", Assert.Single(session.Messages).Id);
     }
 }

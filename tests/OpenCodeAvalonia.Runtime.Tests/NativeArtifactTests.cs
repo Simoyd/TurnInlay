@@ -38,7 +38,8 @@ public sealed partial class NativeArtifactTests
                 Assert.True(response.IsSuccessStatusCode, $"Native fixture request failed: {method} {route} ({(int)response.StatusCode})");
                 return response.StatusCode == HttpStatusCode.NoContent ? null : JsonNode.Parse(await response.Content.ReadAsStringAsync(deadline.Token));
             }
-            await Send(HttpMethod.Patch, path, new { permissions = new[] { new { action = "fixture_action", resource = "*", effect = "ask" } } });
+            await Send(HttpMethod.Patch, path, new { permissions = new[] { new { action = "fixture_action", resource = "*", effect = "ask" },
+                new { action = "fixture_host_policy", resource = "*", effect = "allow" } } });
             foreach (var reply in new[] { OpenCodeApprovalReply.Once, OpenCodeApprovalReply.Reject, OpenCodeApprovalReply.Always })
             {
                 var id = "per_" + reply.ToString().ToLowerInvariant();
@@ -75,6 +76,15 @@ public sealed partial class NativeArtifactTests
                 Assert.Null(session.PendingQuestion);
             }
             await session.AppendVisibleContextAsync(new("source for actions"), deadline.Token);
+            await using (var attached = new OpenCodeRuntimeSession(new()
+            {
+                WorkspacePath = workspace, PrivateSidecarStateRoot = profile, ExistingSessionId = session.SessionId,
+                RestoreLatestAutosaveOnStart = false, PureMode = true,
+            }))
+            {
+                await attached.InitializeAsync(deadline.Token);
+                await AssertGrantDoesNotInheritAsync(client, attached.SessionId, "fixture_action", "fixture-resource", deadline.Token, true);
+            }
             var source = session.Messages.Single(message => message.Role == OpenCodeMessageRole.User).Id;
             var fork = await session.ExecuteRuntimeActionAsync(new OpenCodeRuntimeActionInvocation(OpenCodeRuntimeActionKind.Fork) { SourceMessageId = source }, deadline.Token);
             Assert.NotNull(fork.SessionReference);
@@ -180,6 +190,43 @@ public sealed partial class NativeArtifactTests
         finally { release.TrySetResult(); Directory.Delete(root, recursive: true); }
     }
 
+    private static async Task AssertGrantDoesNotInheritAsync(HttpClient client, string owner, string action, string resource,
+        CancellationToken token, bool hostPolicy = false)
+    {
+        async Task<JsonNode> Post(string path, object body)
+        {
+            using var response = await client.PostAsJsonAsync(path, body, token);
+            Assert.True(response.IsSuccessStatusCode, $"Permission inheritance fixture failed: {path} ({(int)response.StatusCode})");
+            return (await response.Content.ReadFromJsonAsync<JsonObject>(token))!["data"]!;
+        }
+        async Task Check(string id, string expected, string permission, string target)
+        {
+            var request = "per_" + Guid.NewGuid().ToString("N");
+            var result = await Post($"/api/session/{id}/permission", new { id = request, action = permission, resources = new[] { target } });
+            Assert.Equal(expected, result["effect"]!.GetValue<string>());
+            if (expected == "ask")
+            {
+                using var reply = await client.PostAsJsonAsync($"/api/session/{id}/permission/{request}/reply", new { decision = "reject" }, token);
+                Assert.True(reply.IsSuccessStatusCode);
+            }
+        }
+        var info = (await client.GetFromJsonAsync<JsonObject>($"/api/session/{owner}", token))!["data"]!;
+        var grant = Assert.Single(info["permissions"]!.AsArray(), rule => rule?["action"]?.ToString() == action && rule?["effect"]?.ToString() == "allow");
+        Assert.False(grant!["experimental"]!["inherit"]!.GetValue<bool>());
+        await Check(owner, "allow", action, resource);
+        var childBody = new JsonObject { ["parentID"] = owner };
+        if (info["agent"] is { } agent) childBody["agent"] = agent.DeepClone();
+        var child = await Post("/api/session", childBody);
+        var fork = await Post($"/api/session/{owner}/fork", new { });
+        foreach (var derived in new[] { child, fork })
+        {
+            var id = derived["id"]!.GetValue<string>();
+            await Check(id, "ask", action, resource);
+            if (hostPolicy) await Check(id, "allow", "fixture_host_policy", "host-resource");
+        }
+        await Check(owner, "allow", action, resource);
+    }
+
     private sealed class RecordingLeaseProvider : IOpenCodeSidecarLeaseProvider
     {
         public List<OpenCodeSidecarLease> Leases { get; } = [];
@@ -268,6 +315,9 @@ public sealed partial class NativeArtifactTests
 
             await UntilAsync(session, () => session.State == OpenCodeSessionState.Ready && session.TranscriptBaseline.Regions.Count > 0,
                 async () => await session.ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Compact, deadline.Token), deadline.Token);
+            var firstSummary = Assert.Single(session.Messages.Where(m => m.Metadata.IsSummaryMessage));
+            Assert.Equal(Assert.Single(session.TranscriptBaseline.Regions).SummaryMessageId, firstSummary.Id);
+            Assert.NotEmpty(Texts([firstSummary]));
             var owner = new object();
             session.AttachTranscriptPresentation(owner);
             Assert.Throws<InvalidOperationException>(() => session.AttachTranscriptPresentation(new object()));
@@ -279,6 +329,22 @@ public sealed partial class NativeArtifactTests
             session.DetachTranscriptPresentation(owner);
             await session.DrainPresentationAsync(deadline.Token);
             Assert.Empty(session.SelectedCompactionRegion.Messages);
+
+            await UntilAsync(session, () => session.State == OpenCodeSessionState.Ready && session.TranscriptBaseline.Regions.Count == 2,
+                () => session.ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Compact, deadline.Token), deadline.Token);
+            var latestSummary = Assert.Single(session.Messages.Where(m => m.Metadata.IsSummaryMessage));
+            Assert.NotEqual(firstSummary.Id, latestSummary.Id);
+            Assert.Equal(session.TranscriptBaseline.Regions[1].SummaryMessageId, latestSummary.Id);
+            session.AttachTranscriptPresentation(owner);
+            await session.SelectCompactionRegionAsync(session.TranscriptBaseline.Regions[1], deadline.Token);
+            Assert.Equal(firstSummary.Id, session.SelectedCompactionRegion.PrecedingSummaryRow!.Message.Id);
+            Assert.Equal(Texts([latestSummary]), Texts(session.SelectedCompactionRegion.Messages.Where(m => m.Id == latestSummary.Id)));
+            await session.SelectCompactionRegionAsync(session.TranscriptBaseline.Regions[0], deadline.Token);
+            Assert.Null(session.SelectedCompactionRegion.PrecedingSummaryRow);
+            Assert.Single(session.SelectedCompactionRegion.Messages.Where(m => m.Id == firstSummary.Id));
+            await session.SelectCompactionRegionAsync(null, deadline.Token);
+            Assert.Equal(latestSummary.Id, Assert.Single(session.Messages.Where(m => m.Metadata.IsSummaryMessage)).Id);
+            session.DetachTranscriptPresentation(owner);
 
             // A second provider attempt must not receive the consumed private item again.
             var requests = provider.Bodies.Count;
@@ -297,6 +363,14 @@ public sealed partial class NativeArtifactTests
             Assert.Equal(session.SessionId, attached.SessionId);
             Assert.Contains("second native fixture prompt", Texts(attached.Messages));
             Assert.Equal(session.TranscriptBaseline.Regions, attached.TranscriptBaseline.Regions);
+            Assert.Equal(Texts([latestSummary]), Texts(attached.Messages.Where(m => m.Id == latestSummary.Id)));
+            var currentPrompt = attached.Messages.Single(m => m.Role == OpenCodeMessageRole.User).Id;
+            await UntilAsync(attached, () => attached.Messages.All(m => m.Id != currentPrompt),
+                () => attached.ExecuteRuntimeActionAsync(new OpenCodeRuntimeActionInvocation(OpenCodeRuntimeActionKind.Undo) { SourceMessageId = currentPrompt }, deadline.Token), deadline.Token);
+            Assert.Equal(latestSummary.Id, Assert.Single(attached.Messages.Where(m => m.Metadata.IsSummaryMessage)).Id);
+            await UntilAsync(attached, () => attached.Messages.Any(m => m.Id == currentPrompt),
+                () => attached.ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Redo, deadline.Token), deadline.Token);
+            Assert.Single(attached.Messages.Where(m => m.Id == latestSummary.Id));
         }
         finally { Directory.Delete(root, recursive: true); }
     }

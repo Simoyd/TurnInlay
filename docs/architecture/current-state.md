@@ -22,7 +22,7 @@ This is a contributor mechanism dashboard, not public product-readiness evidence
 
 ## Native 2.2.5 Implementation
 
-Selected custom source: `4135e9875c8d4cd40ea7c6cba119a52766f0f22e`, stamped `2.2.5-avalonia.dev`. Parent product candidate: `eddce376a7ca06d04ade4f764106c67de15e0352`, `ai/sidecar-225`. Official 2.2.5 is `9bbb8ce18c80f099e0e448775f59d965ead40a21`; the real ordered baseline merge and additive custom lineage are retained.
+Selected custom source: `7a697428509e01b6d1d1c3a2cf20ab9029ac39b5`, stamped `2.2.5-avalonia.dev`, on parent branch `ai/sidecar-225`. This targeted repair candidate follows `ff8ebc273e30ab64cdf5cfca96db254fbe2ef5e0`; current-RID artifact reproof is pending. Official 2.2.5 is `9bbb8ce18c80f099e0e448775f59d965ead40a21`; the real ordered baseline merge and additive custom lineage are retained.
 
 - Native `/api/session` uses preallocated durable inbox IDs with steer/queue delivery, ID-specific cancellation and native interrupt. Lazy startup and `/new` retain the initialized shared transport without creating an empty conversation; `/new` does not delete the old native session or its rules.
 - One manager-owned `/api/event` stream per compatible built-in process feeds isolated session consumers. Located events require matching location and session; process-native locationless execution facts require an exact attached/related-child session, never a workspace wildcard. Subscribe-before-baseline uses existing native sequence/watermark facts, not replay. Advanced external transient recovery reconnects on the same route after one second and reloads an authoritative baseline with writes closed; built-in/managed terminal failures remain fail-closed.
@@ -36,7 +36,7 @@ Selected custom source: `4135e9875c8d4cd40ea7c6cba119a52766f0f22e`, stamped `2.2
 
 ## Current Proof And Limits
 
-Primary-run proof on the product candidate above: solution build **passed** (zero warnings/errors); canonical fast **passed** 2,166 with four existing Windows-only skips; all-slow **passed** 43/43 (Runtime 22 + Controls 21), including 16 native artifact cases and large-event checks. Both samples stage identical `linux-x64` native executables, SHA-256 `7f1f7904957b2002cb00ed43e1bbdf4f39b04c006c0be788728496a13a253d8d`.
+Primary-run proof on the preceding product candidate `eddce376a7ca06d04ade4f764106c67de15e0352` / upstream `4135e9875c`: solution build **passed** (zero warnings/errors); canonical fast **passed** 2,166 with four existing Windows-only skips; all-slow **passed** 43/43 (Runtime 22 + Controls 21), including 16 native artifact cases and large-event checks. Both samples staged identical `linux-x64` native executables, SHA-256 `7f1f7904957b2002cb00ed43e1bbdf4f39b04c006c0be788728496a13a253d8d`. These earlier results do not prove the targeted repairs; [their validation record](2026-11-01-sidecar-validation-history.md#targeted-native-session-review-repairs--2026-11-02) tracks current falsifiers and reproof.
 
 Upstream `bun run check` **passed** lint/SDK docs and 35/35 typecheck tasks, with warnings. Core create/prompt/migration **passed** 133/133 plus two adjacent identity cases after fixture-ancestry isolation; the original failures and failed ceiling attempt remain recorded. Native retry TestClock policy **passed** 2/2; live representative recovery/cancel/nonretryable persistence/reattach/recall passed, but ten live backoffs/exhaustion were **not run**.
 

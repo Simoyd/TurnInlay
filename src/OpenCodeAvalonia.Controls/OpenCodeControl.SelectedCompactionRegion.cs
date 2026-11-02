@@ -50,7 +50,7 @@ public partial class OpenCodeControl
             {
                 if (IsCurrentTranscriptPresentationLifetime(presentationLifetime))
                 {
-                    summary.ApplySelectedRegion(history.SelectedCompactionRegion);
+                    summary.ApplySelectedRegion(history.SelectedCompactionRegion, history.TranscriptBaseline);
                 }
             }, DispatcherPriority.Background);
             await selection.ConfigureAwait(false);
@@ -58,7 +58,7 @@ public partial class OpenCodeControl
             {
                 if (IsCurrentTranscriptPresentationLifetime(presentationLifetime))
                 {
-                    summary.ApplySelectedRegion(history.SelectedCompactionRegion);
+                    summary.ApplySelectedRegion(history.SelectedCompactionRegion, history.TranscriptBaseline);
                 }
             }, DispatcherPriority.Background);
         }

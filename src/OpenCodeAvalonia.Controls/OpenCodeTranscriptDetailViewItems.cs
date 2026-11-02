@@ -173,7 +173,7 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
 
     public string AutomationHelpText => "Press Enter or Space to toggle compacted transcript details.";
 
-    public bool ApplySelectedRegion(OpenCodeCompactionRegionBody range)
+    public bool ApplySelectedRegion(OpenCodeCompactionRegionBody range, OpenCodeTranscriptBaseline baseline)
     {
         if (!IsExpanded || Descriptor is null || range.Descriptor != Descriptor)
         {
@@ -191,6 +191,9 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
                 .Where(static row => row is not null)
                 .Select(static row => row!)
                 .Concat(range.Rows)
+                // The newest full summary stays top-level while its region is expanded.
+                .Where(row => !row.Message.Metadata.IsSummaryMessage
+                    || !baseline.CurrentRows.Any(current => current.Message.Id == row.Message.Id))
                 .ToArray();
             var source = OpenCodeControlViewModel.ProjectSemanticTranscriptRows(semanticRows)
                 .Select(static message => message with

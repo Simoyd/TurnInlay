@@ -173,7 +173,7 @@ public sealed class NativeSessionTests
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var fixture = new NativeSessionFixture();
         var region = NativeWire.Json("""{"id":"msg_compact","seq":10,"created":10,"startID":"msg_shell","startCreated":1,"count":2,"summaryPreview":"summary"}""");
-        fixture.Transcript = NativeWire.Transcript(10);
+        fixture.Transcript = NativeWire.Transcript(10, NativeWire.Entry(10, NativeHistoryTests.Summary("msg_compact")));
         ((JsonArray)fixture.Transcript["regions"]!).Add(region.DeepClone());
         fixture.SelectedBody = new JsonObject { ["through"] = 10, ["region"] = region, ["entries"] = new JsonArray(
             NativeWire.Entry(1, NativeWire.Json("""{"id":"msg_shell","type":"shell","shellID":"sh_old","command":"fixture","status":"running","time":{"created":1}}""")),
@@ -190,7 +190,7 @@ public sealed class NativeSessionTests
             fixture.Events.Send(NativeWire.Event("session.shell.ended", data, 11));
             return Task.CompletedTask;
         }, deadline.Token);
-        Assert.Empty(session.Messages);
+        Assert.Equal("msg_compact", Assert.Single(session.Messages).Id);
         var shell = Assert.Single(session.SelectedCompactionRegion.Messages.SelectMany(m => m.Parts.OfType<OpenCodeToolMessagePart>()));
         Assert.Equal("finished archived shell", shell.Summary);
         Assert.Equal(OpenCodeToolStatus.Completed, shell.Status);

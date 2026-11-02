@@ -62,7 +62,16 @@ internal sealed class OpenCodeNativeSessionState
                 throw new InvalidDataException("Invalid native region ordering or identity.");
             lower = seq; preceding = String(region, "id");
         }
-        ValidateEntries(view["current"], through, ids, sequences, lower);
+        if (regions.LastOrDefault() is { } latest)
+        {
+            var summary = RequiredObjects(view["current"]).FirstOrDefault();
+            if (summary is null || Number(summary, "seq") != lower
+                || String(summary["message"], "id") != String(latest, "id") || !CompletedSummary(summary["message"]))
+                throw new InvalidDataException("Native current rows must start with the latest canonical completed summary.");
+            // Only this exact identity/sequence may cross the current/archive boundary.
+            ids.Remove(String(latest, "id")!); sequences.Remove(lower);
+        }
+        ValidateEntries(view["current"], through, ids, sequences, regions.Length == 0 ? -1 : lower - 1);
         foreach (var entry in RequiredObjects(view["inbox"]))
         {
             var item = entry["item"] as JsonObject ?? throw new InvalidDataException("Native inbox item missing.");

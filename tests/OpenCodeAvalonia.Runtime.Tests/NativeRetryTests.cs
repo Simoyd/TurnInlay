@@ -5,6 +5,37 @@ namespace OpenCodeAvalonia.Runtime.Tests;
 public sealed class NativeRetryTests
 {
     [Theory]
+    [InlineData("cancel")]
+    [InlineData("reject")]
+    [InlineData("transport")]
+    public async Task RetryPreAdmissionFailureNeverCommitsOrRepeatsWrites(string failure)
+    {
+        using var cancellation = new CancellationTokenSource();
+        using var fixture = new NativeSessionFixture();
+        fixture.Transcript = NativeWire.Transcript(2,
+            NativeWire.Entry(1, NativeWire.Json("""{"id":"msg_original","type":"user","text":"original","time":{"created":1}}""")),
+            NativeWire.Entry(2, NativeWire.Json("""{"id":"msg_failed","type":"idle","outcome":"failed","time":{"created":2}}""")));
+        fixture.Override = (path, _) =>
+        {
+            if (path.EndsWith("/revert/stage"))
+            {
+                if (failure == "cancel") cancellation.Cancel();
+                return Task.FromResult<JsonNode?>(new JsonObject());
+            }
+            if (path.EndsWith("/prompt")) throw new HttpRequestException("fixture preparation/transport failure", null,
+                failure == "reject" ? System.Net.HttpStatusCode.BadRequest : null);
+            return Task.FromResult<JsonNode?>(null);
+        };
+        await using var session = fixture.Session(); await session.InitializeAsync();
+        if (failure == "cancel") await Assert.ThrowsAnyAsync<OperationCanceledException>(() => session.RetryLastTurnAsync(cancellation.Token));
+        else if (failure == "reject") await Assert.ThrowsAsync<HttpRequestException>(() => session.RetryLastTurnAsync());
+        else await Assert.ThrowsAsync<IOException>(() => session.RetryLastTurnAsync());
+        Assert.Single(fixture.Requests.Where(r => r.Path.EndsWith("/revert/stage")));
+        Assert.Equal(failure == "cancel" ? 0 : 1, fixture.Requests.Count(r => r.Path.EndsWith("/prompt")));
+        Assert.DoesNotContain(fixture.Requests, r => r.Path.EndsWith("/revert/commit"));
+    }
+
+    [Theory]
     [InlineData("completed", OpenCodeRetryDisposition.Completed)]
     [InlineData("exhausted", OpenCodeRetryDisposition.Exhausted)]
     [InlineData("failed", OpenCodeRetryDisposition.Failed)]
@@ -74,6 +105,7 @@ public sealed class NativeRetryTests
         {
             Assert.Equal("msg_latest", Assert.Single(session.Messages.Where(m => m.AvailableActions.HasFlag(OpenCodeMessageActionAvailability.Retry))).Id);
             await session.RetryLastTurnAsync();
+            Assert.DoesNotContain(fixture.Requests, r => r.Path.EndsWith("/revert/commit"));
             Assert.Equal("msg_latest", fixture.Requests.Single(r => r.Path.EndsWith("/revert/stage")).Body!["messageID"]!.GetValue<string>());
             Assert.Equal("actual latest prompt", fixture.Requests.Single(r => r.Path.EndsWith("/prompt")).Body!["text"]!.GetValue<string>());
         }

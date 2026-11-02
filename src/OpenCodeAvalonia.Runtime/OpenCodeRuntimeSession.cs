@@ -599,7 +599,6 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
         lock (_sync) prompt = Copy(_native.OrderedMessages().LastOrDefault(m => String(m, "type") == "user") ?? throw new InvalidOperationException("No user turn to retry."));
         var id = String(prompt, "id")!;
         await RequestAsync(HttpMethod.Post, SessionPath("/revert/stage"), new { messageID = id, files = true }, token).ConfigureAwait(false);
-        await RequestAsync(HttpMethod.Post, SessionPath("/revert/commit"), null, token).ConfigureAwait(false);
         var body = new JsonObject { ["id"] = CreateId("msg_"), ["text"] = String(prompt, "text") ?? "", ["delivery"] = "steer" };
         var files = new JsonArray();
         foreach (var file in Objects(prompt["files"])) files.Add(PromptFile($"data:{String(file, "mime")};base64,{String(file, "data")}", String(file, "name")));

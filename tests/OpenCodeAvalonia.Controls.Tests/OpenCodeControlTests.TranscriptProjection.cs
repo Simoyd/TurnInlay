@@ -3267,12 +3267,10 @@ public sealed partial class OpenCodeControlTests
                 return Task.FromResult(new OpenCodeCompactionRegionBody(
                     descriptor,
                     OpenCodeCompactionRegionBodyStatus.Complete,
-                    [message])
+                    descriptor == second ? [message, newestSummary] : [message])
                 {
-                    Rows =
-                    [
-                        new OpenCodeTranscriptSemanticRow(message.Id, OpenCodeTranscriptSemanticRowKind.Final, message),
-                    ],
+                    Rows = (descriptor == second ? new[] { message, newestSummary } : new[] { message })
+                        .Select(item => new OpenCodeTranscriptSemanticRow(item.Id, OpenCodeTranscriptSemanticRowKind.Final, item)).ToArray(),
                     PrecedingSummaryRow = precedingSummary is null
                         ? null
                         : new OpenCodeTranscriptSemanticRow(
@@ -3655,7 +3653,7 @@ public sealed partial class OpenCodeControlTests
             summary.Descriptor,
             OpenCodeCompactionRegionBodyStatus.Error,
             Array.Empty<OpenCodeMessage>(),
-            "Runtime-owned failure"));
+            "Runtime-owned failure"), OpenCodeTranscriptBaseline.Empty);
 
         Assert.True(applied);
         Assert.Empty(summary.Messages);
@@ -3688,7 +3686,7 @@ public sealed partial class OpenCodeControlTests
             CreateCompactionRegionDescriptor("msg-start", "marker-other", 1, 1, "msg-summary", "Summary preview"),
             OpenCodeCompactionRegionBodyStatus.Complete,
             [CreateTestMessage("msg-runtime-archive", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("runtime archive")])],
-            null));
+            null), OpenCodeTranscriptBaseline.Empty);
 
         Assert.False(applied);
         Assert.False(summary.IsRecallLoading);
