@@ -1,7 +1,7 @@
 # Native V2 And Clean Break
 
 Date: 2026-11-01
-Status: Accepted by explicit user direction; implementation in progress
+Status: Accepted by explicit user direction; native implementation and local proof present, final independent review pending
 
 ## Decision
 
@@ -17,6 +17,6 @@ This supersedes the V1-specific portions of the routed Candidate B plan, transcr
 
 ## Evidence And Limits
 
-Official `v2.2.5` is `9bbb8ce18c80f099e0e448775f59d965ead40a21`; it removes the V1 server and execution engine. The source comparison and ensuing implementation evidence live in `docs/architecture/current-state.md`.
+Official `v2.2.5` is `9bbb8ce18c80f099e0e448775f59d965ead40a21`; it removes the V1 server and execution engine. Selected custom source is `4135e9875c8d4cd40ea7c6cba119a52766f0f22e`, stamped `2.2.5-avalonia.dev`. Current references now describe native routes/ownership directly; there is no remaining live V1 reference body to implement. [Current state](../architecture/current-state.md) owns the compact decision/blocker/proof summary; [validation history](../architecture/2026-11-01-sidecar-validation-history.md) preserves source comparison, A–H receipts, all failures and subsequent dispositions. This decision is not whole-upgrade or release acceptance.
 
 Pre-edit read-only consultation `review-a52223768175` checked this scoped supersession, data disposition and directly reached current policy routes. The primary adopted the narrow supersession and preserved the unrelated boundaries. Approval is not build, runtime, migration, Windows or release proof. Human decisions and policy blockers: none for the authorized native upgrade; actual technical blockers must be reported from implementation evidence.

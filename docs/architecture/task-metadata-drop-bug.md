@@ -1,4 +1,6 @@
-# Proven Task Metadata Drop Bug
+# Proven Task Metadata Drop Bug (Historical V1)
+
+Retained V1 incident evidence, not a diagnosis of the native 2.2.5 engine. The linked historical golden plan and processor repairs do not authorize recreating removed V1 owners. Current native binding/guard behavior is in [control contract](../reference/control-contract.md#permissions-forms-and-child-ownership), with exact proof routed by [current state](current-state.md).
 
 Last updated: 2026-06-11
 

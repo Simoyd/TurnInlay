@@ -4,7 +4,7 @@ Date: 2026-05-03
 
 ## Status
 
-Accepted.
+Accepted; native endpoint mappings updated under the [2026-11-01 clean-break decision](2026-11-01-native-v2-clean-break.md). Historical walkthrough wording is not authority to restore the V1 protocol.
 
 ## Decision
 
@@ -20,11 +20,11 @@ First release should target an honest reusable OpenCode operator control/runtime
 | --- | --- | --- |
 | HTTP routes and SSE events | Runtime seam | Keep and normalize behind `OpenCodeAvalonia.Runtime` and `OpenCodeAvalonia.Core`. |
 | Shared one-server-many-session sidecar | Runtime topology | Implement through a runtime-owned shared custom sidecar manager; do not require host singleton management. |
-| `/global/event` | Managed runtime event fanout | Implemented for the same-workspace built-in shared manager with parser/demux and fail-closed handling; cross-workspace fanout is now pre-RC isolation scope; do not swap directly into unmanaged per-control session code. |
+| `/api/event` | Managed native runtime fanout | One manager-owned stream with exact session/location isolation; locationless execution facts are exact-session-only. |
 | Tauri/Electron native IPC | Shell bridge | Do not port. Avalonia/.NET is already the native layer. |
 | `Platform.openLink/openPath` behavior | Host-owned shell action | Keep equivalent as `ExternalOpenRequested`/`HostBridge`, not embedded viewers. |
 | PTY terminal WebSocket UI | External terminal surface | Do not implement inside the reusable control or bundled sample hosts. Downstream host apps outside this repo may own terminal panes; OpenCodeAvalonia samples keep one-shot `!` shell output only. |
-| One-shot `!` shell command | Runtime session behavior | Keep through `/session/{sessionID}/shell`; it is not an embedded terminal. |
+| One-shot `!` shell command | Runtime session behavior | Keep through `/api/session/{id}/shell`; it is not an embedded terminal. |
 | Desktop app command palette/session router | Shell UI | Do not port. Control-local palette may expose current-control actions only. |
 | Provider/auth/updater/window/storage settings | Split shell vs CLI parity | Updater/window/storage settings stay host/app policy. Provider/account/config behavior must be audited against OpenCode CLI/runtime parity before exclusion; route CLI-equivalent behavior through normalized runtime/host contracts where applicable. |
 
@@ -35,7 +35,7 @@ The user confirmed these locks during the planning/design walkthrough:
 | # | Lock | Confirmation state |
 | --- | --- | --- |
 | 1 | One runtime-owned shared custom sidecar per app/process is the target topology for future built-in multi-control support. | Explicitly accepted. |
-| 2 | `/global/event` is the shared-sidecar event source for the runtime-owned fanout manager on the implemented same-workspace built-in path and the promoted pre-RC cross-workspace path. | Explicitly accepted and implemented for same-workspace managed path; cross-workspace requires pre-RC isolation proof. |
+| 2 | Shared-sidecar event delivery belongs to the runtime-owned fanout manager; native mapping is `/api/event`. | Shared ownership lock retained; endpoint updated by the native clean-break decision. |
 | 2a | If shared-event implementation exposes gaps in event shape, ordering, lifecycle, session correlation, replay, or sidecar artifact support, those gaps are blockers to raise to the user rather than silently hiding with fallback behavior. | Explicitly accepted as implementation escalation rule. |
 | 3 | Interactive PTY terminal/WebSocket UI is outside the reusable `OpenCodeControl`; one-shot `!` shell command parity remains a normalized runtime/session behavior. | Explicitly accepted. |
 | 4 | Desktop native IPC should not be ported as a mechanism while Avalonia/.NET provides equivalent native capability. Missing Avalonia parity or runtime seams needed for parity are blockers to raise to the user. | Explicitly accepted with parity-blocker condition. |
@@ -59,7 +59,7 @@ First-release parity scope:
 
 - custom current-RID sidecar validation and fail-closed unsupported-artifact behavior;
 - automatic shared app/process custom sidecar leasing before multi-control readiness is claimed;
-- manager-owned `/global/event` demux/fanout when shared sidecar topology lands;
+- manager-owned native `/api/event` demux/fanout;
 - one-control/one-active-session lifecycle plus normalized session list, resume, new conversation, fork, and child/subagent navigation facts;
 - approval, question, permission, cancellation, and safety semantics with host-mediated policy/dialog options;
 - OpenCode-owned tool/action visibility without host tool override/control;
@@ -124,7 +124,7 @@ Command preview/resolution is not a current parity blocker. Runtime command disc
 
 - Future parity work should start by naming the upstream route/event/source of truth and the normalized OpenCodeAvalonia contract.
 - If a desktop behavior is only app shell code, do not port it unless there is a generic runtime seam or a host-facing control event that preserves product boundaries.
-- Shared sidecar event fanout should be solved in `OpenCodeAvalonia.Runtime`, not by making hosts wire `/global/event` themselves.
+- Shared sidecar event fanout belongs in `OpenCodeAvalonia.Runtime`, not host-owned `/api/event` plumbing.
 - Release and compatibility docs must not claim PTY terminal, desktop shell, or native IPC parity for the reusable control.
 - Future composer work should keep host slash commands source-separated from runtime commands, MCP/skill commands, and private control-local built-ins until a separate host command provider/executor contract is explicitly promoted.
-- The next parity implementation plan should sequence shared sidecar leasing, `/global/event` fanout, coherent bootstrap/capability state, safety/lifecycle seams, shared-topology snapshot truth, provider/account boundary audit, composer recheck, and tool display descriptors.
+- Current implementation and proof are routed by `docs/architecture/current-state.md`; the original parity sequencing remains historical, not a new plan prerequisite.

@@ -1,4 +1,6 @@
-# Task Activity State-Plus-Stream Model And Verified Repair
+# Task Activity State-Plus-Stream Model And Verified Repair (Historical V1)
+
+Retained regression/repair evidence for the former V1 Task mechanism. Native 2.2.5 uses typed Subagent origin and invocation receipts, not the child-message crawler/state-plus-stream implementation below. Current authority is [transcript projection](../reference/transcript-projection.md#native-tools-and-exact-child-tasks); historical real-provider observations do not prove native quality or restore deleted owners.
 
 ## Status
 

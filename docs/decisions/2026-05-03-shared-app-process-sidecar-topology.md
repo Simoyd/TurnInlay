@@ -3,11 +3,11 @@
 Date: 2026-05-03
 
 ## Status
-Accepted. Immutable shared startup currently requires exact stamped dev `1.19.5-avalonia.dev` at repo-pinned source `cdc77abf2ea24c182abd6ea4060a3f303d2daccf` and matching RID/name/hash identity. Provider/account/config classification remains conservative.
+Accepted. Immutable shared startup currently requires exact stamped dev `2.2.5-avalonia.dev` at repo-pinned source `4135e9875c8d4cd40ea7c6cba119a52766f0f22e` and matching RID/name/hash identity. Provider/account/config classification remains conservative.
 
 ## Context
 
-Protocol supersession: [native V2](2026-11-01-native-v2-clean-break.md) replaces the V1 `/global/event` and per-session event endpoint requirements below with native delivery. Shared process/lease ownership, manager-owned fanout and isolation remain required.
+Native delivery follows [the clean-break decision](2026-11-01-native-v2-clean-break.md). Shared process/lease ownership, manager-owned fanout and isolation remain required.
 
 OpenCode Desktop runs one app-level OpenCode server/sidecar and hosts many sessions inside that server. The desktop shell owns app navigation and session selection, while session data flows through server routes and event streams.
 
@@ -29,10 +29,10 @@ Each `OpenCodeControl` remains one active session surface. This decision does no
 - `ServerEndpoint` remains an advanced external-server escape hatch, not the normal shared-sidecar mechanism and not a bypass around custom sidecar validation.
 - Sidecar startup should be coalesced so concurrent controls wait on the same compatible launch instead of racing multiple processes.
 - Runtime sessions should hold reference-counted leases; failed built-in startup after lease acquisition, `ResetAsync()`, or `ShutdownAsync()` releases the control's lease and must not terminate a shared server while another compatible control still uses it.
-- Each shared lease entry owns a synchronized manager-created global-event hub so concurrent compatible acquires cannot race into duplicate `/global/event` stream owners for the same lease key/process.
-- Session state, approvals, questions, cancellation, capabilities, diagnostics, and errors must remain session-scoped even when the process is shared. Managed sessions are event-driven and do not own periodic polling; advanced external endpoints use their selected per-session SSE route with same-route reconnect and a fresh authoritative baseline instead of polling.
+- Each shared lease entry owns a synchronized manager-created native `/api/event` hub so compatible acquires cannot race into duplicate stream owners for the same lease key/process.
+- Session state, approvals, Forms, cancellation, capabilities, diagnostics and errors remain session-scoped. Managed sessions are event-driven without polling or terminal automatic reconnect; advanced external endpoints may recover classified transient loss on the same native route with a fresh authoritative baseline and writes closed until reconciled.
 - Duplicate controls attached to the same upstream session must have an explicit policy before being advertised as supported, either blocked as conflicting writable sessions or serialized as a deliberate mirrored-session mode.
-- Same-workspace sharing was the safer first implementation slice and is now landed. Cross-workspace one-process sharing is now implemented for the built-in runtime path by excluding workspace path from process lease identity while keeping normal request-scoped directory routing, per-workspace lease/bootstrap state, manager-owned global-event directory-first demux with same-session authoritative-session-id mismatch tolerance, explicit workspace filtering for route-backed catalog/get/children rows, and active-session request scoping for approvals/questions/cancellation.
+- Cross-workspace sharing excludes workspace from process lease identity while retaining request location scoping and workspace-filtered catalog/attach. Located native events require matching location and session; locationless process-native execution facts require an exact attached/related-child subscription, never a workspace wildcard. No mismatched-location session fallback remains.
 - Shared topology is orthogonal to first-RC current-RID scope: it does not authorize multi-RID sidecar publication, package-managed sidecar acquisition, or release-grade sidecar distribution claims.
 
 ## Validation Before Claiming Implemented
@@ -44,12 +44,12 @@ Before docs or release notes claim shared-sidecar support as implemented, valida
 - resetting or shutting down one control does not terminate the process or break the other control;
 - failed built-in startup after lease acquisition releases the partial session's lease and does not strand a shared sidecar reference;
 - fixed-port and random-port behavior does not race into duplicate processes;
-- event delivery remains correct through the manager-owned `/global/event` fanout for same-workspace and cross-workspace managed sessions;
-- cross-workspace event delivery remains correct through manager-owned `/global/event` directory-first filtering plus same-session authoritative-session-id mismatch tolerance, with no event, approval, question, cancellation, catalog, child-session, shell, or file-operation leakage between different working directories;
+- event delivery remains correct through manager-owned `/api/event` for same-workspace and cross-workspace sessions;
+- exact location/session routing and the narrow locationless execution case prevent event, approval, form, cancellation, catalog, child-session, shell or file-operation leakage between workspaces;
 - local current-RID live custom-sidecar proof covers the multi-session behavior.
 
 ## Consequences
 
-The same-workspace and cross-workspace built-in implementation has landed with an internal runtime-owned shared sidecar lease manager, failed-startup lease cleanup, synchronized manager-owned `/global/event` fanout, per-workspace bootstrap facts, route-backed catalog/navigation facts, active pending-request scoping for approvals/questions/cancellation, shared-session fanout survival proof, unsafe diagnostic raw-payload omission for ignored/session-mismatched events, loopback-only/generated-auth startup security, tests, docs, and local current-RID custom-sidecar proof for the current managed sidecar risk group when recorded validation establishes it. Broader shared-topology safety claims still require later first-release parity work for broader snapshot truth and Windows/current-RID closeout; WU9 now classifies provider/account/config conservatively as provider/model facts only and does not claim provider auth, account/OAuth behavior, config mutation, credential storage, or provider-settings support.
+The native implementation retains shared leases, failed-startup cleanup, manager-owned fanout, isolated session/catalog/interaction state and metadata-only diagnostics. [Current state](../architecture/current-state.md) owns exact Linux/current-RID proof and pending independent review. Windows/managed-WSL native execution and broader safety remain unproved; provider/account/config scope remains provider/model facts only, not credentials, OAuth, config mutation or settings UI.
 
 This decision promotes shared sidecar topology as current architecture direction while preserving the control-first product boundary and host-owned shell composition.

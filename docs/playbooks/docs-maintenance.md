@@ -5,7 +5,7 @@ Use this playbook when repo docs become noisy, stale, or contradictory.
 ## Principles
 - Docs are code: keep them in Git, update them with behavior changes, and validate diffs before commit.
 - Keep current truth separate from historical execution records.
-- Prefer short current-state summaries plus dated plans over long mixed chronology pages.
+- Prefer short current-state summaries with linked historical evidence over mixed chronology pages. Preserve failures and their later disposition without leaving obsolete partial states as current blockers; do not create a formal plan merely to retain receipts.
 - Use Diataxis as the default information architecture: reference, explanation, how-to/playbook, and tutorial/sample material should not blur together.
 - Avoid pre-announcing future work as current capability.
 - Use active voice, descriptive links, and exact file paths.
@@ -23,6 +23,7 @@ Use this playbook when repo docs become noisy, stale, or contradictory.
 | Durable decisions | `docs/decisions/`, routed by `docs/decisions/README.md` |
 | Repeatable commands/workflows | `docs/playbooks/` |
 | Dated implementation or review record | `plans/` |
+| Retained sidecar intake/QA history moved out of the dashboard | `docs/architecture/2026-11-01-sidecar-validation-history.md`; explicitly historical, not policy or a second blocker register |
 | Manual blockers, unavailable resources, and bypass/fallback state for active work | owning repository documentation, or an existing plan when the active role may maintain it; evidence requirements in `docs/decisions/2026-04-28-manual-blocker-and-bypass-ledger.md` |
 | Future/deferred/speculative classification and promotion decisions | `docs/playbooks/future-consideration-promotion-gate.md` for procedure; active plan or owning authority doc for explicit user promotion decisions |
 
@@ -61,10 +62,12 @@ This is a direct semantic review method, not a subjective Markdown test, wording
 Use this canonical wording when relevant:
 
 ```text
-First RC is single/current-RID only: it supports exact stamped dev `1.19.5-avalonia.dev` supplied through the app-local or override path for the host's current RID and pinned to the repo gitlink/source/RID/executable-name/hash identity; it preserves RID-aware resolver/provenance seams for future multi-RID packaging and does not publish, download, bundle, validate, or claim a complete multi-RID sidecar matrix.
+First RC is single/current-RID only: it supports exact stamped dev `2.2.5-avalonia.dev` supplied through the app-local or override path for the host's current RID and pinned to the repo gitlink/source/RID/executable-name/hash identity; it preserves RID-aware resolver/provenance seams for future multi-RID packaging and does not publish, download, bundle, validate, or claim a complete multi-RID sidecar matrix.
 ```
 
 ## Docs-Only Validation Commands
+
+For native upgrade reconciliation, update the actual live reference body rather than placing a disclaimer over obsolete V1 engine/routes/schema claims. Current session snapshots are schema 3; managed-WSL package manifests still use their independent schema 2, and Bun text lock v1 is unrelated to the retired engine. Keep historical source pins, failures and plan ledgers intact and labeled; current selection/proof routes through `current-state.md`.
 
 Use these checks for docs-only edits, then add the relevant gate/review/parser/agreement checks when the docs edit changes command semantics, workflow policy, public contracts, build/test files, runtime behavior, sidecar expectations, or validation obligations. Run them from the assigned task worktree for write work.
 

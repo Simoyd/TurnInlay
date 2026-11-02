@@ -1,4 +1,6 @@
-# Upstream OpenCode Investigation
+# Upstream OpenCode Investigation (Historical V1)
+
+This is retained pre-native research, not a current protocol or selected-source reference. Its paths/routes, 1.19.5 identity, processor/Task owners and statements using “current” describe the investigated V1 baseline. Native 2.2.5 replaces that engine; use [current state](current-state.md), [control contract](../reference/control-contract.md) and [transcript projection](../reference/transcript-projection.md). No old route, migration or compatibility implementation is authorized by this record.
 
 Last updated: 2026-09-07
 
@@ -216,7 +218,7 @@ Implication:
 
 ### 12. Permission waits have one Effect owner and one pending-entry settlement owner
 
-Current selected upstream source `cdc77abf2ea24c182abd6ea4060a3f303d2daccf` adds the single-target build correction to merge `4722f138748966c35caca78bd110cdecc4f8b12a`, whose ordered parents are prior custom source `21b1c4eb4e9284b033f07fbcb5433dd3fb92a265` and official v1.19.5 `810c0eba1a7348036f8bdf61e6632d0c36c6876c`. It retains the custom runtime owners, header-only authentication, durable retry facts, GPT-5.6 limits, typed local import validation and absent GitHub workflows. Incoming changes include configured reasoning variants, Copilot opaque reasoning, the OpenAI ultrafast tier, PTY preflight ordering and session-sharing retirement. Current selected-source and Linux/current-RID artifact evidence is recorded in [Sidecar 1.19.5 Intake](current-state.md#sidecar-1195-intake). Retry parts do not enter provider input; no prompt reset, new transport/store, retry-policy change, or compaction/Task ownership replacement is introduced. Retained baseline behavior includes:
+The historical 1.19.5 selection `cdc77abf2ea24c182abd6ea4060a3f303d2daccf` adds the single-target build correction to merge `4722f138748966c35caca78bd110cdecc4f8b12a`, whose ordered parents are prior custom source `21b1c4eb4e9284b033f07fbcb5433dd3fb92a265` and official v1.19.5 `810c0eba1a7348036f8bdf61e6632d0c36c6876c`. It retained the then-current runtime/auth/retry/Task/import owners and absent workflows. Its incoming changes and exact proof remain in [historical Sidecar 1.19.5 Intake](2026-11-01-sidecar-validation-history.md#sidecar-1195-intake), not current native selection. The following behavior describes that retained V1 baseline:
 
 - ordinary, generic MCP, all three MCP-resource callbacks, and reached nested plugin tool callbacks run their exact tool Effect through the callback's existing abort signal; executable ToolRegistry-to-SessionTools proof covers the plugin's nested `ask`, pre-abort, repeated abort, request removal, callback rejection, late-reply NotFound, and absence of post-permission execution;
 - Permission and Question pending maps retain one entry containing the request and its Deferred. Reply/reject/disposal claim or remove that exact entry and settle the Deferred even when observational terminal-event publication is interrupted;

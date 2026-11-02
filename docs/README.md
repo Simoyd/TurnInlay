@@ -20,6 +20,7 @@ Public evaluators should start with `README.md` and `docs/reference/alpha-status
 | Docs-only validation and maintenance | `docs/playbooks/docs-maintenance.md` |
 | C#/.NET/Avalonia code style guidance | `docs/playbooks/code-style.md` |
 | Current repo truth | `docs/architecture/current-state.md` |
+| Native V2 clean break and retained upgrade proof | `docs/decisions/2026-11-01-native-v2-clean-break.md`; `docs/architecture/2026-11-01-sidecar-validation-history.md` (historical receipts, not current policy) |
 | Product boundary | `docs/architecture/product-boundary.md` |
 | Public control/runtime contract | `docs/reference/control-contract.md` |
 | Desktop parity seam decisions | `docs/reference/desktop-parity-seams.md` |
@@ -81,7 +82,7 @@ Use the Diataxis split as the default organization guide:
 - Historical plans are evidence, not current authority, unless the current-state doc or `plans/README.md` routes to them.
 
 ## Maintenance Rules
-- Keep `current-state.md` short enough to answer what is true now; move chronology to dated plans.
+- Keep `current-state.md` short enough to answer what is true now; move chronology to an explicitly historical evidence record or an existing dated plan, without inventing a formal plan for documentation cleanup.
 - Add supersession notes to hazardous historical plans instead of rewriting history.
 - Prefer descriptive links and exact file paths.
 - Do not pre-announce future features as shipped behavior.

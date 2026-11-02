@@ -3,7 +3,7 @@
 Date: 2026-04-28
 
 ## Status
-Accepted. `docs/decisions/2026-07-16-exact-dev-sidecar-immutable-launch.md` narrows the current identity to stamped dev `1.19.5-avalonia.dev`; current-RID-only scope is unchanged.
+Accepted. `docs/decisions/2026-07-16-exact-dev-sidecar-immutable-launch.md` narrows the current identity to stamped dev `2.2.5-avalonia.dev`; current-RID-only scope is unchanged.
 
 ## Context
 The repo already contains RID-aware resolver seams, app-local `runtimes/<rid>/native` probing, override-path support, provenance stamp fields, and a documented future release need for published custom sidecar artifacts.
@@ -18,7 +18,7 @@ The first RC is single/current-RID only.
 For first RC, runtime support means:
 
 - the built-in resolver rejects official `anomalyco/opencode` sidecars, old official caches, and ambient `PATH` executables
-- the accepted identity is exact stamped dev `1.19.5-avalonia.dev` at repo-pinned source `cdc77abf2ea24c182abd6ea4060a3f303d2daccf`
+- the accepted identity is exact stamped dev `2.2.5-avalonia.dev` at repo-pinned source `4135e9875c8d4cd40ea7c6cba119a52766f0f22e`
 - route-backed capabilities are advertised only when the selected current-RID custom sidecar proves the route or behavior
 - missing or unsupported sidecars fail closed
 
