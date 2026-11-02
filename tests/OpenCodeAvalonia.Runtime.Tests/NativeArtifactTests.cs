@@ -268,12 +268,13 @@ public sealed partial class NativeArtifactTests
                     },
                 },
             }), deadline.Token);
+            var leases = new RecordingLeaseProvider();
             await using var session = new OpenCodeRuntimeSession(new()
             {
                 WorkspacePath = workspace, PrivateSidecarStateRoot = profile,
                 CreateSessionOnStart = true, RestoreLatestAutosaveOnStart = false, PureMode = true,
                 PreferredModel = new("native-fixture", "probe-model"),
-            });
+            }, null, sidecarLeaseProvider: leases);
             await session.InitializeAsync(deadline.Token);
             Assert.Equal(OpenCodeSessionState.Ready, session.State);
             Assert.Contains(await session.ListSessionsAsync(cancellationToken: deadline.Token), s => s.Reference.SessionId == session.SessionId);
@@ -330,8 +331,15 @@ public sealed partial class NativeArtifactTests
             await session.DrainPresentationAsync(deadline.Token);
             Assert.Empty(session.SelectedCompactionRegion.Messages);
 
-            await UntilAsync(session, () => session.State == OpenCodeSessionState.Ready && session.TranscriptBaseline.Regions.Count == 2,
+            // Native manual compaction rejects an unchanged checkpoint with "Nothing to compact yet".
+            await session.AppendVisibleContextAsync(new("new context between consecutive checkpoints"), deadline.Token);
+            var between = session.Messages.Single(m => m.Role == OpenCodeMessageRole.User).Id;
+            await UntilAsync(session, () => session.State == OpenCodeSessionState.Faulted
+                || session.ExportDiagnosticSnapshot().Events.Count(e => e.EventType is "session.compaction.ended" or "session.compaction.failed") >= 2,
                 () => session.ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Compact, deadline.Token), deadline.Token);
+            Assert.True(session.State != OpenCodeSessionState.Faulted, session.LastError);
+            Assert.True(session.TranscriptBaseline.Regions.Count == 2,
+                string.Join("; ", session.Messages.Select(m => $"{m.Metadata.IsSummaryMessage}:{m.Metadata.Failure?.Reason}")));
             var latestSummary = Assert.Single(session.Messages.Where(m => m.Metadata.IsSummaryMessage));
             Assert.NotEqual(firstSummary.Id, latestSummary.Id);
             Assert.Equal(session.TranscriptBaseline.Regions[1].SummaryMessageId, latestSummary.Id);
@@ -371,6 +379,18 @@ public sealed partial class NativeArtifactTests
             await UntilAsync(attached, () => attached.Messages.Any(m => m.Id == currentPrompt),
                 () => attached.ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Redo, deadline.Token), deadline.Token);
             Assert.Single(attached.Messages.Where(m => m.Id == latestSummary.Id));
+            using var client = new HttpClient { BaseAddress = leases.Leases[0].Endpoint };
+            OpenCodeSidecarConnectionSecurity.ApplyAuthorization(client, leases.Leases[0].Credentials);
+            // An archived user boundary must also hide the newer descriptor and restore the older summary seam.
+            await UntilAsync(attached, () => attached.TranscriptBaseline.Regions.Count == 1, async () =>
+            {
+                using var stage = await client.PostAsJsonAsync($"/api/session/{session.SessionId}/revert/stage", new { messageID = between, files = true }, deadline.Token);
+                Assert.True(stage.IsSuccessStatusCode);
+            }, deadline.Token);
+            Assert.Equal(firstSummary.Id, Assert.Single(attached.Messages.Where(m => m.Metadata.IsSummaryMessage)).Id);
+            await UntilAsync(attached, () => attached.TranscriptBaseline.Regions.Count == 2,
+                () => attached.ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Redo, deadline.Token), deadline.Token);
+            Assert.Equal(latestSummary.Id, Assert.Single(attached.Messages.Where(m => m.Metadata.IsSummaryMessage)).Id);
         }
         finally { Directory.Delete(root, recursive: true); }
     }

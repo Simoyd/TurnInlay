@@ -8,8 +8,11 @@ namespace OpenCodeAvalonia.Runtime.Tests;
 
 public sealed partial class NativeArtifactTests
 {
-    [Fact, Trait("Speed", "Slow"), Trait("Risk", "RuntimeSidecar")]
-    public async Task NativeArtifactRetryPreparationFailurePreservesRedoAndSuccessfulRetryReplacesOriginal()
+    [Theory, Trait("Speed", "Slow"), Trait("Risk", "RuntimeSidecar")]
+    [InlineData("cancel")]
+    [InlineData("reject")]
+    [InlineData("transport")]
+    public async Task NativeArtifactRetryPreparationFailurePreservesRedoAndSuccessfulRetryReplacesOriginal(string failure)
     {
         using var isolation = new NativeArtifactEnvironment();
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
@@ -30,42 +33,98 @@ public sealed partial class NativeArtifactTests
         {
             await WriteHistoryProviderAsync(profile, provider, deadline.Token);
             var leases = new RecordingLeaseProvider();
-            OpenCodeRuntimeSession Create(string? id = null) => new(new()
+            using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);
+            using var fault = new RetryAdmissionFaultHandler(failure, cancellation, workspace);
+            OpenCodeRuntimeSession Create(string? id = null, bool inject = false) => new(new()
             {
                 WorkspacePath = workspace, PrivateSidecarStateRoot = profile, ExistingSessionId = id,
                 CreateSessionOnStart = id is null, RestoreLatestAutosaveOnStart = false, PureMode = true,
                 PreferredModel = new("native-fixture", "probe-model"),
-            }, null, sidecarLeaseProvider: leases);
-            await using var session = Create(); await session.InitializeAsync(deadline.Token);
+            }, null, sidecarLeaseProvider: leases, httpClientFactory: inject ? endpoint => new HttpClient(fault, false) { BaseAddress = endpoint } : null);
+            await using var session = Create(inject: true); await session.InitializeAsync(deadline.Token);
             await UntilAsync(session, () => session.Messages.Any(m => m.AvailableActions.HasFlag(OpenCodeMessageActionAvailability.Retry)),
                 () => session.SubmitAsync("original retry prompt", deadline.Token), deadline.Token);
-            var original = session.Messages.Select(m => m.Id).ToArray();
             var prompt = session.Messages.Single(m => m.Role == OpenCodeMessageRole.User).Id;
             using var client = new HttpClient { BaseAddress = leases.Leases[0].Endpoint };
             OpenCodeSidecarConnectionSecurity.ApplyAuthorization(client, leases.Leases[0].Credentials);
             var path = $"/api/session/{session.SessionId}";
-            using (var stage = await client.PostAsJsonAsync(path + "/revert/stage", new { messageID = prompt, files = true }, deadline.Token))
-                Assert.True(stage.IsSuccessStatusCode);
-            var replacement = OpenCodeRuntimeSession.CreateId("msg_");
-            using (var rejected = await client.PostAsJsonAsync(path + "/prompt", new { id = replacement, text = "replacement",
-                files = new[] { new { uri = new Uri(Path.Combine(workspace, "missing-attachment.txt")).AbsoluteUri } } }, deadline.Token))
+            var canonical = (await client.GetFromJsonAsync<JsonObject>($"/api/experimental/session/{session.SessionId}/transcript", deadline.Token))!["data"]!["current"]!.DeepClone();
+            fault.Armed = true;
+            if (failure == "cancel") await Assert.ThrowsAnyAsync<OperationCanceledException>(() => session.RetryLastTurnAsync(cancellation.Token));
+            else if (failure == "reject")
+            {
+                var rejected = await Assert.ThrowsAsync<HttpRequestException>(() => session.RetryLastTurnAsync(deadline.Token));
                 Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+            }
+            else await Assert.ThrowsAsync<IOException>(() => session.RetryLastTurnAsync(deadline.Token));
+            Assert.Equal(1, fault.Stages);
+            Assert.Equal(failure == "cancel" ? 0 : 1, fault.Prompts);
+            Assert.Equal(0, fault.Commits);
             var info = (await client.GetFromJsonAsync<JsonObject>(path, deadline.Token))!["data"]!;
             Assert.Equal(prompt, info["revert"]!["messageID"]!.GetValue<string>());
             await using var attached = Create(session.SessionId); await attached.InitializeAsync(deadline.Token);
             Assert.Empty(attached.Messages);
-            await UntilAsync(attached, () => attached.Messages.Select(m => m.Id).SequenceEqual(original),
+            await UntilAsync(attached, () => attached.Messages.Any(m => m.Id == prompt) || attached.State == OpenCodeSessionState.Faulted,
                 () => attached.ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Redo, deadline.Token), deadline.Token);
-            Assert.DoesNotContain(attached.Messages, m => m.Id == replacement);
-            await UntilAsync(attached, () => attached.State == OpenCodeSessionState.Ready && Texts(attached.Messages).Contains("native fixture reply"),
-                () => attached.RetryLastTurnAsync(deadline.Token), deadline.Token);
-            Assert.DoesNotContain(attached.Messages, m => original.Contains(m.Id));
-            Assert.Equal("original retry prompt", Assert.Single(attached.Messages.Where(m => m.Role == OpenCodeMessageRole.User)).Parts.OfType<OpenCodeTextMessagePart>().Single().Text);
-            await using var reloaded = Create(session.SessionId); await reloaded.InitializeAsync(deadline.Token);
-            Assert.Equal(attached.Messages.Select(m => m.Id), reloaded.Messages.Select(m => m.Id));
+            Assert.True(attached.State != OpenCodeSessionState.Faulted, attached.LastError);
+            var restored = (await client.GetFromJsonAsync<JsonObject>($"/api/experimental/session/{session.SessionId}/transcript", deadline.Token))!["data"]!["current"]!.AsArray();
+            foreach (var entry in canonical.AsArray())
+                Assert.True(JsonNode.DeepEquals(entry, Assert.Single(restored, row => row!["message"]!["id"]!.ToString() == entry!["message"]!["id"]!.ToString())));
+            // Redo wakes native execution and may append an idle lifecycle fact, not replacement input.
+            Assert.All(restored.Where(row => !canonical.AsArray().Any(entry => entry!["message"]!["id"]!.ToString() == row!["message"]!["id"]!.ToString())),
+                row => Assert.Equal("idle", row!["message"]!["type"]!.ToString()));
+            Assert.DoesNotContain(attached.Messages, m => m.Id == fault.ReplacementId);
             Assert.Empty((await client.GetFromJsonAsync<JsonObject>(path + "/inbox", deadline.Token))!["data"]!.AsArray());
+            failures = 0;
+            await using var retrySession = Create(); await retrySession.InitializeAsync(deadline.Token);
+            await UntilAsync(retrySession, () => retrySession.Messages.Any(m => m.AvailableActions.HasFlag(OpenCodeMessageActionAvailability.Retry)),
+                () => retrySession.SubmitAsync("original retry prompt", deadline.Token), deadline.Token);
+            var retryOriginal = retrySession.Messages.Select(m => m.Id).ToArray();
+            await UntilAsync(retrySession, () => retrySession.State == OpenCodeSessionState.Ready && Texts(retrySession.Messages).Contains("native fixture reply"),
+                () => retrySession.RetryLastTurnAsync(deadline.Token), deadline.Token);
+            Assert.DoesNotContain(retrySession.Messages, m => retryOriginal.Contains(m.Id));
+            Assert.Equal("original retry prompt", Assert.Single(retrySession.Messages.Where(m => m.Role == OpenCodeMessageRole.User)).Parts.OfType<OpenCodeTextMessagePart>().Single().Text);
+            await using var reloaded = Create(retrySession.SessionId); await reloaded.InitializeAsync(deadline.Token);
+            Assert.Equal(retrySession.Messages.Select(m => m.Id), reloaded.Messages.Select(m => m.Id));
+            Assert.Empty((await client.GetFromJsonAsync<JsonObject>($"/api/session/{retrySession.SessionId}/inbox", deadline.Token))!["data"]!.AsArray());
         }
         finally { Directory.Delete(root, true); }
+    }
+
+    private sealed class RetryAdmissionFaultHandler(string failure, CancellationTokenSource cancellation, string workspace)
+        : DelegatingHandler(new HttpClientHandler { AllowAutoRedirect = false })
+    {
+        public bool Armed { get; set; }
+        public int Stages { get; private set; }
+        public int Prompts { get; private set; }
+        public int Commits { get; private set; }
+        public string? ReplacementId { get; private set; }
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (!Armed) return await base.SendAsync(request, token);
+            if (path.EndsWith("/revert/commit")) ++Commits;
+            if (path.EndsWith("/revert/stage"))
+            {
+                ++Stages;
+                var response = await base.SendAsync(request, token);
+                if (failure == "cancel") cancellation.Cancel();
+                return response;
+            }
+            if (path.EndsWith("/prompt"))
+            {
+                ++Prompts;
+                var body = JsonNode.Parse(await request.Content!.ReadAsStringAsync(token))!.AsObject();
+                ReplacementId = body["id"]!.GetValue<string>();
+                if (failure == "transport") throw new HttpRequestException("Fixture connection lost before native prompt admission.");
+                if (failure == "reject")
+                {
+                    body["files"] = new JsonArray(new JsonObject { ["uri"] = new Uri(Path.Combine(workspace, "missing-attachment.txt")).AbsoluteUri });
+                    request.Content.Dispose(); request.Content = JsonContent.Create(body);
+                }
+            }
+            return await base.SendAsync(request, token);
+        }
     }
 
     [Theory, Trait("Speed", "Slow"), Trait("Risk", "RuntimeSidecar")]
