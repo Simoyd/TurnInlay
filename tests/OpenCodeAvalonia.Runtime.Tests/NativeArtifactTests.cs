@@ -244,6 +244,7 @@ public sealed class NativeArtifactTests
             Assert.Equal(1, session.StagedContextStatus.Count);
             await session.ClearStagedContextAsync(cancellationToken: deadline.Token);
             Assert.Equal(0, session.StagedContextStatus.Count);
+            await session.StageContextAsync(new("private superseded fixture context") { Id = "fixture-stage" }, deadline.Token);
             await session.StageContextAsync(new("private staged fixture context") { Id = "fixture-stage" }, deadline.Token);
             Assert.Equal(1, session.StagedContextStatus.Count);
             Assert.DoesNotContain("private staged fixture context", JsonSerializer.Serialize(await session.ExportSnapshotAsync(deadline.Token)));
@@ -251,6 +252,7 @@ public sealed class NativeArtifactTests
             await UntilAsync(session, () => session.State == OpenCodeSessionState.Ready && Texts(session.Messages).Contains("native fixture reply"),
                 () => session.SubmitAsync("native fixture prompt", deadline.Token), deadline.Token);
             Assert.Contains(provider.Bodies, body => body.Contains("private staged fixture context", StringComparison.Ordinal));
+            Assert.DoesNotContain(provider.Bodies, body => body.Contains("private superseded fixture context", StringComparison.Ordinal));
             Assert.DoesNotContain(Texts(session.Messages), t => t.Contains("private staged fixture context", StringComparison.Ordinal));
             Assert.Equal(0, session.StagedContextStatus.Count);
 
