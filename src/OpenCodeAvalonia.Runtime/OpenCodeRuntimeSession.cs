@@ -14,7 +14,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
     IOpenCodeCommandSession, IOpenCodeShellCommandSession, IOpenCodeFileMentionSession,
     IOpenCodeConversationLifecycleSession, IOpenCodeSessionCatalogSession, IOpenCodeRuntimeActionSession,
     IOpenCodeSnapshotSession, IOpenCodeApprovalHistorySession, IOpenCodeTranscriptHistorySession,
-    IOpenCodeChildTaskLifecycleSession, IOpenCodeChildTaskActivitySession, IOpenCodeRoutedPendingInteractionSession, IOpenCodeTaskProgressSession
+    IOpenCodeChildTaskLifecycleSession, IOpenCodeChildTaskActivitySession, IOpenCodeRoutedPendingInteractionSession, IOpenCodeTaskProgressSession,
+    IOpenCodeStagedContextSession, IOpenCodeStagedContextStatusSession, IOpenCodeVisibleContextSession
 {
     private readonly OpenCodeRuntimeConfiguration _configuration;
     private readonly string? _storageRoot;
@@ -196,7 +197,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
     private string LocationPath(string path) => path + (path.Contains('?') ? "&" : "?") + "location[directory]=" + Uri.EscapeDataString(_directory);
     private string SessionPath(string suffix = "") => "/api/session/" + Uri.EscapeDataString(SessionId) + suffix;
 
-    private async Task<JsonObject> RequestAsync(HttpMethod method, string path, object? body, CancellationToken cancellationToken)
+    private async Task<JsonObject> RequestAsync(HttpMethod method, string path, object? body, CancellationToken cancellationToken, long? maxResponseBytes = null)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_lease?.IsRunning() == false) throw new IOException("The owned OpenCode sidecar exited.");
@@ -208,6 +209,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
         // Status only: native error/config payloads can contain provider secrets and request overlays.
         if (!response.IsSuccessStatusCode) throw new HttpRequestException($"Native OpenCode request failed ({(int)response.StatusCode}).", null, response.StatusCode);
         if (response.StatusCode == HttpStatusCode.NoContent) return new();
+        if (maxResponseBytes is { } limit) await response.Content.LoadIntoBufferAsync(limit, timeout.Token).ConfigureAwait(false);
         await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
         return await JsonNode.ParseAsync(stream, cancellationToken: timeout.Token).ConfigureAwait(false) as JsonObject
             ?? throw new InvalidDataException("Native API response is not an object.");
@@ -409,9 +411,10 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
             SupportsAgentSelection = true, SupportsAgentMentions = true, SupportsFileMentions = true,
             SupportsSlashCommands = true, SupportsShellCommands = true, SupportsRuntimeActions = true,
             SupportsSessionCatalog = true, SupportsActiveRunPromptFollowUp = true, SupportsTaskProgress = true,
+            SupportsStagedContext = true, SupportsVisibleContextHistory = true,
             ProviderCatalogRouteState = OpenCodeRuntimeRouteSupport.Supported, SessionCatalogRouteState = OpenCodeRuntimeRouteSupport.Supported,
-            CompactionRecallRouteState = OpenCodeRuntimeRouteSupport.Supported, StagedContextRouteState = OpenCodeRuntimeRouteSupport.Unsupported,
-            VisibleContextHistoryRouteState = OpenCodeRuntimeRouteSupport.Unsupported, TaskProgressRouteState = OpenCodeRuntimeRouteSupport.Supported,
+            CompactionRecallRouteState = OpenCodeRuntimeRouteSupport.Supported, StagedContextRouteState = OpenCodeRuntimeRouteSupport.Supported,
+            VisibleContextHistoryRouteState = OpenCodeRuntimeRouteSupport.Supported, TaskProgressRouteState = OpenCodeRuntimeRouteSupport.Supported,
             AvailableModels = _bootstrap.Models, CurrentModel = _model, CurrentVariant = _model?.Variant, AvailableVariants = selected?.Variants ?? [],
             AvailableAgents = _bootstrap.Agents, CurrentAgent = _agent, AvailableCommands = _bootstrap.Commands, RuntimeActions = actions,
         };
@@ -447,8 +450,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
     }, cancellationToken);
 
     public Task SubmitAsync(string text, CancellationToken cancellationToken = default) => SubmitAsync(new OpenCodePromptSubmission(text, []), cancellationToken);
-    public Task SubmitActiveRunPromptAsync(OpenCodePromptSubmission submission, CancellationToken cancellationToken = default) => SubmitAsync(submission, cancellationToken);
-    public Task SubmitAsync(OpenCodePromptSubmission submission, CancellationToken cancellationToken = default) => RunOperationAsync(async token =>
+    public Task SubmitActiveRunPromptAsync(OpenCodePromptSubmission submission, CancellationToken cancellationToken = default) => SubmitNativePromptAsync(submission, false, cancellationToken);
+    public Task SubmitAsync(OpenCodePromptSubmission submission, CancellationToken cancellationToken = default) => SubmitNativePromptAsync(submission, true, cancellationToken);
+    private Task SubmitNativePromptAsync(OpenCodePromptSubmission submission, bool consumeContext, CancellationToken cancellationToken) => RunOperationAsync(async token =>
     {
         ArgumentNullException.ThrowIfNull(submission);
         if (!submission.HasContent) throw new ArgumentException("A prompt must have content.", nameof(submission));
@@ -457,8 +461,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
         var id = CreateId("msg_"); // Allocate before admission; no optimistic assistant or successful terminal output.
         var body = PromptBody(submission);
         body["id"] = id; body["delivery"] = submission.Delivery == OpenCodePromptDelivery.Queue ? "queue" : "steer";
-        await RequestAsync(HttpMethod.Post, SessionPath("/prompt"), body, token).ConfigureAwait(false);
-        await _events!.DrainAsync(token).ConfigureAwait(false);
+        if (consumeContext) body["experimental"] = new JsonObject { ["consumeContext"] = true };
+        await CommitContextRequestAsync(HttpMethod.Post, SessionPath("/prompt"), body, token).ConfigureAwait(false);
+        await _events!.DrainAsync(_lifetime.Token).ConfigureAwait(false);
     }, cancellationToken);
 
     public Task CancelAsync(CancellationToken cancellationToken = default) => RunOperationAsync(async token =>

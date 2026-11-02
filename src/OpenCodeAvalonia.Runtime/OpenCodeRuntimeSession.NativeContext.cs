@@ -1,0 +1,71 @@
+using System.Net;
+using System.Text.Json.Nodes;
+using OpenCodeAvalonia.Core;
+using static OpenCodeAvalonia.Runtime.NativeJson;
+
+namespace OpenCodeAvalonia.Runtime;
+
+public sealed partial class OpenCodeRuntimeSession
+{
+    public OpenCodeStagedContextStatus StagedContextStatus { get { lock (_sync) return _native.StagedContextStatus; } }
+
+    private string ContextPath(string kind) => "/api/experimental/session/" + Uri.EscapeDataString(SessionId) + "/" + kind;
+
+    public Task StageContextAsync(OpenCodeStagedContext context, CancellationToken cancellationToken = default) => RunOperationAsync(async token =>
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentException.ThrowIfNullOrWhiteSpace(context.Text);
+        if (IsBusy) throw new InvalidOperationException("Context can be staged only while the session is idle.");
+        var id = string.IsNullOrWhiteSpace(context.Id) ? Guid.NewGuid().ToString("N") : context.Id.Trim();
+        // Preserve the advanced seam's existing per-item metadata profile (UTF-16 code units).
+        if (id.Length > 4096 || context.Text.Length > 512 * 1024 || (context.Label?.Length ?? 0) > 4096)
+            throw new InvalidDataException("The staged context exceeds the supported metadata profile.");
+        await EnsureSessionAsync(token).ConfigureAwait(false);
+        var response = await CommitContextRequestAsync(HttpMethod.Post, ContextPath("staged-context"),
+            new { id, text = context.Text, label = context.Label }, token).ConfigureAwait(false);
+        lock (_sync) _native.ApplyContextStatus(response["data"]!);
+        Notify();
+    }, cancellationToken);
+
+    public Task ClearStagedContextAsync(string? contextId = null, CancellationToken cancellationToken = default) => RunOperationAsync(async token =>
+    {
+        if (SessionId.Length == 0) return;
+        var path = ContextPath("staged-context") + (string.IsNullOrWhiteSpace(contextId) ? "" : "?id=" + Uri.EscapeDataString(contextId));
+        var response = await CommitContextRequestAsync(HttpMethod.Delete, path, null, token).ConfigureAwait(false);
+        lock (_sync) _native.ApplyContextStatus(response["data"]!);
+        Notify();
+    }, cancellationToken);
+
+    public Task AppendVisibleContextAsync(OpenCodeVisibleContext context, CancellationToken cancellationToken = default) => RunOperationAsync(async token =>
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentException.ThrowIfNullOrWhiteSpace(context.Text);
+        if (IsBusy) throw new InvalidOperationException("Visible context can be appended only while the session is idle.");
+        await EnsureSessionAsync(token).ConfigureAwait(false);
+        await SelectAsync(context.Model, context.Variant, context.Agent, token).ConfigureAwait(false);
+        var metadata = new JsonObject { ["source"] = "host_visible_context" };
+        if (!string.IsNullOrWhiteSpace(context.Label)) metadata["label"] = context.Label;
+        var response = await CommitContextRequestAsync(HttpMethod.Post, ContextPath("visible-context"),
+            new JsonObject { ["id"] = CreateId("msg_"), ["text"] = context.Text, ["metadata"] = metadata }, token,
+            maxResponseBytes: 80L * 1024 * 1024).ConfigureAwait(false);
+        lock (_sync)
+        {
+            _native.LoadEntries(new JsonArray(response["data"]!.DeepClone()));
+            PublishState();
+        }
+        Notify();
+    }, cancellationToken);
+
+    // Caller cancellation stops before dispatch. After dispatch, the native transaction owns the write;
+    // the existing transport deadline/lifetime still applies. Never retry an uncertain context write.
+    private async Task<JsonObject> CommitContextRequestAsync(HttpMethod method, string path, object? body, CancellationToken token, long? maxResponseBytes = null)
+    {
+        token.ThrowIfCancellationRequested();
+        try { return await RequestAsync(method, path, body, _lifetime.Token, maxResponseBytes).ConfigureAwait(false); }
+        catch (Exception error) when (error is not HttpRequestException { StatusCode: HttpStatusCode.BadRequest or HttpStatusCode.NotFound or HttpStatusCode.Conflict or HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden })
+        {
+            lock (_sync) _streamFailure = new IOException("Native context or prompt admission outcome is unknown; recreate the session connection to load authoritative state.");
+            throw new IOException("Native context or prompt admission outcome is unknown; no write was retried.", error);
+        }
+    }
+}

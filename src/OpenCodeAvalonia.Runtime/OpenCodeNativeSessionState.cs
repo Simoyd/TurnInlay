@@ -22,6 +22,20 @@ internal sealed class OpenCodeNativeSessionState
     public bool Running { get; set; }
     public string? LastError { get; set; }
     public IReadOnlyList<OpenCodeTodoItem> Todos { get; private set; } = [];
+    public OpenCodeStagedContextStatus StagedContextStatus { get; private set; } = OpenCodeStagedContextStatus.Empty;
+    private long _contextThrough = -1;
+
+    public void ApplyContextStatus(JsonNode status)
+    {
+        var through = Number(status, "through") ?? throw new InvalidDataException("Native context status sequence missing.");
+        if (through < _contextThrough) return;
+        var count = Number(status, "count") ?? throw new InvalidDataException("Native context count missing.");
+        var bytes = Number(status, "byteCount") ?? throw new InvalidDataException("Native context byte count missing.");
+        var tokens = Number(status, "estimatedTokenCount") ?? throw new InvalidDataException("Native context estimate missing.");
+        if (count < 0 || count > int.MaxValue || bytes < 0 || tokens < 0) throw new InvalidDataException("Invalid native context status.");
+        _contextThrough = through;
+        StagedContextStatus = new((int)count, bytes, tokens);
+    }
     public string? RevertMessageId => String(Info["revert"], "messageID");
 
     public void LoadTranscript(JsonObject view)
@@ -30,6 +44,7 @@ internal sealed class OpenCodeNativeSessionState
         Through = Number(view, "through") ?? throw new InvalidDataException("Native transcript sequence missing.");
         Regions = Objects(view["regions"]).Select(Copy).ToArray();
         Todos = NormalizeTodos(view["todos"]);
+        ApplyContextStatus(view["stagedContext"] ?? throw new InvalidDataException("Native staged context status missing."));
         Messages.Clear(); Inbox.Clear(); SettledInbox.Clear(); _completeText.Clear(); _completeToolInput.Clear();
         _compactionId = null;
         foreach (var entry in Objects(view["inbox"]))
@@ -130,6 +145,13 @@ internal sealed class OpenCodeNativeSessionState
         };
         switch (type)
         {
+            case "session.context.status": ApplyContextStatus(data["status"]!); return;
+            case "session.context.visible":
+                var visible = NewMessage("user", String(data, "id"));
+                visible["text"] = data["text"]?.DeepClone();
+                visible["metadata"] = data["metadata"]?.DeepClone();
+                Messages.TryAdd(String(data, "id")!, visible);
+                return;
             case "session.renamed": Info["title"] = data["title"]?.DeepClone(); return;
             case "session.metadata.updated": Info["metadata"] = data["metadata"]?.DeepClone(); return;
             case "session.permissions": Info["permissions"] = data["permissions"]?.DeepClone(); return;
@@ -399,7 +421,12 @@ internal sealed class OpenCodeNativeSessionState
         var role = type == "user" ? OpenCodeMessageRole.User : type == "assistant" ? OpenCodeMessageRole.Assistant : OpenCodeMessageRole.System;
         if (type is "user" or "synthetic" or "system" or "skill")
         {
-            if (String(message, "text") is { } text) parts.Add(new OpenCodeTextMessagePart(text, OpenCodeTextFormat.Markdown) { IsSynthetic = type != "user" });
+            if (String(message, "text") is { } text) parts.Add(new OpenCodeTextMessagePart(text, OpenCodeTextFormat.Markdown)
+            {
+                IsSynthetic = type != "user",
+                Metadata = new[] { "source", "label" }.Where(key => String(message["metadata"], key) is not null)
+                    .ToDictionary(key => key, key => String(message["metadata"], key)!),
+            });
             foreach (var file in Objects(message["files"])) parts.Add(new OpenCodeFileMessagePart(
                 String(file, "uri") ?? $"data:{String(file, "mime")};base64,{String(file, "data")}", String(file, "mime") ?? "application/octet-stream", String(file, "name")));
         }
