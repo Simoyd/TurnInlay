@@ -4,6 +4,28 @@ namespace OpenCodeAvalonia.Runtime.Tests;
 
 public sealed class NativeChildTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CompactedChildIsNotAnErrorOrAFinalTaskSummary(bool background)
+    {
+        using var child = new ChildFixture();
+        child.Origin["background"] = background;
+        child.Tool["state"]!["status"] = "completed";
+        child.Tool["state"]!["metadata"]!["experimental"]!["subagent"] = child.Origin.DeepClone();
+        child.Receipt["origin"] = child.Origin.DeepClone();
+        child.Receipt["status"] = "compacted";
+        child.Receipt["routing"] = false;
+        child.Receipt["completed"] = 2000;
+        child.SetTranscript();
+        await using var session = child.Wire.Session();
+        await session.InitializeAsync();
+        Assert.Equal(OpenCodeToolStatus.Completed, Assert.Single(session.ChildTaskLifecycles).Status);
+        Assert.Empty(session.ChildTaskActivitySummaries);
+        Assert.Null(session.RoutedPendingApproval);
+        Assert.Null(session.RoutedPendingQuestion);
+    }
+
     [Fact]
     public async Task UncertainRoutedReplyNeverPersistsResolvedHistory()
     {

@@ -47,7 +47,9 @@ public sealed partial class OpenCodeRuntimeSession
     private static OpenCodeToolStatus ToolStatus(string? status) => status switch
     {
         "streaming" or "pending" => OpenCodeToolStatus.Pending, "running" => OpenCodeToolStatus.Running,
-        "completed" => OpenCodeToolStatus.Completed, _ => OpenCodeToolStatus.Error,
+        // A checkpoint ends the invocation successfully, not the child's assignment.
+        // Only a native "completed" receipt below authorizes the final-summary projection.
+        "completed" or "compacted" => OpenCodeToolStatus.Completed, _ => OpenCodeToolStatus.Error,
     };
     private static string ChildPath(string id, string suffix = "") => "/api/session/" + Uri.EscapeDataString(id) + suffix;
     private static string ChildReceiptPath(OpenCodeSessionBoundTaskKey key) => "/api/experimental/session/"
