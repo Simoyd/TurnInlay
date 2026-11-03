@@ -14,8 +14,8 @@ Linux current-RID launch now binds executable identity by copying verified bytes
 
 ## Consequences
 
-- No public sidecar endpoint, PID, process handle, auth, Job Object handle, or sidecar manager API is exposed.
+- No process/Job Object handle or sidecar manager API is exposed. The later [opt-in native API decision](2026-11-02-opt-in-native-api-attachment.md) permits a deliberate connection envelope (endpoint, native PID and auth) without transferring ownership or weakening containment.
 - Existing readiness marker parsing, credential redaction, loopback endpoint validation, shared lease refcounting, and final lease disposal semantics remain runtime-owned.
-- The built-in Windows path does not support redirected stdin; the child receives an intentionally closed stdin while stdout/stderr remain redirected for startup parsing and redaction.
+- The Windows contained adapter owns its stdin pipe, including the caller-requested stdin lifetime used by native setup/connection scopes; suspended-image verification, Job containment and the inherited-handle allow-list remain required.
 - Windows live parent-death proof still requires a Windows helper-process integration test and/or authorized Windows current-RID sidecar proof; WSL/Linux tests cannot prove the Windows Job Object behavior.
 - The containment is process lifecycle containment, not a security sandbox. Descendants that intentionally escape through external OS brokers, elevation, schedulers, services, or equivalent mechanisms are outside the guarantee.

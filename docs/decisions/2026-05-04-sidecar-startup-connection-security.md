@@ -6,6 +6,8 @@ Date: 2026-05-04
 
 Accepted.
 
+The user-approved [opt-in native API attachment boundary](2026-11-02-opt-in-native-api-attachment.md) narrowly supersedes this document's blanket prohibition on intentionally sharing connection details with trusted local clients. Its protected connection grant is distinct from ordinary control APIs, snapshots, provenance and diagnostics, which remain secret-free. All other requirements below remain applicable.
+
 ## Context
 
 Native protocol mapping follows [the clean-break decision](2026-11-01-native-v2-clean-break.md). Loopback-only startup, generated private credentials, header-only authentication and no unauthenticated fallback remain required.

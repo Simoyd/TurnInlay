@@ -3,7 +3,7 @@
 Date: 2026-05-03
 
 ## Status
-Accepted. Immutable shared startup currently requires exact stamped dev `2.2.5-avalonia.dev` at repo-pinned source `4b7448b822769a4faf4f67e102cc1f8dd9516529` and matching RID/name/hash identity. Provider/account/config classification remains conservative.
+Accepted. Immutable shared startup requires exact stamped dev `2.2.5-avalonia.dev` at the source recorded in [current state](../architecture/current-state.md), with matching RID/name/hash identity. [Opt-in native API access](2026-11-02-opt-in-native-api-attachment.md) adds external borrowing without transferring the foreground owner's lifetime. Provider/account policy remains outside the control.
 
 ## Context
 

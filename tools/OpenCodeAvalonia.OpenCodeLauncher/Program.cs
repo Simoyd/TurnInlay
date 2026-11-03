@@ -1,5 +1,7 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text.Json;
+using Microsoft.Win32.SafeHandles;
 using OpenCodeAvalonia.Core;
 using OpenCodeAvalonia.Runtime;
 
@@ -26,7 +28,12 @@ internal static class Program
                 _ => FailUsage($"Unknown command '{args[0]}'."),
             };
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (OperationCanceledException)
+        {
+            Console.Error.WriteLine("[OpenCode launcher] Connection scope ended before acquisition completed.");
+            return 1;
+        }
+        catch (Exception exception)
         {
             Console.Error.WriteLine($"[OpenCode launcher] {exception.Message}");
             return 1;
@@ -39,17 +46,19 @@ internal static class Program
         var openCodeArgs = ReadRemainder(args);
         ValidateClientArguments(openCodeArgs);
         ValidateHold(hold, openCodeArgs);
+        using var lifetime = new CancellationTokenSource();
+        var input = hold ? ObserveConnectionInputAsync(lifetime) : null;
         var sidecarEnvironmentRoot = OpenCodeSidecarConnectionSecurity.ResolvePrivateSidecarStateRoot(
             ReadOptionalOption(args, "--profile-root") ?? Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT"));
         var launch = await OpenCodeServerProcess.CreateLaunchAsync(
             new OpenCodeSidecarLeaseRequest(Environment.CurrentDirectory, "127.0.0.1", 0, !hold,
-                SidecarEnvironmentRoot: sidecarEnvironmentRoot, NativeApiConnect: true), CancellationToken.None, root).ConfigureAwait(false);
+                SidecarEnvironmentRoot: sidecarEnvironmentRoot, NativeApiConnect: true), lifetime.Token, root).ConfigureAwait(false);
         // Native stdio is a foreground server with an OS-owned stdin lease, not
         // standalone self-spawn. Owner death closes the pipe even without finally.
         launch.StartInfo.ArgumentList.Add("--stdio");
         launch.StartInfo.RedirectStandardInput = true;
-        await using var server = await OpenCodeServerProcess.StartAsync(launch, CancellationToken.None).ConfigureAwait(false);
-        if (hold) return await HoldConnectionAsync(server, "current", null, sidecarEnvironmentRoot).ConfigureAwait(false);
+        await using var server = await OpenCodeServerProcess.StartAsync(launch, lifetime.Token).ConfigureAwait(false);
+        if (hold) return await HoldConnectionAsync(server, "current", null, sidecarEnvironmentRoot, input!, lifetime.Token).ConfigureAwait(false);
         using var ticket = launch.LaunchTicketFactory!();
         var startInfo = new ProcessStartInfo
         {
@@ -84,6 +93,8 @@ internal static class Program
         var openCodeArgs = ReadRemainder(args);
         ValidateClientArguments(openCodeArgs);
         ValidateHold(hold, openCodeArgs);
+        using var lifetime = new CancellationTokenSource();
+        var input = hold ? ObserveConnectionInputAsync(lifetime) : null;
 
         var stateScope = new OpenCodeManagedWslStateScope(stateLabel);
         OpenCodeManagedWslProbeIsolation.ValidateStateEnvironmentLabel(stateScope);
@@ -95,15 +106,15 @@ internal static class Program
             OpenCodeManagedWslProcessCommandRunner.Shared,
             requireWindowsHost: true,
             stateScope,
-            CancellationToken.None).ConfigureAwait(false);
+            lifetime.Token).ConfigureAwait(false);
         ValidateResolvedManagedWslDistro(resolved.Distro);
 
         var launch = await OpenCodeServerProcess.CreateLaunchAsync(
             new OpenCodeSidecarLeaseRequest("/", "127.0.0.1", 0, !hold,
                 OpenCodeRuntimeAcquisitionKind.ManagedWsl, OpenCodeRuntimeTargetKind.WslDistro,
-                resolved.Distro, ManagedWslStateScope: stateScope, NativeApiConnect: true), CancellationToken.None, root).ConfigureAwait(false);
-        await using var server = await OpenCodeServerProcess.StartAsync(launch, CancellationToken.None).ConfigureAwait(false);
-        if (hold) return await HoldConnectionAsync(server, "managed-wsl", resolved.Distro, stateLabel).ConfigureAwait(false);
+                resolved.Distro, ManagedWslStateScope: stateScope, NativeApiConnect: true), lifetime.Token, root).ConfigureAwait(false);
+        await using var server = await OpenCodeServerProcess.StartAsync(launch, lifetime.Token).ConfigureAwait(false);
+        if (hold) return await HoldConnectionAsync(server, "managed-wsl", resolved.Distro, stateLabel, input!, lifetime.Token).ConfigureAwait(false);
 
         var wslExe = ResolveWslExe();
         var wslWorkingDirectory = OpenCodeRuntimeSidecarResolver.ResolveWslHostWorkingDirectory(wslExe);
@@ -154,12 +165,26 @@ internal static class Program
             throw new ArgumentException("Native API connect does not accept a client command; use the returned native HTTP/SSE/RPC connection until stdin EOF.");
     }
 
-    private static async Task<int> HoldConnectionAsync(OpenCodeServerProcess server, string target, string? distro, string profile)
+    private static async Task ObserveConnectionInputAsync(CancellationTokenSource lifetime)
     {
+        try { await Console.OpenStandardInput().CopyToAsync(Stream.Null).ConfigureAwait(false); }
+        catch (IOException) { /* A broken input pipe releases the scope just like EOF. */ }
+        finally
+        {
+            // Startup failure can end this one-command process before stdin closes.
+            try { lifetime.Cancel(); }
+            catch (ObjectDisposedException) { }
+        }
+    }
+
+    private static async Task<int> HoldConnectionAsync(OpenCodeServerProcess server, string target, string? distro, string profile,
+        Task input, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
         var connection = server.NativeConnection ?? throw new InvalidOperationException("Missing native API connection grant.");
         // This single machine-readable line is deliberately privileged. Do not
         // mirror it to diagnostics, snapshots, provenance, or an interactive TTY.
-        await Console.Out.WriteLineAsync(JsonSerializer.Serialize(new
+        var payload = JsonSerializer.SerializeToUtf8Bytes(new
         {
             schemaVersion = 1,
             url = connection.Endpoint.AbsoluteUri,
@@ -172,11 +197,21 @@ internal static class Program
             identity = new { source = connection.Source, sha256 = connection.Sha256, rid = connection.RuntimeIdentifier },
             target, distro, profile,
             lifetime = "stdin-eof",
-        })).ConfigureAwait(false);
-        await Console.Out.FlushAsync().ConfigureAwait(false);
-        await Console.OpenStandardInput().CopyToAsync(Stream.Null).ConfigureAwait(false);
+        });
+        // Console.Out intentionally suppresses broken-pipe errors. This privileged
+        // IPC write must observe failure so its temporary owner is disposed.
+        using (var output = new FileStream(new SafeFileHandle(OperatingSystem.IsWindows() ? GetStdHandle(-11) : (IntPtr)1, ownsHandle: false), FileAccess.Write))
+        {
+            await output.WriteAsync(payload, cancellationToken).ConfigureAwait(false);
+            await output.WriteAsync("\n"u8.ToArray(), cancellationToken).ConfigureAwait(false);
+            await output.FlushAsync(cancellationToken).ConfigureAwait(false);
+        }
+        await input.ConfigureAwait(false);
         return 0;
     }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr GetStdHandle(int standardHandle);
 
     internal static void ValidateResolvedManagedWslDistro(string resolvedDistro)
     {

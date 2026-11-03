@@ -108,7 +108,7 @@ Detailed script side effects live in `docs/playbooks/agent-workflow-scripts.md`;
 - Host apps own shell layout, workflow doctrine, workspace identity, storage/retention policy, auth/secrets, approvals policy, provider/account UX, surrounding editors/browsers/viewers/terminals, and business-specific behavior.
 - `OpenCodeControl` owns presentation, interaction, transcript rendering, status, and operator affordances for one active session. Runtime owns normalized sidecar/session mechanics behind contracts.
 - `samples/OpenCodeAvalonia.SampleOrchestration`, matching tests, or equivalent sample orchestration layers are rejected. Reusable DebugHost/SampleHost integration belongs under `src/`; sample-shell/demo convenience stays inside the owning sample project.
-- Do not expose managed built-in sidecar endpoint/auth/process internals, add dynamic arbitrary sidecar negotiation, accept official/ambient sidecars for the built-in path, or create fake capability/product behavior.
+- Managed built-in connection details remain private by default. The explicitly authorized opt-in native API attachment boundary in `docs/decisions/2026-11-02-opt-in-native-api-attachment.md` permits trusted local clients to obtain an authenticated connection; it does not permit arbitrary sidecar negotiation, official/ambient built-in sidecars, diagnostic secret disclosure, or fake capability/product behavior.
 
 ## Project Structure Cheat Sheet
 

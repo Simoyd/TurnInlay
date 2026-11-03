@@ -10,7 +10,7 @@ Accepted for the current pre-RC runtime. This decision narrows the custom-sideca
 
 Native protocol mapping follows [the clean-break decision](2026-11-01-native-v2-clean-break.md); exact artifact and immutable-launch requirements are unchanged.
 
-The built-in runtime accepts exactly one repo-selected identity for the current repository state: local upstream source `4b7448b822769a4faf4f67e102cc1f8dd9516529` with version `2.2.5-avalonia.dev`. Earlier artifacts are historical only.
+The built-in runtime accepts exactly one repo-selected identity for the current repository state: the local upstream source recorded in `docs/architecture/current-state.md`, with version `2.2.5-avalonia.dev`. Earlier artifacts are historical only.
 
 Every app-local, override, and managed-WSL artifact must prove the exact source commit, parent gitlink, RID, development version, executable name, executable hash, and required build provenance through a bounded strict-UTF-8 duplicate-safe stamp before process creation. Candidate `--version` execution is not verification authority.
 

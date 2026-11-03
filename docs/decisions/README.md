@@ -34,6 +34,7 @@ This index routes agents to current durable decisions. Decision records are hist
 | Upstream OpenCode workspace policy | `docs/decisions/2026-04-24-upstream-opencode-update-workspace-policy.md` |
 | Custom sidecar identity and immutable launch | `docs/decisions/2026-07-16-exact-dev-sidecar-immutable-launch.md`, narrowing `docs/decisions/2026-04-27-custom-sidecar-only-runtime-policy.md` and `docs/decisions/2026-05-03-repo-sidecar-version-lock-policy.md` |
 | Sidecar startup and connection security | `docs/decisions/2026-05-04-sidecar-startup-connection-security.md` |
+| Opt-in local native API attachment | `docs/decisions/2026-11-02-opt-in-native-api-attachment.md`: generic authenticated connection scopes, profile ownership and explicit foreground lifetimes; no AuthSwitcher policy or global service |
 | Managed sidecar process containment | `docs/decisions/2026-05-28-managed-sidecar-process-containment.md` |
 | Shared app/process sidecar topology | `docs/decisions/2026-05-03-shared-app-process-sidecar-topology.md` |
 | Desktop parity seam posture | `docs/decisions/2026-05-03-desktop-parity-seam-decisions.md` |

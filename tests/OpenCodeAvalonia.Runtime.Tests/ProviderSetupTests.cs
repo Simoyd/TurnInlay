@@ -219,7 +219,7 @@ public sealed class ProviderSetupTests
         fixture.AssertPrivateStorage();
     }
 
-    private static async Task AssertStoppedAsync(int pid, CancellationToken token)
+    internal static async Task AssertStoppedAsync(int pid, CancellationToken token)
     {
         while (true)
         {
@@ -257,9 +257,11 @@ public sealed class ProviderSetupTests
 
         public void Isolate(ProcessStartInfo info)
         {
+            var nativeIdentity = info.Environment.Where(pair => pair.Key.StartsWith("OPENCODE_AVALONIA_NATIVE_", StringComparison.Ordinal)).ToArray();
             var path = Environment.GetEnvironmentVariable("PATH");
             var systemRoot = Environment.GetEnvironmentVariable("SystemRoot");
             info.Environment.Clear();
+            foreach (var pair in nativeIdentity) info.Environment[pair.Key] = pair.Value;
             info.Environment["PATH"] = path;
             if (systemRoot is not null) info.Environment["SystemRoot"] = systemRoot;
             info.Environment["HOME"] = Path.Combine(Root, "home");
