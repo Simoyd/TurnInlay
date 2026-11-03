@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Nodes;
 using OpenCodeAvalonia.Core;
 using static OpenCodeAvalonia.Runtime.NativeJson;
@@ -593,7 +594,27 @@ internal sealed class OpenCodeNativeSessionState
             CompletedAt = Number(message["time"], "completed") is { } end ? DateTimeOffset.FromUnixTimeMilliseconds(end) : null,
             FinishReason = String(message, "finish") ?? (type == "idle" ? String(message, "outcome") : null),
             Failure = failure, IsSummaryMessage = type == "compaction",
-        }, [new("native.type", type ?? "unknown")], parts.Count > 0 ? OpenCodeMessageActionAvailability.Copy : OpenCodeMessageActionAvailability.None);
+        }, NormalizeDiagnostics(type, message["tokens"]), parts.Count > 0 ? OpenCodeMessageActionAvailability.Copy : OpenCodeMessageActionAvailability.None);
+    }
+
+    private static IReadOnlyList<OpenCodeDiagnosticItem> NormalizeDiagnostics(string? type, JsonNode? usage)
+    {
+        var diagnostics = new List<OpenCodeDiagnosticItem> { new("native.type", type ?? "unknown") };
+        // Compaction usage measures the summary request, not the replacement context window.
+        if (type != "assistant" || usage is not JsonObject tokens || tokens["cache"] is not JsonObject cache)
+            return diagnostics;
+
+        var total = 0d;
+        // Match native TokenUsage.total: output excludes the separately reported reasoning.
+        foreach (var node in new[] { tokens["input"], tokens["output"], tokens["reasoning"], cache["read"], cache["write"] })
+        {
+            if (node is not JsonValue value || !value.TryGetValue<double>(out var count) || !double.IsFinite(count) || count < 0)
+                return diagnostics;
+            total += count;
+        }
+
+        if (double.IsFinite(total)) diagnostics.Add(new("tokens.total", total.ToString(CultureInfo.InvariantCulture)));
+        return diagnostics;
     }
 
     internal static string ToolIdentity(string? name) => name switch { "subagent" => "task", "shell" => "bash", "patch" => "apply_patch", _ => name ?? "tool" };

@@ -11,6 +11,63 @@ public sealed class NativeProjectionTests
         return state;
     }
 
+    [Theory]
+    [InlineData("""{"input":125,"output":197,"reasoning":0,"cache":{"read":584192,"write":0}}""", "584514")]
+    [InlineData("""{"input":5,"output":7,"reasoning":11,"cache":{"read":13,"write":17}}""", "53")]
+    [InlineData("""{"input":0,"output":0,"reasoning":0,"cache":{"read":0,"write":0}}""", "0")]
+    [InlineData("""{"input":1.25,"output":2.5,"reasoning":3.75,"cache":{"read":4,"write":5}}""", "16.5")]
+    public void AssistantTokenUsageIncludesAllNativeComponents(string usage, string expected)
+    {
+        var assistant = NativeWire.Assistant("msg_usage", "answer");
+        assistant["tokens"] = NativeWire.Json(usage);
+        var message = Assert.Single(State(1, NativeWire.Entry(1, assistant)).ProjectMessages());
+
+        Assert.Contains(new OpenCodeDiagnosticItem("native.type", "assistant"), message.Diagnostics);
+        Assert.Equal(expected, Assert.Single(message.Diagnostics, diagnostic => diagnostic.Key == "tokens.total").Value);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("""{"input":125}""")]
+    [InlineData("""{"input":-1,"output":2,"reasoning":0,"cache":{"read":0,"write":0}}""")]
+    [InlineData("""{"input":"125","output":2,"reasoning":0,"cache":{"read":0,"write":0}}""")]
+    public void MissingOrInvalidAssistantUsageDoesNotInventAContextCount(string? usage)
+    {
+        var assistant = NativeWire.Assistant("msg_usage", "answer");
+        if (usage is not null) assistant["tokens"] = NativeWire.Json(usage);
+        var message = Assert.Single(State(1, NativeWire.Entry(1, assistant)).ProjectMessages());
+
+        Assert.Equal(new OpenCodeDiagnosticItem("native.type", "assistant"), Assert.Single(message.Diagnostics));
+    }
+
+    [Theory]
+    [InlineData("session.step.ended")]
+    [InlineData("session.step.failed")]
+    public void AssistantTokenUsageSurvivesStepSettlementAndReload(string eventType)
+    {
+        var state = State(1, NativeWire.Entry(1, NativeWire.Assistant("msg_usage", "answer")));
+        var data = NativeWire.Data("msg_usage");
+        data["tokens"] = NativeWire.Json("""{"input":5,"output":7,"reasoning":11,"cache":{"read":13,"write":17}}""");
+        state.Apply(NativeWire.Event(eventType, data, 2));
+        var projected = Assert.Single(state.ProjectMessages());
+        Assert.Equal("53", Assert.Single(projected.Diagnostics, diagnostic => diagnostic.Key == "tokens.total").Value);
+
+        var reloaded = State(2, NativeWire.Entry(1, state.Messages["msg_usage"]));
+        Assert.Equal(projected.Diagnostics, Assert.Single(reloaded.ProjectMessages()).Diagnostics);
+    }
+
+    [Fact]
+    public void CompactionRequestUsageIsNotProjectedAsContextSize()
+    {
+        var summary = NativeWire.Json("""
+            {"id":"msg_summary","type":"compaction","status":"completed","reason":"manual","summary":"Summary",
+             "tokens":{"input":5,"output":7,"reasoning":11,"cache":{"read":13,"write":17}},"time":{"created":1}}
+            """);
+        var message = Assert.Single(State(1, NativeWire.Entry(1, summary)).ProjectMessages());
+
+        Assert.Equal(new OpenCodeDiagnosticItem("native.type", "compaction"), Assert.Single(message.Diagnostics));
+    }
+
     [Fact]
     public void SuccessfulIdleStaysInNativeStateWithoutCreatingAnEmptyTranscriptMessage()
     {

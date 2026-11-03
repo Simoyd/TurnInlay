@@ -303,6 +303,7 @@ public sealed partial class NativeArtifactTests
             await UntilAsync(session, () => session.State == OpenCodeSessionState.Ready && Texts(session.Messages).Contains("native fixture reply"),
                 () => session.SubmitAsync("native fixture prompt", deadline.Token), deadline.Token);
             AssertNoEmptySystemRows(session.Messages);
+            AssertAssistantContextUsage(session.Messages);
             Assert.Contains(provider.Bodies, body => body.Contains("private staged fixture context", StringComparison.Ordinal));
             Assert.DoesNotContain(provider.Bodies, body => body.Contains("private superseded fixture context", StringComparison.Ordinal));
             Assert.DoesNotContain(Texts(session.Messages), t => t.Contains("private staged fixture context", StringComparison.Ordinal));
@@ -320,6 +321,7 @@ public sealed partial class NativeArtifactTests
             var firstSummary = Assert.Single(session.Messages.Where(m => m.Metadata.IsSummaryMessage));
             Assert.Equal(Assert.Single(session.TranscriptBaseline.Regions).SummaryMessageId, firstSummary.Id);
             Assert.NotEmpty(Texts([firstSummary]));
+            Assert.DoesNotContain(firstSummary.Diagnostics, diagnostic => diagnostic.Key == "tokens.total");
             var owner = new object();
             session.AttachTranscriptPresentation(owner);
             Assert.Throws<InvalidOperationException>(() => session.AttachTranscriptPresentation(new object()));
@@ -328,6 +330,7 @@ public sealed partial class NativeArtifactTests
             Assert.Contains("native fixture prompt", Texts(session.SelectedCompactionRegion.Messages));
             Assert.Contains("native fixture reply", Texts(session.SelectedCompactionRegion.Messages));
             AssertNoEmptySystemRows(session.SelectedCompactionRegion.Messages);
+            AssertAssistantContextUsage(session.SelectedCompactionRegion.Messages);
             Assert.DoesNotContain(Texts(session.SelectedCompactionRegion.Messages), t => t.Contains("private staged fixture context", StringComparison.Ordinal));
             session.DetachTranscriptPresentation(owner);
             await session.DrainPresentationAsync(deadline.Token);
@@ -373,6 +376,7 @@ public sealed partial class NativeArtifactTests
             Assert.Equal(session.SessionId, attached.SessionId);
             Assert.Contains("second native fixture prompt", Texts(attached.Messages));
             AssertNoEmptySystemRows(attached.Messages);
+            AssertAssistantContextUsage(attached.Messages);
             Assert.Equal(session.TranscriptBaseline.Regions, attached.TranscriptBaseline.Regions);
             Assert.Equal(Texts([latestSummary]), Texts(attached.Messages.Where(m => m.Id == latestSummary.Id)));
             var currentPrompt = attached.Messages.Single(m => m.Role == OpenCodeMessageRole.User).Id;
@@ -404,6 +408,13 @@ public sealed partial class NativeArtifactTests
     private static void AssertNoEmptySystemRows(IEnumerable<OpenCodeMessage> messages) =>
         Assert.DoesNotContain(messages, message => message.Role == OpenCodeMessageRole.System
             && message.Parts.Count == 0 && message.Metadata.Failure is null);
+
+    private static void AssertAssistantContextUsage(IEnumerable<OpenCodeMessage> messages)
+    {
+        var assistants = messages.Where(message => message.Role == OpenCodeMessageRole.Assistant).ToArray();
+        Assert.NotEmpty(assistants);
+        Assert.All(assistants, message => Assert.Contains(new OpenCodeDiagnosticItem("tokens.total", "13"), message.Diagnostics));
+    }
 
     internal static async Task UntilAsync(OpenCodeRuntimeSession session, Func<bool> predicate, Func<Task> action, CancellationToken token)
     {
@@ -479,9 +490,11 @@ internal sealed class ScriptedNativeProvider : IAsyncDisposable
                     var encoded = JsonSerializer.Serialize(text);
                     var scripted = Reply?.Invoke(JsonNode.Parse(body)!.AsObject());
                     if (scripted?.Text is { } scriptedText) encoded = JsonSerializer.Serialize(scriptedText);
+                    // Native usage splits these into input=2, output=2, reasoning=1 and cache.read=8.
+                    const string usage = """{"prompt_tokens":10,"completion_tokens":3,"total_tokens":13,"prompt_tokens_details":{"cached_tokens":8},"completion_tokens_details":{"reasoning_tokens":1}}""";
                     var data = streaming
-                        ? $"data: {{\"id\":\"fixture\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"probe-model\",\"choices\":[{{\"index\":0,\"delta\":{{\"role\":\"assistant\",\"content\":{encoded}}},\"finish_reason\":null}}]}}\n\ndata: {{\"id\":\"fixture\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"probe-model\",\"choices\":[{{\"index\":0,\"delta\":{{}},\"finish_reason\":\"stop\"}}],\"usage\":{{\"prompt_tokens\":10,\"completion_tokens\":3,\"total_tokens\":13}}}}\n\ndata: [DONE]\n\n"
-                        : $"{{\"id\":\"fixture\",\"object\":\"chat.completion\",\"created\":1,\"model\":\"probe-model\",\"choices\":[{{\"index\":0,\"message\":{{\"role\":\"assistant\",\"content\":{encoded}}},\"finish_reason\":\"stop\"}}],\"usage\":{{\"prompt_tokens\":10,\"completion_tokens\":3,\"total_tokens\":13}}}}";
+                        ? $"data: {{\"id\":\"fixture\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"probe-model\",\"choices\":[{{\"index\":0,\"delta\":{{\"role\":\"assistant\",\"content\":{encoded}}},\"finish_reason\":null}}]}}\n\ndata: {{\"id\":\"fixture\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"probe-model\",\"choices\":[{{\"index\":0,\"delta\":{{}},\"finish_reason\":\"stop\"}}],\"usage\":{usage}}}\n\ndata: [DONE]\n\n"
+                        : $"{{\"id\":\"fixture\",\"object\":\"chat.completion\",\"created\":1,\"model\":\"probe-model\",\"choices\":[{{\"index\":0,\"message\":{{\"role\":\"assistant\",\"content\":{encoded}}},\"finish_reason\":\"stop\"}}],\"usage\":{usage}}}";
                     if (scripted?.Tool is { } tool)
                     {
                         var call = new { index = 0, id = "call_" + Guid.NewGuid().ToString("N"), type = "function",
