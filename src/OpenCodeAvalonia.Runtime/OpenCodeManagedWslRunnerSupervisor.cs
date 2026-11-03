@@ -164,7 +164,7 @@ os.execve(sealed_path, [sealed_path] + sidecar_args, os.environ)
 """;
 
     private const string BoundedOutputRelayPython = """
-import json, sys
+import json, os, sys
 
 MAX_LINE = 8192
 needle = b"server listening on "
@@ -176,6 +176,17 @@ buffer = bytearray()
 
 def emit(raw):
     global ready
+    if raw == b"__OCA_NATIVE_PROFILE_BUSY__":
+        print(raw.decode("ascii"), flush=True)
+        return
+    if os.environ.get("OPENCODE_AVALONIA_NATIVE_API_MODE") == "connect":
+        if not ready and raw.startswith(b"__OCA_NATIVE_CONNECTION__ "):
+            # This is an intentional privileged parent channel, never diagnostics.
+            # The parent validates origin and exact artifact identity before use.
+            print(raw.decode("utf-8", "strict"), flush=True)
+            ready = True
+        print(child_prefix + " [sidecar output content omitted]", flush=True)
+        return
     if not ready:
         index = raw.find(needle)
         if index >= 0:

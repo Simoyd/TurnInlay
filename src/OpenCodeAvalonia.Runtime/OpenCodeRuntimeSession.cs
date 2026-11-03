@@ -156,7 +156,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
                     _lease = await _leaseProvider.AcquireAsync(new(_directory, _configuration.Hostname, _configuration.Port,
                         _configuration.PureMode, AcquisitionKind, ExecutionTarget.Kind, ExecutionTarget.Authority,
                         AcquisitionKind == OpenCodeRuntimeAcquisitionKind.BuiltInCurrentRid ? OpenCodeSidecarConnectionSecurity.ResolvePrivateSidecarStateRoot(_configuration.PrivateSidecarStateRoot) : null,
-                        ResolveManagedWslScope()), cancellationToken).ConfigureAwait(false);
+                        ResolveManagedWslScope(), _configuration.AllowNativeApiAccess), cancellationToken).ConfigureAwait(false);
                     endpoint = OpenCodeSidecarConnectionSecurity.ValidateBuiltInEndpoint(_lease.Endpoint, _configuration.Hostname, _configuration.Port);
                 }
                 _client = _clientFactory?.Invoke(endpoint) ?? OpenCodeSidecarConnectionSecurity.CreateNoRedirectHttpClient(endpoint);

@@ -30,6 +30,9 @@ public sealed record OpenCodeRuntimeConfiguration
 
     public bool PureMode { get; init; }
 
+    /// <summary>Opt in to full native API attachment by trusted local clients. Disabled by default.</summary>
+    public bool AllowNativeApiAccess { get; init; }
+
     public string? PrivateSidecarStateRoot { get; init; }
 
     public string? PreferredAgent { get; init; }

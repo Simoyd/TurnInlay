@@ -37,6 +37,12 @@ internal sealed class OpenCodeSidecarConnectionCredentials
         return new OpenCodeSidecarConnectionCredentials(username, password);
     }
 
+    internal static OpenCodeSidecarConnectionCredentials FromNativeConnection(string password)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(password);
+        return new OpenCodeSidecarConnectionCredentials("opencode", password);
+    }
+
     public string Redact(string value)
     {
         return OpenCodeSidecarConnectionSecurity.RedactSensitiveText(value, this) ?? value;
@@ -91,6 +97,7 @@ internal static class OpenCodeSidecarConnectionSecurity
     private static readonly string[] UnsupportedInheritedEnvironmentPrefixes =
     [
         "OPENCODE_EXPERIMENTAL_",
+        "OPENCODE_AVALONIA_NATIVE_",
     ];
 
     public static OpenCodeSidecarLeaseRequest NormalizeBuiltInRequest(OpenCodeSidecarLeaseRequest request)
@@ -99,6 +106,8 @@ internal static class OpenCodeSidecarConnectionSecurity
         {
             Hostname = NormalizeBuiltInHostname(request.Hostname),
             Port = ValidatePort(request.Port),
+            AllowNativeApiAccess = request.AllowNativeApiAccess || request.NativeApiConnect
+                || string.Equals(Environment.GetEnvironmentVariable(OpenCodeNativeApiAttachment.AccessEnvironmentVariable), "1", StringComparison.Ordinal),
             SidecarEnvironmentRoot = request.AcquisitionKind == OpenCodeRuntimeAcquisitionKind.BuiltInCurrentRid
                 ? ResolvePrivateSidecarStateRoot(request.SidecarEnvironmentRoot)
                 : request.SidecarEnvironmentRoot,

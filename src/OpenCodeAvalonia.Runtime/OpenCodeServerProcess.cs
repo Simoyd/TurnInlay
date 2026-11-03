@@ -31,6 +31,8 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
 
     public Uri Endpoint { get; }
 
+    internal OpenCodeNativeApiConnection? NativeConnection { get; private init; }
+
     public bool IsRunning
     {
         get
@@ -85,6 +87,9 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
                 request.PureMode,
                 credentials,
                 request.SidecarEnvironmentRoot);
+            OpenCodeNativeApiAttachment.ApplyEnvironment(supportedLaunch.StartInfo, request,
+                supportedSidecar.SelectedIdentity.ExpectedForkSourceCommit, supportedSidecar.ExecutableSha256,
+                supportedSidecar.Asset.RuntimeIdentifier);
             return new OpenCodeSidecarLaunch(
                 supportedLaunch.StartInfo,
                 supportedLaunch.Description,
@@ -137,8 +142,8 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
             _ = OpenCodeSidecarConnectionSecurity.ValidateBuiltInEndpoint(
                 process.Endpoint,
                 launch.LeaseKey.Hostname,
-                launch.StartupPort ?? launch.LeaseKey.Port);
-            await ProbeStartupHealthAsync(process.Endpoint, launch.Credentials, cancellationToken).ConfigureAwait(false);
+                OpenCodeNativeApiAttachment.IsConnect(launch.StartInfo) ? 0 : launch.StartupPort ?? launch.LeaseKey.Port);
+            await ProbeStartupHealthAsync(process.Endpoint, process.NativeConnection?.Credentials ?? launch.Credentials, cancellationToken).ConfigureAwait(false);
             return process;
         }
         catch
@@ -237,6 +242,9 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
             expectedStampSha256: resolved.StampSha256,
             expectedStampSchemaVersion: resolved.StampSchemaVersion);
 
+        OpenCodeNativeApiAttachment.ApplyEnvironment(launch.StartInfo, request,
+            resolved.SelectedIdentity.ExpectedForkSourceCommit, resolved.ExecutableSha256, resolved.Asset.RuntimeIdentifier);
+
         return new OpenCodeSidecarLaunch(
             launch.StartInfo,
             launch.Description,
@@ -322,6 +330,8 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
         var ready = new TaskCompletionSource<Uri>(TaskCreationOptions.RunContinuationsAsynchronously);
         var output = new StringBuilder();
         var observedOutputLines = 0;
+        var connect = OpenCodeNativeApiAttachment.IsConnect(startInfo);
+        OpenCodeNativeApiConnection? connection = null;
 
         void HandleOutput(string? line)
         {
@@ -341,6 +351,26 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
                 }
             }
 
+            if (line == OpenCodeNativeApiAttachment.BusyMarker)
+            {
+                ready.TrySetException(new OpenCodeNativeProfileBusyException());
+                return;
+            }
+            if (connect)
+            {
+                if (ready.Task.IsCompleted) return;
+                if (!line.StartsWith(OpenCodeNativeApiAttachment.Marker, StringComparison.Ordinal)) return;
+                try
+                {
+                    connection = OpenCodeNativeApiAttachment.ReadConnection(line, startInfo);
+                    ready.TrySetResult(connection.Endpoint);
+                }
+                catch (Exception error)
+                {
+                    ready.TrySetException(error);
+                }
+                return;
+            }
             if (TryReadEndpointFromStartupLine(line, managedWslRunnerLaunch, out var endpoint, startInfo.ArgumentList.Contains("--stdio")))
             {
                 ready.TrySetResult(endpoint);
@@ -399,7 +429,7 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
             throw;
         }
 
-        return new OpenCodeServerProcess(process, endpoint);
+        return new OpenCodeServerProcess(process, endpoint) { NativeConnection = connection };
     }
 
     internal static bool TryReadEndpointFromStartupLine(string? line, bool managedWslRunnerLaunch, out Uri endpoint, bool nativeStdio = false)
@@ -644,6 +674,7 @@ internal sealed class OpenCodeServerProcess : IOpenCodeServerProcess
 
         var root = Path.GetFullPath(sidecarEnvironmentRoot);
         Directory.CreateDirectory(root);
+        OpenCodeNativeApiAttachment.ProtectRegistrationDirectory(root);
 
         startInfo.Environment[OpenCodeSidecarConnectionSecurity.SidecarEnvironmentRootEnvironmentVariable] = root;
     }

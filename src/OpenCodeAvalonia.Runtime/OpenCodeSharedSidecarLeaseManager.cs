@@ -26,7 +26,9 @@ internal sealed record OpenCodeSidecarLeaseRequest(
     OpenCodeRuntimeTargetKind TargetKind = OpenCodeRuntimeTargetKind.CurrentProcess,
     string? TargetAuthority = null,
     string? SidecarEnvironmentRoot = null,
-    OpenCodeManagedWslStateScope? ManagedWslStateScope = null);
+    OpenCodeManagedWslStateScope? ManagedWslStateScope = null,
+    bool AllowNativeApiAccess = false,
+    bool NativeApiConnect = false);
 
 internal sealed record OpenCodeManagedWslStateScope(
     string EnvironmentLabel)
@@ -51,7 +53,9 @@ internal sealed record OpenCodeSidecarLeaseKey(
     string ExpectedForkSourceCommit,
     string LaunchEnvironmentFingerprint,
     string SidecarEnvironmentRoot = "",
-    string ManagedWslStateScope = "");
+    string ManagedWslStateScope = "",
+    bool AllowNativeApiAccess = false,
+    bool NativeApiConnect = false);
 
 internal sealed record OpenCodeSidecarLaunchResolutionKey(
     OpenCodeSidecarTargetLeaseBucket TargetBucket,
@@ -62,7 +66,9 @@ internal sealed record OpenCodeSidecarLaunchResolutionKey(
     string RuntimeAssetRoot,
     string LaunchEnvironmentFingerprint,
     string SidecarEnvironmentRoot = "",
-    string ManagedWslStateScope = "");
+    string ManagedWslStateScope = "",
+    bool AllowNativeApiAccess = false,
+    bool NativeApiConnect = false);
 
 internal sealed record OpenCodeSidecarLaunch(
     ProcessStartInfo StartInfo,
@@ -497,6 +503,9 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
 
     private static Exception? CreateStartupFailureException(string stage, Exception exception, CancellationToken managerOwnedCancellationToken)
     {
+        // Contention is an expected profile-local outcome, not a corrupt artifact
+        // or broken containment route. Do not poison other profiles in this target.
+        if (exception is OpenCodeNativeProfileBusyException) return null;
         if (IsManagerOwnedCancellationFailure(exception, managerOwnedCancellationToken))
         {
             return null;
@@ -639,7 +648,9 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
             Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT") ?? string.Empty,
             OpenCodeSidecarLeaseKeyFactory.CreateLaunchEnvironmentFingerprint(),
             NormalizeSidecarEnvironmentRoot(request),
-            NormalizeManagedWslStateScope(request.ManagedWslStateScope));
+            NormalizeManagedWslStateScope(request.ManagedWslStateScope),
+            request.AllowNativeApiAccess,
+            request.NativeApiConnect);
     }
 
     internal static OpenCodeSidecarTargetLeaseBucket CreateTargetBucket(OpenCodeSidecarLeaseRequest request)
@@ -878,7 +889,9 @@ internal static class OpenCodeSidecarLeaseKeyFactory
             expectedForkSourceCommit,
             CreateLaunchEnvironmentFingerprint(),
             OpenCodeSharedSidecarLeaseManager.NormalizeSidecarEnvironmentRoot(request),
-            OpenCodeSharedSidecarLeaseManager.NormalizeManagedWslStateScope(request.ManagedWslStateScope));
+            OpenCodeSharedSidecarLeaseManager.NormalizeManagedWslStateScope(request.ManagedWslStateScope),
+            request.AllowNativeApiAccess,
+            request.NativeApiConnect);
     }
 
     internal static string CreateLaunchEnvironmentFingerprint()

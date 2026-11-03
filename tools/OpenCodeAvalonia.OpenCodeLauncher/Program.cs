@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using OpenCodeAvalonia.Core;
 using OpenCodeAvalonia.Runtime;
 
@@ -20,6 +21,8 @@ internal static class Program
             {
                 "launch-current" => await LaunchCurrentAsync(args[1..]).ConfigureAwait(false),
                 "launch-managed-wsl" => await LaunchManagedWslAsync(args[1..]).ConfigureAwait(false),
+                "connect-current" => await LaunchCurrentAsync(args[1..], hold: true).ConfigureAwait(false),
+                "connect-managed-wsl" => await LaunchManagedWslAsync(args[1..], hold: true).ConfigureAwait(false),
                 _ => FailUsage($"Unknown command '{args[0]}'."),
             };
         }
@@ -30,21 +33,23 @@ internal static class Program
         }
     }
 
-    private static async Task<int> LaunchCurrentAsync(IReadOnlyList<string> args)
+    private static async Task<int> LaunchCurrentAsync(IReadOnlyList<string> args, bool hold = false)
     {
         var root = ReadRequiredOption(args, "--root");
         var openCodeArgs = ReadRemainder(args);
         ValidateClientArguments(openCodeArgs);
+        ValidateHold(hold, openCodeArgs);
         var sidecarEnvironmentRoot = OpenCodeSidecarConnectionSecurity.ResolvePrivateSidecarStateRoot(
-            Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT"));
+            ReadOptionalOption(args, "--profile-root") ?? Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_ENVIRONMENT_ROOT"));
         var launch = await OpenCodeServerProcess.CreateLaunchAsync(
-            new OpenCodeSidecarLeaseRequest(Environment.CurrentDirectory, "127.0.0.1", 0, true,
-                SidecarEnvironmentRoot: sidecarEnvironmentRoot), CancellationToken.None, root).ConfigureAwait(false);
+            new OpenCodeSidecarLeaseRequest(Environment.CurrentDirectory, "127.0.0.1", 0, !hold,
+                SidecarEnvironmentRoot: sidecarEnvironmentRoot, NativeApiConnect: true), CancellationToken.None, root).ConfigureAwait(false);
         // Native stdio is a foreground server with an OS-owned stdin lease, not
         // standalone self-spawn. Owner death closes the pipe even without finally.
         launch.StartInfo.ArgumentList.Add("--stdio");
         launch.StartInfo.RedirectStandardInput = true;
         await using var server = await OpenCodeServerProcess.StartAsync(launch, CancellationToken.None).ConfigureAwait(false);
+        if (hold) return await HoldConnectionAsync(server, "current", null, sidecarEnvironmentRoot).ConfigureAwait(false);
         using var ticket = launch.LaunchTicketFactory!();
         var startInfo = new ProcessStartInfo
         {
@@ -55,7 +60,7 @@ internal static class Program
             RedirectStandardOutput = false,
             RedirectStandardError = false,
         };
-        OpenCodeSidecarConnectionSecurity.ApplyLaunchEnvironment(startInfo, launch.Credentials!);
+        OpenCodeSidecarConnectionSecurity.ApplyLaunchEnvironment(startInfo, server.NativeConnection!.Credentials);
         startInfo.Environment["OPENCODE_AVALONIA_ENVIRONMENT_ROOT"] = sidecarEnvironmentRoot;
         startInfo.Environment["OPENCODE_DISABLE_AUTOUPDATE"] = "1";
         startInfo.ArgumentList.Add("--server");
@@ -70,7 +75,7 @@ internal static class Program
         return process.ExitCode;
     }
 
-    private static async Task<int> LaunchManagedWslAsync(IReadOnlyList<string> args)
+    private static async Task<int> LaunchManagedWslAsync(IReadOnlyList<string> args, bool hold = false)
     {
         var root = ReadRequiredOption(args, "--package-root");
         var stateLabel = ReadRequiredOption(args, "--state-label");
@@ -78,6 +83,7 @@ internal static class Program
         var requestedDistro = ReadOptionalOption(args, "--distro");
         var openCodeArgs = ReadRemainder(args);
         ValidateClientArguments(openCodeArgs);
+        ValidateHold(hold, openCodeArgs);
 
         var stateScope = new OpenCodeManagedWslStateScope(stateLabel);
         OpenCodeManagedWslProbeIsolation.ValidateStateEnvironmentLabel(stateScope);
@@ -93,10 +99,11 @@ internal static class Program
         ValidateResolvedManagedWslDistro(resolved.Distro);
 
         var launch = await OpenCodeServerProcess.CreateLaunchAsync(
-            new OpenCodeSidecarLeaseRequest("/", "127.0.0.1", 0, true,
+            new OpenCodeSidecarLeaseRequest("/", "127.0.0.1", 0, !hold,
                 OpenCodeRuntimeAcquisitionKind.ManagedWsl, OpenCodeRuntimeTargetKind.WslDistro,
-                resolved.Distro, ManagedWslStateScope: stateScope), CancellationToken.None, root).ConfigureAwait(false);
+                resolved.Distro, ManagedWslStateScope: stateScope, NativeApiConnect: true), CancellationToken.None, root).ConfigureAwait(false);
         await using var server = await OpenCodeServerProcess.StartAsync(launch, CancellationToken.None).ConfigureAwait(false);
+        if (hold) return await HoldConnectionAsync(server, "managed-wsl", resolved.Distro, stateLabel).ConfigureAwait(false);
 
         var wslExe = ResolveWslExe();
         var wslWorkingDirectory = OpenCodeRuntimeSidecarResolver.ResolveWslHostWorkingDirectory(wslExe);
@@ -112,7 +119,7 @@ internal static class Program
             RedirectStandardOutput = false,
             RedirectStandardError = false,
         };
-        OpenCodeSidecarConnectionSecurity.ApplyWslLaunchEnvironment(startInfo, launch.Credentials!);
+        OpenCodeSidecarConnectionSecurity.ApplyWslLaunchEnvironment(startInfo, server.NativeConnection!.Credentials);
         startInfo.ArgumentList.Add("--distribution");
         startInfo.ArgumentList.Add(resolved.Distro);
         startInfo.ArgumentList.Add("--exec");
@@ -138,6 +145,39 @@ internal static class Program
         return process.ExitCode;
     }
 
+    private static void ValidateHold(bool hold, IReadOnlyList<string> clientArguments)
+    {
+        if (!hold) return;
+        if (!Console.IsOutputRedirected || !Console.IsInputRedirected)
+            throw new ArgumentException("Native API connect requires redirected stdout and stdin; closing stdin releases the connection scope.");
+        if (clientArguments.Count != 0)
+            throw new ArgumentException("Native API connect does not accept a client command; use the returned native HTTP/SSE/RPC connection until stdin EOF.");
+    }
+
+    private static async Task<int> HoldConnectionAsync(OpenCodeServerProcess server, string target, string? distro, string profile)
+    {
+        var connection = server.NativeConnection ?? throw new InvalidOperationException("Missing native API connection grant.");
+        // This single machine-readable line is deliberately privileged. Do not
+        // mirror it to diagnostics, snapshots, provenance, or an interactive TTY.
+        await Console.Out.WriteLineAsync(JsonSerializer.Serialize(new
+        {
+            schemaVersion = 1,
+            url = connection.Endpoint.AbsoluteUri,
+            username = connection.Credentials.Username,
+            password = connection.Credentials.Password,
+            id = connection.Id,
+            version = connection.Version,
+            pid = connection.ProcessId,
+            borrowed = connection.Borrowed,
+            identity = new { source = connection.Source, sha256 = connection.Sha256, rid = connection.RuntimeIdentifier },
+            target, distro, profile,
+            lifetime = "stdin-eof",
+        })).ConfigureAwait(false);
+        await Console.Out.FlushAsync().ConfigureAwait(false);
+        await Console.OpenStandardInput().CopyToAsync(Stream.Null).ConfigureAwait(false);
+        return 0;
+    }
+
     internal static void ValidateResolvedManagedWslDistro(string resolvedDistro)
     {
         if (!OpenCodeManagedWslWorkspaceInput.IsSupportedManagedUbuntuDistroName(resolvedDistro))
@@ -160,13 +200,13 @@ internal static class Program
                 || arg.StartsWith("//", StringComparison.Ordinal)
                 || (arg.StartsWith('/') && (arg.Contains('\\') || arg.Any(char.IsControl))))
             {
-                throw new ArgumentException("Provider setup owns the server connection; server/bootstrap overrides are unsupported.");
+                throw new ArgumentException("The native launcher owns the server connection; server/bootstrap overrides are unsupported.");
             }
             // Reject reserved control words even after global flags. The helper
             // does not reimplement native parsing or guess which token is a value.
             if (arg is "serve" or "service" or "upgrade" or "update" or "uninstall" or "attach" or "pair" or "web" or "acp")
             {
-                throw new ArgumentException("Control-command tokens are unsupported by the private provider-setup launcher; use client commands such as auth list or api GET /api/info.");
+                throw new ArgumentException("Control-command tokens are unsupported by the private native launcher; use client commands or an explicit connect scope.");
             }
         }
     }
@@ -268,7 +308,7 @@ case "$expected_facts" in ''|*[!A-Za-z0-9_-]*) fail 'OpenCodeAvalonia WSL launch
 case "$state_label" in ''|.|..|*[!A-Za-z0-9._-]*) fail 'OpenCodeAvalonia WSL launcher state label is invalid.' ;; esac
 command -v realpath >/dev/null 2>&1 || fail 'OpenCodeAvalonia WSL launcher requires realpath.'
 command -v stat >/dev/null 2>&1 || fail 'OpenCodeAvalonia WSL launcher requires stat.'
-clear_unsupported_opencode_environment() { unset OPENCODE_AUTH_CONTENT OPENCODE_AUTO_SHARE OPENCODE_AVALONIA_BUN_PATH OPENCODE_AVALONIA_DISABLE_WORKSPACE_ROUTING OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH OPENCODE_AVALONIA_ENVIRONMENT_ROOT OPENCODE_AVALONIA_MANAGED_WSL_ENVIRONMENT_ROOT OPENCODE_AVALONIA_MANAGED_WSL_PARENT_GRACE_MS OPENCODE_AVALONIA_MANAGED_WSL_STATE_ENVIRONMENT_LABEL OPENCODE_AVALONIA_MANAGED_WSL_STATE_ENVIRONMENT_ROOT_HASH OPENCODE_AVALONIA_MANAGED_WSL_STATE_LAYOUT_VERSION OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT OPENCODE_AVALONIA_UPSTREAM_ROOT OPENCODE_AVALONIA_WSL_LINUX_SIDECAR_PATH OPENCODE_AVALONIA_WSL_PACKAGE_ASSET_ROOT OPENCODE_CLIENT OPENCODE_CONFIG OPENCODE_CONFIG_CONTENT OPENCODE_CONFIG_DIR OPENCODE_DB OPENCODE_DISABLE_CHANNEL_DB OPENCODE_EXPERIMENTAL OPENCODE_PERMISSION OPENCODE_PLUGIN_META_FILE OPENCODE_PURE OPENCODE_PASSWORD OPENCODE_SERVER_PASSWORD OPENCODE_SERVER_USERNAME OPENCODE_TUI_CONFIG OPENCODE_WORKSPACE_ID; }
+clear_unsupported_opencode_environment() { unset OPENCODE_AVALONIA_NATIVE_API_ACCESS OPENCODE_AVALONIA_NATIVE_API_MODE OPENCODE_AVALONIA_NATIVE_SOURCE OPENCODE_AVALONIA_NATIVE_SHA256 OPENCODE_AVALONIA_NATIVE_RID OPENCODE_AUTH_CONTENT OPENCODE_AUTO_SHARE OPENCODE_AVALONIA_BUN_PATH OPENCODE_AVALONIA_DISABLE_WORKSPACE_ROUTING OPENCODE_AVALONIA_ENABLE_DEV_SOURCE_LAUNCH OPENCODE_AVALONIA_ENVIRONMENT_ROOT OPENCODE_AVALONIA_MANAGED_WSL_ENVIRONMENT_ROOT OPENCODE_AVALONIA_MANAGED_WSL_PARENT_GRACE_MS OPENCODE_AVALONIA_MANAGED_WSL_STATE_ENVIRONMENT_LABEL OPENCODE_AVALONIA_MANAGED_WSL_STATE_ENVIRONMENT_ROOT_HASH OPENCODE_AVALONIA_MANAGED_WSL_STATE_LAYOUT_VERSION OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT OPENCODE_AVALONIA_UPSTREAM_ROOT OPENCODE_AVALONIA_WSL_LINUX_SIDECAR_PATH OPENCODE_AVALONIA_WSL_PACKAGE_ASSET_ROOT OPENCODE_CLIENT OPENCODE_CONFIG OPENCODE_CONFIG_CONTENT OPENCODE_CONFIG_DIR OPENCODE_DB OPENCODE_DISABLE_CHANNEL_DB OPENCODE_EXPERIMENTAL OPENCODE_PERMISSION OPENCODE_PLUGIN_META_FILE OPENCODE_PURE OPENCODE_PASSWORD OPENCODE_SERVER_PASSWORD OPENCODE_SERVER_USERNAME OPENCODE_TUI_CONFIG OPENCODE_WORKSPACE_ID; }
 verify_native_state_path() { state_path=$1; state_description=$2; [ -d "$state_path" ] || fail "OpenCodeAvalonia WSL launcher requires $state_description to name an existing native Linux directory."; resolved_state_path=$(realpath "$state_path" 2>/dev/null) || fail "OpenCodeAvalonia WSL launcher could not resolve $state_description."; [ -n "$resolved_state_path" ] || fail "OpenCodeAvalonia WSL launcher could not resolve $state_description."; case "$resolved_state_path" in /mnt|/mnt/*) fail "OpenCodeAvalonia WSL launcher refuses mutable state under /mnt or DrvFs. Path: $state_description." ;; esac; state_path_fs=$(stat -f -c %T "$resolved_state_path" 2>/dev/null) || fail "OpenCodeAvalonia WSL launcher could not inspect $state_description filesystem."; [ -n "$state_path_fs" ] || fail "OpenCodeAvalonia WSL launcher could not inspect $state_description filesystem."; case "$state_path_fs" in drvfs|9p) fail "OpenCodeAvalonia WSL launcher refuses mutable state on DrvFs/9p filesystems. Path: $state_description." ;; esac; }
 verify_existing_state_ancestors() { target_path=$1; current_path=$target_path; while [ ! -e "$current_path" ]; do parent_path=${current_path%/*}; [ -n "$parent_path" ] && [ "$parent_path" != "$current_path" ] || fail 'OpenCodeAvalonia WSL launcher could not find an existing native state root ancestor.'; current_path=$parent_path; done; verify_native_state_path "$current_path" 'native state root ancestor'; }
 owned_password=${OPENCODE_PASSWORD:?Owned server password is required.}
@@ -319,7 +359,10 @@ exec /usr/bin/python3 -I -S -c "$verifier" "$expected_facts" "$sidecar" --server
     private static void PrintUsage()
     {
         Console.Error.WriteLine("Usage:");
-        Console.Error.WriteLine("  OpenCodeAvalonia.OpenCodeLauncher launch-current --root <app-or-artifact-root> [-- <opencode-args>]");
+        Console.Error.WriteLine("  OpenCodeAvalonia.OpenCodeLauncher launch-current --root <app-or-artifact-root> [--profile-root <private-profile>] [-- <opencode-args>]");
         Console.Error.WriteLine("  OpenCodeAvalonia.OpenCodeLauncher launch-managed-wsl --package-root <app-or-artifact-root> --state-label <profile-label> [--distro <Ubuntu|Ubuntu-*>] [-- <opencode-args>]");
+        Console.Error.WriteLine("  OpenCodeAvalonia.OpenCodeLauncher connect-current --root <app-or-artifact-root> [--profile-root <private-profile>]");
+        Console.Error.WriteLine("  OpenCodeAvalonia.OpenCodeLauncher connect-managed-wsl --package-root <app-or-artifact-root> --state-label <profile-label> [--distro <Ubuntu|Ubuntu-*>]");
+        Console.Error.WriteLine("Connect emits one privileged JSON connection on redirected stdout and holds until redirected stdin EOF. Borrowers cannot extend or stop the owner.");
     }
 }
