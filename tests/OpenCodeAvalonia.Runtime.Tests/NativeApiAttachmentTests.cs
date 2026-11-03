@@ -14,24 +14,20 @@ namespace OpenCodeAvalonia.Runtime.Tests;
 public sealed class NativeApiAttachmentTests
 {
     [Fact]
-    public void NativeApiOptInIsExplicitAndOwnsLaunchIdentity()
+    public void InheritedAccessEnvironmentCannotGrantAConnectionScope()
     {
-        var previous = Environment.GetEnvironmentVariable(OpenCodeNativeApiAttachment.AccessEnvironmentVariable);
+        const string legacyAccessVariable = "OPENCODE_AVALONIA_NATIVE_API_ACCESS";
+        var previous = Environment.GetEnvironmentVariable(legacyAccessVariable);
         try
         {
-            Environment.SetEnvironmentVariable(OpenCodeNativeApiAttachment.AccessEnvironmentVariable, null);
+            Environment.SetEnvironmentVariable(legacyAccessVariable, "1");
             var request = new OpenCodeSidecarLeaseRequest(Path.GetTempPath(), "127.0.0.1", 0, true);
-            Assert.False(OpenCodeSidecarConnectionSecurity.NormalizeBuiltInRequest(request).AllowNativeApiAccess);
-            var enabled = OpenCodeSidecarConnectionSecurity.NormalizeBuiltInRequest(request with { AllowNativeApiAccess = true });
+            Assert.False(OpenCodeSidecarConnectionSecurity.NormalizeBuiltInRequest(request).NativeApiConnect);
             var implicitConnect = OpenCodeSidecarConnectionSecurity.NormalizeBuiltInRequest(request with { NativeApiConnect = true });
-            Assert.True(enabled.AllowNativeApiAccess);
-            Assert.True(implicitConnect.AllowNativeApiAccess);
-            Environment.SetEnvironmentVariable(OpenCodeNativeApiAttachment.AccessEnvironmentVariable, "1");
-            Assert.True(OpenCodeSidecarConnectionSecurity.NormalizeBuiltInRequest(request).AllowNativeApiAccess);
-            Assert.NotEqual(Key(request), Key(enabled));
-            Assert.NotEqual(Key(enabled), Key(implicitConnect));
+            Assert.True(implicitConnect.NativeApiConnect);
+            Assert.NotEqual(Key(request), Key(implicitConnect));
         }
-        finally { Environment.SetEnvironmentVariable(OpenCodeNativeApiAttachment.AccessEnvironmentVariable, previous); }
+        finally { Environment.SetEnvironmentVariable(legacyAccessVariable, previous); }
 
         static OpenCodeSidecarLeaseKey Key(OpenCodeSidecarLeaseRequest request) => OpenCodeSidecarLeaseKeyFactory.Create(
             request, "fixture", OpenCodeRuntimeSidecarResolver.ExpectedCustomDevVersion,
@@ -72,7 +68,7 @@ public sealed class NativeApiAttachmentTests
     public void NativeIdentityControlsCannotBeInheritedIntoAnotherLaunch()
     {
         var info = new ProcessStartInfo();
-        foreach (var key in new[] { OpenCodeNativeApiAttachment.AccessEnvironmentVariable, OpenCodeNativeApiAttachment.ModeEnvironmentVariable,
+        foreach (var key in new[] { "OPENCODE_AVALONIA_NATIVE_API_ACCESS", OpenCodeNativeApiAttachment.ModeEnvironmentVariable,
                      OpenCodeNativeApiAttachment.SourceEnvironmentVariable, OpenCodeNativeApiAttachment.HashEnvironmentVariable, OpenCodeNativeApiAttachment.RidEnvironmentVariable })
             info.Environment[key] = "untrusted-inherited";
         OpenCodeSidecarConnectionSecurity.ApplyLaunchEnvironment(info, OpenCodeSidecarConnectionCredentials.Generate());
@@ -116,9 +112,10 @@ public sealed class NativeApiAttachmentTests
         using var fixture = new NativeApiFixture();
         using var isolation = new NativeArtifactEnvironment();
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        await fixture.ConfigureAccessAsync(true, deadline.Token);
         await using var session = new OpenCodeRuntimeSession(new()
         {
-            WorkspacePath = fixture.Root, PrivateSidecarStateRoot = fixture.Profile, AllowNativeApiAccess = true,
+            WorkspacePath = fixture.Root, PrivateSidecarStateRoot = fixture.Profile,
             PureMode = true, RestoreLatestAutosaveOnStart = false,
         });
         await session.InitializeAsync(deadline.Token);
@@ -147,6 +144,68 @@ public sealed class NativeApiAttachmentTests
         using var client = fixture.OwnerClient(owner);
         Assert.NotNull(await client.GetFromJsonAsync<JsonObject>("/api/info", deadline.Token));
         Assert.False(File.Exists(fixture.Registration));
+    }
+
+    [Fact, Trait("Speed", "Slow"), Trait("Risk", "RuntimeSidecar")]
+    public async Task ProfileJsoncOverridesJsonWithoutProjectOrEnvironmentPermission()
+    {
+        using var fixture = new NativeApiFixture();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        await File.WriteAllTextAsync(Path.Combine(fixture.Root, "opencode.json"), NativeApiFixture.AccessConfig(true), deadline.Token);
+        await fixture.ConfigureAccessAsync(true, deadline.Token);
+        var jsonc = Path.Combine(fixture.Profile, "config", "opencode.jsonc");
+        const string disabled = "// higher-priority profile permission\n{\"experimental\":{\"avalonia\":{\"native_api_access\":false,},},}";
+        await File.WriteAllTextAsync(jsonc, disabled, deadline.Token);
+        await using (var owner = await fixture.StartOwnerAsync(null, deadline.Token))
+        {
+            Assert.False(File.Exists(fixture.Registration));
+            await fixture.AssertConnectRejectedAsync(deadline.Token);
+            Assert.Equal(disabled, await File.ReadAllTextAsync(jsonc, deadline.Token));
+        }
+        await File.WriteAllTextAsync(jsonc, "// enabled at next startup\n" + NativeApiFixture.AccessConfig(true), deadline.Token);
+        await using (var owner = await fixture.StartOwnerAsync(null, deadline.Token))
+        {
+            await using var connection = await fixture.ConnectAsync(deadline.Token);
+            Assert.True(connection.Borrowed);
+            // Saving permission changes doesn't revoke or republish a live owner.
+            await File.WriteAllTextAsync(jsonc, disabled, deadline.Token);
+            Assert.NotNull(await connection.SendAsync(HttpMethod.Get, "/api/info", null, deadline.Token));
+            Assert.True(File.Exists(fixture.Registration));
+        }
+        await using var restarted = await fixture.StartOwnerAsync(null, deadline.Token);
+        Assert.False(File.Exists(fixture.Registration));
+    }
+
+    [Theory, Trait("Speed", "Slow"), Trait("Risk", "RuntimeSidecar")]
+    [InlineData("{\"experimental\":{\"avalonia\":{\"native_api_access\":\"true\"}},\"secret\":\"synthetic-redaction-marker\"}")]
+    [InlineData("{\"secret\":\"synthetic-redaction-marker\",")]
+    public async Task InvalidProfilePermissionFailsClosedWithoutDisclosingConfig(string config)
+    {
+        using var fixture = new NativeApiFixture();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var file = Path.Combine(fixture.Profile, "config", "opencode.json");
+        await File.WriteAllTextAsync(file, config, deadline.Token);
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.StartOwnerAsync(null, deadline.Token));
+        Assert.DoesNotContain("synthetic-redaction-marker", error.ToString());
+        Assert.False(File.Exists(fixture.Registration));
+        Assert.Equal(config, await File.ReadAllTextAsync(file, deadline.Token));
+    }
+
+    [Fact, Trait("Speed", "Slow"), Trait("Risk", "RuntimeSidecar")]
+    public async Task MissingProfilePermissionIgnoresProjectAndRetiredEnvironmentOptIns()
+    {
+        using var fixture = new NativeApiFixture();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        await File.WriteAllTextAsync(Path.Combine(fixture.Root, "opencode.json"), NativeApiFixture.AccessConfig(true), deadline.Token);
+        var previous = Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_NATIVE_API_ACCESS");
+        try
+        {
+            Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_NATIVE_API_ACCESS", "1");
+            await using var owner = await fixture.StartOwnerAsync(null, deadline.Token);
+            Assert.False(File.Exists(fixture.Registration));
+            await fixture.AssertConnectRejectedAsync(deadline.Token);
+        }
+        finally { Environment.SetEnvironmentVariable("OPENCODE_AVALONIA_NATIVE_API_ACCESS", previous); }
     }
 
     [Fact, Trait("Speed", "Slow"), Trait("Risk", "RuntimeSidecar")]
@@ -436,10 +495,19 @@ internal sealed class NativeApiFixture : IDisposable
         }
     }
 
-    internal async Task<OpenCodeServerProcess> StartOwnerAsync(bool access, CancellationToken token)
+    internal static string AccessConfig(bool access) => JsonSerializer.Serialize(new
     {
+        experimental = new { avalonia = new { native_api_access = access } },
+    });
+
+    internal Task ConfigureAccessAsync(bool access, CancellationToken token) =>
+        File.WriteAllTextAsync(Path.Combine(Profile, "config", "opencode.json"), AccessConfig(access), token);
+
+    internal async Task<OpenCodeServerProcess> StartOwnerAsync(bool? access, CancellationToken token)
+    {
+        if (access is { } value) await ConfigureAccessAsync(value, token);
         var launch = await OpenCodeServerProcess.CreateLaunchAsync(new(Root, "127.0.0.1", 0, true,
-            SidecarEnvironmentRoot: Profile, AllowNativeApiAccess: access), token, AssetRoot);
+            SidecarEnvironmentRoot: Profile), token, AssetRoot);
         Isolate(launch.StartInfo);
         launch.StartInfo.Environment["OPENCODE_AVALONIA_ENVIRONMENT_ROOT"] = Profile;
         launch.StartInfo.Environment["OPENCODE_PASSWORD"] = launch.Credentials!.Password;

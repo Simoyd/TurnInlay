@@ -1,6 +1,6 @@
 # Current State
 
-Last updated: 2026-11-02
+Last updated: 2026-11-03
 
 This is a contributor mechanism dashboard, not public product-readiness evidence. Source presence and passing tests do not establish security, usability, platform support or release fitness. See [alpha status](../reference/alpha-status-and-known-limitations.md).
 
@@ -22,7 +22,7 @@ This is a contributor mechanism dashboard, not public product-readiness evidence
 
 ## Native 2.2.5 Implementation
 
-Selected custom source: `207e1398d4bd5bb570693dafff4e2542274b354b`, stamped `2.2.5-avalonia.dev`, on parent branch `ai/sidecar-225`, pinned by `8499ec79d`. It adds opt-in native API scopes and the reviewed explicit-default-port producer/validator correction to the previously accepted `71368b5007` session-move repair. Local nonprivileged-port proof and targeted source review are complete; platform/privileged-port limits remain below. Official 2.2.5 is `9bbb8ce18c80f099e0e448775f59d965ead40a21`; the ordered baseline merge and additive custom lineage are retained.
+Selected custom source: `bd770ac40d43b099877f338ca0e41cec5c6691f5`, stamped `2.2.5-avalonia.dev`, on parent branch `ai/sidecar-225`, pinned by `5e38792bd`. It adds the profile-file native API permission to the previously accepted `207e1398d4` attachment mechanism. Current cumulative Linux proof and independent configuration-boundary review are complete. Official 2.2.5 remains `9bbb8ce18c80f099e0e448775f59d965ead40a21`; ordered baseline merge and additive custom lineage are retained.
 
 - Native `/api/session` uses preallocated durable inbox IDs with steer/queue delivery, ID-specific cancellation and native interrupt. Lazy startup and `/new` retain the initialized shared transport without creating an empty conversation; `/new` does not delete the old native session or its rules.
 - One manager-owned `/api/event` stream per compatible built-in process feeds isolated exact-session/verified-child consumers across native directory moves; workspace-wide catalogs remain location scoped. Effective canonical placement follows root/worktree/return moves without changing pane identity. `/new` and autosave identity stay anchored to the original resolved root. Subscribe-before-baseline uses native sequence/watermark facts, not replay. Advanced external transient recovery remains same-route; built-in/managed terminal failures remain fail-closed.
@@ -39,14 +39,17 @@ Selected custom source: `207e1398d4bd5bb570693dafff4e2542274b354b`, stamped `2.2
 - Snapshots are schema-3 body-free exact-session references; host-opt-in autosave uses `native-v2`. Old snapshots/session data are not imported or migrated. Private profile storage uses fresh `data/opencode-v2.db`; old external data stays untouched.
 - Generated header-only Basic authentication uses fixed user `opencode` and owned `OPENCODE_PASSWORD`. No `--pure` flag: PureMode selects the existing empty plugin source. SidecarEnsure builds `packages/cli` with `--skip-web-ui`, reads `cli-*` output, and retains `opencode-*` executable/archive names and exact source/RID/hash/provenance validation.
 - Explicit native API access is default-off. A verified helper borrows an enabled exact-identity owner or temporarily owns an unoccupied profile, exposing native HTTP/SSE/plugin RPC through a redirected-stdio connection scope. SQLite lifetime locking precedes native application boot; busy profiles never create a second database owner or poison unrelated startup. There is no global daemon, AuthSwitcher callback, auth policy or polling broker.
+- `experimental.avalonia.native_api_access` is read once from only the private profile's global `opencode.json(c)`. It replaces the public C# boolean and host environment opt-in; schemas/normalization/client generation recognize the field without granting project-level authority. Central config edits and propagation remain outside this task.
 
 ## Current Proof And Limits
+
+The profile-file follow-up **passed** 360 native parser/publication checks over ten runs, 43 normalization cases, two config/PATCH cases, isolated installed-stock-V2 JSON/JSONC preservation checks and 49 selected-artifact attachment/setup cases. Final-source solution build **passed** with zero warnings/errors; canonical fast **passed** 2,252 with four existing Windows-only skips; all-slow **passed** 70/70 (Runtime 49 + Controls 21). Upstream check **passed** lint/SDK docs and 35/35 typecheck tasks, with warnings (34 cache hits). Independent configuration-boundary review `review-918a586686b5` is clean at index tree `1390adc4931efe909bc00cd495bb7c32fbaf6fd0`; only acceptance documentation changed afterward. [The follow-up record](2026-11-01-sidecar-validation-history.md#profile-level-native-api-permission--2026-11-03) preserves failures and dispositions; prior proof below remains historical.
 
 Context-header repair: solution build **passed** with zero warnings/errors; focused projection/headless checks **passed** 23/23, canonical fast **passed** 2,252 with four existing Windows-only skips, and selected-artifact `Risk=RuntimeSidecar` **passed** 90/90. Streaming, reattach and selected historical usage retain all native token components; the unchanged header renders the captured usage as `585K (56%)`. [The repair record](2026-11-01-sidecar-validation-history.md#native-context-header-usage-repair--2026-11-02) retains the initial six failing regressions and proof boundaries. Windows deployment/manual reproof remains **not run**.
 
 Native API attachment focused artifact/setup proof **passed** 45/45; final canonical fast **passed** 2,239 with four existing Windows-only skips; helper-driven all-slow **passed** 66/66 (Runtime 45 + Controls 21). Solution build **passed** with zero warnings/errors and stages both Linux sample artifacts. Early EOF/broken-output defects and fixture/legacy-assertion failures were repaired and their exact regressions passed. [The retained record](2026-11-01-sidecar-validation-history.md#opt-in-native-api-attachment--2026-11-02) records every attempt and disposition.
 
-Both sample `linux-x64` executables use final source `207e1398d4`, `2.2.5-avalonia.dev`, SHA-256 `89dd59fd6eca850cc65a620d4553647a5230d389fb691ed675e20e4f7538e42f`. Solution build, canonical fast 2,239 (four existing Windows-only skips), all-slow 66/66 and upstream root `bun run check` (35/35 typecheck tasks, 34 cache hits, warnings) were rerun and **passed** on this final source. This is selected-artifact Linux proof, not deployment or a Windows artifact claim.
+Both sample `linux-x64` executables/stamps now use source `bd770ac40d`, `2.2.5-avalonia.dev`, SHA-256 `950a5e31600c6476fe063f6ce6eeedc52b8a2af6b471bace654e4ccf25d25880`. The cumulative build/fast/all-slow results above use this selected identity. This is Linux proof, not deployment or a Windows artifact claim.
 
 Independent native API security/lifecycle review `review-69e1ede81bd8` found one explicit HTTP port-80 normalization regression and no other material finding in its scope. The producer/validator correction passes 140/140 native URL cases over ten runs and final selected-artifact cumulative reproof; targeted source verification `review-a6ae61bf9ab9` is clean. Live port-80 validation is **blocked** by this Linux host's privileged-port permission (`EACCES`); no privileges or machine configuration were changed. [Native API access](../reference/native-api-access.md) owns the interface; [the decision](../decisions/2026-11-02-opt-in-native-api-attachment.md) owns N1–N3 and the bounded acceptance.
 
@@ -54,10 +57,10 @@ Windows/managed-WSL execution, GUI/TUI and real-provider/real-account validation
 
 ## Decisions And Remaining Handoff
 
-- Native API N1–N3 are recorded once in [the owning decision](../decisions/2026-11-02-opt-in-native-api-attachment.md). Earlier native-upgrade D1–D6 and session-move M1–M3 remain in their retained records; intentional connection grants supersede only the blanket non-exposure/unconditional-helper-start assumptions, not immutable launch or private CLI authority guards.
+- Native API N1–N4 are recorded once in [the owning decision](../decisions/2026-11-02-opt-in-native-api-attachment.md). Earlier native-upgrade D1–D6 and session-move M1–M3 remain in their retained records; intentional connection grants supersede only the blanket non-exposure/unconditional-helper-start assumptions, not immutable launch or private CLI authority guards.
 - **Technical blockers:** none for the tested nonprivileged-port Linux connection paths; no review finding remains unresolved. Live port-80 proof is blocked by host permissions; Windows/managed-WSL execution remains an operator checkpoint.
 - **Human decisions:** none outstanding. **Bypasses:** none. Deferred publication is not a blocker.
-- **Handoff:** the local task commit containing this entry preserves the finished native API source, tests, documentation and bounded Linux evidence. Operator validation/deployment and later AuthSwitcher integration remain with their owners. Protected-root integration, filesystem-upstream closeout, Internet publication, deployment and worktree cleanup were not requested. AuthSwitcher and external/global OpenCode configuration remain unchanged.
+- **Handoff:** the local task commit containing this entry preserves completed profile-file support, current proof and clean independent review. Next owner actions are deployment/operator validation, then adding the documented setting to central configuration and propagating it; AuthSwitcher integration remains separately owned. Protected-root integration, filesystem-upstream closeout, Internet publication, deployment and worktree cleanup were not requested. AuthSwitcher and external/global OpenCode configuration remain unchanged.
 
 ## Other Retained Evidence
 

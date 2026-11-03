@@ -27,7 +27,6 @@ internal sealed record OpenCodeSidecarLeaseRequest(
     string? TargetAuthority = null,
     string? SidecarEnvironmentRoot = null,
     OpenCodeManagedWslStateScope? ManagedWslStateScope = null,
-    bool AllowNativeApiAccess = false,
     bool NativeApiConnect = false);
 
 internal sealed record OpenCodeManagedWslStateScope(
@@ -54,7 +53,6 @@ internal sealed record OpenCodeSidecarLeaseKey(
     string LaunchEnvironmentFingerprint,
     string SidecarEnvironmentRoot = "",
     string ManagedWslStateScope = "",
-    bool AllowNativeApiAccess = false,
     bool NativeApiConnect = false);
 
 internal sealed record OpenCodeSidecarLaunchResolutionKey(
@@ -67,7 +65,6 @@ internal sealed record OpenCodeSidecarLaunchResolutionKey(
     string LaunchEnvironmentFingerprint,
     string SidecarEnvironmentRoot = "",
     string ManagedWslStateScope = "",
-    bool AllowNativeApiAccess = false,
     bool NativeApiConnect = false);
 
 internal sealed record OpenCodeSidecarLaunch(
@@ -649,7 +646,6 @@ internal sealed class OpenCodeSharedSidecarLeaseManager : IOpenCodeSidecarLeaseP
             OpenCodeSidecarLeaseKeyFactory.CreateLaunchEnvironmentFingerprint(),
             NormalizeSidecarEnvironmentRoot(request),
             NormalizeManagedWslStateScope(request.ManagedWslStateScope),
-            request.AllowNativeApiAccess,
             request.NativeApiConnect);
     }
 
@@ -890,7 +886,6 @@ internal static class OpenCodeSidecarLeaseKeyFactory
             CreateLaunchEnvironmentFingerprint(),
             OpenCodeSharedSidecarLeaseManager.NormalizeSidecarEnvironmentRoot(request),
             OpenCodeSharedSidecarLeaseManager.NormalizeManagedWslStateScope(request.ManagedWslStateScope),
-            request.AllowNativeApiAccess,
             request.NativeApiConnect);
     }
 

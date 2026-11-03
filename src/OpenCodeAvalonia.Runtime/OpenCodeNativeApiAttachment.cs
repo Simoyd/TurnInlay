@@ -30,7 +30,6 @@ internal static class OpenCodeNativeApiAttachment
 {
     internal const string Marker = "__OCA_NATIVE_CONNECTION__ ";
     internal const string BusyMarker = "__OCA_NATIVE_PROFILE_BUSY__";
-    internal const string AccessEnvironmentVariable = "OPENCODE_AVALONIA_NATIVE_API_ACCESS";
     internal const string ModeEnvironmentVariable = "OPENCODE_AVALONIA_NATIVE_API_MODE";
     internal const string SourceEnvironmentVariable = "OPENCODE_AVALONIA_NATIVE_SOURCE";
     internal const string HashEnvironmentVariable = "OPENCODE_AVALONIA_NATIVE_SHA256";
@@ -39,14 +38,13 @@ internal static class OpenCodeNativeApiAttachment
     internal static void ApplyEnvironment(ProcessStartInfo startInfo, OpenCodeSidecarLeaseRequest request,
         string source, string sha256, string rid)
     {
-        startInfo.Environment[AccessEnvironmentVariable] = request.AllowNativeApiAccess ? "1" : "0";
         startInfo.Environment[ModeEnvironmentVariable] = request.NativeApiConnect ? "connect" : "owner";
         startInfo.Environment[SourceEnvironmentVariable] = source;
         startInfo.Environment[HashEnvironmentVariable] = sha256;
         startInfo.Environment[RidEnvironmentVariable] = rid;
         if (request.AcquisitionKind == Core.OpenCodeRuntimeAcquisitionKind.ManagedWsl)
         {
-            foreach (var key in new[] { AccessEnvironmentVariable, ModeEnvironmentVariable, SourceEnvironmentVariable, HashEnvironmentVariable, RidEnvironmentVariable })
+            foreach (var key in new[] { ModeEnvironmentVariable, SourceEnvironmentVariable, HashEnvironmentVariable, RidEnvironmentVariable })
                 OpenCodeSidecarConnectionSecurity.ExportWslEnvironmentVariable(startInfo, key);
         }
     }

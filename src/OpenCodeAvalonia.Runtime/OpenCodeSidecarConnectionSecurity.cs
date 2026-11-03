@@ -106,8 +106,6 @@ internal static class OpenCodeSidecarConnectionSecurity
         {
             Hostname = NormalizeBuiltInHostname(request.Hostname),
             Port = ValidatePort(request.Port),
-            AllowNativeApiAccess = request.AllowNativeApiAccess || request.NativeApiConnect
-                || string.Equals(Environment.GetEnvironmentVariable(OpenCodeNativeApiAttachment.AccessEnvironmentVariable), "1", StringComparison.Ordinal),
             SidecarEnvironmentRoot = request.AcquisitionKind == OpenCodeRuntimeAcquisitionKind.BuiltInCurrentRid
                 ? ResolvePrivateSidecarStateRoot(request.SidecarEnvironmentRoot)
                 : request.SidecarEnvironmentRoot,

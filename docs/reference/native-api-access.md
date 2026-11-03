@@ -4,7 +4,26 @@ This preview integration exposes the selected OpenCode sidecar's own APIs, not a
 
 ## Enable Attachment To A Running Frontend
 
-Set `OpenCodeRuntimeConfiguration.AllowNativeApiAccess = true` before starting its sessions. Alternatively set `OPENCODE_AVALONIA_NATIVE_API_ACCESS=1` in the **frontend host process** before launch. The explicit environment opt-in applies consistently to all Runtime/catalog startup paths, including both samples; a configuration `false` does not override that process opt-in. Do not change the setting while a profile is running.
+Set this literal boolean in **that private profile's** `sidecar-state/config/opencode.json` or `opencode.jsonc`:
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "experimental": {
+    "avalonia": {
+      "native_api_access": true
+    }
+  }
+}
+```
+
+Merge that property into existing configuration; do not replace unrelated settings with this example. It is a custom sidecar extension, not a stock OpenCode option. The selected sidecar's schema/normalizer and generated client recognize it; the published upstream editor schema may flag it as unknown. For extension-aware editor validation, the repository's existing `upstream/opencode/packages/schema/script/config-schema.ts <output-path>` generates the combined schema, including this field. No extra settings file or schema deployment is required by Runtime.
+
+The **sidecar bootstrap**, not Avalonia UI or a location plugin, reads the two profile-global files once. `opencode.jsonc` overrides `opencode.json` only when it supplies the permission; omission preserves the lower value. With neither value present access is off. The value must be a literal JSON boolean: strings, numbers, null, malformed JSONC, malformed permission objects and unreadable files reject startup without exposing file contents. No environment/file substitutions, project/ancestor/system config, remote policy or plugin transform can grant this permission.
+
+The former preview C# `AllowNativeApiAccess` property and user-facing `OPENCODE_AVALONIA_NATIVE_API_ACCESS` opt-in are removed, not alternative authorities. The same file-based decision applies to current-RID and managed-WSL profiles, Runtime/catalog startup and both sample hosts. Retire/restart the profile's owner to apply a change; ordinary OpenCode configuration can still hot-reload, but this process-lifetime permission does not. Existing raw API credentials remain valid until their owner retires.
+
+Central configuration and propagation are a separate operator/config-agent action. A tracked setting travels with the existing configuration repository; Runtime never rewrites or propagates it. Normal installed V2.2.5 ignores this unknown extension in its in-memory view while preserving it on disk during startup, config reads and the tested shell/MCP edits. Arbitrary file replacement, agent edits and future upstream versions are not universal preservation guarantees.
 
 Default-off owners still acquire exclusive profile ownership but do not publish a connection grant. A client cannot bypass that choice by starting another server against the same profile. Access is per profile/server, not per pane or workspace; native location parameters are routing, not access restrictions.
 
