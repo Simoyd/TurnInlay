@@ -132,8 +132,26 @@ public sealed partial class NativeArtifactTests
                 await session.RespondToRoutedApprovalAsync(displayed, new(displayed.RequestId, reply), deadline.Token);
                 await Assert.ThrowsAsync<InvalidOperationException>(() => session.RespondToRoutedApprovalAsync(displayed, new(displayed.RequestId, reply), deadline.Token));
             }
-            await UntilAsync(session, () => session.ChildTaskLifecycles.All(item => item.IsFinished) && session.State == OpenCodeSessionState.Ready,
-                () => Task.CompletedTask, deadline.Token);
+            try
+            {
+                await UntilAsync(session, () => session.ChildTaskLifecycles.All(item => item.IsFinished) && session.State == OpenCodeSessionState.Ready,
+                    () => Task.CompletedTask, deadline.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                using var diagnosticDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                var finalReceipt = (await client.GetFromJsonAsync<JsonObject>(route, diagnosticDeadline.Token))!["data"]!;
+                throw new InvalidOperationException("Child permission settlement failed: " + JsonSerializer.Serialize(new
+                {
+                    session.State, ChildState = childSession.State,
+                    Children = session.ChildTaskLifecycles.Select(item => new { item.Status, item.IsFinished, item.IsCompacted }),
+                    ReceiptStatus = finalReceipt["status"]?.ToString(),
+                    ReceiptCurrent = finalReceipt["current"]?.ToString(),
+                    ReceiptRouting = finalReceipt["routing"]?.ToString(),
+                    ReceiptKeys = finalReceipt.AsObject().Select(item => item.Key),
+                    ProviderRequests = provider.Bodies.Count,
+                }));
+            }
             Assert.Equal(OpenCodeTranscriptSemanticRowKind.Working,
                 session.TranscriptBaseline.CurrentRows.Single(row => row.Message.Id == child.SourceMessageId).Kind);
             if (reply != OpenCodeApprovalReply.Reject && !resumeBackground)
