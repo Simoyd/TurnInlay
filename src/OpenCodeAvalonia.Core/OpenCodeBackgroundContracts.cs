@@ -28,7 +28,12 @@ public sealed record OpenCodeBackgroundActivity(
 
 // Cursor and Size are native byte offsets, not string character offsets. Truncated is
 // the native loss flag; Cursor < Size means another explicitly requested page exists.
-public sealed record OpenCodeBackgroundShellOutputPage(string Output, long Cursor, long Size, bool Truncated);
+// Decode the raw bytes incrementally across pages; a UTF-8 scalar may span pages.
+public sealed record OpenCodeBackgroundShellOutputPage(ReadOnlyMemory<byte> Output, long Cursor, long Size, bool Truncated)
+{
+    // Demand-read with the first page from the same exact shell/location, not its display title.
+    public string? Command { get; init; }
+}
 
 public interface IOpenCodeBackgroundActivitySession
 {

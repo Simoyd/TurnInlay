@@ -1282,7 +1282,8 @@ public partial class OpenCodeControl
 
     private void OnCopyTextBlockClick(object? sender, RoutedEventArgs e)
     {
-        if (IsHistoricalCompactionActionSource(sender))
+        if (IsHistoricalCompactionActionSource(sender)
+            && sender is not Button { CommandParameter: OpenCodeGeneratedContextViewItem { BackgroundResult: not null } })
         {
             return;
         }
@@ -1490,7 +1491,10 @@ public partial class OpenCodeControl
 
     private void OnChildSessionClick(object? sender, RoutedEventArgs e)
     {
+        // A typed result points to an exact existing child; opening it neither resumes
+        // its invocation nor grants historical tool mutation authority.
         if (IsHistoricalCompactionActionSource(sender)
+                && sender is not Button { DataContext: OpenCodeTranscriptBlockViewItem { GeneratedContext: { CanNavigate: true } } }
             || sender is not Button { CommandParameter: OpenCodeSessionReference reference })
         {
             return;

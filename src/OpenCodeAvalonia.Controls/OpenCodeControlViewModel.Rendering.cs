@@ -266,13 +266,14 @@ internal sealed partial class OpenCodeControlViewModel
 
     internal Task DetachAndRetireAllRenderStatesAsync()
     {
+        var backgroundDrain = RetireBackgroundActivities();
         var messageIds = Messages.Select(static message => message.Id).ToArray();
         InvalidateMessageRenderStates();
         var retired = RetireMessageRenderStatesAsync(messageIds);
         var cleared = ClearRenderCaches();
-        return retired.IsCompletedSuccessfully && cleared.IsCompletedSuccessfully
+        return retired.IsCompletedSuccessfully && cleared.IsCompletedSuccessfully && backgroundDrain.IsCompletedSuccessfully
             ? Task.CompletedTask
-            : Task.WhenAll(retired, cleared);
+            : Task.WhenAll(retired, cleared, backgroundDrain);
     }
 
     internal Task DrainRenderOperationsAsync() => _streamingMarkdownRenderCoordinator.DrainAsync();

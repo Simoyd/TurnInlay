@@ -205,11 +205,13 @@ public sealed partial class OpenCodeRuntimeSession
 
     private void PublishSelectedBody(OpenCodeCompactionRegionDescriptor descriptor)
     {
+        var pending = _native.ProjectPendingInputs().ToDictionary(input => input.Id, StringComparer.Ordinal);
         // Historical content is copy-only; its terminal failure never authorizes retrying
         // the active session's last prompt or another archived turn.
         var messages = _selectedNative!.ProjectMessages().Select(message => message with
         {
             AvailableActions = message.AvailableActions & OpenCodeMessageActionAvailability.Copy,
+            Metadata = message.Metadata with { PendingInput = pending.GetValueOrDefault(message.Id) },
         }).ToArray();
         var preceding = messages.FirstOrDefault(m => m.Id == descriptor.PrecedingSummaryMessageId);
         var body = messages.Where(m => m.Id != descriptor.PrecedingSummaryMessageId).ToArray();

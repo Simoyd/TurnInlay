@@ -145,8 +145,7 @@ internal sealed class OpenCodeTranscriptToolReplacementContext
             .Where(task => task.Authority is OpenCodeTaskBindingAuthority.ExactLiveOrigin or OpenCodeTaskBindingAuthority.VerifiedCompletedReceipt)
             .Where(task => string.Equals(task.ParentSessionId, activeSessionId.Trim(), StringComparison.Ordinal))
             .Where(task => OpenCodeToolKey.TryCreate(task.SourceMessageId, task.ToolCallId, out _))
-            .Where(task => taskTools.TryGetValue(new OpenCodeToolKey(task.SourceMessageId.Trim(), task.ToolCallId.Trim()), out var source)
-                && source.Tool.Status == task.Status)
+            .Where(task => taskTools.ContainsKey(new OpenCodeToolKey(task.SourceMessageId.Trim(), task.ToolCallId.Trim())))
             .ToArray();
 
         var mapped = candidates
@@ -280,6 +279,7 @@ internal sealed class OpenCodeTranscriptToolReplacementContext
         AppendFingerprintValue(builder, ((int)task.OriginAgentProvenance).ToString(CultureInfo.InvariantCulture));
         AppendFingerprintValue(builder, ((int)task.InputAgentProvenance).ToString(CultureInfo.InvariantCulture));
         AppendFingerprintValue(builder, task.OriginBackground?.ToString(CultureInfo.InvariantCulture));
+        AppendFingerprintValue(builder, task.IsCompacted.ToString());
         AppendFingerprintValue(builder, task.VerifiedDescription);
         AppendFingerprintValue(builder, ((int)task.InputClassification).ToString(CultureInfo.InvariantCulture));
         AppendActivitySummaryFingerprint(builder, task.ActivitySummary);

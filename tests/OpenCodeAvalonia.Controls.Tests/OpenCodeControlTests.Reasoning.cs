@@ -557,7 +557,7 @@ public sealed partial class OpenCodeControlTests
             ShowMessageActions: false,
             AllowGranularActions: true,
             CompleteFinalOutputMessageIds: new HashSet<string>(StringComparer.Ordinal),
-            QueuedUserMessageIds: new HashSet<string>(StringComparer.Ordinal),
+            ShowChildSessions: true,
             ReplacementContext: OpenCodeTranscriptToolReplacementContext.Empty);
     }
 

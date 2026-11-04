@@ -344,6 +344,15 @@ internal sealed class OpenCodeGeneratedContextViewItem : ViewModelBase, IOpenCod
 
     public string Label { get; }
 
+    public OpenCodeBackgroundResult? BackgroundResult { get; init; }
+    public bool AllowChildSessionNavigation { get; init; }
+    public OpenCodeSessionReference? ChildSession => BackgroundResult?.ChildSession;
+    public bool CanNavigate => AllowChildSessionNavigation && !string.IsNullOrWhiteSpace(ChildSession?.SessionId);
+    public bool HasPreview => BackgroundResult is null && !string.IsNullOrEmpty(PreviewText);
+    public string CopyLabel => BackgroundResult is null ? "Copy context" : "Copy result";
+    public string AutomationName => $"{DisplayText}; {(IsExpanded ? "expanded" : "collapsed")}";
+    public string AutomationHelpText => "Press Enter or Space to show or hide the complete text.";
+
     public string FullText { get; }
 
     public string PreviewText { get; }
@@ -352,9 +361,13 @@ internal sealed class OpenCodeGeneratedContextViewItem : ViewModelBase, IOpenCod
 
     public int CharacterCount => FullText.Length;
 
-    public string DisplayText => $"{Label} - {FormatByteCount(ByteCount)} visible generated context";
+    public string DisplayText => BackgroundResult is null
+        ? $"{Label} - {FormatByteCount(ByteCount)} visible generated context"
+        : $"{BackgroundResult.Kind} — {Label} — {OpenCodeBackgroundActivityPresentation.FormatOutcome(BackgroundResult.Outcome)}";
 
-    public string DetailText => $"{CharacterCount.ToString("N0", CultureInfo.CurrentCulture)} characters; copied/sent as ordinary visible history.";
+    public string DetailText => BackgroundResult is null
+        ? $"{CharacterCount.ToString("N0", CultureInfo.CurrentCulture)} characters; copied/sent as ordinary visible history."
+        : "Complete background result";
 
     public string ExpandedText => IsExpanded ? FullText : string.Empty;
 
@@ -367,6 +380,7 @@ internal sealed class OpenCodeGeneratedContextViewItem : ViewModelBase, IOpenCod
             {
                 OnPropertyChanged(nameof(ToggleGlyph));
                 OnPropertyChanged(nameof(ExpandedText));
+                OnPropertyChanged(nameof(AutomationName));
             }
         }
     }
@@ -516,9 +530,11 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged, IOpen
 
     public bool IsSpecializedTask { get; }
 
+    public bool IsCompacted { get; init; }
+
     public bool IsPendingTaskPlaceholder { get; }
 
-    public bool ShowsTaskStatusIndicator => IsSpecializedTask || IsPendingTaskPlaceholder;
+    public bool ShowsTaskStatusIndicator => !IsCompacted && (IsSpecializedTask || IsPendingTaskPlaceholder);
 
     public bool ShowsLiteralStatus => !ShowsTaskStatusIndicator;
 
@@ -646,8 +662,10 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged, IOpen
         var toolName = string.IsNullOrWhiteSpace(part.ToolName) ? "tool" : part.ToolName;
         var descriptor = part.DisplayDescriptor;
         var title = string.IsNullOrWhiteSpace(descriptor?.Title) ? part.Title : descriptor!.Title;
-        var literalStatusText = OpenCodeToolPresentation.FormatStatus(part.Status);
         var replacement = CreateReplacement(part, messageId, toolName, replacementContext);
+        var status = replacement.Task?.Status ?? part.Status;
+        var literalStatusText = replacement.Task?.IsCompacted == true
+            ? "Compacted — unfinished" : OpenCodeToolPresentation.FormatStatus(status);
         var patchProgress = OpenCodePatchProgressViewItem.TryCreate(part);
         var presentation = OpenCodeToolPresentation.Create(
             part,
@@ -668,7 +686,7 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged, IOpen
             CreateExpansionKey(part, messageId, toolPartOrdinal, toolName),
             part.CallId,
             toolName,
-            part.Status,
+            status,
             expandedStatusText,
             presentation,
             title,
@@ -684,7 +702,7 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged, IOpen
                 .Select(target => target with { CanActivate = allowsGranularActions })
                 .ToArray(),
             isExpandedByDefault: false,
-            allowsGranularActions);
+            allowsGranularActions) { IsCompacted = replacement.Task?.IsCompacted == true };
     }
 
     private static OpenCodeToolReplacement CreateReplacement(

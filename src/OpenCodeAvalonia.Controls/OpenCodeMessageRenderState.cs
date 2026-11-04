@@ -13,8 +13,8 @@ internal readonly record struct OpenCodeMessageRenderOptions(
     bool ShowDiagnostics,
     bool ShowMessageActions,
     bool AllowGranularActions,
+    bool ShowChildSessions,
     IReadOnlySet<string> CompleteFinalOutputMessageIds,
-    IReadOnlySet<string> QueuedUserMessageIds,
     OpenCodeTranscriptToolReplacementContext ReplacementContext)
 {
     public static OpenCodeMessageRenderOptions Create(
@@ -31,8 +31,8 @@ internal readonly record struct OpenCodeMessageRenderOptions(
             toggles.ShowDiagnostics && diagnosticsEnabled && capabilities.SupportsDiagnostics,
             toggles.ShowMessageActions && capabilities.SupportsMessageActions,
             true,
+            toggles.ShowChildSessions,
             completeFinalOutputMessageIds,
-            new HashSet<string>(StringComparer.Ordinal),
             OpenCodeTranscriptToolReplacementContext.Empty);
     }
 }
@@ -316,6 +316,21 @@ internal sealed class OpenCodeMessageRenderState
                         $"Attempt failed — {RetryLabel(retry)} {retryState}", retry.Failure.Reason));
                     break;
                 case OpenCodeTextMessagePart textPart when !string.IsNullOrWhiteSpace(textPart.Text):
+                    if (message.Metadata.BackgroundResult is { } result)
+                    {
+                        FlushPendingTextParts();
+                        // Typed native notice; its unmodified text remains available only
+                        // inside the existing disclosure/copy surface.
+                        var detail = new OpenCodeGeneratedContextViewItem(
+                            OpenCodeTranscriptProjectionKeys.CreateGeneratedContextExpansionKey(message.Id, generatedContextOrdinal),
+                            message.Id, OpenCodeToolPresentation.BoundText(result.Description, OpenCodeToolPresentation.MaxBodyTextElements) ?? "Background result",
+                            textPart.Text, string.Empty, Encoding.UTF8.GetByteCount(textPart.Text))
+                        { BackgroundResult = result, AllowChildSessionNavigation = options.ShowChildSessions };
+                        restoreTranscriptDetailExpansionOverride(detail);
+                        blocks.Add(OpenCodeTranscriptBlockViewItem.CreateGeneratedContext(message.Id, generatedContextOrdinal++, detail));
+                        break;
+                    }
+
                     if (TryGetRuntimeTerminalPromptKind(textPart, out var terminalKind))
                     {
                         FlushPendingTextParts();
@@ -444,7 +459,7 @@ internal sealed class OpenCodeMessageRenderState
             primaryExternalTarget,
             message.Metadata.IsSummaryMessage,
             DetermineCanHostPendingPromptActivityIndicator(message),
-            options.QueuedUserMessageIds.Contains(message.Id),
+            message.Metadata.PendingInput is not null,
             false,
             isLastSegment && message.Metadata.Failure is null ? CreateTurnFooterText(message, options) : null);
     }
@@ -688,12 +703,13 @@ internal sealed class OpenCodeMessageRenderState
         hash.Add(message.Metadata.Agent, StringComparer.Ordinal);
         hash.Add(message.Metadata.FinishReason, StringComparer.Ordinal);
         hash.Add(message.Metadata.Failure);
+        hash.Add(message.Metadata.PendingInput);
+        hash.Add(message.Metadata.BackgroundResult);
         hash.Add(message.Metadata.CompletedAt?.UtcTicks ?? 0L);
         hash.Add(message.Metadata.Model?.ProviderId, StringComparer.Ordinal);
         hash.Add(message.Metadata.Model?.ModelId, StringComparer.Ordinal);
         hash.Add(message.Metadata.Model?.Variant, StringComparer.Ordinal);
         hash.Add(options.CompleteFinalOutputMessageIds.Contains(message.Id));
-        hash.Add(options.QueuedUserMessageIds.Contains(message.Id));
         hash.Add(CultureInfo.CurrentCulture.Name, StringComparer.Ordinal);
         hash.Add(options.ShowMarkdown);
         hash.Add(options.ShowReasoning);
@@ -702,6 +718,7 @@ internal sealed class OpenCodeMessageRenderState
         hash.Add(options.ShowDiagnostics);
         hash.Add(options.ShowMessageActions);
         hash.Add(options.AllowGranularActions);
+        hash.Add(options.ShowChildSessions);
         hash.Add(options.ReplacementContext.GetMessageFingerprint(message), StringComparer.Ordinal);
 
         foreach (var part in message.Parts)

@@ -369,7 +369,8 @@ public sealed record OpenCodeChildTaskLifecycle(
 
     public bool IsActive => Status is OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running;
 
-    public bool IsFinished => !IsCompacted && Status is (OpenCodeToolStatus.Completed or OpenCodeToolStatus.Error);
+    // Invocation settlement is separate from assignment completion (IsCompacted).
+    public bool IsFinished => Status is OpenCodeToolStatus.Completed or OpenCodeToolStatus.Error;
 
     public bool IsExactLiveOrigin => Authority == OpenCodeTaskBindingAuthority.ExactLiveOrigin;
 
@@ -547,7 +548,7 @@ public sealed record OpenCodeSessionBoundTask(
 
     public bool IsActive => Status is OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running;
 
-    public bool IsFinished => !IsCompacted && Status is (OpenCodeToolStatus.Completed or OpenCodeToolStatus.Error);
+    public bool IsFinished => Status is OpenCodeToolStatus.Completed or OpenCodeToolStatus.Error;
 
     public bool CanNavigate => Authority == OpenCodeTaskBindingAuthority.ExactLiveOrigin
         && !string.IsNullOrWhiteSpace(OriginAgent);

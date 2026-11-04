@@ -34,21 +34,28 @@ public sealed partial class OpenCodeRuntimeSession
     }
 
     // The selected body shares the same projection owner as the current window.
-    private NativeChildTask[] NativeChildTasks() => _native.OrderedMessages()
-        .Concat(_selectedNative?.OrderedMessages() ?? [])
+    private NativeChildTask[] NativeChildTasks()
+    {
+        var messages = _native.OrderedMessages().Concat(_selectedNative?.OrderedMessages() ?? []).ToArray();
+        var visible = messages
         .Where(message => String(message, "type") == "assistant")
         .SelectMany(message => Objects(message["content"]).Where(tool => String(tool, "name") == "subagent")
             .Select(tool => (Message: message, Tool: tool, Origin: tool["state"]?["metadata"]?["experimental"]?["subagent"] as JsonObject)))
+        .GroupBy(item => (String(item.Message, "id"), String(item.Tool, "id")))
+        .Where(group => group.Count() == 1).Select(group => group.Single())
         .Where(item => item.Origin is { } origin && ValidSubagentOrigin(origin, SessionId)
             && String(origin, "parentMessageID") == String(item.Message, "id") && String(origin, "toolCallID") == String(item.Tool, "id")
             && !_retiredTranscriptOwners.Contains(String(item.Message, "id")!) && !_stagedRetiredOwners.Contains(String(item.Message, "id")!))
         .Select(item => new NativeChildTask(new(SessionId, String(item.Message, "id")!, String(item.Tool, "id")!), Copy(item.Origin!),
             Time(item.Tool["time"])))
-        .GroupBy(task => task.Key).Where(group => group.Count() == 1).Select(group => group.Single())
-        .Concat(_backgroundTasks.Values.Where(task => !_retiredTranscriptOwners.Contains(task.Key.SourceMessageId)
-            && !_stagedRetiredOwners.Contains(task.Key.SourceMessageId)))
+        .ToArray();
+        return visible.Concat(_backgroundTasks.Values.Where(task => !_retiredTranscriptOwners.Contains(task.Key.SourceMessageId)
+            && !_stagedRetiredOwners.Contains(task.Key.SourceMessageId)
+            && (!messages.Any(message => String(message, "id") == task.Key.SourceMessageId)
+                || visible.Any(source => source.Key == task.Key && SameInvocation(source.Origin, task.Origin)))))
         .GroupBy(task => task.Key).Where(group => group.All(task => SameInvocation(group.First().Origin, task.Origin)))
         .Select(group => group.Last()).ToArray();
+    }
 
     private static OpenCodeToolStatus ToolStatus(string? status) => status switch
     {

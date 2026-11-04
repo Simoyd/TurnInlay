@@ -31,7 +31,7 @@ internal static class OpenCodeTaskActivitySummaryProjection
             return IsDisplayableActivitySummary(summary) ? summary : null;
         }
 
-        return lifecycle.Status == OpenCodeToolStatus.Completed
+        return !lifecycle.IsCompacted && lifecycle.Status == OpenCodeToolStatus.Completed
             && summary.Kind == OpenCodeTaskActivitySummaryKind.FinalSummary
             && IsDisplayableActivitySummary(summary)
                 ? summary

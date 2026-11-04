@@ -3610,7 +3610,7 @@ public sealed partial class OpenCodeControlTests
             ShowMessageActions: true,
             AllowGranularActions: false,
             CompleteFinalOutputMessageIds: new HashSet<string>(StringComparer.Ordinal),
-            QueuedUserMessageIds: new HashSet<string>(StringComparer.Ordinal),
+            ShowChildSessions: true,
             ReplacementContext: OpenCodeTranscriptToolReplacementContext.Empty);
 
         var render = OpenCodeMessageRenderState.Create(

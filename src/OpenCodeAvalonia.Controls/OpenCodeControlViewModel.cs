@@ -758,6 +758,10 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
 
         OperatorInputAvailable = allowUserInput;
 
+        if (synchronizeTranscriptPresentation && (scope.HasFlag(OpenCodeControlSyncScope.ToolActivity)
+            || scope.HasFlag(OpenCodeControlSyncScope.Transcript) || scope.HasFlag(OpenCodeControlSyncScope.Capabilities)))
+            SyncBackgroundActivities(session, sessionBoundTasks, toggles.ShowChildSessions);
+
         if (scope.HasFlag(OpenCodeControlSyncScope.State))
         {
             StatusText = ResolveDisplayStatusText(session.State, session.StatusText, session.Messages);
@@ -1547,14 +1551,12 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         var source = session.Messages;
         var capabilities = session.Capabilities;
         var sessionState = session.State;
-        var queuedUserMessageIds = GetQueuedUserMessageIds(source, sessionState);
         var renderOptions = OpenCodeMessageRenderOptions.Create(capabilities, toggles, diagnosticsEnabled, GetFinalOutputMessageIds(session));
         var projected = ProjectTranscriptBaseline(session, source);
         ResetTranscriptOwnerStateIfSessionChanged(session.SessionId);
         ReconcileMaterializedPresentationOwners(session, projected);
         renderOptions = renderOptions with
         {
-            QueuedUserMessageIds = queuedUserMessageIds,
             ReplacementContext = OpenCodeTranscriptToolReplacementContext.Create(session, projected, CanShowTaskProgress(toggles, capabilities), sessionBoundTasks),
         };
         var suppressEmptyAssistantNoticeMessageId = ResolveLiveEmptyAssistantNoticeSuppressionMessageId(projected, sessionState);
@@ -1619,7 +1621,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         var source = session.Messages;
         var capabilities = session.Capabilities;
         var sessionState = session.State;
-        var queuedUserMessageIds = GetQueuedUserMessageIds(source, sessionState);
         var renderOptions = OpenCodeMessageRenderOptions.Create(capabilities, toggles, diagnosticsEnabled, GetFinalOutputMessageIds(session));
         var projected = ProjectTranscriptBaseline(session, source);
         if (!HasSameMessageOrder(projected))
@@ -1630,7 +1631,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
 
         renderOptions = renderOptions with
         {
-            QueuedUserMessageIds = queuedUserMessageIds,
             ReplacementContext = OpenCodeTranscriptToolReplacementContext.Create(session, projected, CanShowTaskProgress(toggles, capabilities), sessionBoundTasks),
         };
         var suppressEmptyAssistantNoticeMessageId = ResolveLiveEmptyAssistantNoticeSuppressionMessageId(projected, sessionState);
@@ -1778,50 +1778,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     internal void DiscardNestedTranscriptExpansionState(IReadOnlyList<OpenCodeMessageViewItem> messages)
     {
         ResetNestedExpansionState(messages);
-    }
-
-    private static IReadOnlySet<string> GetQueuedUserMessageIds(
-        IReadOnlyList<OpenCodeMessage> messages,
-        OpenCodeSessionState sessionState)
-    {
-        if (sessionState is not (OpenCodeSessionState.Running or OpenCodeSessionState.WaitingForTool)
-            || messages.Count == 0)
-        {
-            return new HashSet<string>(StringComparer.Ordinal);
-        }
-
-        var nextAssistantIndexes = new int[messages.Count];
-        var nextAssistantIndex = -1;
-        for (var index = messages.Count - 1; index >= 0; index--)
-        {
-            nextAssistantIndexes[index] = nextAssistantIndex;
-            if (messages[index].Role == OpenCodeMessageRole.Assistant)
-            {
-                nextAssistantIndex = index;
-            }
-        }
-
-        var latestUnfinishedAssistantIndex = -1;
-        var queuedIds = new HashSet<string>(StringComparer.Ordinal);
-        for (var index = 0; index < messages.Count; index++)
-        {
-            var message = messages[index];
-            if (message.Role == OpenCodeMessageRole.Assistant)
-            {
-                latestUnfinishedAssistantIndex = IsAssistantMessageComplete(message) ? -1 : index;
-                continue;
-            }
-
-            if (message.Role == OpenCodeMessageRole.User
-                && latestUnfinishedAssistantIndex >= 0
-                && nextAssistantIndexes[index] < 0
-                && IsRealPromptMessage(message))
-            {
-                queuedIds.Add(message.Id);
-            }
-        }
-
-        return queuedIds;
     }
 
     private static bool IsAssistantMessageComplete(OpenCodeMessage message)

@@ -60,7 +60,7 @@ internal sealed record OpenCodeToolPresentation(
     {
         var canonicalId = NormalizeToolId(part.ToolName);
         var facts = ResolveFacts(part);
-        var status = FormatStatus(part.Status);
+        var status = task?.IsCompacted == true ? "Compacted — unfinished" : FormatStatus(task?.Status ?? part.Status);
         var statusText = $" — {status}";
         var body = CreateBody(
             canonicalId,
@@ -170,8 +170,7 @@ internal sealed record OpenCodeToolPresentation(
         body = string.Empty;
         if (task is null
             || task.Authority is not (OpenCodeTaskBindingAuthority.ExactLiveOrigin or OpenCodeTaskBindingAuthority.VerifiedCompletedReceipt)
-            || string.IsNullOrWhiteSpace(task.OriginAgent)
-            || task.OriginBackground != false)
+            || string.IsNullOrWhiteSpace(task.OriginAgent))
         {
             return false;
         }

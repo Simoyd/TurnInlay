@@ -62,7 +62,7 @@ internal sealed partial class OpenCodeControlViewModel
             }
 
             // A source-owned failure or retry boundary is never hidden in Working.
-            if (HasProviderNotice(row.Message))
+            if (HasProviderNotice(row.Message) || row.Message.Metadata.BackgroundResult is not null)
             {
                 projected.AddRange(ProjectRetryAttempts(row.Message with { Id = row.StableId }));
                 if (row.Kind == OpenCodeTranscriptSemanticRowKind.Final) promptStableId = null;
@@ -95,6 +95,7 @@ internal sealed partial class OpenCodeControlViewModel
             while (index + 1 < rows.Count
                    && rows[index + 1] is { Kind: OpenCodeTranscriptSemanticRowKind.Working } next
                    && !HasProviderNotice(next.Message)
+                   && next.Message.Metadata.BackgroundResult is null
                    && (groupWorkingByPrompt
                         ? HasVisibleWork(next.Message)
                        : string.Equals(next.SourceMessageId ?? next.StableId, ownerId, StringComparison.Ordinal)))

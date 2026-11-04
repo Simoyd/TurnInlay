@@ -9,11 +9,13 @@ internal sealed class OpenCodeTaskToolPartIndex
     private OpenCodeTaskToolPartIndex(
         IReadOnlyDictionary<OpenCodeToolKey, OpenCodeTaskToolPartSource> sources,
         IReadOnlySet<OpenCodeToolKey> ambiguousKeys,
-        IReadOnlyDictionary<OpenCodeToolKey, int> sourceOrder)
+        IReadOnlyDictionary<OpenCodeToolKey, int> sourceOrder,
+        IReadOnlySet<string> visibleMessageIds)
     {
         Sources = sources;
         AmbiguousKeys = ambiguousKeys;
         SourceOrder = sourceOrder;
+        VisibleMessageIds = visibleMessageIds;
     }
 
     public IReadOnlyDictionary<OpenCodeToolKey, OpenCodeTaskToolPartSource> Sources { get; }
@@ -21,6 +23,7 @@ internal sealed class OpenCodeTaskToolPartIndex
     public IReadOnlySet<OpenCodeToolKey> AmbiguousKeys { get; }
 
     public IReadOnlyDictionary<OpenCodeToolKey, int> SourceOrder { get; }
+    public IReadOnlySet<string> VisibleMessageIds { get; }
 
     public static OpenCodeTaskToolPartIndex Create(IReadOnlyList<OpenCodeMessage> messages)
     {
@@ -63,7 +66,8 @@ internal sealed class OpenCodeTaskToolPartIndex
             }
         }
 
-        return new OpenCodeTaskToolPartIndex(sources, ambiguousKeys, sourceOrder);
+        return new OpenCodeTaskToolPartIndex(sources, ambiguousKeys, sourceOrder,
+            messages.Where(message => !string.IsNullOrWhiteSpace(message.Id)).Select(message => message.Id.Trim()).ToHashSet(StringComparer.Ordinal));
     }
 }
 
@@ -95,7 +99,7 @@ internal static class OpenCodeSessionBoundTaskEligibilityEvaluator
             return OpenCodeSessionBoundTaskEligibility.Reject("control.origin-agent-missing");
         }
 
-        if (lifecycle.OriginBackground != false)
+        if (lifecycle.OriginBackground is null)
         {
             return OpenCodeSessionBoundTaskEligibility.Reject("control.background-task");
         }
@@ -126,7 +130,8 @@ internal static class OpenCodeSessionBoundTaskEligibilityEvaluator
         }
         else
         {
-            if (string.IsNullOrWhiteSpace(lifecycle.ChildSession.SessionId)
+            if (lifecycle.ChildSession.TaskOriginAmbiguous
+                || string.IsNullOrWhiteSpace(lifecycle.ChildSession.SessionId)
                 || string.IsNullOrWhiteSpace(lifecycle.ChildSession.ParentSessionId))
             {
                 return OpenCodeSessionBoundTaskEligibility.Reject("control.invalid-session-bound-task");
@@ -150,11 +155,31 @@ internal static class OpenCodeSessionBoundTaskEligibilityEvaluator
 
         if (!toolParts.Sources.TryGetValue(sourceKey, out var source))
         {
+            // The native receipt survives transcript archival. It is navigation/lifecycle
+            // authority, not permission to fabricate an original tool body.
+            var origin = lifecycle.ChildSession.TaskOrigin;
+            if (!isVerifiedReceipt
+                && lifecycle.InvocationActivityAuthorized
+                && !toolParts.VisibleMessageIds.Contains(sourceKey.MessageId)
+                && !lifecycle.ChildSession.TaskOriginAmbiguous
+                && origin is not null
+                && origin.ParentSessionId == lifecycle.ParentSessionId
+                && origin.SourceMessageId == lifecycle.SourceMessageId
+                && origin.ToolCallId == lifecycle.ToolCallId
+                && origin.ChildSessionId == lifecycle.ChildSession.SessionId
+                && !string.IsNullOrWhiteSpace(origin.ChildTurnMessageId)
+                && origin.ChildTurnMessageId == lifecycle.ChildTurnMessageId
+                && origin.Agent == lifecycle.OriginAgent
+                && origin.Background == lifecycle.OriginBackground
+                && lifecycle.OriginAgentProvenance != OpenCodeTaskOriginAgentProvenance.Malformed
+                && lifecycle.InputAgentProvenance != OpenCodeTaskInputAgentProvenance.Malformed
+                && lifecycle.InputClassification is OpenCodeTaskInputClassification.Fresh or OpenCodeTaskInputClassification.Supplied)
+                return new(true, "control.published-independent-invocation", null, false,
+                    lifecycle.InputAgentProvenance, lifecycle.InputClassification);
             return OpenCodeSessionBoundTaskEligibility.Reject("control.transcript-tool-not-found");
         }
 
-        if (source.ToolPart.Status != lifecycle.Status
-            || isVerifiedReceipt && source.ToolPart.Status != OpenCodeToolStatus.Completed)
+        if (isVerifiedReceipt && source.ToolPart.Status != OpenCodeToolStatus.Completed)
         {
             return OpenCodeSessionBoundTaskEligibility.Reject("control.status-mismatch");
         }
@@ -196,7 +221,7 @@ internal static class OpenCodeSessionBoundTaskEligibilityEvaluator
 
         if (!isVerifiedReceipt)
         {
-            if (facts.BackgroundMalformed || facts.Background == true)
+            if (facts.BackgroundMalformed || facts.Background == true && lifecycle.OriginBackground != true)
             {
                 return OpenCodeSessionBoundTaskEligibility.Reject("control.background-input");
             }

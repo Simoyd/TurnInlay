@@ -386,6 +386,7 @@ public partial class OpenCodeControl
 
     private Task RetireTranscriptPresentationLifetime(bool markPending)
     {
+        var backgroundDrain = _viewModel.RetireBackgroundActivities();
         if (_transcriptPresentationLifetime is null)
         {
             if (markPending && _activeSession is not null)
@@ -393,7 +394,7 @@ public partial class OpenCodeControl
                 _transcriptPresentationPendingScope |= OpenCodeControlSyncScope.Transcript;
             }
 
-            return Task.CompletedTask;
+            return backgroundDrain;
         }
 
         var retiredLifetime = _transcriptPresentationLifetime;
@@ -407,7 +408,7 @@ public partial class OpenCodeControl
         DetachTranscriptPresentationIfNeeded(_activeSession);
         ResetSelectedCompactionPresentation();
         UpdateThinkingAnimation();
-        var drain = Task.WhenAll(lifetimeDrain, _viewModel.DetachAndRetireAllRenderStatesAsync());
+        var drain = Task.WhenAll(lifetimeDrain, backgroundDrain, _viewModel.DetachAndRetireAllRenderStatesAsync());
         lock (_retiredPresentationGate)
         {
             _retiredPresentationDrains.Add(drain);
@@ -1487,6 +1488,7 @@ public partial class OpenCodeControl
                 AppendFingerprintValue(builder, ((int)lifecycle.OriginAgentProvenance).ToString(System.Globalization.CultureInfo.InvariantCulture));
                 AppendFingerprintValue(builder, ((int)lifecycle.InputAgentProvenance).ToString(System.Globalization.CultureInfo.InvariantCulture));
                 AppendFingerprintValue(builder, lifecycle.OriginBackground?.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                AppendFingerprintValue(builder, lifecycle.IsCompacted.ToString());
                 AppendFingerprintValue(builder, lifecycle.VerifiedDescription);
                 AppendFingerprintValue(builder, ((int)lifecycle.InputClassification).ToString(System.Globalization.CultureInfo.InvariantCulture));
                 AppendFingerprintValue(builder, lifecycle.ChildTurnMessageId);
@@ -1513,6 +1515,24 @@ public partial class OpenCodeControl
                     AppendFingerprintValue(builder, ((int)origin.AgentProvenance).ToString(System.Globalization.CultureInfo.InvariantCulture));
                     AppendFingerprintValue(builder, origin.Background.ToString(System.Globalization.CultureInfo.InvariantCulture));
                 }
+            }
+        }
+
+        AppendFingerprintValue(builder, "background-activities");
+        if (session is IOpenCodeBackgroundActivitySession backgroundSession)
+        {
+            foreach (var activity in backgroundSession.BackgroundActivities)
+            {
+                AppendFingerprintValue(builder, activity.Id);
+                AppendFingerprintValue(builder, activity.Kind.ToString());
+                AppendFingerprintValue(builder, activity.State.ToString());
+                AppendFingerprintValue(builder, activity.Title);
+                AppendFingerprintValue(builder, activity.ChildSession?.ToString());
+                AppendFingerprintValue(builder, activity.TaskKey?.ToString());
+                AppendFingerprintValue(builder, activity.StartedAt?.ToString("O"));
+                AppendFingerprintValue(builder, activity.CompletionMessageId);
+                AppendFingerprintValue(builder, activity.Outcome?.ToString());
+                AppendFingerprintValue(builder, activity.CanReadShellOutput.ToString());
             }
         }
 
@@ -1651,6 +1671,7 @@ public partial class OpenCodeControl
             && left.OriginAgentProvenance == right.OriginAgentProvenance
             && left.InputAgentProvenance == right.InputAgentProvenance
             && left.OriginBackground == right.OriginBackground
+            && left.IsCompacted == right.IsCompacted
             && string.Equals(left.VerifiedDescription, right.VerifiedDescription, StringComparison.Ordinal)
             && left.InputClassification == right.InputClassification
             && string.Equals(left.ChildTurnMessageId, right.ChildTurnMessageId, StringComparison.Ordinal)
@@ -1741,7 +1762,7 @@ public partial class OpenCodeControl
     {
         task = null!;
         var eligibility = OpenCodeSessionBoundTaskEligibilityEvaluator.Evaluate(activeSessionId, lifecycle, toolParts);
-        if (!eligibility.IsEligible || eligibility.Source is null)
+        if (!eligibility.IsEligible)
         {
             return false;
         }
@@ -1771,11 +1792,11 @@ public partial class OpenCodeControl
         task = new OpenCodeSessionBoundTask(
             taskKey,
             childSession,
-            source.ToolPart.Status,
-            source.ToolPart.Title,
-            source.ToolPart.Input,
-            source.ToolPart.Summary,
-            source.ToolPart.ErrorText,
+            lifecycle.Status,
+            source?.ToolPart.Title ?? lifecycle.VerifiedDescription,
+            source?.ToolPart.Input,
+            source?.ToolPart.Summary,
+            source?.ToolPart.ErrorText,
             lifecycle.Timestamp,
             OpenCodeTaskActivitySummaryProjection.SelectForTask(lifecycle, eligibility.InputClassification, activitySummariesByTaskKey))
         {
@@ -1788,6 +1809,7 @@ public partial class OpenCodeControl
             InputClassification = eligibility.InputClassification,
             ChildTurnMessageId = lifecycle.ChildTurnMessageId,
             InvocationActivityAuthorized = lifecycle.InvocationActivityAuthorized,
+            IsCompacted = lifecycle.IsCompacted,
         };
         return true;
     }

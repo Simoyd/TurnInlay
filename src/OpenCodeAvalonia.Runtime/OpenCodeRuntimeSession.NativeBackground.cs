@@ -151,15 +151,30 @@ public sealed partial class OpenCodeRuntimeSession
             identity = activity.ShellReadIdentity as ShellReadIdentity ?? throw new InvalidOperationException("Exact shell launch location is unavailable.");
             CheckOwner();
         }
+        string? command = null;
+        if (cursor == 0)
+        {
+            var info = await RequestAsync(HttpMethod.Get, "/api/shell/" + Uri.EscapeDataString(identity.ShellId)
+                + "?directory=" + Uri.EscapeDataString(identity.Directory), null, linked.Token).ConfigureAwait(false);
+            lock (_sync) { EnsureTransport(); CheckOwner(); }
+            if (String(info["data"], "id") != identity.ShellId || String(info["data"], "command") is not { } recordedCommand)
+                throw new InvalidDataException("Invalid native shell command identity.");
+            command = recordedCommand;
+        }
         var response = await RequestAsync(HttpMethod.Get, "/api/shell/" + Uri.EscapeDataString(identity.ShellId)
             + "/output?directory=" + Uri.EscapeDataString(identity.Directory)
             + "&cursor=" + cursor.ToString(CultureInfo.InvariantCulture) + "&limit=" + limit.ToString(CultureInfo.InvariantCulture), null, linked.Token).ConfigureAwait(false);
         lock (_sync) { EnsureTransport(); CheckOwner(); }
         var data = response["data"];
-        if (String(data, "output") is not { } output || Number(data, "cursor") is not { } next || Number(data, "size") is not { } size
+        if (String(data?["experimental"], "bytes") is not { } encoded || Number(data, "cursor") is not { } next || Number(data, "size") is not { } size
             || next < 0 || size < next || data?["truncated"] is not JsonValue truncated || !truncated.TryGetValue<bool>(out var loss))
             throw new InvalidDataException("Invalid native shell output page.");
-        return new(output, next, size, loss);
+        byte[] output;
+        try { output = Convert.FromBase64String(encoded); }
+        catch (FormatException error) { throw new InvalidDataException("Invalid native shell output bytes.", error); }
+        if (next < cursor || next - cursor != output.Length || output.Length > limit)
+            throw new InvalidDataException("Invalid native shell output byte range.");
+        return new(output, next, size, loss) { Command = command };
 
         void CheckOwner()
         {

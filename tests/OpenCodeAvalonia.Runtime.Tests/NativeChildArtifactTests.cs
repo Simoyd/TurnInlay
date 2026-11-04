@@ -11,6 +11,8 @@ public sealed partial class NativeArtifactTests
     [InlineData(OpenCodeApprovalReply.Always, false, false, false)]
     [InlineData(OpenCodeApprovalReply.Reject, false, false, false)]
     [InlineData(OpenCodeApprovalReply.Once, true, false, false)]
+    [InlineData(OpenCodeApprovalReply.Always, true, false, false)]
+    [InlineData(OpenCodeApprovalReply.Reject, true, false, false)]
     [InlineData(OpenCodeApprovalReply.Once, true, true, false)]
     [InlineData(OpenCodeApprovalReply.Once, false, false, true)]
     [InlineData(OpenCodeApprovalReply.Always, false, false, true)]
@@ -98,14 +100,16 @@ public sealed partial class NativeArtifactTests
             using (var rejected = await client.PostAsJsonAsync(route + "/interaction", new
             {
                 promptID = receipt["origin"]!["promptID"]!.ToString(),
-                interaction = new { kind = "permission", id = pending.RequestId, request = background ? request : incorrect, decision = "always" },
+                interaction = new { kind = "permission", id = pending.RequestId, request = incorrect, decision = "always" },
             }, deadline.Token)) Assert.Equal(System.Net.HttpStatusCode.Conflict, rejected.StatusCode);
             var before = (await client.GetFromJsonAsync<JsonObject>($"/api/session/{pending.SessionId}", deadline.Token))!["data"]!;
             Assert.DoesNotContain(before["permissions"]?.AsArray() ?? [], rule => rule?["effect"]?.ToString() == "allow" && rule?["action"]?.ToString() == "shell");
             if (background)
             {
-                Assert.Null(session.RoutedPendingApproval);
-                Assert.False(receipt["routing"]!.GetValue<bool>());
+                await UntilAsync(session, () => session.State == OpenCodeSessionState.Ready && session.RoutedPendingApproval is not null,
+                    () => Task.CompletedTask, deadline.Token);
+                Assert.True(receipt["routing"]!.GetValue<bool>());
+                Assert.Equal(OpenCodeBackgroundActivityState.WaitingForApproval, Assert.Single(session.BackgroundActivities).State);
                 if (resumeBackground)
                 {
                     backgroundChild = pending.SessionId;
@@ -113,7 +117,7 @@ public sealed partial class NativeArtifactTests
                     await UntilAsync(session, () => session.ChildTaskLifecycles.Count == 2,
                         () => session.SubmitAsync("parent-background-followup", deadline.Token), deadline.Token);
                     Assert.All(session.ChildTaskLifecycles, lifecycle => Assert.True(lifecycle.OriginBackground));
-                    Assert.Null(session.RoutedPendingApproval);
+                    Assert.Equal(pending.RequestId, session.RoutedPendingApproval?.RequestId);
                     var resumed = session.ChildTaskLifecycles.Single(lifecycle => lifecycle.ToolCallId != child.ToolCallId);
                     var resumedReceipt = (await client.GetFromJsonAsync<JsonObject>(
                         $"/api/experimental/session/{session.SessionId}/subagent/{resumed.SourceMessageId}/{resumed.ToolCallId}", deadline.Token))!["data"]!;
@@ -122,9 +126,7 @@ public sealed partial class NativeArtifactTests
                     Assert.NotEqual(receipt["origin"]!["promptID"]!.ToString(), resumedReceipt["origin"]!["promptID"]!.ToString());
                     Assert.False(resumedReceipt["routing"]!.GetValue<bool>());
                 }
-                await childSession.RespondToApprovalAsync(new(pending.RequestId, reply), deadline.Token);
             }
-            else
             {
                 var displayed = Assert.IsType<OpenCodeApprovalRequest>(session.RoutedPendingApproval);
                 await session.RespondToRoutedApprovalAsync(displayed, new(displayed.RequestId, reply), deadline.Token);
@@ -139,7 +141,7 @@ public sealed partial class NativeArtifactTests
                 Assert.Equal(1, Assert.Single(session.ChildTaskActivitySummaries).Value.ToolCallCount);
                 Assert.NotNull(Assert.Single(session.ChildTaskActivitySummaries).Value.Duration);
             }
-            if (!background)
+            if (!resumeBackground)
             {
                 Assert.Equal(reply, Assert.Single(session.ApprovalHistory).Reply);
                 await using var attached = new OpenCodeRuntimeSession(new()
@@ -232,7 +234,7 @@ public sealed partial class NativeArtifactTests
             var question = Assert.IsType<OpenCodeQuestionRequest>(session.RoutedPendingQuestion);
             var child = Assert.Single(session.ChildTaskLifecycles);
             Assert.True(child.IsExactLiveOrigin);
-            Assert.True(child.IsFreshForegroundInvocation);
+            Assert.True(child.IsFreshInvocation);
             Assert.NotEqual(session.SessionId, question.SessionId);
             Assert.Equal(child.ChildSession.SessionId, question.SessionId);
             Assert.Equal(1, Assert.Single(session.ChildTaskActivitySummaries).Value.ToolCallCount);

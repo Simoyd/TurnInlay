@@ -214,8 +214,11 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime.Token);
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
         using var request = new HttpRequestMessage(method, path) { Content = body is null ? null : JsonContent.Create(body) };
-        using var response = await _client!.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
-        OpenCodeSidecarConnectionSecurity.EnsureExactResponseUri(new Uri(_client.BaseAddress!, path), response);
+        var client = _client ?? throw new InvalidOperationException("Native transport is no longer available.");
+        var expectedUri = new Uri(client.BaseAddress!, path);
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
+        timeout.Token.ThrowIfCancellationRequested();
+        OpenCodeSidecarConnectionSecurity.EnsureExactResponseUri(expectedUri, response);
         // Status only: native error/config payloads can contain provider secrets and request overlays.
         if (!response.IsSuccessStatusCode) throw new HttpRequestException($"Native OpenCode request failed ({(int)response.StatusCode}).", null, response.StatusCode);
         if (response.StatusCode == HttpStatusCode.NoContent) return new();

@@ -2,7 +2,7 @@ using System.Text.Json.Nodes;
 
 namespace OpenCodeAvalonia.Runtime.Tests;
 
-public sealed class NativeChildTests
+public sealed partial class NativeChildTests
 {
     [Theory]
     [InlineData(false)]
@@ -20,7 +20,11 @@ public sealed class NativeChildTests
         child.SetTranscript();
         await using var session = child.Wire.Session();
         await session.InitializeAsync();
-        Assert.Equal(OpenCodeToolStatus.Completed, Assert.Single(session.ChildTaskLifecycles).Status);
+        var lifecycle = Assert.Single(session.ChildTaskLifecycles);
+        Assert.Equal(OpenCodeToolStatus.Completed, lifecycle.Status);
+        Assert.True(lifecycle.IsFinished);
+        Assert.True(lifecycle.IsCompacted);
+        Assert.False(lifecycle.IsActive);
         Assert.Empty(session.ChildTaskActivitySummaries);
         Assert.Null(session.RoutedPendingApproval);
         Assert.Null(session.RoutedPendingQuestion);
@@ -115,14 +119,13 @@ public sealed class NativeChildTests
     [InlineData("agent")]
     [InlineData("description")]
     [InlineData("resumed")]
-    [InlineData("background")]
     [InlineData("current")]
     [InlineData("routing")]
     [InlineData("status")]
-    public async Task UnverifiedOrNonForegroundReceiptNeverRoutes(string mismatch)
+    public async Task UnverifiedOrNonCurrentReceiptNeverRoutes(string mismatch)
     {
         using var child = new ChildFixture();
-        if (mismatch is "background" or "resumed") child.Receipt["origin"]![mismatch] = true;
+        if (mismatch == "resumed") child.Receipt["origin"]![mismatch] = true;
         else if (mismatch is "current" or "routing") child.Receipt[mismatch] = false;
         else if (mismatch == "status") child.Receipt[mismatch] = "superseded";
         else child.Receipt["origin"]![mismatch] = "other";
@@ -133,16 +136,26 @@ public sealed class NativeChildTests
     }
 
     [Theory]
-    [InlineData("pending")]
-    [InlineData("completed")]
-    [InlineData("background")]
-    [InlineData("ambiguous")]
-    public async Task ParentOwnerMustBeUnambiguousRunningForeground(string state)
+    [InlineData("pending", false)]
+    [InlineData("completed", false)]
+    [InlineData("completed", true)]
+    public async Task ExactInvocationRoutesIndependentlyOfLaunchState(string state, bool background)
     {
         using var child = new ChildFixture();
-        if (state == "background") child.Tool["state"]!["metadata"]!["experimental"]!["subagent"]!["background"] = true;
-        else if (state == "ambiguous") child.Message["content"]!.AsArray().Add(child.Tool.DeepClone());
-        else child.Tool["state"]!["status"] = state;
+        child.Tool["state"]!["status"] = state;
+        child.Receipt["origin"]!["background"] = background;
+        child.SetTranscript();
+        await using var session = child.Wire.Session();
+        await session.InitializeAsync();
+        Assert.NotNull(session.RoutedPendingApproval);
+        Assert.Equal(background, Assert.Single(session.ChildTaskLifecycles).OriginBackground);
+    }
+
+    [Fact]
+    public async Task ParentOwnerMustBeUnambiguous()
+    {
+        using var child = new ChildFixture();
+        child.Message["content"]!.AsArray().Add(child.Tool.DeepClone());
         child.SetTranscript();
         await using var session = child.Wire.Session();
         await session.InitializeAsync();

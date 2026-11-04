@@ -13,6 +13,7 @@ internal sealed class NativeSessionFixture : HttpMessageHandler
     public JsonArray Inbox { get; } = new();
     public JsonArray Permissions { get; } = new();
     public JsonArray Forms { get; } = new();
+    public JsonObject Background { get; set; } = NativeWire.Json("""{"sessionID":"ses_fixture","jobs":[],"subagents":[]}""");
     public System.Net.HttpStatusCode EventStatus { get; set; } = HttpStatusCode.OK;
     public ConcurrentQueue<(string Method, string Path, JsonObject? Body, string Query, string? Directory)> Requests { get; } = new();
     public Func<string, JsonObject?, Task<JsonNode?>>? Override { get; set; }
@@ -54,6 +55,7 @@ internal sealed class NativeSessionFixture : HttpMessageHandler
                 "/api/session/ses_fixture/permission" => new JsonObject { ["data"] = Permissions.DeepClone() },
                 "/api/session/ses_fixture/form" => new JsonObject { ["data"] = Forms.DeepClone() },
                 "/api/experimental/session/ses_fixture/transcript" => new JsonObject { ["data"] = Transcript.DeepClone() },
+                "/api/experimental/session/ses_fixture/background" => new JsonObject { ["data"] = Background.DeepClone() },
                 "/api/session/ses_fixture/inbox" => new JsonObject { ["data"] = Inbox.DeepClone() },
                 "/api/session/ses_fixture/interrupt" => NativeWire.Json("""{"interrupted":true}"""),
                 _ when path.StartsWith("/api/experimental/session/ses_fixture/transcript/", StringComparison.Ordinal) => new JsonObject { ["data"] = SelectedBody!.DeepClone() },
