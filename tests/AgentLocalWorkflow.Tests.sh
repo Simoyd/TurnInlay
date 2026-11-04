@@ -31,6 +31,7 @@ copy_workflow_scripts() {
   mkdir -p -- "$destination/scripts"
   for script in \
     agent-workflow-local.sh \
+    agent-cleanup-wrangler.py \
     agent-bootstrap-local-upstream.sh \
     agent-start-task-worktree.sh \
     agent-closeout-dev-local.sh \
@@ -2559,6 +2560,11 @@ test_cleanup_root_postcondition() {
     || fail 'failed cleanup removal changed verified provenance'
   tests_run=$((tests_run + 2))
 }
+
+if [ "$#" -eq 0 ] || [ "${1:-}" = --cleanup-classification-focused-only ]; then
+  bash "$repo_root/tests/AgentCleanupReadiness.Tests.sh"
+  tests_run=$((tests_run + 1))
+fi
 
 if [ "${1:-}" = --cleanup-classification-focused-only ]; then
   test_generated_cleanup_readiness

@@ -1073,6 +1073,9 @@ oca_assert_all_local_upstream_branches_contained() {
 oca_is_known_disposable_artifact() {
   local path="${1%/}" status_code="${2:-}"
   case "$path" in
+    # Disjoint parent-root owners do not need the upstream-only boundary cases.
+    artifacts|artifacts/*|TestResults|TestResults/*|.vs|.vs/*|.idea|.idea/*|coverage|coverage/*)
+      return 0 ;;
     .ui-snapshots|.ui-snapshots/*)
       [ "$status_code" = '!!' ]
       return
@@ -1086,6 +1089,26 @@ oca_is_known_disposable_artifact() {
       esac
       return 1
       ;;
+    upstream/opencode/artifacts|upstream/opencode/artifacts/*)
+      [ "$status_code" = '!!' ]; return ;;
+    upstream/opencode/packages/posts/.astro/*|upstream/opencode/services/www/.astro/*)
+      case "${path#*/.astro/}" in
+        content-assets.mjs|content-modules.mjs|content.d.ts|types.d.ts|integrations/_astrojs_cloudflare/cloudflare.d.ts)
+          [ "$status_code" = '!!' ]; return ;;
+      esac
+      case "$path" in
+        upstream/opencode/packages/posts/.astro/collections/posts.schema.json|upstream/opencode/services/www/.astro/collections/docs.schema.json)
+          [ "$status_code" = '!!' ]; return ;;
+      esac
+      return 1 ;;
+    upstream/opencode/services/www/public/cli.json|upstream/opencode/services/www/public/openapi.json|upstream/opencode/services/www/.wrangler/deploy/config.json)
+      [ "$status_code" = '!!' ]; return ;;
+    upstream/opencode/services/www/.wrangler/state/v3/cache/miniflare-CacheObject|upstream/opencode/services/www/.wrangler/state/v3/cache/miniflare-CacheObject/*|upstream/opencode/services/www/.wrangler/state/v3/kv/miniflare-KVNamespaceObject|upstream/opencode/services/www/.wrangler/state/v3/kv/miniflare-KVNamespaceObject/*|upstream/opencode/services/www/.wrangler/state/v3/observability/miniflare-wobs-trace-store|upstream/opencode/services/www/.wrangler/state/v3/observability/miniflare-wobs-trace-store/*)
+      # Conditional directory owners: the SQLite guard validates every entry,
+      # not just the inventory leaf that first collapses to this owner.
+      [ "$status_code" = '!!' ]; return ;;
+    upstream/opencode/packages/posts/.astro|upstream/opencode/services/www/.astro|upstream/opencode/services/www/.wrangler|upstream/opencode/services/www/.wrangler/*)
+      return 1 ;;
     upstream/opencode/.opencode/node_modules|upstream/opencode/.opencode/node_modules/*|upstream/opencode/.opencode/package.json|upstream/opencode/.opencode/package-lock.json|upstream/opencode/.opencode/bun.lock)
       [ "$status_code" = '!!' ]
       return
@@ -1097,7 +1120,7 @@ oca_is_known_disposable_artifact() {
     upstream/opencode/.opencode|upstream/opencode/.opencode/*)
       return 1
       ;;
-    artifacts|artifacts/*|TestResults|TestResults/*|.vs|.vs/*|.idea|.idea/*|coverage|coverage/*|upstream/opencode/node_modules|upstream/opencode/node_modules/*|upstream/opencode/.bun|upstream/opencode/.bun/*|upstream/opencode/.turbo|upstream/opencode/.turbo/*|upstream/opencode/.cache|upstream/opencode/.cache/*|upstream/opencode/dist|upstream/opencode/dist/*|upstream/opencode/*/node_modules|upstream/opencode/*/node_modules/*|upstream/opencode/*/.bun|upstream/opencode/*/.bun/*|upstream/opencode/*/.turbo|upstream/opencode/*/.turbo/*|upstream/opencode/*/.cache|upstream/opencode/*/.cache/*|upstream/opencode/*/dist|upstream/opencode/*/dist/*)
+    upstream/opencode/node_modules|upstream/opencode/node_modules/*|upstream/opencode/.bun|upstream/opencode/.bun/*|upstream/opencode/.turbo|upstream/opencode/.turbo/*|upstream/opencode/.cache|upstream/opencode/.cache/*|upstream/opencode/dist|upstream/opencode/dist/*|upstream/opencode/*/node_modules|upstream/opencode/*/node_modules/*|upstream/opencode/*/.bun|upstream/opencode/*/.bun/*|upstream/opencode/*/.turbo|upstream/opencode/*/.turbo/*|upstream/opencode/*/.cache|upstream/opencode/*/.cache/*|upstream/opencode/*/dist|upstream/opencode/*/dist/*)
       return 0
       ;;
     bin|bin/*|obj|obj/*|*/bin|*/bin/*|*/obj|*/obj/*)
@@ -1117,59 +1140,74 @@ oca_is_known_disposable_symlink_leaf() {
   return 1
 }
 
+# owner_output is a nameref to the collector's owner, not an unused local.
+# shellcheck disable=SC2034
 oca_cleanup_artifact_owner_relative() {
-  local display="${1%/}" relative="${2%/}" component owner="" upstream_generated=no
-  local -a components=()
+  local display="${1%/}" relative="${2%/}" component accumulated="" upstream_generated=no rest
+  local -n owner_output="$3"
   case "$display" in
-    .ui-snapshots|.ui-snapshots/*) printf '.ui-snapshots\n'; return 0 ;;
-    upstream/opencode/.husky/_/*) printf '%s\n' "$relative"; return 0 ;;
-    artifacts|artifacts/*) printf 'artifacts\n'; return 0 ;;
-    TestResults|TestResults/*) printf 'TestResults\n'; return 0 ;;
-    .vs|.vs/*) printf '.vs\n'; return 0 ;;
-    .idea|.idea/*) printf '.idea\n'; return 0 ;;
-    coverage|coverage/*) printf 'coverage\n'; return 0 ;;
-    upstream/opencode/node_modules|upstream/opencode/node_modules/*) printf 'node_modules\n'; return 0 ;;
-    upstream/opencode/.bun|upstream/opencode/.bun/*) printf '.bun\n'; return 0 ;;
-    upstream/opencode/.turbo|upstream/opencode/.turbo/*) printf '.turbo\n'; return 0 ;;
-    upstream/opencode/.cache|upstream/opencode/.cache/*) printf '.cache\n'; return 0 ;;
-    upstream/opencode/dist|upstream/opencode/dist/*) printf 'dist\n'; return 0 ;;
+    artifacts|artifacts/*) owner_output=artifacts; return 0 ;;
+    TestResults|TestResults/*) owner_output=TestResults; return 0 ;;
+    .vs|.vs/*) owner_output=.vs; return 0 ;;
+    .idea|.idea/*) owner_output=.idea; return 0 ;;
+    coverage|coverage/*) owner_output=coverage; return 0 ;;
+    .ui-snapshots|.ui-snapshots/*) owner_output=.ui-snapshots; return 0 ;;
+    upstream/opencode/.husky/_/*) owner_output="$relative"; return 0 ;;
+    upstream/opencode/artifacts|upstream/opencode/artifacts/*) owner_output=artifacts; return 0 ;;
+    upstream/opencode/packages/posts/.astro/*|upstream/opencode/services/www/.astro/*|upstream/opencode/services/www/public/cli.json|upstream/opencode/services/www/public/openapi.json|upstream/opencode/services/www/.wrangler/deploy/config.json)
+      owner_output="$relative"; return 0 ;;
+    upstream/opencode/services/www/.wrangler/state/v3/*)
+      rest="${relative#services/www/.wrangler/state/v3/}"
+      component="${rest%%/*}"
+      rest="${rest#*/}"
+      owner_output="services/www/.wrangler/state/v3/$component/${rest%%/*}"
+      return 0 ;;
+    upstream/opencode/node_modules|upstream/opencode/node_modules/*) owner_output=node_modules; return 0 ;;
+    upstream/opencode/.bun|upstream/opencode/.bun/*) owner_output=.bun; return 0 ;;
+    upstream/opencode/.turbo|upstream/opencode/.turbo/*) owner_output=.turbo; return 0 ;;
+    upstream/opencode/.cache|upstream/opencode/.cache/*) owner_output=.cache; return 0 ;;
+    upstream/opencode/dist|upstream/opencode/dist/*) owner_output=dist; return 0 ;;
     upstream/opencode/.opencode/node_modules|upstream/opencode/.opencode/node_modules/*)
-      printf '.opencode/node_modules\n'
+      owner_output=.opencode/node_modules
       return 0
       ;;
-    upstream/opencode/.opencode/package.json) printf '.opencode/package.json\n'; return 0 ;;
-    upstream/opencode/.opencode/package-lock.json) printf '.opencode/package-lock.json\n'; return 0 ;;
-    upstream/opencode/.opencode/bun.lock) printf '.opencode/bun.lock\n'; return 0 ;;
+    upstream/opencode/.opencode/package.json) owner_output=.opencode/package.json; return 0 ;;
+    upstream/opencode/.opencode/package-lock.json) owner_output=.opencode/package-lock.json; return 0 ;;
+    upstream/opencode/.opencode/bun.lock) owner_output=.opencode/bun.lock; return 0 ;;
     upstream/opencode/packages/app/e2e/playwright-report|upstream/opencode/packages/app/e2e/playwright-report/*)
-      printf 'packages/app/e2e/playwright-report\n'
+      owner_output=packages/app/e2e/playwright-report
       return 0
       ;;
     upstream/opencode/packages/app/e2e/test-results|upstream/opencode/packages/app/e2e/test-results/*)
-      printf 'packages/app/e2e/test-results\n'
+      owner_output=packages/app/e2e/test-results
       return 0
       ;;
     upstream/opencode/packages/sdk/js/tsconfig.tsbuildinfo)
-      printf 'packages/sdk/js/tsconfig.tsbuildinfo\n'
+      owner_output=packages/sdk/js/tsconfig.tsbuildinfo
       return 0
       ;;
   esac
   case "$display" in upstream/opencode/*) upstream_generated=yes ;; esac
-  IFS='/' read -r -a components <<< "$relative"
-  for component in "${components[@]}"; do
-    if [ -z "$owner" ]; then
-      owner="$component"
+  # Slash decomposition preserves embedded and trailing newlines, unlike read -a.
+  rest="$relative"
+  while :; do
+    component="${rest%%/*}"
+    if [ -z "$accumulated" ]; then
+      accumulated="$component"
     else
-      owner+="/$component"
+      accumulated+="/$component"
     fi
     case "$component" in
-      bin|obj) printf '%s\n' "$owner"; return 0 ;;
+      bin|obj) owner_output="$accumulated"; return 0 ;;
       node_modules|.bun|.turbo|.cache|dist)
         if [ "$upstream_generated" = yes ]; then
-          printf '%s\n' "$owner"
+          owner_output="$accumulated"
           return 0
         fi
         ;;
     esac
+    [[ "$rest" == */* ]] || break
+    rest="${rest#*/}"
   done
   oca_fail "Known cleanup artifact has no generated owner: $display"
 }
@@ -1196,35 +1234,54 @@ oca_record_unknown_cleanup_artifact() {
 
 oca_collect_cleanup_artifacts() {
   local root="$1" scope="$2" prefix="$3" ignore_submodules="$4"
-  local entry code path relative full owner producer_pid producer_fd producer_status
+  local entry code path relative full owner previous_owner='' inventory producer_fd inventory_fd producer_status
   local -a args=(status --porcelain=v1 -z --ignored --untracked-files=all)
   [ "$ignore_submodules" = yes ] && args+=(--ignore-submodules=all)
 
-  coproc OCA_CLEANUP_INVENTORY_PRODUCER { git -C "$root" "${args[@]}"; }
-  producer_pid="$OCA_CLEANUP_INVENTORY_PRODUCER_PID"
-  exec {producer_fd}<&"${OCA_CLEANUP_INVENTORY_PRODUCER[0]}"
-  while IFS= read -r -d '' entry <&"$producer_fd"; do
+  printf '[agent-workflow:progress] stage=artifact-inventory scope=%s status=started\n' "$scope" >&2
+  # Bash's NUL-delimited pipe reader performs byte-sized reads. Spool the full
+  # checked producer to an already-unlinked regular file, then read buffered.
+  # Separate descriptors keep the reader at offset zero; no named artifact can
+  # enter the inventory, and exit/timeout closes the only remaining references.
+  inventory="$(mktemp)" || oca_fail "Unable to allocate cleanup inventory for $scope."
+  if ! { exec {producer_fd}>"$inventory" && exec {inventory_fd}<"$inventory"; }; then
+    rm -f -- "$inventory"
+    oca_fail "Unable to open cleanup inventory for $scope."
+  fi
+  rm -- "$inventory" || oca_fail "Unable to unlink temporary cleanup inventory for $scope."
+  if git -C "$root" "${args[@]}" >&"$producer_fd"; then
+    producer_status=0
+  else
+    producer_status=$?
+  fi
+  exec {producer_fd}>&-
+  if [ "$producer_status" -ne 0 ]; then
+    exec {inventory_fd}<&-
+    oca_fail "Cleanup inventory producer failed for $scope with status $producer_status; partial output was rejected."
+  fi
+  printf '[agent-workflow:progress] stage=artifact-classification scope=%s status=started\n' "$scope" >&2
+  while IFS= read -r -d '' entry; do
     code="${entry:0:2}"
     case "$code" in '??'|'!!') ;; *) continue ;; esac
     path="${entry:3}"
     relative="${path%/}"
     full="$prefix$relative"
     if oca_is_known_disposable_artifact "$full" "$code"; then
-      owner="$(oca_cleanup_artifact_owner_relative "$full" "$relative")"
-      oca_record_known_cleanup_artifact "$root" "$owner" "$prefix$owner" "$code"
+      oca_cleanup_artifact_owner_relative "$full" "$relative" owner
+      # Classification still runs for every leaf. Only repeated literal owner
+      # recording is skipped; non-adjacent owners retain associative dedup.
+      if [ "$owner" != "$previous_owner" ]; then
+        oca_record_known_cleanup_artifact "$root" "$owner" "$prefix$owner" "$code"
+        previous_owner="$owner"
+      fi
     else
       oca_record_unknown_cleanup_artifact "$scope" "$code" "$relative"
     fi
-  done
-  exec {producer_fd}<&-
-  if wait "$producer_pid"; then
-    producer_status=0
-  else
-    producer_status=$?
-  fi
-  unset OCA_CLEANUP_INVENTORY_PRODUCER OCA_CLEANUP_INVENTORY_PRODUCER_PID
-  [ "$producer_status" -eq 0 ] \
-    || oca_fail "Cleanup inventory producer failed for $scope with status $producer_status; partial output was rejected."
+  done <&"$inventory_fd"
+  exec {inventory_fd}<&-
+  [ -z "$entry" ] || oca_fail "Cleanup inventory for $scope has an incomplete NUL record."
+  printf '[agent-workflow:progress] stage=artifact-inventory scope=%s status=passed cumulative-owners=%d cumulative-unknown=%d\n' \
+    "$scope" "${#OCA_KNOWN_ARTIFACTS[@]}" "${#OCA_UNKNOWN_ARTIFACT_PATHS[@]}" >&2
 }
 
 oca_assert_live_smoke_cleanup_safe() {
@@ -1353,8 +1410,7 @@ oca_reset_cleanup_artifact_state() {
 
 oca_assert_known_cleanup_artifact_safe() {
   local root="$1" relative="$2" display="$3" status_code="$4" canonical_root current target parent_physical
-  local index tracked_files nested_git_match
-  local -a components=()
+  local rest component tracked_files nested_git_match
   oca_is_known_disposable_artifact "$display" "$status_code" \
     || oca_fail "Cleanup classification changed for $display."
   case "$relative" in
@@ -1364,10 +1420,12 @@ oca_assert_known_cleanup_artifact_safe() {
   esac
   canonical_root="$(cd -- "$root" && pwd -P)" \
     || oca_fail "Cleanup root is no longer accessible: $root"
-  IFS='/' read -r -a components <<< "$relative"
+  rest="$relative"
   current="$canonical_root"
-  for ((index = 0; index < ${#components[@]} - 1; index++)); do
-    current="$current/${components[index]}"
+  while [[ "$rest" == */* ]]; do
+    component="${rest%%/*}"
+    rest="${rest#*/}"
+    current="$current/$component"
     [ ! -L "$current" ] \
       || oca_fail "Symbolic-link traversal blocks cleanup of $display."
     [ -d "$current" ] \
@@ -1382,8 +1440,16 @@ oca_assert_known_cleanup_artifact_safe() {
   fi
   case "$display" in
     upstream/opencode/.husky/_/*)
-      [ -f "$target" ] && [ ! -L "$target" ] \
+      [[ -f "$target" && ! -L "$target" ]] \
         || oca_fail "Generated Husky cleanup owner is not a regular file: $display."
+      ;;
+    upstream/opencode/packages/posts/.astro/*|upstream/opencode/services/www/.astro/*|upstream/opencode/services/www/public/cli.json|upstream/opencode/services/www/public/openapi.json|upstream/opencode/services/www/.wrangler/deploy/config.json)
+      [[ -f "$target" && ! -L "$target" ]] \
+        || oca_fail "Generated web cleanup owner is not a regular file: $display."
+      ;;
+    upstream/opencode/artifacts|upstream/opencode/services/www/.wrangler/state/v3/*)
+      [[ -d "$target" && ! -L "$target" ]] \
+        || oca_fail "Generated cleanup owner is not a directory: $display."
       ;;
   esac
   parent_physical="$(cd -- "${target%/*}" && pwd -P)" \
@@ -1421,6 +1487,14 @@ oca_assert_known_cleanup_artifact_safe() {
     [ -z "$nested_git_match" ] \
       || oca_fail "Nested Git metadata blocks cleanup of $display."
   fi
+  case "$display" in
+    upstream/opencode/services/www/.wrangler/state/v3/*)
+      command -v python3 >/dev/null 2>&1 \
+        || oca_fail 'Python3 SQLite inspection is required for conditional Wrangler cleanup.'
+      python3 "${BASH_SOURCE[0]%/*}/agent-cleanup-wrangler.py" "$target" \
+        || oca_fail "Conditional Wrangler SQLite cleanup guard failed: $display."
+      ;;
+  esac
 }
 
 oca_assert_known_cleanup_artifacts_safe() {

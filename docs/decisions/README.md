@@ -15,6 +15,7 @@ This index routes agents to current durable decisions. Decision records are hist
 | Manual QA acceptance checkpoints | `docs/decisions/2026-04-28-manual-qa-acceptance-checkpoints.md` |
 | Avalonia Developer Tools | Prohibited by `docs/decisions/2026-07-17-no-avalonia-devtools.md`; supersedes the temporary DEBUG-only support decision and restores the repository-wide exclusion |
 | Agent workflow preflight and helper scripts | `docs/decisions/2026-05-08-preflight-first-agent-workflow.md`, narrowing `docs/decisions/2026-04-28-agent-workflow-scripts.md` |
+| Cleanup readiness scale and exact generated owners | `docs/decisions/2026-11-04-cleanup-readiness-finishing.md`: complete checked NUL inventories, in-process ownership, exact Astro/build leaves and guarded empty-metadata/generated-observability SQLite owners |
 | Proportional review/planning and purpose-based agent routing | `docs/decisions/2026-07-12-proportional-workflow-coordination-and-purpose-routing.md` |
 | Windows task-worktree cleanup | `docs/decisions/2026-04-28-windows-submodule-worktree-cleanup.md` as Windows-only historical/platform cleanup guidance, not the WSL default workflow |
 | Upstream submodule local completion and deferred publication process | Current local-authority extension in `docs/decisions/2026-08-22-dev-local-only-agent-workflow.md`; manual publication context in `docs/decisions/2026-04-28-upstream-submodule-task-branch-publication.md` |
