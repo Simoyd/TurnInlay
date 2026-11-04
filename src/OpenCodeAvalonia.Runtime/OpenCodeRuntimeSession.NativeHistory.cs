@@ -125,7 +125,7 @@ public sealed partial class OpenCodeRuntimeSession
                 _selectedEvents = null;
                 PublishSelectedBody(descriptor);
             }
-            await RefreshChildTasksAsync(generation, null, cancellation.Token).ConfigureAwait(false);
+            await RefreshChildTasksAsync(generation, cancellation.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {

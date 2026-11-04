@@ -14,6 +14,29 @@ internal static class NativeJson
         return value.TryGetValue<int>(out var integer) ? integer : null;
     }
     public static bool Bool(JsonNode? node, string key) => node is JsonObject obj && obj[key] is JsonValue value && value.TryGetValue<bool>(out var boolean) && boolean;
+    public static bool ValidSubagentOrigin(JsonNode? node, string? parentId) => parentId is { Length: > 0 }
+        && String(node, "parentSessionID") == parentId
+        && new[] { "parentMessageID", "toolCallID", "childSessionID", "promptID", "agent" }
+            .All(field => !string.IsNullOrWhiteSpace(String(node, field)))
+        && String(node, "description") is not null
+        && node?["resumed"] is JsonValue resumed && resumed.TryGetValue<bool>(out _)
+        && node?["background"] is JsonValue background && background.TryGetValue<bool>(out _);
+
+    public static OpenCodeSessionReference SubagentReference(JsonNode origin)
+    {
+        var taskOrigin = new OpenCodeTaskOrigin(String(origin, "parentSessionID")!, String(origin, "parentMessageID")!,
+            String(origin, "toolCallID")!, String(origin, "childSessionID")!, String(origin, "agent"), Bool(origin, "background"))
+            { ChildTurnMessageId = String(origin, "promptID") };
+        return new(taskOrigin.ChildSessionId, taskOrigin.ParentSessionId, String(origin, "description"), String(origin, "description"),
+            taskOrigin.Agent, null, taskOrigin.SourceMessageId, taskOrigin.ToolCallId) { TaskOrigin = taskOrigin };
+    }
+
+    public static OpenCodeBackgroundOutcome? BackgroundOutcome(string? state) => state switch
+    {
+        "completed" => OpenCodeBackgroundOutcome.Completed, "error" => OpenCodeBackgroundOutcome.Error,
+        "cancelled" or "interrupted" or "superseded" => OpenCodeBackgroundOutcome.Cancelled,
+        "compacted" => OpenCodeBackgroundOutcome.Compacted, _ => null,
+    };
     public static IEnumerable<JsonObject> Objects(JsonNode? node) => node is JsonArray array ? array.OfType<JsonObject>() : [];
     public static DateTimeOffset Time(JsonNode? node, string key = "created") => DateTimeOffset.FromUnixTimeMilliseconds(Number(node, key) ?? 0);
     public static OpenCodeModelSelection? Model(JsonNode? node) => String(node, "providerID") is { } provider && String(node, "id") is { } id

@@ -332,6 +332,8 @@ internal sealed class OpenCodeNativeSessionState
                 if (String(data, "text") is not { } text) return;
                 var system = NewMessage(type == "session.synthetic" ? "synthetic" : "system");
                 system["text"] = text;
+                system["description"] = data["description"]?.DeepClone();
+                system["metadata"] = data["metadata"]?.DeepClone();
                 Messages.TryAdd(messageId, system);
                 return;
             case "session.shell.started":
@@ -503,6 +505,7 @@ internal sealed class OpenCodeNativeSessionState
     public IReadOnlyList<OpenCodeMessage> ProjectMessages()
     {
         var ordered = OrderedMessages().ToArray();
+        var pending = ProjectPendingInputs().ToDictionary(item => item.Id, StringComparer.Ordinal);
         var user = Array.FindLastIndex(ordered, message => String(message, "type") == "user");
         var idle = Array.FindLastIndex(ordered, message => String(message, "type") == "idle");
         var retry = !Running && Inbox.Count == 0 && user >= 0 && idle > user
@@ -513,7 +516,8 @@ internal sealed class OpenCodeNativeSessionState
         return ordered.Where(message => String(message, "type") != "idle"
             || String(message, "outcome") != "succeeded" || message["error"] is not null).Select(message =>
         {
-            var normalized = NormalizeMessage(message);
+            var normalized = NormalizeMessage(message, String(Info, "id"));
+            normalized = normalized with { Metadata = normalized.Metadata with { PendingInput = pending.GetValueOrDefault(normalized.Id) } };
             return normalized.Id == retryPromptId ? normalized with { AvailableActions = normalized.AvailableActions | OpenCodeMessageActionAvailability.Retry } : normalized;
         }).ToArray();
     }
@@ -538,7 +542,7 @@ internal sealed class OpenCodeNativeSessionState
         String(request["source"], "id"), String(request["source"], "messageID"),
         request["metadata"] is JsonObject metadata ? metadata.ToDictionary(p => p.Key, p => p.Value?.ToString() ?? "") : new Dictionary<string, string>());
 
-    public static OpenCodeMessage NormalizeMessage(JsonObject message)
+    public static OpenCodeMessage NormalizeMessage(JsonObject message, string? sessionId)
     {
         var id = String(message, "id")!;
         var type = String(message, "type");
@@ -594,7 +598,26 @@ internal sealed class OpenCodeNativeSessionState
             CompletedAt = Number(message["time"], "completed") is { } end ? DateTimeOffset.FromUnixTimeMilliseconds(end) : null,
             FinishReason = String(message, "finish") ?? (type == "idle" ? String(message, "outcome") : null),
             Failure = failure, IsSummaryMessage = type == "compaction",
+            BackgroundResult = NormalizeBackgroundResult(message, sessionId),
         }, NormalizeDiagnostics(type, message["tokens"]), parts.Count > 0 ? OpenCodeMessageActionAvailability.Copy : OpenCodeMessageActionAvailability.None);
+    }
+
+    private static OpenCodeBackgroundResult? NormalizeBackgroundResult(JsonObject message, string? sessionId)
+    {
+        if (String(message, "type") != "synthetic" || BackgroundOutcome(String(message["metadata"], "state")) is not { } outcome) return null;
+        OpenCodeBackgroundActivityKind? kind = String(message["metadata"], "source") switch
+        {
+            "shell" => OpenCodeBackgroundActivityKind.Shell, "subagent" => OpenCodeBackgroundActivityKind.Subagent,
+            "experimental_image_generate" => OpenCodeBackgroundActivityKind.Image, _ => null,
+        };
+        if (kind is null) return null;
+        var origin = message["metadata"]?["experimental"]?["subagent"];
+        var reference = kind == OpenCodeBackgroundActivityKind.Subagent && ValidSubagentOrigin(origin, sessionId)
+            && String(message["metadata"], "childID") == String(origin, "childSessionID")
+            && String(message["metadata"], "agent") == String(origin, "agent")
+            && String(message, "id") == String(origin, "promptID") + "_completion"
+            ? SubagentReference(origin!) : null;
+        return new(kind.Value, String(message, "description"), outcome, reference);
     }
 
     private static IReadOnlyList<OpenCodeDiagnosticItem> NormalizeDiagnostics(string? type, JsonNode? usage)

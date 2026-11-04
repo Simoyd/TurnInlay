@@ -8,7 +8,7 @@ namespace OpenCodeAvalonia.Runtime;
 public sealed partial class OpenCodeRuntimeSession
 {
     // Only invocation facts and pending requests are retained here, never child transcript bodies.
-    private sealed record NativeChildTask(OpenCodeSessionBoundTaskKey Key, JsonObject Origin, OpenCodeToolStatus Status, DateTimeOffset Timestamp);
+    private sealed record NativeChildTask(OpenCodeSessionBoundTaskKey Key, JsonObject Origin, DateTimeOffset Timestamp);
     private sealed record NativeChildReceipt(JsonObject Data, JsonObject[] Permissions, JsonObject[] Forms, OpenCodeApprovalHistoryRecord[] History);
     private readonly Dictionary<OpenCodeSessionBoundTaskKey, NativeChildReceipt> _childReceipts = [];
     private readonly SemaphoreSlim _childReads = new(1, 1);
@@ -23,6 +23,9 @@ public sealed partial class OpenCodeRuntimeSession
     private void ClearChildTasks()
     {
         _childReceipts.Clear();
+        _backgroundTasks.Clear();
+        _backgroundJobs = [];
+        BackgroundActivities = [];
         _events?.SetRelatedSessions([]);
         ChildTaskLifecycles = [];
         ChildTaskActivitySummaries = new Dictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary>();
@@ -36,13 +39,16 @@ public sealed partial class OpenCodeRuntimeSession
         .Where(message => String(message, "type") == "assistant")
         .SelectMany(message => Objects(message["content"]).Where(tool => String(tool, "name") == "subagent")
             .Select(tool => (Message: message, Tool: tool, Origin: tool["state"]?["metadata"]?["experimental"]?["subagent"] as JsonObject)))
-        .Where(item => item.Origin is { } origin && String(origin, "parentSessionID") == SessionId
+        .Where(item => item.Origin is { } origin && ValidSubagentOrigin(origin, SessionId)
             && String(origin, "parentMessageID") == String(item.Message, "id") && String(origin, "toolCallID") == String(item.Tool, "id")
-            && String(origin, "childSessionID") is { Length: > 0 } && String(origin, "promptID") is { Length: > 0 }
-            && String(origin, "agent") is { Length: > 0 })
+            && !_retiredTranscriptOwners.Contains(String(item.Message, "id")!) && !_stagedRetiredOwners.Contains(String(item.Message, "id")!))
         .Select(item => new NativeChildTask(new(SessionId, String(item.Message, "id")!, String(item.Tool, "id")!), Copy(item.Origin!),
-            ToolStatus(String(item.Tool["state"], "status")), Time(item.Tool["time"])))
-        .GroupBy(task => task.Key).Where(group => group.Count() == 1).Select(group => group.Single()).ToArray();
+            Time(item.Tool["time"])))
+        .GroupBy(task => task.Key).Where(group => group.Count() == 1).Select(group => group.Single())
+        .Concat(_backgroundTasks.Values.Where(task => !_retiredTranscriptOwners.Contains(task.Key.SourceMessageId)
+            && !_stagedRetiredOwners.Contains(task.Key.SourceMessageId)))
+        .GroupBy(task => task.Key).Where(group => group.All(task => SameInvocation(group.First().Origin, task.Origin)))
+        .Select(group => group.Last()).ToArray();
 
     private static OpenCodeToolStatus ToolStatus(string? status) => status switch
     {
@@ -54,11 +60,12 @@ public sealed partial class OpenCodeRuntimeSession
     private static string ChildPath(string id, string suffix = "") => "/api/session/" + Uri.EscapeDataString(id) + suffix;
     private static string ChildReceiptPath(OpenCodeSessionBoundTaskKey key) => "/api/experimental/session/"
         + Uri.EscapeDataString(key.ParentSessionId) + "/subagent/" + Uri.EscapeDataString(key.SourceMessageId) + "/" + Uri.EscapeDataString(key.ToolCallId);
-    private static bool SameInvocation(JsonNode? a, JsonNode? b) => new[] { "parentSessionID", "parentMessageID", "toolCallID", "childSessionID", "promptID", "agent", "description" }
-        .All(field => String(a, field) is { } value && value == String(b, field)) && Bool(a, "resumed") == Bool(b, "resumed");
-    private static bool CanRoute(NativeChildTask task, JsonObject receipt) => task.Status == OpenCodeToolStatus.Running
-        && !Bool(task.Origin, "background") && !Bool(receipt["origin"], "background")
-        && Bool(receipt, "current") && Bool(receipt, "routing") && String(receipt, "status") == "running" && SameInvocation(task.Origin, receipt["origin"]);
+    private static bool SameInvocation(JsonNode? a, JsonNode? b) => ValidSubagentOrigin(a, String(a, "parentSessionID"))
+        && ValidSubagentOrigin(b, String(a, "parentSessionID"))
+        && new[] { "parentSessionID", "parentMessageID", "toolCallID", "childSessionID", "promptID", "agent", "description" }
+         .All(field => String(a, field) is { } value && value == String(b, field)) && Bool(a, "resumed") == Bool(b, "resumed");
+    private static bool CanRoute(NativeChildTask task, JsonObject receipt) => Bool(receipt, "current") && Bool(receipt, "routing")
+        && String(receipt, "status") == "running" && SameInvocation(task.Origin, receipt["origin"]);
     private static bool OwnsRequest(JsonObject receipt, JsonObject request, bool form)
     {
         var source = form ? request["metadata"]?["tool"] : request["source"];
@@ -78,26 +85,39 @@ public sealed partial class OpenCodeRuntimeSession
             if (type.Contains(".delta", StringComparison.Ordinal) || type.StartsWith("session.text.", StringComparison.Ordinal)
                 || type.StartsWith("session.reasoning.", StringComparison.Ordinal)) return;
         }
-        await RefreshChildTasksAsync(generation, childId, token).ConfigureAwait(false);
+        await RefreshChildTasksAsync(generation, token).ConfigureAwait(false);
     }
 
-    private async Task RefreshChildTasksAsync(long generation, string? childId, CancellationToken token)
+    private async Task RefreshChildTasksAsync(long generation, CancellationToken token)
     {
         await _childReads.WaitAsync(token).ConfigureAwait(false);
         try
         {
             NativeChildTask[] tasks;
+            string parentId;
             long selection;
             lock (_sync)
             {
                 if (_disposed || generation != _generation || _baselineEvents is not null) return;
+                parentId = SessionId;
+            }
+            var background = await RequestAsync(HttpMethod.Get, "/api/experimental/session/" + Uri.EscapeDataString(parentId) + "/background", null, token).ConfigureAwait(false);
+            lock (_sync)
+            {
+                if (_disposed || generation != _generation || _baselineEvents is not null) return;
+                LoadBackgroundSnapshot(background, parentId);
                 selection = _selection;
-                tasks = NativeChildTasks().Where(task => childId is null || String(task.Origin, "childSessionID") == childId).ToArray();
+                tasks = NativeChildTasks();
+                // Subscribe before reading child baselines; events during reads stay on the
+                // existing serial lane, including children absent from the current transcript.
+                _events?.SetRelatedSessions(tasks.Select(task => String(task.Origin, "childSessionID")!));
+                PublishChildTasks();
             }
             foreach (var task in tasks)
             {
                 var response = await RequestAsync(HttpMethod.Get, ChildReceiptPath(task.Key), null, token).ConfigureAwait(false);
                 var receipt = response["data"] as JsonObject;
+                receipt?.Remove("output");
                 JsonObject[] permissions = [], forms = [];
                 OpenCodeApprovalHistoryRecord[] history = [];
                 if (receipt is not null && SameInvocation(task.Origin, receipt["origin"]))
@@ -121,18 +141,19 @@ public sealed partial class OpenCodeRuntimeSession
                 }
                 lock (_sync)
                 {
-                    if (_disposed || generation != _generation || selection != _selection) return;
+                    if (_disposed || generation != _generation) return;
+                    if (selection != _selection && !_backgroundTasks.ContainsKey(task.Key) && !_native.Messages.ContainsKey(task.Key.SourceMessageId)) continue;
                     var current = NativeChildTasks().FirstOrDefault(candidate => candidate.Key == task.Key);
                     if (current is null || !SameInvocation(current.Origin, task.Origin)) continue;
                     if (receipt is null || !SameInvocation(task.Origin, receipt["origin"])) _childReceipts.Remove(task.Key);
                     else if (!_childReceipts.TryGetValue(task.Key, out var previous) || Number(receipt, "through") >= Number(previous.Data, "through"))
                     {
-                        receipt.Remove("output"); // Full result belongs to the native parent tool, not an activity cache.
                         _childReceipts[task.Key] = new(receipt, permissions, forms, history);
                     }
                     PublishChildTasks();
                 }
             }
+            lock (_sync) if (!_disposed && generation == _generation) PublishChildTasks();
         }
         finally { _childReads.Release(); }
         Notify(OpenCodeSessionChangeKind.Children | OpenCodeSessionChangeKind.ToolActivity | OpenCodeSessionChangeKind.Approval | OpenCodeSessionChangeKind.Question);
@@ -154,7 +175,8 @@ public sealed partial class OpenCodeRuntimeSession
             var origin = new OpenCodeTaskOrigin(task.Key.ParentSessionId, task.Key.SourceMessageId, task.Key.ToolCallId,
                 String(task.Origin, "childSessionID")!, String(task.Origin, "agent"), Bool(task.Origin, "background") || Bool(receipt["origin"], "background"))
                 { ChildTurnMessageId = String(task.Origin, "promptID") };
-            var status = origin.Background ? ToolStatus(String(receipt, "status")) : task.Status;
+            // A completed launch is not completion of the child invocation.
+            var status = ToolStatus(String(receipt, "status"));
             var reference = new OpenCodeSessionReference(origin.ChildSessionId, origin.ParentSessionId, String(task.Origin, "description"),
                 String(task.Origin, "description"), origin.Agent, null, origin.SourceMessageId, origin.ToolCallId) { TaskOrigin = origin };
             var lifecycle = new OpenCodeChildTaskLifecycle(reference, origin.ParentSessionId, origin.SourceMessageId, origin.ToolCallId, status, task.Timestamp)
@@ -165,6 +187,7 @@ public sealed partial class OpenCodeRuntimeSession
                 InputClassification = Bool(task.Origin, "resumed") ? OpenCodeTaskInputClassification.Supplied : OpenCodeTaskInputClassification.Fresh,
                 VerifiedDescription = String(task.Origin, "description"), ChildTurnMessageId = origin.ChildTurnMessageId,
                 InvocationActivityAuthorized = true,
+                IsCompacted = String(receipt, "status") == "compacted",
             };
             lifecycles.Add(lifecycle);
             var tools = Objects(receipt["tools"]).ToArray();
@@ -191,6 +214,7 @@ public sealed partial class OpenCodeRuntimeSession
         }
         ChildTaskLifecycles = lifecycles.ToArray();
         ChildTaskActivitySummaries = summaries;
+        PublishBackgroundActivities();
         ApprovalHistory = _native.ApprovalHistory.Values.Concat(_childReceipts.Values.SelectMany(receipt => receipt.History))
             .DistinctBy(record => (record.SessionId, record.RequestId)).ToArray();
     }
@@ -198,31 +222,39 @@ public sealed partial class OpenCodeRuntimeSession
     private async Task<JsonObject> RecheckRoutedRequestAsync(OpenCodeSessionBoundTaskKey? key, string? promptId,
         string sessionId, string requestId, bool form, object displayed, CancellationToken token)
     {
-        NativeChildTask task;
-        long generation;
-        lock (_sync)
+        await _childReads.WaitAsync(token).ConfigureAwait(false);
+        try
         {
-            EnsureTransport(); generation = _generation;
-            task = NativeChildTasks().FirstOrDefault(candidate => candidate.Key == key && String(candidate.Origin, "promptID") == promptId
-                && String(candidate.Origin, "childSessionID") == sessionId) ?? throw new InvalidOperationException("Child invocation is no longer current.");
+            NativeChildTask task;
+            long generation;
+            long selection;
+            lock (_sync)
+            {
+                EnsureTransport(); generation = _generation; selection = _selection;
+                task = NativeChildTasks().FirstOrDefault(candidate => candidate.Key == key && String(candidate.Origin, "promptID") == promptId
+                    && String(candidate.Origin, "childSessionID") == sessionId) ?? throw new InvalidOperationException("Child invocation is no longer current.");
+            }
+            var response = await RequestAsync(HttpMethod.Get, ChildReceiptPath(task.Key), null, token).ConfigureAwait(false);
+            if (response["data"] is not JsonObject receipt || !CanRoute(task, receipt)) throw new InvalidOperationException("Child invocation no longer authorizes parent routing.");
+            receipt.Remove("output");
+            var pending = await RequestAsync(HttpMethod.Get, ChildPath(sessionId, form ? "/form" : "/permission"), null, token).ConfigureAwait(false);
+            var request = Objects(pending["data"]).SingleOrDefault(request => String(request, "id") == requestId && OwnsRequest(receipt, request, form))
+                ?? throw new InvalidOperationException("Child request is no longer pending for this invocation.");
+            object normalized = form ? NormalizeForm(request) : OpenCodeNativeSessionState.NormalizePermission(request);
+            // Internal routing identity is not serialized; all displayed question/approval facts must still match.
+            if (!JsonNode.DeepEquals(JsonSerializer.SerializeToNode(displayed, displayed.GetType()), JsonSerializer.SerializeToNode(normalized, normalized.GetType())))
+                throw new InvalidOperationException("Child request changed; review the current request.");
+            lock (_sync)
+            {
+                EnsureTransport();
+                var current = NativeChildTasks().FirstOrDefault(candidate => candidate.Key == task.Key);
+                if (generation != _generation || current is null || !SameInvocation(task.Origin, current.Origin) || !CanRoute(current, receipt)
+                    || selection != _selection && !_backgroundTasks.ContainsKey(task.Key) && !_native.Messages.ContainsKey(task.Key.SourceMessageId))
+                    throw new InvalidOperationException("Child invocation changed before response.");
+            }
+            return Copy(request);
         }
-        var response = await RequestAsync(HttpMethod.Get, ChildReceiptPath(task.Key), null, token).ConfigureAwait(false);
-        if (response["data"] is not JsonObject receipt || !CanRoute(task, receipt)) throw new InvalidOperationException("Child invocation no longer authorizes parent routing.");
-        var pending = await RequestAsync(HttpMethod.Get, ChildPath(sessionId, form ? "/form" : "/permission"), null, token).ConfigureAwait(false);
-        var request = Objects(pending["data"]).SingleOrDefault(request => String(request, "id") == requestId && OwnsRequest(receipt, request, form))
-            ?? throw new InvalidOperationException("Child request is no longer pending for this invocation.");
-        object normalized = form ? NormalizeForm(request) : OpenCodeNativeSessionState.NormalizePermission(request);
-        // Internal routing identity is not serialized; all displayed question/approval facts must still match.
-        if (!JsonNode.DeepEquals(JsonSerializer.SerializeToNode(displayed, displayed.GetType()), JsonSerializer.SerializeToNode(normalized, normalized.GetType())))
-            throw new InvalidOperationException("Child request changed; review the current request.");
-        lock (_sync)
-        {
-            EnsureTransport();
-            var current = NativeChildTasks().FirstOrDefault(candidate => candidate.Key == task.Key);
-            if (generation != _generation || current is null || !SameInvocation(task.Origin, current.Origin) || !CanRoute(current, receipt))
-                throw new InvalidOperationException("Child invocation changed before response.");
-        }
-        return Copy(request);
+        finally { _childReads.Release(); }
     }
 
     public Task RespondToRoutedApprovalAsync(OpenCodeApprovalRequest request, OpenCodeApprovalDecision decision, CancellationToken cancellationToken = default)
@@ -249,7 +281,7 @@ public sealed partial class OpenCodeRuntimeSession
                     : decision.Reply == OpenCodeApprovalReply.Reject ? OpenCodeApprovalRecordStatus.Rejected : OpenCodeApprovalRecordStatus.AllowedOnce,
                 now) { Reply = decision.Reply, ResolvedAtUtc = now }));
             await RequestAsync(HttpMethod.Patch, ChildPath(request.SessionId), new JsonObject { ["metadata"] = metadata }, token).ConfigureAwait(false);
-            await RefreshChildTasksAsync(_generation, request.SessionId, token).ConfigureAwait(false);
+            await RefreshChildTasksAsync(_generation, token).ConfigureAwait(false);
         }, cancellationToken);
 
     public Task RespondToRoutedQuestionAsync(OpenCodeQuestionRequest request, OpenCodeQuestionResponse response, CancellationToken cancellationToken = default)
@@ -261,7 +293,7 @@ public sealed partial class OpenCodeRuntimeSession
             await RequestAsync(HttpMethod.Post, ChildReceiptPath(request.RoutedTaskKey!) + "/interaction",
                 new JsonObject { ["promptID"] = request.ChildPromptId,
                     ["interaction"] = new JsonObject { ["kind"] = "form", ["id"] = request.RequestId, ["request"] = form, ["answer"] = answer } }, token).ConfigureAwait(false);
-            await RefreshChildTasksAsync(_generation, request.SessionId, token).ConfigureAwait(false);
+            await RefreshChildTasksAsync(_generation, token).ConfigureAwait(false);
         }, cancellationToken);
 
     public Task RejectRoutedQuestionAsync(OpenCodeQuestionRequest request, CancellationToken cancellationToken = default)
@@ -270,21 +302,21 @@ public sealed partial class OpenCodeRuntimeSession
             var form = await RecheckRoutedRequestAsync(request.RoutedTaskKey, request.ChildPromptId, request.SessionId, request.RequestId, true, request, token).ConfigureAwait(false);
             await RequestAsync(HttpMethod.Post, ChildReceiptPath(request.RoutedTaskKey!) + "/interaction",
                 new { promptID = request.ChildPromptId, interaction = new { kind = "dismiss", id = request.RequestId, request = form } }, token).ConfigureAwait(false);
-            await RefreshChildTasksAsync(_generation, request.SessionId, token).ConfigureAwait(false);
+            await RefreshChildTasksAsync(_generation, token).ConfigureAwait(false);
         }, cancellationToken);
 
     internal async Task<IReadOnlyList<OpenCodeRuntimeChildMessageDiagnostic>> ExportChildMessageDiagnosticsAsync(CancellationToken cancellationToken = default)
     {
         long generation;
         lock (_sync) { EnsureTransport(); generation = _generation; }
-        await RefreshChildTasksAsync(generation, null, cancellationToken).ConfigureAwait(false);
+        await RefreshChildTasksAsync(generation, cancellationToken).ConfigureAwait(false);
         lock (_sync)
         {
             if (generation != _generation || _disposed) return [];
             return ChildTaskLifecycles.Select((child, index) =>
             {
                 var receipt = _childReceipts[new(child.ParentSessionId, child.SourceMessageId, child.ToolCallId)].Data;
-                return new OpenCodeRuntimeChildMessageDiagnostic(index, child.IsExactLiveOrigin, child.IsFreshForegroundInvocation,
+                return new OpenCodeRuntimeChildMessageDiagnostic(index, child.IsExactLiveOrigin, child.IsFreshInvocation && child.OriginBackground == false,
                     child.OriginAgent is not null, child.OriginBackground, child.InputClassification,
                     child.InputClassification == OpenCodeTaskInputClassification.Fresh ? "absent" : "string", child.IsActive,
                     (int)(Number(receipt, "messageCount") ?? 0), (int)(Number(receipt, "partCount") ?? 0),

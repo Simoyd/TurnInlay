@@ -10,7 +10,7 @@ using static OpenCodeAvalonia.Runtime.NativeJson;
 namespace OpenCodeAvalonia.Runtime;
 
 public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCodePromptSubmissionSession,
-    IOpenCodeActiveRunPromptSession, IOpenCodePendingInputSession, IOpenCodeAgentSession,
+    IOpenCodeActiveRunPromptSession, IOpenCodePendingInputSession, IOpenCodeAgentSession, IOpenCodeBackgroundActivitySession,
     IOpenCodeCommandSession, IOpenCodeShellCommandSession, IOpenCodeFileMentionSession,
     IOpenCodeConversationLifecycleSession, IOpenCodeSessionCatalogSession, IOpenCodeRuntimeActionSession,
     IOpenCodeSnapshotSession, IOpenCodeApprovalHistorySession, IOpenCodeTranscriptHistorySession,
@@ -286,7 +286,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
             active = await RequestAsync(HttpMethod.Get, "/api/session/active", null, cancellationToken).ConfigureAwait(false);
         }
         if (moved) await LoadCatalogAsync(cancellationToken).ConfigureAwait(false);
-        await RefreshChildTasksAsync(generation, null, cancellationToken).ConfigureAwait(false);
+        await RefreshChildTasksAsync(generation, cancellationToken).ConfigureAwait(false);
         Notify();
         await SaveReferenceAsync(cancellationToken).ConfigureAwait(false);
     }
@@ -341,8 +341,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
         // Catalog I/O belongs to its existing independent consumer. Blocking this lane
         // would prevent a later move from retiring a slow/failing old-directory read.
         if (moved) _catalogEvents?.EnqueueOperation(LoadCatalogAsync);
-        if (type is "session.tool.subagent.bound" or "session.tool.progress" or "session.tool.success" or "session.tool.failed" || refresh)
-            await RefreshChildTasksAsync(generation, null, cancellationToken).ConfigureAwait(false);
+        if (type is "session.background.changed" or "session.tool.subagent.bound" or "session.tool.progress" or "session.tool.success" or "session.tool.failed" || refresh)
+            await RefreshChildTasksAsync(generation, cancellationToken).ConfigureAwait(false);
         Notify();
     }
 

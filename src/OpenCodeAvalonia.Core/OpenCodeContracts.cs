@@ -347,6 +347,8 @@ public sealed record OpenCodeChildTaskLifecycle(
     OpenCodeToolStatus Status,
     DateTimeOffset Timestamp)
 {
+    public bool IsCompacted { get; init; }
+
     internal string? ChildTurnMessageId { get; init; }
 
     internal bool InvocationActivityAuthorized { get; init; }
@@ -367,15 +369,14 @@ public sealed record OpenCodeChildTaskLifecycle(
 
     public bool IsActive => Status is OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running;
 
-    public bool IsFinished => Status is OpenCodeToolStatus.Completed or OpenCodeToolStatus.Error;
+    public bool IsFinished => !IsCompacted && Status is (OpenCodeToolStatus.Completed or OpenCodeToolStatus.Error);
 
     public bool IsExactLiveOrigin => Authority == OpenCodeTaskBindingAuthority.ExactLiveOrigin;
 
     public bool IsVerifiedCompletedReceipt => Authority == OpenCodeTaskBindingAuthority.VerifiedCompletedReceipt;
 
-    public bool IsFreshForegroundInvocation => IsExactLiveOrigin
+    public bool IsFreshInvocation => IsExactLiveOrigin
         && !string.IsNullOrWhiteSpace(OriginAgent)
-        && OriginBackground == false
         && InputClassification == OpenCodeTaskInputClassification.Fresh;
 }
 
@@ -518,6 +519,8 @@ public sealed record OpenCodeSessionBoundTask(
     DateTimeOffset Timestamp,
     OpenCodeTaskActivitySummary? ActivitySummary = null)
 {
+    public bool IsCompacted { get; init; }
+
     internal string? ChildTurnMessageId { get; init; }
 
     internal bool InvocationActivityAuthorized { get; init; }
@@ -544,21 +547,18 @@ public sealed record OpenCodeSessionBoundTask(
 
     public bool IsActive => Status is OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running;
 
-    public bool IsFinished => Status is OpenCodeToolStatus.Completed or OpenCodeToolStatus.Error;
+    public bool IsFinished => !IsCompacted && Status is (OpenCodeToolStatus.Completed or OpenCodeToolStatus.Error);
 
     public bool CanNavigate => Authority == OpenCodeTaskBindingAuthority.ExactLiveOrigin
-        && !string.IsNullOrWhiteSpace(OriginAgent)
-        && OriginBackground == false;
+        && !string.IsNullOrWhiteSpace(OriginAgent);
 
     internal bool CanPublishInvocationActivity => Authority is OpenCodeTaskBindingAuthority.ExactLiveOrigin or OpenCodeTaskBindingAuthority.VerifiedCompletedReceipt
         && !string.IsNullOrWhiteSpace(OriginAgent)
-        && OriginBackground == false
         && (InputClassification == OpenCodeTaskInputClassification.Fresh
             || InputClassification == OpenCodeTaskInputClassification.Supplied && InvocationActivityAuthorized);
 
     public bool CanPublishTaskEvents => Authority is OpenCodeTaskBindingAuthority.ExactLiveOrigin or OpenCodeTaskBindingAuthority.VerifiedCompletedReceipt
         && !string.IsNullOrWhiteSpace(OriginAgent)
-        && OriginBackground == false
         && InputClassification == OpenCodeTaskInputClassification.Fresh;
 }
 
@@ -948,6 +948,11 @@ public enum OpenCodeRuntimeRouteSupport
 
 public sealed record OpenCodeMessageMetadata(OpenCodeModelSelection? Model, string? Agent)
 {
+    public OpenCodeBackgroundResult? BackgroundResult { get; init; }
+
+    // Set only from native inbox membership, including synthetic completion notices.
+    public OpenCodePendingInput? PendingInput { get; init; }
+
     public string? ParentMessageId { get; init; }
 
     public string? FinishReason { get; init; }
