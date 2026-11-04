@@ -95,6 +95,55 @@ public sealed partial class NativeChildTests
     }
 
     [Fact]
+    public async Task HeldSameSequencePermissionReadCannotResurrectConfirmedReply()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var child = new ChildFixture();
+        BackgroundChild(child);
+        await using var session = child.Wire.Session();
+        await session.InitializeAsync(deadline.Token);
+        var displayed = Assert.IsType<OpenCodeApprovalRequest>(session.RoutedPendingApproval);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var hold = true;
+        var resolved = false;
+        var handle = child.Wire.Override!;
+        child.Wire.Override = async (path, body) =>
+        {
+            if (path.EndsWith("/interaction"))
+            {
+                resolved = true;
+                return new JsonObject();
+            }
+            if (path == "/api/session/ses_child" && body?["metadata"] is { } metadata)
+                child.Info["metadata"] = metadata.DeepClone();
+            if (path == "/api/session/ses_child/permission")
+            {
+                var response = new JsonObject { ["data"] = resolved ? new JsonArray() : new JsonArray(child.Permission.DeepClone()) };
+                if (hold)
+                {
+                    hold = false;
+                    entered.TrySetResult();
+                    await release.Task.WaitAsync(deadline.Token);
+                }
+                return response;
+            }
+            return await handle(path, body);
+        };
+        child.Wire.Events.Send(NativeWire.Event("session.background.changed", new() { ["sessionID"] = NativeWire.Session }, directory: null));
+        await entered.Task.WaitAsync(deadline.Token);
+        var reply = session.RespondToRoutedApprovalAsync(displayed, new(displayed.RequestId, OpenCodeApprovalReply.Once), deadline.Token);
+        Assert.DoesNotContain(child.Wire.Requests, request => request.Path.EndsWith("/interaction"));
+        release.TrySetResult();
+        await reply;
+        Assert.Null(session.RoutedPendingApproval);
+        Assert.Equal(OpenCodeBackgroundActivityState.Running, Assert.Single(session.BackgroundActivities).State);
+        Assert.Equal(OpenCodeApprovalReply.Once, Assert.Single(session.ApprovalHistory).Reply);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => session.RespondToRoutedApprovalAsync(displayed, new(displayed.RequestId, OpenCodeApprovalReply.Once), deadline.Token));
+        Assert.Single(child.Wire.Requests.Where(request => request.Path.EndsWith("/interaction")));
+    }
+
+    [Fact]
     public async Task SimultaneousChildrenKeepPermissionAndFormOwnershipIndependent()
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
