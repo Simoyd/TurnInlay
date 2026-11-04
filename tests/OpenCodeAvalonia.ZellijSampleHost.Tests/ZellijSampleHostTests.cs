@@ -8415,6 +8415,71 @@ public sealed partial class ZellijSampleHostTests
         Assert.Equal(expectedClassification, InvokePermissionDebugClassification(parentSource, taskBinding, eventRefreshStatus, request));
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task AllActiveAuthoritativeSnapshotRemovalDetachesIdleSlotWithoutInventingTaskCompletion(bool faultedSource, bool busyChild)
+    {
+        using var workspace = TemporaryDirectory.Create();
+        await _session.Dispatch(async () =>
+        {
+            var window = new MainWindow(new ZellijSampleHostSettings(workspace.Path));
+            StubSeededPaneLifecycle(window);
+            window.SubagentSlotCreatedForTesting = slot => StubPaneLifecycle(slot);
+            var graceEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var releaseGrace = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            window.AllActiveSubagentPanelGraceDelayForTesting = (_, token) =>
+            {
+                graceEntered.TrySetResult();
+                return releaseGrace.Task.WaitAsync(token);
+            };
+            window.Show();
+            await WaitForRenderHydrationAsync(window);
+            var source = window.ActiveTab.Panes[0];
+            var session = new ZellijTestSession("parent-1");
+            var child = new OpenCodeSessionReference("child-1", "parent-1", "Child", null, "agent-a", null, "msg-1", "tool-1");
+            session.ChildTaskLifecycles = [CreateExactTaskLifecycle(child, "parent-1", "msg-1", "tool-1", OpenCodeToolStatus.Running, DateTimeOffset.UtcNow)];
+            session.SetMessages(CreateAssistantTaskMessage("msg-1", "tool-1", OpenCodeToolStatus.Running));
+            source.Control.Session = session;
+            await WaitUntilAsync(() => source.Control.SessionBoundTasks.Count == 1);
+            Assert.True(await window.ConfigureAllActiveSubagentPanelsForTestingAsync(source.Id));
+            await WaitUntilAsync(() => window.ActiveTab.Panes.Any(pane => pane.IsSubagentSlot && pane.IsStarted));
+            var slot = window.ActiveTab.Panes.Single(pane => pane.IsSubagentSlot);
+            var childSession = new ZellijTestSession("child-1");
+            slot.Control.Session = childSession;
+            var finished = 0;
+            var shutdowns = 0;
+            source.Control.TaskFinished += (_, _) => finished++;
+            slot.ShutdownControlAsync = (_, _) => { shutdowns++; return Task.CompletedTask; };
+            if (busyChild) childSession.SetState(OpenCodeSessionState.WaitingForTool, "Genuinely running");
+            if (faultedSource) session.RaiseError("Fixture transport failure");
+            await WaitUntilAsync(() => !faultedSource || source.LastKnownSessionState == OpenCodeSessionState.Faulted);
+            // A current native snapshot drops a settled invocation whose source is archived.
+            // This notification is not a fresh TaskFinished event or a partial task-start signal.
+            session.ChildTaskLifecycles = [];
+            session.SetMessages();
+            session.RaiseChanged(OpenCodeSessionChangeKind.Children | OpenCodeSessionChangeKind.Transcript);
+            await WaitUntilAsync(() => source.Control.ChildTaskLifecycles.Count == 0 && source.Control.SessionBoundTasks.Count == 0);
+            Assert.Equal(0, finished);
+            if (faultedSource || busyChild)
+            {
+                Assert.Contains(slot, window.ActiveTab.Panes);
+                Assert.Equal(0, shutdowns);
+                if (faultedSource) session.SetState(OpenCodeSessionState.Ready, "Fresh baseline");
+                if (busyChild) childSession.SetState(OpenCodeSessionState.Ready, "Idle");
+            }
+            await graceEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            releaseGrace.TrySetResult();
+            await WaitUntilAsync(() => !window.ActiveTab.Panes.Contains(slot));
+            Assert.Equal(1, shutdowns);
+            Assert.Equal(0, finished);
+            Assert.Equal(0, childSession.SubmittedPromptCount);
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
+
     [Fact]
     public async Task AllActiveSubagentPanelsEnableAfterRunningReplaysCurrentLifecycleSnapshot()
     {

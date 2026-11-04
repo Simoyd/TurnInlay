@@ -1465,14 +1465,20 @@ public sealed class MainWindow : Window
         }
 
         var key = CreateAllActiveSubagentKey(sourcePane, task);
-        if (!FindSubagentSlots(sourcePane).Any(slot => IsAllActiveSubagentSlotIdentity(sourcePane.Id, slot, key)
-                && string.Equals(slot.SubagentSessionReference?.SessionId, task.ChildSession.SessionId, StringComparison.Ordinal)))
+        var slot = FindSubagentSlots(sourcePane).FirstOrDefault(slot => IsAllActiveSubagentSlotIdentity(sourcePane.Id, slot, key)
+            && string.Equals(slot.SubagentSessionReference?.SessionId, task.ChildSession.SessionId, StringComparison.Ordinal));
+        if (slot is null)
         {
             return;
         }
 
-        _activeAllActiveSubagentKeys.Remove(key);
         _terminalAllActiveSubagentKeys.Add(key);
+        if (IsAllActiveSubagentPaneActivelyBusy(slot))
+        {
+            ObserveAllActiveSubagentSlotActivity(slot);
+            return;
+        }
+        _activeAllActiveSubagentKeys.Remove(key);
         StartAllActiveGraceTimer(sourcePane, task);
     }
 
@@ -1485,8 +1491,31 @@ public sealed class MainWindow : Window
 
     private void ObserveSourcePaneChildTaskLifecycles(ZellijSamplePane sourcePane, IReadOnlyList<OpenCodeChildTaskLifecycle> lifecycles)
     {
-        _ = lifecycles;
         ObserveSourcePaneTaskSnapshot(sourcePane, sourcePane.Control.SessionBoundTasks);
+        if (GetEffectiveSubagentPanelsMode(sourcePane) != ZellijSampleSubagentPanelsMode.AllActive
+            || sourcePane.LastKnownSessionState is OpenCodeSessionState.Uninitialized or OpenCodeSessionState.Initializing
+                or OpenCodeSessionState.Faulted or OpenCodeSessionState.Disposed
+            || string.IsNullOrWhiteSpace(sourcePane.Control.ActiveSessionId))
+        {
+            return;
+        }
+
+        // The control's current lifecycle notification is a snapshot, unlike individual
+        // start signals. Native snapshots remove settled, archived-source invocations.
+        // Retire only their shell slots; absence is not a successful task outcome.
+        var present = lifecycles.Select(task => CreateAllActiveSubagentKey(sourcePane.Id,
+            task.ParentSessionId, task.SourceMessageId, task.ToolCallId)).ToHashSet();
+        foreach (var slot in FindSubagentSlots(sourcePane).ToArray())
+        {
+            var reference = slot.SubagentSessionReference;
+            if (reference is null || reference.ParentSessionId != sourcePane.Control.ActiveSessionId) continue;
+            var key = CreateAllActiveSubagentKey(sourcePane.Id, reference.ParentSessionId, reference.SourceMessageId, reference.SourceToolCallId);
+            if (present.Contains(key)) continue;
+            _terminalAllActiveSubagentKeys.Add(key);
+            if (IsAllActiveSubagentPaneActivelyBusy(slot)) continue;
+            _activeAllActiveSubagentKeys.Remove(key);
+            StartAllActiveTerminalRetryGraceTimer(sourcePane, key);
+        }
     }
 
     private bool HasActiveAllActiveTask(ZellijSamplePane sourcePane, ZellijSamplePane slot, IReadOnlyList<OpenCodeSessionBoundTask>? currentTaskFacts = null)
@@ -1822,6 +1851,8 @@ public sealed class MainWindow : Window
         return _allActiveSubagentCloseIntentGenerations.TryGetValue(key, out var currentGeneration)
             && currentGeneration == closeIntentGeneration
             && IsCurrentAllActiveSubagentSlot(sourcePaneId, slot, key)
+            && TryFindPaneById(sourcePaneId, out var sourcePane)
+            && sourcePane.LastKnownSessionState is not (OpenCodeSessionState.Faulted or OpenCodeSessionState.Disposed)
             && _terminalAllActiveSubagentKeys.Contains(key)
             && !_activeAllActiveSubagentKeys.Contains(key)
             && !IsAllActiveSubagentPaneActivelyBusy(slot);
@@ -8758,13 +8789,13 @@ public sealed class MainWindow : Window
             }
             ObserveSourcePaneChildSessions(pane, args.ChildSessions);
         };
-        pane.Control.ChildTaskLifecyclesChanged += (_, _) =>
+        pane.Control.ChildTaskLifecyclesChanged += (_, args) =>
         {
             if (TrackPaneSessionIdentity(pane))
             {
                 MarkShellStateDirty($"task source identity changed for {pane.Id}", ShellStateSaveUrgency.Immediate);
             }
-            ReconcileControlledSubagentNavigationPanesForSource(pane);
+            ObserveSourcePaneChildTaskLifecycles(pane, args.ChildTaskLifecycles);
         };
         pane.Control.TaskStarted += (_, args) =>
         {
@@ -8809,7 +8840,7 @@ public sealed class MainWindow : Window
                 MarkShellStateDirty($"session state changed for {pane.Id}", ShellStateSaveUrgency.Immediate);
             }
 
-            ObserveSourcePaneTaskSnapshot(pane, pane.Control.SessionBoundTasks);
+            ObserveSourcePaneChildTaskLifecycles(pane, pane.Control.ChildTaskLifecycles);
             ObserveAllActiveSubagentSlotActivity(pane);
             RefreshLightweightPaneActivityChromeIfChanged(pane, activityFingerprint);
         };
