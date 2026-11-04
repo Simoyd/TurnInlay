@@ -5,6 +5,33 @@ namespace OpenCodeAvalonia.Runtime.Tests;
 public sealed partial class NativeChildTests
 {
     [Theory]
+    [InlineData(1000L, 2000L, 1000L)]
+    [InlineData(1000L, 1000L, 0L)]
+    [InlineData(1000L, 900L, null)]
+    [InlineData(null, 2000L, null)]
+    [InlineData(1000L, null, null)]
+    public async Task CompletedChildKeepsToolCountWhenElapsedTimeIsUnknown(long? started, long? completed, long? elapsed)
+    {
+        using var child = new ChildFixture();
+        child.Tool["state"]!["status"] = "completed";
+        child.Receipt["status"] = "completed";
+        child.Receipt["routing"] = false;
+        child.Receipt["tools"]![0]!["status"] = "completed";
+        if (started is { } start) child.Receipt["started"] = start;
+        else child.Receipt.Remove("started");
+        if (completed is { } end) child.Receipt["completed"] = end;
+        else child.Receipt.Remove("completed");
+        child.SetTranscript();
+        await using var session = child.Wire.Session();
+        await session.InitializeAsync();
+        var summary = Assert.Single(session.ChildTaskActivitySummaries).Value;
+        Assert.Equal(OpenCodeTaskActivitySummaryKind.FinalSummary, summary.Kind);
+        Assert.Equal(1, summary.ToolCallCount);
+        Assert.Equal(elapsed is { } duration ? TimeSpan.FromMilliseconds(duration) : (TimeSpan?)null, summary.Duration);
+        Assert.True(Assert.Single(session.ChildTaskLifecycles).IsFinished);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task CompactedChildIsNotAnErrorOrAFinalTaskSummary(bool background)

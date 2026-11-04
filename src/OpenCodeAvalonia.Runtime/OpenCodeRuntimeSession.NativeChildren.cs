@@ -201,10 +201,13 @@ public sealed partial class OpenCodeRuntimeSession
             var tools = Objects(receipt["tools"]).ToArray();
             var last = tools.LastOrDefault();
             var at = Number(receipt, "completed") is { } completed ? DateTimeOffset.FromUnixTimeMilliseconds(completed) : task.Timestamp;
-            if (status == OpenCodeToolStatus.Completed && String(receipt, "status") == "completed"
-                && Number(receipt, "started") is { } start && Number(receipt, "completed") is { } end && end >= start)
+            if (status == OpenCodeToolStatus.Completed && String(receipt, "status") == "completed")
                 summaries[task.Key] = new("task", status, null, at) { Kind = OpenCodeTaskActivitySummaryKind.FinalSummary,
-                    ToolCallCount = (int?)Number(receipt, "toolCount"), Duration = TimeSpan.FromMilliseconds(end - start) };
+                    // Native completion/count facts remain valid when wall-clock timing is
+                    // missing or moves backwards. Omit only the unmeasurable duration.
+                    ToolCallCount = (int?)Number(receipt, "toolCount"),
+                    Duration = Number(receipt, "started") is { } start && Number(receipt, "completed") is { } end && end >= start
+                        ? TimeSpan.FromMilliseconds(end - start) : null };
             else if (lifecycle.IsActive && Bool(receipt, "current") && String(receipt, "status") == "running")
             {
                 if (Number(receipt, "retry") is { } retry) summaries[task.Key] = new("task", OpenCodeToolStatus.Running, null, at)

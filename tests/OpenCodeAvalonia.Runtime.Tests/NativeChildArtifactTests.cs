@@ -132,9 +132,21 @@ public sealed partial class NativeArtifactTests
                 await session.RespondToRoutedApprovalAsync(displayed, new(displayed.RequestId, reply), deadline.Token);
                 await Assert.ThrowsAsync<InvalidOperationException>(() => session.RespondToRoutedApprovalAsync(displayed, new(displayed.RequestId, reply), deadline.Token));
             }
+            OpenCodeTaskActivitySummary? settledSummary = null;
             try
             {
-                await UntilAsync(session, () => session.ChildTaskLifecycles.All(item => item.IsFinished) && session.State == OpenCodeSessionState.Ready,
+                await UntilAsync(session, () =>
+                {
+                    if (!session.ChildTaskLifecycles.All(item => item.IsFinished) || session.State != OpenCodeSessionState.Ready) return false;
+                    if (reply == OpenCodeApprovalReply.Reject || resumeBackground) return true;
+                    // Lifecycle and activity are separately published snapshots. Wait for
+                    // the final summary this case asserts, then retain that immutable value.
+                    var summaries = session.ChildTaskActivitySummaries;
+                    if (summaries.Count != 1 || !summaries.TryGetValue(new(child.ParentSessionId, child.SourceMessageId, child.ToolCallId), out var summary)
+                        || summary.Kind != OpenCodeTaskActivitySummaryKind.FinalSummary) return false;
+                    settledSummary = summary;
+                    return true;
+                },
                     () => Task.CompletedTask, deadline.Token);
             }
             catch (OperationCanceledException)
@@ -148,6 +160,10 @@ public sealed partial class NativeArtifactTests
                     ReceiptStatus = finalReceipt["status"]?.ToString(),
                     ReceiptCurrent = finalReceipt["current"]?.ToString(),
                     ReceiptRouting = finalReceipt["routing"]?.ToString(),
+                    ReceiptStarted = finalReceipt["started"]?.ToString(),
+                    ReceiptCompleted = finalReceipt["completed"]?.ToString(),
+                    ReceiptToolCount = finalReceipt["toolCount"]?.ToString(),
+                    Summaries = session.ChildTaskActivitySummaries.Values.Select(item => new { item.Kind, item.ToolCallCount, item.Duration }),
                     ReceiptKeys = finalReceipt.AsObject().Select(item => item.Key),
                     ProviderRequests = provider.Bodies.Count,
                 }));
@@ -156,8 +172,13 @@ public sealed partial class NativeArtifactTests
                 session.TranscriptBaseline.CurrentRows.Single(row => row.Message.Id == child.SourceMessageId).Kind);
             if (reply != OpenCodeApprovalReply.Reject && !resumeBackground)
             {
-                Assert.Equal(1, Assert.Single(session.ChildTaskActivitySummaries).Value.ToolCallCount);
-                Assert.NotNull(Assert.Single(session.ChildTaskActivitySummaries).Value.Duration);
+                var summary = Assert.IsType<OpenCodeTaskActivitySummary>(settledSummary);
+                Assert.Equal(1, summary.ToolCallCount);
+                var completionReceipt = (await client.GetFromJsonAsync<JsonObject>(route, deadline.Token))!["data"]!;
+                var started = completionReceipt["started"]?.GetValue<long>();
+                var completed = completionReceipt["completed"]?.GetValue<long>();
+                Assert.Equal(started is { } start && completed is { } end && end >= start
+                    ? TimeSpan.FromMilliseconds(end - start) : (TimeSpan?)null, summary.Duration);
             }
             if (!resumeBackground)
             {
