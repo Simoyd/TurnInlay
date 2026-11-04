@@ -60,8 +60,6 @@ internal sealed record OpenCodeToolPresentation(
     {
         var canonicalId = NormalizeToolId(part.ToolName);
         var facts = ResolveFacts(part);
-        var status = task?.IsCompacted == true ? "Compacted — unfinished" : FormatStatus(task?.Status ?? part.Status);
-        var statusText = $" — {status}";
         var body = CreateBody(
             canonicalId,
             part.Status,
@@ -72,6 +70,10 @@ internal sealed record OpenCodeToolPresentation(
             todoDetails,
             out var isSpecializedTask,
             out var isPendingTaskPlaceholder);
+        var status = isSpecializedTask && task?.IsCompacted == true
+            ? "Compacted — unfinished"
+            : FormatStatus(isSpecializedTask ? task!.Status : part.Status);
+        var statusText = $" — {status}";
         body = BoundText(body, MaxBodyTextElements) ?? ResolveKnownDisplayName(canonicalId, fallbackToolName);
         var secondary = !isPendingTaskPlaceholder
             && OpenCodeTaskActivitySummaryProjection.IsDisplayableActivitySummary(activitySummary)

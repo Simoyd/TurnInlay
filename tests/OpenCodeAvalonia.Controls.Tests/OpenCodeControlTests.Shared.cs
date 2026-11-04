@@ -142,7 +142,7 @@ public sealed partial class OpenCodeControlTests : IClassFixture<OpenCodeControl
         }
     }
 
-    private sealed class FakeSession : IOpenCodeSession, IOpenCodePromptSubmissionSession, IOpenCodeActiveRunPromptSession, IOpenCodeStagedContextSession, IOpenCodeStagedContextStatusSession, IOpenCodeVisibleContextSession, IOpenCodeSnapshotSession, IOpenCodeAgentSession, IOpenCodeCommandSession, IOpenCodeShellCommandSession, IOpenCodeFileMentionSession, IOpenCodeConversationLifecycleSession, IOpenCodeTranscriptHistorySession, IOpenCodeRuntimeActionSession, IOpenCodeTaskProgressSession, IOpenCodeApprovalHistorySession, IOpenCodeChildTaskLifecycleSession, IOpenCodeChildTaskActivitySession, IOpenCodeRoutedPendingInteractionSession
+    private sealed class FakeSession : IOpenCodeSession, IOpenCodePromptSubmissionSession, IOpenCodeActiveRunPromptSession, IOpenCodeStagedContextSession, IOpenCodeStagedContextStatusSession, IOpenCodeVisibleContextSession, IOpenCodeSnapshotSession, IOpenCodeAgentSession, IOpenCodeCommandSession, IOpenCodeShellCommandSession, IOpenCodeFileMentionSession, IOpenCodeConversationLifecycleSession, IOpenCodeTranscriptHistorySession, IOpenCodeRuntimeActionSession, IOpenCodeTaskProgressSession, IOpenCodeApprovalHistorySession, IOpenCodeChildTaskLifecycleSession, IOpenCodeChildTaskActivitySession, IOpenCodeRoutedPendingInteractionSession, IOpenCodeBackgroundActivitySession
     {
         private readonly object _compactionSelectionGate = new();
         private OpenCodeTranscriptBaseline? _transcriptBaseline;
@@ -229,6 +229,11 @@ console.log("markdown");
         public IReadOnlyList<OpenCodeToolActivity> ToolActivities { get; private set; } = Array.Empty<OpenCodeToolActivity>();
 
         public IReadOnlyList<OpenCodeChildTaskLifecycle> ChildTaskLifecycles { get; set; } = Array.Empty<OpenCodeChildTaskLifecycle>();
+
+        public IReadOnlyList<OpenCodeBackgroundActivity> BackgroundActivities { get; set; } = [];
+        public Func<OpenCodeBackgroundActivity, long, int, CancellationToken, Task<OpenCodeBackgroundShellOutputPage>>? ReadShellOutput { get; set; }
+        public Task<OpenCodeBackgroundShellOutputPage> ReadBackgroundShellOutputAsync(OpenCodeBackgroundActivity activity, long cursor, int limit, CancellationToken cancellationToken = default) =>
+            ReadShellOutput!(activity, cursor, limit, cancellationToken);
 
         public IReadOnlyDictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary> ChildTaskActivitySummaries { get; set; } = new Dictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary>();
 

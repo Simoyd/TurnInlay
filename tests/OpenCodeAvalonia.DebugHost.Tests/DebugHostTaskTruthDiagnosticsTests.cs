@@ -163,7 +163,7 @@ public sealed class DebugHostTaskTruthDiagnosticsTests
             Assert.Equal(first.RuntimeSources.TaskToolParts[0].MessageToken, second.RuntimeSources.TaskToolParts[0].MessageToken);
             Assert.Equal(first.RuntimeSources.TaskToolParts[0].ToolCallToken, second.RuntimeSources.TaskToolParts[0].ToolCallToken);
             Assert.Contains(first.ControlProjection.ProjectSessionBoundTaskDecisions, decision => decision.Accepted && decision.TerminalReason == "control.published");
-            Assert.Contains(first.ControlProjection.ProjectSessionBoundTaskDecisions, decision => !decision.Accepted && decision.TerminalReason == "control.status-mismatch");
+            Assert.All(first.ControlProjection.ProjectSessionBoundTaskDecisions, decision => Assert.True(decision.Accepted));
             Assert.Contains(first.ViewProjection.ActiveChips, chip => chip.Origin == "transcript-tool" && chip.CanOpenChildSession && chip.TerminalReason == "chip.target-found");
             Assert.Contains(first.ViewProjection.ActiveChips, chip => chip.Origin == "tool-activities-fallback" && chip.TerminalReason == "chip.fallback-no-source-message");
             Assert.Contains(first.ViewProjection.TranscriptTaskDetails, detail => detail.CanOpenChildSession && detail.TerminalReason == "decoration.target-set");
@@ -173,9 +173,7 @@ public sealed class DebugHostTaskTruthDiagnosticsTests
             var acceptedJoin = first.JoinMatrix.Single(row => row.SourceMessageToken == acceptedTool.MessageToken && row.SourceToolCallToken == acceptedTool.ToolCallToken);
             Assert.Equal("none", acceptedJoin.FirstDropLayer);
             Assert.DoesNotContain("chip.fallback-no-source-message", acceptedJoin.DropReasons);
-            var statusMismatchJoin = first.JoinMatrix.Single(row => row.DropReasons.Contains("control.status-mismatch"));
-            Assert.Equal("control", statusMismatchJoin.FirstDropLayer);
-            Assert.False(statusMismatchJoin.SessionBoundTaskProjected);
+            Assert.DoesNotContain(first.JoinMatrix, row => row.DropReasons.Contains("control.status-mismatch"));
             Assert.Contains(first.JoinMatrix, row => row.RowKind == "orphan-capability-child" && row.DropReasons.Contains("capability.reference-missing-source-message"));
             Assert.Contains(first.JoinMatrix, row => row.RowKind == "orphan-tool-activity" && row.DropReasons.Contains("chip.fallback-no-source-message"));
             Assert.All(first.ControlProjection.ProjectSessionBoundTaskDecisions, decision => Assert.False(string.IsNullOrWhiteSpace(decision.TerminalReason)));
@@ -228,7 +226,6 @@ public sealed class DebugHostTaskTruthDiagnosticsTests
         var cases = new[]
         {
             (Mode: "inferred", Duplicate: false, Reason: "control.binding-authority-rejected"),
-            (Mode: "background", Duplicate: false, Reason: "control.background-task"),
             (Mode: "origin-malformed", Duplicate: false, Reason: "control.origin-agent-provenance-malformed"),
             (Mode: "input-malformed", Duplicate: false, Reason: "control.input-agent-provenance-malformed"),
             (Mode: "input-provenance-mismatch", Duplicate: false, Reason: "control.input-agent-provenance-mismatch"),

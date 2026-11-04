@@ -317,7 +317,6 @@
                                     automation:AutomationProperties.HelpText="This input is pending consumption by the parent session.">
                               <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="Queued" />
                             </Border>
-                            <Grid ColumnDefinitions="*,Auto">
                              <Button x:Name="GeneratedContextToggleButton"
                                       Classes="ocaChrome toolDetailToggle"
                                      CommandParameter="{Binding GeneratedContext}"
@@ -332,16 +331,15 @@
                                 <TextBlock Grid.Column="1" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding DisplayText}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                               </Grid>
                             </Button>
-                            <Button Grid.Column="1" Classes="ocaChrome ghost" IsVisible="{Binding GeneratedContext.CanNavigate}"
-                                    Click="OnChildSessionClick" CommandParameter="{Binding GeneratedContext.ChildSession}"
-                                    Content="Open child session" automation:AutomationProperties.Name="Open background result child session" />
-                            </Grid>
                             <Border x:Name="GeneratedContextDetailBubble" IsVisible="{Binding GeneratedContext.IsExpanded}" Padding="{DynamicResource OpenCodeControlTranscriptDetailBubblePadding}" Background="{StaticResource OpenCodeControlTranscriptDetailBackgroundBrush}" BorderBrush="{StaticResource OpenCodeControlToolStrokeBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptDetailBubbleCornerRadius}">
                               <StackPanel Spacing="{DynamicResource OpenCodeControlTranscriptDetailRowGap}" DataContext="{Binding GeneratedContext}">
-                                <DockPanel>
-                                  <TextBlock DockPanel.Dock="Left" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding DetailText}" />
-                                  <Button Classes="ocaChrome ghost" DockPanel.Dock="Right" Click="OnCopyTextBlockClick" CommandParameter="{Binding}" Content="{Binding CopyLabel}" automation:AutomationProperties.Name="{Binding CopyLabel}" />
-                                </DockPanel>
+                                <WrapPanel>
+                                  <TextBlock FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding DetailText}" VerticalAlignment="Center" />
+                                  <Button Classes="ocaChrome ghost" Click="OnCopyTextBlockClick" CommandParameter="{Binding}" Content="{Binding CopyLabel}" automation:AutomationProperties.Name="{Binding CopyLabel}" />
+                                  <Button Classes="ocaChrome ghost" IsVisible="{Binding CanNavigate}"
+                                          Click="OnChildSessionClick" CommandParameter="{Binding ChildSession}"
+                                          Content="Open child session" automation:AutomationProperties.Name="Open background result child session" />
+                                </WrapPanel>
                                   <SelectableTextBlock Classes="transcriptSelectableHitArea" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding ExpandedText}" TextWrapping="Wrap" />
                                </StackPanel>
                              </Border>

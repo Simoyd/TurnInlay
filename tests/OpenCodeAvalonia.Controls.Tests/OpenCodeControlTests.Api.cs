@@ -936,7 +936,8 @@ public sealed partial class OpenCodeControlTests
             session.ChildTaskLifecycles = [lifecycle with { OriginBackground = true }];
             session.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
             await WaitForLayoutAsync(4);
-            Assert.Empty(control.SessionBoundTasks);
+            Assert.True(Assert.Single(control.SessionBoundTasks).CanNavigate);
+            Assert.Single(started); // Promotion does not create a second invocation.
 
             session.ChildTaskLifecycles = [lifecycle with { InputClassification = OpenCodeTaskInputClassification.Supplied }];
             session.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);

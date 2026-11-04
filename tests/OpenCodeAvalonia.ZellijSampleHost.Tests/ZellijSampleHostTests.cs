@@ -14113,7 +14113,7 @@ public sealed partial class ZellijSampleHostTests
         }
     }
 
-    private sealed class ZellijTestSession(string sessionId, OpenCodeSessionCapabilities? capabilities = null) : IOpenCodeSession, IOpenCodeChildTaskLifecycleSession, IOpenCodeConversationLifecycleSession
+    private sealed class ZellijTestSession(string sessionId, OpenCodeSessionCapabilities? capabilities = null) : IOpenCodeSession, IOpenCodeChildTaskLifecycleSession, IOpenCodeConversationLifecycleSession, IOpenCodeBackgroundActivitySession
     {
         public string SessionId { get; private set; } = sessionId;
 
@@ -14150,6 +14150,9 @@ public sealed partial class ZellijSampleHostTests
         public IReadOnlyList<OpenCodeToolActivity> ToolActivities { get; private set; } = Array.Empty<OpenCodeToolActivity>();
 
         public IReadOnlyList<OpenCodeChildTaskLifecycle> ChildTaskLifecycles { get; set; } = Array.Empty<OpenCodeChildTaskLifecycle>();
+
+        public IReadOnlyList<OpenCodeBackgroundActivity> BackgroundActivities { get; set; } = [];
+        public Task<OpenCodeBackgroundShellOutputPage> ReadBackgroundShellOutputAsync(OpenCodeBackgroundActivity activity, long cursor, int limit, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
         public OpenCodeApprovalRequest? PendingApproval { get; private set; }
 

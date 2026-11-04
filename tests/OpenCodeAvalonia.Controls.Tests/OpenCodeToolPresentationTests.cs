@@ -164,6 +164,7 @@ public sealed class OpenCodeToolPresentationTests
         var task = CreateTask(OpenCodeTaskBindingAuthority.ExactLiveOrigin, "code-reviewer", false) with
         {
             Title = "child title",
+            Status = OpenCodeToolStatus.Running,
         };
         var presentation = Create(
             "task",
@@ -196,7 +197,7 @@ public sealed class OpenCodeToolPresentationTests
             "task",
             status,
             facts: new() { Description = "review changes" },
-            task: CreateTask(OpenCodeTaskBindingAuthority.ExactLiveOrigin, "general", false));
+            task: CreateTask(OpenCodeTaskBindingAuthority.ExactLiveOrigin, "general", false) with { Status = status });
 
         Assert.True(presentation.IsSpecializedTask);
         Assert.Equal("General Task — review changes", presentation.BodyText);

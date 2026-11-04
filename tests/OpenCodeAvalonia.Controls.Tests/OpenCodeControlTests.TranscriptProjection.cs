@@ -1091,7 +1091,7 @@ public sealed partial class OpenCodeControlTests
             fakeSession.Messages =
             [
                 .. fakeSession.Messages,
-                CreateTestMessage("msg-follow-up", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Steer this run")]),
+                CreateQueuedFollowUp(),
             ];
             fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
             await WaitForLayoutAsync(4);
@@ -4042,7 +4042,7 @@ public sealed partial class OpenCodeControlTests
                     OpenCodeMessageRole.User,
                     now,
                     [new OpenCodeTextMessagePart("Steer this run")],
-                    new OpenCodeMessageMetadata(null, null),
+                    QueuedInputMetadata(),
                     Array.Empty<OpenCodeDiagnosticItem>(),
                     OpenCodeMessageActionAvailability.Copy | OpenCodeMessageActionAvailability.Retry),
             ];
@@ -4057,7 +4057,7 @@ public sealed partial class OpenCodeControlTests
             Assert.Contains("Queued", VisibleText(window));
             var queuedIndicator = Assert.Single(window.GetVisualDescendants().OfType<Border>(), border => border.Name == "QueuedFollowUpIndicator" && IsEffectivelyVisible(border));
             Assert.Equal("Queued follow-up status", AutomationProperties.GetName(queuedIndicator));
-            Assert.Equal("Follow-up is queued behind active assistant output", AutomationProperties.GetHelpText(queuedIndicator));
+            Assert.Equal("This input is pending consumption by the session", AutomationProperties.GetHelpText(queuedIndicator));
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -4089,7 +4089,7 @@ public sealed partial class OpenCodeControlTests
                     OpenCodeMessageRole.Assistant,
                     [new OpenCodeTextMessagePart("Calling a tool")],
                     new OpenCodeMessageMetadata(null, null) { FinishReason = "tool-calls" }),
-                CreateTestMessage("msg-follow-up", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Steer this run")]),
+                CreateQueuedFollowUp(),
             ];
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window { Width = 900, Height = 700, Content = control };
@@ -4108,7 +4108,7 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
-    public async Task TranscriptRemovesQueuedAdornmentWhenPriorAssistantCompletes()
+    public async Task TranscriptKeepsQueuedAdornmentAfterPriorAssistantCompletesUntilNativeConsumption()
     {
         await _session.Dispatch(async () =>
         {
@@ -4118,7 +4118,7 @@ public sealed partial class OpenCodeControlTests
             [
                 CreateTestMessage("msg-initial", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Initial prompt")]),
                 CreateTestMessage("msg-assistant-streaming", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("Still answering")]),
-                CreateTestMessage("msg-follow-up", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Steer this run")]),
+                CreateQueuedFollowUp(),
             ];
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window { Width = 900, Height = 700, Content = control };
@@ -4135,9 +4135,10 @@ public sealed partial class OpenCodeControlTests
                     OpenCodeMessageRole.Assistant,
                     [new OpenCodeTextMessagePart("Still answering")],
                     new OpenCodeMessageMetadata(null, null) { CompletedAt = now }),
-                CreateTestMessage("msg-follow-up", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Steer this run")]),
+                CreateQueuedFollowUp(),
             ];
             fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+            await AssertQueuedUntilNativeConsumption(control, window, fakeSession);
 
             await WaitUntilAsync(
                 () => !ReadBoolProperty(ReadViewModelMessages(control).Single(message => ReadProperty<string>(message, "Id") == "msg-follow-up"), "IsQueued"),
@@ -4151,7 +4152,7 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
-    public async Task TranscriptRemovesQueuedAdornmentWhenTerminalRowClosesFollowUp()
+    public async Task TranscriptKeepsQueuedAdornmentAfterTerminalRowUntilNativeConsumption()
     {
         await _session.Dispatch(async () =>
         {
@@ -4161,7 +4162,7 @@ public sealed partial class OpenCodeControlTests
             [
                 CreateTestMessage("msg-initial", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Initial prompt")]),
                 CreateTestMessage("msg-assistant-streaming", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("Still answering")]),
-                CreateTestMessage("msg-follow-up", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Steer this run")]),
+                CreateQueuedFollowUp(),
             ];
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window { Width = 900, Height = 700, Content = control };
@@ -4174,7 +4175,7 @@ public sealed partial class OpenCodeControlTests
             [
                 CreateTestMessage("msg-initial", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Initial prompt")]),
                 CreateTestMessage("msg-assistant-streaming", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("Still answering")]),
-                CreateTestMessage("msg-follow-up", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Steer this run")]),
+                CreateQueuedFollowUp(),
                 new OpenCodeMessage(
                     "oca:runtime:error:msg-follow-up",
                     OpenCodeMessageRole.Assistant,
@@ -4193,6 +4194,7 @@ public sealed partial class OpenCodeControlTests
                     OpenCodeMessageActionAvailability.Copy),
             ];
             fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+            await AssertQueuedUntilNativeConsumption(control, window, fakeSession);
 
             await WaitUntilAsync(
                 () => !ReadBoolProperty(ReadViewModelMessages(control).Single(message => ReadProperty<string>(message, "Id") == "msg-follow-up"), "IsQueued"),
@@ -4206,7 +4208,7 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
-    public async Task TranscriptRemovesQueuedAdornmentWhenLaterAssistantStartsAfterFollowUp()
+    public async Task TranscriptKeepsQueuedAdornmentAfterLaterAssistantStartsUntilNativeConsumption()
     {
         await _session.Dispatch(async () =>
         {
@@ -4215,7 +4217,7 @@ public sealed partial class OpenCodeControlTests
             [
                 CreateTestMessage("msg-initial", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Initial prompt")]),
                 CreateTestMessage("msg-assistant-streaming", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("Still answering")]),
-                CreateTestMessage("msg-follow-up", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Steer this run")]),
+                CreateQueuedFollowUp(),
             ];
             var control = new OpenCodeControl { Session = fakeSession };
             var window = new Window { Width = 900, Height = 700, Content = control };
@@ -4228,10 +4230,11 @@ public sealed partial class OpenCodeControlTests
             [
                 CreateTestMessage("msg-initial", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Initial prompt")]),
                 CreateTestMessage("msg-assistant-streaming", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("Still answering")]),
-                CreateTestMessage("msg-follow-up", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Steer this run")]),
+                CreateQueuedFollowUp(),
                 CreateTestMessage("msg-assistant-after-follow-up", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("Using the follow-up")]),
             ];
             fakeSession.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+            await AssertQueuedUntilNativeConsumption(control, window, fakeSession);
 
             await WaitUntilAsync(
                 () => !ReadBoolProperty(ReadViewModelMessages(control).Single(message => ReadProperty<string>(message, "Id") == "msg-follow-up"), "IsQueued"),
@@ -4242,6 +4245,24 @@ public sealed partial class OpenCodeControlTests
             await fakeSession.DisposeAsync();
             return true;
         }, CancellationToken.None);
+    }
+
+    private static OpenCodeMessageMetadata QueuedInputMetadata() => new(null, null)
+    {
+        PendingInput = new("input-follow-up", OpenCodePromptDelivery.Steer, OpenCodePendingInputStatus.Queued, "user"),
+    };
+
+    private static OpenCodeMessage CreateQueuedFollowUp() => CreateTestMessage(
+        "msg-follow-up", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Steer this run")], QueuedInputMetadata());
+
+    private static async Task AssertQueuedUntilNativeConsumption(OpenCodeControl control, Window window, FakeSession session)
+    {
+        await WaitForLayoutAsync(4);
+        Assert.True(ReadBoolProperty(ReadViewModelMessages(control).Single(message => ReadProperty<string>(message, "Id") == "msg-follow-up"), "IsQueued"));
+        Assert.Contains("Queued", VisibleText(window));
+        session.Messages = session.Messages.Select(message => message.Id == "msg-follow-up"
+            ? message with { Metadata = message.Metadata with { PendingInput = null } } : message).ToArray();
+        session.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
     }
 
     [Fact]

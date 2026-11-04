@@ -379,6 +379,12 @@ internal static class SnapshotTargetCatalog
             new("control-session-error-light", "Visible session fault and preserved draft without opening a menu, light theme.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.SessionErrorLight)),
             new("control-session-error-dark", "Visible session fault and preserved draft without opening a menu, dark theme.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.SessionErrorDark)),
             new("control-tool-projection", "OpenCodeControl with sanitized known-tool grammar and exact foreground Task states.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.ToolProjection)),
+            new("control-background-active-light", "Active shell, child and image stack while parent Ready, light theme.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.BackgroundActiveLight)),
+            new("control-background-active-dark", "Active shell, child and image stack while parent Ready, dark theme.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.BackgroundActiveDark)),
+            new("control-background-results-light", "Queued and consumed collapsed background results, light theme.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.BackgroundResultsLight)),
+            new("control-background-results-dark", "Queued and consumed collapsed background results, dark theme.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.BackgroundResultsDark)),
+            new("control-background-expanded-light", "Expanded complete background result alongside collapsed notices, light theme.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.BackgroundExpandedLight)),
+            new("control-background-expanded-dark", "Expanded complete background result alongside collapsed notices, dark theme.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.BackgroundExpandedDark)),
             new("control-normal-dropdown", "Standalone Fluent ComboBox dropdown reference to prove popup pixel capture.", true, () => NormalDropdownScene.Create(), RequiresPopupProof: true),
             new("control-run-target-flyout", "OpenCodeControl run-target flyout open with sanitized provider/model labels.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.RunTargetFlyout), RequiresPopupProof: true),
             new("control-run-target-model-dropdown-open", "OpenCodeControl run-target flyout plus nested model dropdown open.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.RunTargetModelDropdownOpen), RequiresPopupProof: true),
@@ -413,6 +419,12 @@ internal enum ControlFixtureKind
     RetrySuccess,
     SessionErrorLight,
     SessionErrorDark,
+    BackgroundActiveLight,
+    BackgroundActiveDark,
+    BackgroundResultsLight,
+    BackgroundResultsDark,
+    BackgroundExpandedLight,
+    BackgroundExpandedDark,
 }
 
 internal sealed class ControlSnapshotScene : ISnapshotScene
@@ -443,6 +455,18 @@ internal sealed class ControlSnapshotScene : ISnapshotScene
     {
         if (_kind is ControlFixtureKind.SessionErrorLight or ControlFixtureKind.SessionErrorDark)
             window.RequestedThemeVariant = _kind == ControlFixtureKind.SessionErrorDark ? Avalonia.Styling.ThemeVariant.Dark : Avalonia.Styling.ThemeVariant.Light;
+        if (_kind is >= ControlFixtureKind.BackgroundActiveLight)
+        {
+            window.RequestedThemeVariant = _kind is ControlFixtureKind.BackgroundActiveDark or ControlFixtureKind.BackgroundResultsDark or ControlFixtureKind.BackgroundExpandedDark
+                ? Avalonia.Styling.ThemeVariant.Dark : Avalonia.Styling.ThemeVariant.Light;
+            if (_kind is ControlFixtureKind.BackgroundExpandedLight or ControlFixtureKind.BackgroundExpandedDark)
+            {
+                var toggle = _control.GetVisualDescendants().OfType<Button>().First(b => b.Name == "GeneratedContextToggleButton" && b.IsEffectivelyVisible);
+                toggle.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            }
+            await Program.PumpRenderedFrameAsync(2);
+            return PopupProof.NotApplicable;
+        }
         switch (_kind)
         {
             case ControlFixtureKind.AgentPickerOpen:
@@ -861,7 +885,7 @@ internal sealed class DeferredScene : ISnapshotScene
     }
 }
 
-internal sealed class SnapshotFakeSession : IOpenCodeSession, IOpenCodeAgentSession, IOpenCodeTaskProgressSession, IOpenCodeChildTaskLifecycleSession, IOpenCodeChildTaskActivitySession
+internal sealed class SnapshotFakeSession : IOpenCodeSession, IOpenCodeAgentSession, IOpenCodeTaskProgressSession, IOpenCodeChildTaskLifecycleSession, IOpenCodeChildTaskActivitySession, IOpenCodeBackgroundActivitySession
 {
     private static readonly DateTimeOffset FixtureTime = DateTimeOffset.UnixEpoch.AddDays(20_000);
 
@@ -889,6 +913,10 @@ internal sealed class SnapshotFakeSession : IOpenCodeSession, IOpenCodeAgentSess
 
     public IReadOnlyList<OpenCodeChildTaskLifecycle> ChildTaskLifecycles { get; private init; } = Array.Empty<OpenCodeChildTaskLifecycle>();
 
+    public IReadOnlyList<OpenCodeBackgroundActivity> BackgroundActivities { get; private init; } = [];
+    public Task<OpenCodeBackgroundShellOutputPage> ReadBackgroundShellOutputAsync(OpenCodeBackgroundActivity activity, long cursor, int limit, CancellationToken cancellationToken = default) =>
+        throw new InvalidOperationException("Static fixture does not read live shell output.");
+
     public IReadOnlyDictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary> ChildTaskActivitySummaries { get; private init; } = new Dictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary>();
 
     public OpenCodeApprovalRequest? PendingApproval => null;
@@ -903,6 +931,7 @@ internal sealed class SnapshotFakeSession : IOpenCodeSession, IOpenCodeAgentSess
 
     public static SnapshotFakeSession Create(ControlFixtureKind kind)
     {
+        if (kind is >= ControlFixtureKind.BackgroundActiveLight) return BackgroundSession(kind);
         var session = new SnapshotFakeSession
         {
             State = kind is ControlFixtureKind.SessionErrorLight or ControlFixtureKind.SessionErrorDark ? OpenCodeSessionState.Faulted
@@ -932,6 +961,41 @@ internal sealed class SnapshotFakeSession : IOpenCodeSession, IOpenCodeAgentSess
         };
         session.Capabilities = RichCapabilities(kind);
         return session;
+    }
+
+    private static SnapshotFakeSession BackgroundSession(ControlFixtureKind kind)
+    {
+        var child = new OpenCodeSessionReference("fixture-child", "vision-fixture-session", "Review sample", null, "general", null, "fixture-launch", "fixture-call");
+        var active = kind is ControlFixtureKind.BackgroundActiveLight or ControlFixtureKind.BackgroundActiveDark;
+        var lifecycle = new OpenCodeChildTaskLifecycle(child, "vision-fixture-session", "fixture-launch", "fixture-call", OpenCodeToolStatus.Running, FixtureTime)
+        {
+            Authority = OpenCodeTaskBindingAuthority.ExactLiveOrigin, OriginAgent = "general", OriginBackground = true,
+            InputClassification = OpenCodeTaskInputClassification.Fresh,
+        };
+        OpenCodeMessage Result(string id, string title, OpenCodeBackgroundOutcome outcome, bool queued, OpenCodeSessionReference? target = null) =>
+            new(id, OpenCodeMessageRole.User, FixtureTime,
+                [new OpenCodeTextMessagePart("Sample result\nAll fixture files checked.\nNo changes required.\nComplete result retained for copy and model input.") { IsSynthetic = true }],
+                new(null, null)
+                {
+                    PendingInput = queued ? new(id, OpenCodePromptDelivery.Steer, OpenCodePendingInputStatus.Queued, "notice") : null,
+                    BackgroundResult = new(target is null ? OpenCodeBackgroundActivityKind.Shell : OpenCodeBackgroundActivityKind.Subagent, title, outcome, target),
+                }, [], OpenCodeMessageActionAvailability.Copy);
+        return new SnapshotFakeSession
+        {
+            Messages = active ? [new("fixture-launch", OpenCodeMessageRole.Assistant, FixtureTime,
+                [new OpenCodeToolMessagePart("fixture-call", "task", OpenCodeToolStatus.Completed, "Review sample", "Launched", null),
+                 new OpenCodeTextMessagePart("The parent is ready. Background work continues independently.")], new(null, null) { CompletedAt = FixtureTime }, [], OpenCodeMessageActionAvailability.Copy)]
+                : [Result("queued-result", "Review sample with a longer descriptive title", OpenCodeBackgroundOutcome.Completed, true, child),
+                   Result("failed-result", "Build sample", OpenCodeBackgroundOutcome.Error, true),
+                   Result("cancelled-result", "Cancelled sample", OpenCodeBackgroundOutcome.Cancelled, false),
+                   Result("compacted-result", "Prior review", OpenCodeBackgroundOutcome.Compacted, false)],
+            ChildTaskLifecycles = active ? [lifecycle] : [],
+            BackgroundActivities = active ? [
+                new("shell", OpenCodeBackgroundActivityKind.Shell, "Build sample with a long descriptive command title", OpenCodeBackgroundActivityState.Running, FixtureTime),
+                new("child", OpenCodeBackgroundActivityKind.Subagent, "Review sample", OpenCodeBackgroundActivityState.WaitingForQuestion, FixtureTime, child) { TaskKey = new("vision-fixture-session", "fixture-launch", "fixture-call") },
+                new("image", OpenCodeBackgroundActivityKind.Image, "Render sample image", OpenCodeBackgroundActivityState.Running, FixtureTime)] : [],
+            Capabilities = RichCapabilities(kind),
+        };
     }
 
     public ValueTask DisposeAsync()
