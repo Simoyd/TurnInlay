@@ -18,7 +18,9 @@ public sealed partial class NativeArtifactTests
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var expected = new string('x', 65535) + "😀tail";
-        var command = "printf '%s' '" + expected + "'";
+        var shellRelease = Path.Combine(workspace, "release-shell");
+        var outputFile = Path.Combine(workspace, "shell-output.txt");
+        var command = "cat '" + outputFile + "'; while [ ! -f '" + shellRelease + "' ]; do sleep 0.01; done";
         provider.BeforeReply = async (body, token) =>
         {
             var last = JsonNode.Parse(body)!["messages"]!.AsArray().Last()!;
@@ -28,6 +30,7 @@ public sealed partial class NativeArtifactTests
             ? (null, "shell", new { command, background = true }) : ("parent done", null, null);
         try
         {
+            await File.WriteAllTextAsync(outputFile, expected, deadline.Token);
             Directory.CreateDirectory(Path.Combine(profile, "config"));
             await File.WriteAllTextAsync(Path.Combine(profile, "config", "opencode.json"), JsonSerializer.Serialize(new
             {
@@ -48,8 +51,13 @@ public sealed partial class NativeArtifactTests
             await session.InitializeAsync(deadline.Token);
             await session.SubmitAsync("start-shell", deadline.Token);
             await entered.Task.WaitAsync(deadline.Token);
-            await UntilAsync(session, () => session.BackgroundActivities.Count == 1
-                && session.Messages.Any(message => message.Metadata.BackgroundResult?.Kind == OpenCodeBackgroundActivityKind.Shell && message.Metadata.PendingInput is not null),
+            await UntilAsync(session, () => session.Messages.SelectMany(message => message.Parts).OfType<OpenCodeToolMessagePart>()
+                .Any(tool => tool.Status is OpenCodeToolStatus.Completed or OpenCodeToolStatus.Error), () => Task.CompletedTask, deadline.Token);
+            Assert.True(session.Messages.SelectMany(message => message.Parts).OfType<OpenCodeToolMessagePart>()
+                .Any(tool => tool.Status == OpenCodeToolStatus.Completed),
+                JsonSerializer.Serialize(session.Messages.SelectMany(message => message.Parts).OfType<OpenCodeToolMessagePart>()
+                    .Select(tool => new { tool.Status, tool.ErrorText })));
+            await UntilAsync(session, () => session.BackgroundActivities.Any(activity => activity.State == OpenCodeBackgroundActivityState.Running),
                 () => Task.CompletedTask, deadline.Token);
             var activity = Assert.Single(session.BackgroundActivities);
             Assert.Equal(OpenCodeBackgroundActivityKind.Shell, activity.Kind);
@@ -58,6 +66,9 @@ public sealed partial class NativeArtifactTests
             Assert.Equal(65536, first.Cursor);
             var second = await session.ReadBackgroundShellOutputAsync(activity, first.Cursor, (int)(first.Size - first.Cursor), deadline.Token);
             Assert.Equal(expected, System.Text.Encoding.UTF8.GetString(first.Output.ToArray().Concat(second.Output.ToArray()).ToArray()));
+            await File.WriteAllTextAsync(shellRelease, "release", deadline.Token);
+            await UntilAsync(session, () => session.Messages.Any(message => message.Metadata.BackgroundResult?.Kind == OpenCodeBackgroundActivityKind.Shell && message.Metadata.PendingInput is not null),
+                () => Task.CompletedTask, deadline.Token);
             var notice = Assert.Single(session.Messages.Where(message => message.Metadata.BackgroundResult is not null));
             Assert.NotNull(notice.Metadata.PendingInput);
             release.TrySetResult();
@@ -105,6 +116,7 @@ public sealed partial class NativeArtifactTests
             await File.WriteAllTextAsync(Path.Combine(profile, "config", "opencode.json"), JsonSerializer.Serialize(new
             {
                 model = "native-fixture/probe-model",
+                compaction = new { auto_continue = false },
                 agents = new Dictionary<string, object> { ["fixture-child"] = new { mode = "subagent",
                     permissions = new[] { new { action = "question", resource = "*", effect = "allow" } } } },
                 providers = new Dictionary<string, object> { ["native-fixture"] = new

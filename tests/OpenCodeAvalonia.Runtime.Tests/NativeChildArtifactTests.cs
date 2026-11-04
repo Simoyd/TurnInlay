@@ -351,7 +351,8 @@ public sealed partial class NativeArtifactTests
             Assert.Equal(1, originalAfterResume["toolCount"]!.GetValue<int>());
             Assert.False(originalAfterResume["current"]!.GetValue<bool>());
             var source = session.Messages.First(message => message.Role == OpenCodeMessageRole.User).Id;
-            await UntilAsync(session, () => session.ChildTaskLifecycles.Count == 0,
+            await UntilAsync(session, () => session.ChildTaskLifecycles.Count == 0
+                && session.Capabilities.RuntimeActions.Any(action => action.Kind == OpenCodeRuntimeActionKind.Redo && action.DisabledReason is null),
                 async () => await session.ExecuteRuntimeActionAsync(new OpenCodeRuntimeActionInvocation(OpenCodeRuntimeActionKind.Undo) { SourceMessageId = source }, deadline.Token), deadline.Token);
             Assert.Null((await client.GetFromJsonAsync<JsonObject>(route, deadline.Token))!["data"]);
             await UntilAsync(session, () => session.ChildTaskLifecycles.Count == 3,

@@ -143,6 +143,47 @@ public sealed partial class NativeChildTests
         Assert.Single(child.Wire.Requests.Where(request => request.Path.EndsWith("/interaction")));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NewerBackgroundReceiptRetainsOnlyStillOwnedInteractionsDuringRefresh(bool settled)
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var child = new ChildFixture();
+        BackgroundChild(child);
+        var form = NativeWire.Json("""{"id":"frm_child","sessionID":"ses_child","title":"Question","fields":[{"key":"q0","type":"select","title":"Choice?","options":[{"value":"Yes","label":"Yes"}]}],"metadata":{"tool":{"messageID":"msg_child","id":"call_child"}}}""");
+        var handle = child.Wire.Override!;
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var hold = false;
+        child.Wire.Override = async (path, body) =>
+        {
+            if (hold && path.EndsWith("/subagent/msg_parent/call_parent"))
+            {
+                entered.TrySetResult();
+                await release.Task.WaitAsync(deadline.Token);
+            }
+            if (path == "/api/session/ses_child/form") return new JsonObject { ["data"] = new JsonArray(form.DeepClone()) };
+            return await handle(path, body);
+        };
+        await using var session = child.Wire.Session();
+        await session.InitializeAsync(deadline.Token);
+        Assert.NotNull(session.RoutedPendingApproval);
+        Assert.NotNull(session.RoutedPendingQuestion);
+        child.Receipt["through"] = 4;
+        if (settled) child.Receipt["tools"]![0]!["status"] = "completed";
+        child.Wire.Background["subagents"] = new JsonArray(child.Receipt.DeepClone());
+        hold = true;
+        try
+        {
+            child.Wire.Events.Send(NativeWire.Event("session.background.changed", new() { ["sessionID"] = NativeWire.Session }, directory: null));
+            await entered.Task.WaitAsync(deadline.Token);
+            Assert.Equal(!settled, session.RoutedPendingApproval is not null);
+            Assert.Equal(!settled, session.RoutedPendingQuestion is not null);
+        }
+        finally { release.TrySetResult(); }
+    }
+
     [Fact]
     public async Task SimultaneousChildrenKeepPermissionAndFormOwnershipIndependent()
     {
@@ -223,7 +264,7 @@ public sealed class NativeBackgroundShellTests
         Assert.Equal("recorded command", first.Command);
         var second = await session.ReadBackgroundShellOutputAsync(activity, first.Cursor, 65536);
         Assert.Equal(bytes, first.Output.ToArray().Concat(second.Output.ToArray()).ToArray());
-        Assert.All(wire.Requests.Where(request => request.Path.StartsWith("/api/shell/")), request => Assert.Contains("directory=%2Flaunch-directory", request.Query, StringComparison.OrdinalIgnoreCase));
+        Assert.All(wire.Requests.Where(request => request.Path.StartsWith("/api/shell/")), request => Assert.Contains("location[directory]=/launch-directory", Uri.UnescapeDataString(request.Query), StringComparison.Ordinal));
     }
 
     [Theory]
@@ -297,7 +338,7 @@ public sealed class NativeBackgroundShellTests
         Assert.Equal(first.Size, second.Cursor);
         Assert.Equal(3, second.Size);
         Assert.Equal("ab", Encoding.UTF8.GetString(first.Output.ToArray().Concat(second.Output.ToArray()).ToArray()));
-        Assert.All(wire.Requests.Where(request => request.Path.StartsWith("/api/shell/")), request => Assert.Contains("directory=%2Flaunch-directory", request.Query, StringComparison.OrdinalIgnoreCase));
+        Assert.All(wire.Requests.Where(request => request.Path.StartsWith("/api/shell/")), request => Assert.Contains("location[directory]=/launch-directory", Uri.UnescapeDataString(request.Query), StringComparison.Ordinal));
     }
 
     [Theory]

@@ -67,7 +67,12 @@ public sealed partial class OpenCodeRuntimeSession
             // The independent snapshot is lifecycle authority even if a historical
             // selection's subsequent interaction read is cancelled. Pending facts are
             // refetched after subscription, never inferred from a running tool.
-            _childReceipts[key] = new(facts, [], [], []);
+            var retained = previous is not null && SameInvocation(previous.Data["origin"], facts["origin"])
+                && CanRoute(next[key], facts) ? previous : null;
+            _childReceipts[key] = new(facts,
+                retained?.Permissions.Where(request => OwnsRequest(facts, request, false)).ToArray() ?? [],
+                retained?.Forms.Where(request => OwnsRequest(facts, request, true)).ToArray() ?? [],
+                previous is not null && SameInvocation(previous.Data["origin"], facts["origin"]) ? previous.History : []);
         }
     }
 
@@ -154,16 +159,16 @@ public sealed partial class OpenCodeRuntimeSession
         string? command = null;
         if (cursor == 0)
         {
-            var info = await RequestAsync(HttpMethod.Get, "/api/shell/" + Uri.EscapeDataString(identity.ShellId)
-                + "?directory=" + Uri.EscapeDataString(identity.Directory), null, linked.Token).ConfigureAwait(false);
+            var info = await RequestAsync(HttpMethod.Get, LocationPath("/api/shell/" + Uri.EscapeDataString(identity.ShellId),
+                identity.Directory), null, linked.Token).ConfigureAwait(false);
             lock (_sync) { EnsureTransport(); CheckOwner(); }
             if (String(info["data"], "id") != identity.ShellId || String(info["data"], "command") is not { } recordedCommand)
                 throw new InvalidDataException("Invalid native shell command identity.");
             command = recordedCommand;
         }
-        var response = await RequestAsync(HttpMethod.Get, "/api/shell/" + Uri.EscapeDataString(identity.ShellId)
-            + "/output?directory=" + Uri.EscapeDataString(identity.Directory)
-            + "&cursor=" + cursor.ToString(CultureInfo.InvariantCulture) + "&limit=" + limit.ToString(CultureInfo.InvariantCulture), null, linked.Token).ConfigureAwait(false);
+        var response = await RequestAsync(HttpMethod.Get, LocationPath("/api/shell/" + Uri.EscapeDataString(identity.ShellId)
+            + "/output?cursor=" + cursor.ToString(CultureInfo.InvariantCulture) + "&limit=" + limit.ToString(CultureInfo.InvariantCulture),
+            identity.Directory), null, linked.Token).ConfigureAwait(false);
         lock (_sync) { EnsureTransport(); CheckOwner(); }
         var data = response["data"];
         if (String(data?["experimental"], "bytes") is not { } encoded || Number(data, "cursor") is not { } next || Number(data, "size") is not { } size

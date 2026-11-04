@@ -174,7 +174,8 @@ public sealed partial class OpenCodeRuntimeSession
         foreach (var key in _childReceipts.Keys.Except(tasks.Select(task => task.Key)).ToArray()) _childReceipts.Remove(key);
         var lifecycles = new List<OpenCodeChildTaskLifecycle>();
         var summaries = new Dictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary>();
-        RoutedPendingApproval = null; RoutedPendingQuestion = null;
+        OpenCodeApprovalRequest? routedApproval = null;
+        OpenCodeQuestionRequest? routedQuestion = null;
         foreach (var task in tasks)
         {
             if (!_childReceipts.TryGetValue(task.Key, out var cached) || !SameInvocation(task.Origin, cached.Data["origin"])) continue;
@@ -214,13 +215,15 @@ public sealed partial class OpenCodeRuntimeSession
                     { Kind = OpenCodeTaskActivitySummaryKind.ToolCallCount, ToolCallCount = (int?)Number(receipt, "toolCount") };
             }
             if (!CanRoute(task, receipt)) continue;
-            if (RoutedPendingApproval is null && cached.Permissions.FirstOrDefault() is { } permission)
-                RoutedPendingApproval = OpenCodeNativeSessionState.NormalizePermission(permission) with { RoutedTaskKey = task.Key, ChildPromptId = origin.ChildTurnMessageId };
-            if (RoutedPendingQuestion is null && cached.Forms.FirstOrDefault() is { } form)
-                RoutedPendingQuestion = NormalizeForm(form) with { RoutedTaskKey = task.Key, ChildPromptId = origin.ChildTurnMessageId };
+            if (routedApproval is null && cached.Permissions.FirstOrDefault() is { } permission)
+                routedApproval = OpenCodeNativeSessionState.NormalizePermission(permission) with { RoutedTaskKey = task.Key, ChildPromptId = origin.ChildTurnMessageId };
+            if (routedQuestion is null && cached.Forms.FirstOrDefault() is { } form)
+                routedQuestion = NormalizeForm(form) with { RoutedTaskKey = task.Key, ChildPromptId = origin.ChildTurnMessageId };
         }
         ChildTaskLifecycles = lifecycles.ToArray();
         ChildTaskActivitySummaries = summaries;
+        RoutedPendingApproval = routedApproval;
+        RoutedPendingQuestion = routedQuestion;
         PublishBackgroundActivities();
         ApprovalHistory = _native.ApprovalHistory.Values.Concat(_childReceipts.Values.SelectMany(receipt => receipt.History))
             .DistinctBy(record => (record.SessionId, record.RequestId)).ToArray();
