@@ -4,6 +4,61 @@ namespace OpenCodeAvalonia.Runtime.Tests;
 
 public sealed class NativeLifecycleActionTests
 {
+    [Theory]
+    [InlineData(OpenCodeRuntimeAcquisitionKind.BuiltInCurrentRid)]
+    [InlineData(OpenCodeRuntimeAcquisitionKind.ManagedWsl)]
+    [InlineData(OpenCodeRuntimeAcquisitionKind.ExternalEndpoint)]
+    public async Task LocationShutdownPreservesSessionAndAllowsAgentSelectionAndPromptWithoutReconnect(OpenCodeRuntimeAcquisitionKind kind)
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var fixture = new NativeSessionFixture();
+        fixture.Transcript = NativeWire.Transcript(1, NativeWire.Entry(1, NativeWire.Assistant("msg_existing", "retained history")));
+        fixture.Override = (path, body) => Task.FromResult<JsonNode?>(path.EndsWith("/prompt")
+            ? new JsonObject { ["data"] = new JsonObject
+            {
+                ["id"] = body!["id"]!.DeepClone(), ["sessionID"] = NativeWire.Session, ["type"] = "user",
+                ["delivery"] = body["delivery"]!.DeepClone(), ["payload"] = new JsonObject { ["text"] = body["text"]!.DeepClone() },
+                ["time"] = new JsonObject { ["created"] = 1 },
+            } } : null);
+        var endpoint = new Uri("http://127.0.0.1:1234");
+        await using var session = new OpenCodeRuntimeSession(new()
+        {
+            WorkspacePath = NativeWire.Directory, AcquisitionKind = kind, ExistingSessionId = NativeWire.Session,
+            ServerEndpoint = kind == OpenCodeRuntimeAcquisitionKind.ExternalEndpoint ? endpoint : null,
+            ExecutionTarget = kind == OpenCodeRuntimeAcquisitionKind.ManagedWsl ? new(OpenCodeRuntimeTargetKind.WslDistro, "Ubuntu", NativeWire.Directory) : null,
+        }, new HttpClient(fixture, false) { BaseAddress = endpoint }, httpClientFactory: uri => new(fixture, false) { BaseAddress = uri });
+        await session.InitializeAsync(deadline.Token);
+        var requests = fixture.Requests.Count;
+        await NativeArtifactTests.UntilAsync(session,
+            () => session.ExportDiagnosticSnapshot().Events.Any(e => e.EventType == "location.shutdown"), () =>
+            {
+                fixture.Events.Send(NativeWire.Event("location.shutdown", new()));
+                return Task.CompletedTask;
+            }, deadline.Token);
+        Assert.Equal(OpenCodeSessionState.Ready, session.State);
+        Assert.Null(session.LastError);
+        Assert.Equal(NativeWire.Session, session.SessionId);
+        Assert.Equal("retained history", Assert.Single(NativeArtifactTests.Texts(session.Messages)));
+        Assert.Equal(requests, fixture.Requests.Count); // No eager reattach or wake while the location is idle.
+
+        await session.SetAgentAsync("build", deadline.Token);
+        await session.SubmitAsync("continue after eviction", deadline.Token);
+        await NativeArtifactTests.UntilAsync(session, () => session.Title == "still subscribed", () =>
+        {
+            fixture.Events.Send(NativeWire.Event("session.renamed", new() { ["sessionID"] = NativeWire.Session, ["title"] = "still subscribed" }, 2));
+            return Task.CompletedTask;
+        }, deadline.Token);
+        Assert.Equal("build", session.Capabilities.CurrentAgent);
+        Assert.Single(fixture.Requests, r => r.Method == "POST" && r.Path.EndsWith("/agent"));
+        Assert.Single(fixture.Requests, r => r.Path.EndsWith("/prompt"));
+        Assert.Single(fixture.Requests, r => r.Path == "/api/event");
+        Assert.Single(fixture.Requests, r => r.Path.EndsWith("/transcript"));
+        Assert.Equal("msg_existing", Assert.Single(session.Messages).Id);
+        await session.StartNewConversationAsync(deadline.Token);
+        Assert.Empty(session.SessionId);
+        Assert.Equal(OpenCodeSessionState.Ready, session.State);
+    }
+
     [Fact]
     public async Task StreamLossDuringModelSelectionPreventsTheFollowingPromptWrite()
     {

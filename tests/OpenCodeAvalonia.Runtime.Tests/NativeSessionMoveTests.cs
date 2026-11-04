@@ -93,7 +93,7 @@ public sealed class NativeSessionMoveTests
     }
 
     [Fact]
-    public async Task NewerBaselinePlacementWinsOverBufferedMovesAndRootShutdown()
+    public async Task NewerBaselinePlacementSurvivesBufferedMovesAndLocationShutdowns()
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var fixture = new NativeSessionFixture();
@@ -105,6 +105,7 @@ public sealed class NativeSessionMoveTests
             {
                 fixture.Events.Send(Move("/earlier-worktree", 5));
                 fixture.Events.Send(NativeWire.Event("location.shutdown", new(), directory: NativeWire.Directory));
+                fixture.Events.Send(NativeWire.Event("location.shutdown", new(), directory: "/latest-worktree"));
                 return Task.FromResult<JsonNode?>(new JsonObject { ["data"] = fixture.Transcript.DeepClone() });
             }
             return Task.FromResult<JsonNode?>(null);
@@ -114,11 +115,17 @@ public sealed class NativeSessionMoveTests
         await session.SearchFilesAsync("where", cancellationToken: deadline.Token);
         Assert.Equal("/latest-worktree", System.Web.HttpUtility.ParseQueryString(fixture.Requests.Last(r => r.Path == "/api/fs/find").Query)["location[directory]"]);
         Assert.Equal(OpenCodeSessionState.Ready, session.State);
-        var faulted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        session.Changed += (_, _) => { if (session.State == OpenCodeSessionState.Faulted) faulted.TrySetResult(); };
-        fixture.Events.Send(NativeWire.Event("location.shutdown", new(), directory: "/latest-worktree"));
-        await faulted.Task.WaitAsync(deadline.Token);
-        Assert.Contains("shut down", session.LastError);
+        var before = session.ExportDiagnosticSnapshot().Events.Last().Sequence;
+        await NativeArtifactTests.UntilAsync(session,
+            () => session.ExportDiagnosticSnapshot().Events.Any(e => e.Sequence > before && e.EventType == "location.shutdown"), () =>
+            {
+                fixture.Events.Send(NativeWire.Event("location.shutdown", new(), directory: "/latest-worktree"));
+                return Task.CompletedTask;
+            }, deadline.Token);
+        await session.SearchFilesAsync("after eviction", cancellationToken: deadline.Token);
+        Assert.Equal("/latest-worktree", System.Web.HttpUtility.ParseQueryString(fixture.Requests.Last(r => r.Path == "/api/fs/find").Query)["location[directory]"]);
+        Assert.Equal(OpenCodeSessionState.Ready, session.State);
+        Assert.Null(session.LastError);
     }
 
     [Theory]

@@ -274,7 +274,10 @@ internal sealed class OpenCodeNativeSessionState
                 else Info.Remove("subpath");
                 return;
             case "session.deleted": throw new InvalidOperationException("The active native session was deleted.");
-            case "location.shutdown": throw new IOException("The native location shut down; reattach before continuing.");
+            // Native idle eviction/reload closes location services, not the persisted session
+            // or the global event feed. Native requests acquire fresh services when needed;
+            // keep consuming session events without eagerly waking an idle location.
+            case "location.shutdown": return;
             case "session.inbox.enqueued":
                 var item = Copy(data["item"]!);
                 item["id"] = String(data, "inboxID");
