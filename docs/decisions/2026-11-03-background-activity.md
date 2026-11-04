@@ -1,7 +1,7 @@
 # Background Activity And Parent Interaction
 
 Date: 2026-11-03
-Status: implemented; final owner proof and independent boundary review pending.
+Status: accepted locally on 2026-11-04; implementation, Linux/current-RID proof and targeted independent verification complete.
 
 ## Decisions for Review
 
@@ -11,6 +11,8 @@ Status: implemented; final owner proof and independent boundary review pending.
 - **B4 (used): Lossless demand-read shell snapshots.** Existing native 65,536-byte output chunks are an I/O size, not a retention threshold. Each expansion captures the first returned byte size and reads only through that point; later growth is visible on reopening. The existing native output response adds optional `experimental.bytes` alongside its unchanged text field so the new consumer can decode UTF-8 across page boundaries without corruption. Collapse/removal/reset/disposal cancels the read; missing exact launch location fails closed, and failed/incomplete/native-truncated reads are visible. No output body is kept in the live job-fact cache. Byte-boundary unit/artifact tests and headless paging/retirement tests supply proof.
 
 The primary adopted the source/QA candidates above and retained fresh-only public task events. It rejected treating compacted invocations as still unfinished execution, broadening fresh events to resumed invocations, and imposing a one-expanded-shell-row limit. These were corrected before final proof. Permission/form refusal now carries its native user-interruption cause through settlement, rather than being misclassified as process shutdown with a retained running receipt; scheduling policy is unchanged.
+
+The final review repairs preserve B3 by treating multiple verified invocations for the same parent/child as one monitor ownership relationship, publishing its normalized task snapshot before the existing lifecycle notification, and separating agent display names from IDs. The primary also adopted the corrected test-readiness predicate for final-summary publication; it changes neither product timing nor deadlines.
 
 ## UI Affordance Precedent Brief
 
@@ -26,7 +28,7 @@ Siblings to prove: ordinary task details, active-row child navigation, completed
 
 Native focused Core/Server/Schema/Protocol tests and root typechecks passed on upstream `044b53e501`; detailed logs remain under the task-owned ignored `upstream/opencode/artifacts/qa-native/`. Parent Runtime/Core compilation passed on provisional `fe4640076`. These are not integrated acceptance.
 
-Required proof: deterministic native/Runtime ownership and inbox transitions, headless control/host navigation and disclosure tests, normal/narrow light/dark snapshots, selected-current-RID sidecar integration, canonical fast and matching slow groups. Foreground UI QA evidence is recorded below; the primary retains whole-product acceptance. Windows/manual desktop validation: not run (operator-owned). No deployment, external configuration, publication or cleanup is authorized.
+Required local proof is complete: deterministic native/Runtime ownership and inbox transitions, headless control/host navigation and disclosure tests, normal/narrow light/dark snapshots, selected-current-RID sidecar integration, canonical fast and matching slow groups. Historical QA evidence is recorded below; final primary acceptance follows it. Windows/manual desktop validation: not run (operator-owned). No deployment, external configuration, publication or cleanup is authorized.
 
 Subtraction: foreground-only routing/navigation/presentation exclusions and launch-status-as-child-status coupling; replace heuristic queued classification on native messages with native inbox facts. No obsolete whole subsystem is retained behind compatibility paths.
 
@@ -74,3 +76,15 @@ Failure dispositions are retained, not waived: the first new-test compile run **
 The first all-slow run **failed** one existing `NativeArtifactFreshChildRoutesFormAndReturnsInvocationResult(false)` assertion because lifecycle completion was visible before the separately published final-summary snapshot (`review-slow.log`: 80 passed, one failed). Its exact two-case rerun **passed** unchanged (`review-child-exact.log`). **Decision candidate used — test readiness:** extend that test's existing notification wait to include the exact final summary immediately consumed by its assertions, preserving its deadline and product behavior. The repaired exact two-case rerun **passed** (`review-child-fixed.log`), followed by the final 81-case all-slow pass.
 
 The slow helper verified the current `linux-x64` DebugHost app-local artifact under `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net10.0/runtimes/linux-x64/native`, stamped `2.2.5-avalonia.dev`, against the unchanged selected native gitlink. Local-only publication state remains valid; no Internet mutation, installation, external configuration, GUI launch, subagent, publication, root integration or cleanup occurred. Blockers: none. Major-gap human-checkpoint candidates: none. Next owner action: targeted independent re-review of these same mechanisms, decision-candidate synthesis, and primary acceptance/closeout documentation.
+
+## Final Primary Acceptance — 2026-11-04
+
+Accepted product source: parent `9cb977c218ab709c71de38eb7d17b230fd81c325`, tree `2f2fa32892b077890e2dc7aa42506397574b9c54`, and native `10668f7c580aa6814370e73c65776fdbe86bbc2b`. Only acceptance documentation changes afterward. The primary rechecked this exact clean identity after the user's pause/resume; the retained proof is current, so another product test run for these documentation-only edits is not applicable.
+
+Independent review `review-848c79187450` found the three ownership/navigation defects above. All were adopted and repaired together. Targeted verification `review-04540cd98a45` is **passed** on the accepted tree, including the coupled lifecycle-notification ordering, with no remaining finding or new decision. This is source verification, distinct from executable proof.
+
+Final solution build **passed** with zero warnings/errors; canonical fast **passed** 2,316 with four existing Windows-only skips; helper-driven all-slow **passed** 81/81. The primary verified the final logs named above. Its preceding full build/fast/all-slow run also passed (`owner-{build,fast,slow}.log`); the later review-repair runs supersede it for affected source. Live selected-artifact cases use a deterministic provider transport, not model-response judgments. Twelve new and four sibling headless snapshots were generated and visually reviewed; the primary additionally inspected representative normal/narrow active, collapsed and expanded surfaces. No layout changed after those captures.
+
+Both Linux sample executables/stamps match `10668f7c58`, `2.2.5-avalonia.dev`, `linux-x64`, SHA-256 `99a2056419738b02ebf758a42f17ec91b799ac83fd0e23c2e7521a52871c2005`; the primary independently verified their bytes, stamps, gitlink and both source pins. Native/API/typecheck proof and earlier failures remain in the preceding records, not waived by final totals.
+
+Blockers: **none** for the completed local scope. Human Decisions: **none**. Bypasses: **none**. Windows/managed-WSL, interactive desktop and real-provider/image-provider validation are **not run** and are not acceptance claims. All subagents used for this task were foreground. Deployment, global configuration, AuthSwitcher, publication, protected-root integration and cleanup remain untouched. The next operator action is deployment of the matching frontend/custom sidecar and platform/manual smoke; these are separate from the completed local implementation. Expansion Options remain direct question answering in monitor panes and arbitrary external-process tracking, only if separately requested.
