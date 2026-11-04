@@ -15,6 +15,84 @@ namespace OpenCodeAvalonia.Controls.Tests;
 public sealed partial class OpenCodeControlTests
 {
     [Fact]
+    public async Task SelectedHistorySubagentResultNavigatesExactChildWithoutHistoricalMutation()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var session = FakeSession.CreateReady();
+            var child = new OpenCodeSessionReference("old-child", session.SessionId, "Review", null, "general", null, "old-launch", "old-call");
+            var descriptor = CreateCompactionRegionDescriptor("old", "marker", 1, 2, "summary", "Earlier work");
+            var notice = CreateTestMessage("old-result", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Full child result") { IsSynthetic = true }],
+                new(null, null) { BackgroundResult = new(OpenCodeBackgroundActivityKind.Subagent, "Review", OpenCodeBackgroundOutcome.Completed, child) });
+            var toolMessage = CreateTestMessage("old-tool", OpenCodeMessageRole.Assistant,
+                [new OpenCodeToolMessagePart("old-call", "read", OpenCodeToolStatus.Completed, "Read", "output", null)
+                    { Details = new Dictionary<string, string> { ["url"] = "https://example.test/tool" } }]);
+            session.Messages = [CreateTestMessage("tail", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("Current tail")])];
+            session.TranscriptBaseline = new([descriptor]);
+            session.Capabilities = session.Capabilities with { SupportsCompactionRecall = true };
+            session.CompactionRegionHandler = (region, _) => Task.FromResult(new OpenCodeCompactionRegionBody(region, OpenCodeCompactionRegionBodyStatus.Complete, [notice, toolMessage])
+            { Rows = [new(notice.Id, OpenCodeTranscriptSemanticRowKind.Ordinary, notice), new(toolMessage.Id, OpenCodeTranscriptSemanticRowKind.Ordinary, toolMessage)] });
+            var control = new OpenCodeControl { Session = session };
+            var navigation = new List<OpenCodeControl.OpenCodeSessionNavigationRequestedEventArgs>();
+            var externalOpens = 0;
+            control.SessionNavigationRequested += (_, args) => navigation.Add(args);
+            control.ExternalOpenRequested += (_, _) => externalOpens++;
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            try
+            {
+                window.Show();
+                await WaitForLayoutAsync(4);
+                window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "CompactionSummaryToggleButton" && b.IsEffectivelyVisible)
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await WaitForLayoutAsync(6);
+                var toggle = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "GeneratedContextToggleButton" && b.IsEffectivelyVisible);
+                var result = Assert.IsType<OpenCodeGeneratedContextViewItem>(toggle.CommandParameter);
+                Assert.False(result.IsExpanded);
+                toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await WaitForLayoutAsync(4);
+                Button ResultButton() => window.GetVisualDescendants().OfType<Button>().Single(b => b.IsEffectivelyVisible && Equals(b.Content, "Open child session"));
+                var button = ResultButton();
+                Assert.Same(result, button.DataContext); // Actual rebound XAML context, not a fabricated block.
+                Assert.Equal(child, button.CommandParameter);
+                Assert.Contains(button.GetVisualAncestors().OfType<Control>(), c => c.Classes.Contains("historicalCompactionRegion"));
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal(child, Assert.Single(navigation).Request.Target);
+
+                // Mismatched parameters and ordinary historical tools cannot borrow the result exception.
+                button.CommandParameter = child with { SessionId = "wrong-child" };
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                button.CommandParameter = child;
+                var toolToggle = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "ToolDetailToggleButton" && b.IsEffectivelyVisible);
+                var tool = Assert.IsType<OpenCodeToolDetailViewItem>(toolToggle.CommandParameter);
+                Assert.False(tool.HasExternalTargets);
+                Assert.False(tool.CanCopyOutput);
+                Assert.False(tool.CanOpenChildSession);
+                var parameter = toolToggle.CommandParameter;
+                toolToggle.CommandParameter = child;
+                InvokeNonPublicHandler(control, "OnChildSessionClick", toolToggle, new RoutedEventArgs(Button.ClickEvent));
+                toolToggle.CommandParameter = "https://example.test/tool";
+                InvokeNonPublicHandler(control, "OnOpenExternalClick", toolToggle, new RoutedEventArgs(Button.ClickEvent));
+                toolToggle.CommandParameter = parameter;
+
+                control.FeatureToggles = OpenCodeFeatureToggles.Default with { ShowChildSessions = false };
+                await WaitForLayoutAsync(4);
+                Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), b => b.IsEffectivelyVisible && Equals(b.Content, "Open child session"));
+                control.FeatureToggles = OpenCodeFeatureToggles.Default;
+                await WaitForLayoutAsync(4);
+                Assert.Equal(child, ResultButton().CommandParameter);
+                Assert.Single(navigation);
+                Assert.Equal(0, externalOpens);
+                Assert.Equal(0, session.SubmitAsyncCallCount);
+                Assert.Equal(0, session.ActiveRunSubmitAsyncCallCount);
+                Assert.Equal(0, session.RetryLastTurnAsyncCallCount);
+                Assert.Equal(0, session.RuntimeActionCallCount);
+            }
+            finally { window.Close(); await control.ResetAsync(); }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task BackgroundResultSelectedHistoryPreservesCollapsedBodyAndCopy()
     {
         await _session.Dispatch(async () =>

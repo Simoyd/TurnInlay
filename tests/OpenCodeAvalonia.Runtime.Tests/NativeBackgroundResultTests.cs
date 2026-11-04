@@ -8,9 +8,9 @@ public sealed class NativeBackgroundResultTests
     {
         var notice = NativeWire.Json("""
         {"id":"msg_prompt_completion","type":"synthetic","description":"Fixture result","text":"  complete\nunchanged 😀 body  ","time":{"created":1000},
-         "metadata":{"source":"subagent","state":"completed","childID":"ses_child","agent":"fixture","experimental":{"subagent":{
+         "metadata":{"source":"subagent","state":"completed","childID":"ses_child","agent":"General","experimental":{"subagent":{
            "parentSessionID":"ses_fixture","parentMessageID":"msg_parent","toolCallID":"call_parent","childSessionID":"ses_child","promptID":"msg_prompt",
-           "agent":"fixture","description":"Fixture","resumed":false,"background":true}}}}
+            "agent":"general","description":"Fixture","resumed":false,"background":true}}}}
         """);
         notice["metadata"]!["source"] = source;
         return notice;
@@ -61,6 +61,35 @@ public sealed class NativeBackgroundResultTests
         Assert.NotNull(message.Metadata.BackgroundResult);
         Assert.Null(message.Metadata.BackgroundResult.ChildSession);
         Assert.Equal(notice["text"]!.ToString(), Assert.Single(message.Parts.OfType<OpenCodeTextMessagePart>()).Text);
+    }
+
+    [Fact]
+    public void ProducerDisplayNameDoesNotReplaceExactOriginAgentId()
+    {
+        var message = OpenCodeNativeSessionState.NormalizeMessage(Notice(), NativeWire.Session);
+        var child = Assert.IsType<OpenCodeSessionReference>(message.Metadata.BackgroundResult?.ChildSession);
+        Assert.Equal("general", child.Agent);
+        Assert.Equal("ses_fixture", child.ParentSessionId);
+        Assert.Equal("ses_child", child.SessionId);
+        Assert.Equal("msg_parent", child.SourceMessageId);
+        Assert.Equal("call_parent", child.SourceToolCallId);
+        Assert.Equal("msg_prompt", typeof(OpenCodeTaskOrigin).GetProperty("ChildTurnMessageId", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(child.TaskOrigin));
+    }
+
+    [Theory]
+    [InlineData("parent")]
+    [InlineData("child")]
+    [InlineData("prompt")]
+    [InlineData("completion")]
+    public void ConflictingNoticeIdentityCannotAuthorizeChildNavigation(string defect)
+    {
+        var notice = Notice();
+        var origin = notice["metadata"]!["experimental"]!["subagent"]!;
+        if (defect == "parent") origin["parentSessionID"] = "ses_other";
+        if (defect == "child") notice["metadata"]!["childID"] = "ses_other";
+        if (defect == "prompt") origin["promptID"] = "msg_other";
+        if (defect == "completion") notice["id"] = "msg_other_completion";
+        Assert.Null(OpenCodeNativeSessionState.NormalizeMessage(notice, NativeWire.Session).Metadata.BackgroundResult?.ChildSession);
     }
 
     [Fact]

@@ -285,7 +285,11 @@ public sealed partial class NativeArtifactTests
             }
             try
             {
-                await UntilAsync(session, () => session.State == OpenCodeSessionState.Ready && session.ChildTaskLifecycles.Single().Status == OpenCodeToolStatus.Completed,
+                // Lifecycle and activity snapshots are published separately. Await the
+                // summary consumed below, not only the preceding lifecycle assignment.
+                await UntilAsync(session, () => session.State == OpenCodeSessionState.Ready && session.ChildTaskLifecycles.Single().Status == OpenCodeToolStatus.Completed
+                    && session.ChildTaskActivitySummaries.TryGetValue(new(session.SessionId, child.SourceMessageId, child.ToolCallId), out var summary)
+                    && summary.Kind == OpenCodeTaskActivitySummaryKind.FinalSummary,
                     () => session.RespondToRoutedQuestionAsync(question, new(question.RequestId, [["Yes"]]), deadline.Token), deadline.Token);
             }
             catch (OperationCanceledException)

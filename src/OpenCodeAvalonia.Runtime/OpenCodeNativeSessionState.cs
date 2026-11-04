@@ -614,7 +614,7 @@ internal sealed class OpenCodeNativeSessionState
         var origin = message["metadata"]?["experimental"]?["subagent"];
         var reference = kind == OpenCodeBackgroundActivityKind.Subagent && ValidSubagentOrigin(origin, sessionId)
             && String(message["metadata"], "childID") == String(origin, "childSessionID")
-            && String(message["metadata"], "agent") == String(origin, "agent")
+            // metadata.agent is the producer's display name; origin.agent is its ID.
             && String(message, "id") == String(origin, "promptID") + "_completion"
             ? SubagentReference(origin!) : null;
         return new(kind.Value, String(message, "description"), outcome, reference);

@@ -14156,13 +14156,16 @@ public sealed partial class ZellijSampleHostTests
 
         public OpenCodeApprovalRequest? PendingApproval { get; private set; }
 
-        public OpenCodeQuestionRequest? PendingQuestion => null;
+        public OpenCodeQuestionRequest? PendingQuestion { get; set; }
 
         public OpenCodeSessionCapabilities Capabilities { get; private set; } = capabilities ?? OpenCodeSessionCapabilities.Empty;
 
         public event EventHandler<OpenCodeSessionChangedEventArgs>? Changed;
 
         public OpenCodeApprovalDecision? LastApprovalDecision { get; private set; }
+
+        public int SubmittedPromptCount { get; private set; }
+        public int QuestionMutationCount { get; private set; }
 
         public void RaiseChanged(OpenCodeSessionChangeKind kind)
         {
@@ -14260,7 +14263,11 @@ public sealed partial class ZellijSampleHostTests
 
         public Task InitializeAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 
-        public Task SubmitAsync(string text, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task SubmitAsync(string text, CancellationToken cancellationToken = default)
+        {
+            SubmittedPromptCount++;
+            return Task.CompletedTask;
+        }
 
         public Task CancelAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 
@@ -14280,9 +14287,17 @@ public sealed partial class ZellijSampleHostTests
             return Task.CompletedTask;
         }
 
-        public Task RespondToQuestionAsync(OpenCodeQuestionResponse response, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task RespondToQuestionAsync(OpenCodeQuestionResponse response, CancellationToken cancellationToken = default)
+        {
+            QuestionMutationCount++;
+            return Task.CompletedTask;
+        }
 
-        public Task RejectQuestionAsync(string requestId, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task RejectQuestionAsync(string requestId, CancellationToken cancellationToken = default)
+        {
+            QuestionMutationCount++;
+            return Task.CompletedTask;
+        }
 
         private void AddMessage(string messageId, OpenCodeMessageRole role, string text)
         {

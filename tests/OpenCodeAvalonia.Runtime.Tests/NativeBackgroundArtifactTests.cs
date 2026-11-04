@@ -105,7 +105,7 @@ public sealed partial class NativeArtifactTests
             if (last["role"]?.ToString() == "tool") return ("complete child body 😀\nsecond line", null, null);
             var text = last["content"]?.ToString() ?? "";
             if (text is "parent-one" or "parent-two")
-                return (null, "subagent", new { agent = "fixture-child", description = text, prompt = "child-question-" + text, background = true });
+                return (null, "subagent", new { agent = "general", description = text, prompt = "child-question-" + text, background = true });
             if (text.Contains("child-question-", StringComparison.Ordinal))
                 return (null, "question", new { questions = new[] { new { header = "Choice", question = "Continue?", options = new[] { new { label = "Yes", description = "Continue" } } } } });
             return ("parent done", null, null);
@@ -117,7 +117,8 @@ public sealed partial class NativeArtifactTests
             {
                 model = "native-fixture/probe-model",
                 compaction = new { auto_continue = false },
-                agents = new Dictionary<string, object> { ["fixture-child"] = new { mode = "subagent",
+                // ConfigAgent has no name field. The native built-in has ID general and display name General.
+                agents = new Dictionary<string, object> { ["general"] = new { mode = "subagent",
                     permissions = new[] { new { action = "question", resource = "*", effect = "allow" } } } },
                 providers = new Dictionary<string, object> { ["native-fixture"] = new
                 {
@@ -138,13 +139,16 @@ public sealed partial class NativeArtifactTests
                 () => session.SubmitAsync("parent-two", deadline.Token), deadline.Token);
             await UntilAsync(session, () => session.State == OpenCodeSessionState.Ready && session.TranscriptBaseline.Regions.Count == 1,
                 async () => await session.ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Compact, deadline.Token), deadline.Token);
+            var leases = new RecordingLeaseProvider();
             await using var attached = new OpenCodeRuntimeSession(new()
             {
                 WorkspacePath = workspace, PrivateSidecarStateRoot = profile, ExistingSessionId = session.SessionId,
                 RestoreLatestAutosaveOnStart = false, PureMode = true,
-            });
+            }, null, sidecarLeaseProvider: leases);
             await attached.InitializeAsync(deadline.Token);
             Assert.Equal(2, attached.BackgroundActivities.Count(a => a.State == OpenCodeBackgroundActivityState.WaitingForQuestion));
+            var invocations = attached.ChildTaskLifecycles.ToArray(); // Live facts retire once archived invocations settle.
+            Assert.Equal(2, invocations.Length);
             Assert.DoesNotContain(attached.Messages.SelectMany(message => message.Parts), part => part is OpenCodeToolMessagePart { ToolName: "task" });
             var first = Assert.IsType<OpenCodeQuestionRequest>(attached.RoutedPendingQuestion);
             await UntilAsync(attached, () => attached.RoutedPendingQuestion is { } next && next.RequestId != first.RequestId,
@@ -156,17 +160,34 @@ public sealed partial class NativeArtifactTests
             Assert.Equal(OpenCodeSessionState.Ready, attached.State);
             var notices = attached.Messages.Where(message => message.Metadata.BackgroundResult is not null).ToArray();
             Assert.All(notices, message => Assert.NotNull(message.Metadata.PendingInput));
-            Assert.All(notices, message => Assert.NotNull(message.Metadata.BackgroundResult?.ChildSession));
+            Assert.All(notices, message =>
+            {
+                var child = Assert.IsType<OpenCodeSessionReference>(message.Metadata.BackgroundResult?.ChildSession);
+                Assert.Equal("general", child.Agent);
+                Assert.Equal(attached.SessionId, child.ParentSessionId);
+                Assert.Contains(child.SessionId, new[] { first.SessionId, second.SessionId });
+                var invocation = Assert.Single(invocations.Where(task => task.ChildSession.SessionId == child.SessionId));
+                Assert.Equal(invocation.SourceMessageId, child.SourceMessageId);
+                Assert.Equal(invocation.ToolCallId, child.SourceToolCallId);
+                var prompt = typeof(OpenCodeTaskOrigin).GetProperty("ChildTurnMessageId", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(child.TaskOrigin);
+                Assert.Equal(prompt + "_completion", message.Id);
+            });
             Assert.Contains(notices, message => message.Parts.OfType<OpenCodeTextMessagePart>().Any(part => part.Text.Contains("complete child body 😀\nsecond line", StringComparison.Ordinal)));
             var submit = attached.SubmitAsync("resume-parent", deadline.Token);
             await entered.Task.WaitAsync(deadline.Token);
             await UntilAsync(attached, () => notices.All(notice => attached.Messages.Single(message => message.Id == notice.Id).Metadata.PendingInput is null),
                 () => Task.CompletedTask, deadline.Token);
+            using var client = new HttpClient { BaseAddress = leases.Leases[0].Endpoint };
+            OpenCodeSidecarConnectionSecurity.ApplyAuthorization(client, leases.Leases[0].Credentials);
+            var transcript = (await client.GetFromJsonAsync<JsonObject>("/api/experimental/session/" + attached.SessionId + "/transcript", deadline.Token))!["data"]!;
             foreach (var notice in notices)
             {
                 var delivered = Assert.Single(attached.Messages.Where(message => message.Id == notice.Id));
                 Assert.Equal(notice.Metadata.BackgroundResult, delivered.Metadata.BackgroundResult);
                 Assert.Equal(notice.Parts.OfType<OpenCodeTextMessagePart>().Single().Text, delivered.Parts.OfType<OpenCodeTextMessagePart>().Single().Text);
+                var native = transcript["current"]!.AsArray().Select(entry => entry!["message"]!).Single(message => message["id"]!.ToString() == notice.Id);
+                Assert.Equal("General", native["metadata"]!["agent"]!.ToString());
+                Assert.Equal("general", native["metadata"]!["experimental"]!["subagent"]!["agent"]!.ToString());
             }
             release.TrySetResult();
             await submit;

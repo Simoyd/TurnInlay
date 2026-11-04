@@ -710,18 +710,24 @@ public sealed class MainWindow : Window
 
         var matches = sourcePane.Control.SessionBoundTasks
             .Where(task => task.IsActive
+                && task.CanNavigate
+                && IsSupportedSubagentTask(sourcePane, task)
                 && string.Equals(task.ChildSession.SessionId, target.SessionId, StringComparison.Ordinal)
                 && string.Equals(task.ParentSessionId, sourcePane.Control.ActiveSessionId, StringComparison.Ordinal)
                 && string.Equals(task.ChildSession.ParentSessionId, sourcePane.Control.ActiveSessionId, StringComparison.Ordinal)
                 && string.Equals(task.ChildSession.SourceMessageId, task.SourceMessageId, StringComparison.Ordinal)
                 && string.Equals(task.ChildSession.SourceToolCallId, task.ToolCallId, StringComparison.Ordinal))
             .ToArray();
-        if (matches.Length != 1)
+        if (matches.Length == 0)
         {
             return false;
         }
 
-        controlledReference = matches[0].ChildSession;
+        // A delivered invocation and its pending follow-up can share one child. Both
+        // are verified ownership, not competing authorities or permission to edit it.
+        controlledReference = (matches.FirstOrDefault(task => task.SourceMessageId == target.SourceMessageId
+                && task.ToolCallId == target.SourceToolCallId)
+            ?? matches.OrderBy(task => task.Status == OpenCodeToolStatus.Running ? 0 : 1).ThenBy(task => task.Timestamp).First()).ChildSession;
         return true;
     }
 
@@ -765,10 +771,11 @@ public sealed class MainWindow : Window
         }
 
         var safeTasksByChild = sourcePane.Control.SessionBoundTasks
-            .Where(task => task.IsActive && IsSupportedSubagentTask(sourcePane, task))
+            .Where(task => task.IsActive && task.CanNavigate && IsSupportedSubagentTask(sourcePane, task))
             .GroupBy(static task => task.ChildSession.SessionId, StringComparer.Ordinal)
-            .Where(static group => group.Count() == 1)
-            .ToDictionary(static group => group.Key, static group => group.Single().ChildSession, StringComparer.Ordinal);
+            .ToDictionary(static group => group.Key, static group => group
+                .OrderBy(task => task.Status == OpenCodeToolStatus.Running ? 0 : 1)
+                .ThenBy(task => task.Timestamp).First().ChildSession, StringComparer.Ordinal);
         foreach (var pane in _tabs.SelectMany(static tab => tab.Panes).Where(pane => !ReferenceEquals(pane, sourcePane) && !pane.IsSubagentSlot))
         {
             var isControlledBySource = string.Equals(pane.ControlledSubagentSourcePaneId, sourcePane.Id, StringComparison.Ordinal);
@@ -8757,6 +8764,7 @@ public sealed class MainWindow : Window
             {
                 MarkShellStateDirty($"task source identity changed for {pane.Id}", ShellStateSaveUrgency.Immediate);
             }
+            ReconcileControlledSubagentNavigationPanesForSource(pane);
         };
         pane.Control.TaskStarted += (_, args) =>
         {

@@ -1493,9 +1493,14 @@ public partial class OpenCodeControl
     {
         // A typed result points to an exact existing child; opening it neither resumes
         // its invocation nor grants historical tool mutation authority.
-        if (IsHistoricalCompactionActionSource(sender)
-                && sender is not Button { DataContext: OpenCodeTranscriptBlockViewItem { GeneratedContext: { CanNavigate: true } } }
-            || sender is not Button { CommandParameter: OpenCodeSessionReference reference })
+        if (sender is not Button { CommandParameter: OpenCodeSessionReference reference } button)
+        {
+            return;
+        }
+
+        if (IsHistoricalCompactionActionSource(button)
+            && (button.DataContext is not OpenCodeGeneratedContextViewItem { CanNavigate: true } result
+                || result.ChildSession != reference))
         {
             return;
         }
