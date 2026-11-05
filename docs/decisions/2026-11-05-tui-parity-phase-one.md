@@ -1,7 +1,7 @@
 # TUI Parity Phase One
 
 Date: 2026-11-05
-Status: Accepted design; local QA candidate complete, awaiting primary review/acceptance
+Status: Accepted design; targeted A12 repair awaiting final proof and primary review/acceptance
 
 The sole adopted choices are D1–D9 in the [phase-one plan](../../plans/2026-11-04-tui-samplehost-parity-plan.md#2-decisions-for-review). This record makes their product boundaries durable; it is not another decision list or an acceptance receipt.
 
@@ -22,6 +22,8 @@ Conversations, global/project configuration, native project-saved grants and `oc
 ## Home Classification
 
 Explicit file-access/search/edit-lock/move paths, configured path-action `~`/`$HOME` rules, explicit instruction/skill/reference/worktree sources, explicit cloud configuration paths and TUI/Mini filesystem display use real filesystem home. Implicit global discovery and ancestor boundaries, generated-plan storage, credential probes, installation/uninstall profile discovery and private service restrictions retain their private anchor. Raw shell patterns, process HOME/XDG and tool/provider environments are not rewritten. No credential/config migration or real-profile probing is part of this change.
+
+Implicit exclusion follows resolved descendant source paths as well as discovered directories: project/private config, automatic agent/command/skill files, compatibility skills and automatic plugin sources cannot re-enter filesystem-home global roots via file or directory aliases. Explicit config files and configured skill/plugin paths remain explicit user requests, not a blanket symlink prohibition. Reloads use the same loading boundaries.
 
 ## Proof Boundary
 
