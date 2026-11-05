@@ -32,6 +32,28 @@ public sealed class NativeDirectInteractionTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MissingOrEmptySavePatternsNeverBecomeCurrentResources(bool empty)
+    {
+        using var fixture = new NativeSessionFixture();
+        var request = Permission();
+        if (empty) request["save"] = new JsonArray();
+        else request.Remove("save");
+        fixture.Permissions.Add(request);
+        await using var session = fixture.Session();
+        await session.InitializeAsync();
+        Assert.Equal("git status", Assert.Single(session.PendingApproval!.Patterns));
+        Assert.Empty(session.PendingApproval.SavePatterns);
+        Assert.False(session.PendingApproval.CanAlwaysAllow);
+        await session.RespondToApprovalAsync(new("per_fixture", OpenCodeApprovalReply.Once));
+        var reply = Assert.Single(fixture.Requests, value => value.Path.EndsWith("/reply"));
+        Assert.Equal("once", reply.Body!["decision"]!.GetValue<string>());
+        Assert.Null(reply.Body["save"]);
+        Assert.DoesNotContain(fixture.Requests, value => value.Body?["permissions"] is not null);
+    }
+
+    [Theory]
     [InlineData(OpenCodeApprovalReply.Once)]
     [InlineData(OpenCodeApprovalReply.Always)]
     public async Task FailedPermissionWriteDoesNotFalselySettleHistory(OpenCodeApprovalReply reply)

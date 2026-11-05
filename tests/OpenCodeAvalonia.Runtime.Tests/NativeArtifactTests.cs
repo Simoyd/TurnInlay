@@ -222,7 +222,7 @@ public sealed partial class NativeArtifactTests
             using var client = PolicyClient(leases);
             await session.SubmitAsync("held stop boundary", deadline.Token);
             await entered.Task.WaitAsync(deadline.Token);
-            // Admit without waking: the public Stop must schedule the eligible successor.
+            // Hold execution while work accumulates; Stop must resume only the eligible successor.
             using (var compact = await client.PostAsJsonAsync($"/api/session/{session.SessionId}/compact", new { delivery = "steer" }, deadline.Token))
                 compact.EnsureSuccessStatusCode();
             using (var steer = await client.PostAsJsonAsync($"/api/session/{session.SessionId}/prompt", new { text = "eligible-steer", delivery = "steer", resume = false }, deadline.Token))

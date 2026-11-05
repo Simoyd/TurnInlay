@@ -108,6 +108,25 @@ public sealed class NativeProjectionTests
         Assert.Equal(OpenCodePendingInputStatus.Starting, Assert.Single(state.ProjectPendingInputs()).Status);
     }
 
+    [Theory]
+    [InlineData("queue", false, false, OpenCodePendingInputStatus.Queued)]
+    [InlineData("steer", false, false, OpenCodePendingInputStatus.Starting)]
+    [InlineData("steer", true, false, OpenCodePendingInputStatus.Steering)]
+    [InlineData("steer", true, true, OpenCodePendingInputStatus.Stranded)]
+    public void PendingStatusUsesNativeDeliveryAndExecutionBoundary(string delivery, bool delivered, bool stopped, OpenCodePendingInputStatus expected)
+    {
+        var state = delivered
+            ? State(1, NativeWire.Entry(1, NativeWire.Json("""{"id":"msg_user","type":"user","text":"delivered","time":{"created":1}}""")))
+            : State(1);
+        state.Apply(NativeWire.Event("session.execution.started", NativeWire.Data(), directory: null));
+        var data = NativeWire.Data(); data["inboxID"] = "msg_pending";
+        data["item"] = new JsonObject { ["type"] = "user", ["delivery"] = delivery, ["payload"] = new JsonObject { ["text"] = "pending" } };
+        state.Apply(NativeWire.Event("session.inbox.enqueued", data, 2));
+        if (stopped) state.Apply(NativeWire.Event("session.execution.succeeded", NativeWire.Data(), 3, directory: null));
+        Assert.Equal(expected, Assert.Single(state.ProjectPendingInputs()).Status);
+        Assert.Equal(expected, Assert.Single(state.ProjectMessages(), message => message.Metadata.PendingInput is not null).Metadata.PendingInput!.Status);
+    }
+
     [Fact]
     public void HydratedAndSelectedHistoryDoNotPublishSuccessfulIdleRows()
     {
