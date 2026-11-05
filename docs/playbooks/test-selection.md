@@ -144,6 +144,8 @@ bash scripts/run-slow-tests-with-sidecar.sh --filter "FullyQualifiedName~HugeMix
 
 ## Current Timing Snapshot
 
+Phase-one measurement (2026-11-05): the unchanged 360-second all-slow test-stage watchdog timed out with Runtime 74/74 passing in 244–250 seconds, before Controls completed. Separate helper-driven Controls 21/21 took 130 seconds; the two new artifact cases took about 2 and 1 seconds in a detailed Runtime diagnostic. This is an aggregate validation limitation, not permission to widen deadlines, retag tests or call split evidence an aggregate pass. The [phase-one QA record](../../plans/2026-11-04-tui-samplehost-parity-plan.md#prompt-continuity-qa-completion--a4a7) owns the outstanding disposition. Historical timings below are not a prediction for the expanded 95-case selection.
+
 Last measured: 2026-07-24 in the WSL task worktree for the bounded-completion pass. Raw TRX/timing evidence remains ignored; these are sanitized wall-clock observations.
 
 | Command/stage | Measured wall-clock | Repository deadline |

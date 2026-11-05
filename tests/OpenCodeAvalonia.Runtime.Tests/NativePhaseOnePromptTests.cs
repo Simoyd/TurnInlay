@@ -4,6 +4,91 @@ namespace OpenCodeAvalonia.Runtime.Tests;
 
 public sealed class NativePhaseOnePromptTests
 {
+    [Fact]
+    public async Task SelectedUndoRetirementDuringNativeWaitPreventsStaging()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var fixture = new NativeSessionFixture();
+        var region = NativeHistoryTests.Region();
+        fixture.Transcript = NativeWire.Transcript(30, NativeWire.Entry(10, NativeHistoryTests.Summary("msg_compact")));
+        fixture.Transcript["regions"]!.AsArray().Add(region.DeepClone());
+        fixture.SelectedBody = NativeHistoryTests.Body(region,
+            NativeWire.Entry(1, NativeWire.Json("""{"id":"msg_old","type":"user","text":"retained","time":{"created":1}}""")),
+            NativeWire.Entry(10, NativeHistoryTests.Summary("msg_compact")));
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Override = async (path, _) =>
+        {
+            if (!path.EndsWith("/wait")) return null;
+            entered.SetResult(); await release.Task.WaitAsync(deadline.Token); return new JsonObject();
+        };
+        await using var session = fixture.Session(); await session.InitializeAsync(deadline.Token);
+        session.AttachTranscriptPresentation(this);
+        await session.SelectCompactionRegionAsync(Assert.Single(session.TranscriptBaseline.Regions), deadline.Token);
+        var action = session.ExecuteRuntimeActionAsync(new OpenCodeRuntimeActionInvocation(OpenCodeRuntimeActionKind.Undo)
+        { SourceSessionId = NativeWire.Session, SourceMessageId = "msg_old" }, deadline.Token);
+        await entered.Task.WaitAsync(deadline.Token);
+        await session.SelectCompactionRegionAsync(null, deadline.Token);
+        release.SetResult();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => action);
+        Assert.DoesNotContain(fixture.Requests, request => request.Path.EndsWith("/revert/stage"));
+    }
+
+    [Theory]
+    [InlineData(OpenCodeRuntimeActionKind.Undo, 404, true)]
+    [InlineData(OpenCodeRuntimeActionKind.Fork, 404, false)]
+    [InlineData(OpenCodeRuntimeActionKind.Undo, 500, false)]
+    [InlineData(OpenCodeRuntimeActionKind.Fork, 500, false)]
+    public async Task MissingStoredMediaMayBeOmittedOnlyForUndoNotOtherReadErrors(OpenCodeRuntimeActionKind action, int status, bool omit)
+    {
+        using var fixture = new NativeSessionFixture { MediaStatus = (System.Net.HttpStatusCode)status };
+        var source = NativeWire.Json("""{"id":"msg_media","type":"user","text":"restored","time":{"created":1},"files":[]} """);
+        source["files"]!.AsArray().Add(new JsonObject { ["mime"] = "image/png", ["name"] = "retained.png", ["uri"] = "media:" + new string('a', 64) });
+        fixture.Transcript = NativeWire.Transcript(10, NativeWire.Entry(1, source));
+        fixture.Override = (path, _) => Task.FromResult<JsonNode?>(path.EndsWith("/wait") || path.EndsWith("/revert/stage") ? new JsonObject() : null);
+        await using var session = fixture.Session(); await session.InitializeAsync();
+        var invocation = new OpenCodeRuntimeActionInvocation(action) { SourceMessageId = "msg_media", SourceSessionId = NativeWire.Session };
+        if (omit)
+        {
+            var result = await session.ExecuteRuntimeActionAsync(invocation);
+            Assert.NotNull(result.Warning);
+            Assert.Equal("restored", result.RestoredPrompt!.Text);
+            Assert.Empty(result.RestoredPrompt.Parts);
+            Assert.Contains(fixture.Requests, request => request.Path.EndsWith("/revert/stage"));
+        }
+        else
+        {
+            var error = await Assert.ThrowsAsync<HttpRequestException>(() => session.ExecuteRuntimeActionAsync(invocation));
+            Assert.Equal((System.Net.HttpStatusCode)status, error.StatusCode);
+            Assert.DoesNotContain(fixture.Requests, request => request.Method == "POST");
+        }
+    }
+
+    [Theory]
+    [InlineData("pending")]
+    [InlineData("foreign")]
+    [InlineData("stale")]
+    [InlineData("retired")]
+    public async Task SelectedActionRejectsUnavailableIdentityBeforeNativeMutation(string reason)
+    {
+        using var fixture = new NativeSessionFixture();
+        var region = NativeHistoryTests.Region();
+        fixture.Transcript = NativeWire.Transcript(30, NativeWire.Entry(10, NativeHistoryTests.Summary("msg_compact")));
+        fixture.Transcript["regions"]!.AsArray().Add(region.DeepClone());
+        var source = NativeWire.Json("""{"id":"msg_old","type":"user","text":"retained","time":{"created":1}}""");
+        fixture.SelectedBody = NativeHistoryTests.Body(region, NativeWire.Entry(1, source), NativeWire.Entry(10, NativeHistoryTests.Summary("msg_compact")));
+        if (reason == "pending") fixture.Inbox.Add(NativeWire.Json("""{"id":"msg_pending","sessionID":"ses_fixture","type":"user","delivery":"queue","payload":{"text":"pending"},"time":{"created":1}}"""));
+        await using var session = fixture.Session(); await session.InitializeAsync();
+        var owner = new object(); session.AttachTranscriptPresentation(owner);
+        await session.SelectCompactionRegionAsync(Assert.Single(session.TranscriptBaseline.Regions));
+        if (reason == "stale") await session.SelectCompactionRegionAsync(null);
+        if (reason == "retired") { session.DetachTranscriptPresentation(owner); await session.DrainPresentationAsync(); }
+        var count = fixture.Requests.Count;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => session.ExecuteRuntimeActionAsync(new OpenCodeRuntimeActionInvocation(OpenCodeRuntimeActionKind.Fork)
+        { SourceSessionId = reason == "foreign" ? "ses_foreign" : NativeWire.Session, SourceMessageId = reason == "pending" ? "msg_pending" : "msg_old" }));
+        Assert.Equal(count, fixture.Requests.Count);
+    }
+
     [Theory]
     [InlineData(OpenCodeRuntimeActionKind.Undo)]
     [InlineData(OpenCodeRuntimeActionKind.Fork)]

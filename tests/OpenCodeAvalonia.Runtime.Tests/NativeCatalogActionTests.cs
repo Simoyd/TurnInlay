@@ -9,9 +9,10 @@ public sealed class NativeCatalogActionTests
     private static JsonObject Model(string id = "variant-model", bool enabled = true) => NativeWire.Json($$$"""{"providerID":"fixture","id":"{{{id}}}","modelID":"{{{id}}}","name":"Variant model","enabled":{{{enabled.ToString().ToLowerInvariant()}}},"variants":[{"id":"deep","settings":{"private":"PRIVATE_MODEL"},"headers":{"secret":"PRIVATE_HEADER"},"body":{"private":"PRIVATE_BODY"}}],"capabilities":{"tools":true,"input":["text"],"output":["text","reasoning"]},"time":{"released":0},"cost":[],"status":"active","limit":{"context":0,"output":0}}""");
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task DuplicateSkillNamesKeepExactIdsUnicodeRangesAndCapturedFilesOnPromptAndCommand(bool command)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task DuplicateSkillNamesKeepExactIdsUnicodeRangesAndCapturedFilesOnPromptAndCommand(bool command, bool active)
     {
         using var fixture = new NativeSessionFixture();
         fixture.Override = (path, body) => Task.FromResult<JsonNode?>(path switch
@@ -31,7 +32,14 @@ public sealed class NativeCatalogActionTests
             new OpenCodePromptFilePart("data:text/plain;base64,Y2FwdHVyZWQ=", "text/plain", "capture.txt")
             { SourceUri = "file:///fixture/original.txt", Description = "Captured fixture", Mention = new("😀", 0, 2) },
         ]);
-        if (command) await session.ExecuteCommandAsync(new("review", draft.Text) { Parts = draft.Parts });
+        if (active)
+        {
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            await NativeArtifactTests.UntilAsync(session, () => session.CanSubmitActiveRunPrompt, () =>
+            { fixture.Events.Send(NativeWire.Event("session.execution.started", NativeWire.Data(), directory: null)); return Task.CompletedTask; }, deadline.Token);
+            await session.SubmitActiveRunPromptAsync(new(draft.Text, []) { Parts = draft.Parts }, deadline.Token);
+        }
+        else if (command) await session.ExecuteCommandAsync(new("review", draft.Text) { Parts = draft.Parts });
         else await session.SubmitAsync(new OpenCodePromptSubmission(draft.Text, []) { Parts = draft.Parts });
         var sent = Assert.Single(fixture.Requests, request => request.Method == "POST" && request.Path.EndsWith(command ? "/command" : "/prompt")).Body!;
         Assert.Equal(draft.Text, sent["text"]!.GetValue<string>());
@@ -40,6 +48,24 @@ public sealed class NativeCatalogActionTests
         Assert.Equal("data:text/plain;base64,Y2FwdHVyZWQ=", sent["files"]![0]!["uri"]!.GetValue<string>());
         Assert.Equal("file:///fixture/original.txt", sent["files"]![0]!["source"]!["uri"]!.GetValue<string>());
         Assert.Equal(2, sent["files"]![0]!["mention"]!["end"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public async Task RemoteAdmissionKeepsCapturedBytesButNeverMislabelsHostLocalProvenance()
+    {
+        using var fixture = new NativeSessionFixture();
+        fixture.Override = (path, body) => Task.FromResult<JsonNode?>(path.EndsWith("/prompt") ? new JsonObject
+        { ["data"] = new JsonObject { ["id"] = body!["id"]!.DeepClone(), ["sessionID"] = NativeWire.Session, ["type"] = "user", ["delivery"] = "steer", ["payload"] = new JsonObject { ["text"] = "" }, ["time"] = new JsonObject { ["created"] = 1 } } } : null);
+        await using var session = fixture.Session(); await session.InitializeAsync();
+        var file = new OpenCodePromptFilePart("data:text/plain;base64,Y2FwdHVyZWQ=", "text/plain", "same.txt")
+        { SourceUri = "file:///host/original.txt", IsHostLocal = true };
+        await session.SubmitAsync(new OpenCodePromptSubmission("", []) { Parts = [file] });
+        var sent = Assert.Single(fixture.Requests, request => request.Path.EndsWith("/prompt")).Body!["files"]![0]!;
+        Assert.Equal(file.Url, sent["uri"]!.GetValue<string>());
+        Assert.Null(sent["source"]);
+        await Assert.ThrowsAsync<NotSupportedException>(() => session.SubmitAsync(new OpenCodePromptSubmission("", [])
+        { Parts = [file with { Url = "file:///host/directory", MimeType = "application/x-directory" }] }));
+        Assert.Single(fixture.Requests, request => request.Path.EndsWith("/prompt"));
     }
 
     [Fact]

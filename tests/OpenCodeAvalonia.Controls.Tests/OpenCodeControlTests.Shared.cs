@@ -358,6 +358,7 @@ console.log("markdown");
         public Uri? RuntimeActionShareUri { get; set; }
 
         public TaskCompletionSource<bool>? RuntimeActionRelease { get; set; }
+        public OpenCodeEditablePrompt? RuntimeActionRestoredPrompt { get; set; }
 
         public OpenCodeCompactionRegionDescriptor? LastSelectedRegionDescriptor { get; private set; }
 
@@ -1815,7 +1816,8 @@ var value = {index};
                 throw RuntimeActionException;
             }
 
-            var result = new OpenCodeRuntimeActionResult(action, $"{action} completed");
+            var result = new OpenCodeRuntimeActionResult(action, $"{action} completed")
+            { RestoredPrompt = RuntimeActionRestoredPrompt };
             if (action == OpenCodeRuntimeActionKind.Fork)
             {
                 result = result with

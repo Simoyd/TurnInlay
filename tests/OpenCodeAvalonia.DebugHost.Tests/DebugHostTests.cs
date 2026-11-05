@@ -724,6 +724,9 @@ public sealed class DebugHostTests
             window.Show();
             await Task.Delay(50);
             SetNonPublicField(window, "_activeSessionId", "ses-parent");
+            var parentDraft = new OpenCodeEditablePrompt("parent 😀 @same", [new OpenCodePromptSkillPart("parent-skill", new("@same", 10, 15))]);
+            var seed = new OpenCodeEditablePrompt("restored 😀", [new OpenCodePromptFilePart("data:text/plain;base64,Y2FwdHVyZWQ=", "text/plain", "captured.txt") { SourceUri = "file:///original.txt" }]);
+            window.ControlSurface.SetDraft(parentDraft);
             var remountProbeButton = window.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "RunRemountProbeButton");
             var firstNavigationEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var releaseFirstNavigation = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -734,7 +737,7 @@ public sealed class DebugHostTests
                 new OpenCodeSessionNavigationRequest(
                     new OpenCodeSessionReference("ses-child", "ses-parent", "Child", null, null, null, null, null),
                     OpenCodeSessionNavigationDirection.Specific,
-                    "test"));
+                    "Fork") { DraftSeed = seed });
 
             await firstNavigationEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
             Assert.False(remountProbeButton.IsEnabled);
@@ -744,6 +747,7 @@ public sealed class DebugHostTests
                 TimeSpan.FromSeconds(2));
 
             Assert.Equal(1, window.ResetNavigationCount);
+            Assert.True(OpenCodeEditablePrompts.Equal(seed, window.ControlSurface.GetDraft()));
             Assert.Equal("ses-child", window.ControlSurface.RuntimeConfiguration?.ExistingSessionId);
             Assert.Single(window.GetVisualDescendants().OfType<OpenCodeControl>());
             Assert.Contains(window.DebugLogEntries, entry => entry.Contains("navigation requested: Specific ses-child", StringComparison.Ordinal));
@@ -767,6 +771,7 @@ public sealed class DebugHostTests
                 () => window.DebugLogEntries.Any(entry => entry.Contains("opened existing session: ses-parent", StringComparison.Ordinal)),
                 TimeSpan.FromSeconds(2));
             Assert.Equal(2, window.ResetNavigationCount);
+            Assert.True(OpenCodeEditablePrompts.Equal(parentDraft, window.ControlSurface.GetDraft()));
             Assert.Equal("ses-parent", window.ControlSurface.RuntimeConfiguration?.ExistingSessionId);
             Assert.Contains(window.DebugLogEntries, entry => entry.Contains("opened existing session: ses-parent", StringComparison.Ordinal));
             Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.Text?.Contains("back stack 0", StringComparison.Ordinal) == true);

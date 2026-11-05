@@ -546,7 +546,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         {
             if (SetField(ref _selectedModel, value))
             {
-                RefreshContextSizeText();
                 OnPropertyChanged(nameof(RunTargetSummary));
             }
         }
@@ -2153,6 +2152,9 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         bool diagnosticsEnabled,
         IReadOnlyList<OpenCodeSessionBoundTask> sessionBoundTasks)
     {
+        var committedModel = session.Capabilities.CurrentModel;
+        _committedContextWindowTokens = session.Capabilities.AvailableModels.FirstOrDefault(model =>
+            model.ProviderId == committedModel?.ProviderId && model.ModelId == committedModel?.ModelId)?.ContextWindowTokens;
         ReconcileDraftTarget(session.Capabilities);
         _allAvailableModels = session.Capabilities.AvailableModels
             .OrderBy(model => model.ProviderDisplayName, StringComparer.OrdinalIgnoreCase)
@@ -2481,6 +2483,8 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         RefreshContextSizeText();
     }
 
+    private long? _committedContextWindowTokens;
+
     private void RefreshContextSizeText()
     {
         var stagedTokenEstimate = _stagedContextStatus.EstimatedTokenCount;
@@ -2499,7 +2503,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
             text = $"{text} (+~{FormatTokenCount(stagedTokenEstimate)} staged)";
         }
 
-        var contextWindow = SelectedModel?.ContextWindowTokens;
+        var contextWindow = _committedContextWindowTokens;
         if (contextWindow is > 0)
         {
             var percentage = Math.Clamp((int)Math.Round(totalTokenCount * 100d / contextWindow.Value, MidpointRounding.AwayFromZero), 0, 100);

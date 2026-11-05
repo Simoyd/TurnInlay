@@ -365,7 +365,7 @@ public sealed partial class ZellijSampleHostTests
             Assert.Equal("Workspace A", window.Tabs[0].Title);
             Assert.DoesNotContain(window.Tabs.SelectMany(tab => tab.Panes), pane => pane.RestoredSessionId is not null);
 
-            window.Close();
+            await CloseShownWindowAndDrainAsync(window);
             return true;
         }, CancellationToken.None);
     }
@@ -9976,7 +9976,7 @@ public sealed partial class ZellijSampleHostTests
             Assert.Equal(0, slots[0].SubagentSlotIndex);
             Assert.Equal(1, child2Shutdowns);
 
-            window.Close();
+            await CloseShownWindowAndDrainAsync(window);
             return true;
         }, CancellationToken.None);
     }
@@ -13529,14 +13529,14 @@ public sealed partial class ZellijSampleHostTests
         return FindControl<Button>(root, automationName);
     }
 
-    private static void RaiseSessionNavigationRequested(OpenCodeControl control, OpenCodeSessionReference target, string source = "test")
+    private static void RaiseSessionNavigationRequested(OpenCodeControl control, OpenCodeSessionReference target, string source = "test", OpenCodeEditablePrompt? seed = null)
     {
         var handler = Assert.IsType<EventHandler<OpenCodeControl.OpenCodeSessionNavigationRequestedEventArgs>>(typeof(OpenCodeControl)
             .GetField("SessionNavigationRequested", BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(control));
         handler.Invoke(
             control,
-            new OpenCodeControl.OpenCodeSessionNavigationRequestedEventArgs(new OpenCodeSessionNavigationRequest(target, OpenCodeSessionNavigationDirection.Specific, source)));
+            new OpenCodeControl.OpenCodeSessionNavigationRequestedEventArgs(new OpenCodeSessionNavigationRequest(target, OpenCodeSessionNavigationDirection.Specific, source) { DraftSeed = seed }));
     }
 
     private static void InvokeWorkspaceMenuItem(Window window, string workspaceTitle, string header)
@@ -14176,7 +14176,7 @@ public sealed partial class ZellijSampleHostTests
         }
     }
 
-    private sealed class ZellijTestSession(string sessionId, OpenCodeSessionCapabilities? capabilities = null) : IOpenCodeSession, IOpenCodeChildTaskLifecycleSession, IOpenCodeConversationLifecycleSession, IOpenCodeBackgroundActivitySession
+    private sealed class ZellijTestSession(string sessionId, OpenCodeSessionCapabilities? capabilities = null) : IOpenCodeSession, IOpenCodeChildTaskLifecycleSession, IOpenCodeConversationLifecycleSession, IOpenCodeBackgroundActivitySession, IOpenCodePromptSubmissionSession
     {
         public string SessionId { get; private set; } = sessionId;
 
@@ -14228,6 +14228,8 @@ public sealed partial class ZellijSampleHostTests
         public OpenCodeApprovalDecision? LastApprovalDecision { get; private set; }
 
         public int SubmittedPromptCount { get; private set; }
+        public OpenCodePromptSubmission? LastPromptSubmission { get; private set; }
+        public Exception? DisposeException { get; set; }
         public int QuestionMutationCount { get; private set; }
 
         public void RaiseChanged(OpenCodeSessionChangeKind kind)
@@ -14321,6 +14323,7 @@ public sealed partial class ZellijSampleHostTests
 
         public ValueTask DisposeAsync()
         {
+            if (DisposeException is { } error) return ValueTask.FromException(error);
             return ValueTask.CompletedTask;
         }
 
@@ -14330,6 +14333,12 @@ public sealed partial class ZellijSampleHostTests
         {
             SubmittedPromptCount++;
             return Task.CompletedTask;
+        }
+
+        public Task SubmitAsync(OpenCodePromptSubmission submission, CancellationToken cancellationToken = default)
+        {
+            LastPromptSubmission = submission;
+            return SubmitAsync(submission.Text, cancellationToken);
         }
 
         public Task CancelAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;

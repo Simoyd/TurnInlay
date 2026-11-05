@@ -2162,6 +2162,9 @@ public sealed partial class OpenCodeControlTests
             await WaitUntilAsync(() => ReadNonPublicField<IOpenCodeSession?>(control, "_activeSession") is not null, TimeSpan.FromSeconds(2));
             Assert.Null(control.RuntimeConfiguration);
 
+            var draftTarget = new OpenCodeModelSelection("fixture", "uncommitted", null);
+            var draftViewModel = Assert.IsType<OpenCodeControlViewModel>(control.DataContext);
+            draftViewModel.SelectDraftModel(draftTarget);
             composer!.Text = "/new";
             composer.CaretIndex = composer.Text.Length;
             InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
@@ -2169,6 +2172,10 @@ public sealed partial class OpenCodeControlTests
 
             Assert.Null(control.RuntimeConfiguration);
             Assert.Equal(string.Empty, composer.Text);
+            fakeSession.SetStateForTest(OpenCodeSessionState.Ready, "echo", OpenCodeSessionChangeKind.Capabilities);
+            await WaitForLayoutAsync(2);
+            Assert.Equal(draftTarget, draftViewModel.DraftModel);
+            Assert.Null(fakeSession.LastSelectedModel);
 
             window.Close();
             await control.ResetAsync();

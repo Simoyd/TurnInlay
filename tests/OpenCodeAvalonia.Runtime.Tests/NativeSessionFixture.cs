@@ -15,6 +15,7 @@ internal sealed class NativeSessionFixture : HttpMessageHandler
     public JsonArray Forms { get; } = new();
     public JsonObject Background { get; set; } = NativeWire.Json("""{"sessionID":"ses_fixture","jobs":[],"subagents":[]}""");
     public System.Net.HttpStatusCode EventStatus { get; set; } = HttpStatusCode.OK;
+    public HttpStatusCode? MediaStatus { get; set; }
     public ConcurrentQueue<(string Method, string Path, JsonObject? Body, string Query, string? Directory)> Requests { get; } = new();
     public Func<string, JsonObject?, Task<JsonNode?>>? Override { get; set; }
     public NativeSessionFixture() => Events.Send(NativeWire.Event("server.connected", new(), directory: null));
@@ -30,6 +31,8 @@ internal sealed class NativeSessionFixture : HttpMessageHandler
         var body = request.Content is null ? null : NativeWire.Json(await request.Content.ReadAsStringAsync(cancellationToken));
         var directoryHeader = request.Headers.TryGetValues("x-opencode-directory", out var values) ? Uri.UnescapeDataString(values.Single()) : null;
         Requests.Enqueue((request.Method.Method, path, body, request.RequestUri.Query, directoryHeader));
+        if (MediaStatus is { } mediaStatus && path.StartsWith("/api/experimental/media/", StringComparison.Ordinal))
+            return new(mediaStatus) { RequestMessage = request, Content = new ByteArrayContent([1, 2, 3]) };
         if (path == "/api/event") return new(EventStatus)
         {
             RequestMessage = request, Content = new StreamContent(Events) { Headers = { ContentType = new("text/event-stream") } },

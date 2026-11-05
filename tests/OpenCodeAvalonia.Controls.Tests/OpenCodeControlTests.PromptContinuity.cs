@@ -1,0 +1,304 @@
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Platform.Storage;
+using System.Reflection;
+using OpenCodeAvalonia.Core;
+
+namespace OpenCodeAvalonia.Controls.Tests;
+
+public sealed partial class OpenCodeControlTests
+{
+    [Fact]
+    public async Task DraftModelDoesNotChangeCommittedContextPercentageOrMessageFooter()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var session = FakeSession.CreateRich();
+            session.Messages = [session.Messages[0] with { Metadata = session.Messages[0].Metadata with { FinishReason = "stop" } }];
+            var control = new OpenCodeControl { Session = session };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            window.Show(); await WaitForLayoutAsync(4);
+            var vm = Assert.IsType<OpenCodeControlViewModel>(control.DataContext);
+            var footer = ReadProperty<string>(Assert.Single(ReadViewModelMessages(control)), "TurnFooterText");
+            Assert.Equal("4.1K (1%)", vm.ContextSizeText);
+            vm.SelectDraftModel(new("anthropic", "claude-opus", "thinking"));
+            Assert.Equal("4.1K (1%)", vm.ContextSizeText);
+            session.SetStateForTest(OpenCodeSessionState.Ready, "catalog echo", OpenCodeSessionChangeKind.Capabilities);
+            await WaitForLayoutAsync(2);
+            Assert.Equal("4.1K (1%)", vm.ContextSizeText);
+            Assert.Equal(footer, ReadProperty<string>(Assert.Single(ReadViewModelMessages(control)), "TurnFooterText"));
+            await control.SetModelAsync(new("anthropic", "claude-opus", "thinking"));
+            Assert.Equal("4.1K (2%)", vm.ContextSizeText);
+            Assert.Equal(footer, ReadProperty<string>(Assert.Single(ReadViewModelMessages(control)), "TurnFooterText"));
+            window.Close(); await control.ResetAsync(); await session.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task TextOnlyPublicSubmissionKeepsAllOptionsAndImperativeSelectionRemainsCommitted()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var session = FakeSession.CreatePowerUser();
+            var control = new OpenCodeControl { Session = session };
+            var submitted = new OpenCodePromptSubmission("text only", [])
+            { Agent = "plan", Model = new("fixture", "model", null), Variant = null, Delivery = OpenCodePromptDelivery.Queue };
+            await control.SubmitPromptAsync(submitted);
+            Assert.Equal(submitted, session.LastPromptSubmission);
+            await control.SetAgentAsync("plan");
+            await control.SetModelAsync(new("fixture", "committed", "high"));
+            Assert.Equal("plan", session.LastSelectedAgent);
+            Assert.Equal("committed", control.CurrentRunTarget!.Model.ModelId);
+            Assert.Equal("high", control.CurrentRunTarget.Model.Variant);
+            Assert.Equal("committed", Assert.IsType<OpenCodeControlViewModel>(control.DataContext).DraftModel!.ModelId);
+            await control.ResetAsync(); await session.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LocalFileIntakeAndKeyboardRecallResendCapturedBytesAfterOriginalChange(bool delete)
+    {
+        await _session.Dispatch(async () =>
+        {
+            using var directory = TemporaryDirectory.Create();
+            var path = Path.Combine(directory.Path, "original.txt");
+            await File.WriteAllTextAsync(path, "captured bytes");
+            var session = FakeSession.CreatePowerUser();
+            var control = new OpenCodeControl { Session = session };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            window.Show(); await WaitForLayoutAsync(3);
+            using var item = await window.StorageProvider.TryGetFileFromPathAsync(path);
+            Assert.NotNull(item);
+            var capture = (Task<OpenCodePromptAttachment?>)typeof(OpenCodeControl).GetMethod("TryCreateAttachmentFromStorageItemAsync", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, [item])!;
+            var attachment = (await capture)!;
+            Assert.True(attachment.IsHostLocal);
+            Assert.Equal(new Uri(path).AbsoluteUri, attachment.SourceUri);
+            Assert.Equal("data:text/plain;base64,Y2FwdHVyZWQgYnl0ZXM=", attachment.Url);
+            var draft = new OpenCodeEditablePrompt("", [OpenCodeEditablePrompts.File(attachment)]);
+            control.SetDraft(draft);
+            await InvokeNonPublicTaskHandlerAsync(control, "SubmitComposerDraftAsync");
+            if (delete) File.Delete(path); else await File.WriteAllTextAsync(path, "changed bytes");
+            control.FocusComposer();
+            await PressComposerKeyAsync(window, Key.Up);
+            Assert.True(OpenCodeEditablePrompts.Equal(draft, control.GetDraft()));
+            await InvokeNonPublicTaskHandlerAsync(control, "SubmitComposerDraftAsync");
+            Assert.Equal(draft.Parts, session.LastPromptSubmission!.Parts);
+            Assert.Equal(2, session.SubmitAsyncCallCount);
+            control.SetDraft(new("", [new OpenCodePromptSkillPart("skill-only")]));
+            await InvokeNonPublicTaskHandlerAsync(control, "SubmitComposerDraftAsync");
+            Assert.Equal("skill-only", Assert.IsType<OpenCodePromptSkillPart>(Assert.Single(session.LastPromptSubmission.Parts)).Id);
+            window.Close(); await control.ResetAsync(); await session.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(OpenCodeRuntimeActionKind.Undo, false)]
+    [InlineData(OpenCodeRuntimeActionKind.Fork, false)]
+    [InlineData(OpenCodeRuntimeActionKind.Undo, true)]
+    public async Task HeldRestorationAppendsThenCurrentDraftOrSeedsForkWithoutChangingSource(OpenCodeRuntimeActionKind action, bool retire)
+    {
+        await _session.Dispatch(async () =>
+        {
+            var session = FakeSession.CreateRich();
+            session.Capabilities = session.Capabilities with
+            { SupportsRuntimeActions = true, RuntimeActions = [new(action, action.ToString())] };
+            session.RuntimeActionRelease = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            session.RuntimeActionRestoredPrompt = ContinuityDraft();
+            var control = new OpenCodeControl { Session = session };
+            OpenCodeSessionNavigationRequest? navigation = null;
+            control.SessionNavigationRequested += (_, args) => navigation = args.Request;
+            control.SetDraft(ContinuityDraft("old "));
+            var pending = control.ExecuteRuntimeActionAsync(new OpenCodeRuntimeActionInvocation(action) { SourceMessageId = "msg-retained" });
+            await WaitUntilAsync(() => session.RuntimeActionCallCount == 1, TimeSpan.FromSeconds(2));
+            var newer = ContinuityDraft("then-current 😀 "); control.SetDraft(newer);
+            if (retire) await control.ResetAsync();
+            session.RuntimeActionRelease.SetResult(true); await pending;
+            Assert.Equal("msg-retained", session.LastRuntimeActionSourceMessageId);
+            Assert.True(OpenCodeEditablePrompts.Equal(action == OpenCodeRuntimeActionKind.Undo && !retire
+                ? OpenCodeEditablePrompts.Append(newer, session.RuntimeActionRestoredPrompt) : newer, control.GetDraft()));
+            if (action == OpenCodeRuntimeActionKind.Fork)
+            {
+                Assert.Equal("ses-fork", navigation!.Target.SessionId);
+                Assert.True(OpenCodeEditablePrompts.Equal(session.RuntimeActionRestoredPrompt, navigation.DraftSeed));
+            }
+            else Assert.Null(navigation);
+            await control.ResetAsync(); await session.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    private static OpenCodeEditablePrompt ContinuityDraft(string prefix = "😀 ") => new(prefix + "@same @same", [
+        new OpenCodePromptSkillPart("skill-one", new("@same", prefix.Length, prefix.Length + 5)),
+        new OpenCodePromptSkillPart("skill-two", new("@same", prefix.Length + 6, prefix.Length + 11)),
+        new OpenCodePromptAgentMentionPart("agent-id"),
+        new OpenCodePromptFilePart("data:text/plain;base64,Y2FwdHVyZWQ=", "text/plain", "original.txt")
+        { SourceUri = "file:///fixture/original.txt", IsHostLocal = true, Description = "captured file" },
+    ]);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HeldRichSubmitPreservesNewerTargetPayloadAndNativeEcho(bool fail)
+    {
+        await _session.Dispatch(async () =>
+        {
+            var session = FakeSession.CreateRich();
+            session.SubmitStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            session.SubmitRelease = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (fail) session.SubmitException = new InvalidOperationException("fixture rejection");
+            var control = new OpenCodeControl { Session = session };
+            var vm = Assert.IsType<OpenCodeControlViewModel>(control.DataContext);
+            var committed = control.CurrentRunTarget;
+            var first = new OpenCodeModelSelection("fixture", "first", null);
+            vm.SelectDraftModel(first);
+            var draft = ContinuityDraft();
+            control.SetDraft(draft);
+            var submit = InvokeNonPublicTaskHandlerAsync(control, "SubmitComposerDraftAsync");
+            await session.SubmitStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.Equal(first, session.LastPromptSubmission!.Model);
+            Assert.Null(session.LastPromptSubmission.Variant);
+            Assert.True(OpenCodeEditablePrompts.Equal(draft, new(session.LastPromptSubmission.Text, session.LastPromptSubmission.Parts)));
+            var newer = ContinuityDraft("new 😀 ");
+            control.SetDraft(newer);
+            var next = new OpenCodeModelSelection("fixture", "next", "high");
+            vm.SelectDraftModel(next);
+            session.SetStateForTest(OpenCodeSessionState.Ready, "echo", OpenCodeSessionChangeKind.Capabilities);
+            await WaitForLayoutAsync(2);
+            Assert.Equal(committed, control.CurrentRunTarget);
+            Assert.Equal(next, vm.DraftModel);
+            session.SubmitRelease.SetResult(true);
+            if (fail) await Assert.ThrowsAsync<InvalidOperationException>(() => submit);
+            else await submit;
+            Assert.True(OpenCodeEditablePrompts.Equal(newer, control.GetDraft()));
+            session.SetStateForTest(OpenCodeSessionState.Ready, "late echo", OpenCodeSessionChangeKind.Capabilities);
+            await WaitForLayoutAsync(2);
+            Assert.Equal(next, vm.DraftModel);
+            Assert.Null(session.LastSelectedModel);
+            Assert.Null(session.LastSelectedAgent);
+            await control.ResetAsync(); await session.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task HeldStartupCapturesRichDraftAndTargetBeforeAwait()
+    {
+        await _session.Dispatch(async () =>
+        {
+            using var workspace = TemporaryDirectory.Create();
+            var session = FakeSession.CreateRich();
+            var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var control = new OpenCodeControl { WorkspacePath = workspace.Path };
+            SetNonPublicField(control, "_startBuiltInSessionAsync",
+                new Func<OpenCodeRuntimeConfiguration, string?, OpenCodePersistenceOptions, CancellationToken, Task<IOpenCodeSession>>(async (_, _, _, _) =>
+                { entered.SetResult(); await release.Task; return session; }));
+            var vm = Assert.IsType<OpenCodeControlViewModel>(control.DataContext);
+            vm.SelectDraftAgent(new("agent-id", "same", OpenCodeAgentMode.Primary, true, false));
+            var target = new OpenCodeModelSelection("fixture", "captured", null);
+            vm.SelectDraftModel(target);
+            var draft = ContinuityDraft(); control.SetDraft(draft);
+            var submit = InvokeNonPublicTaskHandlerAsync(control, "SubmitComposerDraftAsync");
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            var newer = ContinuityDraft("later 😀 "); control.SetDraft(newer);
+            vm.SelectDraftModel(target with { ModelId = "later" });
+            release.SetResult(); await submit;
+            Assert.Equal(target, session.LastPromptSubmission!.Model);
+            Assert.Equal("agent-id", session.LastPromptSubmission.Agent);
+            Assert.True(OpenCodeEditablePrompts.Equal(draft, new(session.LastPromptSubmission.Text, session.LastPromptSubmission.Parts)));
+            Assert.True(OpenCodeEditablePrompts.Equal(newer, control.GetDraft()));
+            Assert.Equal("later", vm.DraftModel!.ModelId);
+            await control.ResetAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task PerAgentDraftMemoryAndNonSubmittingActionsNeverAcknowledgeTarget()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var session = FakeSession.CreatePowerUser();
+            session.Capabilities = session.Capabilities with
+            {
+                SupportsRuntimeActions = true,
+                RuntimeActions = [new(OpenCodeRuntimeActionKind.Compact, "Compact")],
+            };
+            var control = new OpenCodeControl { Session = session };
+            var vm = Assert.IsType<OpenCodeControlViewModel>(control.DataContext);
+            var a = new OpenCodeAgentOption("a", "same", OpenCodeAgentMode.Primary, true, false);
+            var b = a with { Name = "b" };
+            vm.SelectDraftAgent(a); vm.SelectDraftModel(new("fixture", "a", "high"));
+            vm.SelectDraftAgent(b); vm.SelectDraftModel(new("fixture", "b", null));
+            vm.SelectDraftAgent(a); Assert.Equal("high", vm.DraftModel!.Variant);
+            vm.SelectDraftAgent(b); Assert.Null(vm.DraftModel!.Variant);
+            foreach (var text in new[] { "", "/compact" })
+            {
+                control.SetDraftText(text);
+                await InvokeNonPublicTaskHandlerAsync(control, "SubmitComposerDraftAsync");
+                session.SetStateForTest(OpenCodeSessionState.Ready, "echo", OpenCodeSessionChangeKind.Capabilities);
+                await WaitForLayoutAsync(2);
+                Assert.Equal("b", vm.DraftAgent);
+                Assert.Equal("b", vm.DraftModel!.ModelId);
+            }
+            Assert.Null(session.LastSelectedModel);
+            Assert.Null(session.LastSelectedAgent);
+            await control.ResetAsync(); await session.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData("ordinary")]
+    [InlineData("active")]
+    [InlineData("command")]
+    public async Task RichEditorIdentitySurvivesEditSubmissionRecallAndAppend(string route)
+    {
+        await _session.Dispatch(async () =>
+        {
+            var session = FakeSession.CreatePowerUser();
+            if (route == "active")
+            {
+                session.Capabilities = session.Capabilities with { SupportsActiveRunPromptFollowUp = true };
+                session.SetStateForTest(OpenCodeSessionState.Running, "Running");
+            }
+            var control = new OpenCodeControl { Session = session };
+            var prefix = route == "command" ? "/review 😀 " : "😀 ";
+            // This fixture uses the mock headless shaper. Real Unicode caret/keyboard
+            // recall and multiline append live in PromptContinuityShapingTests.
+            control.SetDraft(ContinuityDraft(prefix));
+            var editor = control.FindControl<TextBox>("ComposerTextBox")!;
+            editor.Text = prefix + "文 @same @same";
+            var edited = control.GetDraft();
+            Assert.Equal(prefix.Length + 2, OpenCodeEditablePrompts.Mention(edited.Parts[0])!.Start);
+            await InvokeNonPublicTaskHandlerAsync(control, "SubmitComposerDraftAsync");
+            if (route == "command")
+            {
+                Assert.Equal("😀 文 @same @same", session.LastCommandInvocation!.Arguments);
+                Assert.Equal(OpenCodeEditablePrompts.ForCommand(edited, 8), session.LastCommandInvocation.Parts);
+            }
+            else
+            {
+                var sent = route == "active" ? session.LastActiveRunPromptSubmission : session.LastPromptSubmission;
+                Assert.NotNull(sent);
+                Assert.True(OpenCodeEditablePrompts.Equal(edited, new(sent.Text, sent.Parts)));
+            }
+            var recalled = Assert.Single(control.GetPromptHistory());
+            Assert.True(OpenCodeEditablePrompts.Equal(edited, recalled));
+            control.SetDraft(recalled);
+            control.AppendDraft(ContinuityDraft());
+            var appended = control.GetDraft();
+            Assert.Equal(edited.Text + "\n\n😀 @same @same", appended.Text);
+            Assert.Equal(edited.Text.Length + 5, OpenCodeEditablePrompts.Mention(appended.Parts[4])!.Start);
+            Assert.Equal("skill-one", Assert.IsType<OpenCodePromptSkillPart>(appended.Parts[0]).Id);
+            Assert.Equal("skill-two", Assert.IsType<OpenCodePromptSkillPart>(appended.Parts[1]).Id);
+            await control.ResetAsync(); await session.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+}

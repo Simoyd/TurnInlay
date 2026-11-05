@@ -1,7 +1,7 @@
 # TUI Parity Phase One
 
 Date: 2026-11-05
-Status: Accepted design; QA incomplete
+Status: Accepted design; bounded behavior proof complete, aggregate QA validation incomplete
 
 The sole adopted choices are D1–D9 in the [phase-one plan](../../plans/2026-11-04-tui-samplehost-parity-plan.md#2-decisions-for-review). This record makes their product boundaries durable; it is not another decision list or an acceptance receipt.
 
