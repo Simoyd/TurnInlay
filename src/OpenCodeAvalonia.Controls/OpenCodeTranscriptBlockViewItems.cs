@@ -158,7 +158,10 @@ internal sealed class OpenCodeTranscriptBlockViewItem
         return new OpenCodeTranscriptBlockViewItem($"{OpenCodeTranscriptProjectionKeys.CreateTextBlockKey(messageId, ordinal)}:prompt-interrupted", messageId, OpenCodeTranscriptBlockKind.PromptInterrupted, [OpenCodeTextBlockViewItem.CreateParagraph(messageId, text)], text, null, null, null, null, null, null, null, null, false);
     }
 }
-internal sealed record OpenCodeWorkingSpanMessagePart(IReadOnlyList<OpenCodeMessage> Messages) : OpenCodeMessagePart;
+internal sealed record OpenCodeWorkingSpanMessagePart(IReadOnlyList<OpenCodeMessage> Messages) : OpenCodeMessagePart
+{
+    public string DisplayText { get; init; } = "Working";
+}
 // Ephemeral projection only: source identity and ordinals stay with the physical message.
 internal sealed record OpenCodeRetrySegmentMessagePart(
     OpenCodeMessage Source, int Start, int End, OpenCodeRetryMessagePart? Preceding) : OpenCodeMessagePart;

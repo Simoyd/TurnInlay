@@ -42,6 +42,8 @@ internal sealed partial class OpenCodeControlViewModel
 
     internal void ResetDraftTarget()
     {
+        // Uncommitted picker edits belong to the unfinished composer, including a failed/restarted owner.
+        if (_draftTargetDirty) return;
         _draftTargetDirty = false;
         DraftModel = null;
         DraftAgent = null;

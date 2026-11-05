@@ -105,7 +105,7 @@ public partial class OpenCodeControl
             return false;
         }
 
-        return !string.IsNullOrWhiteSpace(_composerTextBox.Text) || _composerAttachments.Count > 0;
+        return _editableDraft.HasContent;
     }
 
     private void OnStartupOverlayHideTimerTick(object? sender, EventArgs e)

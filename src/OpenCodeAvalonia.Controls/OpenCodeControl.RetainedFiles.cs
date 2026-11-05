@@ -31,7 +31,10 @@ public partial class OpenCodeControl
     private async Task OpenRetainedFileCoreAsync(OpenCodeExternalTargetViewItem target, TaskCompletionSource preparationLifetime)
     {
         var session = _activeSession;
+        var sessionId = session?.SessionId;
         var version = Interlocked.Read(ref _lifecycleVersion);
+        bool IsCurrentSource() => version == Interlocked.Read(ref _lifecycleVersion) && ReferenceEquals(session, _activeSession)
+            && session?.SessionId == sessionId && HasRetainedFileSource(session, target);
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_shutdownCts.Token, _retainedFileCancellation.Token);
         await Task.Yield();
         var preparation = Task.Run(() => OpenCodeRetainedFileCopy.PrepareAsync(target.RetainedFile!, cancellation.Token), cancellation.Token);
@@ -43,7 +46,7 @@ public partial class OpenCodeControl
             await Dispatcher.UIThread.InvokeAsync(async () =>
             {
                 cancellation.Token.ThrowIfCancellationRequested();
-                if (version != Interlocked.Read(ref _lifecycleVersion) || !ReferenceEquals(session, _activeSession)) return;
+                if (!IsCurrentSource()) return;
                 var request = new OpenCodeExternalOpenRequest(OpenCodeExternalOpenKind.File, path, target.DisplayName)
                 {
                     IsHostLocalRetainedCopy = true, SessionId = session?.SessionId, MessageId = target.MessageId,
@@ -53,7 +56,7 @@ public partial class OpenCodeControl
                 {
                     if (handedOff) return;
                     cancellation.Token.ThrowIfCancellationRequested();
-                    if (version != Interlocked.Read(ref _lifecycleVersion) || !ReferenceEquals(session, _activeSession))
+                    if (!IsCurrentSource())
                         throw new OperationCanceledException("The originating session was retired.");
                     // A callback may launch then throw. Once dispatch begins there is no safe deletion deadline.
                     handedOff = true;
@@ -67,5 +70,14 @@ public partial class OpenCodeControl
             try { if (!handedOff && path is not null) Directory.Delete(Path.GetDirectoryName(path)!, true); }
             finally { preparationLifetime.TrySetResult(); }
         }
+    }
+
+    private static bool HasRetainedFileSource(IOpenCodeSession? session, OpenCodeExternalTargetViewItem target)
+    {
+        var messages = (session?.Messages ?? Array.Empty<OpenCodeMessage>())
+            .Concat(session is IOpenCodeTranscriptHistorySession history ? history.SelectedCompactionRegion.Messages : Array.Empty<OpenCodeMessage>());
+        return messages.Where(message => message.Id == target.MessageId).SelectMany(message => message.Parts)
+            .SelectMany(part => part is OpenCodeToolMessagePart tool && tool.CallId == target.ToolCallId ? tool.ResultContent : new[] { part })
+            .OfType<OpenCodeFileMessagePart>().Any(file => Equals(file.RetainedFile, target.RetainedFile));
     }
 }

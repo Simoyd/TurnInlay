@@ -566,7 +566,10 @@ public sealed record OpenCodeSessionBoundTask(
 public sealed record OpenCodeSessionNavigationRequest(
     OpenCodeSessionReference Target,
     OpenCodeSessionNavigationDirection Direction,
-    string? Source = null);
+    string? Source = null)
+{
+    public OpenCodeEditablePrompt? DraftSeed { get; init; }
+}
 
 public sealed record OpenCodeSessionCatalogQuery(string? SearchText = null, int? Limit = null);
 
@@ -718,6 +721,8 @@ public sealed record OpenCodeRuntimeActionOption(OpenCodeRuntimeActionKind Kind,
 
 public sealed record OpenCodeRuntimeActionResult(OpenCodeRuntimeActionKind Kind, string StatusText)
 {
+    public OpenCodeEditablePrompt? RestoredPrompt { get; init; }
+    public string? Warning { get; init; }
     public OpenCodeSessionReference? SessionReference { get; init; }
 
     public Uri? ShareUri { get; init; }
@@ -725,6 +730,7 @@ public sealed record OpenCodeRuntimeActionResult(OpenCodeRuntimeActionKind Kind,
 
 public sealed record OpenCodeRuntimeActionInvocation(OpenCodeRuntimeActionKind Kind)
 {
+    public string? SourceSessionId { get; init; }
     public string? SourceMessageId { get; init; }
 }
 
@@ -936,6 +942,7 @@ public sealed record OpenCodeSessionCapabilities
     public string? CurrentAgent { get; init; }
 
     public IReadOnlyList<OpenCodeCommandOption> AvailableCommands { get; init; } = Array.Empty<OpenCodeCommandOption>();
+    public IReadOnlyList<OpenCodeSkillOption> AvailableSkills { get; init; } = Array.Empty<OpenCodeSkillOption>();
 
     public IReadOnlyList<OpenCodeSessionReference> ChildSessions { get; init; } = Array.Empty<OpenCodeSessionReference>();
 
@@ -1009,6 +1016,7 @@ public sealed record OpenCodeRetryMessagePart(
 [JsonDerivedType(typeof(OpenCodeFileMessagePart), "file")]
 [JsonDerivedType(typeof(OpenCodeToolMessagePart), "tool")]
 [JsonDerivedType(typeof(OpenCodeChildSessionMessagePart), "child-session")]
+[JsonDerivedType(typeof(OpenCodeSkillMessagePart), "skill")]
 public abstract record OpenCodeMessagePart
 {
     public OpenCodeContinuityProvenance? ServerProvenance { get; init; }
@@ -1291,6 +1299,8 @@ public sealed record OpenCodeToolMessagePart(
 
 public sealed record OpenCodeChildSessionMessagePart(OpenCodeSessionReference Reference) : OpenCodeMessagePart;
 
+public sealed record OpenCodeSkillMessagePart(string Id, string Name, OpenCodePromptMention? Mention) : OpenCodeMessagePart;
+
 public sealed record OpenCodeMessage(
     string Id,
     OpenCodeMessageRole Role,
@@ -1312,24 +1322,34 @@ public sealed record OpenCodeMessage(
     public bool HasCompactionMarker => Parts.OfType<OpenCodeCompactionMessagePart>().Any();
 }
 
-public sealed record OpenCodePromptAttachment(string Url, string MimeType, string? FileName);
+public sealed record OpenCodePromptAttachment(string Url, string MimeType, string? FileName)
+{
+    public string? SourceUri { get; init; }
+    public bool IsHostLocal { get; init; }
+    public string? Description { get; init; }
+}
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
 [JsonDerivedType(typeof(OpenCodePromptTextPart), "text")]
 [JsonDerivedType(typeof(OpenCodePromptFilePart), "file")]
 [JsonDerivedType(typeof(OpenCodePromptAgentMentionPart), "agent")]
+[JsonDerivedType(typeof(OpenCodePromptSkillPart), "skill")]
 public abstract record OpenCodePromptPart;
 
 public sealed record OpenCodePromptTextPart(string Text) : OpenCodePromptPart;
 
 public sealed record OpenCodePromptFilePart(string Url, string MimeType, string? FileName) : OpenCodePromptPart
 {
-    public string? SourceText { get; init; }
-
-    public string? SourcePath { get; init; }
+    public string? SourceUri { get; init; }
+    public bool IsHostLocal { get; init; }
+    public string? Description { get; init; }
+    public OpenCodePromptMention? Mention { get; init; }
 }
 
-public sealed record OpenCodePromptAgentMentionPart(string AgentName, string SourceText, int Start, int End) : OpenCodePromptPart;
+public sealed record OpenCodePromptAgentMentionPart(string AgentName, OpenCodePromptMention? Mention = null) : OpenCodePromptPart;
+
+public sealed record OpenCodePromptSkillPart(string Id, OpenCodePromptMention? Mention = null) : OpenCodePromptPart;
+public sealed record OpenCodeSkillOption(string Id, string Name, string? Description);
 
 public sealed record OpenCodePromptSubmission(string Text, IReadOnlyList<OpenCodePromptAttachment> Attachments)
 {

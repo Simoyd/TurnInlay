@@ -56,6 +56,20 @@ internal sealed partial class OpenCodeControlViewModel
         for (var index = 0; index < rows.Count; index++)
         {
             var row = rows[index];
+            if (row.Message.Metadata.Notice?.Kind == OpenCodeNativeNoticeKind.InstructionLoad)
+            {
+                var loads = new List<OpenCodeMessage> { row.Message };
+                while (index + 1 < rows.Count && rows[index + 1].Message.Metadata.Notice?.Kind == OpenCodeNativeNoticeKind.InstructionLoad)
+                    loads.Add(rows[++index].Message);
+                if (loads.Count == 1) projected.Add(row.Message with { Id = row.StableId });
+                else
+                {
+                    var count = loads.SelectMany(load => load.Metadata.Notice!.InstructionSources).Distinct(StringComparer.Ordinal).Count();
+                    var group = CreateWorkingMessage(row.StableId, "instructions", loads, row.Message.CreatedAt);
+                    projected.Add(group with { Parts = [new OpenCodeWorkingSpanMessagePart(loads) { DisplayText = $"Loaded {count} instruction file{(count == 1 ? "" : "s")}" }] });
+                }
+                continue;
+            }
             if (groupWorkingByPrompt && IsRealPrompt(row))
             {
                 promptStableId = row.StableId;
@@ -121,7 +135,7 @@ internal sealed partial class OpenCodeControlViewModel
         row.Kind == OpenCodeTranscriptSemanticRowKind.Ordinary
         && row.Message.Role == OpenCodeMessageRole.User
         && !row.Message.HasCompactionMarker
-        && (row.Message.Parts.OfType<OpenCodeFileMessagePart>().Any()
+        && (row.Message.Parts.Any(part => part is OpenCodeFileMessagePart or OpenCodeSkillMessagePart)
             || row.Message.Parts.OfType<OpenCodeTextMessagePart>().Any(part =>
                 !string.IsNullOrWhiteSpace(part.Text) && !part.IsSynthetic && !part.IsCompactionContinue && !part.IsCompactionReplay
                 && (!part.Metadata.TryGetValue("source", out var source) || source != "host_visible_context")));
@@ -292,7 +306,8 @@ internal sealed partial class OpenCodeControlViewModel
         }
 
         var textParts = message.Parts.OfType<OpenCodeTextMessagePart>().ToArray();
-        return textParts.Any(static part => !string.IsNullOrWhiteSpace(part.Text))
+        return message.Parts.Any(part => part is OpenCodeFileMessagePart or OpenCodeSkillMessagePart)
+            || textParts.Any(static part => !string.IsNullOrWhiteSpace(part.Text))
                && textParts.All(static part => !part.IsSynthetic && !part.IsCompactionContinue && !part.IsCompactionReplay);
     }
 }

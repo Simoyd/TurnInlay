@@ -194,7 +194,7 @@ public partial class OpenCodeControl : UserControl
     private readonly ObservableCollection<ComposerAttachmentViewItem> _composerAttachments = new();
     private readonly ObservableCollection<ComposerSuggestionViewItem> _composerSuggestions = new();
     private readonly ObservableCollection<CommandPaletteItemViewItem> _commandPaletteItems = new();
-    private readonly Dictionary<string, OpenCodeFileMentionOption> _selectedFileMentions = new(StringComparer.OrdinalIgnoreCase);
+    private OpenCodeEditablePrompt _editableDraft = OpenCodeEditablePrompt.Empty;
     private readonly HashSet<OpenCodePendingInteractionIdentity> _observedPendingOperatorInputIdentities = new();
     private readonly HashSet<OpenCodePendingInteractionIdentity> _unreadPendingOperatorInputIdentities = new();
     private readonly HashSet<OpenCodePendingInteractionIdentity> _visibleUnreadPendingOperatorInputIdentities = new();
@@ -214,7 +214,7 @@ public partial class OpenCodeControl : UserControl
     private readonly TextBlock _composerCommandHintKind;
     private readonly Border _commandPaletteCard;
     private readonly ItemsControl _commandPaletteItemsControl;
-    private readonly List<PromptHistoryEntry> _promptHistory = new();
+    private IReadOnlyList<OpenCodeEditablePrompt> _promptHistory = Array.Empty<OpenCodeEditablePrompt>();
     private OpenCodeRuntimeConfiguration? _runtimeConfiguration;
     private IOpenCodeSession? _session;
     private IOpenCodeSession? _activeSession;
@@ -338,8 +338,8 @@ public partial class OpenCodeControl : UserControl
     }
     private PromptHistorySlot _promptHistorySlot = PromptHistorySlot.Live;
     private int? _promptHistorySubmittedIndex;
-    private string? _promptHistoryLiveDraft;
-    private string? _promptHistoryEditedRecallDraft;
+    private OpenCodeEditablePrompt? _promptHistoryLiveDraft;
+    private OpenCodeEditablePrompt? _promptHistoryEditedRecallDraft;
     private ComposerPromptHistoryKeyRequest? _pendingPromptHistoryKeyRequest;
     private bool _isApplyingPromptHistory;
     private long _composerDraftVersion;
@@ -1133,6 +1133,32 @@ public partial class OpenCodeControl : UserControl
         RunOnUiThread(() => _composerTextBox.Text += text);
     }
 
+    public OpenCodeEditablePrompt GetDraft() => RunOnUiThread(CaptureComposerDraft);
+    public void SetDraft(OpenCodeEditablePrompt draft) => RunOnUiThread(() => ApplyEditableDraft(draft));
+    public void AppendDraft(OpenCodeEditablePrompt draft) => RunOnUiThread(() => ApplyEditableDraft(OpenCodeEditablePrompts.Append(CaptureComposerDraft(), draft)));
+    public event EventHandler? PromptHistoryChanged;
+    public IReadOnlyList<OpenCodeEditablePrompt> GetPromptHistory() => RunOnUiThread(() => _promptHistory);
+    public void SetPromptHistory(IReadOnlyList<OpenCodeEditablePrompt> history) => RunOnUiThread(() =>
+    {
+        _promptHistory = history.TakeLast(50).ToArray();
+        ResetPromptHistoryNavigation();
+    });
+
+    private void ApplyEditableDraft(OpenCodeEditablePrompt draft)
+    {
+        _composerTextBox.Text = draft.Text;
+        _editableDraft = draft;
+        _composerAttachments.Clear();
+        foreach (var part in draft.Parts.Where(part => part is not OpenCodePromptTextPart && OpenCodeEditablePrompts.Mention(part) is null))
+            _composerAttachments.Add(new ComposerAttachmentViewItem(part));
+        _composerDraftVersion++;
+        _composerTextBox.CaretIndex = draft.Text.Length;
+        _composerTextBox.SelectionStart = draft.Text.Length;
+        _composerTextBox.SelectionEnd = draft.Text.Length;
+        SyncComposerAttachmentVisibility();
+        ApplyPropertyState();
+    }
+
     public async Task CancelCurrentRunAsync(CancellationToken cancellationToken = default)
     {
         EnsureInteractiveOperation("Cancellation");
@@ -1304,7 +1330,17 @@ public partial class OpenCodeControl : UserControl
             }
         }
 
-        var result = await actionSession.ExecuteRuntimeActionAsync(invocation, cancellationToken).ConfigureAwait(false);
+        var originatingSession = _activeSession;
+        var originatingId = originatingSession.SessionId;
+        var lifecycle = Interlocked.Read(ref _lifecycleVersion);
+        var result = await actionSession.ExecuteRuntimeActionAsync(invocation with { SourceSessionId = invocation.SourceSessionId ?? originatingId }, cancellationToken).ConfigureAwait(false);
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (lifecycle != Interlocked.Read(ref _lifecycleVersion) || !ReferenceEquals(originatingSession, _activeSession) || _activeSession?.SessionId != originatingId) return;
+            if (action == OpenCodeRuntimeActionKind.Undo && result.RestoredPrompt is { } restored) AppendDraft(restored);
+            if (result.Warning is { } warning) RaiseError(new InvalidOperationException(warning));
+        });
+        if (lifecycle != Interlocked.Read(ref _lifecycleVersion) || !ReferenceEquals(originatingSession, _activeSession) || _activeSession?.SessionId != originatingId) return;
         if (action == OpenCodeRuntimeActionKind.Share && result.ShareUri is not null)
         {
             await CopyShareUriAsync(result.ShareUri, "Share URL copied to the clipboard.", cancellationToken).ConfigureAwait(false);
@@ -1314,7 +1350,7 @@ public partial class OpenCodeControl : UserControl
         {
             await RaiseOnUiThreadAsync(
                 SessionNavigationRequested,
-                new OpenCodeSessionNavigationRequestedEventArgs(new OpenCodeSessionNavigationRequest(result.SessionReference, OpenCodeSessionNavigationDirection.Specific, action.ToString()))).ConfigureAwait(false);
+                new OpenCodeSessionNavigationRequestedEventArgs(new OpenCodeSessionNavigationRequest(result.SessionReference, OpenCodeSessionNavigationDirection.Specific, action.ToString()) { DraftSeed = result.RestoredPrompt })).ConfigureAwait(false);
         }
     }
 

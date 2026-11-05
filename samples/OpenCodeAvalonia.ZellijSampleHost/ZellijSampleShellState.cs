@@ -12,6 +12,7 @@ public sealed record ZellijSampleShellState(
     IReadOnlyList<ZellijSampleShellTabState> Tabs)
 {
     public const int CurrentSchemaVersion = 1;
+    public IReadOnlyList<OpenCodeEditablePrompt> PromptHistory { get; init; } = Array.Empty<OpenCodeEditablePrompt>();
 
     public ZellijSampleShellState()
         : this(0, string.Empty, null, false, 0, Array.Empty<ZellijSampleShellTabState>())
@@ -102,7 +103,7 @@ public sealed record ZellijSampleShellPaneState(
     public long? SubagentActivationOrdinal { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string? PromptDraftText { get; init; }
+    public OpenCodeEditablePrompt? PromptDraft { get; init; }
 }
 
 public sealed record ZellijSampleSubagentActivationState(OpenCodeSessionReference Reference, long ActivationOrdinal);

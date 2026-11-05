@@ -599,6 +599,8 @@ internal sealed class OpenCodeNativeSessionState
                     .ToDictionary(key => key, key => String(message["metadata"], key)!),
             });
             foreach (var file in Objects(message["files"])) parts.Add(NormalizeFile(file, true));
+            foreach (var skill in Objects(message["skills"])) parts.Add(new OpenCodeSkillMessagePart(String(skill, "id")!, String(skill, "name") ?? String(skill, "id")!,
+                skill["mention"] is { } mention ? new(String(mention, "text") ?? "", (int)(Number(mention, "start") ?? 0), (int)(Number(mention, "end") ?? 0)) : null));
         }
         var content = Objects(message["content"]).ToArray();
         var retries = Objects(message["experimental"]?["retryHistory"]).ToArray();

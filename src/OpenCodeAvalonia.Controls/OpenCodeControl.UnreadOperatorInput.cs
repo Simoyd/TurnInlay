@@ -430,7 +430,7 @@ public partial class OpenCodeControl
         }
 
         var textParts = message.Parts.OfType<OpenCodeTextMessagePart>().ToArray();
-        return message.Parts.OfType<OpenCodeFileMessagePart>().Any()
+        return message.Parts.Any(part => part is OpenCodeFileMessagePart or OpenCodeSkillMessagePart)
             || (textParts.Any(part => !string.IsNullOrWhiteSpace(part.Text))
                 && textParts.All(part => !part.IsSynthetic && !part.IsCompactionContinue && !part.IsCompactionReplay));
     }

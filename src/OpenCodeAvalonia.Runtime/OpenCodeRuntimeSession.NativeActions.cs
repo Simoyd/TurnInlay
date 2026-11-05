@@ -19,7 +19,8 @@ public sealed partial class OpenCodeRuntimeSession
             var effectiveDefault = await RequestAsync(HttpMethod.Get, LocationPath("/api/model/default", directory), null, cancellationToken).ConfigureAwait(false);
             var agents = await RequestAsync(HttpMethod.Get, LocationPath("/api/agent", directory), null, cancellationToken).ConfigureAwait(false);
             var commands = await RequestAsync(HttpMethod.Get, LocationPath("/api/command", directory), null, cancellationToken).ConfigureAwait(false);
-            foreach (var response in new[] { providers, models, effectiveDefault, agents, commands }) EnsureLocation(response["location"], directory);
+            var skills = await RequestAsync(HttpMethod.Get, LocationPath("/api/skill", directory), null, cancellationToken).ConfigureAwait(false);
+            foreach (var response in new[] { providers, models, effectiveDefault, agents, commands, skills }) EnsureLocation(response["location"], directory);
             var names = ReadUniqueCatalog(providers["data"], "id").ToDictionary(p => String(p, "id")!, p => String(p, "name"));
             var nativeModels = ReadUniqueCatalog(models["data"], "providerID", "id");
             foreach (var model in nativeModels)
@@ -44,7 +45,8 @@ public sealed partial class OpenCodeRuntimeSession
             {
                 if (_disposed || !string.Equals(directory, _directory, StringComparison.Ordinal)) return;
                 _bootstrap = new(OpenCodeRuntimeRouteSupport.Supported, OpenCodeRuntimeRouteSupport.Supported,
-                    OpenCodeRuntimeRouteSupport.Supported, options, Model(effectiveDefault["data"]), agentOptions, commandOptions);
+                    OpenCodeRuntimeRouteSupport.Supported, options, Model(effectiveDefault["data"]), agentOptions, commandOptions)
+                { Skills = ReadUniqueCatalog(skills["data"], "id").Select(skill => new OpenCodeSkillOption(String(skill, "id")!, String(skill, "name")!, String(skill, "description"))).ToArray() };
                 if (_initialized && _baselineEvents is null) PublishState();
             }
             Notify(OpenCodeSessionChangeKind.Capabilities);
@@ -98,21 +100,42 @@ public sealed partial class OpenCodeRuntimeSession
         Notify(OpenCodeSessionChangeKind.Capabilities);
     }
 
-    private static JsonObject PromptBody(OpenCodePromptSubmission submission)
+    private JsonObject PromptBody(OpenCodePromptSubmission submission)
     {
         var body = new JsonObject { ["text"] = submission.Text };
         var files = new JsonArray();
-        foreach (var file in submission.Parts.OfType<OpenCodePromptFilePart>()) files.Add(PromptFile(file.Url, file.FileName));
-        foreach (var file in submission.Attachments) files.Add(PromptFile(file.Url, file.FileName));
+        foreach (var file in submission.Parts.OfType<OpenCodePromptFilePart>().Concat(submission.Attachments.Select(OpenCodeEditablePrompts.File)))
+        {
+            if (file.IsHostLocal && !file.Url.StartsWith("data:", StringComparison.OrdinalIgnoreCase) && AcquisitionKind != OpenCodeRuntimeAcquisitionKind.BuiltInCurrentRid)
+                throw new NotSupportedException("A host-local directory cannot be sent to a different filesystem. Choose a server directory mention instead.");
+            var value = PromptFile(file.Url, file.FileName);
+            if (file.Description is not null) value["description"] = file.Description;
+            if (file.Mention is { } mention) value["mention"] = NativeMention(mention);
+            // Host-local provenance is meaningful only to a server in the same filesystem namespace.
+            if (file.SourceUri is not null && (!file.IsHostLocal || AcquisitionKind == OpenCodeRuntimeAcquisitionKind.BuiltInCurrentRid))
+                value["source"] = new JsonObject { ["type"] = "uri", ["uri"] = file.SourceUri };
+            files.Add(value);
+        }
         if (files.Count > 0) body["files"] = files;
         var agents = new JsonArray();
-        foreach (var agent in submission.Parts.OfType<OpenCodePromptAgentMentionPart>()) agents.Add(new JsonObject
+        foreach (var agent in submission.Parts.OfType<OpenCodePromptAgentMentionPart>())
         {
-            ["name"] = agent.AgentName, ["mention"] = new JsonObject { ["start"] = agent.Start, ["end"] = agent.End, ["text"] = agent.SourceText },
-        });
+            var value = new JsonObject { ["name"] = agent.AgentName };
+            if (agent.Mention is { } mention) value["mention"] = NativeMention(mention);
+            agents.Add(value);
+        }
         if (agents.Count > 0) body["agents"] = agents;
+        var skills = new JsonArray();
+        foreach (var skill in submission.Parts.OfType<OpenCodePromptSkillPart>())
+        {
+            var value = new JsonObject { ["id"] = skill.Id };
+            if (skill.Mention is { } mention) value["mention"] = NativeMention(mention);
+            skills.Add(value);
+        }
+        if (skills.Count > 0) body["skills"] = skills;
         return body;
     }
+    private static JsonObject NativeMention(OpenCodePromptMention mention) => new() { ["start"] = mention.Start, ["end"] = mention.End, ["text"] = mention.Text };
     private static JsonObject PromptFile(string uri, string? name)
     {
         var result = new JsonObject { ["uri"] = uri };
@@ -160,12 +183,27 @@ public sealed partial class OpenCodeRuntimeSession
         {
             if (invocation.Kind is OpenCodeRuntimeActionKind.Share or OpenCodeRuntimeActionKind.Unshare)
                 throw new NotSupportedException("Native OpenCode has no session sharing route.");
-            if (invocation.Kind is OpenCodeRuntimeActionKind.Undo or OpenCodeRuntimeActionKind.Fork
-                && invocation.SourceMessageId is { } sourceId
-                && !Messages.Any(message => message.Id == sourceId && message.Role == OpenCodeMessageRole.User))
-                throw new ArgumentException("The action source must be a current user message.", nameof(invocation));
             if (SessionId.Length == 0) throw new InvalidOperationException("No active session for this action.");
-            if (_native.Running && invocation.Kind != OpenCodeRuntimeActionKind.Compact) throw new InvalidOperationException("Stop the active execution first.");
+            if (invocation.SourceSessionId is { } expectedSession && expectedSession != SessionId)
+                throw new InvalidOperationException("The originating session is no longer active.");
+            if (_native.Running && invocation.Kind is not (OpenCodeRuntimeActionKind.Compact or OpenCodeRuntimeActionKind.Undo)) throw new InvalidOperationException("Stop the active execution first.");
+            JsonObject? sourceMessage = null;
+            OpenCodeEditablePrompt? restored = null;
+            string? warning = null;
+            if (invocation.Kind is OpenCodeRuntimeActionKind.Undo or OpenCodeRuntimeActionKind.Fork
+                && (invocation.Kind == OpenCodeRuntimeActionKind.Undo || invocation.SourceMessageId is not null))
+            {
+                lock (_sync)
+                {
+                    var id = invocation.SourceMessageId ?? DeliveredActionSources().LastOrDefault();
+                    sourceMessage = id is null ? null : FindDeliveredActionSource(id);
+                    if (sourceMessage is null) throw new InvalidOperationException("The retained delivered user message is no longer available.");
+                    sourceMessage = Copy(sourceMessage);
+                }
+                (restored, warning) = await RestoreNativePromptAsync(sourceMessage, invocation.Kind == OpenCodeRuntimeActionKind.Undo, token).ConfigureAwait(false);
+                lock (_sync) if (FindDeliveredActionSource(String(sourceMessage, "id")!) is null)
+                    throw new InvalidOperationException("The action source was retired during restoration.");
+            }
             switch (invocation.Kind)
             {
                 case OpenCodeRuntimeActionKind.Compact:
@@ -173,10 +211,14 @@ public sealed partial class OpenCodeRuntimeSession
                     await _events!.DrainAsync(token).ConfigureAwait(false);
                     break;
                 case OpenCodeRuntimeActionKind.Undo:
-                    var source = invocation.SourceMessageId ?? Messages.LastOrDefault(m => m.Role == OpenCodeMessageRole.User)?.Id
-                        ?? throw new InvalidOperationException("No user message to revert.");
+                    var source = String(sourceMessage, "id")!;
+                    await RequestAsync(HttpMethod.Post, SessionPath("/interrupt"), null, token).ConfigureAwait(false);
+                    await RequestAsync(HttpMethod.Post, "/api/experimental/session/" + Uri.EscapeDataString(SessionId) + "/wait", null, token).ConfigureAwait(false);
+                    await _events!.DrainAsync(token).ConfigureAwait(false);
+                    lock (_sync) if (FindDeliveredActionSource(source) is null) throw new InvalidOperationException("The undo source is no longer available.");
                     await RequestAsync(HttpMethod.Post, SessionPath("/revert/stage"), new { messageID = source, files = true }, token).ConfigureAwait(false);
                     await _events!.DrainAsync(token).ConfigureAwait(false);
+                    result = new(invocation.Kind, "Revert staged") { RestoredPrompt = restored, Warning = warning };
                     break;
                 case OpenCodeRuntimeActionKind.Redo:
                     if (_native.RevertMessageId is null) throw new InvalidOperationException("No staged revert to restore.");
@@ -191,7 +233,7 @@ public sealed partial class OpenCodeRuntimeSession
                         || String(forkData["fork"], "sessionID") != SessionId)
                         throw new InvalidDataException("Native fork response does not identify a new fork of the source session.");
                     _ = ReadDirectory(forkData["location"]);
-                    result = new(invocation.Kind, "Session forked") { SessionReference = CatalogItem(forkData).Reference };
+                    result = new(invocation.Kind, "Session forked") { SessionReference = CatalogItem(forkData).Reference, RestoredPrompt = restored };
                     break;
             }
             result ??= new(invocation.Kind, invocation.Kind == OpenCodeRuntimeActionKind.Compact ? "Compaction admitted" : "Session updated");

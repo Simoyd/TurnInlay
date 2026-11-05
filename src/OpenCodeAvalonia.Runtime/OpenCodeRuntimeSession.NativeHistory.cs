@@ -54,6 +54,9 @@ public sealed partial class OpenCodeRuntimeSession
         _selectedNative = null;
         _selectedEvents = null;
         SelectedCompactionRegion = OpenCodeCompactionRegionBody.Empty;
+        var sources = DeliveredActionSources();
+        Capabilities = Capabilities with { RuntimeActions = Capabilities.RuntimeActions.Select(action => action.Kind is OpenCodeRuntimeActionKind.Undo or OpenCodeRuntimeActionKind.Fork
+            ? action with { SupportedSourceMessageIds = sources } : action).ToArray() };
         PublishChildTasks();
     }
 
@@ -124,6 +127,7 @@ public sealed partial class OpenCodeRuntimeSession
                 foreach (var envelope in _selectedEvents!) ApplyToSelected(envelope);
                 _selectedEvents = null;
                 PublishSelectedBody(descriptor);
+                PublishState();
             }
             await RefreshChildTasksAsync(generation, cancellation.Token).ConfigureAwait(false);
         }
@@ -206,8 +210,7 @@ public sealed partial class OpenCodeRuntimeSession
     private void PublishSelectedBody(OpenCodeCompactionRegionDescriptor descriptor)
     {
         var pending = _native.ProjectPendingInputs().ToDictionary(input => input.Id, StringComparer.Ordinal);
-        // Historical content is copy-only; its terminal failure never authorizes retrying
-        // the active session's last prompt or another archived turn.
+        // Historical failure never authorizes retrying the active session's last prompt.
         var messages = _selectedNative!.ProjectMessages().Select(message => message with
         {
             AvailableActions = message.AvailableActions & OpenCodeMessageActionAvailability.Copy,

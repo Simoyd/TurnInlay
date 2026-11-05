@@ -195,7 +195,6 @@ public partial class OpenCodeControl
         }
 
         _workspaceOperationInProgress = true;
-        var draft = GetDraftText();
         try
         {
             CancelAutomaticStartup();
@@ -212,7 +211,6 @@ public partial class OpenCodeControl
                     };
                 }
 
-                SetDraftText(draft);
                 _workspaceEditorOpen = false;
                 SetWorkspaceMenuStatus("Workspace switched. Starting OpenCode...");
                 _workspaceOperationInProgress = false;
@@ -225,7 +223,6 @@ public partial class OpenCodeControl
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
                 _workspaceOperationInProgress = false;
-                SetDraftText(draft);
                 ApplyPropertyState();
             });
             throw;

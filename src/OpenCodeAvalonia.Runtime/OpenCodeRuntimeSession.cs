@@ -357,7 +357,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
         var type = String(envelope, "type")!;
         // The catalog lane may still contain old-location notifications after a move.
         if (!_directories.AreEquivalent(ReadDirectory(envelope["location"]), _directory)) return;
-        if (type is "provider.updated" or "model.updated" or "agent.updated" or "command.updated")
+        if (type is "provider.updated" or "model.updated" or "agent.updated" or "command.updated" or "skill.updated")
             await LoadCatalogAsync(cancellationToken).ConfigureAwait(false);
         if (type is "session.created" or "session.deleted" or "session.renamed" or "session.archived" or "session.unarchived")
         {
@@ -508,11 +508,11 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
             _ => PendingInputs.Count > 0 ? "Ready — pending inputs are parked" : LastError is not null ? "Ready — last execution failed" : "Ready",
         };
         var selected = _bootstrap.Models.FirstOrDefault(m => m.ProviderId == _model?.ProviderId && m.ModelId == _model?.ModelId);
-        var sources = Messages.Where(m => m.Role == OpenCodeMessageRole.User).Select(m => m.Id).ToArray();
+        var sources = DeliveredActionSources();
         var actions = new[] { OpenCodeRuntimeActionKind.Compact, OpenCodeRuntimeActionKind.Undo, OpenCodeRuntimeActionKind.Redo, OpenCodeRuntimeActionKind.Fork }
             .Select(kind => new OpenCodeRuntimeActionOption(kind, kind.ToString())
             {
-                DisabledReason = SessionId.Length == 0 ? "No active session" : _native.Running && kind != OpenCodeRuntimeActionKind.Compact ? "Session is running"
+                DisabledReason = SessionId.Length == 0 ? "No active session" : _native.Running && kind is not (OpenCodeRuntimeActionKind.Compact or OpenCodeRuntimeActionKind.Undo) ? "Session is running"
                     : kind == OpenCodeRuntimeActionKind.Redo && _native.RevertMessageId is null ? "No staged revert" : null,
                 SupportedSourceMessageIds = kind is OpenCodeRuntimeActionKind.Undo or OpenCodeRuntimeActionKind.Fork ? sources : [],
             }).ToArray();
@@ -529,7 +529,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
             CompactionRecallRouteState = OpenCodeRuntimeRouteSupport.Supported, StagedContextRouteState = OpenCodeRuntimeRouteSupport.Supported,
             VisibleContextHistoryRouteState = OpenCodeRuntimeRouteSupport.Supported, TaskProgressRouteState = OpenCodeRuntimeRouteSupport.Supported,
             AvailableModels = _bootstrap.Models, CurrentModel = _model, CurrentVariant = _model?.Variant, AvailableVariants = selected?.Variants ?? [],
-            AvailableAgents = _bootstrap.Agents, CurrentAgent = _agent, AvailableCommands = _bootstrap.Commands, RuntimeActions = actions,
+            AvailableAgents = _bootstrap.Agents, CurrentAgent = _agent, AvailableCommands = _bootstrap.Commands, AvailableSkills = _bootstrap.Skills, RuntimeActions = actions,
         };
     }
 
@@ -629,12 +629,11 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
         JsonObject prompt;
         lock (_sync) prompt = Copy(_native.OrderedMessages().LastOrDefault(m => String(m, "type") == "user") ?? throw new InvalidOperationException("No user turn to retry."));
         var id = String(prompt, "id")!;
+        var (restored, _) = await RestoreNativePromptAsync(prompt, false, token).ConfigureAwait(false);
         await RequestAsync(HttpMethod.Post, SessionPath("/revert/stage"), new { messageID = id, files = true }, token).ConfigureAwait(false);
-        var body = new JsonObject { ["id"] = CreateId("msg_"), ["text"] = String(prompt, "text") ?? "", ["delivery"] = "steer" };
-        var files = new JsonArray();
-        foreach (var file in Objects(prompt["files"])) files.Add(PromptFile($"data:{String(file, "mime")};base64,{String(file, "data")}", String(file, "name")));
-        if (files.Count > 0) body["files"] = files;
-        if (prompt["agents"] is { } agents) body["agents"] = agents.DeepClone();
+        var body = PromptBody(new(restored.Text, []) { Parts = restored.Parts });
+        body["id"] = CreateId("msg_");
+        body["delivery"] = "steer";
         await CommitContextRequestAsync(HttpMethod.Post, SessionPath("/prompt"), body, token).ConfigureAwait(false);
         await _events!.DrainAsync(token).ConfigureAwait(false);
     }, cancellationToken);

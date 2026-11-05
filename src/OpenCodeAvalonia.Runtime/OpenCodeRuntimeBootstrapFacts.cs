@@ -11,6 +11,7 @@ internal sealed record OpenCodeRuntimeBootstrapFacts(
     IReadOnlyList<OpenCodeAgentOption> Agents,
     IReadOnlyList<OpenCodeCommandOption> Commands)
 {
+    public IReadOnlyList<OpenCodeSkillOption> Skills { get; init; } = Array.Empty<OpenCodeSkillOption>();
     public bool HasUnknownRouteState => ProviderRouteState == OpenCodeRuntimeRouteSupport.Unknown
                                         || AgentRouteState == OpenCodeRuntimeRouteSupport.Unknown
                                         || CommandRouteState == OpenCodeRuntimeRouteSupport.Unknown;

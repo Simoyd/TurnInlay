@@ -893,9 +893,16 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
 
     public OpenCodeMessageViewItem? GetMessage(string? messageId)
     {
-        return messageId is not null && _messagesById.TryGetValue(messageId, out var message)
-            ? message
-            : null;
+        return messageId is null ? null : EnumeratePresentedMessages(Messages).FirstOrDefault(message => message.Id == messageId);
+    }
+
+    private static IEnumerable<OpenCodeMessageViewItem> EnumeratePresentedMessages(IEnumerable<OpenCodeMessageViewItem> messages)
+    {
+        foreach (var message in messages)
+        {
+            yield return message;
+            foreach (var nested in EnumeratePresentedMessages(message.Blocks.SelectMany(EnumerateNestedMessages))) yield return nested;
+        }
     }
 
     public OpenCodeQuestionResponse? BuildQuestionResponse()
@@ -2387,7 +2394,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     {
         var forkSourceIds = GetRuntimeActionSourceMessageIds(session, OpenCodeRuntimeActionKind.Fork);
         var revertSourceIds = GetRuntimeActionSourceMessageIds(session, OpenCodeRuntimeActionKind.Undo);
-        foreach (var message in Messages)
+        foreach (var message in EnumeratePresentedMessages(Messages))
         {
             message.SetRuntimeSourceActions(forkSourceIds.Contains(message.Id), revertSourceIds.Contains(message.Id));
         }

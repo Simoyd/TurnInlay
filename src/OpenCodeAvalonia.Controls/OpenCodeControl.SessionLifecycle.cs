@@ -135,12 +135,10 @@ public partial class OpenCodeControl
             _session = null;
         }
 
-        _composerTextBox.Text = string.Empty;
-        ClearComposerAttachments();
+        // Reset retires the session, not the host-owned unfinished prompt. Explicit submission/new clears it.
         ClearComposerSuggestions();
         CloseCommandPalette();
-        ClearPromptHistory();
-        _selectedFileMentions.Clear();
+        ResetPromptHistoryNavigation();
         ResetTranscriptInteractionState();
         ResetUnreadOperatorInputObservation();
         _viewModel.ClearApprovalHistoryRecords();

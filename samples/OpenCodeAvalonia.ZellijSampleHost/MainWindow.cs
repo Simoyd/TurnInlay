@@ -178,9 +178,11 @@ public sealed class MainWindow : Window
 
     private sealed record ShellStateSaveResult(bool Success, string? Fingerprint, bool AttemptedWrite, Exception? Error);
 
-    private sealed class PromptDraftPersistenceState(string? observedDraft, DateTimeOffset observedAt)
+    private IReadOnlyList<OpenCodeEditablePrompt> _promptHistory = Array.Empty<OpenCodeEditablePrompt>();
+
+    private sealed class PromptDraftPersistenceState(OpenCodeEditablePrompt? observedDraft, DateTimeOffset observedAt)
     {
-        public string? LastObservedDraft { get; set; } = observedDraft;
+        public OpenCodeEditablePrompt? LastObservedDraft { get; set; } = observedDraft;
 
         public DateTimeOffset? FirstUnsavedAt { get; set; }
 
@@ -973,6 +975,12 @@ public sealed class MainWindow : Window
             target,
             isForkRequest ? "fork session navigation pane added" : "session navigation pane added",
             allowControlledSubagentNavigation: !isForkRequest);
+        if (isForkRequest && request.DraftSeed is { } seed)
+        {
+            pane.Control.SetDraft(seed);
+            SetPromptDraftSnapshot(pane, seed);
+            MarkShellStateDirty("fork prompt seed", ShellStateSaveUrgency.Immediate);
+        }
         _statusText = $"Opened {target.DisplayTitle} in {pane.Title}.";
     }
 
@@ -6032,7 +6040,6 @@ public sealed class MainWindow : Window
 
         try
         {
-            var draftBeforeStartup = pane.Control.GetDraftText();
             cancellationToken.ThrowIfCancellationRequested();
             if (TryFindPaneOwner(pane, out var catalogOwnerTab) && NeedsFreshModelCatalogResolution(pane))
             {
@@ -6071,7 +6078,6 @@ public sealed class MainWindow : Window
             ClearPaneStartupFailure(pane);
             pane.HasRaisedError = false;
             pane.LastRaisedErrorMessage = null;
-            ApplyRestoredPromptDraftAfterStartup(pane, draftBeforeStartup);
             TrackPaneSessionIdentity(pane);
             MarkShellStateDirty($"pane started {pane.Id}", ShellStateSaveUrgency.Immediate);
             _statusText = FormatStatusWithWorkspaceWarning(
@@ -7387,7 +7393,6 @@ public sealed class MainWindow : Window
         var previousStartupErrorDetails = pane.LastStartupErrorDetails;
         var previousHasRecordedUserPrompt = pane.HasRecordedUserPrompt;
         var wasStarted = pane.IsStarted;
-        var draft = pane.Control.GetDraftText();
         bool IsCurrentStartedWorkspaceSwitch()
         {
             return TryGetCurrentPaneOperation(ownerTabId, paneId, operationGeneration, out var currentOwnerTab, out var currentPane)
@@ -7430,7 +7435,6 @@ public sealed class MainWindow : Window
                     pane.StartupFailureKind = previousStartupFailureKind;
                     pane.LastStartupErrorDetails = previousStartupErrorDetails;
                     pane.HasRecordedUserPrompt = previousHasRecordedUserPrompt;
-                    pane.Control.SetDraftText(draft);
                     _statusText = $"Failed to switch {pane.Title} workspace: reset failed and the existing started pane was kept. {ex.Message}";
                     return false;
                 }
@@ -7489,7 +7493,6 @@ public sealed class MainWindow : Window
             pane.IsStarted = true;
             ClearPaneStartupFailure(pane);
             pane.HasRecordedUserPrompt = false;
-            pane.Control.SetDraftText(draft);
             TrackPaneSessionIdentity(pane);
             _statusText = FormatStatusWithWorkspaceWarning($"Switched {pane.Title} to workspace '{normalizedWorkspace.DisplayLabel}'.", pathWarning);
             MarkShellStateDirty($"pane workspace changed {pane.Id}", ShellStateSaveUrgency.Immediate);
@@ -7506,7 +7509,6 @@ public sealed class MainWindow : Window
             pane.IsStarted = false;
             MarkPaneRuntimeStartupFailed(pane, ex);
             pane.HasRecordedUserPrompt = false;
-            pane.Control.SetDraftText(draft);
             _statusText = HasExternalRuntimeStartupFailed(pane)
                 ? $"Failed to switch {pane.Title} workspace. The pane is off on attempted workspace '{normalizedWorkspace.DisplayLabel}'; check the external OpenCode server endpoint/path, then try startup again. {ex.Message}"
                 : $"Failed to switch {pane.Title} workspace. The pane is off on attempted workspace '{normalizedWorkspace.DisplayLabel}'; restart the app or use a host-level runtime reset before trying built-in sidecar startup again. {ex.Message}";
@@ -8720,6 +8722,15 @@ public sealed class MainWindow : Window
 
     private void WirePaneControl(ZellijSamplePane pane)
     {
+        pane.Control.SetPromptHistory(_promptHistory);
+        pane.Control.PromptHistoryChanged += (_, _) =>
+        {
+            if (!IsPromptDraftPersistenceEligible(pane)) return;
+            _promptHistory = pane.Control.GetPromptHistory();
+            foreach (var other in _tabs.SelectMany(tab => tab.Panes).Where(other => !ReferenceEquals(other, pane) && IsPromptDraftPersistenceEligible(other)))
+                other.Control.SetPromptHistory(_promptHistory);
+            MarkShellStateDirty("submitted prompt history", ShellStateSaveUrgency.Immediate);
+        };
         ConfigurePanePersistence(pane);
         DragDrop.SetAllowDrop(pane.Control, true);
         pane.Control.AddHandler(DragDrop.DragOverEvent, (_, e) => OnPaneDragOver(pane, e), RoutingStrategies.Bubble);
@@ -9430,6 +9441,7 @@ public sealed class MainWindow : Window
 
     private List<ZellijSampleTab> CreateTabs(ZellijSampleShellState state, string fallbackWorkspacePath)
     {
+        _promptHistory = state.PromptHistory;
         var tabs = new List<ZellijSampleTab>();
         foreach (var tabState in state.Tabs)
         {
@@ -9460,12 +9472,11 @@ public sealed class MainWindow : Window
                     RestoredSessionBinding = paneState.SessionBinding,
                 };
 
-                var restoredPromptDraft = NormalizePromptDraftText(paneState.PromptDraftText);
+                var restoredPromptDraft = NormalizePromptDraft(paneState.PromptDraft);
                 if (restoredPromptDraft is not null && !IsMonitorChildPane(pane))
                 {
-                    pane.RestoredPromptDraftText = restoredPromptDraft;
-                    pane.PromptDraftText = restoredPromptDraft;
-                    pane.Control.SetDraftText(restoredPromptDraft);
+                    pane.PromptDraft = restoredPromptDraft;
+                    pane.Control.SetDraft(restoredPromptDraft);
                 }
 
                 if (subagentPanelsMode != ZellijSampleSubagentPanelsMode.Off)
@@ -9625,14 +9636,14 @@ public sealed class MainWindow : Window
                         SubagentSlotIndex = pane.IsSubagentSlot ? pane.SubagentSlotIndex : null,
                         SubagentSessionReference = pane.IsSubagentSlot ? pane.SubagentSessionReference : null,
                         SubagentActivationOrdinal = pane.IsSubagentSlot ? pane.SubagentActivationOrdinal : null,
-                        PromptDraftText = IsPromptDraftPersistenceEligible(pane) ? pane.PromptDraftText : null,
+                        PromptDraft = IsPromptDraftPersistenceEligible(pane) ? pane.PromptDraft : null,
                     };
                 }).ToArray())
             {
                 WorkspaceDefaultModel = tab.WorkspaceDefaultModel,
                 WorkspaceTarget = tab.Workspace.ToState(),
                 WorkspaceIconId = ZellijWorkspaceIconCatalog.NormalizeIconId(tab.WorkspaceIconId),
-            }).ToArray());
+            }).ToArray()) { PromptHistory = _promptHistory };
     }
 
     private bool IsTransientAllActiveSubagentSlot(ZellijSamplePane pane)
@@ -9877,16 +9888,16 @@ public sealed class MainWindow : Window
 
             eligible++;
             livePaneIds.Add(pane.Id);
-            var liveDraft = NormalizePromptDraftText(pane.Control.GetDraftText());
+            var liveDraft = NormalizePromptDraft(pane.Control.GetDraft());
             var state = GetPromptDraftPersistenceState(pane.Id, liveDraft, now);
-            if (!string.Equals(state.LastObservedDraft, liveDraft, StringComparison.Ordinal))
+            if (!OpenCodeEditablePrompts.Equal(state.LastObservedDraft, liveDraft))
             {
                 state.LastObservedDraft = liveDraft;
                 state.LastChangedAt = now;
                 state.FirstUnsavedAt ??= now;
             }
 
-            if (string.Equals(pane.PromptDraftText, liveDraft, StringComparison.Ordinal))
+            if (OpenCodeEditablePrompts.Equal(pane.PromptDraft, liveDraft))
             {
                 state.FirstUnsavedAt = null;
                 continue;
@@ -9921,7 +9932,7 @@ public sealed class MainWindow : Window
         return changed;
     }
 
-    private PromptDraftPersistenceState GetPromptDraftPersistenceState(string paneId, string? liveDraft, DateTimeOffset now)
+    private PromptDraftPersistenceState GetPromptDraftPersistenceState(string paneId, OpenCodeEditablePrompt? liveDraft, DateTimeOffset now)
     {
         if (_promptDraftPersistenceStates.TryGetValue(paneId, out var state))
         {
@@ -9948,31 +9959,28 @@ public sealed class MainWindow : Window
         return removed;
     }
 
-    private bool SetPromptDraftSnapshot(ZellijSamplePane pane, string? draft)
+    private bool SetPromptDraftSnapshot(ZellijSamplePane pane, OpenCodeEditablePrompt? draft)
     {
-        draft = NormalizePromptDraftText(draft);
-        if (string.Equals(pane.PromptDraftText, draft, StringComparison.Ordinal)
-            && string.Equals(pane.RestoredPromptDraftText, draft, StringComparison.Ordinal))
+        draft = NormalizePromptDraft(draft);
+        if (OpenCodeEditablePrompts.Equal(pane.PromptDraft, draft))
         {
             return false;
         }
 
-        pane.PromptDraftText = draft;
-        pane.RestoredPromptDraftText = draft;
+        pane.PromptDraft = draft;
         return true;
     }
 
     private void ClearPromptDraftSnapshot(ZellijSamplePane pane)
     {
-        pane.PromptDraftText = null;
-        pane.RestoredPromptDraftText = null;
+        pane.PromptDraft = null;
         _promptDraftPersistenceStates.Remove(pane.Id);
     }
 
     private bool SyncPromptDraftAfterSubmittedPrompt(ZellijSamplePane pane)
     {
         var liveDraft = IsPromptDraftPersistenceEligible(pane)
-            ? NormalizePromptDraftText(pane.Control.GetDraftText())
+            ? NormalizePromptDraft(pane.Control.GetDraft())
             : null;
         var changed = SetPromptDraftSnapshot(pane, liveDraft);
         var now = PromptDraftClockForTesting();
@@ -9980,28 +9988,9 @@ public sealed class MainWindow : Window
         return changed;
     }
 
-    private void ApplyRestoredPromptDraftAfterStartup(ZellijSamplePane pane, string? fallbackDraft = null)
+    private static OpenCodeEditablePrompt? NormalizePromptDraft(OpenCodeEditablePrompt? value)
     {
-        if (!IsPromptDraftPersistenceEligible(pane))
-        {
-            ClearPromptDraftSnapshot(pane);
-            return;
-        }
-
-        var draft = NormalizePromptDraftText(fallbackDraft) ?? NormalizePromptDraftText(pane.RestoredPromptDraftText);
-        if (draft is null)
-        {
-            return;
-        }
-
-        pane.Control.SetDraftText(draft);
-        SetPromptDraftSnapshot(pane, draft);
-        _promptDraftPersistenceStates[pane.Id] = new PromptDraftPersistenceState(draft, PromptDraftClockForTesting());
-    }
-
-    private static string? NormalizePromptDraftText(string? value)
-    {
-        return value is { Length: > 0 } ? value : null;
+        return value is { HasContent: true } ? value : null;
     }
 
     private bool IsPromptDraftPersistenceEligible(ZellijSamplePane pane)

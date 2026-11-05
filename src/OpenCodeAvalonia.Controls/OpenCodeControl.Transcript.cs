@@ -1253,17 +1253,13 @@ public partial class OpenCodeControl
             await ExecuteRuntimeActionAsync(new OpenCodeRuntimeActionInvocation(action)
             {
                 SourceMessageId = messageId,
+                SourceSessionId = _activeSession?.SessionId,
             }).ConfigureAwait(false);
         });
     }
 
     private void OnCopyCodeBlockClick(object? sender, RoutedEventArgs e)
     {
-        if (IsHistoricalCompactionActionSource(sender))
-        {
-            return;
-        }
-
         RunUiAction(async () =>
         {
             if (sender is not Button button || button.CommandParameter is not OpenCodeTextBlockViewItem block || !block.CanCopyCode)
@@ -1282,12 +1278,6 @@ public partial class OpenCodeControl
 
     private void OnCopyTextBlockClick(object? sender, RoutedEventArgs e)
     {
-        if (IsHistoricalCompactionActionSource(sender)
-            && sender is not Button { CommandParameter: OpenCodeGeneratedContextViewItem { BackgroundResult: not null } })
-        {
-            return;
-        }
-
         RunUiAction(async () =>
         {
             if (sender is not Button button)
@@ -1323,11 +1313,6 @@ public partial class OpenCodeControl
 
     private void OnCopyToolFieldClick(object? sender, RoutedEventArgs e)
     {
-        if (IsHistoricalCompactionActionSource(sender))
-        {
-            return;
-        }
-
         RunUiAction(async () =>
         {
             if (sender is not Button button
@@ -1348,11 +1333,6 @@ public partial class OpenCodeControl
 
     private void OnOpenExternalClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        if (IsHistoricalCompactionActionSource(sender))
-        {
-            return;
-        }
-
         RunUiAction(async () =>
         {
             if (sender is Button { CommandParameter: OpenCodeExternalTargetViewItem { RetainedFile: not null, CanActivate: true } target })
@@ -1371,11 +1351,6 @@ public partial class OpenCodeControl
 
     private void OnRichProseLinkOpenRequested(object? sender, OpenCodeRichProseLinkRequestedEventArgs e)
     {
-        if (IsHistoricalCompactionActionSource(sender))
-        {
-            return;
-        }
-
         RunUiAction(async () =>
         {
             if (!TryCreateExternalRequest(e.Target, out var request, out var messageId))
@@ -1389,11 +1364,6 @@ public partial class OpenCodeControl
 
     private void OnRichProseLinkContextMenuOpened(object? sender, EventArgs e)
     {
-        if (IsHistoricalCompactionActionSource(sender))
-        {
-            return;
-        }
-
         if (sender is SelectableRichProseText richText)
         {
             CloseTranscriptContextMenusExcept(richText.ContextMenu);
@@ -1402,11 +1372,6 @@ public partial class OpenCodeControl
 
     private void OnRichProseLinkCopyRequested(object? sender, OpenCodeRichProseLinkCopyRequestedEventArgs e)
     {
-        if (IsHistoricalCompactionActionSource(sender))
-        {
-            return;
-        }
-
         RunUiAction(async () =>
         {
             if (string.IsNullOrWhiteSpace(e.Text) || string.IsNullOrWhiteSpace(e.MessageId))

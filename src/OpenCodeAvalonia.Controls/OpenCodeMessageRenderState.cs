@@ -168,7 +168,7 @@ internal sealed class OpenCodeMessageRenderState
                     restoreTranscriptDetailExpansionOverride,
                     useTightTrailingSpacing: index == hiddenMessages.Count - 1))
                 .ToArray();
-            var working = new OpenCodeWorkingSpanViewItem(OpenCodeTranscriptProjectionKeys.CreateWorkingExpansionKey(message.Id), workingMessages);
+            var working = new OpenCodeWorkingSpanViewItem(OpenCodeTranscriptProjectionKeys.CreateWorkingExpansionKey(message.Id), workingMessages, workingPart?.DisplayText ?? "Working");
             restoreTranscriptDetailExpansionOverride(working);
             return new OpenCodeMessageRenderState(
                 fingerprint,
@@ -204,7 +204,7 @@ internal sealed class OpenCodeMessageRenderState
                 options.ShowCompactionRecall,
                 nestedMessages => CreateNestedMessageViewItems(
                     nestedMessages,
-                    options with { AllowGranularActions = false },
+                    options,
                     getMarkdownParseResult,
                     restoreToolExpansionOverride,
                     restoreTranscriptDetailExpansionOverride,
@@ -307,6 +307,14 @@ internal sealed class OpenCodeMessageRenderState
         {
             switch (part)
             {
+                case OpenCodeSkillMessagePart { Mention: null } skill:
+                    FlushPendingTextParts();
+                    var skillLabel = "Skill: " + skill.Name;
+                    var skillText = OpenCodeTextBlockViewItem.CreateParagraph(message.Id, skillLabel);
+                    textBlocks.Add(skillText);
+                    textSegments = textSegments.Append(skillLabel).ToArray();
+                    blocks.Add(OpenCodeTranscriptBlockViewItem.CreateText(message.Id, textBlockOrdinal++, [skillText], skillLabel));
+                    break;
                 case OpenCodeRetryMessagePart retry:
                     FlushPendingTextParts();
                     var retryState = retry.StartedAt is not null ? "started"
@@ -757,6 +765,9 @@ internal sealed class OpenCodeMessageRenderState
                 case OpenCodeRetryMessagePart retry:
                     hash.Add(retry);
                     break;
+                case OpenCodeSkillMessagePart skill:
+                    hash.Add(skill);
+                    break;
                 case OpenCodeTextMessagePart text:
                     hash.Add(1);
                     hash.Add(text.Text, StringComparer.Ordinal);
@@ -898,6 +909,7 @@ internal sealed class OpenCodeMessageRenderState
                     }
                     break;
                 case OpenCodeWorkingSpanMessagePart working:
+                    hash.Add(working.DisplayText, StringComparer.Ordinal);
                     hash.Add(7);
                     foreach (var hiddenMessage in working.Messages)
                     {

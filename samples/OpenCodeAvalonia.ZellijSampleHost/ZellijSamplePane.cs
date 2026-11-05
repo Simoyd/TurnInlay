@@ -112,9 +112,7 @@ public sealed class ZellijSamplePane
 
     public string? RestoredSessionId { get; set; }
 
-    public string? RestoredPromptDraftText { get; set; }
-
-    public string? PromptDraftText { get; set; }
+    public OpenCodeEditablePrompt? PromptDraft { get; set; }
 
     public int SubagentPanelsFixedRecentCount { get; set; }
 

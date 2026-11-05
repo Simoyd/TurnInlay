@@ -307,7 +307,11 @@ internal static class ZellijSampleShellStateStore
             TryReadOptionalString(root, "primaryWorkspaceId"),
             workspaceHeadersOnLeft,
             nextWorkspaceOrdinal,
-            tabs);
+            tabs)
+        {
+            PromptHistory = root.TryGetProperty("promptHistory", out var history)
+                ? (history.Deserialize<OpenCodeEditablePrompt[]>(ShellStateJsonOptions) ?? []).TakeLast(50).ToArray() : [],
+        };
     }
 
     private static bool TryReadPanes(JsonElement tabElement, out IReadOnlyList<ZellijSampleShellPaneState> panes)
@@ -346,7 +350,7 @@ internal static class ZellijSampleShellStateStore
                 SubagentSlotIndex = TryReadOptionalInt32(paneElement, "subagentSlotIndex"),
                 SubagentSessionReference = ReadSubagentSessionReference(paneElement),
                 SubagentActivationOrdinal = TryReadOptionalInt64(paneElement, "subagentActivationOrdinal"),
-                PromptDraftText = NormalizePromptDraftText(TryReadOptionalString(paneElement, "promptDraftText")),
+                PromptDraft = ReadPromptDraft(paneElement),
             });
         }
 
@@ -650,9 +654,12 @@ internal static class ZellijSampleShellStateStore
         return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
     }
 
-    private static string? NormalizePromptDraftText(string? value)
+    private static OpenCodeEditablePrompt? ReadPromptDraft(JsonElement pane)
     {
-        return value is { Length: > 0 } ? value : null;
+        if (pane.TryGetProperty("promptDraft", out var draft) && draft.ValueKind != JsonValueKind.Null)
+            return draft.Deserialize<OpenCodeEditablePrompt>(ShellStateJsonOptions);
+        // Preserve existing saved user text at the one load boundary; all writes use the structured shape.
+        return TryReadOptionalString(pane, "promptDraftText") is { Length: > 0 } text ? new(text, []) : null;
     }
 
     private static bool TryEnsureStateRoot(string shellStatePath, out string? error)

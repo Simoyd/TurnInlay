@@ -49,13 +49,15 @@ internal sealed class OpenCodeWorkingSpanViewItem : ViewModelBase, IOpenCodeExpa
     private bool _isExpanded;
     private bool _hasOperatorExpansionState;
 
-    public OpenCodeWorkingSpanViewItem(string expansionKey, IReadOnlyList<OpenCodeMessageViewItem> messages)
+    public OpenCodeWorkingSpanViewItem(string expansionKey, IReadOnlyList<OpenCodeMessageViewItem> messages, string displayText = "Working")
     {
         ExpansionKey = expansionKey;
         Messages = messages;
+        DisplayText = displayText;
     }
 
-    public string DisplayText => "Working";
+    public string DisplayText { get; }
+    public string AutomationName => $"{DisplayText} transcript details, {(IsExpanded ? "expanded" : "collapsed")}";
 
     public string ExpansionKey { get; }
 
@@ -71,6 +73,7 @@ internal sealed class OpenCodeWorkingSpanViewItem : ViewModelBase, IOpenCodeExpa
             if (SetField(ref _isExpanded, value))
             {
                 OnPropertyChanged(nameof(ToggleGlyph));
+                OnPropertyChanged(nameof(AutomationName));
             }
         }
     }
@@ -198,11 +201,7 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
             var source = OpenCodeControlViewModel.ProjectSemanticTranscriptRows(semanticRows)
                 .Select(static message => message with
                 {
-                    AvailableActions = message.Parts.Any(static part =>
-                        part is OpenCodeTextMessagePart { Text.Length: > 0 }
-                            or OpenCodeReasoningMessagePart { Text.Length: > 0 })
-                        ? OpenCodeMessageActionAvailability.Copy
-                        : OpenCodeMessageActionAvailability.None,
+                    AvailableActions = message.AvailableActions & ~OpenCodeMessageActionAvailability.Retry,
                 })
                 .ToArray();
             _messages = MessageFactory(source);

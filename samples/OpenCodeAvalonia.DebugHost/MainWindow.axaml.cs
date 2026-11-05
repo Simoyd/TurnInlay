@@ -49,6 +49,7 @@ public partial class MainWindow : Window
     private readonly Button _copyTaskTruthJsonButton;
     private readonly ListBox _debugLogList;
     private readonly Stack<string> _navigationBackStack = new();
+    private readonly Dictionary<string, OpenCodeEditablePrompt> _navigationDrafts = new(StringComparer.Ordinal);
     private DebugHostDiagnosticsServer? _diagnosticsServer;
     private string? _activeSessionId;
     private DebugControlStartupState _controlStartupState = DebugControlStartupState.Unstarted;
@@ -873,11 +874,11 @@ public partial class MainWindow : Window
         ControlSurface.SessionNavigationRequested += async (_, args) =>
         {
             AppendDebugEntry($"navigation requested: {args.Request.Direction} {args.Request.Target.SessionId}");
-            await NavigateToExistingSessionAsync(args.Request.Target.SessionId, pushCurrent: true);
+            await NavigateToExistingSessionAsync(args.Request.Target.SessionId, pushCurrent: true, args.Request.DraftSeed);
         };
     }
 
-    protected async Task NavigateToExistingSessionAsync(string sessionId, bool pushCurrent)
+    protected async Task NavigateToExistingSessionAsync(string sessionId, bool pushCurrent, OpenCodeEditablePrompt? draftSeed = null)
     {
         if (string.IsNullOrWhiteSpace(sessionId))
         {
@@ -888,6 +889,7 @@ public partial class MainWindow : Window
         {
             _navigationBackStack.Push(_activeSessionId);
         }
+        if (!string.IsNullOrWhiteSpace(_activeSessionId)) _navigationDrafts[_activeSessionId] = ControlSurface.GetDraft();
 
         SetConfigurationEnabled(false);
         _startButton.IsEnabled = false;
@@ -905,6 +907,7 @@ public partial class MainWindow : Window
 
             await StartControlForNavigationAndTrackStateAsync();
             _activeSessionId = sessionId;
+            ControlSurface.SetDraft(draftSeed ?? _navigationDrafts.GetValueOrDefault(sessionId) ?? OpenCodeEditablePrompt.Empty);
             SetSampleStatus($"Opened existing session {sessionId}.");
             AppendDebugEntry($"opened existing session: {sessionId}");
         }

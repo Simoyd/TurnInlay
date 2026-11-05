@@ -34,25 +34,23 @@ public partial class OpenCodeControl
             return;
         }
 
-        var text = _composerTextBox.Text ?? string.Empty;
-        var attachments = _composerAttachments
-            .Select(item => item.Attachment)
-            .ToArray();
-        if (string.IsNullOrWhiteSpace(text) && attachments.Length == 0) return;
-
-        var submittedDraft = new ComposerDraftSnapshot(text, attachments);
-        var capturedSubmission = new OpenCodePromptSubmission(text, attachments)
+        var submittedDraft = CaptureComposerDraft();
+        var text = submittedDraft.Text;
+        if (!submittedDraft.HasContent) return;
+        var capturedSubmission = new OpenCodePromptSubmission(text, [])
         {
-            Parts = BuildComposerMentionParts(text), Model = _viewModel.DraftModel,
+            Parts = submittedDraft.Parts, Model = _viewModel.DraftModel,
             Agent = _viewModel.DraftAgent, Variant = _viewModel.DraftModel?.Variant,
         };
         var targetRevision = _viewModel.DraftTargetRevision;
         var lifecycle = Interlocked.Read(ref _lifecycleVersion);
+        var sourceSession = _activeSession;
         var submittedDraftVersion = _composerDraftVersion;
-        if (!string.IsNullOrWhiteSpace(text) || attachments.Length > 0)
-        {
-            await EnsureAutomaticStartupAsync().ConfigureAwait(false);
-        }
+        await EnsureAutomaticStartupAsync().ConfigureAwait(false);
+        if (sourceSession is not null && (lifecycle != Interlocked.Read(ref _lifecycleVersion) || !ReferenceEquals(sourceSession, _activeSession)))
+            throw new OperationCanceledException("The originating composer session was retired.");
+        lifecycle = Interlocked.Read(ref _lifecycleVersion);
+        var historyEntry = CreatePromptHistoryEntry(submittedDraft);
         var isExactCompactCommand = IsExactEnabledCompactCommand(text);
 
         var restoreSubmittedDraft = false;
@@ -103,19 +101,17 @@ public partial class OpenCodeControl
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             if (lifecycle != Interlocked.Read(ref _lifecycleVersion)) return;
-            _viewModel.AcceptDraftTarget(targetRevision);
-            var historyEntry = CreatePromptHistoryEntry(text, attachments);
+            if (historyEntry is not null) _viewModel.AcceptDraftTarget(targetRevision);
             if (historyEntry is not null)
             {
-                AddPromptHistoryEntry(historyEntry.Value);
+                AddPromptHistoryEntry(historyEntry);
             }
         });
     }
 
     private void ClearSubmittedComposerDraft()
     {
-        _composerTextBox.Text = string.Empty;
-        ClearComposerAttachments();
+        ApplyEditableDraft(OpenCodeEditablePrompt.Empty);
         ClearComposerSuggestions();
         ResetPromptHistoryNavigation();
     }
@@ -141,19 +137,14 @@ public partial class OpenCodeControl
         ResetPromptHistoryNavigation();
     }
 
-    private void RestoreSubmittedComposerDraftIfUnchanged(ComposerDraftSnapshot submittedDraft, long restoreVersion)
+    private void RestoreSubmittedComposerDraftIfUnchanged(OpenCodeEditablePrompt submittedDraft, long restoreVersion)
     {
         if (_composerDraftVersion != restoreVersion)
         {
             return;
         }
 
-        _composerTextBox.Text = submittedDraft.Text;
-        _composerTextBox.CaretIndex = submittedDraft.Text.Length;
-        _composerTextBox.SelectionStart = submittedDraft.Text.Length;
-        _composerTextBox.SelectionEnd = submittedDraft.Text.Length;
-        ClearComposerAttachments();
-        AddComposerAttachments(submittedDraft.Attachments);
+        ApplyEditableDraft(submittedDraft);
         ResetPromptHistoryNavigation();
     }
 
@@ -190,7 +181,7 @@ public partial class OpenCodeControl
             {
                 await ExecuteCommandAsync(new OpenCodeCommandInvocation(commandName, commandArguments)
                 {
-                    Parts = submission.Parts.Concat(submission.Attachments.Select(file => new OpenCodePromptFilePart(file.Url, file.MimeType, file.FileName))).ToArray(),
+                    Parts = OpenCodeEditablePrompts.ForCommand(new(text, submission.Parts.Concat(submission.Attachments.Select(OpenCodeEditablePrompts.File)).ToArray()), text.Length - commandArguments.Length),
                     Model = submission.Model, Agent = submission.Agent, Variant = submission.Variant,
                 }).ConfigureAwait(false);
                 return;
@@ -915,7 +906,7 @@ public partial class OpenCodeControl
         switch (_promptHistorySlot)
         {
             case PromptHistorySlot.Live:
-                _promptHistoryLiveDraft = _composerTextBox.Text ?? string.Empty;
+                _promptHistoryLiveDraft = CaptureComposerDraft();
                 if (_promptHistoryEditedRecallDraft is not null)
                 {
                     _promptHistorySlot = PromptHistorySlot.EditedRecall;
@@ -930,7 +921,7 @@ public partial class OpenCodeControl
 
                 _promptHistorySlot = PromptHistorySlot.Submitted;
                 _promptHistorySubmittedIndex = _promptHistory.Count - 1;
-                SetComposerTextFromHistory(_promptHistory[_promptHistorySubmittedIndex.Value].Text);
+                SetComposerTextFromHistory(_promptHistory[_promptHistorySubmittedIndex.Value]);
                 return true;
 
             case PromptHistorySlot.EditedRecall:
@@ -941,7 +932,7 @@ public partial class OpenCodeControl
 
                 _promptHistorySlot = PromptHistorySlot.Submitted;
                 _promptHistorySubmittedIndex = _promptHistory.Count - 1;
-                SetComposerTextFromHistory(_promptHistory[_promptHistorySubmittedIndex.Value].Text);
+                SetComposerTextFromHistory(_promptHistory[_promptHistorySubmittedIndex.Value]);
                 return true;
 
             case PromptHistorySlot.Submitted:
@@ -951,7 +942,7 @@ public partial class OpenCodeControl
                 }
 
                 _promptHistorySubmittedIndex--;
-                SetComposerTextFromHistory(_promptHistory[_promptHistorySubmittedIndex.Value].Text);
+                SetComposerTextFromHistory(_promptHistory[_promptHistorySubmittedIndex.Value]);
                 return true;
 
             default:
@@ -969,14 +960,14 @@ public partial class OpenCodeControl
             case PromptHistorySlot.EditedRecall:
                 _promptHistorySlot = PromptHistorySlot.Live;
                 _promptHistorySubmittedIndex = null;
-                SetComposerTextFromHistory(_promptHistoryLiveDraft ?? string.Empty);
+                SetComposerTextFromHistory(_promptHistoryLiveDraft ?? OpenCodeEditablePrompt.Empty);
                 return true;
 
             case PromptHistorySlot.Submitted:
                 if (_promptHistorySubmittedIndex is null)
                 {
                     _promptHistorySlot = PromptHistorySlot.Live;
-                    SetComposerTextFromHistory(_promptHistoryLiveDraft ?? string.Empty);
+                    SetComposerTextFromHistory(_promptHistoryLiveDraft ?? OpenCodeEditablePrompt.Empty);
                     return true;
                 }
 
@@ -984,7 +975,7 @@ public partial class OpenCodeControl
                 if (nextIndex < _promptHistory.Count)
                 {
                     _promptHistorySubmittedIndex = nextIndex;
-                    SetComposerTextFromHistory(_promptHistory[_promptHistorySubmittedIndex.Value].Text);
+                    SetComposerTextFromHistory(_promptHistory[_promptHistorySubmittedIndex.Value]);
                     return true;
                 }
 
@@ -997,7 +988,7 @@ public partial class OpenCodeControl
                 }
 
                 _promptHistorySlot = PromptHistorySlot.Live;
-                SetComposerTextFromHistory(_promptHistoryLiveDraft ?? string.Empty);
+                SetComposerTextFromHistory(_promptHistoryLiveDraft ?? OpenCodeEditablePrompt.Empty);
                 return true;
 
             default:
@@ -1005,15 +996,12 @@ public partial class OpenCodeControl
         }
     }
 
-    private void SetComposerTextFromHistory(string text)
+    private void SetComposerTextFromHistory(OpenCodeEditablePrompt draft)
     {
         _isApplyingPromptHistory = true;
         try
         {
-            _composerTextBox.Text = text;
-            _composerTextBox.CaretIndex = text.Length;
-            _composerTextBox.SelectionStart = _composerTextBox.CaretIndex;
-            _composerTextBox.SelectionEnd = _composerTextBox.CaretIndex;
+            ApplyEditableDraft(draft);
             ClearComposerSuggestions();
         }
         finally
@@ -1022,8 +1010,9 @@ public partial class OpenCodeControl
         }
     }
 
-    private PromptHistoryEntry? CreatePromptHistoryEntry(string text, IReadOnlyList<OpenCodePromptAttachment> attachments)
+    private OpenCodeEditablePrompt? CreatePromptHistoryEntry(OpenCodeEditablePrompt draft)
     {
+        var text = draft.Text;
         if (TryParseSlashCommandInput(text, out var commandName, out var commandArguments))
         {
             if (string.IsNullOrWhiteSpace(commandArguments) && TryGetEnabledControlBuiltinCommand(commandName, out _))
@@ -1036,42 +1025,19 @@ public partial class OpenCodeControl
                 return null;
             }
 
-            if (TryGetEnabledRuntimeCommand(commandName, out _))
-            {
-                return null;
-            }
         }
-
-        if (TryParseShellCommandInput(text, out var shellCommand))
-        {
-            return new PromptHistoryEntry($"!{shellCommand}");
-        }
-
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            return null;
-        }
-
-        if (attachments.Any(attachment => attachment.Url.StartsWith("data:", StringComparison.OrdinalIgnoreCase)))
-        {
-            return new PromptHistoryEntry(text);
-        }
-
-        return new PromptHistoryEntry(text);
+        return draft.HasContent ? draft : null;
     }
 
-    private void AddPromptHistoryEntry(PromptHistoryEntry entry)
+    private void AddPromptHistoryEntry(OpenCodeEditablePrompt entry)
     {
-        if (_promptHistory.Count > 0 && string.Equals(_promptHistory[^1].Text, entry.Text, StringComparison.Ordinal))
+        if (_promptHistory.Count > 0 && OpenCodeEditablePrompts.Equal(_promptHistory[^1], entry))
         {
             return;
         }
 
-        _promptHistory.Add(entry);
-        while (_promptHistory.Count > 50)
-        {
-            _promptHistory.RemoveAt(0);
-        }
+        _promptHistory = _promptHistory.Append(entry).TakeLast(50).ToArray();
+        PromptHistoryChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private void ResetPromptHistoryNavigation()
@@ -1083,16 +1049,11 @@ public partial class OpenCodeControl
         _pendingPromptHistoryKeyRequest = null;
     }
 
-    private void ClearPromptHistory()
-    {
-        _promptHistory.Clear();
-        ResetPromptHistoryNavigation();
-    }
-
     private void OnComposerTextBoxPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
         if (e.Property == TextBox.TextProperty)
         {
+            _editableDraft = OpenCodeEditablePrompts.EditText(_editableDraft, _composerTextBox.Text ?? string.Empty);
             _composerDraftVersion++;
             ApplyPropertyState();
         }
@@ -1119,13 +1080,13 @@ public partial class OpenCodeControl
         {
             _promptHistorySlot = PromptHistorySlot.EditedRecall;
             _promptHistorySubmittedIndex = null;
-            _promptHistoryEditedRecallDraft = _composerTextBox.Text ?? string.Empty;
+            _promptHistoryEditedRecallDraft = CaptureComposerDraft();
             return;
         }
 
         if (_promptHistorySlot == PromptHistorySlot.EditedRecall)
         {
-            _promptHistoryEditedRecallDraft = _composerTextBox.Text ?? string.Empty;
+            _promptHistoryEditedRecallDraft = CaptureComposerDraft();
         }
     }
 
@@ -1172,7 +1133,7 @@ public partial class OpenCodeControl
                 return;
             }
 
-            if (token.StartsWith("@", StringComparison.Ordinal) && (_viewModel.ShowAgentMentions || _viewModel.ShowFileMentions))
+            if (token.StartsWith("@", StringComparison.Ordinal) && (_viewModel.ShowAgentMentions || _viewModel.ShowFileMentions || _activeSession?.Capabilities.AvailableSkills.Count > 0))
             {
                 var query = token.TrimStart('@').TrimStart('"');
                 var agentSuggestions = _viewModel.ShowAgentMentions
@@ -1183,6 +1144,9 @@ public partial class OpenCodeControl
                         .ToArray()
                     : Array.Empty<ComposerSuggestionViewItem>();
 
+                agentSuggestions = agentSuggestions.Concat((_activeSession?.Capabilities.AvailableSkills ?? Array.Empty<OpenCodeSkillOption>())
+                    .Where(skill => MatchesComposerQuery(skill.Name, query) || MatchesComposerQuery(skill.Description, query))
+                    .Select(skill => ComposerSuggestionViewItem.ForSkillMention(skill, tokenStart, tokenEnd))).ToArray();
                 var identity = new FileMentionSearchIdentity(_activeSession, _activeSession?.SessionId,
                     query, tokenStart, tokenEnd, _viewModel.ShowFileMentions);
                 if (identity == _fileMentionSearchIdentity
@@ -1592,10 +1556,19 @@ public partial class OpenCodeControl
         _composerTextBox.SelectionStart = nextCaret;
         _composerTextBox.SelectionEnd = nextCaret;
 
-        if (suggestion.FileMention is not null)
+        var mention = new OpenCodePromptMention(suggestion.SourceText, start, start + suggestion.SourceText.Length);
+        OpenCodePromptPart? part = suggestion.Kind switch
         {
-            _selectedFileMentions[suggestion.MentionValue] = suggestion.FileMention;
-            _selectedFileMentions[suggestion.SourceText] = suggestion.FileMention;
+            ComposerSuggestionKind.AgentMention => new OpenCodePromptAgentMentionPart(suggestion.MentionValue, mention),
+            ComposerSuggestionKind.SkillMention => new OpenCodePromptSkillPart(suggestion.MentionValue, mention),
+            ComposerSuggestionKind.FileMention when suggestion.FileMention is { } file => CreateFilePromptPart(file, mention),
+            _ => null,
+        };
+        if (part is not null)
+        {
+            _editableDraft = _editableDraft with { Parts = _editableDraft.Parts.Append(part).ToArray() };
+            _composerDraftVersion++;
+            CaptureEditedPromptHistoryDraft();
         }
 
         ClearComposerSuggestions();
@@ -1674,12 +1647,7 @@ public partial class OpenCodeControl
         }
     }
 
-    private ComposerDraftSnapshot CaptureComposerDraft()
-    {
-        return new ComposerDraftSnapshot(
-            _composerTextBox.Text ?? string.Empty,
-            _composerAttachments.Select(item => item.Attachment).ToArray());
-    }
+    private OpenCodeEditablePrompt CaptureComposerDraft() => _editableDraft;
 
     private static bool TryGetCurrentComposerToken(string text, int caretIndex, out string token, out int tokenStart, out int tokenEnd)
     {
@@ -1706,105 +1674,7 @@ public partial class OpenCodeControl
         return true;
     }
 
-    private IReadOnlyList<OpenCodePromptPart> BuildComposerMentionParts(string text)
-    {
-        var parts = new List<OpenCodePromptPart>();
-        var textStart = 0;
-        var index = 0;
-        while (index < text.Length)
-        {
-            if (text[index] != '@' || !TryReadMentionToken(text, index, out var sourceText, out var value, out var end))
-            {
-                index++;
-                continue;
-            }
-
-            var mentionPart = CreateMentionPart(sourceText, value, index, end);
-            if (mentionPart is null)
-            {
-                index = end;
-                continue;
-            }
-
-            if (index > textStart)
-            {
-                parts.Add(new OpenCodePromptTextPart(text[textStart..index]));
-            }
-
-            parts.Add(mentionPart);
-            index = end;
-            textStart = end;
-        }
-
-        if (parts.Count == 0)
-        {
-            return Array.Empty<OpenCodePromptPart>();
-        }
-
-        if (textStart < text.Length)
-        {
-            parts.Add(new OpenCodePromptTextPart(text[textStart..]));
-        }
-
-        return parts;
-    }
-
-    private OpenCodePromptPart? CreateMentionPart(string sourceText, string value, int start, int end)
-    {
-        var agent = _viewModel.MentionableAgents.FirstOrDefault(item => string.Equals(item.Name, value, StringComparison.OrdinalIgnoreCase));
-        if (agent is not null)
-        {
-            return new OpenCodePromptAgentMentionPart(agent.Name, sourceText, start, end);
-        }
-
-        if (_selectedFileMentions.TryGetValue(value, out var fileMention)
-            || _selectedFileMentions.TryGetValue(sourceText, out fileMention))
-        {
-            return CreateFilePromptPart(fileMention, sourceText);
-        }
-
-        return null;
-    }
-
-    private static bool TryReadMentionToken(string text, int start, out string sourceText, out string value, out int end)
-    {
-        if (start + 1 >= text.Length)
-        {
-            sourceText = string.Empty;
-            value = string.Empty;
-            end = start + 1;
-            return false;
-        }
-
-        if (text[start + 1] == '"')
-        {
-            var close = text.IndexOf('"', start + 2);
-            if (close < 0)
-            {
-                sourceText = string.Empty;
-                value = string.Empty;
-                end = text.Length;
-                return false;
-            }
-
-            end = close + 1;
-            sourceText = text[start..end];
-            value = text[(start + 2)..close];
-            return !string.IsNullOrWhiteSpace(value);
-        }
-
-        end = start + 1;
-        while (end < text.Length && !char.IsWhiteSpace(text[end]))
-        {
-            end++;
-        }
-
-        sourceText = text[start..end];
-        value = text[(start + 1)..end];
-        return !string.IsNullOrWhiteSpace(value);
-    }
-
-    private static OpenCodePromptFilePart CreateFilePromptPart(OpenCodeFileMentionOption fileMention, string sourceText)
+    private static OpenCodePromptFilePart CreateFilePromptPart(OpenCodeFileMentionOption fileMention, OpenCodePromptMention mention)
     {
         var fileName = Path.GetFileName(fileMention.Path);
         if (string.IsNullOrWhiteSpace(fileName))
@@ -1814,8 +1684,7 @@ public partial class OpenCodeControl
 
         return new OpenCodePromptFilePart(CreateFileMentionUrl(fileMention.Path), fileMention.IsDirectory ? "application/x-directory" : GuessMimeType(fileName), fileName)
         {
-            SourceText = sourceText,
-            SourcePath = fileMention.Path,
+            Mention = mention,
         };
     }
 
@@ -1969,9 +1838,9 @@ public partial class OpenCodeControl
         var name = string.IsNullOrWhiteSpace(item.Name) ? "attachment" : item.Name;
         var mimeType = item is IStorageFolder ? "application/x-directory" : GuessMimeType(name);
 
-        if (item.Path is { Scheme: var scheme } path && string.Equals(scheme, Uri.UriSchemeFile, StringComparison.OrdinalIgnoreCase))
+        if (item is IStorageFolder && item.Path is { Scheme: "file" } path)
         {
-            return new OpenCodePromptAttachment(path.AbsoluteUri, mimeType, name);
+            return new OpenCodePromptAttachment(path.AbsoluteUri, mimeType, name) { IsHostLocal = true };
         }
 
         if (item is not IStorageFile file)
@@ -1985,7 +1854,7 @@ public partial class OpenCodeControl
         return new OpenCodePromptAttachment(
             $"data:{mimeType};base64,{Convert.ToBase64String(buffer.ToArray())}",
             mimeType,
-            name);
+            name) { SourceUri = item.Path?.Scheme == "file" ? item.Path.AbsoluteUri : null, IsHostLocal = true };
     }
 
     private static OpenCodePromptAttachment CreateBitmapAttachment(Bitmap bitmap)
@@ -2003,7 +1872,9 @@ public partial class OpenCodeControl
         var added = false;
         foreach (var attachment in attachments)
         {
-            _composerAttachments.Add(new ComposerAttachmentViewItem(attachment));
+            var part = OpenCodeEditablePrompts.File(attachment);
+            _composerAttachments.Add(new ComposerAttachmentViewItem(part));
+            _editableDraft = _editableDraft with { Parts = _editableDraft.Parts.Append(part).ToArray() };
             added = true;
         }
 
@@ -2013,17 +1884,7 @@ public partial class OpenCodeControl
         }
 
         SyncComposerAttachmentVisibility();
-    }
-
-    private void ClearComposerAttachments()
-    {
-        if (_composerAttachments.Count > 0)
-        {
-            _composerDraftVersion++;
-        }
-
-        _composerAttachments.Clear();
-        SyncComposerAttachmentVisibility();
+        if (!_isApplyingPromptHistory) CaptureEditedPromptHistoryDraft();
     }
 
     private void SyncComposerAttachmentVisibility()
@@ -2037,14 +1898,16 @@ public partial class OpenCodeControl
         {
             if (_composerAttachments.Remove(item))
             {
+                var parts = _editableDraft.Parts.ToList();
+                parts.Remove(item.Part);
+                _editableDraft = _editableDraft with { Parts = parts.ToArray() };
                 _composerDraftVersion++;
+                CaptureEditedPromptHistoryDraft();
             }
 
             SyncComposerAttachmentVisibility();
         }
     }
-
-    private readonly record struct ComposerDraftSnapshot(string Text, IReadOnlyList<OpenCodePromptAttachment> Attachments);
 
     private void ReplaceComposerSelection(string text)
     {
@@ -2082,6 +1945,7 @@ public partial class OpenCodeControl
         ControlBuiltinCommand,
         RuntimeActionCommand,
         AgentMention,
+        SkillMention,
         FileMention,
         ShellMode,
         Status,
@@ -2091,8 +1955,6 @@ public partial class OpenCodeControl
     {
         NewConversation,
     }
-
-    private readonly record struct PromptHistoryEntry(string Text);
 
     private sealed record RuntimeActionCommandDescriptor(
         OpenCodeRuntimeActionKind Kind,
@@ -2187,7 +2049,7 @@ public partial class OpenCodeControl
 
         public bool IsSelected { get; private init; }
 
-        public bool CanApplyFromKeyboard => Kind is ComposerSuggestionKind.Command or ComposerSuggestionKind.ControlBuiltinCommand or ComposerSuggestionKind.RuntimeActionCommand or ComposerSuggestionKind.AgentMention or ComposerSuggestionKind.FileMention;
+        public bool CanApplyFromKeyboard => Kind is ComposerSuggestionKind.Command or ComposerSuggestionKind.ControlBuiltinCommand or ComposerSuggestionKind.RuntimeActionCommand or ComposerSuggestionKind.AgentMention or ComposerSuggestionKind.SkillMention or ComposerSuggestionKind.FileMention;
 
         public string AutomationName => IsSelected
             ? $"Selected composer suggestion {Title}"
@@ -2312,6 +2174,12 @@ public partial class OpenCodeControl
                 tokenEnd);
         }
 
+        public static ComposerSuggestionViewItem ForSkillMention(OpenCodeSkillOption skill, int tokenStart, int tokenEnd)
+        {
+            var text = skill.Name.Any(char.IsWhiteSpace) ? $"@\"{skill.Name}\"" : $"@{skill.Name}";
+            return new(ComposerSuggestionKind.SkillMention, text, skill.Name, skill.Description ?? "Mention skill", "Skill", text + " ", text, skill.Id, tokenStart, tokenEnd);
+        }
+
         public static ComposerSuggestionViewItem ForFileMention(OpenCodeFileMentionOption file, int tokenStart, int tokenEnd)
         {
             var mentionValue = string.IsNullOrWhiteSpace(file.Display) ? file.Path : file.Display;
@@ -2365,19 +2233,27 @@ public partial class OpenCodeControl
 
     private sealed class ComposerAttachmentViewItem
     {
-        public ComposerAttachmentViewItem(OpenCodePromptAttachment attachment)
+        public ComposerAttachmentViewItem(OpenCodePromptPart part)
         {
-            Attachment = attachment;
-            DisplayName = string.IsNullOrWhiteSpace(attachment.FileName) ? "attachment" : attachment.FileName;
-            Kind = attachment.MimeType switch
+            Part = part;
+            DisplayName = part switch
             {
-                "application/x-directory" => "Folder",
-                var mime when mime.StartsWith("image/", StringComparison.OrdinalIgnoreCase) => "Image",
+                OpenCodePromptFilePart file => string.IsNullOrWhiteSpace(file.FileName) ? "attachment" : file.FileName,
+                OpenCodePromptSkillPart skill => skill.Id,
+                OpenCodePromptAgentMentionPart agent => agent.AgentName,
+                _ => "part",
+            };
+            Kind = part switch
+            {
+                OpenCodePromptSkillPart => "Skill",
+                OpenCodePromptAgentMentionPart => "Agent",
+                OpenCodePromptFilePart { MimeType: "application/x-directory" } => "Folder",
+                OpenCodePromptFilePart file when file.MimeType.StartsWith("image/", StringComparison.OrdinalIgnoreCase) => "Image",
                 _ => "File",
             };
         }
 
-        public OpenCodePromptAttachment Attachment { get; }
+        public OpenCodePromptPart Part { get; }
 
         public string DisplayName { get; }
 
