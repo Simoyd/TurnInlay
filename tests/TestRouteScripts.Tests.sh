@@ -12,7 +12,16 @@ cleanup() {
 trap cleanup EXIT
 
 fake_bin="$test_root/bin"
+real_timeout="$(command -v timeout)"
+export OCA_REAL_TIMEOUT="$real_timeout"
+export OCA_WATCHDOG_LOG="$test_root/watchdog-args.bin"
 mkdir -p -- "$fake_bin"
+cat > "$fake_bin/timeout" <<'FAKE'
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\0' "$@" >> "$OCA_WATCHDOG_LOG"
+exec "$OCA_REAL_TIMEOUT" "$@"
+FAKE
 cat > "$fake_bin/dotnet" <<'FAKE'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -38,7 +47,7 @@ cat > "$fake_bin/bun" <<'FAKE'
 #!/usr/bin/env bash
 exit 0
 FAKE
-chmod +x "$fake_bin/dotnet" "$fake_bin/bun"
+chmod +x "$fake_bin/dotnet" "$fake_bin/bun" "$fake_bin/timeout"
 
 export PATH="$fake_bin:/usr/bin:/bin"
 export OCA_FAKE_LOG="$test_root/args.bin"
@@ -96,6 +105,29 @@ set -e
 [ "$status" -eq 23 ]
 
 : > "$OCA_FAKE_LOG"
+: > "$OCA_WATCHDOG_LOG"
+bash "$repo_root/scripts/run-slow-tests-with-sidecar.sh" --configuration "$config" >/dev/null
+read_args
+contains_arg "Speed=Slow"
+contains_arg "-m:1"
+contains_arg "console;verbosity=detailed"
+[ "${captured_args[$(($(arg_index --logger) + 1))]}" = "console;verbosity=detailed" ]
+[ "$(arg_index --logger)" -lt "$(arg_index --)" ]
+[ "${captured_args[$(($(arg_index --blame-hang-timeout) + 1))]}" = "90s" ]
+[ "${captured_args[$(($(arg_index --blame-hang-dump-type) + 1))]}" = "none" ]
+[ "$(arg_index --blame-hang-timeout)" -lt "$(arg_index --)" ]
+[ "$(arg_index --blame-hang-dump-type)" -lt "$(arg_index --)" ]
+mapfile -d '' watchdog_args < "$OCA_WATCHDOG_LOG"
+deadlines=()
+for index in "${!watchdog_args[@]}"; do
+  if [ "${watchdog_args[$index]}" = "--signal=TERM" ]; then
+    [ "${watchdog_args[$((index + 1))]}" = "--kill-after=15s" ]
+    deadlines+=("${watchdog_args[$((index + 2))]}")
+  fi
+done
+[ "${deadlines[*]}" = "30s 300s 360s" ]
+
+: > "$OCA_FAKE_LOG"
 bash "$repo_root/scripts/run-slow-tests-with-sidecar.sh" --configuration "$config" --filter "Risk=RuntimeSidecar" -- --blame-hang-dump-type=full "quoted runsettings value" >/dev/null
 read_args
 contains_arg "Risk=RuntimeSidecar"
@@ -105,6 +137,7 @@ contains_arg "--blame-hang-dump-type=full"
 contains_arg "quoted runsettings value"
 [ "$(arg_index --blame-hang-dump-type)" -lt "$(arg_index --)" ]
 [ "$(arg_index --blame-hang-dump-type=full)" -gt "$(arg_index --)" ]
+[ "$(arg_index --logger)" -lt "$(arg_index --)" ]
 
 set +e
 preflight_output="$(OCA_FAKE_DOTNET_INFO_HANG=1 bash "$repo_root/scripts/run-slow-tests-with-sidecar.sh" --dry-run 2>&1)"

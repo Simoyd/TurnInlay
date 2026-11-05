@@ -1,7 +1,7 @@
 # TUI Parity Phase One
 
 Date: 2026-11-05
-Status: Accepted design; bounded behavior proof complete, aggregate QA validation incomplete
+Status: Accepted design; local QA candidate complete, awaiting primary review/acceptance
 
 The sole adopted choices are D1–D9 in the [phase-one plan](../../plans/2026-11-04-tui-samplehost-parity-plan.md#2-decisions-for-review). This record makes their product boundaries durable; it is not another decision list or an acceptance receipt.
 
@@ -25,4 +25,4 @@ Explicit file-access/search/edit-lock/move paths, configured path-action `~`/`$H
 
 ## Proof Boundary
 
-The plan's A1–A12 ledger owns current executable proof and remaining work. Linux/headless/current-RID fixture proof cannot establish Windows/managed-WSL desktop associations, external application usability after frontend closure, real-provider behavior or deployment readiness. No publication, protected-root integration or cleanup is implied.
+The plan's A1–A12 ledger owns current executable proof and remaining review. Final build/fast and canonical all-slow 95/95 passed; the final aggregate used the unchanged watchdog after adding detailed logging, with earlier timeouts preserved and no split-proof substitution. Primary reconciliation, targeted hard-risk review and acceptance remain. Linux/headless/current-RID fixture proof cannot establish Windows/managed-WSL desktop associations, external application usability after frontend closure, real-provider behavior or deployment readiness. No publication, protected-root integration or cleanup is implied.

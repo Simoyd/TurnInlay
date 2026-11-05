@@ -338,6 +338,7 @@ run_test_watchdog "slow-test-suite" "360s" \
     --configuration "$configuration" \
     --filter "$test_filter" \
     -m:1 \
+    --logger "console;verbosity=detailed" \
     --blame-hang-timeout 90s \
     --blame-hang-dump-type none \
     -p:OpenCodeAvaloniaEnsureDevSidecar=false \
