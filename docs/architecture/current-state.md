@@ -21,7 +21,7 @@ This is a contributor mechanism dashboard, not public product-readiness evidence
 
 ## Product And Workflow
 
-- A local responsiveness candidate removes parity-added tool-result cache invalidation, shifts cold Markdown parsing off the UI thread and reduces composer refresh churn. Integrated runtime/shell work and final acceptance are pending; [the repair record](ui-responsiveness.md) owns decisions, proof and limits. This is not measured Windows/UI latency evidence.
+- The local responsiveness candidate removes parity-added tool-result cache invalidation, shifts cold Markdown parsing off the UI thread, narrows runtime event work, removes redundant target writes and discovery/Stop contention, and reduces composer/shell churn. Components are locally integrated; final acceptance is pending. [The repair record](ui-responsiveness.md) owns decisions, proof and limits; this is not measured Windows/UI latency evidence.
 
 - The product is the reusable `.NET 10` Core/Runtime/Controls foundation under `src/`, centered on one embeddable `OpenCodeControl`, not a finished ADE shell. DebugHost and Zellij SampleHost are proof/starter shells. No `SampleOrchestration` exists or is authorized.
 - Hosts own workspace identity, shell/navigation, storage and retention policy, credentials/provider UX, approval policy and surrounding tools. Tool activity visibility does not imply host tool mediation. Native tool IDs normalize into the existing Core presentation; this upgrade does not redesign control chrome/layout.

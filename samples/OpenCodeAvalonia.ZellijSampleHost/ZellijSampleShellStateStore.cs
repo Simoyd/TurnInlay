@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 using OpenCodeAvalonia.Core;
 
@@ -92,6 +91,16 @@ internal static class ZellijSampleShellStateStore
 
     public static void Save(string filePath, ZellijSampleShellState state)
     {
+        Save(filePath, Serialize(state));
+    }
+
+    internal static byte[] Serialize(ZellijSampleShellState state)
+    {
+        return JsonSerializer.SerializeToUtf8Bytes(state, ShellStateJsonOptions);
+    }
+
+    internal static void Save(string filePath, ReadOnlySpan<byte> serializedState)
+    {
         var targetPath = Path.GetFullPath(filePath);
         var directory = Path.GetDirectoryName(targetPath);
         if (string.IsNullOrWhiteSpace(directory))
@@ -103,10 +112,9 @@ internal static class ZellijSampleShellStateStore
         var tempPath = Path.Combine(directory, $".{Path.GetFileName(targetPath)}.{Guid.NewGuid():N}.tmp");
         try
         {
-            var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(state, ShellStateJsonOptions));
             using (var stream = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
             {
-                stream.Write(bytes);
+                stream.Write(serializedState);
                 stream.Flush(flushToDisk: true);
             }
 
@@ -126,11 +134,6 @@ internal static class ZellijSampleShellStateStore
         {
             TryDeleteTempFile(tempPath);
         }
-    }
-
-    internal static string CreateFingerprint(ZellijSampleShellState state)
-    {
-        return JsonSerializer.Serialize(state, ShellStateJsonOptions);
     }
 
     internal static ZellijSampleShellStateLock TryAcquireLock(string filePath)

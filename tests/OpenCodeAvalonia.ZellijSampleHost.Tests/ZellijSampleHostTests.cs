@@ -386,7 +386,7 @@ public sealed partial class ZellijSampleHostTests
             first.Tabs[0].Panes[0].Control.Session = new ZellijTestSession("ses-default-persisted");
             Assert.All(first.Tabs, tab => Assert.Equal(Path.GetFullPath(firstWorkspace.Path), Path.GetFullPath(tab.WorkspacePath)));
             await first.FlushShellStateAutosaveForTestingAsync();
-            first.Close();
+            await CloseShownWindowAndDrainAsync(first);
 
             var second = new MainWindow(ZellijSampleHostSettings.FromArgs([], laterWorkspace.Path, appData.Path));
 
@@ -394,7 +394,7 @@ public sealed partial class ZellijSampleHostTests
             Assert.Equal(Path.GetFullPath(firstWorkspace.Path), Path.GetFullPath(second.Tabs[0].WorkspacePath));
             Assert.Equal("ses-default-persisted", second.Tabs[0].Panes[0].RestoredSessionId);
             Assert.DoesNotContain(second.Tabs, tab => string.Equals(Path.GetFullPath(laterWorkspace.Path), Path.GetFullPath(tab.WorkspacePath), StringComparison.Ordinal));
-            second.Close();
+            await CloseShownWindowAndDrainAsync(second);
             return true;
         }, CancellationToken.None);
     }
@@ -432,7 +432,7 @@ public sealed partial class ZellijSampleHostTests
             var saved = await ReadShellStateAsync(statePath);
             Assert.Equal(draft, saved.Tabs[0].Panes[0].PromptDraft?.Text);
             Assert.Equal(1, first.ShellStateSaveAttemptCountForTesting);
-            first.Close();
+            await CloseShownWindowAndDrainAsync(first);
 
             var second = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
             StubSeededPaneLifecycle(second);
@@ -440,7 +440,7 @@ public sealed partial class ZellijSampleHostTests
             second.Show();
             await WaitForDefaultStartupAsync(second);
             Assert.Equal(draft, second.Tabs[0].Panes[0].Control.GetDraftText());
-            second.Close();
+            await CloseShownWindowAndDrainAsync(second);
             return true;
         }, CancellationToken.None);
     }
@@ -671,13 +671,13 @@ public sealed partial class ZellijSampleHostTests
             persisted.Tabs[0].Panes[0].PreferredModel = modelDefault;
             persisted.Tabs[0].Panes[0].Control.Session = new ZellijTestSession("ses-ignored-existing");
             persisted.SaveShellStateForTesting(statePath);
-            persisted.Close();
+            await CloseShownWindowAndDrainAsync(persisted);
 
             var fresh = new MainWindow(ZellijSampleHostSettings.FromArgs(["--no-recover-shell-state"], freshWorkspace.Path, appData.Path));
             StubSeededPaneLifecycle(fresh);
             fresh.Show();
             await WaitForDefaultStartupAsync(fresh);
-            fresh.Close();
+            await CloseShownWindowAndDrainAsync(fresh);
 
             var state = JsonSerializer.Deserialize<ZellijSampleShellState>(
                 await File.ReadAllTextAsync(statePath),
@@ -778,7 +778,7 @@ public sealed partial class ZellijSampleHostTests
             old.Tabs[0].Panes[0].PreferredModel = modelDefault;
             old.Tabs[0].Panes[0].Control.Session = new ZellijTestSession("ses-before-reset");
             old.SaveShellStateForTesting(statePath);
-            old.Close();
+            await CloseShownWindowAndDrainAsync(old);
 
             var reset = new MainWindow(ZellijSampleHostSettings.FromArgs(["--reset-shell-state"], freshWorkspace.Path, appData.Path))
             {
@@ -787,7 +787,7 @@ public sealed partial class ZellijSampleHostTests
             StubSeededPaneLifecycle(reset);
             reset.Show();
             await WaitForDefaultStartupAsync(reset);
-            reset.Close();
+            await CloseShownWindowAndDrainAsync(reset);
 
             var stateRoot = Path.GetDirectoryName(statePath)!;
             var backupRoot = Assert.Single(Directory.EnumerateDirectories(Path.Combine(stateRoot, "reset")));
@@ -5607,7 +5607,7 @@ public sealed partial class ZellijSampleHostTests
             first.Tabs[0].WorkspaceDefaultModel = selectedModel;
             first.Tabs[0].Panes[0].PreferredModel = selectedModel;
             first.SaveShellStateForTesting(statePath);
-            first.Close();
+            await CloseShownWindowAndDrainAsync(first);
 
             var restored = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
             Assert.Equal(selectedModel, restored.Tabs[0].WorkspaceDefaultModel);
@@ -5629,8 +5629,7 @@ public sealed partial class ZellijSampleHostTests
             Assert.Equal("Default", Assert.IsType<ComboBoxItem>(variantSelector.SelectedItem).Content);
 
             dialog.Close();
-            first.Close();
-            restored.Close();
+            await CloseShownWindowAndDrainAsync(restored);
             return true;
         }, CancellationToken.None);
     }
@@ -5736,24 +5735,24 @@ public sealed partial class ZellijSampleHostTests
         var statePath = Path.Combine(stateDirectory.Path, "model-default-state.json");
         var selectedModel = new OpenCodeModelSelection("anthropic", "claude-3-5-sonnet", "thinking");
 
-        await _session.Dispatch(() =>
+        await _session.Dispatch(async () =>
         {
             var first = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath));
             first.Tabs[0].WorkspaceDefaultModel = selectedModel;
             first.Tabs[0].Panes[0].PreferredModel = selectedModel;
             first.SaveShellStateForTesting(statePath);
-            first.Close();
+            await CloseShownWindowAndDrainAsync(first);
 
             var restored = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
             Assert.Equal(selectedModel, restored.Tabs[0].WorkspaceDefaultModel);
             Assert.Equal(selectedModel, restored.Tabs[0].Panes[0].PreferredModel);
             restored.Tabs[0].WorkspaceDefaultModel = null;
             restored.SaveShellStateForTesting(statePath);
-            restored.Close();
+            await CloseShownWindowAndDrainAsync(restored);
 
             var cleared = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
             Assert.Null(cleared.Tabs[0].WorkspaceDefaultModel);
-            cleared.Close();
+            await CloseShownWindowAndDrainAsync(cleared);
 
             File.WriteAllText(statePath,
                 $$"""
@@ -5789,7 +5788,7 @@ public sealed partial class ZellijSampleHostTests
             Assert.Empty(tolerated.ModalMessagesForTesting);
             Assert.Null(tolerated.Tabs[0].WorkspaceDefaultModel);
             Assert.Null(tolerated.Tabs[0].Panes[0].PreferredModel);
-            tolerated.Close();
+            await CloseShownWindowAndDrainAsync(tolerated);
             return true;
         }, CancellationToken.None);
     }
@@ -6434,7 +6433,7 @@ public sealed partial class ZellijSampleHostTests
 
             Assert.True(firstWindow.SwapPanesForTesting("a-1", "a-2"));
             firstWindow.SaveShellStateForTesting(statePath);
-            firstWindow.Close();
+            await CloseShownWindowAndDrainAsync(firstWindow);
 
             var recovered = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
             StubSeededPaneLifecycle(recovered);
@@ -6443,7 +6442,7 @@ public sealed partial class ZellijSampleHostTests
 
             Assert.Equal(new[] { "a-2", "a-1", "a-3" }, recovered.Tabs[0].Panes.Take(3).Select(pane => pane.Id).ToArray());
 
-            recovered.Close();
+            await CloseShownWindowAndDrainAsync(recovered);
             return true;
         }, CancellationToken.None);
     }
@@ -7126,7 +7125,7 @@ public sealed partial class ZellijSampleHostTests
             var firstSlot = first.ActiveTab.Panes.Single(pane => string.Equals(pane.SubagentSourcePaneId, source.Id, StringComparison.Ordinal));
             await WaitUntilAsync(() => string.Equals(firstSlot.SubagentSessionReference?.SessionId, "child-1", StringComparison.Ordinal));
             first.SaveShellStateForTesting(statePath);
-            first.Close();
+            await CloseShownWindowAndDrainAsync(first);
 
             var recovered = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
             var recoveredSource = recovered.ActiveTab.Panes.Single(pane => string.Equals(pane.Id, source.Id, StringComparison.Ordinal));
@@ -8028,15 +8027,21 @@ public sealed partial class ZellijSampleHostTests
             window.ObserveChildTaskLifecyclesForTesting(source.Id, completed);
             await WaitUntilAsync(() => graceDelays.Count == 1);
             childSession.SetPendingApprovalRequestOnly("approval-1");
+            await WaitUntilAsync(() => slot.HasPendingApprovalRequest);
             graceDelays[0].SetResult();
-            await Task.Delay(50);
+            await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
 
             Assert.Contains(slot, window.ActiveTab.Panes);
             Assert.Equal(0, shutdowns);
             Assert.Single(graceDelays);
 
-            childSession.ClearPendingApprovalRequestOnly();
+            // Keep the child busy while resolving approval; do not depend on shell rendering
+            // coalescing an intermediate Ready state and its legitimate grace timer away.
             childSession.SetState(OpenCodeSessionState.WaitingForTool, "Tool still running");
+            await WaitUntilAsync(() => slot.LastKnownSessionState == OpenCodeSessionState.WaitingForTool);
+            childSession.ClearPendingApprovalRequestOnly();
+            await WaitUntilAsync(() => !slot.HasPendingApprovalRequest);
+            Assert.Single(graceDelays);
             childSession.SetState(OpenCodeSessionState.Ready, "Ready");
             await WaitUntilAsync(() => graceDelays.Count == 2);
             graceDelays[1].SetResult();
@@ -12961,7 +12966,7 @@ public sealed partial class ZellijSampleHostTests
             first.SaveShellStateForTesting(statePath);
             var exported = first.ExportShellStateForTesting();
             Assert.Equal("Pinned pane", exported.Tabs[0].Panes[0].CustomTitleOverride);
-            first.Close();
+            await CloseShownWindowAndDrainAsync(first);
 
             var recovered = new MainWindow(new ZellijSampleHostSettings(workspace.Path, statePath, RecoverShellState: true));
             StubSeededPaneLifecycle(recovered);
@@ -12971,7 +12976,7 @@ public sealed partial class ZellijSampleHostTests
             Assert.Equal("Pinned pane", recovered.Tabs[0].Panes[0].CustomTitleOverride);
             Assert.Equal("Pinned pane", recovered.Tabs[0].Panes[0].Control.HeaderTitle);
 
-            recovered.Close();
+            await CloseShownWindowAndDrainAsync(recovered);
             return true;
         }, CancellationToken.None);
     }
