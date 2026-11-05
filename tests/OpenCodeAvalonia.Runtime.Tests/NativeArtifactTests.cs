@@ -189,6 +189,60 @@ public sealed partial class NativeArtifactTests
         finally { release.TrySetResult(); Directory.Delete(root, recursive: true); }
     }
 
+    [Fact, Trait("Speed", "Slow"), Trait("Risk", "RuntimeSidecar")]
+    public async Task NativeArtifactStopDrainsSteerAndControlButParksQueuedInput()
+    {
+        using var isolation = new NativeArtifactEnvironment();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var root = Path.Combine(Path.GetTempPath(), "oca-native-stop-steer-" + Guid.NewGuid().ToString("N"));
+        var workspace = Directory.CreateDirectory(Path.Combine(root, "workspace")).FullName;
+        var profile = Directory.CreateDirectory(Path.Combine(root, "profile")).FullName;
+        await using var provider = new ScriptedNativeProvider();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var held = 0;
+        provider.BeforeReply = async (body, token) =>
+        {
+            if (IsPolicyModelCall(body) && Interlocked.CompareExchange(ref held, 1, 0) == 0)
+            {
+                entered.TrySetResult();
+                await release.Task.WaitAsync(token);
+            }
+        };
+        try
+        {
+            await WriteCompactionPolicyAsync(profile, provider, true, false, deadline.Token);
+            var leases = new RecordingLeaseProvider();
+            await using var session = new OpenCodeRuntimeSession(new()
+            {
+                WorkspacePath = workspace, PrivateSidecarStateRoot = profile, CreateSessionOnStart = true,
+                RestoreLatestAutosaveOnStart = false, PureMode = true, PreferredModel = new("native-fixture", "probe-model"),
+            }, null, sidecarLeaseProvider: leases);
+            await session.InitializeAsync(deadline.Token);
+            using var client = PolicyClient(leases);
+            await session.SubmitAsync("held stop boundary", deadline.Token);
+            await entered.Task.WaitAsync(deadline.Token);
+            // Admit without waking: the public Stop must schedule the eligible successor.
+            using (var compact = await client.PostAsJsonAsync($"/api/session/{session.SessionId}/compact", new { delivery = "steer" }, deadline.Token))
+                compact.EnsureSuccessStatusCode();
+            using (var steer = await client.PostAsJsonAsync($"/api/session/{session.SessionId}/prompt", new { text = "eligible-steer", delivery = "steer", resume = false }, deadline.Token))
+                steer.EnsureSuccessStatusCode();
+            await session.SubmitActiveRunPromptAsync(new("parked-next-input", []) { Delivery = OpenCodePromptDelivery.Queue }, deadline.Token);
+            await UntilAsync(session, () => session.State == OpenCodeSessionState.Ready
+                && session.TranscriptBaseline.Regions.Count == 1
+                && Texts(session.Messages).Contains("native fixture reply") && session.PendingInputs.Count == 1, async () =>
+            {
+                await session.CancelAsync(deadline.Token);
+                release.TrySetResult();
+            }, deadline.Token);
+            Assert.Contains("parked-next-input", Texts(session.Messages.Where(message => message.Metadata.PendingInput is not null)));
+            var successor = provider.Bodies.Where(IsPolicyModelCall).Last();
+            Assert.Contains("eligible-steer", successor);
+            Assert.DoesNotContain("parked-next-input", successor);
+        }
+        finally { release.TrySetResult(); Directory.Delete(root, true); }
+    }
+
     private static async Task AssertNativeProjectGrantAsync(HttpClient client, string owner, string action, string resource,
         CancellationToken token, bool hostPolicy = false)
     {

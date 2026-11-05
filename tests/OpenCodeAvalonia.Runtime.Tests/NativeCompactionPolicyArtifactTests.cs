@@ -48,6 +48,11 @@ public sealed partial class NativeArtifactTests
                     () => PolicyNoticeAsync(client, session.SessionId, "late-first-notice", deadline.Token), deadline.Token);
                 Assert.Equal(2, Volatile.Read(ref replies));
                 Assert.Equal(OpenCodeSessionState.Ready, session.State);
+                await session.CancelAsync(deadline.Token);
+                using var pending = await client.GetAsync($"/api/session/{session.SessionId}/inbox", deadline.Token);
+                pending.EnsureSuccessStatusCode();
+                Assert.Contains("late-first-notice", await pending.Content.ReadAsStringAsync(deadline.Token));
+                Assert.Equal(2, Volatile.Read(ref replies));
                 await Reply(3, () => session.SubmitAsync("human-rearms-session", deadline.Token));
             }
             var resumed = JsonNode.Parse(provider.Bodies.Where(IsPolicyModelCall).Last())!;
