@@ -523,6 +523,7 @@ public sealed class DebugHostTests
         var url = new OpenCodeExternalOpenRequest(OpenCodeExternalOpenKind.Url, "https://example.test");
 
         Assert.True(MainWindow.ShouldSuppressDefaultShellOpenForManagedWsl(managedWslConfiguration, linuxFile));
+        Assert.False(MainWindow.ShouldSuppressDefaultShellOpenForManagedWsl(managedWslConfiguration, linuxFile with { IsHostLocalRetainedCopy = true }));
         Assert.True(MainWindow.ShouldSuppressDefaultShellOpenForManagedWsl(managedWslConfiguration, mountedWindowsFile));
         Assert.False(MainWindow.ShouldSuppressDefaultShellOpenForManagedWsl(managedWslConfiguration, url));
         Assert.False(MainWindow.ShouldSuppressDefaultShellOpenForManagedWsl(localConfiguration, linuxFile));

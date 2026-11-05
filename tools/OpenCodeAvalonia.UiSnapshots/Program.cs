@@ -375,6 +375,10 @@ internal static class SnapshotTargetCatalog
             new("control-mixed-transcript", "OpenCodeControl with sanitized mixed markdown/tool/transcript content.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.MixedTranscript)),
             new("control-phase-one-light", "Typed notices and independent retained-copy card, light host theme.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.PhaseOneLight)),
             new("control-phase-one-dark", "Typed notices and independent retained-copy card, dark host theme.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.PhaseOneDark)),
+            new("control-phase-one-selected-light", "Selected grouped notices with keyboard focus and retained-copy hover, light host.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.PhaseOneSelectedLight)),
+            new("control-phase-one-selected-dark", "Selected grouped notices with keyboard focus and retained-copy hover, dark host.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.PhaseOneSelectedDark)),
+            new("control-phase-one-feedback-light", "Child feedback editor focus and unavailable retained file, light host.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.PhaseOneFeedbackLight)),
+            new("control-phase-one-feedback-dark", "Child feedback editor focus and unavailable retained file, dark host.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.PhaseOneFeedbackDark)),
             new("control-reasoning-lines", "OpenCodeControl with sanitized collapsed, expanded, active, long, and title-free reasoning lines.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.ReasoningLines)),
             new("control-retry-failure", "Separate retry attempt rails with preserved partial content and stopped failure.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.RetryFailure)),
             new("control-retry-success", "Successful retry preserves the earlier failure without a stale pending notice.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.RetrySuccess)),
@@ -423,6 +427,10 @@ internal enum ControlFixtureKind
     SessionErrorDark,
     PhaseOneLight,
     PhaseOneDark,
+    PhaseOneSelectedLight,
+    PhaseOneSelectedDark,
+    PhaseOneFeedbackLight,
+    PhaseOneFeedbackDark,
     BackgroundActiveLight,
     BackgroundActiveDark,
     BackgroundResultsLight,
@@ -457,6 +465,35 @@ internal sealed class ControlSnapshotScene : ISnapshotScene
 
     public async Task<PopupProof> PrepareAsync(Window window)
     {
+        if (_kind is ControlFixtureKind.PhaseOneSelectedLight or ControlFixtureKind.PhaseOneSelectedDark)
+        {
+            window.RequestedThemeVariant = _kind == ControlFixtureKind.PhaseOneSelectedDark ? Avalonia.Styling.ThemeVariant.Dark : Avalonia.Styling.ThemeVariant.Light;
+            var compact = _control.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "CompactionSummaryToggleButton" && b.IsEffectivelyVisible);
+            compact.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Program.PumpRenderedFrameAsync(3);
+            var group = _control.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "WorkingDetailToggleButton" && b.IsEffectivelyVisible);
+            group.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Program.PumpRenderedFrameAsync(2);
+            var notice = _control.GetVisualDescendants().OfType<Button>().First(b => b.Name == "GeneratedContextToggleButton" && b.IsEffectivelyVisible);
+            notice.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            notice.Focus(NavigationMethod.Tab);
+            await Program.PumpRenderedFrameAsync(2);
+            var file = _control.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "FilePartBlock" && b.IsEffectivelyVisible);
+            window.MouseMove(file.TranslatePoint(new Point(8, 8), window)!.Value);
+            return PopupProof.NotApplicable;
+        }
+        if (_kind is ControlFixtureKind.PhaseOneFeedbackLight or ControlFixtureKind.PhaseOneFeedbackDark)
+        {
+            window.RequestedThemeVariant = _kind == ControlFixtureKind.PhaseOneFeedbackDark ? Avalonia.Styling.ThemeVariant.Dark : Avalonia.Styling.ThemeVariant.Light;
+            _control.FindControl<Button>("ApprovalRejectButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Program.PumpRenderedFrameAsync(2);
+            var editor = _control.FindControl<TextBox>("ApprovalFeedbackEditor")!;
+            editor.Text = "Please limit the change to the requested file.";
+            editor.Focus(NavigationMethod.Tab);
+            var cancel = _control.GetVisualDescendants().OfType<Button>().Single(b => b.IsEffectivelyVisible && Equals(b.Content, "Cancel"));
+            window.MouseMove(cancel.TranslatePoint(new Point(8, 8), window)!.Value);
+            return PopupProof.NotApplicable;
+        }
         if (_kind is ControlFixtureKind.PhaseOneLight or ControlFixtureKind.PhaseOneDark)
         {
             window.RequestedThemeVariant = _kind == ControlFixtureKind.PhaseOneDark
@@ -899,7 +936,7 @@ internal sealed class DeferredScene : ISnapshotScene
     }
 }
 
-internal sealed class SnapshotFakeSession : IOpenCodeSession, IOpenCodeAgentSession, IOpenCodeTaskProgressSession, IOpenCodeChildTaskLifecycleSession, IOpenCodeChildTaskActivitySession, IOpenCodeBackgroundActivitySession
+internal sealed class SnapshotFakeSession : IOpenCodeSession, IOpenCodeAgentSession, IOpenCodeTaskProgressSession, IOpenCodeChildTaskLifecycleSession, IOpenCodeChildTaskActivitySession, IOpenCodeBackgroundActivitySession, IOpenCodeTranscriptHistorySession
 {
     private static readonly DateTimeOffset FixtureTime = DateTimeOffset.UnixEpoch.AddDays(20_000);
 
@@ -933,7 +970,24 @@ internal sealed class SnapshotFakeSession : IOpenCodeSession, IOpenCodeAgentSess
 
     public IReadOnlyDictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary> ChildTaskActivitySummaries { get; private init; } = new Dictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary>();
 
-    public OpenCodeApprovalRequest? PendingApproval => null;
+    public OpenCodeApprovalRequest? PendingApproval { get; private set; }
+
+    private OpenCodeCompactionRegionDescriptor? _selectedFixtureRegion;
+    private IReadOnlyList<OpenCodeMessage> _selectedFixtureMessages = [];
+    public OpenCodeTranscriptBaseline TranscriptBaseline => new(_selectedFixtureRegion is null ? [] : [_selectedFixtureRegion])
+    { CurrentRows = Rows(Messages) };
+    public OpenCodeCompactionRegionBody SelectedCompactionRegion { get; private set; } = OpenCodeCompactionRegionBody.Empty;
+    public IReadOnlySet<string> PhysicallyRetiredTranscriptOwnerIds { get; } = new HashSet<string>();
+    public void AttachTranscriptPresentation(object owner) { }
+    public void DetachTranscriptPresentation(object owner) => SelectedCompactionRegion = OpenCodeCompactionRegionBody.Empty;
+    public Task DrainPresentationAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+    public Task SelectCompactionRegionAsync(OpenCodeCompactionRegionDescriptor? descriptor, CancellationToken cancellationToken = default)
+    {
+        SelectedCompactionRegion = descriptor is null ? OpenCodeCompactionRegionBody.Empty : new(descriptor, OpenCodeCompactionRegionBodyStatus.Complete, _selectedFixtureMessages) { Rows = Rows(_selectedFixtureMessages) };
+        Changed?.Invoke(this, new(OpenCodeSessionChangeKind.Transcript));
+        return Task.CompletedTask;
+    }
+    private static IReadOnlyList<OpenCodeTranscriptSemanticRow> Rows(IReadOnlyList<OpenCodeMessage> messages) => messages.Select(m => new OpenCodeTranscriptSemanticRow(m.Id, m.Role == OpenCodeMessageRole.Assistant ? OpenCodeTranscriptSemanticRowKind.Final : OpenCodeTranscriptSemanticRowKind.Ordinary, m)).ToArray();
 
     public OpenCodeQuestionRequest? PendingQuestion => null;
 
@@ -945,6 +999,25 @@ internal sealed class SnapshotFakeSession : IOpenCodeSession, IOpenCodeAgentSess
 
     public static SnapshotFakeSession Create(ControlFixtureKind kind)
     {
+        if (kind is ControlFixtureKind.PhaseOneSelectedLight or ControlFixtureKind.PhaseOneSelectedDark)
+        {
+            var messages = PhaseOneMessages().ToArray();
+            var first = messages[0] with { Metadata = new(null, null) { Notice = new(OpenCodeNativeNoticeKind.InstructionLoad, "Loaded AGENTS.md") { InstructionSources = ["AGENTS.md"] } } };
+            var second = first with { Id = "fixture-second", Parts = [new OpenCodeTextMessagePart("Complete second instruction body.")], Metadata = new(null, null) { Notice = new(OpenCodeNativeNoticeKind.InstructionLoad, "Loaded nested/AGENTS.md") { InstructionSources = ["nested/AGENTS.md"] } } };
+            return new SnapshotFakeSession
+            {
+                _selectedFixtureMessages = [first, second, messages[2], messages[3]],
+                _selectedFixtureRegion = new(first.Id, FixtureTime, "fixture-compact", FixtureTime.AddSeconds(1), 4, 4, "fixture-summary", "Earlier retained instructions"),
+                Capabilities = RichCapabilities(kind) with { SupportsCompactionRecall = true },
+            };
+        }
+        if (kind is ControlFixtureKind.PhaseOneFeedbackLight or ControlFixtureKind.PhaseOneFeedbackDark)
+            return new SnapshotFakeSession
+            {
+                Messages = [new("fixture-unavailable", OpenCodeMessageRole.User, FixtureTime, [new OpenCodeFileMessagePart("", "application/pdf", "unavailable-document.pdf") { RetainedFile = new(null, "application/pdf", "unavailable-document.pdf") }], new(null, null), [], OpenCodeMessageActionAvailability.Copy)],
+                PendingApproval = new("fixture-approval", "vision-fixture-session", "edit", ["src/**"], "fixture-call", "fixture-message", new Dictionary<string, string>()) { IsChildOwned = true, SavePatterns = ["src/**"], Explanation = "Update the requested fixture file." },
+                Capabilities = RichCapabilities(kind) with { SupportsApprovalHandling = true },
+            };
         if (kind is >= ControlFixtureKind.BackgroundActiveLight) return BackgroundSession(kind);
         var session = new SnapshotFakeSession
         {

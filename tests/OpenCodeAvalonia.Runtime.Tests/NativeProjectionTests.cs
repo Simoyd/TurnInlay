@@ -4,6 +4,139 @@ namespace OpenCodeAvalonia.Runtime.Tests;
 
 public sealed class NativeProjectionTests
 {
+    [Fact]
+    public void RetainedPromptAndOrderedToolFilesKeepBytesSeparateFromReferencesAndDiagnostics()
+    {
+        var user = NativeWire.Json("""{"id":"msg_files","type":"user","text":"files","time":{"created":1000},"files":[{"name":"../../fixture.exe","mime":"application/pdf","data":"AAEC/w==","source":{"type":"uri","uri":"file:///original.pdf"}},{"name":"missing","mime":"text/plain","uri":"file:///not-retained"}]}""");
+        var assistant = NativeWire.Json("""{"id":"msg_tool","type":"assistant","time":{"created":1000},"content":[{"type":"tool","id":"call_files","name":"read","state":{"status":"completed","content":[{"type":"text","text":"before"},{"type":"file","name":"image.png","mime":"image/png","uri":"data:image/png;base64,AAEC/w=="},{"type":"text","text":"after"},{"type":"file","name":"reference","mime":"text/plain","uri":"file:///ordinary-reference"}]}}]}""");
+        var messages = State(2, NativeWire.Entry(1, user), NativeWire.Entry(2, assistant)).ProjectMessages();
+        var files = messages[0].Parts.OfType<OpenCodeFileMessagePart>().ToArray();
+        Assert.Equal("AAEC/w==", files[0].RetainedFile!.Base64);
+        Assert.Equal("file:///original.pdf", files[0].RetainedFile!.SourceUri);
+        Assert.Equal("", files[0].Target);
+        Assert.False(files[1].RetainedFile!.IsAvailable);
+        var content = Assert.Single(messages[1].Parts.OfType<OpenCodeToolMessagePart>()).ResultContent;
+        Assert.Equal("before", Assert.IsType<OpenCodeTextMessagePart>(content[0]).Text);
+        Assert.Equal("AAEC/w==", Assert.IsType<OpenCodeFileMessagePart>(content[1]).RetainedFile!.Base64);
+        Assert.Equal("after", Assert.IsType<OpenCodeTextMessagePart>(content[2]).Text);
+        var reference = Assert.IsType<OpenCodeFileMessagePart>(content[3]);
+        Assert.Null(reference.RetainedFile); Assert.Equal("file:///ordinary-reference", reference.Target);
+        Assert.DoesNotContain("AAEC/w==", System.Text.Json.JsonSerializer.Serialize(messages.Select(m => m.Diagnostics)));
+    }
+
+    [Theory]
+    [InlineData("load")]
+    [InlineData("update")]
+    [InlineData("remove")]
+    [InlineData("skill")]
+    [InlineData("described")]
+    [InlineData("internal")]
+    [InlineData("move")]
+    public void NativeNoticeLiveHttpAndSelectedBodiesHaveEquivalentSemantics(string scenario)
+    {
+        var data = NativeWire.Data();
+        data["text"] = "Full native body\nsecond line\n終";
+        var type = "session.synthetic";
+        var canonical = NativeWire.Json("""{"id":"msg_notice","type":"synthetic","text":"Full native body\nsecond line\n終","time":{"created":1000}}""");
+        switch (scenario)
+        {
+            case "load":
+                data["description"] = "Loaded instructions"; canonical["description"] = "Loaded instructions";
+                data["metadata"] = NativeWire.Json("""{"instruction":{"paths":["AGENTS.md","nested/AGENTS.md"]}}""");
+                canonical["metadata"] = data["metadata"]!.DeepClone();
+                break;
+            case "update":
+            case "remove":
+                type = "session.instructions.updated";
+                data["delta"] = NativeWire.Json(scenario == "remove" ? """{"AGENTS.md":null}""" : """{"AGENTS.md":"new instructions"}""");
+                canonical["type"] = "system";
+                canonical["description"] = "Instructions updated: AGENTS.md";
+                canonical["metadata"] = NativeWire.Json("""{"notice":"instructions","instructionSources":["AGENTS.md"]}""");
+                break;
+            case "skill":
+                type = "session.skill.activated";
+                data["id"] = "skill_exact"; canonical["skill"] = "skill_exact";
+                data["name"] = "Review"; canonical["name"] = "Review";
+                canonical["type"] = "skill";
+                break;
+            case "described": data["description"] = "Continuing after restart"; canonical["description"] = "Continuing after restart"; break;
+            case "move":
+                type = "session.moved";
+                data.Remove("text"); canonical.Remove("text");
+                data["location"] = NativeWire.Json("""{"directory":"/moved-fixture"}""");
+                data["projectID"] = "project_new";
+                canonical["type"] = "location-switched";
+                canonical["location"] = data["location"]!.DeepClone(); canonical["projectID"] = "project_new";
+                canonical["previous"] = new JsonObject { ["location"] = NativeWire.Info()["location"]!.DeepClone(), ["projectID"] = "global" };
+                break;
+        }
+        var envelope = NativeWire.Event(type, data, 1); envelope["id"] = "evt_notice";
+        var live = State(); live.Apply(envelope);
+        var entries = new[] { NativeWire.Entry(1, canonical) };
+        var http = State(1, entries);
+        var selected = SelectedNoticeState(entries);
+        var expected = Assert.Single(http.ProjectMessages());
+        foreach (var actual in new[] { Assert.Single(live.ProjectMessages()), Assert.Single(selected.ProjectMessages(), m => m.Id == "msg_notice") })
+        {
+            Assert.Equal(System.Text.Json.JsonSerializer.Serialize(expected), System.Text.Json.JsonSerializer.Serialize(actual));
+            Assert.Equal(scenario == "move" ? "" : "Full native body\nsecond line\n終", string.Concat(actual.Parts.OfType<OpenCodeTextMessagePart>().Select(p => p.Text)));
+        }
+        Assert.Equal(scenario == "internal" ? "System message" : expected.Metadata.Notice!.Label, expected.Metadata.Notice!.Label);
+        if (scenario == "load") Assert.Equal(OpenCodeNativeNoticeKind.InstructionLoad, expected.Metadata.Notice.Kind);
+        if (scenario is "update" or "remove") Assert.Equal(OpenCodeNativeNoticeKind.InstructionUpdate, expected.Metadata.Notice.Kind);
+        if (scenario == "skill") Assert.Equal("skill_exact", expected.Metadata.Notice.SkillId);
+        if (scenario == "move") { Assert.Empty(expected.Parts); Assert.Equal(NativeWire.Directory, expected.Metadata.Notice.PreviousDirectory); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PairedTerminalFailureSuppressionIsIntervalLocalInLiveHttpAndSelectedHistory(bool compaction)
+    {
+        var live = State();
+        var error = NativeWire.Json("""{"type":"provider","message":"same failure"}""");
+        var step = NativeWire.Data("msg_failed"); step["error"] = error.DeepClone();
+        if (compaction)
+        {
+            step["inputID"] = "msg_failed";
+            live.Apply(NativeWire.Event("session.compaction.started", step, 1));
+            live.Apply(NativeWire.Event("session.compaction.failed", step, 2));
+        }
+        else
+        {
+            live.Apply(NativeWire.Event("session.step.started", NativeWire.Data("msg_failed"), 1));
+            live.Apply(NativeWire.Event("session.step.failed", step, 2));
+        }
+        var failed = NativeWire.Data(); failed["error"] = error.DeepClone();
+        live.Apply(NativeWire.Event("session.execution.failed", failed, 3));
+        // Same text in the next interval has no matching step and must remain visible.
+        live.Apply(NativeWire.Event("session.execution.failed", failed, 4));
+        live.Apply(NativeWire.Event("session.execution.succeeded", NativeWire.Data(), 5));
+        var entries = live.OrderedMessages().Select((m, i) => NativeWire.Entry(i + 1, m)).ToArray();
+        var selected = SelectedNoticeState(entries);
+        foreach (var state in new[] { live, State(4, entries), selected })
+        {
+            Assert.Equal(4, state.Messages.Values.Count(m => m["id"]!.GetValue<string>() != "msg_summary"));
+            var rows = state.ProjectMessages().Where(m => m.Id != "msg_summary").ToArray();
+            Assert.Equal(2, rows.Length);
+            Assert.All(rows, row => Assert.Equal("same failure", row.Metadata.Failure!.Reason));
+        }
+    }
+
+    private static OpenCodeNativeSessionState SelectedNoticeState(JsonObject[] entries)
+    {
+        var seq = entries.Length + 1;
+        var summary = NativeWire.Json("""{"id":"msg_summary","type":"compaction","status":"completed","reason":"manual","summary":"Retained summary","time":{"created":1000}}""");
+        var state = new OpenCodeNativeSessionState();
+        state.LoadBody(new JsonObject
+        {
+            ["through"] = seq,
+            ["region"] = new JsonObject { ["id"] = "msg_summary", ["seq"] = seq, ["created"] = 1000, ["startID"] = entries[0]["message"]!["id"]!.DeepClone(), ["startCreated"] = 1000, ["count"] = seq, ["summaryPreview"] = "Retained summary" },
+            ["entries"] = new JsonArray(entries.Select(x => x.DeepClone()).Append(NativeWire.Entry(seq, summary)).ToArray()),
+        }, NativeWire.Session);
+        return state;
+    }
+
     private static OpenCodeNativeSessionState State(long through = 0, params JsonObject[] entries)
     {
         var state = new OpenCodeNativeSessionState();
@@ -23,6 +156,8 @@ public sealed class NativeProjectionTests
         state.Apply(NativeWire.Event("session." + field + ".selected", data, 1));
         var live = Assert.Single(state.ProjectMessages());
         var hydrated = Assert.Single(State(1, NativeWire.Entry(1, Assert.Single(state.Messages.Values))).ProjectMessages());
+        var selected = SelectedNoticeState([NativeWire.Entry(1, Assert.Single(state.Messages.Values))]).ProjectMessages().Single(m => m.Id == live.Id);
+        Assert.Equal(System.Text.Json.JsonSerializer.Serialize(hydrated), System.Text.Json.JsonSerializer.Serialize(selected));
         Assert.Equal(expected, live.Metadata.Notice?.Kind);
         Assert.Equal(live.Metadata.Notice!.Label, hydrated.Metadata.Notice!.Label);
         Assert.Equal(live.Metadata.Notice.PreviousAgent, hydrated.Metadata.Notice.PreviousAgent);

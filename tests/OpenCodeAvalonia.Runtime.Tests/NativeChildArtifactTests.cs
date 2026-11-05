@@ -17,7 +17,10 @@ public sealed partial class NativeArtifactTests
     [InlineData(OpenCodeApprovalReply.Once, false, false, true)]
     [InlineData(OpenCodeApprovalReply.Always, false, false, true)]
     [InlineData(OpenCodeApprovalReply.Reject, false, false, true)]
-    public async Task NativeArtifactChildPermissionsAndBackgroundOwnership(OpenCodeApprovalReply reply, bool background, bool resumeBackground, bool movedParent)
+    [InlineData(OpenCodeApprovalReply.Reject, false, false, false, true, false)]
+    [InlineData(OpenCodeApprovalReply.Reject, false, false, false, true, true)]
+    [InlineData(OpenCodeApprovalReply.Reject, false, false, false, false, true)]
+    public async Task NativeArtifactChildPermissionsAndBackgroundOwnership(OpenCodeApprovalReply reply, bool background, bool resumeBackground, bool movedParent, bool correction = false, bool direct = false)
     {
         using var isolation = new NativeArtifactEnvironment();
         Assert.False(string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("OPENCODE_AVALONIA_RUNTIME_ASSET_ROOT")));
@@ -92,6 +95,7 @@ public sealed partial class NativeArtifactTests
             await childSession.InitializeAsync(deadline.Token);
             await UntilAsync(childSession, () => childSession.PendingApproval is not null, () => Task.CompletedTask, deadline.Token);
             var pending = childSession.PendingApproval!;
+            Assert.True(pending.IsChildOwned);
             Assert.Equal(OpenCodeTranscriptSemanticRowKind.Ordinary,
                 childSession.TranscriptBaseline.CurrentRows.Single(row => row.Message.Parts.OfType<OpenCodeToolMessagePart>()
                     .Any(tool => tool.CallId == pending.ToolCallId)).Kind);
@@ -127,9 +131,26 @@ public sealed partial class NativeArtifactTests
                     Assert.False(resumedReceipt["routing"]!.GetValue<bool>());
                 }
             }
+            var feedback = correction ? "Use a narrower fixture command instead." : null;
+            if (correction || direct)
+            {
+                await UntilAsync(childSession, () => childSession.ApprovalHistory.Any(record => record.RequestId == "per_parallel_fixture"), async () =>
+                {
+                    using var parallel = await client.PostAsJsonAsync($"/api/session/{pending.SessionId}/permission", new
+                    { id = "per_parallel_fixture", action = "shell", resources = new[] { "parallel fixture command" } }, deadline.Token);
+                    parallel.EnsureSuccessStatusCode();
+                }, deadline.Token);
+            }
+            if (direct)
+            {
+                await childSession.RespondToApprovalAsync(new(pending.RequestId, reply, feedback), deadline.Token);
+                await Assert.ThrowsAsync<InvalidOperationException>(() => childSession.RespondToApprovalAsync(new(pending.RequestId, reply, feedback), deadline.Token));
+            }
+            else
             {
                 var displayed = Assert.IsType<OpenCodeApprovalRequest>(session.RoutedPendingApproval);
-                await session.RespondToRoutedApprovalAsync(displayed, new(displayed.RequestId, reply), deadline.Token);
+                Assert.True(displayed.IsChildOwned);
+                await session.RespondToRoutedApprovalAsync(displayed, new(displayed.RequestId, reply, feedback), deadline.Token);
                 await Assert.ThrowsAsync<InvalidOperationException>(() => session.RespondToRoutedApprovalAsync(displayed, new(displayed.RequestId, reply), deadline.Token));
             }
             OpenCodeTaskActivitySummary? settledSummary = null;
@@ -170,6 +191,19 @@ public sealed partial class NativeArtifactTests
             }
             Assert.Equal(OpenCodeTranscriptSemanticRowKind.Working,
                 session.TranscriptBaseline.CurrentRows.Single(row => row.Message.Id == child.SourceMessageId).Kind);
+            if (correction)
+            {
+                Assert.Contains(provider.Bodies, body => body.Contains(feedback!, StringComparison.Ordinal));
+                Assert.Contains("child permission result", Texts(childSession.Messages));
+                var ownerHistory = direct ? childSession.ApprovalHistory : session.ApprovalHistory;
+                Assert.Equal(feedback, ownerHistory.Single(record => record.RequestId == pending.RequestId).DecisionMessage);
+            }
+            if (correction || direct)
+            {
+                var sibling = childSession.ApprovalHistory.Single(record => record.RequestId == "per_parallel_fixture");
+                Assert.Equal(OpenCodeApprovalRecordStatus.Rejected, sibling.Status);
+                Assert.Null(sibling.DecisionMessage);
+            }
             if (reply != OpenCodeApprovalReply.Reject && !resumeBackground)
             {
                 var summary = Assert.IsType<OpenCodeTaskActivitySummary>(settledSummary);
@@ -196,7 +230,7 @@ public sealed partial class NativeArtifactTests
                     RestoreLatestAutosaveOnStart = false, PureMode = true,
                 });
                 await attachedChild.InitializeAsync(deadline.Token);
-                Assert.Equal(reply, Assert.Single(attachedChild.ApprovalHistory).Reply);
+                Assert.Equal(reply, attachedChild.ApprovalHistory.Single(record => record.RequestId == pending.RequestId).Reply);
                 if (reply == OpenCodeApprovalReply.Always)
                     await AssertNativeProjectGrantAsync(client, attachedChild.SessionId, "shell", "printf native-child-permission", deadline.Token);
             }

@@ -82,6 +82,23 @@
     <Setter Property="Padding" Value="{DynamicResource OpenCodeControlTranscriptTextPadding}" />
     <Setter Property="CornerRadius" Value="{DynamicResource OpenCodeControlTranscriptBubbleCornerRadius}" />
   </Style>
+  <!-- These new file/feedback surfaces keep the control-owned palette even when
+       the host Fluent theme supplies light pointer/disabled template values. -->
+  <Style Selector="Button.ocaChrome.ghost.retainedFile:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Foreground" Value="{DynamicResource OpenCodeControlTextBrush}" />
+    <Setter Property="Background" Value="{DynamicResource OpenCodeControlGhostPointerOverBackgroundBrush}" />
+  </Style>
+  <Style Selector="Button.ocaChrome.ghost.retainedFile:disabled /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Foreground" Value="{DynamicResource OpenCodeControlTextMutedBrush}" />
+    <Setter Property="Background" Value="{DynamicResource OpenCodeControlAttachmentBackgroundBrush}" />
+  </Style>
+  <Style Selector="Button.ocaChrome.approvalFeedbackAction:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Foreground" Value="{DynamicResource OpenCodeControlTextBrush}" />
+    <Setter Property="Background" Value="{DynamicResource OpenCodeControlGhostPointerOverBackgroundBrush}" />
+  </Style>
+  <Style Selector="TextBox#ApprovalFeedbackEditor.ocaChrome /template/ Border#PART_BorderElement">
+    <Setter Property="Background" Value="{DynamicResource OpenCodeControlComposerInputBrush}" />
+  </Style>
 
   <Style Selector="Button.ocaChrome.ghost:pointerover">
     <Setter Property="Background" Value="{StaticResource OpenCodeControlGhostPointerOverBackgroundBrush}" />

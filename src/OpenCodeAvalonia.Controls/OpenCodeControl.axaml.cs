@@ -444,6 +444,7 @@ public partial class OpenCodeControl : UserControl
         _questionCard.AddHandler(InputElement.GotFocusEvent, OnPendingOperatorInputSurfaceFocusChanged, RoutingStrategies.Bubble, handledEventsToo: true);
         _questionCard.AddHandler(InputElement.LostFocusEvent, OnPendingOperatorInputSurfaceFocusChanged, RoutingStrategies.Bubble, handledEventsToo: true);
         _composerTextBox.AddHandler(KeyDownEvent, OnComposerKeyDown, RoutingStrategies.Tunnel);
+        this.FindControl<TextBox>("ApprovalFeedbackEditor")!.AddHandler(KeyDownEvent, OnApprovalFeedbackKeyDown, RoutingStrategies.Tunnel);
         _composerTextBox.AddHandler(KeyDownEvent, OnComposerKeyDownAfterTextBox, RoutingStrategies.Bubble, handledEventsToo: true);
         _composerTextBox.AddHandler(TextBox.PastingFromClipboardEvent, OnComposerPastingFromClipboard, RoutingStrategies.Bubble);
         DragDrop.SetAllowDrop(_composerTextBox, true);

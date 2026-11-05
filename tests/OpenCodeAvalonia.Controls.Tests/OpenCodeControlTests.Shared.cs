@@ -1142,6 +1142,13 @@ var value = {index};
             return session;
         }
 
+        public void SetApprovalForFeedbackTest(OpenCodeApprovalRequest request, bool routed)
+        {
+            if (routed) RoutedChildApproval = request;
+            else PendingApproval = request;
+            RaiseChanged(OpenCodeSessionChangeKind.Approval);
+        }
+
         public static FakeSession CreateWithRoutedChildQuestion(string parentSessionId, string childSessionId, string requestId)
         {
             var session = CreateReady(parentSessionId);

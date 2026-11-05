@@ -653,8 +653,8 @@
                                     <DataTemplate x:DataType="controls:OpenCodeToolResultViewItem">
                                       <StackPanel>
                                         <SelectableTextBlock IsVisible="{Binding IsText}" Classes="transcriptSelectableHitArea" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Text}" TextWrapping="Wrap" />
-                                        <Button IsVisible="{Binding IsFile}" IsEnabled="{Binding File.CanActivate}" Classes="ocaChrome ghost" Click="OnOpenExternalClick" CommandParameter="{Binding File}" ToolTip.Tip="{Binding File.OpenHelp}" automation:AutomationProperties.Name="{Binding File.OpenHelp}">
-                                          <StackPanel Orientation="Horizontal" Spacing="6"><TextBlock Text="{Binding File.OpenLabel}" /><TextBlock Text="{Binding File.DisplayName}" TextTrimming="CharacterEllipsis" /></StackPanel>
+                                        <Button IsVisible="{Binding IsFile}" IsEnabled="{Binding File.CanActivate}" Classes="ocaChrome ghost retainedFile" HorizontalContentAlignment="Stretch" Click="OnOpenExternalClick" CommandParameter="{Binding File}" ToolTip.Tip="{Binding File.OpenHelp}" automation:AutomationProperties.Name="{Binding File.OpenHelp}">
+                                          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{DynamicResource OpenCodeControlTranscriptToggleContentGap}"><TextBlock Text="{Binding File.OpenLabel}" /><TextBlock Grid.Column="1" Text="{Binding File.DisplayName}" TextTrimming="CharacterEllipsis" /></Grid>
                                         </Button>
                                       </StackPanel>
                                     </DataTemplate>
@@ -713,7 +713,7 @@
                         </Grid>
                       </Border>
 
-                        <Button x:Name="FilePartBlock" Classes="ocaChrome ghost" IsVisible="{Binding IsFile}" IsEnabled="{Binding File.CanActivate}" Click="OnOpenExternalClick" CommandParameter="{Binding File}" ToolTip.Tip="{Binding File.OpenHelp}" automation:AutomationProperties.Name="{Binding File.OpenHelp}" Padding="{DynamicResource OpenCodeControlTranscriptTextPadding}" Background="{DynamicResource OpenCodeControlAttachmentBackgroundBrush}" BorderBrush="{DynamicResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptBubbleCornerRadius}" HorizontalContentAlignment="Stretch">
+                        <Button x:Name="FilePartBlock" Classes="ocaChrome ghost retainedFile" IsVisible="{Binding IsFile}" IsEnabled="{Binding File.CanActivate}" Click="OnOpenExternalClick" CommandParameter="{Binding File}" ToolTip.Tip="{Binding File.OpenHelp}" automation:AutomationProperties.Name="{Binding File.OpenHelp}" Padding="{DynamicResource OpenCodeControlTranscriptTextPadding}" Background="{DynamicResource OpenCodeControlAttachmentBackgroundBrush}" BorderBrush="{DynamicResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptBubbleCornerRadius}" HorizontalContentAlignment="Stretch">
                          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlToolbarInlineGap}">
                            <TextBlock VerticalAlignment="Center" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding File.DisplayName}" TextTrimming="CharacterEllipsis" />
                            <TextBlock Grid.Column="1" Text="{Binding File.OpenLabel}" />
@@ -909,10 +909,10 @@
                 </Grid>
                 <StackPanel IsVisible="{Binding IsApprovalFeedbackActive}" Spacing="{DynamicResource OpenCodeControlComposerCardGap}">
                   <TextBlock Classes="ocaChrome" Text="Reject child request — optional feedback" />
-                  <TextBox x:Name="ApprovalFeedbackEditor" Text="{Binding ApprovalFeedbackText, Mode=TwoWay}" AcceptsReturn="True" KeyDown="OnApprovalFeedbackKeyDown" automation:AutomationProperties.Name="Optional rejection feedback" automation:AutomationProperties.HelpText="Enter confirms; Escape cancels without replying; Shift Enter inserts a newline." />
+                  <TextBox x:Name="ApprovalFeedbackEditor" Classes="ocaChrome" Text="{Binding ApprovalFeedbackText, Mode=TwoWay}" AcceptsReturn="True" TextWrapping="Wrap" ScrollViewer.HorizontalScrollBarVisibility="Disabled" automation:AutomationProperties.Name="Optional rejection feedback" automation:AutomationProperties.HelpText="Enter confirms; Escape cancels without replying; Shift Enter inserts a newline." />
                   <StackPanel Orientation="Horizontal" Spacing="{DynamicResource OpenCodeControlComposerCardGap}">
-                    <Button Classes="ocaChrome danger" Content="Confirm rejection" Click="OnApprovalFeedbackConfirmClick" />
-                    <Button Classes="ocaChrome" Content="Cancel" Click="OnApprovalFeedbackCancelClick" />
+                    <Button Classes="ocaChrome danger approvalFeedbackAction" Content="Confirm rejection" Click="OnApprovalFeedbackConfirmClick" />
+                    <Button Classes="ocaChrome approvalFeedbackAction" Content="Cancel" Click="OnApprovalFeedbackCancelClick" />
                   </StackPanel>
                 </StackPanel>
                 </Panel>
