@@ -1,7 +1,7 @@
 # TUI / SampleHost Parity — Phase One Plan
 
 Date: 2026-11-04
-Status: **LOCAL QA CANDIDATE COMPLETE — targeted A12 descendant-alias repair and final selected-artifact/cumulative proof passed; awaiting primary targeted re-review/acceptance.** Section 14 records the targeted continuation and preserved earlier proof/failures. Section 12 preserves the earlier source handoff and required QA Starting Issues.
+Status: **ACCEPTED BY PRIMARY — bounded local Linux/headless/current-RID phase one at parent `0ffa5782d` / native `1102e0fbb1`.** Section 14 records primary acceptance, targeted verification and preserved earlier proof/failures. Section 12 preserves the historical source handoff and QA Starting Issues, now closed within the accepted local boundary.
 
 The latest execution record is [QA finishing evidence](#14-qa-finishing-evidence--2026-11-05); [QA resume facts](#13-qa-resume-facts--2026-11-05) preserves the pre-QA checkpoint. Sections 1–9 retain agreed scope/design/proof obligations; section 12 retains source receipts. This remains the sole task plan.
 
@@ -26,7 +26,7 @@ Preserve custom compaction pause/continuation behavior, canonical retained histo
 
 ## 2. Decisions For Review
 
-This is the single primary-owned adopted-decision list. `used` means the choice is represented in the source foundation, not runtime-proved or accepted. The user supplied the behavioral choices; narrowly necessary implementation defaults are called out explicitly. Required finishing defects/proof are recorded in section 12.
+This is the single primary-owned adopted-decision list. `used` records implementation of the choice; proof and primary acceptance are separately recorded in section 14. The user supplied the behavioral choices; narrowly necessary implementation defaults are called out explicitly. Section 12 preserves the historical source-stage finishing issues.
 
 | ID / state | Adopted decision, rationale and follow-up |
 | --- | --- |
@@ -278,19 +278,21 @@ A complete foundation includes all affected DebugHost/host bridge/diagnostic con
 | Mechanism consultation and primary synthesis | completed | Native reuse, historical eligibility, draft/byte lifetimes and home consumers resolved; source-only. |
 | Phase-one plan authoring | completed | Operative sections 1-9; no product edits. |
 | Final document checks and owner reconciliation | completed | Operative plan read back against user decisions and consultation evidence; whitespace/conflict/source-reference checks passed. The final task-branch commit supplies the durable plan handoff. |
-| Implementation foundation | completed (source stage) | Coordinator confirmed major capability coverage at product candidate `901effd79`; required finishing defects and all executable acceptance remain with QA. |
-| QA/tests/docs/artifact/visual finishing | completed; awaiting primary targeted re-review/acceptance | Independent review's A12 descendant alias defect is repaired and reproved through actual loading, reload and selected artifact. Final build/fast and canonical all-slow 96/96 passed. Earlier A1–A11/other A12 proof and preserved failures remain bounded by section 14. |
-| Windows/interactive association and deployment proof | pending | Separate authorized operator context. |
+| Implementation foundation | completed (source stage) | Coordinator confirmed major capability coverage at product candidate `901effd79`; historical starting issues are closed by section 14's bounded QA evidence. |
+| QA/tests/docs/artifact/visual finishing | completed; accepted by primary for bounded local scope | A1–A12 reconciled at parent `0ffa5782d` / native `1102e0fbb1`; targeted descendant-alias verification is clean. Final build/fast and canonical all-slow 96/96 passed. Section 14 owns the acceptance receipt and preserved failures/limits. |
+| Windows/interactive association, provider/account, assistive and deployment proof | not run; outside local acceptance | Separate authorized operator context; no live-profile activation/reset. |
 
 ## 11. Manual Blocker And Bypass Ledger
 
 | Item | Status | Effect / disposition |
 | --- | --- | --- |
 | Product-design or human choice blocker | none | Old unmarked-grant ambiguity resolved by the explicit private-session reset choice. |
+| Required local QA/review gaps | none | Primary accepted A1–A12 within the documented Linux/headless/current-RID boundary after targeted verification; no unresolved required finding or human decision. |
 | Build/test/current-RID artifact availability | passed | Normal pinned NuGet restore, frozen Bun restore and canonical SidecarEnsure work; final solution/AXAML build and canonical fast passed. Initial source-stage missing-assets blockers are resolved, not bypassed. |
 | Final aggregate all-slow route | passed | New A12 candidate passed Runtime 75/75 and Controls 21/21 and completed every remaining project: 315.790s test stage, 318.039s whole route. Earlier 95-case pass and two 360-second timeouts remain preserved. No watchdog widening, test retagging or split-proof substitution; timing variation's cause remains unproven. |
 | Real-profile reset/deployment | not run | No real-profile activation/reset or deliberate live-data inspection. Initial inherited fixture out-of-fixture discovery probes and their uncertainty are disclosed in the A12 receipt; corrected runs use synthetic ancestry. Later activation must disclose the authorized reset; no standalone data deletion now. |
 | Windows/managed-WSL and interactive default-app behavior | not run | Operator-owned; no WSL interop. Required before related platform/UX claims. |
+| Real provider/account and assistive certification | not run | Outside bounded local acceptance; deterministic provider fixtures and headless inspection do not certify these claims. |
 | Automatic deletion of handed-off temporary files | not applicable | Not promised by this design; there is no reliable document-close acknowledgment. Host/operator/system cleanup remains an explicit limitation, not a hidden bypass. |
 | Bypasses / silent fallback | none | No queue, grant, media or history workaround replaces missing required proof. |
 
@@ -481,7 +483,7 @@ Raw logs are ignored under `artifacts/qa-tui-parity/`; generated images are igno
 | A11 | **passed** twelve real-control direct/routed/manager cases: blank/nonblank Confirm and real Enter, Cancel/Escape with focus return, changed SavePatterns/explanation/owner and reset reject stale feedback. Top-level immediate rejection remains in existing manager/direct coverage. Enter initially failed because TextBox consumed the bubble event; tunnel handling repairs the actual input path. Current-artifact child permission theory passed 13 cases including direct/routed correction, direct blank reject, native sibling batch settlement with feedback attributed only to the selected response, continuation receiving correction and exact request guards. Earlier replacement-history regression remains covered. No sample modal or human-checkpoint candidate. |
 | A12 | **passed** within the finite shared-mechanism/source-classification boundary, after independent review reopened descendant aliases. Actual Config/agent/skill/compatibility/command/plugin-source fixtures prove private exclusion, ordinary/explicit positives and reload; selected-artifact HTTP Config/agent/skill proof and final cumulative suites passed below. Other finite-consumer evidence remains: explicit paths, permissions/raw shell distinction, instructions/references/worktrees/cloud paths, CLI output and unchanged tool environment. Private plan/credential/install/service and TUI/Mini classification remains source evidence, not execution. The initial broader fixture's out-of-fixture discovery probes are disclosed below; only the corrected synthetic runs supply isolation proof. |
 
-Decision candidates: **none** beyond implementations of adopted D1–D9. Human-checkpoint candidates: **none found**; remaining work is ordinary QA repair/proof, not an absent substantial mechanism. Windows/managed-WSL interactive association, real profiles, real providers/accounts and deployment are **not run**, operator-owned. No acceptance is claimed from counts or successful subsets.
+Decision candidates: **none** beyond implementations of adopted D1–D9. Required local QA gaps and human-checkpoint candidates: **none**. The primary accepted the bounded local outcome after complete A1–A12 reconciliation and targeted verification, as recorded below; acceptance is not inferred from counts or successful subsets. Windows/managed-WSL execution, interactive association/usability, real profiles, real providers/accounts, assistive certification and deployment are **not run**, operator-owned and outside local acceptance.
 
 ### Earlier Sequential QA Checkpoint / Continuation
 
@@ -595,6 +597,25 @@ Parent construction commit `ed102ae4585a3c5e7deb03d3af3885f21d12b80a`, tree `1f3
 - Artifact bytes/stamp/pins/gitlink **passed**: app-local `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net10.0/runtimes/linux-x64/native/opencode`, `linux-x64`, `2.2.5-avalonia.dev`, native/gitlink `1102e0fbb1f8a3fd6b69152f7d93ee23c45b49ea`, executable SHA-256 `01e5ab758719ea83636257504fdccdeacec32c643e0f3ecb05fab5ef4e0c2e60`. SidecarEnsure used frozen Bun install and the baseline current-RID CLI build; no lock/schema/generated API change. Native-only state is valid locally; publication remains not requested.
 
 **REVIEW-AND-REPAIR: DONE for the assigned A12 defect, not primary acceptance.** Decision candidates: **none** beyond D1–D9. Blockers: **none** for this local candidate. Human decisions / major-gap candidates: **none**. Final whitespace/conflict/link/scope/pin checks **passed**; no active commit hook was present. All foreground validation is terminal and process inspection found no task test route; custody is quiescent. The additive task commit containing this final receipt is the durable handoff. No publication, shared/protected integration, history rewrite or worktree cleanup occurred. Windows/interactive/real-provider/deployment validation remains **not run**; no real-profile reset/activation occurred. The initial inherited fixture isolation limitation above is retained rather than asserting no external discovery probes. D8 disclosure remains required before later real activation. Next owner: primary performs targeted re-verification of the adopted descendant-alias finding and owns whole-unit acceptance; no new full review wave is requested.
+
+### Primary Acceptance — Bounded Local Phase One
+
+Primary `@qa` accepts the bounded local Linux/headless/current-RID phase-one product candidate at parent `0ffa5782d4c0387bd49cfa7b7e72f46e88a73ded`, tree `711a43f447408dd21dfe5bec0717f9cd5da88ba6`, with native `1102e0fbb1f8a3fd6b69152f7d93ee23c45b49ea`, tree `73152b6855e7fe0cc787b69d65664776ed3588ec`. The primary reconciled the complete A1–A12 ledger, actual candidate/history, final artifact and documentation. Product/test proof was run at `ed102ae4585a3c5e7deb03d3af3885f21d12b80a`; `0ffa5782d` and this acceptance reconciliation change documentation only and do not stale that product evidence. This records the primary's disposition, not independent acceptance by the documentation worker.
+
+Terminal targeted reviewer `review-241c67d5895d` returned **TARGETED-CLEAN / targeted-verified** on `0ffa5782d` / `1102e0fbb1`. The prior P1 from `review-5cb36ffb02dc` is closed by the shared actual-source/reload predicate across Config, agent, skill, command, compatibility and automatic plugin loaders, preserving explicit and nonprivate positives. The reviewer read the complete bounded deltas/tests/logs and independently hash-verified the actual artifact; tests were **not run** again by that reviewer. The original reset/project-permission/home review had no other material findings. The primary adopts this closure as implementation of existing D9; D1–D9 remain the sole adopted decisions, all **used**, with no new defaults.
+
+Final meaningful proof on the unchanged product candidate:
+
+- Normal solution/AXAML build **passed**, zero warnings/errors; canonical fast **passed** 2,415 with four existing Windows-only skips. Canonical helper all-slow **passed** 96/96 (Runtime 75, Controls 21), all remaining projects completed, exit 0; test stage 315.790s / whole route 318.039s under the unchanged 360s test-stage deadline.
+- Native root **passed** 35 tasks; corrected regression/preservation **passed** 618 with one existing platform skip; repeated alias fixtures **passed** 40/40; selected-current-artifact Config/agent/skill proof **passed** 1/1. Earlier generation proof is inherited and unaffected by the internal repair. Logger/script fixture **passed**, with no selector, deadline or dump-policy change. The proposed split slow-validation substitute is rejected/unneeded, not an adopted bypass.
+- Current normal/narrow host-light/dark headless captures (four scenes) and selected/feedback captures (eight scenes) were directly inspected. The inherited dark palette and unrelated light-host placeholder limitation remain; no formal accessibility certification is claimed.
+- Exact app-local DebugHost `linux-x64` artifact: `2.2.5-avalonia.dev`, source `1102e0fbb1f8a3fd6b69152f7d93ee23c45b49ea`, SHA-256 `01e5ab758719ea83636257504fdccdeacec32c643e0f3ecb05fab5ef4e0c2e60`. Actual bytes, stamp, gitlink and both source pins agree.
+
+Historical source/generation/build failures, aggregate timeouts and their dispositions remain above. Initial inherited fixtures made out-of-fixture ancestry probes; external content access was not established, so zero external access is not claimed. Corrected synthetic isolation proof passed. Windows/managed-WSL execution, interactive default-app usability after frontend closure, real provider/account behavior, assistive certification and deployment are **not run** and are not part of local acceptance. No live-profile activation/reset occurred. **Before deployment/upgrade activation, warn the operator that D8 clears all stored private session allow/ask/deny overrides once, including restrictive overrides, while preserving conversations, global/project configuration and native project grants.** Nothing is activated by this receipt.
+
+**Decisions for Review:** D1–D9 used. **Blockers:** none for the local unit. **Human Decisions:** none. **Bypasses:** none. Existing expansion exclusions remain unchanged. Publication, shared/protected-root closeout and cleanup are **not requested**. The additive docs-only commit containing this receipt supplies the final documentation handoff; product tests for that wording-only change are **not applicable**. Next owner: primary issues the overall handoff from the clean committed candidate; future operator/platform/deployment work requires separate authority and the warning above.
+
+Documentation finishing checks **passed**: whitespace, conflict markers, 67 local Markdown links/anchors, current-wording/history classification and complete five-document scope/diff review. No active commit hook is installed; no source/test/script/upstream edits or executable QA reruns were made. The native checkout and both source pins remain unchanged; this foreground-only documentation assignment leaves no active command or writer after its local commit.
 
 ## Retained Research Record
 
@@ -1019,4 +1040,4 @@ Public pages can change independently of the selected fork. Exact behavioral cla
 
 The original research-only capture at `2a3f4d5e3` passed source/Git inspection, full owner readback and document checks, including 216 source/link path and line-range checks. Its first untracked-file command wrapper exited 1 on the normal `git diff --no-index` difference result; staged whitespace/reference checks then passed. No product/runtime/UI checks or live profile inspection were performed. Those receipts do not validate the phase-one implementation.
 
-F10-F13/F16/F18-F24/F26 and the deferred parts of F15/F17 remain optional expansion subjects under the scope table, not unfinished phase-one obligations. A future user request would need to promote them and settle their owning boundary. The only current adopted decisions, done ledger, blockers and next action are in operative sections 2 and 10-12 above.
+F10-F13/F16/F18-F24/F26 and the deferred parts of F15/F17 remain optional expansion subjects under the scope table, not unfinished phase-one obligations. A future user request would need to promote them and settle their owning boundary. The current adopted decisions and ledgers are in sections 2, 10 and 11; section 14 owns final primary acceptance and the next action. Sections 12–13 preserve historical handoffs.

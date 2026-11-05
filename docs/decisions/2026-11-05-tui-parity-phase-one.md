@@ -1,9 +1,9 @@
 # TUI Parity Phase One
 
 Date: 2026-11-05
-Status: Accepted design; local QA candidate complete, awaiting primary targeted re-review/acceptance
+Status: Accepted design and primary-accepted bounded local Linux/headless/current-RID implementation
 
-The sole adopted choices are D1–D9 in the [phase-one plan](../../plans/2026-11-04-tui-samplehost-parity-plan.md#2-decisions-for-review). This record makes their product boundaries durable; it is not another decision list or an acceptance receipt.
+The sole adopted choices are D1–D9 in the [phase-one plan](../../plans/2026-11-04-tui-samplehost-parity-plan.md#2-decisions-for-review). This record makes their product boundaries durable; it is not another decision list. The plan's section 14 owns the primary acceptance receipt.
 
 Native descriptions/provenance drive compact notices; otherwise-undescribed internal bodies remain inspectable as **System message**. Current and one selected compacted region share phase-one presentation and eligible delivered-row Undo/Fork; native eligibility and latest-only Retry remain authoritative. `keep:false` changes model context, not retained transcript storage.
 
@@ -17,7 +17,7 @@ Always uses native **project** grants and configured-deny precedence, without se
 
 The user explicitly authorized clearing **all existing session-level allow/ask/deny overrides in the OCA private database**, not merely identifiable old grants. The existing bootstrap owner selects the trusted private isolation context and exact database identity, and commits reset plus completion marker atomically before supplying the database to admission/recovery. Failure blocks startup and rolls back. Nonprivate databases are excluded; later overrides survive subsequent startup.
 
-Conversations, global/project configuration, native project-saved grants and `ocaApprovalHistory` are preserved. Removing denies/asks can broaden effective permissions; it is not accurately described as only “more prompts.” No compatibility layer reconstructs removed rules or promotes them into project grants. **Disclose this loss before activating the upgraded owner on a real profile.** This task uses only isolated synthetic fixtures; no real profile activation is authorized.
+Conversations, global/project configuration, native project-saved grants and `ocaApprovalHistory` are preserved. Removing denies/asks can broaden effective permissions; it is not accurately described as only “more prompts.” No compatibility layer reconstructs removed rules or promotes them into project grants. **Disclose this loss before deploying/upgrading and activating the owner on a real profile.** Validation intends synthetic fixtures: initial inherited fixtures made out-of-fixture ancestry probes, with external content access not established; corrected synthetic isolation proof passed. No live-profile activation/reset occurred or is authorized here.
 
 ## Home Classification
 
@@ -27,4 +27,4 @@ Implicit exclusion follows resolved descendant source paths as well as discovere
 
 ## Proof Boundary
 
-The plan's A1–A12 ledger owns current executable proof, the targeted descendant-alias repair and the disclosed initial test-isolation limitation. Final build/fast, selected-artifact loading and canonical all-slow 96/96 passed under unchanged deadlines; earlier timeouts remain preserved with no split-proof substitution. Primary targeted re-review and acceptance remain. Linux/headless/current-RID fixture proof cannot establish Windows/managed-WSL desktop associations, external application usability after frontend closure, real-provider behavior or deployment readiness. No publication, protected-root integration or cleanup is implied.
+The plan's A1–A12 ledger owns current executable proof, the targeted descendant-alias repair and the disclosed initial test-isolation limitation. Primary `@qa` accepted parent `0ffa5782d` / native `1102e0fbb1` for the bounded local Linux/headless/current-RID outcome after complete reconciliation and targeted-clean verification; closure implements existing D9, not a new default. Final build/fast, selected-artifact loading and canonical all-slow 96/96 **passed** under unchanged deadlines; earlier failures/timeouts remain preserved with no split-proof substitution. Windows/managed-WSL execution, interactive default-app usability after frontend closure, real provider/account behavior, assistive certification and deployment are **not run** and outside this acceptance. No unresolved required local gap or human decision remains. Publication, protected-root integration and cleanup are not requested or implied.
