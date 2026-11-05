@@ -133,7 +133,7 @@ public partial class MainWindow : Window
         OpenCodeExternalOpenRequest request)
     {
         return configuration?.AcquisitionKind == OpenCodeRuntimeAcquisitionKind.ManagedWsl
-            && request.Kind == OpenCodeExternalOpenKind.File;
+            && request.Kind == OpenCodeExternalOpenKind.File && !request.IsHostLocalRetainedCopy;
     }
 
     private string? ResolveDefaultOpenWorkspacePath()

@@ -219,7 +219,7 @@ public sealed partial class OpenCodeRuntimeSession
             }
             if (!CanRoute(task, receipt)) continue;
             if (routedApproval is null && cached.Permissions.FirstOrDefault() is { } permission)
-                routedApproval = OpenCodeNativeSessionState.NormalizePermission(permission) with { RoutedTaskKey = task.Key, ChildPromptId = origin.ChildTurnMessageId };
+                routedApproval = OpenCodeNativeSessionState.NormalizePermission(permission) with { RoutedTaskKey = task.Key, ChildPromptId = origin.ChildTurnMessageId, IsChildOwned = true };
             if (routedQuestion is null && cached.Forms.FirstOrDefault() is { } form)
                 routedQuestion = NormalizeForm(form) with { RoutedTaskKey = task.Key, ChildPromptId = origin.ChildTurnMessageId };
         }
@@ -253,7 +253,7 @@ public sealed partial class OpenCodeRuntimeSession
             var pending = await RequestAsync(HttpMethod.Get, ChildPath(sessionId, form ? "/form" : "/permission"), null, token).ConfigureAwait(false);
             var request = Objects(pending["data"]).SingleOrDefault(request => String(request, "id") == requestId && OwnsRequest(receipt, request, form))
                 ?? throw new InvalidOperationException("Child request is no longer pending for this invocation.");
-            object normalized = form ? NormalizeForm(request) : OpenCodeNativeSessionState.NormalizePermission(request);
+            object normalized = form ? NormalizeForm(request) : OpenCodeNativeSessionState.NormalizePermission(request) with { IsChildOwned = true };
             // Internal routing identity is not serialized; all displayed question/approval facts must still match.
             if (!JsonNode.DeepEquals(JsonSerializer.SerializeToNode(displayed, displayed.GetType()), JsonSerializer.SerializeToNode(normalized, normalized.GetType())))
                 throw new InvalidOperationException("Child request changed; review the current request.");
@@ -279,8 +279,7 @@ public sealed partial class OpenCodeRuntimeSession
             if (decision.Message is { } message) interaction["message"] = message;
             await RequestAsync(HttpMethod.Post, ChildReceiptPath(request.RoutedTaskKey!) + "/interaction",
                 new JsonObject { ["promptID"] = request.ChildPromptId, ["interaction"] = interaction }, token).ConfigureAwait(false);
-            // Persist only a confirmed response, on the child that owns the approval. Native
-            // session-local Always is intentionally echoed as once; preserve the operator label.
+            // Persist only the selected confirmed response, never attribute native batch settlement to it.
             var info = await RequestAsync(HttpMethod.Get, ChildPath(request.SessionId), null, token).ConfigureAwait(false);
             _ = ReadDirectory(info["data"]?["location"]);
             if (String(info["data"], "id") != request.SessionId) throw new InvalidDataException("Child identity changed.");
@@ -292,7 +291,7 @@ public sealed partial class OpenCodeRuntimeSession
                 request.Permission, request.Patterns, request.ToolCallId, request.MessageId,
                 decision.Reply == OpenCodeApprovalReply.Always ? OpenCodeApprovalRecordStatus.AlwaysAllowed
                     : decision.Reply == OpenCodeApprovalReply.Reject ? OpenCodeApprovalRecordStatus.Rejected : OpenCodeApprovalRecordStatus.AllowedOnce,
-                now) { Reply = decision.Reply, ResolvedAtUtc = now }));
+                now) { Reply = decision.Reply, DecisionMessage = decision.Message, ResolvedAtUtc = now }));
             await RequestAsync(HttpMethod.Patch, ChildPath(request.SessionId), new JsonObject { ["metadata"] = metadata }, token).ConfigureAwait(false);
             await RefreshChildTasksAsync(_generation, token).ConfigureAwait(false);
         }, cancellationToken);

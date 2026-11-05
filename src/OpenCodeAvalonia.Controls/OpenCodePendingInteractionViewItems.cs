@@ -132,17 +132,8 @@ internal sealed class OpenCodeApprovalReviewItem
 
     public string AutomationName => $"{Status} approval {Permission}";
 
-    public OpenCodeApprovalRequest ToApprovalRequestIdentity()
-    {
-        return new OpenCodeApprovalRequest(
-            RequestId,
-            SessionId,
-            string.Empty,
-            Array.Empty<string>(),
-            null,
-            null,
-            new Dictionary<string, string>());
-    }
+    public OpenCodeApprovalRequest? PendingRequest { get; private init; }
+    public bool CanAlwaysAllow => PendingRequest?.CanAlwaysAllow == true;
 
     public static OpenCodeApprovalReviewItem ForPending(OpenCodeApprovalRequest request)
     {
@@ -156,7 +147,7 @@ internal sealed class OpenCodeApprovalReviewItem
             request.MessageId,
             "Waiting for operator response",
             null,
-            isPending: true);
+            isPending: true) { PendingRequest = request };
     }
 
     public static OpenCodeApprovalReviewItem ForHistory(OpenCodeApprovalHistoryRecord record)

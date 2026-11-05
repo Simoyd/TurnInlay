@@ -1355,6 +1355,11 @@ public partial class OpenCodeControl
 
         RunUiAction(async () =>
         {
+            if (sender is Button { CommandParameter: OpenCodeExternalTargetViewItem { RetainedFile: not null, CanActivate: true } target })
+            {
+                await OpenRetainedFileAsync(target).ConfigureAwait(false);
+                return;
+            }
             if (sender is not Button button || !TryCreateExternalRequest(button.CommandParameter, out var request, out var messageId))
             {
                 return;
@@ -1418,7 +1423,7 @@ public partial class OpenCodeControl
         });
     }
 
-    private async Task OpenExternalRequestAsync(OpenCodeExternalOpenRequest request, string? messageId)
+    private async Task OpenExternalRequestAsync(OpenCodeExternalOpenRequest request, string? messageId, Action? beforeHandoff = null)
     {
         if (!string.IsNullOrWhiteSpace(messageId))
         {
@@ -1434,11 +1439,13 @@ public partial class OpenCodeControl
         var externalOpenRequested = ExternalOpenRequested;
         if (externalOpenRequested is not null)
         {
+            beforeHandoff?.Invoke();
             await RaiseOnUiThreadAsync(externalOpenRequested, new OpenCodeExternalOpenRequestedEventArgs(request, hostBridge is not null)).ConfigureAwait(false);
         }
 
         if (hostBridge is not null)
         {
+            beforeHandoff?.Invoke();
             var cancellationToken = _hostBridgeCts.Token;
             try
             {
@@ -1459,6 +1466,7 @@ public partial class OpenCodeControl
         var defaultOpenCancellationToken = _shutdownCts.Token;
         try
         {
+            beforeHandoff?.Invoke();
             await _defaultExternalOpenAsync(defaultOpenRequest, defaultOpenCancellationToken).WaitAsync(defaultOpenCancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (defaultOpenCancellationToken.IsCancellationRequested)
@@ -1470,7 +1478,7 @@ public partial class OpenCodeControl
     {
         defaultOpenRequest = default!;
         if (RuntimeConfiguration?.AcquisitionKind == OpenCodeRuntimeAcquisitionKind.ManagedWsl
-            && request.Kind == OpenCodeExternalOpenKind.File)
+            && request.Kind == OpenCodeExternalOpenKind.File && !request.IsHostLocalRetainedCopy)
         {
             return false;
         }
@@ -1521,7 +1529,7 @@ public partial class OpenCodeControl
     {
         switch (parameter)
         {
-            case OpenCodeExternalTargetViewItem target:
+            case OpenCodeExternalTargetViewItem { RetainedFile: null, CanActivate: true } target:
                 request = new OpenCodeExternalOpenRequest(target.Kind, target.Target, target.DisplayName)
                 {
                     MessageId = target.MessageId,

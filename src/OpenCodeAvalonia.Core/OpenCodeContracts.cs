@@ -750,6 +750,11 @@ public sealed record OpenCodeApprovalRequest(
     string? MessageId,
     IReadOnlyDictionary<string, string> Metadata)
 {
+    public IReadOnlyList<string> SavePatterns { get; init; } = Array.Empty<string>();
+    public string? Explanation { get; init; }
+    public string? ProjectId { get; init; }
+    public bool IsChildOwned { get; init; }
+    public bool CanAlwaysAllow => SavePatterns.Count > 0;
     internal OpenCodeSessionBoundTaskKey? RoutedTaskKey { get; init; }
     internal string? ChildPromptId { get; init; }
 }
@@ -805,6 +810,7 @@ public sealed record OpenCodeExternalOpenRequest(
     string Target,
     string? Title = null)
 {
+    public bool IsHostLocalRetainedCopy { get; init; }
     public string? SessionId { get; init; }
 
     public string? MessageId { get; init; }
@@ -949,6 +955,7 @@ public enum OpenCodeRuntimeRouteSupport
 
 public sealed record OpenCodeMessageMetadata(OpenCodeModelSelection? Model, string? Agent)
 {
+    public OpenCodeNativeNotice? Notice { get; init; }
     public OpenCodeBackgroundResult? BackgroundResult { get; init; }
 
     // Set only from native inbox membership, including synthetic completion notices.
@@ -963,6 +970,18 @@ public sealed record OpenCodeMessageMetadata(OpenCodeModelSelection? Model, stri
     public bool IsSummaryMessage { get; init; }
 
     public OpenCodeMessageFailure? Failure { get; init; }
+}
+
+public enum OpenCodeNativeNoticeKind { System, Synthetic, InstructionLoad, InstructionUpdate, Skill, AgentSwitch, ModelSwitch, LocationSwitch }
+
+public sealed record OpenCodeNativeNotice(OpenCodeNativeNoticeKind Kind, string Label)
+{
+    public IReadOnlyList<string> InstructionSources { get; init; } = Array.Empty<string>();
+    public string? SkillId { get; init; }
+    public string? PreviousAgent { get; init; }
+    public OpenCodeModelSelection? PreviousModel { get; init; }
+    public string? Directory { get; init; }
+    public string? PreviousDirectory { get; init; }
 }
 
 public sealed record OpenCodeMessageFailure(string Category, string Reason, bool IsInterrupted, int? StatusCode = null);
@@ -1043,7 +1062,21 @@ public sealed record OpenCodeCompactionMessagePart(bool IsAutomatic, bool IsOver
     public string? TailStartMessageId { get; init; }
 }
 
-public sealed record OpenCodeFileMessagePart(string Target, string MimeType, string? FileName) : OpenCodeMessagePart;
+public sealed record OpenCodeFileMessagePart(string Target, string MimeType, string? FileName) : OpenCodeMessagePart
+{
+    public OpenCodeRetainedFile? RetainedFile { get; init; }
+}
+
+// Contents are native retained bytes, never an instruction to fetch the source again.
+public sealed record OpenCodeRetainedFile(string? Base64, string MimeType, string? FileName)
+{
+    public string? SourceUri { get; init; }
+    public string? Description { get; init; }
+    public OpenCodePromptMention? Mention { get; init; }
+    public bool IsAvailable => Base64 is not null;
+}
+
+public sealed record OpenCodePromptMention(string Text, int Start, int End);
 
 public sealed record OpenCodeToolDisplayDescriptor(string? Header, string? Title, string? StatusText)
 {
@@ -1245,6 +1278,7 @@ public sealed record OpenCodeToolMessagePart(
     string? Summary,
     string? ErrorText) : OpenCodeMessagePart
 {
+    public IReadOnlyList<OpenCodeMessagePart> ResultContent { get; init; } = Array.Empty<OpenCodeMessagePart>();
     public string? Input { get; init; }
 
     public IReadOnlyDictionary<string, string> Details { get; init; } = new Dictionary<string, string>();
@@ -1365,7 +1399,7 @@ public sealed record OpenCodeCommandInvocation(string Name, string Arguments)
 
     public string? Variant { get; init; }
 
-    public IReadOnlyList<OpenCodePromptFilePart> FileParts { get; init; } = Array.Empty<OpenCodePromptFilePart>();
+    public IReadOnlyList<OpenCodePromptPart> Parts { get; init; } = Array.Empty<OpenCodePromptPart>();
 }
 
 public sealed record OpenCodeShellCommandInvocation(string Command)

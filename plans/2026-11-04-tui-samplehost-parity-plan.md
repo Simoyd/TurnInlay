@@ -1,7 +1,7 @@
 # TUI / SampleHost Parity — Phase One Plan
 
 Date: 2026-11-04
-Status: **Implementation-ready draft (unversioned)** — agreed phase-one behavior and source-backed design; executable validation is not run. Implementation still requires a separate explicit request.
+Status: **Implementation in progress — partial source checkpoint, NOT READY FOR QA.** The user authorized implementation after the design handoff. See the source-stage custody checkpoint in section 12; executable acceptance is not claimed.
 
 ## 1. Purpose, Baseline And Scope
 
@@ -276,7 +276,7 @@ A complete foundation includes all affected DebugHost/host bridge/diagnostic con
 | Mechanism consultation and primary synthesis | completed | Native reuse, historical eligibility, draft/byte lifetimes and home consumers resolved; source-only. |
 | Phase-one plan authoring | completed | Operative sections 1-9; no product edits. |
 | Final document checks and owner reconciliation | completed | Operative plan read back against user decisions and consultation evidence; whitespace/conflict/source-reference checks passed. The final task-branch commit supplies the durable plan handoff. |
-| Implementation foundation | pending | Later explicitly authorized `build`, or coordinated implementation owner. |
+| Implementation foundation | in progress | Partial coordinated source checkpoint in section 12; substantial prompt/history/action mechanisms remain unfinished. Not a QA candidate. |
 | QA/tests/docs/artifact/visual finishing | pending | Executable-owning build/QA route; not preclaimed by planning. |
 | Windows/interactive association and deployment proof | pending | Separate authorized operator context. |
 
@@ -303,7 +303,44 @@ Source/Git inspection and primary scope reconciliation: **passed**. Plan-only wh
 
 **Review: not run - ordinary planning mode.** No max-confidence/saturation or runtime-correctness claim is made. The request is product planning, not a mutation of agent workflow policy; do not manufacture a plan-review cycle from the presence of permission/data topics.
 
-**Next primary action:** after the user explicitly requests implementation, use **`build`** to implement and validate this complete local unit. If the user instead explicitly chooses coordinated implementation/QA, apply section 8's source/finishing boundary. Until then, only the plan artifact changes.
+**Next primary action:** continue the explicitly authorized coordinated source phase from the partial checkpoint below. Do not route this partial candidate to QA as a complete foundation.
+
+### Source-stage custody checkpoint — 2026-11-05
+
+**PARTIAL / NOT READY.** This checkpoint preserves unfinished source work, not a completed plan step or whole foundation. Parent branch remains `ai/tui-parity-research` in the retained planning worktree. Source pass began at parent `d2de146aeea704b7b69259723f07f2ea87c433fe`; no baseline integration was needed. Upstream branch `tui-parity` now has provisional local commit `697fb4599995c2ca9c08cc34726366a3297b8ca8`, descended directly from the supplied `3b4ef7bf2473bf325b61b358322f6accf5604870`. Runtime/SidecarEnsure source pins and the parent gitlink are aligned to that checkpoint. Neither repository was published, protected-root integrated or cleaned up.
+
+Source present (not runtime-proved):
+
+- Native direct/routed project Always, removal of custom permission inheritance markers/filters and PATCH-plus-once emulation; normalized proposed save patterns/explanation, immutable manager request facts, and one child rejection-feedback card including the manager entry point. Selected confirmed feedback is retained in display history.
+- Trusted private-launch context plus exact private database identity selects a one-time permission reset in the existing database bootstrap/migration owner, transactionally with its completion marker before the database service is supplied. All stored session overrides are cleared; unrelated state/project grants are untouched by this source operation. The upgraded owner has **not** been activated against any profile. The operator must be told about the authorized loss before future real-profile activation.
+- Explicit filesystem home is separated from the existing implicit-discovery/state home across file resolution, configured path permissions, move, explicit instruction/skill/reference/worktree sources, explicit gcloud configuration and TUI/Mini display inputs. Private plan, credential, install/uninstall and service defaults remain on their original anchor. Private ancestor/alias discovery exclusions and explicit debug-path output are source changes, not isolation proof.
+- Typed native notices retain descriptions, skill identity, instruction sources and previous selection/location facts. Live instruction/skill/move mapping and shared disclosures are connected; undescribed internal bodies use System message. Duplicate failed idle presentation is filtered within an idle-delimited interval without deleting canonical rows.
+- Retained prompt/tool-file content and provenance are distinct from ordinary targets. Tool result text/files retain source order. Controls prepares unique MIME-suffixed host-local copies off-thread, cancels/drains pre-handoff work, cleans pre-handoff failures and retains handed-off copies without a deletion deadline. DebugHost and default managed-WSL opening recognize host-local copies. No viewer or preview was added.
+- Picker/Ctrl+T target changes are UI-local, with per-agent model/variant memory and pre-await submission capture. Public setters remain native operations. Structured text-only options no longer select the lossy string overload; Runtime uses complete submission text and agent-before-model preparation. Command invocation now exposes `Parts` instead of `FileParts`; current production callers changed, test/doc reconciliation remains unrun.
+- Manual Stop uses `resume:true` without deleting the inbox; existing pending adornments receive native status labels.
+
+**Unfinished substantial source mechanisms — next source owner, not QA starting details:**
+
+1. Consecutive instruction grouping; selected-history disclosure/copy/open parity remains behind the old historical guards. Do not claim complete 4.1/4.2 coverage.
+2. The coherent typed editable prompt is not implemented: source provenance at intake/send, exact typed mention identity/range editing, skills catalog/event/admission/UI support, structured recall and full command-range conversion remain. Existing text-only editor/history mirrors and display-name reconstruction still exist.
+3. SampleHost shared structured submitted-history persistence, per-pane structured unfinished drafts and complete startup/reset/failed-close preservation are not implemented. No SampleHost persistence files were changed; existing body-free session snapshots were preserved.
+4. Retained delivered-row Undo/Fork source validation, restoration result, append/seed/navigation consumers and selected-region action eligibility are not implemented. Existing current-only validation still admits the old source shape; pending-ID exclusion must be repaired with that whole path.
+5. Finish draft target/content ownership together with that typed payload, particularly startup/reset failure, non-submitting local/runtime actions and command mention offsets. Current changes are only the selection/submission portion, not a claim of complete lifecycle coverage.
+
+Terminal subtraction is therefore **partial**. Removed owners are the direct/routed grant emulations and marker/filter schema (including regenerated surfaces), delayed-once exception, Stop inbox-deletion loop, immediate picker mutation, capability overwrite block, text-only options loss and raw retained-file target treatment. The remaining obsolete history/editor/action owners above must still be removed; no compatibility shim was added.
+
+Diagnostics/provenance:
+
+- `bun run generate` from `packages/client`: **passed**, rerun after the protocol description edit, using existing `$HOME/.bun/bin/bun` and cached module resolution. Resolution of schema/protocol imports was checked against this worktree. No generated client file was hand-edited.
+- `bun run generate` from `packages/protocol`: **passed**, likewise rerun. Generated OpenAPI also catches up pre-existing background-view/raw-shell-output schema drift; generated client output includes optional-nullability drift. These tool-produced changes require QA reconciliation against pinned dependencies, not manual generated-file edits.
+- Core/server `bun typecheck`: **failed**, stopping before source checking because `@types/bun` / `@tsconfig/bun` are unavailable to the local typecheck route. Compilation proof is **blocked**; no dependency installation was performed.
+- Controls `dotnet build --no-restore`: **failed**, `NETSDK1004` for missing task-worktree NuGet assets. C#/AXAML binding compilation is **blocked**; no restore was performed.
+- AXAML XML parsing: **passed**, not binding or rendering proof. Parent/upstream whitespace and unresolved-conflict checks: **passed** at checkpoint preflight, rerun before commits.
+- Canonical suites, exact-artifact/sidecar/provider work, application launches, Windows/interactive checks and real-profile operations: **not run**. Tests were neither authored nor edited. User-document reconciliation remains with QA after the source foundation exists.
+
+Required QA starting issues **after the missing source foundation is supplied**: A1-A12 remain unrun. First compile the complete candidate with available pinned dependencies; update deliberately superseded test assertions and `FileParts` callers. Then use matched live/hydrated/selected notice fixtures; actual temporary-file/recording-launcher lifetime and redacted-diagnostic checks; held selection/startup/failure checks; real structured multi-pane persistence and retained-row actions; direct/routed native approval/feedback and transactional private/nonprivate reset fixtures; and the complete home-consumer classification fixtures. Reconcile actual compiled bindings, keyboard/focus/normal/narrow themes and current-RID custom sidecar proof. Do not mistake these future proofs for permission to fill the absent substantial systems in QA.
+
+Decision candidates within this source assignment: **used** — existing private bootstrap/journal owns the reset; exact isolation database identity gates it; existing private `home` remains discovery/state and `filesystemHome` is the explicit-path input; unknown retained MIME uses a neutral `.bin` suffix with no preview fallback. These implement D2/D8/D9 intent and are not additional primary-adopted decisions. Human decisions: **none**. Current blockers are compilation prerequisites and the unfinished source foundation, not local-only upstream reachability.
 
 ## Retained Research Record
 

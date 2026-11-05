@@ -216,8 +216,6 @@ internal sealed class OpenCodeNativeSessionState
     {
         Permissions.Remove(id);
         if (!ApprovalHistory.TryGetValue(id, out var record)) return;
-        // A delayed native 'once' echo must not erase the session-local Always decision.
-        if (record.Reply == OpenCodeApprovalReply.Always && reply == "once") return;
         var decision = reply switch { "always" => OpenCodeApprovalReply.Always, "reject" => OpenCodeApprovalReply.Reject, _ => OpenCodeApprovalReply.Once };
         ApprovalHistory[id] = record with
         {
@@ -259,15 +257,22 @@ internal sealed class OpenCodeNativeSessionState
             case "session.agent.selected":
             case "session.model.selected":
                 var field = type == "session.agent.selected" ? "agent" : "model";
+                var previous = data["previous"]?.DeepClone() ?? Info[field]?.DeepClone();
                 Info[field] = data[field]?.DeepClone();
                 var selected = NewMessage(field + "-switched");
                 selected[field] = data[field]?.DeepClone();
+                selected["previous"] = previous;
                 Messages.TryAdd(messageId, selected);
                 return;
             case "session.moved":
                 if (sequence is null || String(data["location"], "directory") is not { Length: > 0 }
                     || String(data, "projectID") is not { Length: > 0 })
                     throw new InvalidDataException("Native session move requires durable placement facts.");
+                var moved = NewMessage("location-switched");
+                moved["previous"] = new JsonObject { ["location"] = Info["location"]?.DeepClone(),
+                    ["projectID"] = Info["projectID"]?.DeepClone(), ["subpath"] = Info["subpath"]?.DeepClone() };
+                foreach (var key in new[] { "location", "projectID", "subpath" }) moved[key] = data[key]?.DeepClone();
+                Messages.TryAdd(messageId, moved);
                 Info["location"] = data["location"]?.DeepClone();
                 Info["projectID"] = data["projectID"]?.DeepClone();
                 if (data["subpath"] is { } subpath) Info["subpath"] = subpath.DeepClone();
@@ -333,10 +338,23 @@ internal sealed class OpenCodeNativeSessionState
             case "session.instructions.updated":
             case "session.skill.activated":
                 if (String(data, "text") is not { } text) return;
-                var system = NewMessage(type == "session.synthetic" ? "synthetic" : "system");
+                var system = NewMessage(type == "session.synthetic" ? "synthetic" : type == "session.skill.activated" ? "skill" : "system");
                 system["text"] = text;
                 system["description"] = data["description"]?.DeepClone();
-                system["metadata"] = data["metadata"]?.DeepClone();
+                system["metadata"] = (type == "session.synthetic" ? data["metadata"] : envelope["metadata"])?.DeepClone();
+                if (type == "session.instructions.updated")
+                {
+                    var sources = (data["delta"] as JsonObject)?.Select(pair => pair.Key).ToArray() ?? [];
+                    system["description"] = "Instructions updated: " + string.Join(", ", sources);
+                    system["metadata"] ??= new JsonObject();
+                    system["metadata"]!["notice"] = "instructions";
+                    system["metadata"]!["instructionSources"] = new JsonArray(sources.Select(source => (JsonNode?)JsonValue.Create(source)).ToArray());
+                }
+                if (type == "session.skill.activated")
+                {
+                    system["skill"] = data["id"]?.DeepClone();
+                    system["name"] = data["name"]?.DeepClone();
+                }
                 Messages.TryAdd(messageId, system);
                 return;
             case "session.shell.started":
@@ -516,13 +534,30 @@ internal sealed class OpenCodeNativeSessionState
         var retryPromptId = retry ? String(ordered[user], "id") : null;
         // Successful idle is a turn boundary, not visible content. Retain the canonical
         // row for lifecycle/inbox/retry facts, but do not give it an empty message rail.
-        return ordered.Where(message => String(message, "type") != "idle"
-            || String(message, "outcome") != "succeeded" || message["error"] is not null).Select(message =>
+        return VisibleMessages(ordered).Select(message =>
         {
             var normalized = NormalizeMessage(message, String(Info, "id"));
             normalized = normalized with { Metadata = normalized.Metadata with { PendingInput = pending.GetValueOrDefault(normalized.Id) } };
             return normalized.Id == retryPromptId ? normalized with { AvailableActions = normalized.AvailableActions | OpenCodeMessageActionAvailability.Retry } : normalized;
         }).ToArray();
+    }
+
+    internal static IEnumerable<JsonObject> VisibleMessages(IEnumerable<JsonObject> messages)
+    {
+        JsonObject? lastStep = null;
+        foreach (var message in messages)
+        {
+            var type = String(message, "type");
+            if (type == "idle")
+            {
+                var duplicate = String(message, "outcome") == "failed" && message["error"] is not null
+                    && lastStep?["error"] is not null && JsonNode.DeepEquals(message["error"], lastStep["error"]);
+                lastStep = null;
+                if (duplicate || String(message, "outcome") == "succeeded" && message["error"] is null) continue;
+            }
+            if (type is "assistant" or "compaction") lastStep = message;
+            yield return message;
+        }
     }
 
     public IReadOnlyList<OpenCodePendingInput> ProjectPendingInputs()
@@ -543,7 +578,11 @@ internal sealed class OpenCodeNativeSessionState
         String(request, "id")!, String(request, "sessionID")!, String(request, "action")!,
         request["resources"] is JsonArray resources ? resources.Select(v => v!.GetValue<string>()).ToArray() : [],
         String(request["source"], "id"), String(request["source"], "messageID"),
-        request["metadata"] is JsonObject metadata ? metadata.ToDictionary(p => p.Key, p => p.Value?.ToString() ?? "") : new Dictionary<string, string>());
+        request["metadata"] is JsonObject metadata ? metadata.ToDictionary(p => p.Key, p => p.Value?.ToString() ?? "") : new Dictionary<string, string>())
+    {
+        SavePatterns = request["save"] is JsonArray save ? save.Select(value => value!.GetValue<string>()).ToArray() : [],
+        Explanation = String(request, "message"),
+    };
 
     public static OpenCodeMessage NormalizeMessage(JsonObject message, string? sessionId)
     {
@@ -559,8 +598,7 @@ internal sealed class OpenCodeNativeSessionState
                 Metadata = new[] { "source", "label" }.Where(key => String(message["metadata"], key) is not null)
                     .ToDictionary(key => key, key => String(message["metadata"], key)!),
             });
-            foreach (var file in Objects(message["files"])) parts.Add(new OpenCodeFileMessagePart(
-                String(file, "uri") ?? $"data:{String(file, "mime")};base64,{String(file, "data")}", String(file, "mime") ?? "application/octet-stream", String(file, "name")));
+            foreach (var file in Objects(message["files"])) parts.Add(NormalizeFile(file, true));
         }
         var content = Objects(message["content"]).ToArray();
         var retries = Objects(message["experimental"]?["retryHistory"]).ToArray();
@@ -592,8 +630,6 @@ internal sealed class OpenCodeNativeSessionState
         if (type == "shell") parts.Add(new OpenCodeToolMessagePart(String(message, "shellID") ?? id, ToolIdentity("shell"),
             String(message, "status") == "running" ? OpenCodeToolStatus.Running : String(message, "status") == "exited" && Number(message, "exit") == 0 ? OpenCodeToolStatus.Completed : OpenCodeToolStatus.Error,
             String(message, "command"), String(message["output"], "output"), null) { Input = String(message, "command") });
-        if (type is "agent-switched" or "model-switched") parts.Add(new OpenCodeTextMessagePart(type == "agent-switched"
-            ? $"Agent: {String(message, "agent")}" : $"Model: {Model(message["model"])}"));
         var failure = Failure(message["error"]);
         if (type == "idle" && String(message, "outcome") == "interrupted") failure = new("interrupted", "Execution interrupted.", true);
         return new(id, role, Time(message["time"]), parts, new(Model(message["model"]), String(message, "agent"))
@@ -602,7 +638,41 @@ internal sealed class OpenCodeNativeSessionState
             FinishReason = String(message, "finish") ?? (type == "idle" ? String(message, "outcome") : null),
             Failure = failure, IsSummaryMessage = type == "compaction",
             BackgroundResult = NormalizeBackgroundResult(message, sessionId),
+            Notice = NormalizeNotice(message),
         }, NormalizeDiagnostics(type, message["tokens"]), parts.Count > 0 ? OpenCodeMessageActionAvailability.Copy : OpenCodeMessageActionAvailability.None);
+    }
+
+    private static OpenCodeNativeNotice? NormalizeNotice(JsonObject message)
+    {
+        var type = String(message, "type");
+        var description = String(message, "description");
+        var sources = (message["metadata"]?["instructionSources"] ?? message["metadata"]?["instruction"]?["paths"]) is JsonArray files
+            ? files.Select(file => file!.GetValue<string>()).ToArray() : [];
+        var kind = type switch
+        {
+            "skill" => OpenCodeNativeNoticeKind.Skill,
+            "system" when String(message["metadata"], "notice") == "instructions" => OpenCodeNativeNoticeKind.InstructionUpdate,
+            "system" => OpenCodeNativeNoticeKind.System,
+            "synthetic" when message["metadata"]?["instruction"]?["paths"] is JsonArray => OpenCodeNativeNoticeKind.InstructionLoad,
+            "synthetic" => OpenCodeNativeNoticeKind.Synthetic,
+            "agent-switched" => OpenCodeNativeNoticeKind.AgentSwitch,
+            "model-switched" => OpenCodeNativeNoticeKind.ModelSwitch,
+            "location-switched" => OpenCodeNativeNoticeKind.LocationSwitch,
+            _ => (OpenCodeNativeNoticeKind?)null,
+        };
+        if (kind is null) return null;
+        var label = description ?? type switch
+        {
+            "skill" => "Skill " + (String(message, "name") ?? String(message, "skill")),
+            "agent-switched" => "Agent: " + String(message, "agent"),
+            "model-switched" => "Model: " + Model(message["model"]),
+            "location-switched" => "Moved to " + String(message["location"], "directory"),
+            _ => "System message",
+        };
+        return new(kind.Value, label) { InstructionSources = sources, SkillId = String(message, "skill"),
+            PreviousAgent = type == "agent-switched" ? String(message, "previous") : null,
+            PreviousModel = type == "model-switched" ? Model(message["previous"]) : null,
+            Directory = String(message["location"], "directory"), PreviousDirectory = String(message["previous"]?["location"], "directory") };
     }
 
     private static OpenCodeBackgroundResult? NormalizeBackgroundResult(JsonObject message, string? sessionId)
@@ -669,6 +739,8 @@ internal sealed class OpenCodeNativeSessionState
         return new(String(part, "id")!, ToolIdentity(String(part, "name")), status, String(metadata, "title"), output,
             state["error"] is null ? null : Error(state["error"]))
         {
+            ResultContent = Objects(state["content"]).Select<JsonObject, OpenCodeMessagePart>(item => String(item, "type") == "file"
+                ? NormalizeFile(item, false) : new OpenCodeTextMessagePart(String(item, "text") ?? "")).ToArray(),
             Input = state["input"]?.ToString(),
             DisplayDescriptor = name == "patch" ? new(null, null, null) { PatchProgress = ProjectPatch(input, metadata, status) } : null,
             Details = metadata is JsonObject obj ? obj.ToDictionary(p => p.Key, p => p.Value?.ToString() ?? "") : new Dictionary<string, string>(),
@@ -688,6 +760,28 @@ internal sealed class OpenCodeNativeSessionState
                 Url = String(input, "url"), Query = query, Name = String(input, "name"),
                 SearchProvider = name == "websearch" && query is not null ? String(metadata, "provider") switch
                     { "exa" => "Exa Web Search", "parallel" => "Parallel Web Search", _ => null } : null },
+        };
+    }
+
+    private static OpenCodeFileMessagePart NormalizeFile(JsonObject file, bool prompt)
+    {
+        var uri = String(file, "uri");
+        var data = String(file, "data");
+        var mime = String(file, "mime") ?? "application/octet-stream";
+        var retained = prompt || uri?.StartsWith("data:", StringComparison.OrdinalIgnoreCase) == true;
+        if (uri?.StartsWith("data:", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            var comma = uri.IndexOf(',');
+            if (comma > 0 && uri[..comma].EndsWith(";base64", StringComparison.OrdinalIgnoreCase)) data = uri[(comma + 1)..];
+        }
+        return new(retained ? string.Empty : uri ?? string.Empty, mime, String(file, "name"))
+        {
+            RetainedFile = retained ? new(data, mime, String(file, "name"))
+            {
+                SourceUri = String(file["source"], "type") == "uri" ? String(file["source"], "uri") : null,
+                Description = String(file, "description"),
+                Mention = file["mention"] is { } mention ? new(String(mention, "text") ?? "", (int)(Number(mention, "start") ?? 0), (int)(Number(mention, "end") ?? 0)) : null,
+            } : null,
         };
     }
 

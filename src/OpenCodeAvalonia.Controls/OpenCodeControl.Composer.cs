@@ -38,8 +38,16 @@ public partial class OpenCodeControl
         var attachments = _composerAttachments
             .Select(item => item.Attachment)
             .ToArray();
+        if (string.IsNullOrWhiteSpace(text) && attachments.Length == 0) return;
 
         var submittedDraft = new ComposerDraftSnapshot(text, attachments);
+        var capturedSubmission = new OpenCodePromptSubmission(text, attachments)
+        {
+            Parts = BuildComposerMentionParts(text), Model = _viewModel.DraftModel,
+            Agent = _viewModel.DraftAgent, Variant = _viewModel.DraftModel?.Variant,
+        };
+        var targetRevision = _viewModel.DraftTargetRevision;
+        var lifecycle = Interlocked.Read(ref _lifecycleVersion);
         var submittedDraftVersion = _composerDraftVersion;
         if (!string.IsNullOrWhiteSpace(text) || attachments.Length > 0)
         {
@@ -51,7 +59,7 @@ public partial class OpenCodeControl
         var restoreVersion = 0L;
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
-            if (_composerDraftVersion != submittedDraftVersion)
+            if (_composerDraftVersion != submittedDraftVersion || lifecycle != Interlocked.Read(ref _lifecycleVersion))
             {
                 return;
             }
@@ -70,7 +78,7 @@ public partial class OpenCodeControl
 
         try
         {
-            await SubmitComposerInputAsync(text, attachments).ConfigureAwait(false);
+            await SubmitComposerInputAsync(capturedSubmission).ConfigureAwait(false);
         }
         catch
         {
@@ -78,6 +86,7 @@ public partial class OpenCodeControl
             {
                 await Dispatcher.UIThread.InvokeAsync(() =>
                 {
+                    if (lifecycle != Interlocked.Read(ref _lifecycleVersion)) return;
                     if (isExactCompactCommand)
                     {
                         RestoreSubmittedComposerCommandTextIfUnchanged(submittedDraft.Text, restoreVersion);
@@ -93,6 +102,8 @@ public partial class OpenCodeControl
 
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
+            if (lifecycle != Interlocked.Read(ref _lifecycleVersion)) return;
+            _viewModel.AcceptDraftTarget(targetRevision);
             var historyEntry = CreatePromptHistoryEntry(text, attachments);
             if (historyEntry is not null)
             {
@@ -146,9 +157,10 @@ public partial class OpenCodeControl
         ResetPromptHistoryNavigation();
     }
 
-    private async Task SubmitComposerInputAsync(string text, IReadOnlyList<OpenCodePromptAttachment> attachments)
+    private async Task SubmitComposerInputAsync(OpenCodePromptSubmission submission)
     {
-        if (string.IsNullOrWhiteSpace(text) && attachments.Count == 0)
+        var text = submission.Text;
+        if (!submission.HasContent)
         {
             return;
         }
@@ -176,10 +188,10 @@ public partial class OpenCodeControl
 
             if (TryGetEnabledRuntimeCommand(commandName, out _))
             {
-                var fileParts = BuildComposerCommandFileParts(text, attachments);
                 await ExecuteCommandAsync(new OpenCodeCommandInvocation(commandName, commandArguments)
                 {
-                    FileParts = fileParts,
+                    Parts = submission.Parts.Concat(submission.Attachments.Select(file => new OpenCodePromptFilePart(file.Url, file.MimeType, file.FileName))).ToArray(),
+                    Model = submission.Model, Agent = submission.Agent, Variant = submission.Variant,
                 }).ConfigureAwait(false);
                 return;
             }
@@ -194,36 +206,11 @@ public partial class OpenCodeControl
 
             if (_viewModel.ShowShellCommands && _activeSession is IOpenCodeShellCommandSession)
             {
-                await ExecuteShellCommandAsync(new OpenCodeShellCommandInvocation(shellCommand)).ConfigureAwait(false);
+                await ExecuteShellCommandAsync(new OpenCodeShellCommandInvocation(shellCommand) { Model = submission.Model, Agent = submission.Agent }).ConfigureAwait(false);
                 return;
             }
         }
 
-        var mentionParts = BuildComposerMentionParts(text);
-        if (mentionParts.Count == 0)
-        {
-            if (isActiveRunFollowUp)
-            {
-                await SubmitActiveRunFollowUpAsync(new OpenCodePromptSubmission(text, attachments)).ConfigureAwait(false);
-            }
-            else
-            {
-                await SubmitPromptAsync(text, attachments).ConfigureAwait(false);
-            }
-
-            return;
-        }
-
-        var parts = new List<OpenCodePromptPart>(mentionParts);
-        foreach (var attachment in attachments)
-        {
-            parts.Add(new OpenCodePromptFilePart(attachment.Url, attachment.MimeType, attachment.FileName));
-        }
-
-        var submission = new OpenCodePromptSubmission(text, Array.Empty<OpenCodePromptAttachment>())
-        {
-            Parts = parts,
-        };
         if (isActiveRunFollowUp)
         {
             await SubmitActiveRunFollowUpAsync(submission).ConfigureAwait(false);
@@ -310,7 +297,30 @@ public partial class OpenCodeControl
             : null;
     }
 
-    private async Task RespondToApprovalAsync(OpenCodeApprovalReply reply, OpenCodeApprovalRequest? clickedRequest)
+    private long _approvalFeedbackLifecycle;
+
+    private void OnApprovalFeedbackConfirmClick(object? sender, RoutedEventArgs e) => ConfirmApprovalFeedback();
+    private void OnApprovalFeedbackCancelClick(object? sender, RoutedEventArgs e) => CancelApprovalFeedback();
+    private void OnApprovalFeedbackKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape) { e.Handled = true; CancelApprovalFeedback(); }
+        if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.None) { e.Handled = true; ConfirmApprovalFeedback(); }
+    }
+    private void CancelApprovalFeedback()
+    {
+        _viewModel.ApprovalFeedbackRequest = null;
+        this.FindControl<Button>("ApprovalRejectButton")?.Focus();
+    }
+    private void ConfirmApprovalFeedback()
+    {
+        var request = _viewModel.ApprovalFeedbackRequest;
+        var text = _viewModel.ApprovalFeedbackText;
+        if (_approvalFeedbackLifecycle != Interlocked.Read(ref _lifecycleVersion)) { CancelApprovalFeedback(); return; }
+        _viewModel.ApprovalFeedbackRequest = null;
+        RunUiAction(() => RespondToApprovalAsync(OpenCodeApprovalReply.Reject, request, true, string.IsNullOrWhiteSpace(text) ? null : text));
+    }
+
+    private async Task RespondToApprovalAsync(OpenCodeApprovalReply reply, OpenCodeApprovalRequest? clickedRequest, bool feedbackConfirmed = false, string? feedback = null)
     {
         var lifecycleVersion = Interlocked.Read(ref _lifecycleVersion);
         try
@@ -325,7 +335,18 @@ public partial class OpenCodeControl
                 return;
             }
 
-            var decision = new OpenCodeApprovalDecision(request.RequestId, reply);
+            if (reply == OpenCodeApprovalReply.Always && !request.CanAlwaysAllow) return;
+            if (reply == OpenCodeApprovalReply.Reject && request.IsChildOwned && !feedbackConfirmed)
+            {
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    _approvalFeedbackLifecycle = lifecycleVersion;
+                    _viewModel.ApprovalFeedbackRequest = request;
+                    this.FindControl<TextBox>("ApprovalFeedbackEditor")?.Focus();
+                });
+                return;
+            }
+            var decision = new OpenCodeApprovalDecision(request.RequestId, reply, feedback);
             if (OpenCodeControlSubmissionRules.IsRoutedPendingApproval(activeSession, request)
                 && activeSession is IOpenCodeRoutedPendingInteractionSession routedSession)
             {
@@ -610,7 +631,7 @@ public partial class OpenCodeControl
         }
 
         var variant = ResolveSelectedModelVariant(selectedModel);
-        RunUiAction(() => SetModelAsync(new OpenCodeModelSelection(selectedModel.ProviderId, selectedModel.ModelId, variant)));
+        ChangeDraftTarget(() => _viewModel.SelectDraftModel(new(selectedModel.ProviderId, selectedModel.ModelId, variant)));
     }
 
     private void OnAgentSelectionChanged(object? sender, SelectionChangedEventArgs e)
@@ -625,7 +646,7 @@ public partial class OpenCodeControl
             return;
         }
 
-        RunUiAction(() => SetAgentAsync(selected.Name));
+        ChangeDraftTarget(() => _viewModel.SelectDraftAgent(selected));
     }
 
     private void OnModelSelectionChanged(object? sender, SelectionChangedEventArgs e)
@@ -646,7 +667,7 @@ public partial class OpenCodeControl
         }
 
         var variant = ResolveSelectedModelVariant(selected);
-        RunUiAction(() => SetModelAsync(new OpenCodeModelSelection(selected.ProviderId, selected.ModelId, variant)));
+        ChangeDraftTarget(() => _viewModel.SelectDraftModel(new(selected.ProviderId, selected.ModelId, variant)));
     }
 
     private string? ResolveSelectedModelVariant(OpenCodeModelOption selectedModel)
@@ -675,7 +696,7 @@ public partial class OpenCodeControl
             return;
         }
 
-        RunUiAction(() => SetVariantAsync(selectedVariant));
+        ChangeDraftTarget(() => _viewModel.SelectDraftVariant(selectedVariant));
     }
 
     private static bool IsSameProvider(OpenCodeModelProviderViewItem? current, OpenCodeModelProviderViewItem selected)
@@ -793,8 +814,16 @@ public partial class OpenCodeControl
             return false;
         }
 
-        RunUiAction(() => SetVariantAsync(nextItem.Variant));
+        ChangeDraftTarget(() => _viewModel.SelectDraftVariant(nextItem.Variant));
         return true;
+    }
+
+    private void ChangeDraftTarget(Action change)
+    {
+        var previous = _suppressSelectionEvents;
+        _suppressSelectionEvents = true;
+        try { change(); }
+        finally { _suppressSelectionEvents = previous; }
     }
 
     private void OnComposerKeyDownAfterTextBox(object? sender, KeyEventArgs e)
@@ -1397,17 +1426,6 @@ public partial class OpenCodeControl
         command = _viewModel.AvailableCommands.FirstOrDefault(item => string.Equals(item.Name, commandName, StringComparison.OrdinalIgnoreCase))!;
         return command is not null
             && !command.IsDisabled;
-    }
-
-    private IReadOnlyList<OpenCodePromptFilePart> BuildComposerCommandFileParts(string text, IReadOnlyList<OpenCodePromptAttachment> attachments)
-    {
-        var parts = BuildComposerMentionParts(text).OfType<OpenCodePromptFilePart>().ToList();
-        foreach (var attachment in attachments)
-        {
-            parts.Add(new OpenCodePromptFilePart(attachment.Url, attachment.MimeType, attachment.FileName));
-        }
-
-        return parts;
     }
 
     private OpenCodeRuntimeActionOption? FindRuntimeActionOption(OpenCodeRuntimeActionKind kind)

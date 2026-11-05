@@ -100,7 +100,9 @@ public partial class OpenCodeControl
 
     private (IOpenCodeSession? Session, bool OwnsSession) ResetBoundSession()
     {
+        _ = RetireRetainedFilePreparations();
         Interlocked.Increment(ref _lifecycleVersion);
+        _viewModel.ResetDraftTarget();
         _ = RetireTranscriptPresentationLifetime(markPending: false);
         InvalidateApprovalHistoryLoads();
         ResetHostBridgeAwaitState();

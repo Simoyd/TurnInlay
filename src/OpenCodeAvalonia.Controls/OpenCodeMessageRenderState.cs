@@ -140,6 +140,7 @@ internal sealed class OpenCodeMessageRenderState
     public bool CanHostPendingPromptActivityIndicator { get; }
 
     public bool IsQueued { get; }
+    public string PendingStatusText { get; init; } = string.Empty;
 
     public bool UsesTightTrailingSpacing { get; }
 
@@ -331,6 +332,18 @@ internal sealed class OpenCodeMessageRenderState
                         break;
                     }
 
+                    if (message.Metadata.Notice is { } notice)
+                    {
+                        FlushPendingTextParts();
+                        var detail = new OpenCodeGeneratedContextViewItem(
+                            OpenCodeTranscriptProjectionKeys.CreateGeneratedContextExpansionKey(message.Id, generatedContextOrdinal),
+                            message.Id, notice.Label, textPart.Text, string.Empty, Encoding.UTF8.GetByteCount(textPart.Text))
+                        { NativeNotice = notice };
+                        restoreTranscriptDetailExpansionOverride(detail);
+                        blocks.Add(OpenCodeTranscriptBlockViewItem.CreateGeneratedContext(message.Id, generatedContextOrdinal++, detail));
+                        break;
+                    }
+
                     if (TryGetRuntimeTerminalPromptKind(textPart, out var terminalKind))
                     {
                         FlushPendingTextParts();
@@ -389,14 +402,8 @@ internal sealed class OpenCodeMessageRenderState
                     break;
                 case OpenCodeFileMessagePart filePart:
                     FlushPendingTextParts();
-                    var file = new OpenCodeExternalTargetViewItem(
-                        message.Id,
-                        filePart.Target,
-                        string.IsNullOrWhiteSpace(filePart.FileName) ? filePart.Target : filePart.FileName,
-                        OpenCodeExternalOpenKind.File,
-                        "FilePart",
-                        string.IsNullOrWhiteSpace(filePart.FileName) ? filePart.Target : filePart.FileName);
-                    file = file with { CanActivate = options.AllowGranularActions };
+                    var file = OpenCodeExternalTargetViewItem.FromFile(filePart, message.Id);
+                    file = file with { CanActivate = file.CanActivate && options.AllowGranularActions };
                     files.Add(file);
                     blocks.Add(OpenCodeTranscriptBlockViewItem.CreateFile(message.Id, fileOrdinal++, file, options.AllowGranularActions));
                     break;
@@ -404,6 +411,13 @@ internal sealed class OpenCodeMessageRenderState
         }
 
         FlushPendingTextParts();
+
+        if (message.Metadata.Notice is { } fact && blocks.Count == 0)
+        {
+            var text = OpenCodeTextBlockViewItem.CreateParagraph(message.Id, fact.Label);
+            textBlocks.Add(text);
+            blocks.Add(OpenCodeTranscriptBlockViewItem.CreateText(message.Id, textBlockOrdinal++, [text], fact.Label));
+        }
 
         if (message.Metadata.Failure is { } failure)
         {
@@ -461,7 +475,8 @@ internal sealed class OpenCodeMessageRenderState
             DetermineCanHostPendingPromptActivityIndicator(message),
             message.Metadata.PendingInput is not null,
             false,
-            isLastSegment && message.Metadata.Failure is null ? CreateTurnFooterText(message, options) : null);
+            isLastSegment && message.Metadata.Failure is null ? CreateTurnFooterText(message, options) : null)
+        { PendingStatusText = message.Metadata.PendingInput?.Status.ToString() ?? string.Empty };
     }
 
     private static string RetryLabel(OpenCodeRetryMessagePart retry) => retry.MaxRetries is { } maximum
@@ -705,6 +720,14 @@ internal sealed class OpenCodeMessageRenderState
         hash.Add(message.Metadata.Failure);
         hash.Add(message.Metadata.PendingInput);
         hash.Add(message.Metadata.BackgroundResult);
+        hash.Add(message.Metadata.Notice?.Kind);
+        hash.Add(message.Metadata.Notice?.Label, StringComparer.Ordinal);
+        hash.Add(message.Metadata.Notice?.SkillId, StringComparer.Ordinal);
+        hash.Add(message.Metadata.Notice?.PreviousAgent, StringComparer.Ordinal);
+        hash.Add(message.Metadata.Notice?.PreviousModel);
+        hash.Add(message.Metadata.Notice?.Directory, StringComparer.Ordinal);
+        hash.Add(message.Metadata.Notice?.PreviousDirectory, StringComparer.Ordinal);
+        foreach (var path in message.Metadata.Notice?.InstructionSources ?? []) hash.Add(path, StringComparer.Ordinal);
         hash.Add(message.Metadata.CompletedAt?.UtcTicks ?? 0L);
         hash.Add(message.Metadata.Model?.ProviderId, StringComparer.Ordinal);
         hash.Add(message.Metadata.Model?.ModelId, StringComparer.Ordinal);
@@ -763,6 +786,7 @@ internal sealed class OpenCodeMessageRenderState
                     hash.Add(4);
                     hash.Add(file.Target, StringComparer.Ordinal);
                     hash.Add(file.FileName, StringComparer.Ordinal);
+                    hash.Add(file.RetainedFile);
                     break;
                 case OpenCodeToolMessagePart tool:
                     hash.Add(5);
@@ -773,6 +797,7 @@ internal sealed class OpenCodeMessageRenderState
                     hash.Add(tool.Summary, StringComparer.Ordinal);
                     hash.Add(tool.ErrorText, StringComparer.Ordinal);
                     hash.Add(tool.Input, StringComparer.Ordinal);
+                    foreach (var result in tool.ResultContent) hash.Add(result);
                     foreach (var detail in tool.Details.OrderBy(detail => detail.Key, StringComparer.Ordinal))
                     {
                         hash.Add(detail.Key, StringComparer.Ordinal);

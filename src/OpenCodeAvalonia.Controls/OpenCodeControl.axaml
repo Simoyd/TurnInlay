@@ -362,7 +362,7 @@
                                     BorderBrush="{StaticResource OpenCodeControlInfoCardStrokeBrush}"
                                     BorderThickness="1"
                                     CornerRadius="{StaticResource OpenCodeControlPillCornerRadius}"
-                                    automation:AutomationProperties.Name="Queued follow-up status"
+                                    automation:AutomationProperties.Name="Pending input status"
                                     automation:AutomationProperties.HelpText="This input is pending consumption by the session">
                               <TextBlock FontSize="11"
                                          FontWeight="SemiBold"
@@ -648,7 +648,18 @@
                                 <Button Classes="ocaChrome ghost" DockPanel.Dock="Right" Click="OnCopyToolFieldClick" CommandParameter="{Binding Tool.OutputCopyTarget}" Content="Copy output" IsVisible="{Binding Tool.CanCopyOutput}" automation:AutomationProperties.Name="Copy tool output" />
                               </DockPanel>
                               <Border Padding="{DynamicResource OpenCodeControlTranscriptDetailBubblePadding}" Background="{StaticResource OpenCodeControlTranscriptDetailBackgroundBrush}" BorderBrush="{StaticResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptDetailBubbleCornerRadius}">
-                                <SelectableTextBlock Classes="transcriptSelectableHitArea" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Tool.Output}" TextWrapping="Wrap" />
+                                <ItemsControl ItemsSource="{Binding Tool.ResultContent}">
+                                  <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="controls:OpenCodeToolResultViewItem">
+                                      <StackPanel>
+                                        <SelectableTextBlock IsVisible="{Binding IsText}" Classes="transcriptSelectableHitArea" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding Text}" TextWrapping="Wrap" />
+                                        <Button IsVisible="{Binding IsFile}" IsEnabled="{Binding File.CanActivate}" Classes="ocaChrome ghost" Click="OnOpenExternalClick" CommandParameter="{Binding File}" ToolTip.Tip="{Binding File.OpenHelp}" automation:AutomationProperties.Name="{Binding File.OpenHelp}">
+                                          <StackPanel Orientation="Horizontal" Spacing="6"><TextBlock Text="{Binding File.OpenLabel}" /><TextBlock Text="{Binding File.DisplayName}" TextTrimming="CharacterEllipsis" /></StackPanel>
+                                        </Button>
+                                      </StackPanel>
+                                    </DataTemplate>
+                                  </ItemsControl.ItemTemplate>
+                                </ItemsControl>
                               </Border>
                             </StackPanel>
                             <StackPanel IsVisible="{Binding Tool.HasError}" Spacing="{DynamicResource OpenCodeControlTranscriptDetailSectionGap}">
@@ -702,12 +713,12 @@
                         </Grid>
                       </Border>
 
-                        <Border x:Name="FilePartBlock" IsVisible="{Binding IsFile}" Padding="{DynamicResource OpenCodeControlTranscriptTextPadding}" Background="#1D2633" BorderBrush="#334256" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptBubbleCornerRadius}">
+                        <Button x:Name="FilePartBlock" Classes="ocaChrome ghost" IsVisible="{Binding IsFile}" IsEnabled="{Binding File.CanActivate}" Click="OnOpenExternalClick" CommandParameter="{Binding File}" ToolTip.Tip="{Binding File.OpenHelp}" automation:AutomationProperties.Name="{Binding File.OpenHelp}" Padding="{DynamicResource OpenCodeControlTranscriptTextPadding}" Background="{DynamicResource OpenCodeControlAttachmentBackgroundBrush}" BorderBrush="{DynamicResource OpenCodeControlStrokeSoftBrush}" BorderThickness="1" CornerRadius="{DynamicResource OpenCodeControlTranscriptBubbleCornerRadius}" HorizontalContentAlignment="Stretch">
                          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlToolbarInlineGap}">
-                           <SelectableTextBlock Classes="transcriptSelectableHitArea" VerticalAlignment="Center" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding File.DisplayName}" TextTrimming="CharacterEllipsis" />
-                           <Button Grid.Column="1" Classes="ocaChrome ghost" Click="OnOpenExternalClick" CommandParameter="{Binding File}" Content="Open" IsVisible="{Binding AllowsGranularActions}" automation:AutomationProperties.Name="Open file part" />
+                           <TextBlock VerticalAlignment="Center" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding File.DisplayName}" TextTrimming="CharacterEllipsis" />
+                           <TextBlock Grid.Column="1" Text="{Binding File.OpenLabel}" />
                         </Grid>
-                      </Border>
+                      </Button>
                             </StackPanel>
                             <StackPanel x:Name="MessageActionCluster" IsVisible="{Binding HostsMessageActionCluster}" Orientation="Horizontal" VerticalAlignment="Top" Spacing="{DynamicResource OpenCodeControlMessageFooterGap}">
                               <Button Classes="ocaChrome messageIconAction" DataContext="{Binding $parent[ItemsControl].DataContext}" Click="OnCopyMessageClick" CommandParameter="{Binding}" IsVisible="{Binding CanCopy}" ToolTip.Tip="Copy message" automation:AutomationProperties.Name="Copy message">
@@ -879,20 +890,32 @@
                 </StackPanel>
               </Border>
 
-              <Border x:Name="ApprovalCard" Padding="{DynamicResource OpenCodeControlComposerCardPadding}" Background="#19202A" BorderBrush="{DynamicResource OpenCodeControlStrokeBrush}" BorderThickness="1" CornerRadius="14" IsVisible="{Binding HasPendingApproval}" automation:AutomationProperties.Name="Pending approval prompt">
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlComposerCardColumnGap}">
+              <Border x:Name="ApprovalCard" Padding="{DynamicResource OpenCodeControlComposerCardPadding}" Background="{DynamicResource OpenCodeControlComposerInputBrush}" BorderBrush="{DynamicResource OpenCodeControlStrokeBrush}" BorderThickness="1" CornerRadius="14" IsVisible="{Binding HasPendingApproval}" automation:AutomationProperties.Name="Pending approval prompt">
+                <Panel>
+                <Grid IsVisible="{Binding IsApprovalDecisionVisible}" ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlComposerCardColumnGap}">
                   <StackPanel Spacing="{DynamicResource OpenCodeControlDiagnosticsIndicatorGap}">
                     <TextBlock Classes="ocaChrome" FontSize="14" FontWeight="SemiBold" Text="Approval needed to continue" />
                     <TextBlock Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding PendingApproval.Permission}" TextWrapping="Wrap" />
                     <TextBlock FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding ApprovalPatternsText}" TextWrapping="Wrap" />
+                    <TextBlock FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding PendingApproval.Explanation}" TextWrapping="Wrap" />
+                    <TextBlock FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding ApprovalSaveScopeText}" TextWrapping="Wrap" />
                   </StackPanel>
                   <WrapPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button x:Name="ApprovalOnceButton" Classes="ocaChrome" Margin="{DynamicResource OpenCodeControlInlineActionMargin}" CommandParameter="{Binding PendingApproval}" Click="OnApprovalOnceClick" Content="Allow once" automation:AutomationProperties.Name="Allow approval once" />
-                    <Button x:Name="ApprovalAlwaysButton" Classes="ocaChrome primary" Margin="{DynamicResource OpenCodeControlInlineActionMargin}" CommandParameter="{Binding PendingApproval}" Click="OnApprovalAlwaysClick" Content="Always allow" automation:AutomationProperties.Name="Always allow approval" />
+                    <Button x:Name="ApprovalAlwaysButton" Classes="ocaChrome primary" IsVisible="{Binding PendingApproval.CanAlwaysAllow}" Margin="{DynamicResource OpenCodeControlInlineActionMargin}" CommandParameter="{Binding PendingApproval}" Click="OnApprovalAlwaysClick" Content="Always allow" automation:AutomationProperties.Name="Always allow proposed patterns for this project" />
                     <Button x:Name="ApprovalRejectButton" Classes="ocaChrome danger" Margin="{DynamicResource OpenCodeControlInlineActionMargin}" CommandParameter="{Binding PendingApproval}" Click="OnApprovalRejectClick" Content="Reject" automation:AutomationProperties.Name="Reject approval" />
                     <Button x:Name="ApprovalCopyDebugInfoButton" Classes="ocaChrome ghost" CommandParameter="{Binding PendingApproval}" Click="OnApprovalCopyDebugInfoClick" Content="Copy debug info" IsVisible="{Binding ShowPendingApprovalDebugCopy}" ToolTip.Tip="Copy a redacted diagnostic snapshot for this exact permission request." automation:AutomationProperties.Name="Copy permission debug info" automation:AutomationProperties.HelpText="Copies redacted session and request identifiers for troubleshooting this permission prompt." />
                   </WrapPanel>
                 </Grid>
+                <StackPanel IsVisible="{Binding IsApprovalFeedbackActive}" Spacing="{DynamicResource OpenCodeControlComposerCardGap}">
+                  <TextBlock Classes="ocaChrome" Text="Reject child request — optional feedback" />
+                  <TextBox x:Name="ApprovalFeedbackEditor" Text="{Binding ApprovalFeedbackText, Mode=TwoWay}" AcceptsReturn="True" KeyDown="OnApprovalFeedbackKeyDown" automation:AutomationProperties.Name="Optional rejection feedback" automation:AutomationProperties.HelpText="Enter confirms; Escape cancels without replying; Shift Enter inserts a newline." />
+                  <StackPanel Orientation="Horizontal" Spacing="{DynamicResource OpenCodeControlComposerCardGap}">
+                    <Button Classes="ocaChrome danger" Content="Confirm rejection" Click="OnApprovalFeedbackConfirmClick" />
+                    <Button Classes="ocaChrome" Content="Cancel" Click="OnApprovalFeedbackCancelClick" />
+                  </StackPanel>
+                </StackPanel>
+                </Panel>
               </Border>
 
               <Border x:Name="QuestionCard" Padding="{DynamicResource OpenCodeControlComposerCardPadding}" Background="{DynamicResource OpenCodeControlQuestionBackgroundBrush}" BorderBrush="{DynamicResource OpenCodeControlQuestionStrokeBrush}" BorderThickness="1" CornerRadius="14" IsVisible="{Binding HasPendingQuestion}" automation:AutomationProperties.Name="Pending question composer input">
@@ -1180,7 +1203,7 @@
                             <TextBlock FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding DecisionMessage}" TextWrapping="Wrap" IsVisible="{Binding HasDecisionMessage}" />
                             <WrapPanel Grid.Column="1" Orientation="Horizontal" IsVisible="{Binding IsPending}">
                               <Button Classes="ocaChrome" Margin="{DynamicResource OpenCodeControlInlineActionMargin}" CommandParameter="{Binding}" Click="OnApprovalManagerOnceClick" Content="Allow once" automation:AutomationProperties.Name="Allow approval once from manager" />
-                              <Button Classes="ocaChrome primary" Margin="{DynamicResource OpenCodeControlInlineActionMargin}" CommandParameter="{Binding}" Click="OnApprovalManagerAlwaysClick" Content="Always allow" automation:AutomationProperties.Name="Always allow approval from manager" />
+                              <Button Classes="ocaChrome primary" IsVisible="{Binding CanAlwaysAllow}" Margin="{DynamicResource OpenCodeControlInlineActionMargin}" CommandParameter="{Binding}" Click="OnApprovalManagerAlwaysClick" Content="Always allow" automation:AutomationProperties.Name="Always allow proposed patterns for this project from manager" />
                               <Button Classes="ocaChrome danger" CommandParameter="{Binding}" Click="OnApprovalManagerRejectClick" Content="Reject" automation:AutomationProperties.Name="Reject approval from manager" />
                             </WrapPanel>
                           </Grid>

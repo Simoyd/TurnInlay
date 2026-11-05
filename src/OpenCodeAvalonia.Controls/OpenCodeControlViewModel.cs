@@ -178,7 +178,11 @@ internal static class OpenCodeControlSubmissionRules
         return left is not null
             && right is not null
             && string.Equals(left.RequestId, right.RequestId, StringComparison.Ordinal)
-            && string.Equals(left.SessionId, right.SessionId, StringComparison.Ordinal);
+            && string.Equals(left.SessionId, right.SessionId, StringComparison.Ordinal)
+            && left.Permission == right.Permission && left.ToolCallId == right.ToolCallId && left.MessageId == right.MessageId
+            && left.Explanation == right.Explanation && left.ProjectId == right.ProjectId && left.IsChildOwned == right.IsChildOwned
+            && left.Patterns.SequenceEqual(right.Patterns) && left.SavePatterns.SequenceEqual(right.SavePatterns)
+            && left.Metadata.Count == right.Metadata.Count && left.Metadata.All(pair => right.Metadata.TryGetValue(pair.Key, out var value) && pair.Value == value);
     }
 
     private static bool SamePendingQuestion(OpenCodeQuestionRequest? left, OpenCodeQuestionRequest right)
@@ -428,6 +432,8 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
                 OnPropertyChanged(nameof(HasPendingApproval));
                 OnPropertyChanged(nameof(HasNoPendingApproval));
                 OnPropertyChanged(nameof(ApprovalPatternsText));
+                OnPropertyChanged(nameof(ApprovalSaveScopeText));
+                if (!OpenCodeControlSubmissionRules.SamePendingApproval(value, ApprovalFeedbackRequest)) ApprovalFeedbackRequest = null;
                 OnPropertyChanged(nameof(HasNoPendingInteraction));
                 OnPropertyChanged(nameof(HasPendingInteraction));
                 OnPropertyChanged(nameof(CanShowComposer));
@@ -449,6 +455,25 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
     public string ApprovalPatternsText => PendingApproval is null
         ? string.Empty
         : string.Join(", ", PendingApproval.Patterns);
+
+    public string ApprovalSaveScopeText => PendingApproval?.CanAlwaysAllow == true
+        ? "Always allows for this native project: " + string.Join(", ", PendingApproval.SavePatterns) : string.Empty;
+    private OpenCodeApprovalRequest? _approvalFeedbackRequest;
+    private string _approvalFeedbackText = string.Empty;
+    public OpenCodeApprovalRequest? ApprovalFeedbackRequest
+    {
+        get => _approvalFeedbackRequest;
+        set
+        {
+            if (!SetField(ref _approvalFeedbackRequest, value)) return;
+            ApprovalFeedbackText = string.Empty;
+            OnPropertyChanged(nameof(IsApprovalFeedbackActive));
+            OnPropertyChanged(nameof(IsApprovalDecisionVisible));
+        }
+    }
+    public string ApprovalFeedbackText { get => _approvalFeedbackText; set => SetField(ref _approvalFeedbackText, value); }
+    public bool IsApprovalFeedbackActive => ApprovalFeedbackRequest is not null;
+    public bool IsApprovalDecisionVisible => !IsApprovalFeedbackActive;
 
     public OpenCodeQuestionRequestViewItem? PendingQuestion
     {
@@ -2121,6 +2146,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         bool diagnosticsEnabled,
         IReadOnlyList<OpenCodeSessionBoundTask> sessionBoundTasks)
     {
+        ReconcileDraftTarget(session.Capabilities);
         _allAvailableModels = session.Capabilities.AvailableModels
             .OrderBy(model => model.ProviderDisplayName, StringComparer.OrdinalIgnoreCase)
             .ThenBy(model => model.DisplayName, StringComparer.OrdinalIgnoreCase)
@@ -2136,26 +2162,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
 
         SyncCollection(AvailableModelProviders, providers);
 
-        var selectedProviderId = session.Capabilities.CurrentModel?.ProviderId
-            ?? providers.FirstOrDefault()?.ProviderId;
-        if (selectedProviderId is not null && !providers.Any(provider => string.Equals(provider.ProviderId, selectedProviderId, StringComparison.OrdinalIgnoreCase)))
-        {
-            selectedProviderId = providers.FirstOrDefault()?.ProviderId;
-        }
-
-        SelectedModelProvider = selectedProviderId is null
-            ? null
-            : AvailableModelProviders.FirstOrDefault(provider => string.Equals(provider.ProviderId, selectedProviderId, StringComparison.OrdinalIgnoreCase));
-
-        SyncProviderModels(SelectedModelProvider?.ProviderId);
-
-        SelectedModel = session.Capabilities.CurrentModel is null
-            ? null
-            : AvailableModels.FirstOrDefault(model =>
-                string.Equals(model.ProviderId, session.Capabilities.CurrentModel.ProviderId, StringComparison.OrdinalIgnoreCase)
-                && string.Equals(model.ModelId, session.Capabilities.CurrentModel.ModelId, StringComparison.OrdinalIgnoreCase));
-
-        SyncVariants(session.Capabilities.AvailableVariants, session.Capabilities.CurrentVariant);
         var primaryAgents = session.Capabilities.AvailableAgents
             .Where(agent => agent.IsPrimarySelectable)
             .OrderBy(agent => agent.Name, StringComparer.OrdinalIgnoreCase)
@@ -2178,9 +2184,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         SyncCollection(AvailableCommands, commands);
         SyncCollection(ChildSessions, childSessions);
         SyncCollection(RuntimeActions, runtimeActions);
-        SelectedAgent = string.IsNullOrWhiteSpace(session.Capabilities.CurrentAgent)
-            ? AvailablePrimaryAgents.FirstOrDefault()
-            : AvailablePrimaryAgents.FirstOrDefault(agent => string.Equals(agent.Name, session.Capabilities.CurrentAgent, StringComparison.OrdinalIgnoreCase));
         ShowAgentPicker = toggles.ShowAgentPicker && session.Capabilities.SupportsAgentSelection && AvailablePrimaryAgents.Count > 0;
         ShowModelPicker = toggles.ShowModelPicker && session.Capabilities.SupportsModelSelection;
         ShowVariantPicker = toggles.ShowVariantPicker && session.Capabilities.SupportsVariantSelection;
@@ -2193,6 +2196,8 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         ShowReasoning = toggles.ShowReasoning && session.Capabilities.SupportsReasoning;
         ShowCompactionMarkers = toggles.ShowCompactionMarkers && session.Capabilities.SupportsCompactionMarkers;
         ShowMessageActions = toggles.ShowMessageActions && session.Capabilities.SupportsMessageActions;
+        ApplyDraftTarget();
+        ShowVariantPicker = toggles.ShowVariantPicker && SelectedModel?.Variants.Count > 0;
         RefreshContextSizeText();
     }
 

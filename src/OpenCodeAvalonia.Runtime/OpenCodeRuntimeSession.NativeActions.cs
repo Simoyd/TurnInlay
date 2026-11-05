@@ -78,6 +78,12 @@ public sealed partial class OpenCodeRuntimeSession
 
     private async Task SelectAsync(OpenCodeModelSelection? model, string? variant, string? agent, CancellationToken token)
     {
+        if (agent is not null)
+        {
+            if (!_bootstrap.Agents.Any(a => a.Name == agent && a.IsPrimarySelectable)) throw new ArgumentException("The selected native agent is not available.");
+            if (SessionId.Length > 0 && agent != _agent) await RequestAsync(HttpMethod.Post, SessionPath("/agent"), new { agent }, token).ConfigureAwait(false);
+            lock (_sync) { _agent = agent; _native.Info["agent"] = agent; }
+        }
         if (model is null && variant is not null) model = (_model ?? throw new InvalidOperationException("Select a model first.")) with { Variant = variant };
         if (model is not null)
         {
@@ -88,23 +94,16 @@ public sealed partial class OpenCodeRuntimeSession
             if (SessionId.Length > 0) await RequestAsync(HttpMethod.Post, SessionPath("/model"), new JsonObject { ["model"] = NativeJson.Model(model) }, token).ConfigureAwait(false);
             lock (_sync) { _model = model; _native.Info["model"] = NativeJson.Model(model); }
         }
-        if (agent is not null)
-        {
-            if (!_bootstrap.Agents.Any(a => a.Name == agent && a.IsPrimarySelectable)) throw new ArgumentException("The selected native agent is not available.");
-            if (SessionId.Length > 0) await RequestAsync(HttpMethod.Post, SessionPath("/agent"), new { agent }, token).ConfigureAwait(false);
-            lock (_sync) { _agent = agent; _native.Info["agent"] = agent; }
-        }
         lock (_sync) PublishState();
         Notify(OpenCodeSessionChangeKind.Capabilities);
     }
 
     private static JsonObject PromptBody(OpenCodePromptSubmission submission)
     {
-        var textParts = submission.Parts.OfType<OpenCodePromptTextPart>().ToArray();
-        var body = new JsonObject { ["text"] = textParts.Length > 0 ? string.Concat(textParts.Select(p => p.Text)) : submission.Text };
+        var body = new JsonObject { ["text"] = submission.Text };
         var files = new JsonArray();
         foreach (var file in submission.Parts.OfType<OpenCodePromptFilePart>()) files.Add(PromptFile(file.Url, file.FileName));
-        if (files.Count == 0) foreach (var file in submission.Attachments) files.Add(PromptFile(file.Url, file.FileName));
+        foreach (var file in submission.Attachments) files.Add(PromptFile(file.Url, file.FileName));
         if (files.Count > 0) body["files"] = files;
         var agents = new JsonArray();
         foreach (var agent in submission.Parts.OfType<OpenCodePromptAgentMentionPart>()) agents.Add(new JsonObject
@@ -126,7 +125,7 @@ public sealed partial class OpenCodeRuntimeSession
         if (!_bootstrap.Commands.Any(c => c.Name == invocation.Name)) throw new ArgumentException("Native command is not available.");
         await EnsureSessionAsync(token).ConfigureAwait(false);
         await SelectAsync(invocation.Model, invocation.Variant, invocation.Agent, token).ConfigureAwait(false);
-        var body = PromptBody(new(invocation.Arguments, []) { Parts = invocation.FileParts });
+        var body = PromptBody(new(invocation.Arguments, []) { Parts = invocation.Parts });
         body["name"] = invocation.Name;
         await RequestAsync(HttpMethod.Post, SessionPath("/command"), body, token).ConfigureAwait(false);
     }, cancellationToken);
@@ -276,21 +275,9 @@ public sealed partial class OpenCodeRuntimeSession
     {
         JsonObject request;
         lock (_sync) request = _native.Permissions.GetValueOrDefault(decision.RequestId) ?? throw new InvalidOperationException("Permission request is no longer pending.");
-        if (decision.Reply == OpenCodeApprovalReply.Always)
-        {
-            // Native 'always' saves project-wide policy. The control's Always remains session-local:
-            // append session rules, then resolve this one native request with 'once'.
-            JsonArray rules;
-            lock (_sync) rules = _native.Info["permissions"]?.DeepClone() as JsonArray ?? new();
-            var resources = request["save"] as JsonArray ?? request["resources"] as JsonArray ?? new();
-            foreach (var resource in resources) rules.Add(new JsonObject { ["action"] = String(request, "action"), ["resource"] = resource?.DeepClone(), ["effect"] = "allow",
-                ["experimental"] = new JsonObject { ["inherit"] = false } });
-            await RequestAsync(HttpMethod.Patch, SessionPath(), new JsonObject { ["permissions"] = rules.DeepClone() }, token).ConfigureAwait(false);
-            lock (_sync) _native.Info["permissions"] = rules;
-            lock (_sync) if (!ReferenceEquals(request, _native.Permissions.GetValueOrDefault(decision.RequestId)))
-                throw new InvalidOperationException("Permission request was replaced while saving session rules.");
-        }
-        var body = new JsonObject { ["decision"] = decision.Reply == OpenCodeApprovalReply.Reject ? "reject" : "once" };
+        if (decision.Reply == OpenCodeApprovalReply.Always && request["save"] is not JsonArray { Count: > 0 })
+            throw new InvalidOperationException("This native permission request has no proposed project save patterns.");
+        var body = new JsonObject { ["decision"] = decision.Reply.ToString().ToLowerInvariant() };
         if (decision.Message is { } message) body["message"] = message;
         await RequestAsync(HttpMethod.Post, SessionPath("/permission/" + Uri.EscapeDataString(decision.RequestId) + "/reply"), body, token).ConfigureAwait(false);
         await _events!.DrainAsync(token).ConfigureAwait(false);
@@ -298,6 +285,8 @@ public sealed partial class OpenCodeRuntimeSession
         {
             if (_native.Permissions.GetValueOrDefault(decision.RequestId) is not { } pending || ReferenceEquals(pending, request))
                 _native.ResolvePermission(decision.RequestId, decision.Reply.ToString().ToLowerInvariant());
+            if (_native.ApprovalHistory.TryGetValue(decision.RequestId, out var history))
+                _native.ApprovalHistory[decision.RequestId] = history with { DecisionMessage = decision.Message };
             PublishState();
         }
         Notify();

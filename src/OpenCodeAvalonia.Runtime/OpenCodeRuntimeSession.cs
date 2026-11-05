@@ -488,7 +488,8 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
         PublishTranscript();
         ToolActivities = Messages.SelectMany(message => message.Parts.OfType<OpenCodeToolMessagePart>().Select(tool =>
             new OpenCodeToolActivity(tool.CallId, tool.ToolName, tool.Status, tool.Title, tool.Summary, message.CreatedAt) { SourceMessageId = message.Id })).ToArray();
-        PendingApproval = _native.Permissions.Values.Select(OpenCodeNativeSessionState.NormalizePermission).FirstOrDefault();
+        PendingApproval = _native.Permissions.Values.Select(request => OpenCodeNativeSessionState.NormalizePermission(request) with
+        { IsChildOwned = String(_native.Info, "parentID") is not null, ProjectId = String(_native.Info, "projectID") }).FirstOrDefault();
         PendingQuestion = _native.Forms.Values.Select(NormalizeForm).FirstOrDefault();
         ApprovalHistory = _native.ApprovalHistory.Values.ToArray();
         TodoItems = _native.Todos;
@@ -605,15 +606,9 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
     public Task CancelAsync(CancellationToken cancellationToken = default) => RunOperationAsync(async token =>
     {
         if (SessionId.Length == 0) return;
-        var interrupted = await RequestAsync(HttpMethod.Post, SessionPath("/interrupt?resume=false"), null, token).ConfigureAwait(false);
+        var interrupted = await RequestAsync(HttpMethod.Post, SessionPath("/interrupt?resume=true"), null, token).ConfigureAwait(false);
         if (interrupted["interrupted"] is not JsonValue value || !value.TryGetValue<bool>(out _))
             throw new InvalidDataException("Native interrupt receipt is invalid.");
-        // Stop never resumes steering work. Remove every still-pending item after the interrupt settles.
-        var pending = await RequestAsync(HttpMethod.Get, SessionPath("/inbox"), null, token).ConfigureAwait(false);
-        var items = ReadUniqueCatalog(pending["data"], "id");
-        if (items.Any(item => String(item, "sessionID") != SessionId)) throw new InvalidDataException("Native inbox does not belong to the active session.");
-        foreach (var item in items)
-            await RequestAsync(HttpMethod.Delete, SessionPath("/inbox/" + Uri.EscapeDataString(String(item, "id")!)), null, token).ConfigureAwait(false);
         await _events!.DrainAsync(token).ConfigureAwait(false);
     }, cancellationToken);
 

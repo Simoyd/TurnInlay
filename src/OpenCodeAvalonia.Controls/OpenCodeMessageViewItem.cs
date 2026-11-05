@@ -73,7 +73,7 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
     public bool IsDiagnosticsDisclosureOpen => _isDiagnosticsDisclosureOpen;
     public bool IsSummaryMessage => _isSummaryMessage;
     public bool IsQueued => _isQueued;
-    public string QueuedStatusText => "Queued";
+    public string QueuedStatusText { get; private set; } = string.Empty;
     public bool UsesTightTrailingSpacing => _usesTightTrailingSpacing;
     public string? TurnFooterText => _turnFooterText;
     public bool HasTurnFooter => !string.IsNullOrWhiteSpace(TurnFooterText);
@@ -118,6 +118,8 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
         _isSummaryMessage = renderState.IsSummaryMessage;
         _canHostPendingPromptActivityIndicator = renderState.CanHostPendingPromptActivityIndicator;
         _isQueued = renderState.IsQueued;
+        QueuedStatusText = renderState.PendingStatusText;
+        OnPropertyChanged(nameof(QueuedStatusText));
         _usesTightTrailingSpacing = renderState.UsesTightTrailingSpacing;
         _turnFooterText = renderState.TurnFooterText;
         if (_diagnosticItems.Count == 0)

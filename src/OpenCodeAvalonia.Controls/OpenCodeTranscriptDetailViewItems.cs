@@ -345,11 +345,12 @@ internal sealed class OpenCodeGeneratedContextViewItem : ViewModelBase, IOpenCod
     public string Label { get; }
 
     public OpenCodeBackgroundResult? BackgroundResult { get; init; }
+    public OpenCodeNativeNotice? NativeNotice { get; init; }
     public bool AllowChildSessionNavigation { get; init; }
     public OpenCodeSessionReference? ChildSession => BackgroundResult?.ChildSession;
     public bool CanNavigate => AllowChildSessionNavigation && !string.IsNullOrWhiteSpace(ChildSession?.SessionId);
     public bool HasPreview => BackgroundResult is null && !string.IsNullOrEmpty(PreviewText);
-    public string CopyLabel => BackgroundResult is null ? "Copy context" : "Copy result";
+    public string CopyLabel => NativeNotice is not null ? "Copy message" : BackgroundResult is null ? "Copy context" : "Copy result";
     public string AutomationName => $"{DisplayText}; {(IsExpanded ? "expanded" : "collapsed")}";
     public string AutomationHelpText => "Press Enter or Space to show or hide the complete text.";
 
@@ -361,12 +362,12 @@ internal sealed class OpenCodeGeneratedContextViewItem : ViewModelBase, IOpenCod
 
     public int CharacterCount => FullText.Length;
 
-    public string DisplayText => BackgroundResult is null
+    public string DisplayText => NativeNotice is not null ? Label : BackgroundResult is null
         ? $"{Label} - {FormatByteCount(ByteCount)} visible generated context"
         : $"{BackgroundResult.Kind} — {Label} — {OpenCodeBackgroundActivityPresentation.FormatOutcome(BackgroundResult.Outcome)}";
 
-    public string DetailText => BackgroundResult is null
-        ? $"{CharacterCount.ToString("N0", CultureInfo.CurrentCulture)} characters; copied/sent as ordinary visible history."
+    public string DetailText => NativeNotice is not null ? "Complete native message; model-facing text is unchanged." : BackgroundResult is null
+        ? $"{CharacterCount.ToString("N0", CultureInfo.CurrentCulture)} characters; complete retained context."
         : "Complete background result";
 
     public string ExpandedText => IsExpanded ? FullText : string.Empty;
@@ -427,7 +428,33 @@ internal sealed record OpenCodeExternalTargetViewItem(
     string? DisplayContext = null,
     string? ToolCallId = null,
     string? MessagePartId = null,
-    bool CanActivate = true);
+    bool CanActivate = true)
+{
+    public OpenCodeRetainedFile? RetainedFile { get; init; }
+    public string OpenLabel => RetainedFile is null ? "Open" : RetainedFile.IsAvailable ? "Open copy" : "Contents unavailable";
+    public string OpenHelp => RetainedFile is null ? DisplayName : (RetainedFile.IsAvailable
+        ? "Open an independent copy of retained contents: " : "Retained contents are unavailable: ") + DisplayName;
+
+    public static OpenCodeExternalTargetViewItem FromFile(OpenCodeFileMessagePart file, string messageId, string? toolCallId = null)
+    {
+        var name = file.FileName ?? (file.RetainedFile is null ? file.Target : "Attachment");
+        if (file.RetainedFile is not null)
+        {
+            name = name.StartsWith("data:", StringComparison.OrdinalIgnoreCase) ? "Attachment"
+                : string.Concat(name.Replace('\\', '/').Split('/')[^1].Where(character => !char.IsControl(character)));
+            if (string.IsNullOrWhiteSpace(name)) name = "Attachment";
+        }
+        return new(messageId, file.Target, name, OpenCodeExternalOpenKind.File,
+            toolCallId is null ? "FilePart" : "ToolResult", name, toolCallId,
+            CanActivate: file.RetainedFile?.IsAvailable ?? !string.IsNullOrEmpty(file.Target)) { RetainedFile = file.RetainedFile };
+    }
+}
+
+internal sealed record OpenCodeToolResultViewItem(string? Text, OpenCodeExternalTargetViewItem? File)
+{
+    public bool IsText => Text is not null;
+    public bool IsFile => File is not null;
+}
 
 internal sealed record OpenCodeToolCopyTargetViewItem(string MessageId, string Action, string Text)
 {
@@ -562,6 +589,7 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged, IOpen
     public IReadOnlyList<OpenCodeDiagnosticViewItem> Details { get; }
 
     public IReadOnlyList<OpenCodeExternalTargetViewItem> ExternalTargets { get; }
+    public IReadOnlyList<OpenCodeToolResultViewItem> ResultContent { get; private init; } = [];
 
     public OpenCodeToolCopyTargetViewItem? InputCopyTarget { get; }
 
@@ -598,7 +626,7 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged, IOpen
 
     public bool HasInput => !string.IsNullOrWhiteSpace(Input);
 
-    public bool HasOutput => !string.IsNullOrWhiteSpace(Output);
+    public bool HasOutput => ResultContent.Any(item => item.IsFile || !string.IsNullOrWhiteSpace(item.Text));
 
     public bool HasError => !string.IsNullOrWhiteSpace(ErrorText);
 
@@ -702,7 +730,17 @@ internal sealed class OpenCodeToolDetailViewItem : INotifyPropertyChanged, IOpen
                 .Select(target => target with { CanActivate = allowsGranularActions })
                 .ToArray(),
             isExpandedByDefault: false,
-            allowsGranularActions) { IsCompacted = replacement.Task?.IsCompacted == true };
+            allowsGranularActions)
+        {
+            IsCompacted = replacement.Task?.IsCompacted == true,
+            ResultContent = part.ResultContent.Count == 0 ? [new(part.Summary, null)]
+                : part.ResultContent.Select(content => content switch
+                {
+                    OpenCodeFileMessagePart file => new OpenCodeToolResultViewItem(null, OpenCodeExternalTargetViewItem.FromFile(file, messageId, part.CallId)),
+                    OpenCodeTextMessagePart text => new OpenCodeToolResultViewItem(text.Text, null),
+                    _ => new OpenCodeToolResultViewItem(null, null),
+                }).ToArray(),
+        };
     }
 
     private static OpenCodeToolReplacement CreateReplacement(

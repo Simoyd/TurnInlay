@@ -31,7 +31,7 @@ public partial class OpenCodeControl
     {
         if (sender is Button { CommandParameter: OpenCodeApprovalReviewItem { IsPending: true } item })
         {
-            RunUiAction(() => RespondToApprovalAsync(OpenCodeApprovalReply.Once, item.ToApprovalRequestIdentity()));
+            RunUiAction(() => RespondToApprovalAsync(OpenCodeApprovalReply.Once, item.PendingRequest));
         }
     }
 
@@ -39,7 +39,7 @@ public partial class OpenCodeControl
     {
         if (sender is Button { CommandParameter: OpenCodeApprovalReviewItem { IsPending: true } item })
         {
-            RunUiAction(() => RespondToApprovalAsync(OpenCodeApprovalReply.Always, item.ToApprovalRequestIdentity()));
+            RunUiAction(() => RespondToApprovalAsync(OpenCodeApprovalReply.Always, item.PendingRequest));
         }
     }
 
@@ -47,7 +47,8 @@ public partial class OpenCodeControl
     {
         if (sender is Button { CommandParameter: OpenCodeApprovalReviewItem { IsPending: true } item })
         {
-            RunUiAction(() => RespondToApprovalAsync(OpenCodeApprovalReply.Reject, item.ToApprovalRequestIdentity()));
+            if (item.PendingRequest?.IsChildOwned == true) _viewModel.CloseApprovalsManager();
+            RunUiAction(() => RespondToApprovalAsync(OpenCodeApprovalReply.Reject, item.PendingRequest));
         }
     }
 

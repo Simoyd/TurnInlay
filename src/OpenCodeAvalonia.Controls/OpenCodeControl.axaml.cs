@@ -1007,14 +1007,15 @@ public partial class OpenCodeControl : UserControl
             throw new InvalidOperationException($"Prompt submission is not allowed while the session state is '{activeSession.State}'.");
         }
 
-        var hasStructuredContent = normalizedSubmission.Attachments.Count > 0 || normalizedSubmission.Parts.Count > 0;
-        if (!hasStructuredContent)
-        {
-            await activeSession.SubmitAsync(normalizedSubmission.Text, cancellationToken).ConfigureAwait(false);
-        }
-        else if (activeSession is IOpenCodePromptSubmissionSession promptSession)
+        if (activeSession is IOpenCodePromptSubmissionSession promptSession)
         {
             await promptSession.SubmitAsync(normalizedSubmission, cancellationToken).ConfigureAwait(false);
+        }
+        else if (normalizedSubmission.Attachments.Count == 0 && normalizedSubmission.Parts.Count == 0
+            && normalizedSubmission.Model is null && normalizedSubmission.Agent is null && normalizedSubmission.Variant is null
+            && normalizedSubmission.Delivery == OpenCodePromptDelivery.Steer)
+        {
+            await activeSession.SubmitAsync(normalizedSubmission.Text, cancellationToken).ConfigureAwait(false);
         }
         else
         {
@@ -1155,27 +1156,49 @@ public partial class OpenCodeControl : UserControl
     public async Task SetModelAsync(OpenCodeModelSelection selection, CancellationToken cancellationToken = default)
     {
         EnsureInteractiveOperation("Model selection");
-        EnsureSession();
-        await _activeSession!.SetModelAsync(selection, cancellationToken).ConfigureAwait(false);
+        var session = EnsureSession();
+        var revision = _viewModel.DraftTargetRevision;
+        await session.SetModelAsync(selection, cancellationToken).ConfigureAwait(false);
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (!ReferenceEquals(session, _activeSession) || revision != _viewModel.DraftTargetRevision) return;
+            ChangeDraftTarget(() => _viewModel.SelectDraftModel(selection));
+            _viewModel.AcceptDraftTarget(_viewModel.DraftTargetRevision);
+        });
     }
 
     public async Task SetVariantAsync(string? variant, CancellationToken cancellationToken = default)
     {
         EnsureInteractiveOperation("Variant selection");
-        EnsureSession();
-        await _activeSession!.SetVariantAsync(variant, cancellationToken).ConfigureAwait(false);
+        var session = EnsureSession();
+        var revision = _viewModel.DraftTargetRevision;
+        await session.SetVariantAsync(variant, cancellationToken).ConfigureAwait(false);
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (!ReferenceEquals(session, _activeSession) || revision != _viewModel.DraftTargetRevision) return;
+            if (session.Capabilities.CurrentModel is { } model) ChangeDraftTarget(() => _viewModel.SelectDraftModel(model with { Variant = variant }));
+            _viewModel.AcceptDraftTarget(_viewModel.DraftTargetRevision);
+        });
     }
 
     public async Task SetAgentAsync(string agentName, CancellationToken cancellationToken = default)
     {
         EnsureInteractiveOperation("Agent selection");
-        EnsureSession();
+        var session = EnsureSession();
+        var revision = _viewModel.DraftTargetRevision;
         if (_activeSession is not IOpenCodeAgentSession agentSession)
         {
             throw new NotSupportedException("The active session does not support agent selection.");
         }
 
         await agentSession.SetAgentAsync(agentName, cancellationToken).ConfigureAwait(false);
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (!ReferenceEquals(session, _activeSession) || revision != _viewModel.DraftTargetRevision) return;
+            var agent = session.Capabilities.AvailableAgents.FirstOrDefault(item => item.Name == agentName);
+            if (agent is not null) ChangeDraftTarget(() => _viewModel.SelectDraftAgent(agent));
+            _viewModel.AcceptDraftTarget(_viewModel.DraftTargetRevision);
+        });
     }
 
     public async Task ExecuteCommandAsync(OpenCodeCommandInvocation invocation, CancellationToken cancellationToken = default)

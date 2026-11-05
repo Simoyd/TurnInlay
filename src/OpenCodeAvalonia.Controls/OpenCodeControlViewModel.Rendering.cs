@@ -292,14 +292,16 @@ internal sealed partial class OpenCodeControlViewModel
         {
             return EstimateMessageRenderBytes(segment.Source);
         }
-        var textUnits = message.Id.Length + message.Parts.Sum(static part => part switch
+        var textUnits = message.Id.Length + (message.Metadata.Notice?.Label.Length ?? 0)
+            + (message.Metadata.Notice?.InstructionSources.Sum(path => path.Length) ?? 0) + message.Parts.Sum(static part => part switch
         {
             OpenCodeTextMessagePart text => text.Text.Length,
             OpenCodeReasoningMessagePart reasoning => reasoning.Text.Length,
             OpenCodeRetryMessagePart retry => retry.Failure.Reason.Length,
-            OpenCodeFileMessagePart file => file.Target.Length + file.MimeType.Length + (file.FileName?.Length ?? 0),
+            OpenCodeFileMessagePart file => file.Target.Length + file.MimeType.Length + (file.FileName?.Length ?? 0) + (file.RetainedFile?.Base64?.Length ?? 0),
             OpenCodeToolMessagePart tool => tool.ToolName.Length + (tool.Title?.Length ?? 0) + (tool.Summary?.Length ?? 0)
-                                                + (tool.ErrorText?.Length ?? 0) + (tool.Input?.Length ?? 0),
+                                                + (tool.ErrorText?.Length ?? 0) + (tool.Input?.Length ?? 0)
+                                                + tool.ResultContent.OfType<OpenCodeFileMessagePart>().Sum(file => file.RetainedFile?.Base64?.Length ?? 0),
             _ => 0,
         });
         return checked(textUnits * 8L + message.Parts.Count * 2_048L + 2_048L);

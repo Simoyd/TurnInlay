@@ -166,6 +166,7 @@ public partial class OpenCodeControl
 
     public async Task DrainPresentationAsync()
     {
+        await RetireRetainedFilePreparations().ConfigureAwait(false);
         var presentationLifetime = _transcriptPresentationLifetime;
         var history = _activeSession as IOpenCodeTranscriptHistorySession;
         if (history is not null)
