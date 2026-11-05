@@ -3,6 +3,8 @@
 Date: 2026-11-04
 Status: **READY_FOR_QA — complete first-pass foundation, with required finishing defects and proof outstanding.** The coordinator's coarse readiness review found no missing major capability. Section 12 records exact candidate/history, review evidence and required QA Starting Issues; runtime correctness and acceptance are not claimed.
 
+The compact saved-state index is [QA resume facts](#13-qa-resume-facts--2026-11-05). Sections 1-9 retain the agreed scope/design/proof obligations; section 12 retains source receipts and the specific required finishing defects. This is the sole task plan, not a separate resume plan.
+
 ## 1. Purpose, Baseline And Scope
 
 This is the sole active plan. It turns the user's four selected discussion groups into one complete local implementation unit; the retained research below is evidence, not additional scope. No `Plan vN` review barrier or max-confidence review was requested.
@@ -397,6 +399,42 @@ Major coverage includes native typed notices/instruction grouping and shared sel
 **Blockers:** none to the source-stage handoff. Normal generated build/native typecheck prerequisites block their validation claims; runtime/sidecar/UI proof is **not run**. **Human decisions:** none. **Bypasses:** none. No actual profile was inspected/reset or upgraded owner launched.
 
 **Proof status:** independent and coordinator source/Git review **passed**; coordinator whitespace checks for both source deltas **passed**. Focused C# compilation/generation/XML results are the owner-reported statuses above and were not relabeled as canonical build results. Direct DebugHost compilation **failed** on its generated-member prerequisite; normal MSBuild/AXAML and native typechecking remain **blocked** by their recorded prerequisites. Tests, sidecar/artifact/provider/interactive/platform validation are **not run**. Next owner is QA, not another source implementation pass.
+
+## 13. QA Resume Facts — 2026-11-05
+
+This index records repository state before conversation compaction. It adds no product requirement, runtime authority or proof result; the active repository guidance and the agreed plan remain their respective authorities.
+
+| Item | Saved fact |
+| --- | --- |
+| Assigned checkout | `$HOME/source/repos/worktrees/OpenCodeAvalonia-tui-parity-research` |
+| Parent branch | `ai/tui-parity-research` |
+| Parent at documentation-checkpoint entry | `fe194c0ab6c7c139a6d7a25381775f6d7a72905e`, tree `39ab1ad8a76438d6dbac93d693dab835b49dd864`; subsequent checkpoint changes are documentation-only. |
+| Reviewed product candidate | `901effd79754fc8d5c23cd902e112ea7519e09b2`, tree `356fc046a52e1a0bcb79f52755b74b9a65f50809` |
+| Earlier partial source commit | `c79793e52aaac4e0eda68ee327b80f8f445a6ead`; its omissions were supplied by `901effd79`, not left for QA as absent systems. |
+| Parent source-delta base | `d2de146aeea704b7b69259723f07f2ea87c433fe` |
+| Upstream checkout / branch | Assigned checkout's `upstream/opencode`, branch `tui-parity` |
+| Upstream candidate / delta base | `697fb4599995c2ca9c08cc34726366a3297b8ca8` / `3b4ef7bf2473bf325b61b358322f6accf5604870` |
+| Gitlink and source pins | Parent gitlink, Runtime resolver and SidecarEnsure select `697fb4599995c2ca9c08cc34726366a3297b8ca8`; version label remains `2.2.5-avalonia.dev`. |
+| Custody | Both source-writer invocations and the coarse read-only review invocation are finished. No source write or executable QA process is active in this session. |
+| Working state at checkpoint entry | Parent and submodule tracked state clean; no unresolved merge. Ignored source diagnostic outputs remain. |
+| Publication / integration | Local-only task/upstream commits; no push, protected-root integration, branch/worktree removal or cleanup occurred. |
+| Current stage | **READY_FOR_QA**, not accepted; QA finishing has not begun. |
+
+### What Is Still Outstanding
+
+- Section 12's **Coordinator readiness handoff** is the latest source disposition. Its three concrete source-visible defects are fresh Windows private-DB creation/realpath ordering, lifecycle ownership of suggestion-action failure restoration, and the Undo append blank-line separator. The source-owner QA list also remains required.
+- All **A1-A12** behavior proofs, normal generated solution/AXAML build, changed test/API callers, generated dependency-drift reconciliation, current-RID sidecar proof and affected user documentation are outstanding. The coarse source review found the mechanisms present; it did not certify them correct.
+- Normal MSBuild was blocked by missing task-worktree NuGet assets; core/server typechecking was blocked by missing local `@types/bun` / `@tsconfig/bun`. Existing native Bun performed client/protocol generation. Direct Roslyn passes are not a replacement for restored MSBuild, bindings or execution; DebugHost's direct diagnostic failed on generated initialization.
+- `artifacts/source-check/` currently contains `GlobalUsings.cs` plus Core, Runtime, Controls, SampleHostCommon and Zellij diagnostic DLLs. These are ignored, unversioned compiler outputs, not packaged applications, sidecar artifacts or runtime receipts. No canonical test results exist for this candidate because those suites were not run.
+- `docs/architecture/current-state.md` now distinguishes this unaccepted local candidate from the previously accepted restart baseline. Detailed user-facing contract/test/doc reconciliation remains QA work; old baseline test counts and artifact hashes do not validate native `697fb45999`.
+
+### Material Boundaries Already Settled
+
+Scope and exclusions are in section 1; D1-D9 are the sole adopted-decision register. In particular, the user explicitly authorized a **one-time reset of all stored session permission overrides in OCA private databases**, including intentional allow/ask/deny rules. Nonprivate databases, conversations, configuration and native project-saved grants are preserved. No real profile was inspected/reset, and the upgraded owner was not launched against one.
+
+Snapshot-copy opening is distinct from TUI-style original-URI prompt restoration. Handed-off copies have no automatic deletion deadline. Native project identity is distinct from workspace tabs. Default steer remains; queue controls, blank-Enter promotion, Stash and previews are excluded. Custom compaction pause and single-open-region behavior remain; `keep:false` changes model-visible context, not stored history. Windows/managed-WSL interactive execution remains unproved and operator-owned.
+
+No unresolved product choice or source-foundation blocker remains. The outstanding work is recorded finishing repair, executable proof and documentation, with platform/manual limits retained explicitly.
 
 ## Retained Research Record
 

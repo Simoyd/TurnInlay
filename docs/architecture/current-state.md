@@ -1,6 +1,6 @@
 # Current State
 
-Last updated: 2026-11-04
+Last updated: 2026-11-05
 
 This is a contributor mechanism dashboard, not public product-readiness evidence. Source presence and passing tests do not establish security, usability, platform support or release fitness. See [alpha status](../reference/alpha-status-and-known-limitations.md).
 
@@ -12,6 +12,13 @@ This is a contributor mechanism dashboard, not public product-readiness evidence
 4. This dashboard owns current engineering state; [control contract](../reference/control-contract.md), [transcript projection](../reference/transcript-projection.md), and [compatibility](../reference/compatibility-versioning.md) own detailed current behavior.
 5. [Plans index](../../plans/README.md) routes historical execution evidence. V1 plans are not native implementation policy.
 
+## Active Local Candidate — TUI Parity Phase One
+
+- **READY_FOR_QA, not accepted:** task branch `ai/tui-parity-research` contains product source `901effd79754fc8d5c23cd902e112ea7519e09b2` and subsequent documentation-only handoffs. Its selected native source is `697fb4599995c2ca9c08cc34726366a3297b8ca8` / `2.2.5-avalonia.dev`, not the older accepted artifact below.
+- The [phase-one plan](../../plans/2026-11-04-tui-samplehost-parity-plan.md#13-qa-resume-facts--2026-11-05) owns the exact workspace/history, user decisions, source receipts, QA Starting Issues and A1-A12 proof obligations. All major source mechanisms are present; normal build/runtime/sidecar/UI acceptance remains outstanding. Known finishing defects include Windows fresh-database bootstrap ordering, stale suggestion-action draft restoration and Undo separator parity.
+- The candidate adds native project approvals and the explicitly authorized one-time reset of all private session permission overrides, typed notices/files/drafts/history, target drafts, retained-history actions and home separation. No real profile was reset or upgraded owner activated. No publication or protected-root integration occurred.
+- Tests/user-facing contracts still require QA reconciliation. The following mechanism/proof sections retain the **accepted pre-phase-one baseline**, not validation of this candidate; their old source pins, artifact hashes, session-local approval wording and test counts must not be used as current candidate proof.
+
 ## Product And Workflow
 
 - The product is the reusable `.NET 10` Core/Runtime/Controls foundation under `src/`, centered on one embeddable `OpenCodeControl`, not a finished ADE shell. DebugHost and Zellij SampleHost are proof/starter shells. No `SampleOrchestration` exists or is authorized.
@@ -21,9 +28,9 @@ This is a contributor mechanism dashboard, not public product-readiness evidence
 - Existing no-Developer-Tools, WSL-native-only, private-data, immutable-launch and host/control ownership boundaries remain unchanged. Detailed operating routes live in [the workflow playbook](../playbooks/agent-workflow-scripts.md), not in this dashboard.
 - Zellij remains an early host-owned shell with default exact pane/session shell-state recovery. Archive/reopen, broader recovery/retention, provider UI, final parity and Windows/manual reproof are not newly claimed by the native upgrade.
 
-## Native 2.2.5 Implementation
+## Retained Pre-Phase-One Native 2.2.5 Baseline
 
-Selected custom source: `3b4ef7bf2473bf325b61b358322f6accf5604870`, stamped `2.2.5-avalonia.dev`, on parent branch `ai/sidecar-225`, pinned by `94cce7d16`. Native restart integration and finishing corrections are accepted locally at parent product commit `b0c74b498`; only acceptance documentation changes afterward. The [restart decision](../decisions/2026-11-04-native-restart-recovery.md#final-primary-acceptance) owns exact proof and review dispositions. Prior background source `10668f7c58` and compaction source `95042ce456` remain retained history. Official 2.2.5 remains `9bbb8ce18c80f099e0e448775f59d965ead40a21`; ordered baseline merge and additive custom lineage are retained.
+Prior accepted custom source: `3b4ef7bf2473bf325b61b358322f6accf5604870`, stamped `2.2.5-avalonia.dev`, on parent branch `ai/sidecar-225`, pinned by `94cce7d16`. Native restart integration and finishing corrections were accepted locally at parent product commit `b0c74b498`. The [restart decision](../decisions/2026-11-04-native-restart-recovery.md#final-primary-acceptance) owns that exact proof and review disposition; it does not accept the later phase-one candidate. Prior background source `10668f7c58` and compaction source `95042ce456` remain retained history. Official 2.2.5 remains `9bbb8ce18c80f099e0e448775f59d965ead40a21`; ordered baseline merge and additive custom lineage are retained.
 
 - Native `/api/session` uses preallocated durable inbox IDs with steer/queue delivery, ID-specific cancellation and native interrupt. Lazy startup and `/new` retain the initialized shared transport without creating an empty conversation; `/new` does not delete the old native session or its rules.
 - One manager-owned `/api/event` stream per compatible built-in process feeds isolated exact-session/verified-child consumers across native directory moves; workspace-wide catalogs remain location scoped. Effective canonical placement follows root/worktree/return moves without changing pane identity. `/new` and autosave identity stay anchored to the original resolved root. Subscribe-before-baseline uses native sequence/watermark facts, not replay. Advanced external transient recovery remains same-route; built-in/managed terminal failures remain fail-closed.
@@ -44,9 +51,9 @@ Selected custom source: `3b4ef7bf2473bf325b61b358322f6accf5604870`, stamped `2.2
 - Generated header-only Basic authentication uses fixed user `opencode` and owned `OPENCODE_PASSWORD`. No `--pure` flag: PureMode selects the existing empty plugin source. SidecarEnsure builds `packages/cli` with `--skip-web-ui`, reads `cli-*` output, and retains `opencode-*` executable/archive names and exact source/RID/hash/provenance validation.
 - Explicit native API access is default-off. A verified helper borrows an enabled exact-identity owner or temporarily owns an unoccupied profile, exposing native HTTP/SSE/plugin RPC through a redirected-stdio connection scope. SQLite lifetime locking precedes native application boot; busy profiles never create a second database owner or poison unrelated startup. There is no global daemon, AuthSwitcher callback, auth policy or polling broker.
 - `experimental.avalonia.native_api_access` is read once from only the private profile's global `opencode.json(c)`. It replaces the public C# boolean and host environment opt-in; schemas/normalization/client generation recognize the field without granting project-level authority. Central config edits and propagation remain outside this task.
-- Native `compaction.auto_continue:false` pauses after successful compaction until fresh explicit input; background work/results survive without waking it. Independent `compaction.keep:false` installs summary-only history. Compacted children return unfinished checkpoint results rather than errors/stale text. Defaults remain unchanged; opaque native compaction is explicitly incompatible with these opt-ins. [Reference](../reference/native-compaction.md) and [decision](../decisions/2026-11-03-native-compaction-controls.md) own details and pending proof.
+- Native `compaction.auto_continue:false` pauses after successful compaction until fresh explicit input; background work/results survive without waking it. Independent `compaction.keep:false` installs summary-only model-visible context, not stored-transcript deletion. Compacted children return unfinished checkpoint results rather than errors/stale text. Defaults remain unchanged; opaque native compaction is explicitly incompatible with these opt-ins. [Reference](../reference/native-compaction.md) and [decision](../decisions/2026-11-03-native-compaction-controls.md) own details and pending proof.
 
-## Current Proof And Limits
+## Retained Baseline Proof And Limits
 
 Final native-restart/finishing source **passed** solution build (zero warnings/errors), canonical fast 2,327 with four existing Windows-only skips and all-slow 89/89. Native root checks (35 tasks), repeated process/fetch/SDK admission barriers, full SDK/CLI ownership and selected-artifact `Risk=RuntimeSidecar` 113 also passed. Targeted source verification `review-b74c42ab3ca5` is clean for the repaired ownership boundary. A finishing correction preserves known completed tool counts when timestamps cannot supply a duration; five deterministic timing cases and exact live reproof passed, without changing clocks. The [restart record](../decisions/2026-11-04-native-restart-recovery.md) retains all initial failures and causal evidence limits. Real user jobs and deployed processes are untouched; deployment may resume eligible stored work.
 
@@ -71,6 +78,8 @@ Independent native API security/lifecycle review `review-69e1ede81bd8` found one
 Windows/managed-WSL execution, GUI/TUI and real-provider/real-account validation are **not run**. AuthSwitcher, external/global configuration and real credentials remain untouched. PowerShell execution remains **blocked** by missing native `pwsh`; no PowerShell script changed here. Ten live retry backoffs/exhaustion, clock repair and release/platform readiness remain unclaimed.
 
 ## Decisions And Remaining Handoff
+
+The entries below retain the pre-phase-one baseline disposition. The active candidate's D1-D9 decisions and outstanding QA handoff are in the phase-one plan linked above; these older completion statements do not accept that candidate.
 
 - Native API N1–N4 are recorded once in [the owning decision](../decisions/2026-11-02-opt-in-native-api-attachment.md). Earlier native-upgrade D1–D6 and session-move M1–M3 remain in their retained records; intentional connection grants supersede only the blanket non-exposure/unconditional-helper-start assumptions, not immutable launch or private CLI authority guards.
 - Compaction C1–C3 are recorded once in [the owning decision](../decisions/2026-11-03-native-compaction-controls.md): native continuation pause, independent summary-only retention and honest unfinished child handoff. No current review finding or local implementation blocker remains for the evidenced Linux/current-RID scope.
