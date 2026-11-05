@@ -144,7 +144,7 @@ The final closeout candidate must commit current source, tests, workflow docs, a
 
 For docs-only changes that do not alter code/build/test/runtime/public contracts, use `docs/playbooks/docs-maintenance.md` and record why product build/tests are not applicable. For code/runtime changes, use `docs/playbooks/test-selection.md`.
 
-The exact ignored `tests/OpenCodeAvalonia.Runtime.Tests/TestResults` directory is also a generated VSTest cleanup owner. Other nested `TestResults` paths gain no authority from this exception; the same tracked-file, owner/ancestor-link and nested-Git guards apply.
+The exact ignored `tests/OpenCodeAvalonia.Runtime.Tests/TestResults` and `tests/OpenCodeAvalonia.Controls.Tests/TestResults` directories are generated VSTest cleanup owners, including TRX and blame-hang sequence records. They use the existing whole-directory ownership rule: authorized cleanup loses local test diagnostics, while tracked contents, non-directory owners, owner/ancestor links and nested Git metadata block it. Interior links are unlinked without traversing their targets. Other nested `TestResults` paths gain no authority from these two exceptions; ignoring a path alone does not authorize deletion. Readiness remains non-deleting; only the post-containment artifact worker removes the admitted trees.
 
 ## Line Endings
 

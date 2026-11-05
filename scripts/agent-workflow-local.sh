@@ -1075,6 +1075,8 @@ oca_is_known_disposable_artifact() {
   case "$path" in
     tests/OpenCodeAvalonia.Runtime.Tests/TestResults|tests/OpenCodeAvalonia.Runtime.Tests/TestResults/*)
       [ "$status_code" = '!!' ]; return ;;
+    tests/OpenCodeAvalonia.Controls.Tests/TestResults|tests/OpenCodeAvalonia.Controls.Tests/TestResults/*)
+      [ "$status_code" = '!!' ]; return ;;
     # Disjoint parent-root owners do not need the upstream-only boundary cases.
     artifacts|artifacts/*|TestResults|TestResults/*|.vs|.vs/*|.idea|.idea/*|coverage|coverage/*)
       return 0 ;;
@@ -1150,6 +1152,8 @@ oca_cleanup_artifact_owner_relative() {
   case "$display" in
     tests/OpenCodeAvalonia.Runtime.Tests/TestResults|tests/OpenCodeAvalonia.Runtime.Tests/TestResults/*)
       owner_output=tests/OpenCodeAvalonia.Runtime.Tests/TestResults; return 0 ;;
+    tests/OpenCodeAvalonia.Controls.Tests/TestResults|tests/OpenCodeAvalonia.Controls.Tests/TestResults/*)
+      owner_output=tests/OpenCodeAvalonia.Controls.Tests/TestResults; return 0 ;;
     artifacts|artifacts/*) owner_output=artifacts; return 0 ;;
     TestResults|TestResults/*) owner_output=TestResults; return 0 ;;
     .vs|.vs/*) owner_output=.vs; return 0 ;;
@@ -1459,7 +1463,7 @@ oca_assert_known_cleanup_artifact_safe() {
       [[ -f "$target" && ! -L "$target" ]] \
         || oca_fail "Generated web cleanup owner is not a regular file: $display."
       ;;
-    tests/OpenCodeAvalonia.Runtime.Tests/TestResults|upstream/opencode/artifacts|upstream/opencode/services/www/.wrangler/state/v3/*)
+    tests/OpenCodeAvalonia.Runtime.Tests/TestResults|tests/OpenCodeAvalonia.Controls.Tests/TestResults|upstream/opencode/artifacts|upstream/opencode/services/www/.wrangler/state/v3/*)
       [[ -d "$target" && ! -L "$target" ]] \
         || oca_fail "Generated cleanup owner is not a directory: $display."
       ;;

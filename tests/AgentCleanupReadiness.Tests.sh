@@ -102,18 +102,93 @@ oca_collect_cleanup_artifacts "$test_root" parent '' yes
 unset -f git
 printf 'Cleanup owner/inventory falsifiers passed.\n'
 
-# The actual Runtime test project owns this VSTest output directory; this is
-# not permission to delete arbitrary nested directories named TestResults.
-trx_owner=tests/OpenCodeAvalonia.Runtime.Tests/TestResults
-oca_is_known_disposable_artifact "$trx_owner/result.trx" '!!' || fail 'Runtime TRX owner rejected'
-if oca_is_known_disposable_artifact "$trx_owner/result.trx" '??'; then fail 'unignored Runtime TRX admitted'; fi
+# These two actual test projects own VSTest output; this is not permission to
+# delete arbitrary nested directories named TestResults.
+for project in Runtime Controls; do
+  trx_owner="tests/OpenCodeAvalonia.$project.Tests/TestResults"
+  oca_is_known_disposable_artifact "$trx_owner/result.trx" '!!' || fail "$project VSTest owner rejected"
+  if oca_is_known_disposable_artifact "$trx_owner/result.trx" '??'; then fail "unignored $project VSTest admitted"; fi
+  oca_cleanup_artifact_owner_relative "$trx_owner/result.trx" "$trx_owner/result.trx" owner
+  [ "$owner" = "$trx_owner" ] || fail "$project VSTest owner not collapsed"
+done
 if oca_is_known_disposable_artifact tests/Other.Tests/TestResults/result.trx '!!'; then fail 'unrelated nested TestResults admitted'; fi
-oca_cleanup_artifact_owner_relative "$trx_owner/result.trx" "$trx_owner/result.trx" owner
-[ "$owner" = "$trx_owner" ] || fail 'Runtime TRX owner not collapsed'
-mkdir -p "$test_root/repo/$trx_owner"
-printf '/%s/\n' "$trx_owner" > "$test_root/repo/.gitignore"
-printf 'fixture result\n' > "$test_root/repo/$trx_owner/result.trx"
-oca_assert_known_cleanup_artifact_safe "$test_root/repo" "$trx_owner" "$trx_owner" '!!'
+
+results_repo="$test_root/results-repo"
+git init --quiet "$results_repo"
+trx_owner=tests/OpenCodeAvalonia.Controls.Tests/TestResults
+mkdir -p "$results_repo/$trx_owner"
+printf 'TestResults/\n' > "$results_repo/.gitignore"
+git -C "$results_repo" add .gitignore
+for index in 1 2 3 4 5; do
+  mkdir "$results_repo/$trx_owner/run-$index"
+  printf '<TestSequence><Test Name="fixture" /></TestSequence>\n' > "$results_repo/$trx_owner/run-$index/Sequence_fixture.xml"
+done
+
+# Real Git inventory, read-only readiness, whole-owner removal and checked rescan.
+oca_assert_artifact_operation_readiness "$results_repo" ''
+[ "${#OCA_KNOWN_ARTIFACTS[@]}" -eq 1 ] || fail 'Controls sequences did not collapse to one owner'
+[ "${OCA_KNOWN_ARTIFACT_PATHS[0]}" = "$trx_owner" ] || fail 'wrong Controls owner'
+[ -f "$results_repo/$trx_owner/run-5/Sequence_fixture.xml" ] || fail 'readiness deleted diagnostics'
+
+expect_results_failure() {
+  expect_failure "$1" bash -c '
+    set -euo pipefail
+    source "$1"
+    oca_cleanup_artifact_worker "$2" ""
+  ' _ "$repo_root/scripts/agent-workflow-local.sh" "$results_repo"
+  [ -f "$results_repo/$trx_owner/run-5/Sequence_fixture.xml" ] || fail 'negative worker deleted admitted diagnostics'
+}
+for outside in tests/Other.Tests/TestResults/item tests/OpenCodeAvalonia.Controls.Tests/TestResults-other/item; do
+  mkdir -p "$results_repo/${outside%/*}"
+  printf 'retain\n' > "$results_repo/$outside"
+  expect_results_failure cleanup-readiness
+  [ -f "$results_repo/$outside" ] || fail 'unknown sibling removed'
+  rm "$results_repo/$outside"
+done
+printf '' > "$results_repo/.gitignore"
+expect_results_failure cleanup-readiness
+printf 'TestResults/\n' > "$results_repo/.gitignore"
+printf 'tracked\n' > "$results_repo/$trx_owner/tracked.xml"
+git -C "$results_repo" add -f "$trx_owner/tracked.xml"
+expect_results_failure 'Tracked files block cleanup'
+git -C "$results_repo" rm --cached --quiet -f "$trx_owner/tracked.xml"
+rm "$results_repo/$trx_owner/tracked.xml"
+mkdir "$results_repo/$trx_owner/nested"
+git init --quiet "$results_repo/$trx_owner/nested"
+expect_results_failure 'Nested Git metadata'
+rm -rf "$results_repo/$trx_owner/nested"
+
+external="$test_root/results-external"
+mkdir "$external"
+printf 'keep\n' > "$external/sentinel"
+for linked in "$trx_owner" tests/OpenCodeAvalonia.Controls.Tests tests; do
+  mv "$results_repo/$linked" "$test_root/saved-results"
+  ln -s "$external" "$results_repo/$linked"
+  if [ "$linked" = "$trx_owner" ]; then rejection='Symbolic-link cleanup owner'; else rejection='Symbolic-link traversal'; fi
+  expect_failure "$rejection" bash -c '
+    source "$1"
+    oca_assert_known_cleanup_artifact_safe "$2" "$3" "$3" "!!"
+  ' _ "$repo_root/scripts/agent-workflow-local.sh" "$results_repo" "$trx_owner"
+  [ -L "$results_repo/$linked" ] || fail 'owner/ancestor link deleted'
+  [ "$(cat "$external/sentinel")" = keep ] || fail 'owner/ancestor link target changed'
+  rm "$results_repo/$linked"
+  mv "$test_root/saved-results" "$results_repo/$linked"
+done
+mv "$results_repo/$trx_owner" "$test_root/saved-results"
+printf 'not-directory\n' > "$results_repo/$trx_owner"
+expect_failure 'not a directory' bash -c '
+  source "$1"
+  oca_assert_known_cleanup_artifact_safe "$2" "$3" "$3" "!!"
+' _ "$repo_root/scripts/agent-workflow-local.sh" "$results_repo" "$trx_owner"
+rm "$results_repo/$trx_owner"
+mv "$test_root/saved-results" "$results_repo/$trx_owner"
+
+# An interior link belongs to the admitted generated tree but its target does not.
+ln -s "$external" "$results_repo/$trx_owner/external-link"
+oca_cleanup_artifact_worker "$results_repo" ''
+[ ! -e "$results_repo/$trx_owner" ] || fail 'Controls results survived worker'
+[ "$(cat "$external/sentinel")" = keep ] || fail 'interior results link was traversed'
+printf 'Controls VSTest readiness, disposal and boundary guards passed.\n'
 
 # Real ignored files, exact new generated leaves, and conditional SQLite owners.
 python3 "$repo_root/tests/AgentCleanupWrangler.Tests.py" "$repo_root" "$test_root"
