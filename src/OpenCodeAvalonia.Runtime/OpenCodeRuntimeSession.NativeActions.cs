@@ -11,7 +11,9 @@ public sealed partial class OpenCodeRuntimeSession
     private async Task LoadCatalogAsync(CancellationToken cancellationToken)
     {
         await _catalogGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        var directory = _directory;
+        string directory;
+        long locationGeneration;
+        lock (_sync) { directory = _directory; locationGeneration = _locationGeneration; }
         try
         {
             var providers = await RequestAsync(HttpMethod.Get, LocationPath("/api/provider", directory), null, cancellationToken).ConfigureAwait(false);
@@ -43,17 +45,18 @@ public sealed partial class OpenCodeRuntimeSession
                 throw new InvalidDataException("Native default model identity is invalid.");
             lock (_sync)
             {
-                if (_disposed || !string.Equals(directory, _directory, StringComparison.Ordinal)) return;
+                if (_disposed || locationGeneration != _locationGeneration || !string.Equals(directory, _directory, StringComparison.Ordinal)) return;
                 _bootstrap = new(OpenCodeRuntimeRouteSupport.Supported, OpenCodeRuntimeRouteSupport.Supported,
                     OpenCodeRuntimeRouteSupport.Supported, options, Model(effectiveDefault["data"]), agentOptions, commandOptions)
                 { Skills = ReadUniqueCatalog(skills["data"], "id").Select(skill => new OpenCodeSkillOption(String(skill, "id")!, String(skill, "name")!, String(skill, "description"))).ToArray() };
-                if (_initialized && _baselineEvents is null) PublishState();
+                if (_initialized && _baselineEvents is null) PublishState(OpenCodeSessionChangeKind.Capabilities);
             }
             Notify(OpenCodeSessionChangeKind.Capabilities);
         }
         // A completed move supersedes this read even if the former directory was removed
         // before the response arrived. The move owner loads the new catalog; no request is retried.
-        catch (Exception) when (!_lifetime.IsCancellationRequested && !string.Equals(directory, _directory, StringComparison.Ordinal)) { }
+        catch (Exception) when (!_lifetime.IsCancellationRequested
+            && (locationGeneration != Volatile.Read(ref _locationGeneration) || !string.Equals(directory, _directory, StringComparison.Ordinal))) { }
         finally { _catalogGate.Release(); }
     }
 
@@ -80,11 +83,17 @@ public sealed partial class OpenCodeRuntimeSession
 
     private async Task SelectAsync(OpenCodeModelSelection? model, string? variant, string? agent, CancellationToken token)
     {
+        var changed = false;
+        var agentChanged = agent is not null && agent != _agent;
         if (agent is not null)
         {
             if (!_bootstrap.Agents.Any(a => a.Name == agent && a.IsPrimarySelectable)) throw new ArgumentException("The selected native agent is not available.");
-            if (SessionId.Length > 0 && agent != _agent) await RequestAsync(HttpMethod.Post, SessionPath("/agent"), new { agent }, token).ConfigureAwait(false);
-            lock (_sync) { _agent = agent; _native.Info["agent"] = agent; }
+            if (agentChanged)
+            {
+                if (SessionId.Length > 0) await RequestAsync(HttpMethod.Post, SessionPath("/agent"), new { agent }, token).ConfigureAwait(false);
+                lock (_sync) { _agent = agent; _native.Info["agent"] = agent; }
+                changed = true;
+            }
         }
         if (model is null && variant is not null) model = (_model ?? throw new InvalidOperationException("Select a model first.")) with { Variant = variant };
         if (model is not null)
@@ -93,11 +102,23 @@ public sealed partial class OpenCodeRuntimeSession
             var option = _bootstrap.Models.FirstOrDefault(m => m.ProviderId == model.ProviderId && m.ModelId == model.ModelId)
                 ?? throw new ArgumentException("The selected native model is not available.");
             if (model.Variant is not null && !option.Variants.Contains(model.Variant)) throw new ArgumentException("The selected model variant is not available.");
-            if (SessionId.Length > 0) await RequestAsync(HttpMethod.Post, SessionPath("/model"), new JsonObject { ["model"] = NativeJson.Model(model) }, token).ConfigureAwait(false);
-            lock (_sync) { _model = model; _native.Info["model"] = NativeJson.Model(model); }
+            // Only a confirmed native target is a no-op, not a catalog/preferred fallback.
+            // A changed agent is applied first; an explicit model (including null variant)
+            // must still win over any agent-default selection.
+            bool same;
+            lock (_sync) same = !agentChanged && Model(_native.Info["model"]) == model;
+            if (!same)
+            {
+                if (SessionId.Length > 0) await RequestAsync(HttpMethod.Post, SessionPath("/model"), new JsonObject { ["model"] = NativeJson.Model(model) }, token).ConfigureAwait(false);
+                lock (_sync) { _model = model; _native.Info["model"] = NativeJson.Model(model); }
+                changed = true;
+            }
         }
-        lock (_sync) PublishState();
-        Notify(OpenCodeSessionChangeKind.Capabilities);
+        if (changed)
+        {
+            lock (_sync) PublishState(OpenCodeSessionChangeKind.Capabilities);
+            Notify(OpenCodeSessionChangeKind.Capabilities);
+        }
     }
 
     private JsonObject PromptBody(OpenCodePromptSubmission submission)
@@ -163,16 +184,12 @@ public sealed partial class OpenCodeRuntimeSession
     public async Task<IReadOnlyList<OpenCodeFileMentionOption>> SearchFilesAsync(string query, bool includeDirectories = true, int limit = 50, CancellationToken cancellationToken = default)
     {
         if (limit < 1) throw new ArgumentOutOfRangeException(nameof(limit));
-        IReadOnlyList<OpenCodeFileMentionOption> result = [];
-        await RunOperationAsync(async token =>
+        return await RunDiscoveryAsync<IReadOnlyList<OpenCodeFileMentionOption>>(async (directory, token) =>
         {
-            var directory = _directory;
             var response = await RequestAsync(HttpMethod.Get, LocationPath($"/api/fs/find?query={Uri.EscapeDataString(query)}&limit={limit}" + (includeDirectories ? "" : "&type=file"), directory), null, token).ConfigureAwait(false);
             EnsureLocation(response["location"], directory);
-            if (!string.Equals(directory, _directory, StringComparison.Ordinal)) return;
-            result = Objects(response["data"]).Select(entry => new OpenCodeFileMentionOption(String(entry, "path")!, String(entry, "path")!, String(entry, "type") == "directory")).ToArray();
-        }, cancellationToken).ConfigureAwait(false);
-        return result;
+            return Objects(response["data"]).Select(entry => new OpenCodeFileMentionOption(String(entry, "path")!, String(entry, "path")!, String(entry, "type") == "directory")).ToArray();
+        }, [], cancellationToken).ConfigureAwait(false);
     }
 
     public Task<OpenCodeRuntimeActionResult> ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind action, CancellationToken cancellationToken = default) => ExecuteRuntimeActionAsync(new OpenCodeRuntimeActionInvocation(action), cancellationToken);
@@ -242,17 +259,13 @@ public sealed partial class OpenCodeRuntimeSession
         return result!;
     }
 
-    public async Task<IReadOnlyList<OpenCodeSessionCatalogItem>> ListSessionsAsync(OpenCodeSessionCatalogQuery? query = null, CancellationToken cancellationToken = default)
-    {
-        IReadOnlyList<OpenCodeSessionCatalogItem> result = [];
-        await RunOperationAsync(async token => result = await ReadCatalogAsync(query, null, token).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
-        return result;
-    }
-    private async Task<IReadOnlyList<OpenCodeSessionCatalogItem>> ReadCatalogAsync(OpenCodeSessionCatalogQuery? query, string? parent, CancellationToken token)
+    public Task<IReadOnlyList<OpenCodeSessionCatalogItem>> ListSessionsAsync(OpenCodeSessionCatalogQuery? query = null, CancellationToken cancellationToken = default)
+        => RunDiscoveryAsync((directory, token) => ReadCatalogAsync(query, null, directory, token), [], cancellationToken);
+
+    private async Task<IReadOnlyList<OpenCodeSessionCatalogItem>> ReadCatalogAsync(OpenCodeSessionCatalogQuery? query, string? parent, string directory, CancellationToken token)
     {
         if (query?.Limit is <= 0) throw new ArgumentOutOfRangeException(nameof(query));
         var result = new List<OpenCodeSessionCatalogItem>();
-        var directory = _directory;
         var path = "/api/session?order=desc";
         if (parent is null) path += "&directory=" + Uri.EscapeDataString(directory);
         if (query?.SearchText is { Length: > 0 } search) path += "&search=" + Uri.EscapeDataString(search);
@@ -277,27 +290,67 @@ public sealed partial class OpenCodeRuntimeSession
             path = "/api/session?cursor=" + Uri.EscapeDataString(cursor);
         }
     }
-    public async Task<OpenCodeSessionCatalogItem?> GetSessionAsync(string sessionId, CancellationToken cancellationToken = default)
-    {
-        OpenCodeSessionCatalogItem? result = null;
-        await RunOperationAsync(async token =>
+    public Task<OpenCodeSessionCatalogItem?> GetSessionAsync(string sessionId, CancellationToken cancellationToken = default)
+        => RunDiscoveryAsync<OpenCodeSessionCatalogItem?>(async (_, token) =>
         {
             try
             {
                 var response = await RequestAsync(HttpMethod.Get, "/api/session/" + Uri.EscapeDataString(sessionId), null, token).ConfigureAwait(false);
                 var data = response["data"] as JsonObject;
                 if (data is null || String(data, "id") != sessionId) throw new InvalidDataException("Native session response identity does not match the request.");
-                _ = ReadDirectory(data["location"]); result = CatalogItem(data);
+                _ = ReadDirectory(data["location"]); return CatalogItem(data);
             }
-            catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.NotFound) { }
-        }, cancellationToken).ConfigureAwait(false);
-        return result;
-    }
-    public async Task<IReadOnlyList<OpenCodeSessionReference>> ListChildSessionsAsync(string sessionId, CancellationToken cancellationToken = default)
+            catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.NotFound) { return null; }
+        }, null, cancellationToken);
+
+    public Task<IReadOnlyList<OpenCodeSessionReference>> ListChildSessionsAsync(string sessionId, CancellationToken cancellationToken = default)
+        => RunDiscoveryAsync<IReadOnlyList<OpenCodeSessionReference>>(async (directory, token) =>
+            (await ReadCatalogAsync(null, sessionId, directory, token).ConfigureAwait(false)).Select(item => item.Reference).ToArray(), [], cancellationToken);
+
+    private readonly HashSet<Task> _discoveryReads = [];
+
+    private Task<T> RunDiscoveryAsync<T>(Func<string, CancellationToken, Task<T>> read, T retired, CancellationToken cancellationToken)
     {
-        IReadOnlyList<OpenCodeSessionReference> result = [];
-        await RunOperationAsync(async token => result = (await ReadCatalogAsync(null, sessionId, token).ConfigureAwait(false)).Select(item => item.Reference).ToArray(), cancellationToken).ConfigureAwait(false);
-        return result;
+        Task<T> task;
+        lock (_sync)
+        {
+            EnsureTransport();
+            if (!_initialized) throw new InvalidOperationException("Initialize the session first.");
+            if (_reconnecting) throw new InvalidOperationException("Native event baseline is being reconciled.");
+            task = ReadAsync(_generation, _locationGeneration, SessionId, _directory);
+            _discoveryReads.Add(task);
+        }
+        _ = task.ContinueWith(completed => { lock (_sync) _discoveryReads.Remove(completed); }, CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        return task;
+
+        async Task<T> ReadAsync(long generation, long locationGeneration, string sessionId, string directory)
+        {
+            // Register ownership before dispatch. These reads do not own mutation admission.
+            await Task.Yield();
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime.Token);
+            bool Current() => !_disposed && generation == _generation && locationGeneration == _locationGeneration && sessionId == SessionId
+                && string.Equals(directory, _directory, StringComparison.Ordinal);
+            try
+            {
+                linked.Token.ThrowIfCancellationRequested();
+                lock (_sync) if (!Current()) return retired;
+                var result = await read(directory, linked.Token).ConfigureAwait(false);
+                linked.Token.ThrowIfCancellationRequested();
+                lock (_sync)
+                {
+                    if (!Current()) return retired;
+                    EnsureTransport();
+                    if (_reconnecting) return retired;
+                    return result;
+                }
+            }
+            catch (Exception) when (!linked.IsCancellationRequested)
+            {
+                lock (_sync) if (!Current()) return retired;
+                throw;
+            }
+        }
     }
     private static OpenCodeSessionCatalogItem CatalogItem(JsonObject data)
     {

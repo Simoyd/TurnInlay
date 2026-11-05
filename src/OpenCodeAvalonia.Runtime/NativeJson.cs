@@ -40,7 +40,8 @@ internal static class NativeJson
     public static IEnumerable<JsonObject> Objects(JsonNode? node) => node is JsonArray array ? array.OfType<JsonObject>() : [];
     public static DateTimeOffset Time(JsonNode? node, string key = "created") => DateTimeOffset.FromUnixTimeMilliseconds(Number(node, key) ?? 0);
     public static OpenCodeModelSelection? Model(JsonNode? node) => String(node, "providerID") is { } provider && String(node, "id") is { } id
-        ? new(provider, id, String(node, "variant")) : null;
+        // Native ModelResolver reserves "default" for the absence of a variant overlay.
+        ? new(provider, id, String(node, "variant") is { } variant && variant != "default" ? variant : null) : null;
     public static JsonObject Model(OpenCodeModelSelection model)
     {
         var result = new JsonObject { ["providerID"] = model.ProviderId, ["id"] = model.ModelId };

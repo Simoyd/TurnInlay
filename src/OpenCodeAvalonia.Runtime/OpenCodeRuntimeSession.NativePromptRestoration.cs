@@ -34,11 +34,15 @@ public sealed partial class OpenCodeRuntimeSession
             {
                 var hash = uri[6..];
                 if (hash.Length != 64 || hash.Any(character => !Uri.IsHexDigit(character))) throw new InvalidDataException("Invalid native media reference.");
-                using var response = await _client!.GetAsync("/api/experimental/media/" + hash, token).ConfigureAwait(false);
-                OpenCodeSidecarConnectionSecurity.EnsureExactResponseUri(new Uri(_client.BaseAddress!, "/api/experimental/media/" + hash), response);
-                if (response.StatusCode == HttpStatusCode.NotFound && omitUnavailableMedia) { missing = true; continue; }
-                if (!response.IsSuccessStatusCode) throw new HttpRequestException($"Native media read failed ({(int)response.StatusCode}).", null, response.StatusCode);
-                uri = $"data:{mime};base64,{Convert.ToBase64String(await response.Content.ReadAsByteArrayAsync(token).ConfigureAwait(false))}";
+                byte[] bytes;
+                try
+                {
+                    bytes = await RequestAsync(HttpMethod.Get, "/api/experimental/media/" + hash, null,
+                        (response, cancellation) => response.Content.ReadAsByteArrayAsync(cancellation), token).ConfigureAwait(false);
+                }
+                catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.NotFound && omitUnavailableMedia)
+                { missing = true; continue; }
+                uri = $"data:{mime};base64,{Convert.ToBase64String(bytes)}";
             }
             if (uri is null) throw new InvalidDataException("Native prompt attachment contents are unavailable.");
             parts.Add(new OpenCodePromptFilePart(uri, mime, String(file, "name"))

@@ -107,10 +107,12 @@ public sealed class NativeEventHubTests
         var wildcard = new ConcurrentQueue<string>();
         var other = new ConcurrentQueue<string>();
         var received = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var workspaceReceived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         Task Record(ConcurrentQueue<string> target, JsonObject e)
         {
             target.Enqueue(e["type"]!.GetValue<string>());
             if (e["type"]!.GetValue<string>() == "session.renamed" && ReferenceEquals(target, exact)) received.TrySetResult();
+            if (e["type"]!.GetValue<string>() == "session.renamed" && ReferenceEquals(target, wildcard)) workspaceReceived.TrySetResult();
             return Task.CompletedTask;
         }
         await using var a = await hub.SubscribeAsync(NativeWire.Directory, NativeWire.Session, (e, _) => Record(exact, e), timeout.Token);
@@ -121,7 +123,7 @@ public sealed class NativeEventHubTests
         stream.Send(NativeWire.Event("session.execution.succeeded", new() { ["sessionID"] = "ses_child" }, 2, directory: null));
         stream.Send(NativeWire.Event("session.execution.started", new() { ["sessionID"] = "ses_unknown" }, directory: null));
         stream.Send(NativeWire.Event("session.renamed", new() { ["sessionID"] = NativeWire.Session, ["title"] = "barrier" }, 3));
-        await received.Task.WaitAsync(timeout.Token);
+        await Task.WhenAll(received.Task, workspaceReceived.Task).WaitAsync(timeout.Token);
         await b.DrainAsync(timeout.Token); await c.DrainAsync(timeout.Token);
         Assert.Equal(new[] { "session.execution.started", "session.execution.succeeded", "session.renamed" }, exact);
         Assert.Equal(new[] { "session.renamed" }, wildcard);

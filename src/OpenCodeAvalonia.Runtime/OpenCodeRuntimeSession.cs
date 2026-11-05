@@ -48,6 +48,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
     private bool _reconnecting;
     private Task? _reconnectTask;
     private long _generation;
+    private long _locationGeneration;
     private long _diagnosticSequence;
     private OpenCodeRuntimeBootstrapFacts _bootstrap = OpenCodeRuntimeBootstrapFacts.Empty;
 
@@ -199,7 +200,18 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
     private string LocationPath(string path, string? directory = null) => path + (path.Contains('?') ? "&" : "?") + "location[directory]=" + Uri.EscapeDataString(directory ?? _directory);
     private string SessionPath(string suffix = "") => "/api/session/" + Uri.EscapeDataString(SessionId) + suffix;
 
-    private async Task<JsonObject> RequestAsync(HttpMethod method, string path, object? body, CancellationToken cancellationToken, long? maxResponseBytes = null)
+    private Task<JsonObject> RequestAsync(HttpMethod method, string path, object? body, CancellationToken cancellationToken, long? maxResponseBytes = null)
+        => RequestAsync(method, path, body, async (response, token) =>
+        {
+            if (response.StatusCode == HttpStatusCode.NoContent) return new JsonObject();
+            if (maxResponseBytes is { } limit) await response.Content.LoadIntoBufferAsync(limit, token).ConfigureAwait(false);
+            await using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
+            return await JsonNode.ParseAsync(stream, cancellationToken: token).ConfigureAwait(false) as JsonObject
+                ?? throw new InvalidDataException("Native API response is not an object.");
+        }, cancellationToken);
+
+    private async Task<T> RequestAsync<T>(HttpMethod method, string path, object? body,
+        Func<HttpResponseMessage, CancellationToken, Task<T>> read, CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_lease?.IsRunning() == false) throw new IOException("The owned OpenCode sidecar exited.");
@@ -221,11 +233,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
         OpenCodeSidecarConnectionSecurity.EnsureExactResponseUri(expectedUri, response);
         // Status only: native error/config payloads can contain provider secrets and request overlays.
         if (!response.IsSuccessStatusCode) throw new HttpRequestException($"Native OpenCode request failed ({(int)response.StatusCode}).", null, response.StatusCode);
-        if (response.StatusCode == HttpStatusCode.NoContent) return new();
-        if (maxResponseBytes is { } limit) await response.Content.LoadIntoBufferAsync(limit, timeout.Token).ConfigureAwait(false);
-        await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
-        return await JsonNode.ParseAsync(stream, cancellationToken: timeout.Token).ConfigureAwait(false) as JsonObject
-            ?? throw new InvalidDataException("Native API response is not an object.");
+        return await read(response, timeout.Token).ConfigureAwait(false);
     }
 
     private async Task BindAsync(string id, bool create, CancellationToken cancellationToken)
@@ -323,30 +331,85 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
         var transcript = refresh ? await RequestAsync(HttpMethod.Get, TranscriptPath(), null, cancellationToken).ConfigureAwait(false) : null;
         var active = refresh ? await RequestAsync(HttpMethod.Get, "/api/session/active", null, cancellationToken).ConfigureAwait(false) : null;
         bool moved = false;
+        OpenCodeSessionChangeKind changes = OpenCodeSessionChangeKind.None;
+        OpenCodeSessionBoundTaskKey? invocation = null;
         lock (_sync)
         {
             if (_disposed || generation != _generation) return;
             if (_baselineEvents is not null) _baselineEvents.Add(Copy(envelope));
             else
             {
+                var previousState = State;
+                var previousStatus = StatusText;
+                var previousError = LastError;
+                var previousPending = PendingInputs;
+                var previousContext = StagedContextStatus;
+                invocation = EventChildTask(envelope);
                 if (transcript is not null)
                 {
                     LoadNativeTranscript(transcript);
                     _native.Running = active!["data"]?[SessionId] is not null;
                 }
                 ApplyNativeEvent(envelope);
-                ApplySelectedEvent(envelope);
+                var selectedChanged = ApplySelectedEvent(envelope);
                 moved = AdoptNativeDirectory();
-                PublishState();
+                invocation ??= EventChildTask(envelope);
+                changes = refresh ? OpenCodeSessionChangeKind.All : EventChanges(envelope);
+                if (invocation is not null) changes |= OpenCodeSessionChangeKind.Children;
+                PublishState(changes, refreshPendingInputs: refresh || type?.StartsWith("session.inbox.", StringComparison.Ordinal) == true
+                    || type?.StartsWith("session.execution.", StringComparison.Ordinal) == true || type == "session.compaction.started");
+                if (previousState == State && previousStatus == StatusText && previousPending.SequenceEqual(PendingInputs)
+                    && previousContext == StagedContextStatus) changes &= ~OpenCodeSessionChangeKind.State;
+                if (previousError == LastError) changes &= ~OpenCodeSessionChangeKind.Error;
+                if (selectedChanged) changes |= OpenCodeSessionChangeKind.Transcript;
             }
             RecordEvent(envelope);
         }
         // Catalog I/O belongs to its existing independent consumer. Blocking this lane
         // would prevent a later move from retiring a slow/failing old-directory read.
         if (moved) _catalogEvents?.EnqueueOperation(LoadCatalogAsync);
-        if (type is "session.background.changed" or "session.tool.subagent.bound" or "session.tool.progress" or "session.tool.success" or "session.tool.failed" || refresh)
-            await RefreshChildTasksAsync(generation, cancellationToken).ConfigureAwait(false);
-        Notify();
+        if (type == "session.background.changed" || refresh)
+            await RefreshChildTasksAsync(generation, cancellationToken, changedBackgroundOnly: !refresh).ConfigureAwait(false);
+        else if (invocation is not null)
+            await RefreshChildTasksAsync(generation, cancellationToken, refreshBackground: false, invocation: invocation).ConfigureAwait(false);
+        Notify(changes);
+    }
+
+    private OpenCodeSessionChangeKind EventChanges(JsonObject envelope)
+    {
+        var type = String(envelope, "type");
+        if (type is "location.shutdown" or "session.background.changed") return OpenCodeSessionChangeKind.None;
+        if (type == "session.renamed") return OpenCodeSessionChangeKind.Title;
+        if (type == "session.context.status") return OpenCodeSessionChangeKind.State;
+        if (type?.StartsWith("session.text.", StringComparison.Ordinal) == true
+            || type?.StartsWith("session.reasoning.", StringComparison.Ordinal) == true
+            || type?.StartsWith("session.step.", StringComparison.Ordinal) == true
+            || type?.StartsWith("session.retry.", StringComparison.Ordinal) == true)
+            return OpenCodeSessionChangeKind.Transcript;
+        if (type?.StartsWith("session.tool.", StringComparison.Ordinal) == true
+            || type?.StartsWith("session.shell.", StringComparison.Ordinal) == true)
+        {
+            var todo = type == "session.tool.success" && String(EventTool(envelope), "name") == "todowrite";
+            return OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity | OpenCodeSessionChangeKind.State
+                | (todo ? OpenCodeSessionChangeKind.TaskProgress : OpenCodeSessionChangeKind.None);
+        }
+        if (type?.StartsWith("permission.", StringComparison.Ordinal) == true)
+            return OpenCodeSessionChangeKind.Approval | OpenCodeSessionChangeKind.State;
+        if (type?.StartsWith("form.", StringComparison.Ordinal) == true)
+            return OpenCodeSessionChangeKind.Question | OpenCodeSessionChangeKind.State;
+        if (type?.StartsWith("session.execution.", StringComparison.Ordinal) == true
+            || type?.StartsWith("session.inbox.", StringComparison.Ordinal) == true)
+            return OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.State | OpenCodeSessionChangeKind.Error | OpenCodeSessionChangeKind.Capabilities;
+        if (type is "session.agent.selected" or "session.model.selected" or "session.context.visible" or "session.moved")
+            return OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.Capabilities;
+        if (type == "session.compaction.started")
+            return OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.State | OpenCodeSessionChangeKind.Capabilities;
+        if (type?.StartsWith("session.compaction.", StringComparison.Ordinal) == true
+            || type is "session.synthetic" or "session.instructions.updated" or "session.skill.activated")
+            return OpenCodeSessionChangeKind.Transcript;
+        // Remaining native facts (usage, policy metadata, viewed/archive markers) do
+        // not change this reducer's published models. Boundary reloads use All above.
+        return OpenCodeSessionChangeKind.None;
     }
 
     private static bool IsTranscriptBoundary(JsonObject envelope) => String(envelope, "type") is { } type
@@ -467,6 +530,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
         var directory = ReadDirectory(_native.Info["location"]);
         if (string.Equals(directory, _directory, StringComparison.Ordinal)) return false;
         _directory = directory;
+        ++_locationGeneration;
         _catalogEvents?.SetDirectory(directory);
         return true;
     }
@@ -479,23 +543,36 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
         _native.LoadTranscript(view);
     }
 
-    private void PublishState()
+    private void PublishState(OpenCodeSessionChangeKind changes = OpenCodeSessionChangeKind.All, bool refreshPendingInputs = true)
     {
-        Title = String(_native.Info, "title");
-        _model = Model(_native.Info["model"]) ?? _model ?? _bootstrap.DefaultModel;
-        _agent = String(_native.Info, "agent") ?? _agent;
-        Messages = _native.ProjectMessages();
-        PublishTranscript();
-        ToolActivities = Messages.SelectMany(message => message.Parts.OfType<OpenCodeToolMessagePart>().Select(tool =>
-            new OpenCodeToolActivity(tool.CallId, tool.ToolName, tool.Status, tool.Title, tool.Summary, message.CreatedAt) { SourceMessageId = message.Id })).ToArray();
-        PendingApproval = _native.Permissions.Values.Select(request => OpenCodeNativeSessionState.NormalizePermission(request) with
-        { IsChildOwned = String(_native.Info, "parentID") is not null, ProjectId = String(_native.Info, "projectID") }).FirstOrDefault();
-        PendingQuestion = _native.Forms.Values.Select(NormalizeForm).FirstOrDefault();
-        ApprovalHistory = _native.ApprovalHistory.Values.ToArray();
-        TodoItems = _native.Todos;
-        PublishChildTasks();
-        PendingInputs = _native.ProjectPendingInputs();
-        LastError = _streamFailure is null ? _native.LastError : SafeError(_streamFailure);
+        if (changes.HasFlag(OpenCodeSessionChangeKind.Title)) Title = String(_native.Info, "title");
+        Volatile.Write(ref _stagedContextStatus, _native.StagedContextStatus);
+        if (refreshPendingInputs && changes.HasFlag(OpenCodeSessionChangeKind.State)) PendingInputs = _native.ProjectPendingInputs();
+        if (changes.HasFlag(OpenCodeSessionChangeKind.Transcript))
+        {
+            Messages = _native.ProjectMessages(PendingInputs);
+            PublishTranscript();
+        }
+        if (changes.HasFlag(OpenCodeSessionChangeKind.ToolActivity))
+            ToolActivities = Messages.SelectMany(message => message.Parts.OfType<OpenCodeToolMessagePart>().Select(tool =>
+                new OpenCodeToolActivity(tool.CallId, tool.ToolName, tool.Status, tool.Title, tool.Summary, message.CreatedAt) { SourceMessageId = message.Id })).ToArray();
+        if (changes.HasFlag(OpenCodeSessionChangeKind.Approval))
+        {
+            PendingApproval = _native.Permissions.Values.Select(request => OpenCodeNativeSessionState.NormalizePermission(request) with
+            { IsChildOwned = String(_native.Info, "parentID") is not null, ProjectId = String(_native.Info, "projectID") }).FirstOrDefault();
+            ApprovalHistory = _native.ApprovalHistory.Values.Concat(_childReceipts.Values.SelectMany(receipt => receipt.History))
+                .DistinctBy(record => (record.SessionId, record.RequestId)).ToArray();
+        }
+        if (changes.HasFlag(OpenCodeSessionChangeKind.Question)) PendingQuestion = _native.Forms.Values.Select(NormalizeForm).FirstOrDefault();
+        if (changes.HasFlag(OpenCodeSessionChangeKind.TaskProgress)) TodoItems = _native.Todos;
+        if (changes.HasFlag(OpenCodeSessionChangeKind.Children)) PublishChildTasks();
+        if (changes.HasFlag(OpenCodeSessionChangeKind.Error)) LastError = _streamFailure is null ? _native.LastError : SafeError(_streamFailure);
+        if (changes.HasFlag(OpenCodeSessionChangeKind.State)) PublishExecutionState();
+        if (changes.HasFlag(OpenCodeSessionChangeKind.Capabilities)) PublishCapabilities();
+    }
+
+    private void PublishExecutionState()
+    {
         State = _disposed ? OpenCodeSessionState.Disposed : _streamFailure is not null ? OpenCodeSessionState.Faulted
             : PendingApproval is not null || PendingQuestion is not null ? OpenCodeSessionState.WaitingForApproval
             : _native.Running ? ToolActivities.Any(t => t.Status is OpenCodeToolStatus.Pending or OpenCodeToolStatus.Running) ? OpenCodeSessionState.WaitingForTool : OpenCodeSessionState.Running
@@ -507,6 +584,12 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
             OpenCodeSessionState.WaitingForTool => "Running tools", OpenCodeSessionState.Running => "Running",
             _ => PendingInputs.Count > 0 ? "Ready — pending inputs are parked" : LastError is not null ? "Ready — last execution failed" : "Ready",
         };
+    }
+
+    private void PublishCapabilities()
+    {
+        _model = Model(_native.Info["model"]) ?? _model ?? _bootstrap.DefaultModel;
+        _agent = String(_native.Info, "agent") ?? _agent;
         var selected = _bootstrap.Models.FirstOrDefault(m => m.ProviderId == _model?.ProviderId && m.ModelId == _model?.ModelId);
         var sources = DeliveredActionSources();
         var actions = new[] { OpenCodeRuntimeActionKind.Compact, OpenCodeRuntimeActionKind.Undo, OpenCodeRuntimeActionKind.Redo, OpenCodeRuntimeActionKind.Fork }
@@ -576,6 +659,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
             SessionId = ""; _native = new(); _baselineEvents = null;
             moved = !string.Equals(_directory, _rootDirectory, StringComparison.Ordinal);
             _directory = _rootDirectory;
+            if (moved) ++_locationGeneration;
             _catalogEvents?.SetDirectory(_directory);
             PublishState();
         }
@@ -665,6 +749,11 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
         {
             if (_disposed) return;
             lock (_sync) { _disposed = true; ++_generation; ClearChildTasks(); RetireSelectedRegion(); PublishState(); }
+            Task[] discovery;
+            lock (_sync) discovery = _discoveryReads.ToArray();
+            // Lifetime cancellation above retires reads; drain before disposing their client.
+            try { await Task.WhenAll(discovery).ConfigureAwait(false); }
+            catch { /* Individual callers observe read failures/cancellation. */ }
             await DrainPresentationAsync().ConfigureAwait(false);
             await ReleaseTransportAsync().ConfigureAwait(false);
             lock (_sync) { foreach (var observer in _observers) observer.Lane.Stop(); _observers.Clear(); }
