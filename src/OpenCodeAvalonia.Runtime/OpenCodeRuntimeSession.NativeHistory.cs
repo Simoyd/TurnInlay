@@ -158,22 +158,36 @@ public sealed partial class OpenCodeRuntimeSession
         await Task.WhenAll(reads).WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    private void ApplySelectedEvent(JsonObject envelope)
+    private bool ApplySelectedEvent(JsonObject envelope)
     {
         if (_selectedEvents is not null) _selectedEvents.Add(Copy(envelope));
         else if (_selectedNative is not null && SelectedCompactionRegion.Descriptor is { } descriptor)
         {
-            ApplyToSelected(envelope);
+            var changed = ApplyToSelected(envelope);
+            var type = String(envelope, "type")!;
+            // Pending adornments are current inbox authority even for retained result rows.
+            var pendingChanged = type.StartsWith("session.inbox.", StringComparison.Ordinal)
+                && _selectedNative.Messages.ContainsKey(String(envelope["data"], "inboxID") ?? "")
+                || type.StartsWith("session.execution.", StringComparison.Ordinal)
+                    && SelectedCompactionRegion.Messages.Any(message => message.Metadata.PendingInput is not null);
+            if (!changed && !pendingChanged) return false;
             PublishSelectedBody(descriptor);
+            return true;
         }
+        return false;
     }
 
-    private void ApplyToSelected(JsonObject envelope)
+    private bool ApplyToSelected(JsonObject envelope)
     {
+        if (Number(envelope["durable"], "seq") is { } sequence && sequence <= _selectedNative!.Through) return false;
         if (String(envelope["data"], "assistantMessageID") is { } id && _selectedNative!.Messages.ContainsKey(id)
             || String(envelope, "type") == "session.shell.ended" && String(envelope["data"]?["shell"], "id") is { } shellId
                 && _selectedNative!.Messages.Values.Any(m => String(m, "shellID") == shellId))
+        {
             _selectedNative.Apply(envelope);
+            return true;
+        }
+        return false;
     }
 
     private static OpenCodeCompactionRegionDescriptor Descriptor(JsonObject region) => new(
@@ -223,6 +237,5 @@ public sealed partial class OpenCodeRuntimeSession
             Rows = SemanticRows(body),
             PrecedingSummaryRow = preceding is null ? null : new(preceding.Id, OpenCodeTranscriptSemanticRowKind.PrecedingSummary, preceding),
         };
-        PublishChildTasks();
     }
 }

@@ -7,7 +7,8 @@ namespace OpenCodeAvalonia.Runtime;
 
 public sealed partial class OpenCodeRuntimeSession
 {
-    public OpenCodeStagedContextStatus StagedContextStatus { get { lock (_sync) return _native.StagedContextStatus; } }
+    private OpenCodeStagedContextStatus _stagedContextStatus = OpenCodeStagedContextStatus.Empty;
+    public OpenCodeStagedContextStatus StagedContextStatus => Volatile.Read(ref _stagedContextStatus);
 
     private string ContextPath(string kind) => "/api/experimental/session/" + Uri.EscapeDataString(SessionId) + "/" + kind;
 
@@ -25,7 +26,7 @@ public sealed partial class OpenCodeRuntimeSession
         if (context.Label is not null) body["label"] = context.Label;
         var response = await CommitContextRequestAsync(HttpMethod.Post, ContextPath("staged-context"),
             body, token).ConfigureAwait(false);
-        lock (_sync) _native.ApplyContextStatus(response["data"]!);
+        lock (_sync) { _native.ApplyContextStatus(response["data"]!); Volatile.Write(ref _stagedContextStatus, _native.StagedContextStatus); }
         Notify();
     }, cancellationToken);
 
@@ -34,7 +35,7 @@ public sealed partial class OpenCodeRuntimeSession
         if (SessionId.Length == 0) return;
         var path = ContextPath("staged-context") + (string.IsNullOrWhiteSpace(contextId) ? "" : "?id=" + Uri.EscapeDataString(contextId));
         var response = await CommitContextRequestAsync(HttpMethod.Delete, path, null, token).ConfigureAwait(false);
-        lock (_sync) _native.ApplyContextStatus(response["data"]!);
+        lock (_sync) { _native.ApplyContextStatus(response["data"]!); Volatile.Write(ref _stagedContextStatus, _native.StagedContextStatus); }
         Notify();
     }, cancellationToken);
 

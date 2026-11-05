@@ -523,10 +523,10 @@ internal sealed class OpenCodeNativeSessionState
 
     public IEnumerable<JsonObject> OrderedMessages() => Messages.Values.OrderBy(m => Number(m, "seq") ?? long.MaxValue);
 
-    public IReadOnlyList<OpenCodeMessage> ProjectMessages()
+    public IReadOnlyList<OpenCodeMessage> ProjectMessages(IReadOnlyList<OpenCodePendingInput>? pendingInputs = null)
     {
         var ordered = OrderedMessages().ToArray();
-        var pending = ProjectPendingInputs().ToDictionary(item => item.Id, StringComparer.Ordinal);
+        var pending = (pendingInputs ?? ProjectPendingInputs()).ToDictionary(item => item.Id, StringComparer.Ordinal);
         var user = Array.FindLastIndex(ordered, message => String(message, "type") == "user");
         var idle = Array.FindLastIndex(ordered, message => String(message, "type") == "idle");
         var retry = !Running && Inbox.Count == 0 && user >= 0 && idle > user

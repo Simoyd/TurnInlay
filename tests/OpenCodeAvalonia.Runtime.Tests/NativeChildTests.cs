@@ -4,6 +4,63 @@ namespace OpenCodeAvalonia.Runtime.Tests;
 
 public sealed partial class NativeChildTests
 {
+    [Fact]
+    public async Task ChildActivityReadsOnlyAffectedInvocationWithoutBackgroundDiscovery()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var child = new ChildFixture();
+        var second = (JsonObject)child.Message.DeepClone(); second["id"] = "msg_second";
+        var origin = second["content"]![0]!["state"]!["metadata"]!["experimental"]!["subagent"]!;
+        origin["parentMessageID"] = "msg_second"; origin["childSessionID"] = "ses_second"; origin["promptID"] = "msg_second_prompt";
+        var receipt = (JsonObject)child.Receipt.DeepClone(); receipt["origin"] = origin.DeepClone();
+        var info = (JsonObject)child.Info.DeepClone(); info["id"] = "ses_second";
+        child.Wire.Transcript = NativeWire.Transcript(2, NativeWire.Entry(1, child.Message), NativeWire.Entry(2, second));
+        var original = child.Wire.Override!;
+        child.Wire.Override = (path, body) => path switch
+        {
+            "/api/experimental/session/ses_fixture/subagent/msg_second/call_parent" => Task.FromResult<JsonNode?>(new JsonObject { ["data"] = receipt.DeepClone() }),
+            "/api/session/ses_second" => Task.FromResult<JsonNode?>(new JsonObject { ["data"] = info.DeepClone() }),
+            "/api/session/ses_second/permission" or "/api/session/ses_second/form" => Task.FromResult<JsonNode?>(new JsonObject { ["data"] = new JsonArray() }),
+            _ => original(path, body),
+        };
+        await using var session = child.Wire.Session(); await session.InitializeAsync(deadline.Token);
+        Assert.Equal(2, session.ChildTaskLifecycles.Count);
+        var before = child.Wire.Requests.Count;
+        child.Receipt["through"] = 4; child.Receipt["retry"] = 2;
+        await NativeArtifactTests.UntilAsync(session, () => session.ChildTaskActivitySummaries.Values.Any(summary => summary.RetryAttempt == 2), () =>
+        {
+            child.Wire.Events.Send(NativeWire.Event("session.retry.changed", new JsonObject
+            { ["sessionID"] = "ses_child", ["assistantMessageID"] = "msg_child", ["attempt"] = 2, ["started"] = 1000 }, 4));
+            return Task.CompletedTask;
+        }, deadline.Token);
+        var reads = child.Wire.Requests.Skip(before).ToArray();
+        Assert.DoesNotContain(reads, request => request.Path.EndsWith("/background") || request.Path.Contains("ses_second") || request.Path.Contains("msg_second"));
+        Assert.Contains(reads, request => request.Path.Contains("/subagent/msg_parent/"));
+        Assert.Equal(2, session.ChildTaskLifecycles.Count);
+    }
+
+    [Fact]
+    public async Task BackgroundJobInvalidationDoesNotRereadUnchangedSettledChildInvocation()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var child = new ChildFixture();
+        child.Receipt["status"] = "completed"; child.Receipt["routing"] = false;
+        child.Receipt["tools"]![0]!["status"] = "completed";
+        child.Wire.Background["subagents"]!.AsArray().Add(child.Receipt.DeepClone());
+        await using var session = child.Wire.Session(); await session.InitializeAsync(deadline.Token);
+        var before = child.Wire.Requests.Count;
+        child.Wire.Background["jobs"]!.AsArray().Add(NativeWire.Json("""{"id":"job_shell","notificationID":"msg_shell_notice","completionID":"msg_shell_completion","kind":"shell","status":"running","started":1000}"""));
+        await NativeArtifactTests.UntilAsync(session, () => session.BackgroundActivities.Any(activity => activity.Kind == OpenCodeBackgroundActivityKind.Shell), () =>
+        {
+            child.Wire.Events.Send(NativeWire.Event("session.background.changed", NativeWire.Data()));
+            return Task.CompletedTask;
+        }, deadline.Token);
+        var reads = child.Wire.Requests.Skip(before).ToArray();
+        Assert.Single(reads);
+        Assert.EndsWith("/background", reads[0].Path);
+        Assert.Null(session.RoutedPendingApproval);
+    }
+
     [Theory]
     [InlineData(1000L, 2000L, 1000L)]
     [InlineData(1000L, 1000L, 0L)]

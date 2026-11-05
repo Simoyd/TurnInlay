@@ -92,10 +92,31 @@ public sealed partial class OpenCodeRuntimeSession
             if (type.Contains(".delta", StringComparison.Ordinal) || type.StartsWith("session.text.", StringComparison.Ordinal)
                 || type.StartsWith("session.reasoning.", StringComparison.Ordinal)) return;
         }
-        await RefreshChildTasksAsync(generation, token).ConfigureAwait(false);
+        await RefreshChildTasksAsync(generation, token, refreshBackground: false, childId: childId).ConfigureAwait(false);
     }
 
-    private async Task RefreshChildTasksAsync(long generation, CancellationToken token)
+    // A parent tool update can change only its exact invocation. Ordinary tools must
+    // never turn into background discovery or a scan of every unrelated child's requests.
+    private OpenCodeSessionBoundTaskKey? EventChildTask(JsonObject envelope)
+    {
+        var type = String(envelope, "type");
+        if (type is not ("session.tool.subagent.bound" or "session.tool.progress" or "session.tool.success" or "session.tool.failed")) return null;
+        var message = String(envelope["data"], "assistantMessageID");
+        var call = String(envelope["data"], "id");
+        if (message is null || call is null) return null;
+        var key = new OpenCodeSessionBoundTaskKey(SessionId, message, call);
+        return String(EventTool(envelope), "name") == "subagent" || _backgroundTasks.ContainsKey(key) ? key : null;
+    }
+
+    private JsonObject? EventTool(JsonObject envelope)
+    {
+        var id = String(envelope["data"], "assistantMessageID") ?? "";
+        var message = _native.Messages.GetValueOrDefault(id) ?? _selectedNative?.Messages.GetValueOrDefault(id);
+        return Objects(message?["content"]).LastOrDefault(tool => String(tool, "type") == "tool" && String(tool, "id") == String(envelope["data"], "id"));
+    }
+
+    private async Task RefreshChildTasksAsync(long generation, CancellationToken token, bool refreshBackground = true,
+        string? childId = null, OpenCodeSessionBoundTaskKey? invocation = null, bool changedBackgroundOnly = false)
     {
         await _childReads.WaitAsync(token).ConfigureAwait(false);
         try
@@ -108,16 +129,25 @@ public sealed partial class OpenCodeRuntimeSession
                 if (_disposed || generation != _generation || _baselineEvents is not null) return;
                 parentId = SessionId;
             }
-            var background = await RequestAsync(HttpMethod.Get, "/api/experimental/session/" + Uri.EscapeDataString(parentId) + "/background", null, token).ConfigureAwait(false);
+            var background = refreshBackground
+                ? await RequestAsync(HttpMethod.Get, "/api/experimental/session/" + Uri.EscapeDataString(parentId) + "/background", null, token).ConfigureAwait(false) : null;
             lock (_sync)
             {
                 if (_disposed || generation != _generation || _baselineEvents is not null) return;
-                LoadBackgroundSnapshot(background, parentId);
+                var previous = changedBackgroundOnly ? new Dictionary<OpenCodeSessionBoundTaskKey, NativeChildReceipt>(_childReceipts) : null;
+                if (background is not null) LoadBackgroundSnapshot(background, parentId);
                 selection = _selection;
-                tasks = NativeChildTasks();
+                var allTasks = NativeChildTasks();
+                tasks = allTasks.Where(task => (childId is null || String(task.Origin, "childSessionID") == childId)
+                    && (invocation is null || task.Key == invocation)
+                    && (previous is null || !previous.TryGetValue(task.Key, out var old)
+                        || !_childReceipts.TryGetValue(task.Key, out var current) || !ReferenceEquals(old.Data, current.Data)
+                        // Permission/Form settlement need not advance the invocation receipt.
+                        // An advisory invalidation must still recheck every routable owner.
+                        || CanRoute(task, current.Data))).ToArray();
                 // Subscribe before reading child baselines; events during reads stay on the
                 // existing serial lane, including children absent from the current transcript.
-                _events?.SetRelatedSessions(tasks.Select(task => String(task.Origin, "childSessionID")!));
+                _events?.SetRelatedSessions(allTasks.Select(task => String(task.Origin, "childSessionID")!));
                 PublishChildTasks();
             }
             foreach (var task in tasks)
