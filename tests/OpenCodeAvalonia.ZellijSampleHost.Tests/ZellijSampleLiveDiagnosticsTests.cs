@@ -30,76 +30,82 @@ public sealed class ZellijSampleLiveDiagnosticsTests
     }
 
     [Fact]
-    public void DiagnosticsFormatterCapsReportAndOmitsSensitiveCanaries()
+    public async Task DiagnosticsFormatterCapsReportAndOmitsSensitiveCanaries()
     {
-        var recorder = new ZellijSampleLiveDiagnosticsRecorder();
-        for (var i = 0; i < 200; i++)
+        await _session.Dispatch(() =>
         {
-            recorder.RecordDuration("render.placeholder", "workspace", TimeSpan.FromMilliseconds(100 + i), i, slowThresholdMs: 0);
-        }
+            using var recorder = new ZellijSampleLiveDiagnosticsRecorder();
+            for (var i = 0; i < 200; i++)
+            {
+                recorder.RecordDuration("render.placeholder", "workspace", TimeSpan.FromMilliseconds(100 + i), i, slowThresholdMs: 0);
+            }
 
-        var snapshot = new ZellijSampleDiagnosticsSnapshot(
-            "opencodeavalonia-zellij-samplehost-live-diagnostics.v1",
-            DateTimeOffset.UtcNow,
-            DateTimeOffset.UtcNow.AddMinutes(-5),
-            TimeSpan.FromMinutes(5),
-            new ZellijSampleDiagnosticsPaneInventory(1, 1, 0, 1, 0, 1, 0, 1, 0, 0, 0, 0, new Dictionary<string, int> { ["Ready"] = 1 }, new Dictionary<string, int>()),
-            new ZellijSampleDiagnosticsAllActiveState(0, 0, 0, 0, 0, 0, 0, 0, Array.Empty<ZellijSampleDiagnosticsTokenCount>()),
-            Array.Empty<ZellijSampleDiagnosticsSubagentSourceState>(),
-            new ZellijSampleDiagnosticsLiveEventState(
-                2,
-                84_000_000,
-                84_000_006,
-                ["message.part.updated"],
-                ["BuiltInCurrentRid"],
-                ["accepted", "delivered"],
-                Array.Empty<string>()),
-            recorder.CaptureRecorderSnapshot(),
-            new ZellijSampleDiagnosticsProcessSnapshot(1234, 1, 2, 3, 4, TimeSpan.FromMinutes(5)),
-            ["prompt CANARY_PROMPT_TEXT raw path /home/user/private/repo provider acct-provider session raw-session-id omitted"]);
+            var snapshot = new ZellijSampleDiagnosticsSnapshot(
+                "opencodeavalonia-zellij-samplehost-live-diagnostics.v1",
+                DateTimeOffset.UtcNow,
+                DateTimeOffset.UtcNow.AddMinutes(-5),
+                TimeSpan.FromMinutes(5),
+                new ZellijSampleDiagnosticsPaneInventory(1, 1, 0, 1, 0, 1, 0, 1, 0, 0, 0, 0, new Dictionary<string, int> { ["Ready"] = 1 }, new Dictionary<string, int>()),
+                new ZellijSampleDiagnosticsAllActiveState(0, 0, 0, 0, 0, 0, 0, 0, Array.Empty<ZellijSampleDiagnosticsTokenCount>()),
+                Array.Empty<ZellijSampleDiagnosticsSubagentSourceState>(),
+                new ZellijSampleDiagnosticsLiveEventState(
+                    2,
+                    84_000_000,
+                    84_000_006,
+                    ["message.part.updated"],
+                    ["BuiltInCurrentRid"],
+                    ["accepted", "delivered"],
+                    Array.Empty<string>()),
+                recorder.CaptureRecorderSnapshot(),
+                new ZellijSampleDiagnosticsProcessSnapshot(1234, 1, 2, 3, 4, TimeSpan.FromMinutes(5)),
+                ["prompt CANARY_PROMPT_TEXT raw path /home/user/private/repo provider acct-provider session raw-session-id omitted"]);
 
-        var report = ZellijSampleDiagnosticsReportFormatter.Format(snapshot, hardCapBytes: 4096);
+            var report = ZellijSampleDiagnosticsReportFormatter.Format(snapshot, hardCapBytes: 4096);
 
-        Assert.True(System.Text.Encoding.UTF8.GetByteCount(report) <= 4096);
-        Assert.DoesNotContain("CANARY_PROMPT_TEXT", report, StringComparison.Ordinal);
-        Assert.DoesNotContain("/home/user/private/repo", report, StringComparison.Ordinal);
-        Assert.DoesNotContain("acct-provider", report, StringComparison.Ordinal);
-        Assert.DoesNotContain("raw-session-id", report, StringComparison.Ordinal);
-        Assert.Contains("rawIds=false", report, StringComparison.Ordinal);
-        Assert.Contains("maxLogicalByteCount: 84000000", report, StringComparison.Ordinal);
-        Assert.Contains("eventTypes.message.part.updated: present", report, StringComparison.Ordinal);
-        Assert.Contains("acquisitionModes.BuiltInCurrentRid: present", report, StringComparison.Ordinal);
+            Assert.True(System.Text.Encoding.UTF8.GetByteCount(report) <= 4096);
+            Assert.DoesNotContain("CANARY_PROMPT_TEXT", report, StringComparison.Ordinal);
+            Assert.DoesNotContain("/home/user/private/repo", report, StringComparison.Ordinal);
+            Assert.DoesNotContain("acct-provider", report, StringComparison.Ordinal);
+            Assert.DoesNotContain("raw-session-id", report, StringComparison.Ordinal);
+            Assert.Contains("rawIds=false", report, StringComparison.Ordinal);
+            Assert.Contains("maxLogicalByteCount: 84000000", report, StringComparison.Ordinal);
+            Assert.Contains("eventTypes.message.part.updated: present", report, StringComparison.Ordinal);
+            Assert.Contains("acquisitionModes.BuiltInCurrentRid: present", report, StringComparison.Ordinal);
+        }, CancellationToken.None);
     }
 
     [Fact]
-    public void DiagnosticsFormatterUsesAllowlistedOmissionDescriptions()
+    public async Task DiagnosticsFormatterUsesAllowlistedOmissionDescriptions()
     {
-        var recorder = new ZellijSampleLiveDiagnosticsRecorder();
-        var snapshot = new ZellijSampleDiagnosticsSnapshot(
-            "opencodeavalonia-zellij-samplehost-live-diagnostics.v1",
-            DateTimeOffset.UtcNow,
-            DateTimeOffset.UtcNow.AddMinutes(-5),
-            TimeSpan.FromMinutes(5),
-            new ZellijSampleDiagnosticsPaneInventory(1, 1, 0, 1, 0, 1, 0, 1, 0, 0, 0, 0, new Dictionary<string, int>(), new Dictionary<string, int>()),
-            new ZellijSampleDiagnosticsAllActiveState(0, 0, 0, 0, 0, 0, 0, 0, Array.Empty<ZellijSampleDiagnosticsTokenCount>()),
-            Array.Empty<ZellijSampleDiagnosticsSubagentSourceState>(),
-            new ZellijSampleDiagnosticsLiveEventState(0, 0, 0, Array.Empty<string>(), Array.Empty<string>(), Array.Empty<string>(), Array.Empty<string>()),
-            recorder.CaptureRecorderSnapshot(),
-            new ZellijSampleDiagnosticsProcessSnapshot(1234, 1, 2, 3, 4, TimeSpan.FromMinutes(5)),
-            [
-                "runtime global hub subscriber fanout polling watchdog internals UNSAFE_OMISSION_DETAIL /home/user/private/repo raw-session-id provider-account prompt text omitted",
-            ]);
+        await _session.Dispatch(() =>
+        {
+            using var recorder = new ZellijSampleLiveDiagnosticsRecorder();
+            var snapshot = new ZellijSampleDiagnosticsSnapshot(
+                "opencodeavalonia-zellij-samplehost-live-diagnostics.v1",
+                DateTimeOffset.UtcNow,
+                DateTimeOffset.UtcNow.AddMinutes(-5),
+                TimeSpan.FromMinutes(5),
+                new ZellijSampleDiagnosticsPaneInventory(1, 1, 0, 1, 0, 1, 0, 1, 0, 0, 0, 0, new Dictionary<string, int>(), new Dictionary<string, int>()),
+                new ZellijSampleDiagnosticsAllActiveState(0, 0, 0, 0, 0, 0, 0, 0, Array.Empty<ZellijSampleDiagnosticsTokenCount>()),
+                Array.Empty<ZellijSampleDiagnosticsSubagentSourceState>(),
+                new ZellijSampleDiagnosticsLiveEventState(0, 0, 0, Array.Empty<string>(), Array.Empty<string>(), Array.Empty<string>(), Array.Empty<string>()),
+                recorder.CaptureRecorderSnapshot(),
+                new ZellijSampleDiagnosticsProcessSnapshot(1234, 1, 2, 3, 4, TimeSpan.FromMinutes(5)),
+                [
+                    "runtime global hub subscriber fanout polling watchdog internals UNSAFE_OMISSION_DETAIL /home/user/private/repo raw-session-id provider-account prompt text omitted",
+                ]);
 
-        var report = ZellijSampleDiagnosticsReportFormatter.Format(snapshot);
+            var report = ZellijSampleDiagnosticsReportFormatter.Format(snapshot);
 
-        Assert.Contains("runtime-subscriber-fanout-internals-omitted: runtime subscriber/fanout internals are omitted from sample-local diagnostics", report, StringComparison.Ordinal);
-        Assert.Contains("runtime-polling-watchdog-internals-omitted: runtime polling/watchdog internals are omitted from sample-local diagnostics", report, StringComparison.Ordinal);
-        Assert.Contains("sensitive-content-redacted: prompts/transcripts/payloads/secrets/paths/provider identifiers/raw ids/raw status text are omitted", report, StringComparison.Ordinal);
-        Assert.DoesNotContain("UNSAFE_OMISSION_DETAIL", report, StringComparison.Ordinal);
-        Assert.DoesNotContain("/home/user/private/repo", report, StringComparison.Ordinal);
-        Assert.DoesNotContain("raw-session-id", report, StringComparison.Ordinal);
-        Assert.DoesNotContain("provider-account", report, StringComparison.Ordinal);
-        Assert.DoesNotContain("prompt text", report, StringComparison.Ordinal);
+            Assert.Contains("runtime-subscriber-fanout-internals-omitted: runtime subscriber/fanout internals are omitted from sample-local diagnostics", report, StringComparison.Ordinal);
+            Assert.Contains("runtime-polling-watchdog-internals-omitted: runtime polling/watchdog internals are omitted from sample-local diagnostics", report, StringComparison.Ordinal);
+            Assert.Contains("sensitive-content-redacted: prompts/transcripts/payloads/secrets/paths/provider identifiers/raw ids/raw status text are omitted", report, StringComparison.Ordinal);
+            Assert.DoesNotContain("UNSAFE_OMISSION_DETAIL", report, StringComparison.Ordinal);
+            Assert.DoesNotContain("/home/user/private/repo", report, StringComparison.Ordinal);
+            Assert.DoesNotContain("raw-session-id", report, StringComparison.Ordinal);
+            Assert.DoesNotContain("provider-account", report, StringComparison.Ordinal);
+            Assert.DoesNotContain("prompt text", report, StringComparison.Ordinal);
+        }, CancellationToken.None);
     }
 
     [Fact]

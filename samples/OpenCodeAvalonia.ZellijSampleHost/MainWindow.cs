@@ -100,6 +100,7 @@ public sealed class MainWindow : Window
         IsHitTestVisible = false,
     };
     private readonly Grid _workspaceHeaderContent = new() { Focusable = false };
+    private readonly Dictionary<string, Button> _workspaceSelectButtons = new(StringComparer.Ordinal);
     private readonly ComboBox _layoutSelector = new() { MinWidth = WorkspaceLayoutSelectorTopMinWidth, MaxWidth = WorkspaceLayoutSelectorTopMaxWidth, Height = WorkspaceChromeControlHeight, MinHeight = WorkspaceChromeControlHeight };
     private readonly Button _addPaneButton = new() { Content = "+ Pane", Height = WorkspaceChromeControlHeight, MinHeight = WorkspaceChromeControlHeight };
     private string _statusText = string.Empty;
@@ -126,7 +127,7 @@ public sealed class MainWindow : Window
     private bool _shellStateSaveForceSnapshot;
     private Task<bool> _shellStateSaveDrainTask = Task.FromResult(true);
     private Exception? _lastShellStateSaveError;
-    private string? _lastSavedShellStateFingerprint;
+    private byte[]? _lastSavedShellStateBytes;
     private string? _shellStateSaveSuppressedWarning;
     private bool _allowUnlockedSaveFailureForInvalidPath;
     private ZellijSampleShellStateLock? _shellStateLock;
@@ -176,7 +177,7 @@ public sealed class MainWindow : Window
 
     private sealed record CatalogResolutionFailureContext(ZellijSampleWorkspaceReference Workspace, ZellijSampleModelCatalog Catalog);
 
-    private sealed record ShellStateSaveResult(bool Success, string? Fingerprint, bool AttemptedWrite, Exception? Error);
+    private sealed record ShellStateSaveResult(bool Success, byte[]? SerializedState, bool AttemptedWrite, Exception? Error);
 
     private IReadOnlyList<OpenCodeEditablePrompt> _promptHistory = Array.Empty<OpenCodeEditablePrompt>();
 
@@ -232,7 +233,7 @@ public sealed class MainWindow : Window
         _startupFatal = startupState.Fatal;
         _suppressShellStateSave = startupState.SuppressSave;
         var restoredState = startupState.State;
-        _lastSavedShellStateFingerprint = restoredState is null ? null : ZellijSampleShellStateStore.CreateFingerprint(restoredState);
+        _lastSavedShellStateBytes = restoredState is null ? null : ZellijSampleShellStateStore.Serialize(restoredState);
         _tabs = restoredState is null
             ? CreateTabs(settings.WorkspacePath)
             : CreateTabs(restoredState, settings.WorkspacePath);
@@ -3553,6 +3554,7 @@ public sealed class MainWindow : Window
         {
             _paneActivityBadges.Clear();
             _panePlaceholderStatusBlocks.Clear();
+            _workspaceSelectButtons.Clear();
             _tabButtons.Children.Clear();
             _tabButtons.Orientation = _workspaceHeadersOnLeft ? Orientation.Vertical : Orientation.Horizontal;
             for (var index = 0; index < _tabs.Count; index++)
@@ -3736,8 +3738,6 @@ public sealed class MainWindow : Window
             selectButton.Classes.Add("zellijChromeActive");
         }
 
-        var workspaceLabel = NormalizeWorkspaceReference(tab.Workspace).DisplayLabel;
-        var containsUnread = WorkspaceHasUnreadOperatorInput(tab);
         var contextMenu = CreateWorkspaceContextMenu(tab);
         selectButton.ContextMenu = contextMenu;
         selectButton.Click += (_, _) => SelectTabById(tabId);
@@ -3752,12 +3752,9 @@ public sealed class MainWindow : Window
             contextMenu.Open(selectButton);
             e.Handled = true;
         };
-        var defaultDescription = DescribeWorkspaceModelDefault(tab);
         AutomationProperties.SetName(selectButton, $"Select workspace {tab.Title}");
-        AutomationProperties.SetHelpText(selectButton, $"Workspace target: {workspaceLabel}. Workspace default for future panes: {defaultDescription}. Active pane current model is separate.{(containsUnread ? " Contains unread operator input pane." : string.Empty)}");
-        ToolTip.SetTip(selectButton, containsUnread
-            ? $"{tab.Title}\n{workspaceLabel}\nWorkspace default for future panes: {defaultDescription}\nContains unread operator input pane"
-            : $"{tab.Title}\n{workspaceLabel}\nWorkspace default for future panes: {defaultDescription}");
+        _workspaceSelectButtons[tabId] = selectButton;
+        RefreshWorkspaceUnreadChrome(tab);
 
         var removeButton = new HoldToCloseButton
         {
@@ -3868,24 +3865,70 @@ public sealed class MainWindow : Window
 
         if (containsUnread)
         {
-            var unreadDot = new Border
-            {
-                Width = WorkspaceUnreadDotSize,
-                Height = WorkspaceUnreadDotSize,
-                CornerRadius = new CornerRadius(999),
-                Focusable = false,
-                IsHitTestVisible = false,
-                VerticalAlignment = VerticalAlignment.Center,
-            };
-            unreadDot.Classes.Add("zellijUnreadDot");
-            AutomationProperties.SetName(unreadDot, $"Unread operator input in {tab.Title}");
-            AutomationProperties.SetHelpText(unreadDot, "Contains unread operator input pane.");
-            ToolTip.SetTip(unreadDot, "Contains unread operator input pane");
-            content.Children.Add(unreadDot);
+            content.Children.Add(CreateWorkspaceUnreadDot(tab));
         }
 
         content.Children.Add(titleText);
         return content;
+    }
+
+    private static Border CreateWorkspaceUnreadDot(ZellijSampleTab tab)
+    {
+        var unreadDot = new Border
+        {
+            Width = WorkspaceUnreadDotSize,
+            Height = WorkspaceUnreadDotSize,
+            CornerRadius = new CornerRadius(999),
+            Focusable = false,
+            IsHitTestVisible = false,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        unreadDot.Classes.Add("zellijUnreadDot");
+        AutomationProperties.SetName(unreadDot, $"Unread operator input in {tab.Title}");
+        AutomationProperties.SetHelpText(unreadDot, "Contains unread operator input pane.");
+        ToolTip.SetTip(unreadDot, "Contains unread operator input pane");
+        return unreadDot;
+    }
+
+    // UI thread required. Unread changes affect one header, never pane layout or hydration.
+    private void RefreshWorkspaceUnreadChrome(ZellijSampleTab tab)
+    {
+        if (!_workspaceSelectButtons.TryGetValue(tab.Id, out var selectButton))
+        {
+            return; // A structural render will build this workspace's current state.
+        }
+
+        var containsUnread = WorkspaceHasUnreadOperatorInput(tab);
+        if (selectButton.Content is StackPanel content)
+        {
+            var unreadDot = content.Children.OfType<Border>().FirstOrDefault(child => child.Classes.Contains("zellijUnreadDot"));
+            if (containsUnread && unreadDot is null)
+            {
+                content.Children.Insert(content.Children.Count - 1, CreateWorkspaceUnreadDot(tab));
+            }
+            else if (!containsUnread && unreadDot is not null)
+            {
+                content.Children.Remove(unreadDot);
+                if (content.Children.Count == 1)
+                {
+                    var titleText = content.Children[0];
+                    content.Children.Remove(titleText);
+                    selectButton.Content = titleText;
+                }
+            }
+        }
+        else if (containsUnread && selectButton.Content is TextBlock titleText)
+        {
+            selectButton.Content = null;
+            selectButton.Content = CreateWorkspaceTabContent(tab, ZellijWorkspaceIconCatalog.Resolve(tab.WorkspaceIconId), titleText);
+        }
+
+        var workspaceLabel = NormalizeWorkspaceReference(tab.Workspace).DisplayLabel;
+        var defaultDescription = DescribeWorkspaceModelDefault(tab);
+        AutomationProperties.SetHelpText(selectButton, $"Workspace target: {workspaceLabel}. Workspace default for future panes: {defaultDescription}. Active pane current model is separate.{(containsUnread ? " Contains unread operator input pane." : string.Empty)}");
+        ToolTip.SetTip(selectButton, containsUnread
+            ? $"{tab.Title}\n{workspaceLabel}\nWorkspace default for future panes: {defaultDescription}\nContains unread operator input pane"
+            : $"{tab.Title}\n{workspaceLabel}\nWorkspace default for future panes: {defaultDescription}");
     }
 
     private static bool WorkspaceHasUnreadOperatorInput(ZellijSampleTab tab)
@@ -8834,7 +8877,10 @@ public sealed class MainWindow : Window
             }
 
             pane.HasUnreadOperatorInput = args.HasUnreadOperatorInput;
-            RequestRender(args.HasUnreadOperatorInput ? "pane unread operator input set" : "pane unread operator input cleared");
+            if (TryFindPaneOwner(pane, out var ownerTab))
+            {
+                RefreshWorkspaceUnreadChrome(ownerTab);
+            }
         };
         pane.Control.SessionStateChanged += (_, args) =>
         {
@@ -9745,11 +9791,6 @@ public sealed class MainWindow : Window
         try
         {
             _shellStateAutosaveTimer.Stop();
-            if (IsConfiguredShellStateAlreadySaved())
-            {
-                return true;
-            }
-
             return await FlushPendingShellStateSaveAsync(showModalOnFailure: true).ConfigureAwait(true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
@@ -9773,12 +9814,12 @@ public sealed class MainWindow : Window
             return;
         }
 
-        var state = ExportShellState();
-        ZellijSampleShellStateStore.Save(filePath, state);
+        var serializedState = ZellijSampleShellStateStore.Serialize(ExportShellState());
+        ZellijSampleShellStateStore.Save(filePath, serializedState);
         if (IsConfiguredShellStatePath(filePath))
         {
             _shellStateAutosaveTimer.Stop();
-            _lastSavedShellStateFingerprint = ZellijSampleShellStateStore.CreateFingerprint(state);
+            _lastSavedShellStateBytes = serializedState;
             _lastShellStateSaveError = null;
             _shellStateDirty = false;
         }
@@ -10000,18 +10041,6 @@ public sealed class MainWindow : Window
             && pane.Control.AllowUserInput;
     }
 
-    private bool IsConfiguredShellStateAlreadySaved()
-    {
-        if (_shellStateDirty || string.IsNullOrWhiteSpace(_lastSavedShellStateFingerprint))
-        {
-            return false;
-        }
-
-        var state = ExportShellState();
-        var fingerprint = ZellijSampleShellStateStore.CreateFingerprint(state);
-        return string.Equals(fingerprint, _lastSavedShellStateFingerprint, StringComparison.Ordinal);
-    }
-
     private async void OnShellStateAutosaveTimerTick(object? sender, EventArgs e)
     {
         _shellStateAutosaveTimer.Stop();
@@ -10180,8 +10209,8 @@ public sealed class MainWindow : Window
                 _diagnostics.RecordDuration("shell-state.export", forceSnapshot ? "force" : "dirty", Stopwatch.GetElapsedTime(exportStart), state.Tabs.Sum(static tab => tab.Panes.Count), slowThresholdMs: 50);
 #endif
                 var filePath = _settings.ShellStatePath!;
-                var previousFingerprint = _lastSavedShellStateFingerprint;
-                var result = await Task.Run(() => SaveShellStateSnapshot(filePath, state, previousFingerprint)).ConfigureAwait(true);
+                var previousBytes = _lastSavedShellStateBytes;
+                var result = await Task.Run(() => SaveShellStateSnapshot(filePath, state, previousBytes)).ConfigureAwait(true);
                 if (result.AttemptedWrite)
                 {
                     ShellStateSaveAttemptCountForTesting++;
@@ -10216,7 +10245,7 @@ public sealed class MainWindow : Window
 #if OPENCODE_AVALONIA_ZELLIJ_SAMPLEHOST_DIAGNOSTICS
                 _diagnostics.Increment("shell-state.save.succeeded");
 #endif
-                _lastSavedShellStateFingerprint = result.Fingerprint;
+                _lastSavedShellStateBytes = result.SerializedState;
                 _shellStateDirty = saveGeneration != _shellStateSaveGeneration || _shellStateSaveRequested;
                 if (!_shellStateDirty && !_shellStateSaveForceSnapshot)
                 {
@@ -10230,24 +10259,25 @@ public sealed class MainWindow : Window
         }
     }
 
-    private static ShellStateSaveResult SaveShellStateSnapshot(string filePath, ZellijSampleShellState state, string? previousFingerprint)
+    private static ShellStateSaveResult SaveShellStateSnapshot(string filePath, ZellijSampleShellState state, byte[]? previousBytes)
     {
         var attemptedWrite = false;
         try
         {
-            var fingerprint = ZellijSampleShellStateStore.CreateFingerprint(state);
-            if (string.Equals(fingerprint, previousFingerprint, StringComparison.Ordinal))
+            // Compare and write the same serialization, including rich draft/history bodies.
+            var serializedState = ZellijSampleShellStateStore.Serialize(state);
+            if (previousBytes is not null && serializedState.AsSpan().SequenceEqual(previousBytes))
             {
-                return new ShellStateSaveResult(Success: true, Fingerprint: fingerprint, AttemptedWrite: false, Error: null);
+                return new ShellStateSaveResult(Success: true, SerializedState: previousBytes, AttemptedWrite: false, Error: null);
             }
 
             attemptedWrite = true;
-            ZellijSampleShellStateStore.Save(filePath, state);
-            return new ShellStateSaveResult(Success: true, Fingerprint: fingerprint, AttemptedWrite: true, Error: null);
+            ZellijSampleShellStateStore.Save(filePath, serializedState);
+            return new ShellStateSaveResult(Success: true, SerializedState: serializedState, AttemptedWrite: true, Error: null);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
         {
-            return new ShellStateSaveResult(Success: false, Fingerprint: null, attemptedWrite, ex);
+            return new ShellStateSaveResult(Success: false, SerializedState: null, attemptedWrite, ex);
         }
     }
 
