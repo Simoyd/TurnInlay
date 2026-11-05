@@ -144,6 +144,8 @@ The final closeout candidate must commit current source, tests, workflow docs, a
 
 For docs-only changes that do not alter code/build/test/runtime/public contracts, use `docs/playbooks/docs-maintenance.md` and record why product build/tests are not applicable. For code/runtime changes, use `docs/playbooks/test-selection.md`.
 
+The exact ignored `tests/OpenCodeAvalonia.Runtime.Tests/TestResults` directory is also a generated VSTest cleanup owner. Other nested `TestResults` paths gain no authority from this exception; the same tracked-file, owner/ancestor-link and nested-Git guards apply.
+
 ## Line Endings
 
 `.gitattributes` keeps the repo WSL-first with LF text normalization and binary exceptions. Do not add CRLF exceptions for `.cmd`, `.bat`, `.ps1`, or other Windows-facing files unless a concrete Windows tool failure proves one is required. Keep any future renormalization as an intentional, isolated change instead of mixing it into feature, runtime, sidecar, or docs work.

@@ -1073,6 +1073,8 @@ oca_assert_all_local_upstream_branches_contained() {
 oca_is_known_disposable_artifact() {
   local path="${1%/}" status_code="${2:-}"
   case "$path" in
+    tests/OpenCodeAvalonia.Runtime.Tests/TestResults|tests/OpenCodeAvalonia.Runtime.Tests/TestResults/*)
+      [ "$status_code" = '!!' ]; return ;;
     # Disjoint parent-root owners do not need the upstream-only boundary cases.
     artifacts|artifacts/*|TestResults|TestResults/*|.vs|.vs/*|.idea|.idea/*|coverage|coverage/*)
       return 0 ;;
@@ -1146,6 +1148,8 @@ oca_cleanup_artifact_owner_relative() {
   local display="${1%/}" relative="${2%/}" component accumulated="" upstream_generated=no rest
   local -n owner_output="$3"
   case "$display" in
+    tests/OpenCodeAvalonia.Runtime.Tests/TestResults|tests/OpenCodeAvalonia.Runtime.Tests/TestResults/*)
+      owner_output=tests/OpenCodeAvalonia.Runtime.Tests/TestResults; return 0 ;;
     artifacts|artifacts/*) owner_output=artifacts; return 0 ;;
     TestResults|TestResults/*) owner_output=TestResults; return 0 ;;
     .vs|.vs/*) owner_output=.vs; return 0 ;;
@@ -1234,7 +1238,7 @@ oca_record_unknown_cleanup_artifact() {
 
 oca_collect_cleanup_artifacts() {
   local root="$1" scope="$2" prefix="$3" ignore_submodules="$4"
-  local entry code path relative full owner previous_owner='' inventory producer_fd inventory_fd producer_status
+  local entry code path relative full owner previous_owner='' inventory producer_fd inventory_fd producer_status inventory_complete=no
   local -a args=(status --porcelain=v1 -z --ignored --untracked-files=all)
   [ "$ignore_submodules" = yes ] && args+=(--ignore-submodules=all)
 
@@ -1254,13 +1258,21 @@ oca_collect_cleanup_artifacts() {
   else
     producer_status=$?
   fi
-  exec {producer_fd}>&-
   if [ "$producer_status" -ne 0 ]; then
+    exec {producer_fd}>&-
     exec {inventory_fd}<&-
     oca_fail "Cleanup inventory producer failed for $scope with status $producer_status; partial output was rejected."
   fi
+  # Git cannot emit an empty porcelain record or pathname. Require this checked
+  # terminal record so a spool read error cannot masquerade as successful EOF.
+  printf '\0' >&"$producer_fd" || oca_fail "Unable to finish cleanup inventory for $scope."
+  exec {producer_fd}>&-
   printf '[agent-workflow:progress] stage=artifact-classification scope=%s status=started\n' "$scope" >&2
   while IFS= read -r -d '' entry; do
+    if [ -z "$entry" ]; then
+      inventory_complete=yes
+      break
+    fi
     code="${entry:0:2}"
     case "$code" in '??'|'!!') ;; *) continue ;; esac
     path="${entry:3}"
@@ -1279,7 +1291,7 @@ oca_collect_cleanup_artifacts() {
     fi
   done <&"$inventory_fd"
   exec {inventory_fd}<&-
-  [ -z "$entry" ] || oca_fail "Cleanup inventory for $scope has an incomplete NUL record."
+  [ "$inventory_complete" = yes ] || oca_fail "Cleanup inventory for $scope has an incomplete NUL record or reader failure."
   printf '[agent-workflow:progress] stage=artifact-inventory scope=%s status=passed cumulative-owners=%d cumulative-unknown=%d\n' \
     "$scope" "${#OCA_KNOWN_ARTIFACTS[@]}" "${#OCA_UNKNOWN_ARTIFACT_PATHS[@]}" >&2
 }
@@ -1447,7 +1459,7 @@ oca_assert_known_cleanup_artifact_safe() {
       [[ -f "$target" && ! -L "$target" ]] \
         || oca_fail "Generated web cleanup owner is not a regular file: $display."
       ;;
-    upstream/opencode/artifacts|upstream/opencode/services/www/.wrangler/state/v3/*)
+    tests/OpenCodeAvalonia.Runtime.Tests/TestResults|upstream/opencode/artifacts|upstream/opencode/services/www/.wrangler/state/v3/*)
       [[ -d "$target" && ! -L "$target" ]] \
         || oca_fail "Generated cleanup owner is not a directory: $display."
       ;;

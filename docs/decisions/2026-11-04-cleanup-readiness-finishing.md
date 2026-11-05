@@ -1,7 +1,7 @@
 # Cleanup readiness finishing repair
 
 Date: 2026-11-04
-Status: Primary-adopted W1–W3 implemented; final integration review remains primary-owned.
+Status: W1–W3 implemented, validated and targeted safety review complete; ready for guarded local closeout.
 
 ## Authority and scope
 
@@ -45,8 +45,16 @@ Validation ran foreground-only in the retained `$HOME/source/repos/worktrees/Ope
 
 The existing classifier library and new guard helper are copied into isolated workflow fixtures by the existing explicit script list. No test queries an LLM or evaluates subjective documentation wording. The pre-implementation safety review covered inventory completeness/performance, restricted generated owners, WAL-aware SQLite disposal, and preserved authority/destruction guards; the primary must target final review at the anonymous-file transport and WAL validation details as well as W1–W3 before using the actual gate.
 
-### Remaining closeout blocker (not an implementation gap)
+### Final artifact classification
 
-Five ignored files under `tests/OpenCodeAvalonia.Runtime.Tests/TestResults/` remain unadmitted by the existing literal classifier: `bounded-exact-failure-reproof.trx`, `bounded-native-facts-initial.trx`, `bounded-runtime-fast-final.trx`, `bounded-runtime-fast-initial.trx`, and `bounded-runtime-fast-second.trx`. This repair's authorized new-owner list did not include nested parent `TestResults`; ignore status alone does not authorize deletion. Their payloads were not inspected or removed. They are **unclassified**, not claimed unsafe. The four task-owned unknown source/doc files become tracked in the additive handoff commit; these five existing artifacts remain a real closeout blocker until the primary resolves their ownership and obtains any necessary narrow scope authority. Do not rerun the actual gate expecting this known blocker to disappear, broaden admission implicitly, or manually delete around it.
+Five pre-existing ignored files under `tests/OpenCodeAvalonia.Runtime.Tests/TestResults/` initially remained unadmitted: `bounded-exact-failure-reproof.trx`, `bounded-native-facts-initial.trx`, `bounded-runtime-fast-final.trx`, `bounded-runtime-fast-initial.trx`, and `bounded-runtime-fast-second.trx`. Primary inspection verified all five are VSTest `TestRun` XML (22–791 test definitions), with 249 directories containing no other files or links. The primary explicitly extends W2 to this exact Runtime-test-project VSTest output directory, ignored only, with existing tracked/link/nested-Git guards; arbitrary nested `TestResults` directories remain unknown. The files were not manually removed. The four task-owned source/doc unknowns became tracked in the finishing commit.
+
+The primary also adopts W1's checked anonymous regular-file transport and W3's complete WAL validation, based on the measured pipe-read bottleneck and corrupt-WAL fixtures above. They do not change classification authority or deadlines. Final targeted review and repaired-candidate validation precede actual guarded closeout.
 
 Human major-gap checkpoint: none. Bypasses: none. Next owner action: independent targeted source review, explicit resolution of the five retained artifacts, then the already-authorized guarded local integration route with its own fresh readiness gate. The repair's additive task commit is a handoff, not acceptance or publication.
+
+## Primary completion
+
+Final source review `review-68f8f348d7cb` found one spool-reader fail-closed defect: a read error with an empty buffer could look like EOF. The producer now appends a checked empty NUL record (impossible in real Git porcelain output), and classification requires consuming it. Immediate and after-prefix read-error injection, incomplete records, producer failure and valid empty inventories are covered. No unknown suffix can be accepted merely because a read stopped. Targeted verification `review-76603daedccd` passed at index `9fd9235f738d1a377fbc35422417316fbdb57dad`; no safety finding remains under that coverage.
+
+The primary reran Bash syntax, ShellCheck warning/error checks and the complete 109-case/group workflow suite after both the exact VSTest-owner addition and reader fence; all passed (`artifacts/readiness-repair/reader-fence-full.log`). The earlier 2,327-case canonical fast pass remains product evidence because no product source changed. Native source and pins remain unchanged. Actual closeout must use the fixed guarded readiness pass on the committed candidate, not the collector benchmark as admission. Cleanup's `TMPDIR` must be outside removed owners so the final rescan can allocate its anonymous inventory. Subsequent integration/containment/cleanup outcomes belong in the final operational response; no second worktree is needed to rewrite this record after removal.

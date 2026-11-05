@@ -79,7 +79,41 @@ expect_failure 'incomplete NUL record' bash -c '
   oca_reset_cleanup_artifact_state
   oca_collect_cleanup_artifacts "$2" parent "" yes
 ' _ "$repo_root/scripts/agent-workflow-local.sh" "$test_root"
+
+for fail_at in 0 1; do
+  expect_failure 'reader failure' bash -c '
+    source "$1"
+    failure_at="$3"; reads=0
+    git() { printf "!! artifacts/known\\0?? unknown/suffix\\0"; }
+    read() {
+      if [ "$reads" -eq "$failure_at" ]; then entry=""; return 1; fi
+      reads=$((reads+1))
+      builtin read "$@"
+    }
+    oca_reset_cleanup_artifact_state
+    oca_collect_cleanup_artifacts "$2" parent "" yes
+    echo unsafe-reader-success
+  ' _ "$repo_root/scripts/agent-workflow-local.sh" "$test_root" "$fail_at"
+done
+git() { :; }
+oca_reset_cleanup_artifact_state
+oca_collect_cleanup_artifacts "$test_root" parent '' yes
+[ "${#OCA_KNOWN_ARTIFACTS[@]}" -eq 0 ] || fail 'empty inventory acquired an owner'
+unset -f git
 printf 'Cleanup owner/inventory falsifiers passed.\n'
+
+# The actual Runtime test project owns this VSTest output directory; this is
+# not permission to delete arbitrary nested directories named TestResults.
+trx_owner=tests/OpenCodeAvalonia.Runtime.Tests/TestResults
+oca_is_known_disposable_artifact "$trx_owner/result.trx" '!!' || fail 'Runtime TRX owner rejected'
+if oca_is_known_disposable_artifact "$trx_owner/result.trx" '??'; then fail 'unignored Runtime TRX admitted'; fi
+if oca_is_known_disposable_artifact tests/Other.Tests/TestResults/result.trx '!!'; then fail 'unrelated nested TestResults admitted'; fi
+oca_cleanup_artifact_owner_relative "$trx_owner/result.trx" "$trx_owner/result.trx" owner
+[ "$owner" = "$trx_owner" ] || fail 'Runtime TRX owner not collapsed'
+mkdir -p "$test_root/repo/$trx_owner"
+printf '/%s/\n' "$trx_owner" > "$test_root/repo/.gitignore"
+printf 'fixture result\n' > "$test_root/repo/$trx_owner/result.trx"
+oca_assert_known_cleanup_artifact_safe "$test_root/repo" "$trx_owner" "$trx_owner" '!!'
 
 # Real ignored files, exact new generated leaves, and conditional SQLite owners.
 python3 "$repo_root/tests/AgentCleanupWrangler.Tests.py" "$repo_root" "$test_root"
