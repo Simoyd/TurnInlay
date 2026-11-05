@@ -12,6 +12,25 @@ public sealed class NativeProjectionTests
     }
 
     [Theory]
+    [InlineData("agent", "\"plan\"", "\"build\"", OpenCodeNativeNoticeKind.AgentSwitch)]
+    [InlineData("model", "{\"providerID\":\"fixture\",\"id\":\"next\"}", "{\"providerID\":\"fixture\",\"id\":\"old\"}", OpenCodeNativeNoticeKind.ModelSwitch)]
+    public void LiveAndHydratedSelectionNoticesKeepTypedPreviousValues(string field, string next, string previous, OpenCodeNativeNoticeKind expected)
+    {
+        var state = State();
+        var data = NativeWire.Data();
+        data[field] = JsonNode.Parse(next);
+        data["previous"] = JsonNode.Parse(previous);
+        state.Apply(NativeWire.Event("session." + field + ".selected", data, 1));
+        var live = Assert.Single(state.ProjectMessages());
+        var hydrated = Assert.Single(State(1, NativeWire.Entry(1, Assert.Single(state.Messages.Values))).ProjectMessages());
+        Assert.Equal(expected, live.Metadata.Notice?.Kind);
+        Assert.Equal(live.Metadata.Notice!.Label, hydrated.Metadata.Notice!.Label);
+        Assert.Equal(live.Metadata.Notice.PreviousAgent, hydrated.Metadata.Notice.PreviousAgent);
+        Assert.Equal(live.Metadata.Notice.PreviousModel, hydrated.Metadata.Notice.PreviousModel);
+        Assert.Null(live.Metadata.Notice.PreviousDirectory);
+    }
+
+    [Theory]
     [InlineData("""{"input":125,"output":197,"reasoning":0,"cache":{"read":584192,"write":0}}""", "584514")]
     [InlineData("""{"input":5,"output":7,"reasoning":11,"cache":{"read":13,"write":17}}""", "53")]
     [InlineData("""{"input":0,"output":0,"reasoning":0,"cache":{"read":0,"write":0}}""", "0")]
@@ -225,13 +244,13 @@ public sealed class NativeProjectionTests
     }
 
     [Fact]
-    public void OnceEchoDoesNotDowngradeSessionLocalAlwaysHistory()
+    public void NativeReplyFactsReplacePriorDisplayDecisionWithoutSessionGrantEmulation()
     {
         var state = State();
         state.AskPermission(NativeWire.Json("""{"id":"per_fixture","sessionID":"ses_fixture","action":"shell","resources":["fixture"],"save":["fixture"],"metadata":{}}"""));
         state.ResolvePermission("per_fixture", "always");
         state.ResolvePermission("per_fixture", "once");
-        Assert.Equal(OpenCodeApprovalRecordStatus.AlwaysAllowed, state.ApprovalHistory["per_fixture"].Status);
+        Assert.Equal(OpenCodeApprovalRecordStatus.AllowedOnce, state.ApprovalHistory["per_fixture"].Status);
         Assert.Empty(state.Permissions);
     }
 

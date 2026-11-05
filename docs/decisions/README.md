@@ -29,6 +29,7 @@ This index routes agents to current durable decisions. Decision records are hist
 | --- | --- |
 | Control-first framework boundary | `docs/decisions/2026-04-22-control-first-ade-framework-foundation-positioning.md` and `docs/decisions/2026-04-22-component-first-host-owned-ade-philosophy.md` |
 | Native V2 and legacy clean break | `docs/decisions/2026-11-01-native-v2-clean-break.md`: native 2.2.5 replaces V1-only protocol restrictions; no V1 compatibility or legacy-session migration; product behavior and safety boundaries remain required |
+| TUI / SampleHost phase one | `docs/decisions/2026-11-05-tui-parity-phase-one.md`: D1–D9 notice/file/draft/action/Stop/project-approval behavior, authorized private override reset and home classification; QA remains incomplete |
 | Black-box control modes and stable resume | `docs/decisions/2026-04-22-black-box-control-modes-runtime-packaging-and-stable-resume.md` |
 | Rich control capabilities and host overrides | `docs/decisions/2026-04-22-rich-control-capabilities-and-host-overrides.md` |
 | Upstream minimal-refactor fork strategy | `docs/decisions/2026-04-22-upstream-minimal-refactor-fork-strategy.md` |

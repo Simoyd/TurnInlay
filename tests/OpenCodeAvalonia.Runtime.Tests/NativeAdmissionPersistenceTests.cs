@@ -6,13 +6,11 @@ namespace OpenCodeAvalonia.Runtime.Tests;
 
 public sealed class NativeAdmissionPersistenceTests
 {
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task StopRejectsMalformedInterruptOrForeignInboxWithoutBlindCancellation(bool malformedInterrupt)
+    [Fact]
+    public async Task StopRejectsMalformedInterruptWithoutBlindCancellation()
     {
         using var fixture = new NativeSessionFixture();
-        fixture.Override = (path, _) => Task.FromResult<JsonNode?>(malformedInterrupt && path.EndsWith("/interrupt") ? new JsonObject() : null);
+        fixture.Override = (path, _) => Task.FromResult<JsonNode?>(path.EndsWith("/interrupt") ? new JsonObject() : null);
         fixture.Inbox.Add(NativeWire.Json("""{"id":"msg_other","sessionID":"ses_other","type":"user","delivery":"queue","payload":{"text":"other"},"time":{"created":1}}"""));
         await using var session = fixture.Session();
         await session.InitializeAsync();

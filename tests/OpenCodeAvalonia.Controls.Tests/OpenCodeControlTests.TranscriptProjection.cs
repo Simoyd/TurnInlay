@@ -3262,7 +3262,7 @@ public sealed partial class OpenCodeControlTests
                             CompletedAt = DateTimeOffset.UtcNow,
                         },
                         Array.Empty<OpenCodeDiagnosticItem>(),
-                        OpenCodeMessageActionAvailability.None)
+                        OpenCodeMessageActionAvailability.Copy)
                     : null;
                 return Task.FromResult(new OpenCodeCompactionRegionBody(
                     descriptor,
@@ -4056,7 +4056,7 @@ public sealed partial class OpenCodeControlTests
             Assert.True(ReadBoolProperty(followUp, "IsQueued"));
             Assert.Contains("Queued", VisibleText(window));
             var queuedIndicator = Assert.Single(window.GetVisualDescendants().OfType<Border>(), border => border.Name == "QueuedFollowUpIndicator" && IsEffectivelyVisible(border));
-            Assert.Equal("Queued follow-up status", AutomationProperties.GetName(queuedIndicator));
+            Assert.Equal("Pending input status", AutomationProperties.GetName(queuedIndicator));
             Assert.Equal("This input is pending consumption by the session", AutomationProperties.GetHelpText(queuedIndicator));
 
             window.Close();

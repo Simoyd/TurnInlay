@@ -2193,7 +2193,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         SyncCollection(RuntimeActions, runtimeActions);
         ShowAgentPicker = toggles.ShowAgentPicker && session.Capabilities.SupportsAgentSelection && AvailablePrimaryAgents.Count > 0;
         ShowModelPicker = toggles.ShowModelPicker && session.Capabilities.SupportsModelSelection;
-        ShowVariantPicker = toggles.ShowVariantPicker && session.Capabilities.SupportsVariantSelection;
+        _allowVariantPicker = toggles.ShowVariantPicker && session.Capabilities.SupportsVariantSelection;
         ShowSlashCommands = toggles.ShowSlashCommands && (session.Capabilities.SupportsSlashCommands || (session.Capabilities.SupportsRuntimeActions && RuntimeActions.Count > 0));
         ShowAgentMentions = toggles.ShowAgentMentions && session.Capabilities.SupportsAgentMentions;
         ShowFileMentions = toggles.ShowFileMentions && session.Capabilities.SupportsFileMentions;
@@ -2204,7 +2204,6 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
         ShowCompactionMarkers = toggles.ShowCompactionMarkers && session.Capabilities.SupportsCompactionMarkers;
         ShowMessageActions = toggles.ShowMessageActions && session.Capabilities.SupportsMessageActions;
         ApplyDraftTarget();
-        ShowVariantPicker = toggles.ShowVariantPicker && SelectedModel?.Variants.Count > 0;
         RefreshContextSizeText();
     }
 

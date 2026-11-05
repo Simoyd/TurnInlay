@@ -54,13 +54,12 @@ public sealed partial class NativeArtifactTests
                 await Assert.ThrowsAsync<InvalidOperationException>(() => session.RespondToApprovalAsync(new(id, reply), deadline.Token));
             }
             var info = await Send(HttpMethod.Get, path);
-            Assert.Contains(info!["data"]!["permissions"]!.AsArray(), rule => rule!["effect"]!.GetValue<string>() == "allow" && rule["resource"]!.GetValue<string>() == "fixture-resource");
-            // A different session at the same project retains ask: no project-wide Always grant.
+            Assert.DoesNotContain(info!["data"]!["permissions"]!.AsArray(), rule => rule!["effect"]!.GetValue<string>() == "allow" && rule["resource"]!.GetValue<string>() == "fixture-resource");
+            // A sibling at the same native project reuses Always without a session override.
             var siblingId = OpenCodeRuntimeSession.CreateId("ses_");
             await Send(HttpMethod.Post, "/api/session", new { id = siblingId, location = new { directory = workspace }, permissions = new[] { new { action = "fixture_action", resource = "*", effect = "ask" } } });
             var siblingPermission = await Send(HttpMethod.Post, "/api/session/" + siblingId + "/permission", new { id = "per_sibling", action = "fixture_action", resources = new[] { "fixture-resource" } });
-            Assert.Equal("ask", siblingPermission!["data"]!["effect"]!.GetValue<string>());
-            await Send(HttpMethod.Post, "/api/session/" + siblingId + "/permission/per_sibling/reply", new { decision = "reject" });
+            Assert.Equal("allow", siblingPermission!["data"]!["effect"]!.GetValue<string>());
 
             foreach (var cancel in new[] { false, true })
             {
@@ -83,7 +82,7 @@ public sealed partial class NativeArtifactTests
             }))
             {
                 await attached.InitializeAsync(deadline.Token);
-                await AssertGrantDoesNotInheritAsync(client, attached.SessionId, "fixture_action", "fixture-resource", deadline.Token, true);
+                await AssertNativeProjectGrantAsync(client, attached.SessionId, "fixture_action", "fixture-resource", deadline.Token, true);
             }
             var source = session.Messages.Single(message => message.Role == OpenCodeMessageRole.User).Id;
             var fork = await session.ExecuteRuntimeActionAsync(new OpenCodeRuntimeActionInvocation(OpenCodeRuntimeActionKind.Fork) { SourceMessageId = source }, deadline.Token);
@@ -160,11 +159,11 @@ public sealed partial class NativeArtifactTests
                 await session.SubmitActiveRunPromptAsync(new("same followup", []) { Delivery = OpenCodePromptDelivery.Queue }, deadline.Token);
             }, deadline.Token);
             Assert.Equal(2, session.PendingInputs.Select(input => input.Id).Distinct().Count());
-            await UntilAsync(session, () => session.State == OpenCodeSessionState.Ready && session.PendingInputs.Count == 0,
+            await UntilAsync(session, () => session.State == OpenCodeSessionState.Ready && session.PendingInputs.Count == 2,
                 () => session.CancelAsync(deadline.Token), deadline.Token);
             Assert.DoesNotContain("native fixture reply", Texts(session.Messages));
-            Assert.DoesNotContain("same followup", Texts(session.Messages));
-            Assert.Single(session.Messages.Where(message => message.AvailableActions.HasFlag(OpenCodeMessageActionAvailability.Retry)));
+            Assert.Equal(2, session.Messages.Count(message => Texts([message]).Contains("same followup") && message.Metadata.PendingInput is not null));
+            Assert.DoesNotContain(session.Messages, message => message.AvailableActions.HasFlag(OpenCodeMessageActionAvailability.Retry));
             release.TrySetResult();
             await UntilAsync(session, () => session.State == OpenCodeSessionState.Ready && Texts(session.Messages).Contains("native fixture reply"),
                 () => session.SubmitAsync("independent successor", deadline.Token), deadline.Token);
@@ -190,7 +189,7 @@ public sealed partial class NativeArtifactTests
         finally { release.TrySetResult(); Directory.Delete(root, recursive: true); }
     }
 
-    private static async Task AssertGrantDoesNotInheritAsync(HttpClient client, string owner, string action, string resource,
+    private static async Task AssertNativeProjectGrantAsync(HttpClient client, string owner, string action, string resource,
         CancellationToken token, bool hostPolicy = false)
     {
         async Task<JsonNode> Post(string path, object body)
@@ -211,8 +210,7 @@ public sealed partial class NativeArtifactTests
             }
         }
         var info = (await client.GetFromJsonAsync<JsonObject>($"/api/session/{owner}", token))!["data"]!;
-        var grant = Assert.Single(info["permissions"]!.AsArray(), rule => rule?["action"]?.ToString() == action && rule?["effect"]?.ToString() == "allow");
-        Assert.False(grant!["experimental"]!["inherit"]!.GetValue<bool>());
+        Assert.DoesNotContain(info["permissions"]?.AsArray() ?? [], rule => rule?["action"]?.ToString() == action && rule?["effect"]?.ToString() == "allow");
         await Check(owner, "allow", action, resource);
         var childBody = new JsonObject { ["parentID"] = owner };
         if (info["agent"] is { } agent) childBody["agent"] = agent.DeepClone();
@@ -221,7 +219,7 @@ public sealed partial class NativeArtifactTests
         foreach (var derived in new[] { child, fork })
         {
             var id = derived["id"]!.GetValue<string>();
-            await Check(id, "ask", action, resource);
+            await Check(id, "allow", action, resource);
             if (hostPolicy) await Check(id, "allow", "fixture_host_policy", "host-resource");
         }
         await Check(owner, "allow", action, resource);

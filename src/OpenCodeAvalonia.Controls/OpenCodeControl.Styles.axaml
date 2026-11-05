@@ -78,6 +78,11 @@
     <Setter Property="Padding" Value="{DynamicResource OpenCodeControlGhostButtonPadding}" />
     <Setter Property="MinHeight" Value="{DynamicResource OpenCodeControlGhostButtonMinHeight}" />
   </Style>
+  <Style Selector="Button.ocaChrome.ghost#FilePartBlock">
+    <Setter Property="Padding" Value="{DynamicResource OpenCodeControlTranscriptTextPadding}" />
+    <Setter Property="CornerRadius" Value="{DynamicResource OpenCodeControlTranscriptBubbleCornerRadius}" />
+  </Style>
+
   <Style Selector="Button.ocaChrome.ghost:pointerover">
     <Setter Property="Background" Value="{StaticResource OpenCodeControlGhostPointerOverBackgroundBrush}" />
     <Setter Property="BorderBrush" Value="{StaticResource OpenCodeControlStrokeBrush}" />

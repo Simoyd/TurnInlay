@@ -1355,7 +1355,8 @@ public sealed partial class OpenCodeControlTests
             providerPicker.SelectedItem = anthropicProvider;
             await WaitForLayoutAsync(4);
 
-            Assert.Equal("anthropic", fakeSession.Capabilities.CurrentModel!.ProviderId);
+            Assert.Equal("openai", fakeSession.Capabilities.CurrentModel!.ProviderId);
+            Assert.Equal("anthropic", ReadProperty<OpenCodeModelSelection>(control.DataContext!, "DraftModel").ProviderId);
             var filteredModels = ((IEnumerable<object>)modelPicker.ItemsSource!).ToArray();
             var filteredModel = Assert.Single(filteredModels);
             Assert.Equal("Claude Opus", ReadProperty<string>(filteredModel, "DisplayName"));
@@ -1542,12 +1543,13 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal("low", ReadProperty<string>(variantPicker.SelectedItem!, "Variant"));
 
             variantPicker.SelectedItem = variantItems[0];
-            await WaitUntilAsync(() => fakeSession.SetVariantAsyncCallCount == 1, TimeSpan.FromSeconds(2));
-
-            Assert.Null(fakeSession.LastSelectedVariant);
-            Assert.Null(fakeSession.Capabilities.CurrentVariant);
-            Assert.Null(fakeSession.Capabilities.CurrentModel!.Variant);
-            Assert.Null(control.CurrentRunTarget!.Model.Variant);
+            await WaitForLayoutAsync(2);
+            Assert.Equal(0, fakeSession.SetVariantAsyncCallCount);
+            Assert.Null(ReadProperty<OpenCodeModelSelection>(control.DataContext!, "DraftModel").Variant);
+            Assert.Equal("low", control.CurrentRunTarget!.Model.Variant);
+            control.SetDraftText("submit captured default");
+            await InvokeNonPublicTaskHandlerAsync(control, "SubmitComposerDraftAsync");
+            Assert.Null(fakeSession.LastPromptSubmission!.Model!.Variant);
             Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "OpenAI · GPT-5.5");
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "OpenAI · GPT-5.5 · Default");
 
@@ -1602,11 +1604,12 @@ public sealed partial class OpenCodeControlTests
                 .Single(item => string.Equals(ReadProperty<string?>(item, "Variant"), "low", StringComparison.Ordinal));
 
             variantPicker.SelectedItem = lowItem;
-            await WaitUntilAsync(() => string.Equals(fakeSession.LastSelectedVariant, "low", StringComparison.Ordinal), TimeSpan.FromSeconds(2));
-
-            Assert.Equal("low", fakeSession.Capabilities.CurrentVariant);
-            Assert.Equal("low", fakeSession.Capabilities.CurrentModel!.Variant);
-            Assert.Equal("low", control.CurrentRunTarget!.Model.Variant);
+            await WaitForLayoutAsync(2);
+            Assert.Equal(0, fakeSession.SetVariantAsyncCallCount);
+            Assert.Equal("low", ReadProperty<OpenCodeModelSelection>(control.DataContext!, "DraftModel").Variant);
+            control.SetDraftText("submit captured variant");
+            await InvokeNonPublicTaskHandlerAsync(control, "SubmitComposerDraftAsync");
+            Assert.Equal("low", fakeSession.LastPromptSubmission!.Model!.Variant);
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -1664,15 +1667,16 @@ public sealed partial class OpenCodeControlTests
             Assert.Same(variantItems[0], variantPicker.SelectedItem);
 
             variantPicker.SelectedItem = variantItems[1];
-            await WaitUntilAsync(() => string.Equals(fakeSession.LastSelectedVariant, "Default", StringComparison.Ordinal), TimeSpan.FromSeconds(2));
-
-            Assert.Equal("Default", fakeSession.Capabilities.CurrentVariant);
-            Assert.Equal("Default", fakeSession.Capabilities.CurrentModel!.Variant);
-            Assert.Equal("Default", control.CurrentRunTarget!.Model.Variant);
+            await WaitForLayoutAsync(2);
+            Assert.Equal(0, fakeSession.SetVariantAsyncCallCount);
+            Assert.Equal("Default", ReadProperty<OpenCodeModelSelection>(control.DataContext!, "DraftModel").Variant);
+            Assert.Null(control.CurrentRunTarget!.Model.Variant);
             Assert.Equal("OpenAI · GPT-5.5 · Default", ReadProperty<string>(control.DataContext!, "RunTargetSummary"));
 
             variantPicker.SelectedItem = variantItems[0];
-            await WaitUntilAsync(() => fakeSession.SetVariantAsyncCallCount == 2, TimeSpan.FromSeconds(2));
+            await WaitForLayoutAsync(2);
+            Assert.Equal(0, fakeSession.SetVariantAsyncCallCount);
+            Assert.Null(ReadProperty<OpenCodeModelSelection>(control.DataContext!, "DraftModel").Variant);
 
             Assert.Null(fakeSession.LastSelectedVariant);
             Assert.Null(fakeSession.Capabilities.CurrentVariant);
@@ -1736,9 +1740,10 @@ public sealed partial class OpenCodeControlTests
                 .Single(model => model.ModelId == "gpt-5.5-mini");
 
             modelPicker.SelectedItem = miniModel;
-            await WaitUntilAsync(
-                () => fakeSession.LastSelectedModel == new OpenCodeModelSelection("openai", "gpt-5.5-mini", "low"),
-                TimeSpan.FromSeconds(2));
+            await WaitForLayoutAsync(2);
+            Assert.Equal(new OpenCodeModelSelection("openai", "gpt-5.5-mini", "low"),
+                ReadProperty<OpenCodeModelSelection>(control.DataContext!, "DraftModel"));
+            Assert.Null(fakeSession.LastSelectedModel);
 
             Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && block.Text == "OpenAI · GPT-5.5 Mini · low");
 

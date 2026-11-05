@@ -326,9 +326,11 @@ public sealed partial class OpenCodeRuntimeSession
         lock (_sync)
         {
             if (_native.Permissions.GetValueOrDefault(decision.RequestId) is not { } pending || ReferenceEquals(pending, request))
+            {
                 _native.ResolvePermission(decision.RequestId, decision.Reply.ToString().ToLowerInvariant());
-            if (_native.ApprovalHistory.TryGetValue(decision.RequestId, out var history))
-                _native.ApprovalHistory[decision.RequestId] = history with { DecisionMessage = decision.Message };
+                if (_native.ApprovalHistory.TryGetValue(decision.RequestId, out var history))
+                    _native.ApprovalHistory[decision.RequestId] = history with { DecisionMessage = decision.Message };
+            }
             PublishState();
         }
         Notify();

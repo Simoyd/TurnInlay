@@ -2140,7 +2140,9 @@ Safe paragraph.
                 .ToArray();
             Assert.NotEmpty(transcriptTextContents);
             Assert.All(transcriptTextContents, panel => Assert.Equal(transcriptPadding, panel.Margin));
-            Assert.All(NamedBorders("FilePartBlock"), border =>
+            var fileCards = window.GetVisualDescendants().OfType<Button>().Where(button => button.Name == "FilePartBlock").ToArray();
+            Assert.NotEmpty(fileCards);
+            Assert.All(fileCards, border =>
             {
                 Assert.Equal(transcriptPadding, border.Padding);
                 Assert.Equal(bubbleRadius, border.CornerRadius);
@@ -3476,7 +3478,7 @@ Safe paragraph.
 
             Assert.DoesNotContain(visibleButtons, button => AutomationProperties.GetName(button) == "Open message target");
             Assert.DoesNotContain(visibleButtons, button => AutomationProperties.GetName(button) == "Open external target");
-            Assert.Contains(visibleButtons, button => AutomationProperties.GetName(button) == "Open file part");
+            Assert.Contains(visibleButtons, button => button.Name == "FilePartBlock" && AutomationProperties.GetName(button) == "README.md");
             Assert.Single(visibleButtons.Where(button => AutomationProperties.GetName(button) == "Copy message"));
 
             window.Close();
@@ -4068,7 +4070,10 @@ Safe paragraph.
     {
         await _session.Dispatch(async () =>
         {
-            var filePart = new OpenCodeFileMessagePart("C:/repo/README.md", "text/markdown", "README.md");
+            var filePart = new OpenCodeFileMessagePart("", "text/markdown", "README.md")
+            {
+                RetainedFile = new(Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("retained fixture")), "text/markdown", "README.md"),
+            };
             var toolPart = new OpenCodeToolMessagePart("call-open", "bash", OpenCodeToolStatus.Running, "Open output", "Found file", null)
             {
                 Details = new Dictionary<string, string> { ["path"] = "C:/repo/src/App.cs" },
@@ -4090,17 +4095,32 @@ Safe paragraph.
             Assert.NotNull(toolToggle);
             toolToggle!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await WaitForLayoutAsync(4);
-            foreach (var button in window.GetVisualDescendants().OfType<Button>().Where(button => button.IsVisible && (Equals(button.Content, "Open") || Equals(button.Content, "path"))).ToArray())
+            foreach (var button in window.GetVisualDescendants().OfType<Button>().Where(button => button.IsVisible && (button.Name == "FilePartBlock" || Equals(button.Content, "path"))).ToArray())
             {
                 button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
                 await WaitForLayoutAsync(4);
             }
 
-            Assert.Contains(requests, request => request.SourceSurface == "FilePart" && request.MessageId == "msg-rich" && request.DisplayContext == "README.md");
+            await WaitUntilAsync(() => requests.Any(request => request.IsHostLocalRetainedCopy), TimeSpan.FromSeconds(2));
+            var copy = Assert.Single(requests, request => request.SourceSurface == "FilePart" && request.MessageId == "msg-rich" && request.DisplayContext == "README.md");
+            Assert.True(copy.IsHostLocalRetainedCopy);
+            Assert.Equal("retained fixture", await File.ReadAllTextAsync(copy.Target));
+            await File.WriteAllTextAsync(copy.Target, "edited independent copy");
+            var fileButton = window.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "FilePartBlock" && button.IsEffectivelyVisible);
+            fileButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await WaitUntilAsync(() => requests.Count(request => request.IsHostLocalRetainedCopy) == 2, TimeSpan.FromSeconds(2));
+            var reopened = requests.Last(request => request.IsHostLocalRetainedCopy);
+            Assert.NotEqual(copy.Target, reopened.Target);
+            Assert.Equal("retained fixture", await File.ReadAllTextAsync(reopened.Target));
             Assert.Contains(requests, request => request.SourceSurface == "ToolDetail" && request.ToolCallId == "call-open" && request.MessageId == "msg-rich");
             Assert.Empty(defaultOpens);
 
             window.Close();
+            await control.ResetAsync();
+            Assert.True(File.Exists(copy.Target));
+            Assert.True(File.Exists(reopened.Target));
+            Directory.Delete(Path.GetDirectoryName(copy.Target)!, recursive: true);
+            Directory.Delete(Path.GetDirectoryName(reopened.Target)!, recursive: true);
             await fakeSession.DisposeAsync();
             return true;
         }, CancellationToken.None);

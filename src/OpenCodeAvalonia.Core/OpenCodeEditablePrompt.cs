@@ -52,7 +52,7 @@ public static class OpenCodeEditablePrompts
 
     public static OpenCodeEditablePrompt Append(OpenCodeEditablePrompt draft, OpenCodeEditablePrompt addition)
     {
-        var separator = draft.Text.Length > 0 && addition.Text.Length > 0 ? "\n" : string.Empty;
+        var separator = draft.Text.Length > 0 ? "\n\n" : string.Empty;
         var offset = draft.Text.Length + separator.Length;
         return new(draft.Text + separator + addition.Text, draft.Parts.Concat(addition.Parts.Select(part =>
             Mention(part) is { } mention ? WithMention(part, mention with { Start = mention.Start + offset, End = mention.End + offset }) : part)).ToArray());

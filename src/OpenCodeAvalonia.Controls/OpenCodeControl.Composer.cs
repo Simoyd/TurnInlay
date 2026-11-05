@@ -1578,6 +1578,7 @@ public partial class OpenCodeControl
     private async Task ExecuteSelectedRuntimeActionTransactionAsync(OpenCodeRuntimeActionKind action)
     {
         var submittedDraft = CaptureComposerDraft();
+        var lifecycle = Interlocked.Read(ref _lifecycleVersion);
         await RunOnUiThreadAsync(() =>
         {
             if (IsCompactRuntimeAction(action))
@@ -1600,6 +1601,7 @@ public partial class OpenCodeControl
         {
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
+                if (lifecycle != Interlocked.Read(ref _lifecycleVersion)) return;
                 if (IsCompactRuntimeAction(action))
                 {
                     RestoreSubmittedComposerCommandTextIfUnchanged(submittedDraft.Text, restoreVersion);
@@ -1629,6 +1631,7 @@ public partial class OpenCodeControl
     private async Task ExecuteSelectedControlBuiltinCommandTransactionAsync(ControlBuiltinCommandKind kind)
     {
         var submittedDraft = CaptureComposerDraft();
+        var lifecycle = Interlocked.Read(ref _lifecycleVersion);
         await RunOnUiThreadAsync(() =>
         {
             ClearSubmittedComposerDraft();
@@ -1642,7 +1645,11 @@ public partial class OpenCodeControl
         }
         catch
         {
-            await Dispatcher.UIThread.InvokeAsync(() => RestoreSubmittedComposerDraftIfUnchanged(submittedDraft, restoreVersion));
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (lifecycle != Interlocked.Read(ref _lifecycleVersion)) return;
+                RestoreSubmittedComposerDraftIfUnchanged(submittedDraft, restoreVersion);
+            });
             throw;
         }
     }

@@ -373,6 +373,8 @@ internal static class SnapshotTargetCatalog
             new("control-agent-picker-open", "OpenCodeControl with sanitized agent selector dropdown open.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.AgentPickerOpen), RequiresPopupProof: true),
             new("control-constrained-width", "OpenCodeControl at narrow widths with sanitized composer selectors visible.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.ConstrainedWidth)),
             new("control-mixed-transcript", "OpenCodeControl with sanitized mixed markdown/tool/transcript content.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.MixedTranscript)),
+            new("control-phase-one-light", "Typed notices and independent retained-copy card, light host theme.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.PhaseOneLight)),
+            new("control-phase-one-dark", "Typed notices and independent retained-copy card, dark host theme.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.PhaseOneDark)),
             new("control-reasoning-lines", "OpenCodeControl with sanitized collapsed, expanded, active, long, and title-free reasoning lines.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.ReasoningLines)),
             new("control-retry-failure", "Separate retry attempt rails with preserved partial content and stopped failure.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.RetryFailure)),
             new("control-retry-success", "Successful retry preserves the earlier failure without a stale pending notice.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.RetrySuccess)),
@@ -419,6 +421,8 @@ internal enum ControlFixtureKind
     RetrySuccess,
     SessionErrorLight,
     SessionErrorDark,
+    PhaseOneLight,
+    PhaseOneDark,
     BackgroundActiveLight,
     BackgroundActiveDark,
     BackgroundResultsLight,
@@ -453,6 +457,16 @@ internal sealed class ControlSnapshotScene : ISnapshotScene
 
     public async Task<PopupProof> PrepareAsync(Window window)
     {
+        if (_kind is ControlFixtureKind.PhaseOneLight or ControlFixtureKind.PhaseOneDark)
+        {
+            window.RequestedThemeVariant = _kind == ControlFixtureKind.PhaseOneDark
+                ? Avalonia.Styling.ThemeVariant.Dark : Avalonia.Styling.ThemeVariant.Light;
+            var toggle = _control.GetVisualDescendants().OfType<Button>().First(b => b.Name == "GeneratedContextToggleButton" && b.IsEffectivelyVisible);
+            toggle.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            toggle.Focus();
+            await Program.PumpRenderedFrameAsync(2);
+            return PopupProof.NotApplicable;
+        }
         if (_kind is ControlFixtureKind.SessionErrorLight or ControlFixtureKind.SessionErrorDark)
             window.RequestedThemeVariant = _kind == ControlFixtureKind.SessionErrorDark ? Avalonia.Styling.ThemeVariant.Dark : Avalonia.Styling.ThemeVariant.Light;
         if (_kind is >= ControlFixtureKind.BackgroundActiveLight)
@@ -943,6 +957,7 @@ internal sealed class SnapshotFakeSession : IOpenCodeSession, IOpenCodeAgentSess
             Messages = kind switch
             {
                 ControlFixtureKind.MixedTranscript => MixedMessages(),
+                ControlFixtureKind.PhaseOneLight or ControlFixtureKind.PhaseOneDark => PhaseOneMessages(),
                 ControlFixtureKind.ReasoningLines => ReasoningMessages(),
                 ControlFixtureKind.ToolProjection => ToolProjectionMessages(),
                 ControlFixtureKind.RetryFailure => RetryMessages(false),
@@ -961,6 +976,22 @@ internal sealed class SnapshotFakeSession : IOpenCodeSession, IOpenCodeAgentSess
         };
         session.Capabilities = RichCapabilities(kind);
         return session;
+    }
+
+    private static IReadOnlyList<OpenCodeMessage> PhaseOneMessages()
+    {
+        OpenCodeMessage Notice(string id, OpenCodeNativeNoticeKind kind, string label, string body) =>
+            new(id, OpenCodeMessageRole.System, FixtureTime, [new OpenCodeTextMessagePart(body)],
+                new(null, null) { Notice = new(kind, label) }, [], OpenCodeMessageActionAvailability.Copy);
+        return [
+            Notice("fixture-instructions", OpenCodeNativeNoticeKind.InstructionUpdate, "Instructions updated", "Complete fixture instruction text. This disclosure remains selectable and copyable without a body preview when collapsed."),
+            Notice("fixture-skill", OpenCodeNativeNoticeKind.Skill, "Skill Review", "Complete fixture skill instructions."),
+            Notice("fixture-system", OpenCodeNativeNoticeKind.Synthetic, "System message", "Inspectable internal fixture context."),
+            new("fixture-file", OpenCodeMessageRole.User, FixtureTime,
+                [new OpenCodeFileMessagePart("", "text/plain", "retained-document-with-a-long-descriptive-name.txt")
+                { RetainedFile = new(Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("Fixture retained bytes")), "text/plain", "retained-document-with-a-long-descriptive-name.txt") }],
+                new(null, null), [], OpenCodeMessageActionAvailability.Copy),
+        ];
     }
 
     private static SnapshotFakeSession BackgroundSession(ControlFixtureKind kind)

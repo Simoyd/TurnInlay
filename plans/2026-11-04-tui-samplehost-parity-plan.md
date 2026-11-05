@@ -1,9 +1,9 @@
 # TUI / SampleHost Parity — Phase One Plan
 
 Date: 2026-11-04
-Status: **READY_FOR_QA — complete first-pass foundation, with required finishing defects and proof outstanding.** The coordinator's coarse readiness review found no missing major capability. Section 12 records exact candidate/history, review evidence and required QA Starting Issues; runtime correctness and acceptance are not claimed.
+Status: **QA IN PROGRESS — not accepted.** The first-pass foundation was source-ready; section 14 records executable finishing, failures and remaining proof. Section 12 preserves the earlier source handoff and required QA Starting Issues.
 
-The compact saved-state index is [QA resume facts](#13-qa-resume-facts--2026-11-05). Sections 1-9 retain the agreed scope/design/proof obligations; section 12 retains source receipts and the specific required finishing defects. This is the sole task plan, not a separate resume plan.
+The latest execution record is [QA finishing evidence](#14-qa-finishing-evidence--2026-11-05); [QA resume facts](#13-qa-resume-facts--2026-11-05) preserves the pre-QA checkpoint. Sections 1–9 retain agreed scope/design/proof obligations; section 12 retains source receipts. This remains the sole task plan.
 
 ## 1. Purpose, Baseline And Scope
 
@@ -279,7 +279,7 @@ A complete foundation includes all affected DebugHost/host bridge/diagnostic con
 | Phase-one plan authoring | completed | Operative sections 1-9; no product edits. |
 | Final document checks and owner reconciliation | completed | Operative plan read back against user decisions and consultation evidence; whitespace/conflict/source-reference checks passed. The final task-branch commit supplies the durable plan handoff. |
 | Implementation foundation | completed (source stage) | Coordinator confirmed major capability coverage at product candidate `901effd79`; required finishing defects and all executable acceptance remain with QA. |
-| QA/tests/docs/artifact/visual finishing | pending | Executable-owning build/QA route; not preclaimed by planning. |
+| QA/tests/docs/artifact/visual finishing | in progress | Section 14 records repairs and executable evidence; full A1–A12 closure remains outstanding. |
 | Windows/interactive association and deployment proof | pending | Separate authorized operator context. |
 
 ## 11. Manual Blocker And Bypass Ledger
@@ -287,7 +287,7 @@ A complete foundation includes all affected DebugHost/host bridge/diagnostic con
 | Item | Status | Effect / disposition |
 | --- | --- | --- |
 | Product-design or human choice blocker | none | Old unmarked-grant ambiguity resolved by the explicit private-session reset choice. |
-| Build/test/current-RID artifact availability | blocked | Normal MSBuild has no restored task-worktree assets; inherited upstream typechecking lacks Bun types/config. Focused direct C# compilation uses existing SDK/package references only; no restore, install or sidecar provisioning. Exact artifact proof remains not run. |
+| Build/test/current-RID artifact availability | passed | Normal pinned NuGet restore, frozen Bun restore and canonical SidecarEnsure now work; normal solution/AXAML build passed. The initial source-stage missing-assets blockers are resolved, not bypassed. Suite/feature proof remains separately incomplete in section 14. |
 | Real-profile reset/deployment | not run | No live data inspected or changed. Later activation must disclose the authorized reset; no standalone data deletion now. |
 | Windows/managed-WSL and interactive default-app behavior | not run | Operator-owned; no WSL interop. Required before related platform/UX claims. |
 | Automatic deletion of handed-off temporary files | not applicable | Not promised by this design; there is no reliable document-close acknowledgment. Host/operator/system cleanup remains an explicit limitation, not a hidden bypass. |
@@ -435,6 +435,56 @@ Scope and exclusions are in section 1; D1-D9 are the sole adopted-decision regis
 Snapshot-copy opening is distinct from TUI-style original-URI prompt restoration. Handed-off copies have no automatic deletion deadline. Native project identity is distinct from workspace tabs. Default steer remains; queue controls, blank-Enter promotion, Stash and previews are excluded. Custom compaction pause and single-open-region behavior remain; `keep:false` changes model-visible context, not stored history. Windows/managed-WSL interactive execution remains unproved and operator-owned.
 
 No unresolved product choice or source-foundation blocker remains. The outstanding work is recorded finishing repair, executable proof and documentation, with platform/manual limits retained explicitly.
+
+## 14. QA Finishing Evidence — 2026-11-05
+
+This section supersedes the pre-QA state in section 13, without rewriting historical receipts. Exclusive QA custody started at parent `37b7979c2`, clean upstream `697fb45999`; no baseline integration was needed. Additive upstream `262811bf02e7a9cacba019b969270128dc0403d7` (tree `9a4d420b8d574e60151c90d418453932a1258ff1`) fixes fresh database creation order and reconciles native tests. Parent candidate `d7bb27dcc` records that gitlink and both pins **before** canonical SidecarEnsure. Version remains `2.2.5-avalonia.dev`; no publication, protected-root integration or cleanup occurred.
+
+### Repairs And Subtraction
+
+- All three mandatory source-visible corrections are applied: create the database file before private realpath validation on Windows too; lifecycle-gate suggestion action/builtin failure restoration; use TUI blank-line append semantics even when the added payload is attachment-only. Five typed-transform cases and the held retired-action regression pass.
+- Further ordinary corrections: native agent-switch `previous` is a scalar, not a location object (the exact artifact exposed the projection/disposal exception); stale direct approval completion must not assign old feedback to a replacement request; draft variant visibility must respect capability/toggle gates; retained-copy cards must retain the existing density resource after the Border-to-Button change; malformed persisted rich drafts/history must follow the existing recovery path.
+- Test/API reconciliation removes old `FileParts`, four-argument agent mentions, `SourcePath` and text-only shell-draft assumptions. Superseded native session-only grant/noninheritance assertions are removed or replaced by native-project assertions; ordinary native policy-inheritance coverage remains. Picker and Ctrl+T tests assert draft state and zero immediate native mutations; server-command recall and lifecycle preservation tests use current behavior.
+- Product references, sample documentation and the durable [phase-one decision](../docs/decisions/2026-11-05-tui-parity-phase-one.md) now state D1–D9 behavior, permission-reset loss, explicit-home classification and indefinite post-handoff copy lifetime. These describe the candidate, not acceptance.
+
+### Executable Evidence And Failures
+
+Raw logs are ignored under `artifacts/qa-tui-parity/`; generated images are ignored under `.ui-snapshots/phase-one/run-local/`. No source-check diagnostic DLL is treated as runtime proof.
+
+- Normal `dotnet build OpenCodeAvalonia.sln -m:1`: initial **failed** on 16 stale test callers after production C#/AXAML compiled and inherited current-RID provisioning succeeded. After reconciliation, **passed**, 0 warnings/errors (`build-second.log`). NuGet restored pinned dependencies; installed native Bun `1.4.4` matches the upstream package-manager pin. Frozen `bun install --frozen-lockfile --ignore-scripts` restored workspace dependencies without lock changes or machine installation.
+- Pinned client/protocol generation: **passed**, no further generated diff, confirming the inherited generator output against restored dependencies. Native root `bun run check`: initial **failed** on the removed server-test `experimental.inherit` field; final **passed**, 35 tasks (`upstream-check-final.log`). Core focused typecheck **passed**.
+- Native database tests: first **failed** because the assertion expected SQLite's nested trigger message rather than the intentionally redacted query error. Corrected assertion, rollback/reopen/new-override/nonprivate/project-grant fixtures **passed** 40/40 over ten repetitions. Final realistic permission-row fixtures plus distinct-home agent/skill cases **passed** 52; ordinary native permission inheritance **passed** 1. Broader focused database/migration/permission/file-access/environment/agent/skill selection **passed** 203 before the final fixture refinements. Routed server ownership/project Always **passed** 2; isolated util global/root tests **passed** 5.
+- Broader native Core/config run **failed**, 460 passed/17 failed (`native-core.log`). Three stale home fixtures were repaired and reproved. Two project-identity cases and twelve generic config-discovery cases still require isolation diagnosis: worktree-local TMPDIR places their fixtures beneath the repository's Git/config ancestors, changing their supposedly isolated discovery inputs. Do not treat a focused green subset as resolution, weaken production discovery, or use real profiles to work around this.
+- Initial canonical fast route **failed**: 34 failures (7 Runtime, 27 Controls), four existing Windows-only skips. Runtime exact reproof **passed** 15; Controls exact first reproof had five remaining failures, then those exact five **passed** after fixture and density corrections. Newly added public selected Undo/Fork, duplicate-name skill command/prompt, typed selection notice and structured persistence/recovery checks **passed** 11 (`new-coverage.log`). Final cumulative fast proof remains required.
+- Initial helper-driven all-slow: preflight/provision **passed** against native `262811bf02`; Runtime **failed** 7/68 (61 passed), Controls **passed** 21/21, whole test stage **timed out** at the unchanged 360-second watchdog before remaining projects completed. The Stop fixture still expected inbox deletion and spent its 60-second deadline; project-grant assertions were stale; two location cases exposed the scalar-previous projection defect. Corrections are applied; exact artifact reproof and a final all-slow run are required. No deadline was widened.
+- Exact affected artifact reproof then **failed**, 13 passed/1 failed, on one remaining stale Stop assertion: preserved pending rows are intentionally visible in `Messages`, not absent. After checking `PendingInput` instead, exact Stop **passed** 1/1 (`stop-exact-final.log`). The next canonical fast run **failed** only in `AllActiveSubagentPanelsPendingApprovalRequestCancelsGraceAndClosesAfterInactiveGrace`, before its test delegate entered: Avalonia headless compositor initialization reported wrong-thread access. Its 2,342 other cases passed with four existing Windows-only skips; exact unchanged rerun and cumulative confirmation remain required. Do not dismiss the recorded failure or expand product lifecycle around this harness exception.
+- Final helper-driven all-slow **passed** 89/89 (Runtime 68, Controls 21), including exact-current-RID native permissions, Stop, compaction retention/pause, restart, history and selected artifact routes; preflight/provision and the unchanged 360-second test watchdog all passed (`slow-final.log`). This closes the initial timed-out suite route, not every new A1–A12 scenario. The two failing native project-identity cases were rerun with a task-local `GIT_CEILING_DIRECTORIES` and still **failed** (`native-project-isolation.log`); native filesystem ancestry discovery is not bounded by that Git environment setting. Do not repeat that unchanged isolation attempt.
+- The headless-bootstrap failure's exact unchanged rerun **passed** 1/1 (`headless-exact.log`), and the final canonical fast confirmation **passed**, 2,343 passed/4 existing Windows-only skips/0 failed (`fast-confirmation.log`). The original pre-delegate framework initialization failure remains recorded above; no product retry, test skip, retag or deadline change was added. Build, full fast and all-slow are now green for this checkpoint, while explicit matrix omissions below and the broader native fixture failures remain unfinished QA.
+- Verified DebugHost linux-x64 executable SHA-256: `78a3d63e13ef7b69caffd7824348788a6da2f5bf3ae65e67ef3c39171713c514`, app-local `samples/OpenCodeAvalonia.DebugHost/bin/Debug/net10.0/runtimes/linux-x64/native/opencode`. Stamp identifies parent gitlink/upstream `262811bf02e7a9cacba019b969270128dc0403d7`, `2.2.5-avalonia.dev`, frozen install and baseline CLI build. This is fixture-artifact provenance, not deployment.
+- Headless phase-one snapshot generation **passed** for normal/narrow 900×700 and 360×700 under host light/dark, and all four PNGs were directly inspected. Expanded text wraps, compact skill/System message notices remain collapsed, file name trims with **Open copy**, and composer actions remain reachable. The inherited control palette remains dark under both host variants and the light-host placeholder contrast remains an inherited limitation. This scene does not prove selected-region, approval feedback or every focus/hover/disabled state; full A2 closure is not claimed.
+
+### A1–A12 Closure Still Required
+
+| ID | Current evidence and remaining closure |
+| --- | --- |
+| A1 | Typed agent/model live-vs-hydrated regressions passed; complete instruction load/update/removal, move, skill, paired-failure and selected matrix remains not run. |
+| A2 | Four real-control notice/file snapshots generated and inspected; complete selected, keyboard/focus/scroll and feedback/state matrix remains not run. |
+| A3 | Production event-routed retained text copy, edit/reopen pristine bytes and post-reset lifetime passed; MIME/malformed/cancellation/stale-source/diagnostic and host/default precedence matrix remains not run. |
+| A4 | Draft picker/Ctrl+T/null-default and captured text-submit checks passed; full held-start/send/echo and per-agent continuity matrix remains not run. |
+| A5 | Core UTF-16 edit/append and duplicate skill IDs through ordinary/command native payloads passed; full active/recall/intake/unavailable-skill matrix remains not run. |
+| A6 | Public C# selected retained Undo/Fork exact-source restoration and deselection rejection passed against the HTTP fixture; exact-current-RID selected-action proof and complete control append/host seed/Redo/missing-media/stale identity matrix remain not run. |
+| A7 | Two-pane real store with 1 MiB retained bytes/shared history, atomic failure and invalid rich-state recovery passed; live multi-pane submission/dedup/eviction/startup/partial-close matrix remains not run. |
+| A8 | Stop wire/no-deletion and exact artifact queued-inbox preservation passed; all existing compaction policy artifact cases passed. Full held steer/control plus Stop-at-pause combinations remain not run. |
+| A9 | Direct native Always/no-PATCH, routed server grants, selected-artifact sibling/child/fork reuse and ordinary host-policy inheritance passed. Complete same-Location pending/deny/moved-child matrix remains required. |
+| A10 | Isolated fresh/existing/rollback/reopen/new override/nonprivate/project-grant proof passed; full unrelated conversation/part/inbox/config preservation and alias-boundary coverage remains required. Actual Windows startup not run. |
+| A11 | Replacement-feedback leakage fixed and reproved at Runtime; child direct/routed/manager Confirm/Cancel/lifecycle UI matrix remains not run. |
+| A12 | Distinct filesystem/discovery-home agent/skill fixtures, util roots and private tool environment passed; remaining consumer classes and ancestor/alias negatives remain not run; broader native discovery fixture failures remain unresolved. |
+
+Decision candidates: **none** beyond implementations of adopted D1–D9. Human-checkpoint candidates: **none found**; remaining work is ordinary QA repair/proof, not an absent substantial mechanism. Windows/managed-WSL interactive association, real profiles, real providers/accounts and deployment are **not run**, operator-owned. No acceptance is claimed from counts or successful subsets.
+
+### Sequential QA Checkpoint / Continuation
+
+**PARTIAL / NOT DONE.** The additive parent commit containing this section durably retains the repairs, tests and documentation; it is not whole-unit QA completion. The next sequential owner must finish the unproved portions of A1–A12 above, resolve the fourteen remaining native discovery/project fixture failures with task-local filesystem isolation, and reprove affected code plus canonical suites after further edits. In particular, prioritize complete notice/file projection, held draft/target lifetimes, real multi-pane history/failed-close behavior, selected C# action-to-host seeds and direct/routed/manager feedback; existing green suites do not establish those newly requested cases. No product-design decision or missing substantial foundation was found. All launched QA commands are terminal at this checkpoint; there is no retained writer or intentional background validation owner.
 
 ## Retained Research Record
 

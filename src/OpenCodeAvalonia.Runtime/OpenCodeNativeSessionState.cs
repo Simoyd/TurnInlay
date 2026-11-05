@@ -674,7 +674,8 @@ internal sealed class OpenCodeNativeSessionState
         return new(kind.Value, label) { InstructionSources = sources, SkillId = String(message, "skill"),
             PreviousAgent = type == "agent-switched" ? String(message, "previous") : null,
             PreviousModel = type == "model-switched" ? Model(message["previous"]) : null,
-            Directory = String(message["location"], "directory"), PreviousDirectory = String(message["previous"]?["location"], "directory") };
+            Directory = type == "location-switched" ? String(message["location"], "directory") : null,
+            PreviousDirectory = type == "location-switched" ? String(message["previous"]?["location"], "directory") : null };
     }
 
     private static OpenCodeBackgroundResult? NormalizeBackgroundResult(JsonObject message, string? sessionId)

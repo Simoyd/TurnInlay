@@ -430,7 +430,7 @@ public sealed partial class ZellijSampleHostTests
             await first.FlushShellStateAutosaveForTestingAsync();
 
             var saved = await ReadShellStateAsync(statePath);
-            Assert.Equal(draft, saved.Tabs[0].Panes[0].PromptDraftText);
+            Assert.Equal(draft, saved.Tabs[0].Panes[0].PromptDraft?.Text);
             Assert.Equal(1, first.ShellStateSaveAttemptCountForTesting);
             first.Close();
 
@@ -476,7 +476,7 @@ public sealed partial class ZellijSampleHostTests
             await window.FlushShellStateAutosaveForTestingAsync();
 
             var saved = await ReadShellStateAsync(statePath);
-            Assert.Equal("draft final", saved.Tabs[0].Panes[0].PromptDraftText);
+            Assert.Equal("draft final", saved.Tabs[0].Panes[0].PromptDraft?.Text);
             Assert.Equal(1, window.ShellStateSaveAttemptCountForTesting);
             window.Close();
             return true;
@@ -496,21 +496,19 @@ public sealed partial class ZellijSampleHostTests
             window.PromptDraftPollIntervalForTesting = TimeSpan.FromHours(1);
             var pane = window.Tabs[0].Panes[0];
 
-            pane.PromptDraftText = "stale draft";
-            pane.RestoredPromptDraftText = "stale draft";
+            pane.PromptDraft = new("stale draft", []);
             pane.Control.SetDraftText(string.Empty);
             RaisePromptSubmitted(pane.Control, "submitted");
             await window.FlushShellStateAutosaveForTestingAsync();
             var cleared = await ReadShellStateAsync(statePath);
-            Assert.Null(cleared.Tabs[0].Panes[0].PromptDraftText);
+            Assert.Null(cleared.Tabs[0].Panes[0].PromptDraft);
 
-            pane.PromptDraftText = "submitted draft";
-            pane.RestoredPromptDraftText = "submitted draft";
+            pane.PromptDraft = new("submitted draft", []);
             pane.Control.SetDraftText("newer unsent draft");
             RaisePromptSubmitted(pane.Control, "submitted");
             await window.FlushShellStateAutosaveForTestingAsync();
             var preserved = await ReadShellStateAsync(statePath);
-            Assert.Equal("newer unsent draft", preserved.Tabs[0].Panes[0].PromptDraftText);
+            Assert.Equal("newer unsent draft", preserved.Tabs[0].Panes[0].PromptDraft?.Text);
             window.Close();
             return true;
         }, CancellationToken.None);
@@ -535,7 +533,7 @@ public sealed partial class ZellijSampleHostTests
             await CloseShownWindowAndDrainAsync(window);
 
             var saved = await ReadShellStateAsync(statePath);
-            Assert.Equal("close-time draft", saved.Tabs[0].Panes[0].PromptDraftText);
+            Assert.Equal("close-time draft", saved.Tabs[0].Panes[0].PromptDraft?.Text);
             return true;
         }, CancellationToken.None);
     }
@@ -592,7 +590,7 @@ public sealed partial class ZellijSampleHostTests
 
                 var saved = await ReadShellStateAsync(statePath);
                 Assert.True(saved.WorkspaceHeadersOnLeft);
-                Assert.Equal("close typed after save captured state", saved.Tabs[0].Panes[0].PromptDraftText);
+                Assert.Equal("close typed after save captured state", saved.Tabs[0].Panes[0].PromptDraft?.Text);
             }
             finally
             {
@@ -649,7 +647,7 @@ public sealed partial class ZellijSampleHostTests
 
             Assert.Empty(window.ModalMessagesForTesting);
             Assert.True(File.Exists(statePath));
-            Assert.Null(window.Tabs[0].Panes[0].PromptDraftText);
+            Assert.Null(window.Tabs[0].Panes[0].PromptDraft);
             Assert.Equal(string.Empty, window.Tabs[0].Panes[0].Control.GetDraftText());
 
             window.Close();

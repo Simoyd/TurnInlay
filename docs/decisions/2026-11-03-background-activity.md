@@ -3,6 +3,8 @@
 Date: 2026-11-03
 Status: accepted locally on 2026-11-04; implementation, Linux/current-RID proof and targeted independent verification complete.
 
+Supersession note: phase-one D7/D8 in [the later decision](2026-11-05-tui-parity-phase-one.md) replace only B3's session-local/noninheritance grant policy with native project Always and the authorized private reset. Exact invocation/request ownership remains binding. The receipts below validate the older candidate, not phase-one QA.
+
 ## Decisions for Review
 
 - **B1 (used): Native ownership, unchanged scheduling.** The existing native Job and inbox lifecycles own running work and pending results. A body-free experimental session background read model plus native change events makes active work discoverable after parent completion, compaction and reattachment. No second queue, polling scheduler, auto-approval or external-process discovery is added. Results retain native STEER/next-safe-boundary delivery and the compaction pause; “Queued” means not consumed, not waiting for the entire turn to end.

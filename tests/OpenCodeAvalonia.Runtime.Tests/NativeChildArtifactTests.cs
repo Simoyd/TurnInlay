@@ -198,12 +198,12 @@ public sealed partial class NativeArtifactTests
                 await attachedChild.InitializeAsync(deadline.Token);
                 Assert.Equal(reply, Assert.Single(attachedChild.ApprovalHistory).Reply);
                 if (reply == OpenCodeApprovalReply.Always)
-                    await AssertGrantDoesNotInheritAsync(client, attachedChild.SessionId, "shell", "printf native-child-permission", deadline.Token);
+                    await AssertNativeProjectGrantAsync(client, attachedChild.SessionId, "shell", "printf native-child-permission", deadline.Token);
             }
             var parentInfo = (await client.GetFromJsonAsync<JsonObject>($"/api/session/{session.SessionId}", deadline.Token))!["data"]!;
             Assert.DoesNotContain(parentInfo["permissions"]?.AsArray() ?? [], rule => rule?["effect"]?.ToString() == "allow" && rule?["action"]?.ToString() == "shell");
             var childInfo = (await client.GetFromJsonAsync<JsonObject>($"/api/session/{pending.SessionId}", deadline.Token))!["data"]!;
-            Assert.Equal(reply == OpenCodeApprovalReply.Always, (childInfo["permissions"]?.AsArray() ?? []).Any(rule => rule?["effect"]?.ToString() == "allow" && rule?["action"]?.ToString() == "shell"));
+            Assert.DoesNotContain(childInfo["permissions"]?.AsArray() ?? [], rule => rule?["effect"]?.ToString() == "allow" && rule?["action"]?.ToString() == "shell");
         }
         finally { Directory.Delete(root, true); }
     }

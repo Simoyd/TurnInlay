@@ -2397,7 +2397,9 @@ var value = {index};
     {
         var method = target.GetType().GetMethod(methodName, BindingFlags.Instance | BindingFlags.NonPublic);
         Assert.NotNull(method);
-        return Assert.IsAssignableFrom<Task>(method!.Invoke(target, arguments));
+        var parameters = method!.GetParameters();
+        var supplied = arguments.Concat(parameters.Skip(arguments.Length).Select(parameter => parameter.DefaultValue)).ToArray();
+        return Assert.IsAssignableFrom<Task>(method.Invoke(target, supplied));
     }
 
     private static List<OpenCodeExternalOpenRequest> CaptureDefaultExternalOpens(OpenCodeControl control)

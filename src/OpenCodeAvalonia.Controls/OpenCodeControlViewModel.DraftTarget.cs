@@ -5,6 +5,7 @@ namespace OpenCodeAvalonia.Controls;
 internal sealed partial class OpenCodeControlViewModel
 {
     private bool _draftTargetDirty;
+    private bool _allowVariantPicker;
     private readonly Dictionary<string, OpenCodeModelSelection?> _agentDraftModels = new(StringComparer.Ordinal);
     public OpenCodeModelSelection? DraftModel { get; private set; }
     public string? DraftAgent { get; private set; }
@@ -67,6 +68,6 @@ internal sealed partial class OpenCodeControlViewModel
         SelectedModel = AvailableModels.FirstOrDefault(model => model.ProviderId == DraftModel?.ProviderId && model.ModelId == DraftModel?.ModelId);
         SyncVariants(SelectedModel?.Variants ?? [], DraftModel?.Variant);
         SelectedAgent = AvailablePrimaryAgents.FirstOrDefault(agent => agent.Name == DraftAgent);
-        ShowVariantPicker = SelectedModel?.Variants.Count > 0;
+        ShowVariantPicker = _allowVariantPicker && SelectedModel?.Variants.Count > 0;
     }
 }

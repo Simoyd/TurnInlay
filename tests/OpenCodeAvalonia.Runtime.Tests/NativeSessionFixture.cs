@@ -49,6 +49,7 @@ internal sealed class NativeSessionFixture : HttpMessageHandler
                 "/api/model/default" => new JsonObject { ["location"] = location, ["data"] = NativeWire.Json("""{"providerID":"fixture","id":"model","modelID":"model","name":"Model","enabled":true,"variants":[],"capabilities":{"tools":true,"input":["text"],"output":["text"]},"time":{"released":0},"cost":[],"status":"active","limit":{"context":64000,"output":4096}}""") },
                 "/api/agent" => new JsonObject { ["location"] = location, ["data"] = new JsonArray(NativeWire.Json("""{"id":"build","name":"build","mode":"primary","description":"Fixture","hidden":false,"permissions":[],"request":{"settings":{},"headers":{},"body":{}}}""")) },
                 "/api/command" => new JsonObject { ["location"] = location, ["data"] = new JsonArray() },
+                "/api/skill" => new JsonObject { ["location"] = location, ["data"] = new JsonArray() },
                 "/api/fs/find" => new JsonObject { ["location"] = location, ["data"] = new JsonArray() },
                 "/api/session/active" => new JsonObject { ["data"] = new JsonObject() },
                 "/api/session/ses_fixture" when request.Method == HttpMethod.Get => new JsonObject { ["data"] = Transcript["session"]!.DeepClone() },

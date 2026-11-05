@@ -1320,7 +1320,8 @@ public sealed partial class OpenCodeControlTests
             agentPicker.SelectedItem = planAgent;
             await WaitForLayoutAsync(4);
 
-            Assert.Equal("plan", fakeSession.LastSelectedAgent);
+            Assert.Null(fakeSession.LastSelectedAgent);
+            Assert.Equal("plan", ReadProperty<string>(control.DataContext!, "DraftAgent"));
             var agentPoint = agentPicker.TranslatePoint(new Point(0, 0), control);
             var runTargetPoint = runTargetButton.TranslatePoint(new Point(0, 0), control);
             var cancelButton = control.FindControl<Button>("CancelButton");
@@ -1544,13 +1545,18 @@ public sealed partial class OpenCodeControlTests
             Assert.StartsWith("@src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml.cs", composer.Text, StringComparison.Ordinal);
 
             composer.Text = $"Ask @explore to inspect {composer.Text}";
+            // Literal prose is not an identity selection. Capture the agent through the typed editor contract.
+            control.SetDraft(control.GetDraft() with
+            {
+                Parts = control.GetDraft().Parts.Append(new OpenCodePromptAgentMentionPart("explore", new("@explore", 4, 12))).ToArray(),
+            });
             composer.CaretIndex = composer.Text.Length;
             InvokeNonPublicHandler(control, "OnComposerKeyDown", composer, CreateEnterKeyArgs(KeyModifiers.None));
             await WaitForLayoutAsync(4);
 
             Assert.NotNull(fakeSession.LastPromptSubmission);
             Assert.Contains(fakeSession.LastPromptSubmission!.Parts, part => part is OpenCodePromptAgentMentionPart agent && agent.AgentName == "explore");
-            Assert.Contains(fakeSession.LastPromptSubmission.Parts, part => part is OpenCodePromptFilePart file && file.SourcePath == "src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml.cs");
+            Assert.Contains(fakeSession.LastPromptSubmission.Parts, part => part is OpenCodePromptFilePart file && file.Url == "file:///src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml.cs");
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -1649,6 +1655,45 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal(string.Empty, composer.Text);
 
             window.Close();
+            await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task FailedSuggestionActionCannotRestoreDraftAfterOwnerRetirement()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var fakeSession = FakeSession.CreateRich();
+            fakeSession.Capabilities = fakeSession.Capabilities with
+            {
+                SupportsRuntimeActions = true,
+                RuntimeActions = [new OpenCodeRuntimeActionOption(OpenCodeRuntimeActionKind.Compact, "Compact")],
+            };
+            fakeSession.RuntimeActionRelease = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            fakeSession.RuntimeActionException = new InvalidOperationException("held action failed");
+            var control = new OpenCodeControl { Session = fakeSession };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            window.Show();
+            await WaitForLayoutAsync(4);
+            control.SetDraftText("/compact");
+            var transaction = InvokeNonPublicTaskHandlerAsync(control,
+                "ExecuteSelectedRuntimeActionTransactionAsync", OpenCodeRuntimeActionKind.Compact);
+            await WaitUntilAsync(() => fakeSession.RuntimeActionCallCount == 1, TimeSpan.FromSeconds(2));
+            Assert.Equal(string.Empty, control.GetDraftText());
+
+            var replacement = FakeSession.CreateRich();
+            await control.ResetAsync();
+            control.Session = replacement;
+            await WaitForLayoutAsync(4);
+            fakeSession.RuntimeActionRelease.SetResult(true);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => transaction);
+            Assert.Equal(string.Empty, control.GetDraftText());
+
+            window.Close();
+            await control.ResetAsync();
+            await replacement.DisposeAsync();
             await fakeSession.DisposeAsync();
             return true;
         }, CancellationToken.None);
@@ -2666,8 +2711,8 @@ public sealed partial class OpenCodeControlTests
             await WaitUntilAsync(() => fakeSession.LastCommandInvocation is not null, TimeSpan.FromSeconds(2));
 
             var commandInvocation = Assert.IsType<OpenCodeCommandInvocation>(fakeSession.LastCommandInvocation);
-            Assert.Contains(commandInvocation.FileParts, part => part.SourcePath == "src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml.cs");
-            Assert.Contains(commandInvocation.FileParts, part => part.Url.StartsWith("data:image/png", StringComparison.Ordinal));
+            Assert.Contains(commandInvocation.Parts, part => part is OpenCodePromptFilePart file && file.Url == "file:///src/OpenCodeAvalonia.Controls/OpenCodeControl.axaml.cs");
+            Assert.Contains(commandInvocation.Parts, part => part is OpenCodePromptFilePart file && file.Url.StartsWith("data:image/png", StringComparison.Ordinal));
             await WaitUntilAsync(() => string.Equals(composer.Text, string.Empty, StringComparison.Ordinal), TimeSpan.FromSeconds(2));
             await WaitUntilAsync(() => !control.FindControl<ItemsControl>("ComposerAttachmentItems")!.IsVisible, TimeSpan.FromSeconds(2));
 
@@ -2955,7 +3000,7 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
-    public async Task ComposerHistorySkipsExecutedRuntimeSlashCommands()
+    public async Task ComposerHistoryRetainsSubmittedServerCommands()
     {
         await _session.Dispatch(async () =>
         {
@@ -2979,7 +3024,7 @@ public sealed partial class OpenCodeControlTests
             Assert.Equal(string.Empty, composer.Text);
 
             await PressComposerKeyAsync(window, Key.Up);
-            Assert.Equal(string.Empty, composer.Text);
+            Assert.Equal("/review branch", composer.Text);
 
             composer.Text = "normal prompt";
             composer.CaretIndex = composer.Text.Length;
@@ -2998,7 +3043,7 @@ public sealed partial class OpenCodeControlTests
     }
 
     [Fact]
-    public async Task FirstAutomaticComposerRuntimeCommandDoesNotEnterPromptHistory()
+    public async Task FirstAutomaticComposerRuntimeCommandEntersPromptHistory()
     {
         await _session.Dispatch(async () =>
         {
@@ -3040,7 +3085,7 @@ public sealed partial class OpenCodeControlTests
 
             composer.CaretIndex = 0;
             await PressComposerKeyAsync(window, Key.Up);
-            Assert.Equal(string.Empty, composer.Text);
+            Assert.Equal("/review branch", composer.Text);
 
             window.Close();
             await control.ResetAsync();
@@ -3997,14 +4042,14 @@ public sealed partial class OpenCodeControlTests
             await control.ExecuteRuntimeActionAsync(OpenCodeRuntimeActionKind.Share);
             await WaitForLayoutAsync(4);
 
-            var cancel = window.GetVisualDescendants().OfType<Button>().FirstOrDefault(button => button.IsVisible && Equals(button.Content, "Cancel"));
+            var cancel = window.GetVisualDescendants().OfType<Button>().FirstOrDefault(button => button.IsEffectivelyVisible && AutomationProperties.GetName(button) == "Cancel share");
             Assert.NotNull(cancel);
             cancel!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await WaitForLayoutAsync(4);
 
             Assert.Null(fakeSession.LastRuntimeAction);
             Assert.Equal(0, externalOpenRequests);
-            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), block => block.IsVisible && string.Equals(block.Text, "Share was cancelled before publishing.", StringComparison.Ordinal));
+            Assert.Equal("Share was cancelled before publishing.", ReadProperty<string>(control.DataContext!, "ShareNoticeText"));
 
             window.Close();
             await fakeSession.DisposeAsync();
@@ -4191,7 +4236,7 @@ public sealed partial class OpenCodeControlTests
             Assert.True(attachmentItems!.IsVisible);
             Assert.Single((IEnumerable<object>)attachmentItems.ItemsSource!);
             Assert.Equal(1, fakeSession.ActiveRunSubmitAsyncCallCount);
-            Assert.Equal(attachment, Assert.Single(fakeSession.LastActiveRunPromptSubmission!.Attachments));
+            Assert.Equal(OpenCodeEditablePrompts.File(attachment), Assert.Single(fakeSession.LastActiveRunPromptSubmission!.Parts));
 
             fakeSession.SubmitException = null;
             fakeSession.Capabilities = fakeSession.Capabilities with { SupportsActiveRunPromptFollowUp = false };
@@ -4363,7 +4408,7 @@ public sealed partial class OpenCodeControlTests
                 Parts = new OpenCodePromptPart[]
                 {
                     new OpenCodePromptTextPart("Use "),
-                    new OpenCodePromptAgentMentionPart("explore", "@explore", 4, 12),
+                    new OpenCodePromptAgentMentionPart("explore", new("@explore", 4, 12)),
                 },
             };
 
@@ -4399,10 +4444,10 @@ public sealed partial class OpenCodeControlTests
 
             await PressComposerKeyAsync(window, Key.T, KeyModifiers.Control);
 
-            await WaitUntilAsync(() => string.Equals(fakeSession.LastSelectedVariant, "balanced", StringComparison.Ordinal), TimeSpan.FromSeconds(2));
-            Assert.Equal(1, fakeSession.SetVariantAsyncCallCount);
-            Assert.Equal("balanced", fakeSession.Capabilities.CurrentVariant);
-            Assert.Equal("balanced", control.CurrentRunTarget!.Model.Variant);
+            Assert.Equal("balanced", ReadProperty<OpenCodeModelSelection>(control.DataContext!, "DraftModel").Variant);
+            Assert.Equal(0, fakeSession.SetVariantAsyncCallCount);
+            Assert.Null(fakeSession.Capabilities.CurrentVariant);
+            Assert.Null(control.CurrentRunTarget!.Model.Variant);
             Assert.True(composer.IsFocused);
 
             window.Close();
@@ -4431,10 +4476,10 @@ public sealed partial class OpenCodeControlTests
 
             await PressComposerKeyAsync(window, Key.T, KeyModifiers.Control);
 
-            await WaitUntilAsync(() => fakeSession.SetVariantAsyncCallCount == 1, TimeSpan.FromSeconds(2));
-            Assert.Null(fakeSession.LastSelectedVariant);
-            Assert.Null(fakeSession.Capabilities.CurrentVariant);
-            Assert.Null(control.CurrentRunTarget!.Model.Variant);
+            Assert.Null(ReadProperty<OpenCodeModelSelection>(control.DataContext!, "DraftModel").Variant);
+            Assert.Equal(0, fakeSession.SetVariantAsyncCallCount);
+            Assert.Equal("deep", fakeSession.Capabilities.CurrentVariant);
+            Assert.Equal("deep", control.CurrentRunTarget!.Model.Variant);
             Assert.True(composer.IsFocused);
 
             window.Close();
@@ -4626,10 +4671,10 @@ public sealed partial class OpenCodeControlTests
 
             await PressComposerKeyAsync(window, Key.T, KeyModifiers.Control);
 
-            await WaitUntilAsync(() => string.Equals(fakeSession.LastSelectedVariant, "Default", StringComparison.Ordinal), TimeSpan.FromSeconds(2));
-            Assert.Equal(1, fakeSession.SetVariantAsyncCallCount);
-            Assert.Equal("Default", fakeSession.Capabilities.CurrentVariant);
-            Assert.Equal("Default", control.CurrentRunTarget!.Model.Variant);
+            Assert.Equal("Default", ReadProperty<OpenCodeModelSelection>(control.DataContext!, "DraftModel").Variant);
+            Assert.Equal(0, fakeSession.SetVariantAsyncCallCount);
+            Assert.Null(fakeSession.Capabilities.CurrentVariant);
+            Assert.Null(control.CurrentRunTarget!.Model.Variant);
             Assert.True(composer.IsFocused);
 
             window.Close();
@@ -4897,6 +4942,9 @@ public sealed partial class OpenCodeControlTests
         {
             SupportsVariantSelection = supportsVariantSelection,
             AvailableVariants = availableVariants,
+            AvailableModels = session.Capabilities.AvailableModels.Select(model =>
+                model.ProviderId == currentModel?.ProviderId && model.ModelId == currentModel?.ModelId
+                    ? model with { Variants = availableVariants } : model).ToArray(),
             CurrentVariant = currentVariant,
             CurrentModel = currentModel is null
                 ? null

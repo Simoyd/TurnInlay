@@ -1804,7 +1804,7 @@ public sealed partial class OpenCodeControlTests
             Assert.Empty((IEnumerable<object>)toolItems.ItemsSource!);
             Assert.False(approvalCard!.IsVisible);
             Assert.Equal("Not started", status!.Text);
-            Assert.Equal(string.Empty, composer!.Text);
+            Assert.Equal("draft text", composer!.Text);
             Assert.True(overlay!.IsVisible);
             Assert.True(powerIcon!.IsVisible);
             Assert.True(chromeRoot!.IsEnabled);
@@ -1882,7 +1882,7 @@ public sealed partial class OpenCodeControlTests
             Assert.NotNull(transcript!.ItemsSource);
             Assert.Empty((IEnumerable<object>)transcript.ItemsSource!);
             Assert.Equal("Not started", status!.Text);
-            Assert.Equal(string.Empty, composer!.Text);
+            Assert.Equal("draft text", composer!.Text);
             Assert.True(overlay!.IsVisible);
             AssertTranscriptInteractionStateReset(control);
             Assert.Equal(0, scrollViewer.Offset.Y);

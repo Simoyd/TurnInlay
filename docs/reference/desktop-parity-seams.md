@@ -12,7 +12,7 @@ OpenCode Desktop and OpenCodeAvalonia consume native runtime HTTP/SSE. Desktop's
 | Event delivery | Manager-owned `/api/event`, exact location/session routing and native sequence-bearing reconciliation. |
 | Session lifecycle | Native `/api/session`, lazy create, exact attach/catalog/child facts, `/new` selection reset and host-owned navigation. |
 | Prompt/follow-up/Stop | Durable native inbox admission with preallocated IDs, steer/queue, interrupt and pending-item cancellation. |
-| Approvals/questions | Native permissions and Forms behind normalized UI/host bridge; session-local Always and exact routed-child guards. |
+| Approvals/questions | Native permissions and Forms behind normalized UI/host bridge; native project Always and exact routed-child guards. The phase-one candidate adds child rejection feedback and the authorized one-time private session-override reset; see the control contract and active QA ledger. |
 | Tools | Native tool facts normalized into existing Core presentation; visibility, not host tool override. |
 | Compaction/history | Native compact admission and generic canonical transcript read model; one selected historical region, no duplicate body store. |
 | Retry | Native producer history/budget/disposition; current UI presents facts, not a separate retry policy. |

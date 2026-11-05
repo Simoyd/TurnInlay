@@ -266,7 +266,7 @@ public sealed class NativeLifecycleActionTests
         await using var session = fixture.Session();
         await session.InitializeAsync();
         var requests = fixture.Requests.Count;
-        await Assert.ThrowsAsync<ArgumentException>(() => session.ExecuteRuntimeActionAsync(new OpenCodeRuntimeActionInvocation(action) { SourceMessageId = "msg_foreign" }));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => session.ExecuteRuntimeActionAsync(new OpenCodeRuntimeActionInvocation(action) { SourceMessageId = "msg_foreign" }));
         Assert.Equal(requests, fixture.Requests.Count);
     }
 

@@ -102,7 +102,7 @@ public sealed class NativeSessionTests
     }
 
     [Fact]
-    public async Task NativeStopInterruptsWithoutResumeThenCancelsEveryPendingInboxItem()
+    public async Task NativeStopResumesEligibleWorkWithoutReadingOrDeletingInbox()
     {
         using var fixture = new NativeSessionFixture();
         fixture.Inbox.Add(NativeWire.Json("""{"id":"msg_one","sessionID":"ses_fixture","type":"user","delivery":"queue","payload":{"text":"one"},"time":{"created":1}}"""));
@@ -111,9 +111,9 @@ public sealed class NativeSessionTests
         await session.InitializeAsync();
         await session.CancelAsync();
         var calls = fixture.Requests.Where(r => r.Path.Contains("/interrupt") || r.Path.Contains("/inbox")).ToArray();
-        Assert.Equal(new[] { "POST", "GET", "DELETE", "DELETE" }, calls.Select(r => r.Method));
-        Assert.Equal("?resume=false", calls[0].Query);
-        Assert.Equal(new[] { "/api/session/ses_fixture/inbox/msg_one", "/api/session/ses_fixture/inbox/msg_two" }, calls.Skip(2).Select(r => r.Path));
+        Assert.Equal("POST", Assert.Single(calls).Method);
+        Assert.Equal("?resume=true", calls[0].Query);
+        Assert.Equal(2, fixture.Inbox.Count);
     }
 
     [Fact]

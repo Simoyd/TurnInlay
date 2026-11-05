@@ -11,8 +11,8 @@ public sealed class NativeDirectInteractionTests
     [Theory]
     [InlineData(OpenCodeApprovalReply.Once, "once", OpenCodeApprovalRecordStatus.AllowedOnce)]
     [InlineData(OpenCodeApprovalReply.Reject, "reject", OpenCodeApprovalRecordStatus.Rejected)]
-    [InlineData(OpenCodeApprovalReply.Always, "once", OpenCodeApprovalRecordStatus.AlwaysAllowed)]
-    public async Task PublicPermissionRepliesAreSingleUseAndAlwaysIsSessionScoped(OpenCodeApprovalReply reply, string wire, OpenCodeApprovalRecordStatus status)
+    [InlineData(OpenCodeApprovalReply.Always, "always", OpenCodeApprovalRecordStatus.AlwaysAllowed)]
+    public async Task PublicPermissionRepliesAreSingleUseAndAlwaysUsesNativeProjectScope(OpenCodeApprovalReply reply, string wire, OpenCodeApprovalRecordStatus status)
     {
         using var fixture = new NativeSessionFixture();
         fixture.Permissions.Add(Permission());
@@ -24,14 +24,7 @@ public sealed class NativeDirectInteractionTests
         var sent = Assert.Single(fixture.Requests, r => r.Path.EndsWith("/reply"));
         Assert.Equal(wire, sent.Body!["decision"]!.GetValue<string>());
         var rules = fixture.Requests.Where(r => r.Body?["permissions"] is not null).ToArray();
-        if (reply == OpenCodeApprovalReply.Always)
-        {
-            var patch = Assert.Single(rules);
-            Assert.Equal("/api/session/ses_fixture", patch.Path);
-            Assert.Equal("PATCH", patch.Method);
-            Assert.True(JsonNode.DeepEquals(NativeWire.Json("""{"action":"shell","resource":"git *","effect":"allow","experimental":{"inherit":false}}"""), patch.Body!["permissions"]![0]));
-        }
-        else Assert.Empty(rules);
+        Assert.Empty(rules);
         Assert.DoesNotContain(fixture.Requests, r => r.Path == "/api/permission");
         var count = fixture.Requests.Count;
         await Assert.ThrowsAsync<InvalidOperationException>(() => session.RespondToApprovalAsync(new("per_fixture", reply)));
@@ -101,7 +94,7 @@ public sealed class NativeDirectInteractionTests
     }
 
     [Fact]
-    public async Task PermissionReplacementDuringAlwaysPatchRejectsReplyAndKeepsPendingHistory()
+    public async Task PermissionReplacementDuringAlwaysReplyKeepsPendingHistory()
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var fixture = new NativeSessionFixture();
@@ -110,7 +103,7 @@ public sealed class NativeDirectInteractionTests
         await session.InitializeAsync(deadline.Token);
         fixture.Override = async (path, body) =>
         {
-            if (body?["permissions"] is null) return null;
+            if (!path.EndsWith("/reply")) return null;
             var replacement = Permission(); replacement["resources"] = new JsonArray("replacement resource");
             await NativeArtifactTests.UntilAsync(session, () => session.PendingApproval?.Patterns.Contains("replacement resource") == true, () =>
             {
@@ -118,10 +111,11 @@ public sealed class NativeDirectInteractionTests
             }, deadline.Token);
             return null;
         };
-        await Assert.ThrowsAsync<InvalidOperationException>(() => session.RespondToApprovalAsync(new("per_fixture", OpenCodeApprovalReply.Always), deadline.Token));
-        Assert.DoesNotContain(fixture.Requests, request => request.Path.EndsWith("/reply"));
+        await session.RespondToApprovalAsync(new("per_fixture", OpenCodeApprovalReply.Always) { Message = "old feedback" }, deadline.Token);
+        Assert.Single(fixture.Requests, request => request.Path.EndsWith("/reply"));
         Assert.Contains("replacement resource", session.PendingApproval!.Patterns);
         Assert.Equal(OpenCodeApprovalRecordStatus.Pending, Assert.Single(session.ApprovalHistory).Status);
+        Assert.Null(Assert.Single(session.ApprovalHistory).DecisionMessage);
     }
 
     [Fact]

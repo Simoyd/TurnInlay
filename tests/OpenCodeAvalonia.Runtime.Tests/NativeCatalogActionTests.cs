@@ -8,6 +8,40 @@ public sealed class NativeCatalogActionTests
     private static JsonObject Located(JsonNode? data) => new() { ["location"] = new JsonObject { ["directory"] = NativeWire.Directory }, ["data"] = data };
     private static JsonObject Model(string id = "variant-model", bool enabled = true) => NativeWire.Json($$$"""{"providerID":"fixture","id":"{{{id}}}","modelID":"{{{id}}}","name":"Variant model","enabled":{{{enabled.ToString().ToLowerInvariant()}}},"variants":[{"id":"deep","settings":{"private":"PRIVATE_MODEL"},"headers":{"secret":"PRIVATE_HEADER"},"body":{"private":"PRIVATE_BODY"}}],"capabilities":{"tools":true,"input":["text"],"output":["text","reasoning"]},"time":{"released":0},"cost":[],"status":"active","limit":{"context":0,"output":0}}""");
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DuplicateSkillNamesKeepExactIdsUnicodeRangesAndCapturedFilesOnPromptAndCommand(bool command)
+    {
+        using var fixture = new NativeSessionFixture();
+        fixture.Override = (path, body) => Task.FromResult<JsonNode?>(path switch
+        {
+            "/api/skill" => Located(new JsonArray(NativeWire.Json("""{"id":"one","name":"same"}"""), NativeWire.Json("""{"id":"two","name":"same"}"""))),
+            "/api/command" => Located(new JsonArray(NativeWire.Json("""{"name":"review","description":"Fixture"}"""))),
+            "/api/session/ses_fixture/prompt" => new JsonObject { ["data"] = new JsonObject { ["id"] = body!["id"]!.DeepClone(), ["sessionID"] = NativeWire.Session,
+                ["type"] = "user", ["delivery"] = body["delivery"]!.DeepClone(), ["payload"] = new JsonObject { ["text"] = body["text"]!.DeepClone() }, ["time"] = new JsonObject { ["created"] = 1 } } },
+            _ => null,
+        });
+        await using var session = fixture.Session();
+        await session.InitializeAsync();
+        Assert.Equal(new[] { "one", "two" }, session.Capabilities.AvailableSkills.Select(skill => skill.Id));
+        var draft = new OpenCodeEditablePrompt("😀 @same @same", [
+            new OpenCodePromptSkillPart("one", new("@same", 3, 8)), new OpenCodePromptSkillPart("two", new("@same", 9, 14)),
+            new OpenCodePromptAgentMentionPart("build"),
+            new OpenCodePromptFilePart("data:text/plain;base64,Y2FwdHVyZWQ=", "text/plain", "capture.txt")
+            { SourceUri = "file:///fixture/original.txt", Description = "Captured fixture", Mention = new("😀", 0, 2) },
+        ]);
+        if (command) await session.ExecuteCommandAsync(new("review", draft.Text) { Parts = draft.Parts });
+        else await session.SubmitAsync(new OpenCodePromptSubmission(draft.Text, []) { Parts = draft.Parts });
+        var sent = Assert.Single(fixture.Requests, request => request.Method == "POST" && request.Path.EndsWith(command ? "/command" : "/prompt")).Body!;
+        Assert.Equal(draft.Text, sent["text"]!.GetValue<string>());
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""[{"id":"one","mention":{"text":"@same","start":3,"end":8}},{"id":"two","mention":{"text":"@same","start":9,"end":14}}]"""), sent["skills"]));
+        Assert.Equal("build", sent["agents"]![0]!["name"]!.GetValue<string>());
+        Assert.Equal("data:text/plain;base64,Y2FwdHVyZWQ=", sent["files"]![0]!["uri"]!.GetValue<string>());
+        Assert.Equal("file:///fixture/original.txt", sent["files"]![0]!["source"]!["uri"]!.GetValue<string>());
+        Assert.Equal(2, sent["files"]![0]!["mention"]!["end"]!.GetValue<int>());
+    }
+
     [Fact]
     public async Task CatalogVariantsEnabledDefaultAndUnknownLimitsKeepOnlyDisplayFacts()
     {
@@ -98,7 +132,7 @@ public sealed class NativeCatalogActionTests
         Assert.Contains("query=test%20%26&limit=7&type=file", Assert.Single(fixture.Requests, r => r.Path == "/api/fs/find").Query);
         await session.SubmitAsync(new OpenCodePromptSubmission("@build fixture", []) { Parts = [
             new OpenCodePromptTextPart("@build fixture"), new OpenCodePromptFilePart("data:text/plain;base64,Zml4dHVyZQ==", "text/plain", "fixture.txt"),
-            new OpenCodePromptAgentMentionPart("build", "@build", 0, 6)] });
+            new OpenCodePromptAgentMentionPart("build", new("@build", 0, 6))] });
         var prompt = Assert.Single(fixture.Requests, r => r.Path.EndsWith("/prompt")).Body!;
         Assert.True(JsonNode.DeepEquals(NativeWire.Json("""{"uri":"data:text/plain;base64,Zml4dHVyZQ==","name":"fixture.txt"}"""), prompt["files"]![0]));
         Assert.True(JsonNode.DeepEquals(NativeWire.Json("""{"name":"build","mention":{"start":0,"end":6,"text":"@build"}}"""), prompt["agents"]![0]));

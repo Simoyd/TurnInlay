@@ -64,8 +64,8 @@ public sealed partial class OpenCodeControlTests
                 button.CommandParameter = child;
                 var toolToggle = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "ToolDetailToggleButton" && b.IsEffectivelyVisible);
                 var tool = Assert.IsType<OpenCodeToolDetailViewItem>(toolToggle.CommandParameter);
-                Assert.False(tool.HasExternalTargets);
-                Assert.False(tool.CanCopyOutput);
+                Assert.True(tool.HasExternalTargets);
+                Assert.True(tool.CanCopyOutput);
                 Assert.False(tool.CanOpenChildSession);
                 var parameter = toolToggle.CommandParameter;
                 toolToggle.CommandParameter = child;
@@ -81,7 +81,7 @@ public sealed partial class OpenCodeControlTests
                 await WaitForLayoutAsync(4);
                 Assert.Equal(child, ResultButton().CommandParameter);
                 Assert.Single(navigation);
-                Assert.Equal(0, externalOpens);
+                Assert.Equal(1, externalOpens); // Ordinary links are available in selected history; child mutation is not.
                 Assert.Equal(0, session.SubmitAsyncCallCount);
                 Assert.Equal(0, session.ActiveRunSubmitAsyncCallCount);
                 Assert.Equal(0, session.RetryLastTurnAsyncCallCount);

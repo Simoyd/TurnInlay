@@ -211,6 +211,8 @@ internal static class ZellijSampleShellStateStore
             || state.SchemaVersion != ZellijSampleShellState.CurrentSchemaVersion
             || state.Tabs is null
             || state.Tabs.Count == 0
+            || state.PromptHistory is null
+            || state.PromptHistory.Any(draft => !IsValidPrompt(draft))
             || string.IsNullOrWhiteSpace(state.ActiveTabId))
         {
             return false;
@@ -236,6 +238,7 @@ internal static class ZellijSampleShellStateStore
             {
                 if (string.IsNullOrWhiteSpace(pane.Id)
                     || string.IsNullOrWhiteSpace(pane.Title)
+                    || pane.PromptDraft is not null && !IsValidPrompt(pane.PromptDraft)
                     || !paneIds.Add(pane.Id)
                     || !tabPaneIds.Add(pane.Id))
                 {
@@ -255,6 +258,27 @@ internal static class ZellijSampleShellStateStore
         }
 
         return tabIds.Contains(state.ActiveTabId);
+    }
+
+    private static bool IsValidPrompt(OpenCodeEditablePrompt? draft)
+    {
+        if (draft?.Text is null || draft.Parts is null) return false;
+        foreach (var part in draft.Parts)
+        {
+            if (part is null) return false;
+            if (OpenCodeEditablePrompts.Mention(part) is { } mention
+                && (mention.Text is null || mention.Start < 0 || mention.End < mention.Start || mention.End > draft.Text.Length))
+                return false;
+            if (part switch
+                {
+                    OpenCodePromptFilePart file => string.IsNullOrWhiteSpace(file.Url) || string.IsNullOrWhiteSpace(file.MimeType),
+                    OpenCodePromptAgentMentionPart agent => string.IsNullOrWhiteSpace(agent.AgentName),
+                    OpenCodePromptSkillPart skill => string.IsNullOrWhiteSpace(skill.Id),
+                    OpenCodePromptTextPart text => text.Text is null,
+                    _ => true,
+                }) return false;
+        }
+        return true;
     }
 
     private static ZellijSampleShellState? DeserializeShellState(string json)
