@@ -276,7 +276,7 @@ public sealed partial class OpenCodeControlTests
             var parses = 0;
             var viewModel = new OpenCodeControlViewModel(text =>
             {
-                parses++;
+                Interlocked.Increment(ref parses);
                 return OpenCodeMarkdownRenderer.Render(text);
             });
             var session = FakeSession.CreateWithState(OpenCodeSessionState.Ready, "Ready");
@@ -284,19 +284,24 @@ public sealed partial class OpenCodeControlTests
             session.Messages = Enumerable.Range(0, 321).Select(index => CreateTestMessage(
                 $"row-{index}", OpenCodeMessageRole.Assistant,
                 [new OpenCodeTextMessagePart($"# Row {index}", OpenCodeTextFormat.Markdown)])).ToArray();
-            void Sync() => viewModel.SyncFromSession(session, OpenCodeControlSyncScope.All, true, null,
+            await using var lifetime = new OpenCodeControlPresentationLifetime(session);
+            viewModel.StreamingMarkdownRenderAvailable += (_, args) => args.Complete(viewModel.ApplyStreamingMarkdownRenderAvailable(args));
+            void Sync() => viewModel.SyncFromSession(session, OpenCodeControlSyncScope.All, true, lifetime,
                 Array.Empty<OpenCodeSessionBoundTask>(), new OpenCodeFeatureToggles(), false, true, true, false, null);
             Sync();
+            await WaitUntilAsync(() => viewModel.Messages.Count == 321 && viewModel.Messages.All(row => row.TextBlocks.Count > 0), TimeSpan.FromSeconds(5));
             Assert.Equal(321, parses);
             var rows = viewModel.Messages.ToArray();
             Sync();
             Assert.Equal(321, parses);
             session.UpdateTailMarkdownText("# changed tail");
             Sync();
+            await WaitUntilAsync(() => viewModel.Messages[^1].TextBlocks.Any(block => block.Text == "changed tail"), TimeSpan.FromSeconds(2));
             Assert.Equal(322, parses);
             Assert.Equal(rows, viewModel.Messages);
             viewModel.ImportTranscriptPresentationState(null);
             Sync();
+            await WaitUntilAsync(() => viewModel.Messages.All(row => row.TextBlocks.Count > 0), TimeSpan.FromSeconds(5));
             Assert.Equal(643, parses);
             await viewModel.DetachAndRetireAllRenderStatesAsync();
             return true;

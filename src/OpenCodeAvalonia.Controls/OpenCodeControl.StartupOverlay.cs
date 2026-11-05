@@ -12,13 +12,14 @@ public partial class OpenCodeControl
 {
     private void ApplyPropertyState()
     {
+        UpdatePendingReplyPresentation();
         var allowsOperatorInput = AllowsOperatorInput;
         _composerTextBox.IsEnabled = allowsOperatorInput && _viewModel.HasNoPendingInteraction;
         _composerTextBox.PlaceholderText = PlaceholderText;
         _headerPresenter.Content = HeaderContent;
         _toolbarPresenter.Content = ToolbarContent;
         ApplyToolbarDetailContent(ToolbarDetailContent);
-        _attachButton.IsEnabled = allowsOperatorInput && _viewModel.HasNoPendingInteraction;
+        _attachButton.IsEnabled = allowsOperatorInput && _viewModel.HasNoPendingInteraction && !IsComposerImportPending;
         _agentPicker.IsEnabled = allowsOperatorInput;
         _runTargetButton.IsEnabled = allowsOperatorInput;
         _providerPicker.IsEnabled = allowsOperatorInput;
@@ -90,6 +91,7 @@ public partial class OpenCodeControl
 
     private bool CanSubmitCurrentDraft()
     {
+        if (IsComposerImportPending) return false;
         if (_viewModel.CanSubmit)
         {
             return true;

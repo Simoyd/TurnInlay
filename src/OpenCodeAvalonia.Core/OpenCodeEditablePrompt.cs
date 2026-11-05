@@ -33,6 +33,8 @@ public static class OpenCodeEditablePrompts
     public static OpenCodeEditablePrompt EditText(OpenCodeEditablePrompt draft, string text)
     {
         if (draft.Text == text) return draft;
+        // Plain drafts and attachment-only parts have no text ranges to relocate.
+        if (!draft.Parts.Any(part => Mention(part) is not null)) return draft with { Text = text };
         var start = 0;
         while (start < draft.Text.Length && start < text.Length && draft.Text[start] == text[start]) start++;
         var oldEnd = draft.Text.Length;

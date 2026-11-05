@@ -189,11 +189,8 @@ public partial class OpenCodeControl
             return null;
         }
 
-        var tailVisual = _transcriptItems
-            .GetVisualDescendants()
-            .OfType<Control>()
-            .FirstOrDefault(control => ReferenceEquals(control.DataContext, tail));
-        if (tailVisual is null)
+        var tailVisual = _transcriptItems.TryGetElement(_viewModel.Messages.Count - 1);
+        if (tailVisual is null || !ReferenceEquals(tailVisual.DataContext, tail))
         {
             return null;
         }

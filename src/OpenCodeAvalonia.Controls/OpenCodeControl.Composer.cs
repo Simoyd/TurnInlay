@@ -23,11 +23,39 @@ public partial class OpenCodeControl
 
     private void OnAttachClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        RunUiAction(AttachFilesAsync);
+        RunUiAction(() => RunComposerImportAsync(AttachFilesAsync));
+    }
+
+    private sealed record ComposerImportOperation(long Lifecycle, string? SessionId);
+    private ComposerImportOperation? _composerImportOperation;
+    private bool IsCurrentComposerImport(ComposerImportOperation? operation) => operation is not null
+        && ReferenceEquals(operation, _composerImportOperation)
+        && operation.Lifecycle == Interlocked.Read(ref _lifecycleVersion)
+        && (operation.SessionId is null || operation.SessionId == _activeSession?.SessionId)
+        && !_shutdownCts.IsCancellationRequested;
+    private bool IsComposerImportPending => IsCurrentComposerImport(_composerImportOperation);
+
+    private async Task RunComposerImportAsync(Func<ComposerImportOperation, Task> import)
+    {
+        if (IsComposerImportPending || !AllowsOperatorInput || !_viewModel.HasNoPendingInteraction) return;
+        var operation = new ComposerImportOperation(Interlocked.Read(ref _lifecycleVersion), _activeSession?.SessionId);
+        _composerImportOperation = operation;
+        ApplyPropertyState();
+        try { await import(operation).ConfigureAwait(false); }
+        catch when (!IsCurrentComposerImport(operation)) { }
+        finally
+        {
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (ReferenceEquals(_composerImportOperation, operation)) _composerImportOperation = null;
+                ApplyPropertyState();
+            });
+        }
     }
 
     private async Task SubmitComposerDraftAsync()
     {
+        if (IsComposerImportPending) return;
         if (_viewModel.HasPendingApproval || _viewModel.HasPendingQuestion)
         {
             ClearComposerSuggestions();
@@ -217,7 +245,7 @@ public partial class OpenCodeControl
         return _activeSession is not null && OpenCodeControlSubmissionRules.CanSubmitActiveRunPromptFollowUp(_activeSession);
     }
 
-    private async Task AttachFilesAsync()
+    private async Task AttachFilesAsync(ComposerImportOperation operation)
     {
         var storageProvider = TopLevel.GetTopLevel(this)?.StorageProvider;
         if (storageProvider is null || !storageProvider.CanOpen)
@@ -252,7 +280,7 @@ public partial class OpenCodeControl
 
         if (attachments.Count > 0)
         {
-            await Dispatcher.UIThread.InvokeAsync(() => AddComposerAttachments(attachments));
+            await Dispatcher.UIThread.InvokeAsync(() => { if (IsCurrentComposerImport(operation)) AddComposerAttachments(attachments); });
         }
     }
 
@@ -289,6 +317,38 @@ public partial class OpenCodeControl
     }
 
     private long _approvalFeedbackLifecycle;
+    private sealed record PendingReply(IOpenCodeSession Session, long Lifecycle, string SessionId, string RequestId, bool IsQuestion);
+    private PendingReply? _pendingReply;
+
+    private void UpdatePendingReplyPresentation()
+    {
+        var reply = _pendingReply;
+        var current = reply is not null && ReferenceEquals(reply.Session, _activeSession)
+            && reply.Lifecycle == Interlocked.Read(ref _lifecycleVersion);
+        _viewModel.IsApprovalResponsePending = current && !reply!.IsQuestion
+            && _viewModel.PendingApproval is { } approval && approval.SessionId == reply.SessionId && approval.RequestId == reply.RequestId;
+        if (_viewModel.PendingQuestion is { } question)
+            question.IsResponsePending = current && reply!.IsQuestion && question.SessionId == reply.SessionId && question.RequestId == reply.RequestId;
+    }
+
+    private PendingReply? BeginPendingReply(IOpenCodeSession session, string sessionId, string requestId, bool question)
+    {
+        var reply = new PendingReply(session, Interlocked.Read(ref _lifecycleVersion), sessionId, requestId, question);
+        if (_pendingReply == reply) return null;
+        _pendingReply = reply;
+        UpdatePendingReplyPresentation();
+        return reply;
+    }
+
+    private async Task EndPendingReplyAsync(PendingReply? reply)
+    {
+        if (reply is null) return;
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (ReferenceEquals(_pendingReply, reply)) _pendingReply = null;
+            UpdatePendingReplyPresentation();
+        });
+    }
 
     private void OnApprovalFeedbackConfirmClick(object? sender, RoutedEventArgs e) => ConfirmApprovalFeedback();
     private void OnApprovalFeedbackCancelClick(object? sender, RoutedEventArgs e) => CancelApprovalFeedback();
@@ -314,6 +374,7 @@ public partial class OpenCodeControl
     private async Task RespondToApprovalAsync(OpenCodeApprovalReply reply, OpenCodeApprovalRequest? clickedRequest, bool feedbackConfirmed = false, string? feedback = null)
     {
         var lifecycleVersion = Interlocked.Read(ref _lifecycleVersion);
+        PendingReply? pending = null;
         try
         {
             EnsureApprovalActionSurface("Approval response");
@@ -338,6 +399,8 @@ public partial class OpenCodeControl
                 return;
             }
             var decision = new OpenCodeApprovalDecision(request.RequestId, reply, feedback);
+            pending = BeginPendingReply(activeSession, request.SessionId, request.RequestId, question: false);
+            if (pending is null) return;
             if (OpenCodeControlSubmissionRules.IsRoutedPendingApproval(activeSession, request)
                 && activeSession is IOpenCodeRoutedPendingInteractionSession routedSession)
             {
@@ -352,6 +415,7 @@ public partial class OpenCodeControl
         {
             RaiseError(ex, () => lifecycleVersion == Interlocked.Read(ref _lifecycleVersion));
         }
+        finally { await EndPendingReplyAsync(pending); }
     }
 
     private async Task CopyPendingApprovalDebugInfoAsync(OpenCodeApprovalRequest? clickedRequest)
@@ -497,6 +561,7 @@ public partial class OpenCodeControl
     private async void OnQuestionSubmitClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         var lifecycleVersion = Interlocked.Read(ref _lifecycleVersion);
+        PendingReply? pending = null;
         try
         {
             EnsureInteractiveOperation("Question response");
@@ -516,6 +581,8 @@ public partial class OpenCodeControl
                 return;
             }
 
+            pending = BeginPendingReply(activeSession, request.SessionId, request.RequestId, question: true);
+            if (pending is null) return;
             if (OpenCodeControlSubmissionRules.IsRoutedPendingQuestion(activeSession, request)
                 && activeSession is IOpenCodeRoutedPendingInteractionSession routedSession)
             {
@@ -530,11 +597,13 @@ public partial class OpenCodeControl
         {
             RaiseError(ex, () => lifecycleVersion == Interlocked.Read(ref _lifecycleVersion));
         }
+        finally { await EndPendingReplyAsync(pending); }
     }
 
     private async void OnQuestionRejectClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         var lifecycleVersion = Interlocked.Read(ref _lifecycleVersion);
+        PendingReply? pending = null;
         try
         {
             EnsureInteractiveOperation("Question rejection");
@@ -553,6 +622,8 @@ public partial class OpenCodeControl
                 return;
             }
 
+            pending = BeginPendingReply(activeSession, request.SessionId, request.RequestId, question: true);
+            if (pending is null) return;
             if (OpenCodeControlSubmissionRules.IsRoutedPendingQuestion(activeSession, request)
                 && activeSession is IOpenCodeRoutedPendingInteractionSession routedSession)
             {
@@ -567,6 +638,7 @@ public partial class OpenCodeControl
         {
             RaiseError(ex, () => lifecycleVersion == Interlocked.Read(ref _lifecycleVersion));
         }
+        finally { await EndPendingReplyAsync(pending); }
     }
 
     private void OnShareConfirmClick(object? sender, RoutedEventArgs e)
@@ -1055,7 +1127,7 @@ public partial class OpenCodeControl
         {
             _editableDraft = OpenCodeEditablePrompts.EditText(_editableDraft, _composerTextBox.Text ?? string.Empty);
             _composerDraftVersion++;
-            ApplyPropertyState();
+            _submitButton.IsEnabled = CanSubmitCurrentDraft() && _viewModel.HasNoPendingInteraction;
         }
 
         if (e.Property == TextBox.TextProperty || e.Property == TextBox.CaretIndexProperty)
@@ -1106,6 +1178,13 @@ public partial class OpenCodeControl
         if (!AllowsOperatorInput || _viewModel.HasPendingApproval || _viewModel.HasPendingQuestion)
         {
             ClearComposerSuggestions();
+            return;
+        }
+
+        if (IsComposerImportPending)
+        {
+            CancelFileMentionSearch();
+            SyncComposerSuggestions([ComposerSuggestionViewItem.ForStatus("Preparing attachments or clipboard...", "You can keep editing; Send is available when preparation finishes.")]);
             return;
         }
 
@@ -1416,12 +1495,14 @@ public partial class OpenCodeControl
     private void SyncComposerSuggestions(IReadOnlyList<ComposerSuggestionViewItem> suggestions)
     {
         HideComposerCommandHint();
-        _composerSuggestions.Clear();
         _selectedComposerSuggestionIndex = suggestions.Count == 0 ? -1 : Math.Clamp(_selectedComposerSuggestionIndex, 0, suggestions.Count - 1);
         for (var index = 0; index < suggestions.Count; index++)
         {
-            _composerSuggestions.Add(suggestions[index].WithSelection(index == _selectedComposerSuggestionIndex));
+            var next = suggestions[index].WithSelection(index == _selectedComposerSuggestionIndex);
+            if (index == _composerSuggestions.Count) _composerSuggestions.Add(next);
+            else if (_composerSuggestions[index] != next) _composerSuggestions[index] = next;
         }
+        while (_composerSuggestions.Count > suggestions.Count) _composerSuggestions.RemoveAt(_composerSuggestions.Count - 1);
 
         SyncComposerSuggestionVisibility();
     }
@@ -1429,7 +1510,7 @@ public partial class OpenCodeControl
     private void ClearComposerSuggestions()
     {
         CancelFileMentionSearch();
-        _composerSuggestions.Clear();
+        if (_composerSuggestions.Count > 0) _composerSuggestions.Clear();
         _selectedComposerSuggestionIndex = -1;
         SyncComposerSuggestionVisibility();
         HideComposerCommandHint();
@@ -1486,11 +1567,11 @@ public partial class OpenCodeControl
             ? 0
             : (_selectedComposerSuggestionIndex + direction + _composerSuggestions.Count) % _composerSuggestions.Count;
         _selectedComposerSuggestionIndex = next;
-        var snapshot = _composerSuggestions.Select((suggestion, index) => suggestion.WithSelection(index == next)).ToArray();
-        _composerSuggestions.Clear();
-        foreach (var suggestion in snapshot)
+        for (var index = 0; index < _composerSuggestions.Count; index++)
         {
-            _composerSuggestions.Add(suggestion);
+            var suggestion = _composerSuggestions[index];
+            if (suggestion.IsSelected != (index == next))
+                _composerSuggestions[index] = suggestion.WithSelection(index == next);
         }
 
         return _composerSuggestions[next];
@@ -1738,7 +1819,7 @@ public partial class OpenCodeControl
     private void OnComposerPastingFromClipboard(object? sender, RoutedEventArgs e)
     {
         e.Handled = true;
-        RunUiAction(PasteComposerClipboardAsync);
+        RunUiAction(() => RunComposerImportAsync(PasteComposerClipboardAsync));
     }
 
     private void OnComposerDragOver(object? sender, DragEventArgs e)
@@ -1752,10 +1833,10 @@ public partial class OpenCodeControl
     private void OnComposerDrop(object? sender, DragEventArgs e)
     {
         e.Handled = true;
-        RunUiAction(() => AddDataTransferAttachmentsAsync(e.DataTransfer));
+        RunUiAction(() => RunComposerImportAsync(operation => AddDataTransferAttachmentsAsync(e.DataTransfer, operation)));
     }
 
-    private async Task PasteComposerClipboardAsync()
+    private async Task PasteComposerClipboardAsync(ComposerImportOperation operation)
     {
         var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
         if (clipboard is null)
@@ -1766,18 +1847,18 @@ public partial class OpenCodeControl
         var attachments = await ReadClipboardAttachmentsAsync(clipboard).ConfigureAwait(false);
         if (attachments.Count > 0)
         {
-            await Dispatcher.UIThread.InvokeAsync(() => AddComposerAttachments(attachments));
+            await Dispatcher.UIThread.InvokeAsync(() => { if (IsCurrentComposerImport(operation)) AddComposerAttachments(attachments); });
             return;
         }
 
         var text = await clipboard.TryGetTextAsync().ConfigureAwait(false);
         if (!string.IsNullOrEmpty(text))
         {
-            await Dispatcher.UIThread.InvokeAsync(() => ReplaceComposerSelection(text));
+            await Dispatcher.UIThread.InvokeAsync(() => { if (IsCurrentComposerImport(operation)) ReplaceComposerSelection(text); });
         }
     }
 
-    private async Task AddDataTransferAttachmentsAsync(IDataTransfer data)
+    private async Task AddDataTransferAttachmentsAsync(IDataTransfer data, ComposerImportOperation operation)
     {
         var items = data.TryGetFiles();
         if (items is null)
@@ -1800,7 +1881,7 @@ public partial class OpenCodeControl
 
         if (attachments.Count > 0)
         {
-            await Dispatcher.UIThread.InvokeAsync(() => AddComposerAttachments(attachments));
+            await Dispatcher.UIThread.InvokeAsync(() => { if (IsCurrentComposerImport(operation)) AddComposerAttachments(attachments); });
         }
     }
 
@@ -1833,7 +1914,7 @@ public partial class OpenCodeControl
         {
             using (bitmap)
             {
-                attachments.Add(CreateBitmapAttachment(bitmap));
+                attachments.Add(await Task.Run(() => CreateBitmapAttachment(bitmap)).ConfigureAwait(false));
             }
         }
 
@@ -1855,13 +1936,16 @@ public partial class OpenCodeControl
             return null;
         }
 
-        await using var stream = await file.OpenReadAsync().ConfigureAwait(false);
-        using var buffer = new MemoryStream();
-        await stream.CopyToAsync(buffer).ConfigureAwait(false);
-        return new OpenCodePromptAttachment(
-            $"data:{mimeType};base64,{Convert.ToBase64String(buffer.ToArray())}",
-            mimeType,
-            name) { SourceUri = item.Path?.Scheme == "file" ? item.Path.AbsoluteUri : null, IsHostLocal = true };
+        var source = item.Path?.Scheme == "file" ? item.Path.AbsoluteUri : null;
+        return await Task.Run(async () =>
+        {
+            await using var stream = await file.OpenReadAsync().ConfigureAwait(false);
+            using var buffer = new MemoryStream();
+            await stream.CopyToAsync(buffer).ConfigureAwait(false);
+            return new OpenCodePromptAttachment(
+                $"data:{mimeType};base64,{Convert.ToBase64String(buffer.GetBuffer(), 0, checked((int)buffer.Length))}",
+                mimeType, name) { SourceUri = source, IsHostLocal = true };
+        }).ConfigureAwait(false);
     }
 
     private static OpenCodePromptAttachment CreateBitmapAttachment(Bitmap bitmap)
@@ -1996,7 +2080,7 @@ public partial class OpenCodeControl
     }
 
 
-    private sealed class ComposerSuggestionViewItem
+    private sealed record ComposerSuggestionViewItem
     {
         private ComposerSuggestionViewItem(
             ComposerSuggestionKind kind,
@@ -2066,23 +2150,7 @@ public partial class OpenCodeControl
 
         public ComposerSuggestionViewItem WithSelection(bool isSelected)
         {
-            return new ComposerSuggestionViewItem(
-                Kind,
-                Shortcut,
-                Title,
-                Description,
-                KindText,
-                ReplacementText,
-                SourceText,
-                MentionValue,
-                TokenStart,
-                TokenEnd,
-                RuntimeAction,
-                ControlBuiltin,
-                FileMention)
-            {
-                IsSelected = isSelected,
-            };
+            return IsSelected == isSelected ? this : this with { IsSelected = isSelected };
         }
 
         public static ComposerSuggestionViewItem ForControlBuiltinCommand(ControlBuiltinCommandDescriptor descriptor, int tokenStart, int tokenEnd)

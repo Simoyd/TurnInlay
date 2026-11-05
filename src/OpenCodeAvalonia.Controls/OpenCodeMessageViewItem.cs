@@ -79,6 +79,25 @@ internal sealed class OpenCodeMessageViewItem : INotifyPropertyChanged
     public bool HasTurnFooter => !string.IsNullOrWhiteSpace(TurnFooterText);
     internal int RenderFingerprint => _renderFingerprint;
     internal bool HasRenderState => _hasRenderState;
+    internal void ApplyMarkdown(int ordinal, OpenCodeMarkdownParseResult result)
+    {
+        var blocks = _blocks.ToArray();
+        var index = Array.FindIndex(blocks, block => block.IsText
+            && block.Key == OpenCodeTranscriptProjectionKeys.CreateTextBlockKey(block.MessageId, ordinal));
+        if (index < 0) return;
+        var block = blocks[index];
+        var rendered = result.Bind(block.MessageId);
+        if (!block.AllowsGranularActions) rendered = rendered.Select(item => item.WithoutGranularActions()).ToArray();
+        blocks[index] = block.WithTextBlocks(rendered);
+        _blocks = blocks;
+        _textBlocks = blocks.SelectMany(item => item.TextBlocks).ToArray();
+        _primaryExternalTarget = OpenCodeMessageRenderState.ResolvePrimaryExternalTarget(_textBlocks, _files);
+        OnPropertyChanged(nameof(Blocks));
+        OnPropertyChanged(nameof(TextBlocks));
+        OnPropertyChanged(nameof(HasText));
+        OnPropertyChanged(nameof(PrimaryExternalTarget));
+        OnPropertyChanged(nameof(CanOpenExternal));
+    }
     public string DiagnosticsLabel => DiagnosticItems.Count == 1
         ? "Debug 1"
         : $"Debug {DiagnosticItems.Count.ToString(CultureInfo.InvariantCulture)}";

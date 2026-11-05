@@ -3,7 +3,7 @@ using OpenCodeAvalonia.Core;
 
 namespace OpenCodeAvalonia.Controls;
 
-internal sealed class OpenCodeQuestionRequestViewItem
+internal sealed class OpenCodeQuestionRequestViewItem : ViewModelBase
 
 {
 
@@ -34,6 +34,13 @@ internal sealed class OpenCodeQuestionRequestViewItem
 
 
     public string DisplayTitle => Prompts.FirstOrDefault()?.Header ?? "Question";
+    private bool _isResponsePending;
+    public bool IsResponsePending
+    {
+        get => _isResponsePending;
+        set { if (SetField(ref _isResponsePending, value)) OnPropertyChanged(nameof(PromptTitle)); }
+    }
+    public string PromptTitle => IsResponsePending ? "Sending response..." : "Input required";
 
 
 

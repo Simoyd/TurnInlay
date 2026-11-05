@@ -190,6 +190,9 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
             completeFinalOutputMessageIds: new HashSet<string>(StringComparer.Ordinal));
 
         var streaming = InvokeGetOrCreateRenderState(viewModel, message, options, useStreamingMarkdown: true);
+        // Terminal reuse consumes an accepted worker result, never parses on the UI thread.
+        typeof(OpenCodeControlViewModel).GetMethod("CacheMarkdownParseResult", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(viewModel, ["# Heading", OpenCodeMarkdownRenderer.Render("# Heading")]);
         var nonStreaming = InvokeGetOrCreateRenderState(viewModel, message, options, useStreamingMarkdown: false);
 
         Assert.Empty(streaming.TextBlocks);
@@ -217,6 +220,8 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
         var item = new OpenCodeMessageViewItem(message.Id);
 
         var streaming = InvokeGetOrCreateRenderState(viewModel, message, options, useStreamingMarkdown: true);
+        typeof(OpenCodeControlViewModel).GetMethod("CacheMarkdownParseResult", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(viewModel, ["# Heading", OpenCodeMarkdownRenderer.Render("# Heading")]);
         var nonStreaming = InvokeGetOrCreateRenderState(viewModel, message, options, useStreamingMarkdown: false);
 
         Assert.NotEqual(streaming.Fingerprint, nonStreaming.Fingerprint);

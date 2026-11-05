@@ -4,6 +4,15 @@ namespace OpenCodeAvalonia.Core.Tests;
 
 public sealed class OpenCodeEditablePromptTests
 {
+    [Fact]
+    public void RangeFreeEditsReusePartsAndRetainedBodies()
+    {
+        var parts = new OpenCodePromptPart[] { new OpenCodePromptFilePart("data:text/plain;base64,YQ==", "text/plain", "a.txt"), new OpenCodePromptSkillPart("skill") };
+        var before = new OpenCodeEditablePrompt(new string('x', 100_000), parts);
+        var after = OpenCodeEditablePrompts.EditText(before, before.Text + "y");
+        Assert.Same(parts, after.Parts);
+        Assert.Equal(before.Text + "y", after.Text);
+    }
     [Theory]
     [InlineData("draft 😀", "@same", "draft 😀\n\n@same")]
     [InlineData("draft", "", "draft\n\n")]

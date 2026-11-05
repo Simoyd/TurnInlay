@@ -27,14 +27,15 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
         string messageId,
         int blockOrdinal,
         string markdown,
-        OpenCodeControlPresentationLifetime lifetime)
+        OpenCodeControlPresentationLifetime lifetime,
+        bool limitStreamingContent = true)
     {
         if (string.IsNullOrWhiteSpace(markdown))
         {
             return OpenCodeMarkdownRenderer.EmptyResult;
         }
 
-        var isOverBudget = markdown.Length > MaxMarkdownCodeUnitsPerSlot;
+        var isOverBudget = limitStreamingContent && markdown.Length > MaxMarkdownCodeUnitsPerSlot;
         StartRequest? startRequest = null;
         OpenCodeMarkdownParseResult? accepted;
         lock (_gate)
@@ -47,6 +48,7 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
             }
 
             slot.LastAccess = ++_accessCounter;
+            slot.LimitStreamingContent = limitStreamingContent;
 
             if (!string.Equals(slot.LatestText, markdown, StringComparison.Ordinal)
                 || !ReferenceEquals(slot.LatestLifetime, lifetime))
@@ -416,7 +418,7 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
         || slot.RenderAvailableCallbackThreadIds?.Contains(Environment.CurrentManagedThreadId) == true;
 
     private static bool IsLatestOverBudget(RenderSlot slot) =>
-        (slot.LatestText?.Length ?? 0) > MaxMarkdownCodeUnitsPerSlot;
+        slot.LimitStreamingContent && (slot.LatestText?.Length ?? 0) > MaxMarkdownCodeUnitsPerSlot;
 
     private static bool HasExactCompletedResult(
         RenderSlot slot,
@@ -529,6 +531,7 @@ internal sealed class OpenCodeStreamingMarkdownRenderCoordinator
         public long Epoch { get; }
 
         public long LastAccess { get; set; }
+        public bool LimitStreamingContent { get; set; } = true;
 
         public OpenCodeMarkdownParseResult? CompletedResult { get; set; }
 

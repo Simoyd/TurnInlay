@@ -1837,6 +1837,7 @@ var value = {index};
         {
             ApprovalDecisionCount++;
             LastApprovalDecision = decision;
+            if (ApprovalReplyHandler is not null) return ApprovalReplyHandler();
             if (PendingApproval is { } request)
             {
                 RecordApprovalDecision(request, decision);
@@ -1847,6 +1848,8 @@ var value = {index};
             RaiseChanged(OpenCodeSessionChangeKind.Approval);
             return Task.CompletedTask;
         }
+
+        public Func<Task>? ApprovalReplyHandler { get; set; }
 
         public Task RespondToRoutedApprovalAsync(OpenCodeApprovalRequest request, OpenCodeApprovalDecision decision, CancellationToken cancellationToken = default)
         {

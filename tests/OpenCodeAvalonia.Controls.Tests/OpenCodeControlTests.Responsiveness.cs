@@ -1,0 +1,150 @@
+using System.Collections;
+using System.Collections.Specialized;
+using System.Linq.Expressions;
+using System.Reflection;
+using Avalonia.Controls;
+using Avalonia.Threading;
+using OpenCodeAvalonia.Core;
+
+namespace OpenCodeAvalonia.Controls.Tests;
+
+public sealed partial class OpenCodeControlTests
+{
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PendingApprovalFeedbackIsImmediateDeduplicatedAndOwnedByTheRequest(bool fail)
+    {
+        await _session.Dispatch(async () =>
+        {
+            var session = FakeSession.CreatePowerUser();
+            session.ReplacePendingApproval("held");
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            session.ApprovalReplyHandler = () => release.Task;
+            var control = new OpenCodeControl { Session = session };
+            await using var mount = MountControlForPresentation(control, session);
+            await WaitForInitialTranscriptFollowAsync();
+            var button = control.FindControl<Button>("ApprovalOnceButton")!;
+            var request = session.PendingApproval;
+            var operation = InvokeNonPublicTaskHandlerAsync(control, "RespondToApprovalAsync", OpenCodeApprovalReply.Once, request, false, null);
+            var viewModel = Assert.IsType<OpenCodeControlViewModel>(control.DataContext);
+            Assert.True(viewModel.IsApprovalResponsePending);
+            await WaitForLayoutAsync(2);
+            Assert.False(button.IsEffectivelyEnabled);
+            await InvokeNonPublicTaskHandlerAsync(control, "RespondToApprovalAsync", OpenCodeApprovalReply.Once, request, false, null);
+            Assert.Equal(1, session.ApprovalDecisionCount);
+            if (fail) release.SetException(new IOException("Fixture reply failed"));
+            else
+            {
+                session.ReplacePendingApproval("replacement");
+                await WaitForLayoutAsync(2);
+                Assert.False(viewModel.IsApprovalResponsePending);
+                Assert.True(button.IsEffectivelyEnabled);
+                release.SetResult();
+            }
+            await operation;
+            Assert.False(viewModel.IsApprovalResponsePending);
+            Assert.Equal(fail ? "held" : "replacement", viewModel.PendingApproval!.RequestId);
+            if (fail) Assert.True(viewModel.HasError);
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ComposerImportFeedbackKeepsTypingResponsiveAndRetiresWithItsLifecycle(bool retire)
+    {
+        await _session.Dispatch(async () =>
+        {
+            var session = FakeSession.CreateReady();
+            var control = new OpenCodeControl { Session = session };
+            await using var mount = MountControlForPresentation(control, session);
+            await WaitForInitialTranscriptFollowAsync();
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var method = typeof(OpenCodeControl).GetMethod("RunComposerImportAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var callbackType = method.GetParameters()[0].ParameterType;
+            var parameter = Expression.Parameter(callbackType.GenericTypeArguments[0]);
+            var callback = Expression.Lambda(callbackType, Expression.Constant(release.Task, typeof(Task)), parameter).Compile();
+            var import = (Task)method.Invoke(control, [callback])!;
+            var owner = ReadNonPublicField<object>(control, "_composerImportOperation");
+            Assert.False(control.FindControl<Button>("SubmitButton")!.IsEnabled);
+            Assert.True(control.FindControl<TextBox>("ComposerTextBox")!.IsEnabled);
+            control.SetDraftText("Still typing");
+            Assert.True(control.FindControl<Border>("ComposerSuggestionCard")!.IsVisible);
+            if (retire) await control.ResetAsync();
+            var current = (bool)typeof(OpenCodeControl).GetMethod("IsCurrentComposerImport", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(control, [owner])!;
+            Assert.Equal(!retire, current);
+            release.SetResult();
+            await import;
+            Assert.Equal("Still typing", control.GetDraft().Text);
+            Assert.Null(ReadNonPublicField<object?>(control, "_composerImportOperation"));
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ColdMarkdownLeavesInputResponsiveAndUpdatesOnlyItsMaterializedRow(bool nested)
+    {
+        await _session.Dispatch(async () =>
+        {
+            var renderer = new ControlledControlMarkdownRenderer();
+            var session = FakeSession.CreateReady();
+            session.Capabilities = session.Capabilities with { SupportsMarkdown = true };
+            session.Messages = [
+                CreateTestMessage("prompt", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Hello")]),
+                CreateTestMessage("cold", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("# Cold body", OpenCodeTextFormat.Markdown)]),
+            ];
+            if (nested) session.SetSemanticRows(("cold", OpenCodeTranscriptSemanticRowKind.Working, "prompt"));
+            var control = new OpenCodeControl(renderer.Render) { Session = session };
+            await using var mount = MountControlForPresentation(control, session);
+            try
+            {
+                var call = await renderer.WaitForStartAsync("# Cold body");
+                Assert.False(call.StartedOnUiThread);
+                var viewModel = Assert.IsType<OpenCodeControlViewModel>(control.DataContext);
+                var row = viewModel.GetMessage("cold")!;
+                var root = viewModel.Messages.Last();
+                Assert.Equal("# Cold body", row.PlainText);
+                var checkpoint = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                Dispatcher.UIThread.Post(() => checkpoint.SetResult(), DispatcherPriority.Input);
+                await checkpoint.Task.WaitAsync(TimeSpan.FromSeconds(2));
+                call.Complete();
+                await WaitUntilAsync(() => row.TextBlocks.Any(block => block.Text == "Cold body"), TimeSpan.FromSeconds(2));
+                Assert.Same(row, viewModel.GetMessage("cold"));
+                Assert.Same(root, viewModel.Messages.Last());
+                Assert.Equal(1, renderer.StartCount);
+            }
+            finally { await renderer.ReleaseAllAndDrainAsync(); }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task UnchangedComposerSuggestionsKeepItemsAndKeyboardSelectionDoesNotResetCollection()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var session = FakeSession.CreatePowerUser();
+            var control = new OpenCodeControl { Session = session };
+            await using var mount = MountControlForPresentation(control, session);
+            await WaitForInitialTranscriptFollowAsync();
+            var composer = control.FindControl<TextBox>("ComposerTextBox")!;
+            composer.Text = "/";
+            composer.CaretIndex = 1;
+            var collection = ReadNonPublicField<IEnumerable>(control, "_composerSuggestions");
+            var before = collection.Cast<object>().ToArray();
+            Assert.True(before.Length > 1);
+            var notifications = new List<NotifyCollectionChangedAction>();
+            ((INotifyCollectionChanged)collection).CollectionChanged += (_, e) => notifications.Add(e.Action);
+            InvokeNonPublicHandler(control, "RefreshComposerSuggestions");
+            Assert.Empty(notifications);
+            Assert.All(before.Select((item, index) => (item, index)), pair => Assert.Same(pair.item, collection.Cast<object>().ElementAt(pair.index)));
+            InvokeNonPublicHandler(control, "MoveComposerSuggestionSelection", 1);
+            Assert.Equal([NotifyCollectionChangedAction.Replace, NotifyCollectionChangedAction.Replace], notifications);
+            return true;
+        }, CancellationToken.None);
+    }
+}

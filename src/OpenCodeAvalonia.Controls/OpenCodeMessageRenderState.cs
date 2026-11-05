@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text;
 using OpenCodeAvalonia.Core;
 using OpenCodeAvalonia.Runtime;
@@ -49,6 +50,9 @@ internal readonly record struct OpenCodeMarkdownRenderRequest(string MessageId, 
 
 internal sealed class OpenCodeMessageRenderState
 {
+    // Weak identity keys reuse immutable body hashes without extending retained-body lifetime.
+    private static readonly ConditionalWeakTable<string, RetainedContentHash> RetainedContentHashes = new();
+    private sealed record RetainedContentHash(int Value);
     private const string EmptyProtocolAssistantNoticeText = "Response opened. No visible Content.";
     private const string HostVisibleContextMetadataSource = "host_visible_context";
     private const string RuntimeTerminalPromptMetadataSourceKey = "source";
@@ -300,7 +304,7 @@ internal sealed class OpenCodeMessageRenderState
                 rendered = rendered.Select(static block => block.WithoutGranularActions()).ToArray();
             }
             textBlocks.AddRange(rendered);
-            blocks.Add(OpenCodeTranscriptBlockViewItem.CreateText(message.Id, textBlockOrdinal++, rendered, text));
+            blocks.Add(OpenCodeTranscriptBlockViewItem.CreateText(message.Id, textBlockOrdinal++, rendered, text, options.AllowGranularActions));
         }
 
         foreach (var part in message.Parts)
@@ -712,6 +716,23 @@ internal sealed class OpenCodeMessageRenderState
         return role.ToString();
     }
 
+    private static void AddFileFingerprint(ref HashCode hash, OpenCodeFileMessagePart file)
+    {
+        hash.Add(file.Target, StringComparer.Ordinal);
+        hash.Add(file.MimeType, StringComparer.Ordinal);
+        hash.Add(file.FileName, StringComparer.Ordinal);
+        hash.Add(file.RetainedFile is not null);
+        if (file.RetainedFile is not { } retained) return;
+        hash.Add(retained.Base64 is not null);
+        if (retained.Base64 is { } body)
+            hash.Add(RetainedContentHashes.GetValue(body, static text => new(StringComparer.Ordinal.GetHashCode(text))).Value);
+        hash.Add(retained.MimeType, StringComparer.Ordinal);
+        hash.Add(retained.FileName, StringComparer.Ordinal);
+        hash.Add(retained.SourceUri, StringComparer.Ordinal);
+        hash.Add(retained.Description, StringComparer.Ordinal);
+        hash.Add(retained.Mention);
+    }
+
     public static int ComputeFingerprint(OpenCodeMessage message, OpenCodeMessageRenderOptions options, bool suppressEmptyAssistantNotice, bool useStreamingMarkdown = false)
     {
         var hash = new HashCode();
@@ -795,9 +816,7 @@ internal sealed class OpenCodeMessageRenderState
                     break;
                 case OpenCodeFileMessagePart file:
                     hash.Add(4);
-                    hash.Add(file.Target, StringComparer.Ordinal);
-                    hash.Add(file.FileName, StringComparer.Ordinal);
-                    hash.Add(file.RetainedFile);
+                    AddFileFingerprint(ref hash, file);
                     break;
                 case OpenCodeToolMessagePart tool:
                     hash.Add(5);
@@ -808,7 +827,22 @@ internal sealed class OpenCodeMessageRenderState
                     hash.Add(tool.Summary, StringComparer.Ordinal);
                     hash.Add(tool.ErrorText, StringComparer.Ordinal);
                     hash.Add(tool.Input, StringComparer.Ordinal);
-                    foreach (var result in tool.ResultContent) hash.Add(result);
+                    foreach (var result in tool.ResultContent)
+                    {
+                        // Default record hashing includes Text.Metadata dictionary identity.
+                        // Use the fields consumed by ordered tool-result presentation instead.
+                        switch (result)
+                        {
+                            case OpenCodeTextMessagePart textResult:
+                                hash.Add(1);
+                                hash.Add(textResult.Text, StringComparer.Ordinal);
+                                break;
+                            case OpenCodeFileMessagePart fileResult:
+                                hash.Add(4);
+                                AddFileFingerprint(ref hash, fileResult);
+                                break;
+                        }
+                    }
                     foreach (var detail in tool.Details.OrderBy(detail => detail.Key, StringComparer.Ordinal))
                     {
                         hash.Add(detail.Key, StringComparer.Ordinal);
@@ -996,7 +1030,7 @@ internal sealed class OpenCodeMessageRenderState
         return new OpenCodeCompactionMarkerViewItem(text);
     }
 
-    private static OpenCodeExternalTargetViewItem? ResolvePrimaryExternalTarget(
+    internal static OpenCodeExternalTargetViewItem? ResolvePrimaryExternalTarget(
         IReadOnlyList<OpenCodeTextBlockViewItem> textBlocks,
         IReadOnlyList<OpenCodeExternalTargetViewItem> files)
     {

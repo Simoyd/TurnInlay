@@ -458,6 +458,13 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
 
     public string ApprovalSaveScopeText => PendingApproval?.CanAlwaysAllow == true
         ? "Always allows for this native project: " + string.Join(", ", PendingApproval.SavePatterns) : string.Empty;
+    private bool _isApprovalResponsePending;
+    public bool IsApprovalResponsePending
+    {
+        get => _isApprovalResponsePending;
+        set { if (SetField(ref _isApprovalResponsePending, value)) OnPropertyChanged(nameof(ApprovalPromptTitle)); }
+    }
+    public string ApprovalPromptTitle => IsApprovalResponsePending ? "Sending approval response..." : "Approval needed to continue";
     private OpenCodeApprovalRequest? _approvalFeedbackRequest;
     private string _approvalFeedbackText = string.Empty;
     public OpenCodeApprovalRequest? ApprovalFeedbackRequest
@@ -892,6 +899,7 @@ internal sealed partial class OpenCodeControlViewModel : INotifyPropertyChanged
 
     public OpenCodeMessageViewItem? GetMessage(string? messageId)
     {
+        if (messageId is not null && _messagesById.TryGetValue(messageId, out var current)) return current;
         return messageId is null ? null : EnumeratePresentedMessages(Messages).FirstOrDefault(message => message.Id == messageId);
     }
 

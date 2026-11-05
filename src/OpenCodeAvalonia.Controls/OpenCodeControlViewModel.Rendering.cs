@@ -16,7 +16,6 @@ internal sealed partial class OpenCodeControlViewModel
     private readonly Dictionary<string, LinkedListNode<string>> _markdownRenderCacheNodes = new(StringComparer.Ordinal);
     private readonly LinkedList<string> _markdownRenderCacheLru = new();
     private readonly OpenCodeStreamingMarkdownRenderCoordinator _streamingMarkdownRenderCoordinator;
-    private readonly Func<string, OpenCodeMarkdownParseResult> _markdownRenderer;
     private OpenCodeControlPresentationLifetime? _streamingMarkdownPresentationLifetime;
     private long _messageRenderCacheEstimatedBytes;
     private long _markdownRenderCacheEstimatedBytes;
@@ -25,10 +24,9 @@ internal sealed partial class OpenCodeControlViewModel
 
     public OpenCodeControlViewModel(Func<string, OpenCodeMarkdownParseResult>? markdownRenderer = null)
     {
-        _markdownRenderer = markdownRenderer ?? OpenCodeMarkdownRenderer.Render;
         _streamingMarkdownRenderCoordinator = new OpenCodeStreamingMarkdownRenderCoordinator(
             OnStreamingMarkdownRenderAvailable,
-            _markdownRenderer);
+            markdownRenderer ?? OpenCodeMarkdownRenderer.Render);
     }
 
     private bool ApplyMessageRenderState(OpenCodeMessageViewItem item, OpenCodeMessage message, OpenCodeMessageRenderOptions options, bool suppressEmptyAssistantNotice, bool useStreamingMarkdown)
@@ -118,9 +116,11 @@ internal sealed partial class OpenCodeControlViewModel
             return cached.Result;
         }
 
-        var rendered = _markdownRenderer(markdown);
-        CacheMarkdownParseResult(markdown, rendered);
-        return rendered;
+        // Cold/current/selected-history parsing uses the same owned single-flight worker
+        // as live text. The dispatcher only binds immutable results and publishes UI state.
+        return _streamingMarkdownPresentationLifetime is { } lifetime
+            ? _streamingMarkdownRenderCoordinator.GetOrSchedule(request.MessageId, request.BlockOrdinal, markdown, lifetime, limitStreamingContent: false)
+            : OpenCodeMarkdownRenderer.EmptyResult;
     }
 
     private void CacheMarkdownParseResult(string markdown, OpenCodeMarkdownParseResult rendered)
@@ -162,21 +162,25 @@ internal sealed partial class OpenCodeControlViewModel
 
     internal bool ApplyStreamingMarkdownRenderAvailable(OpenCodeStreamingMarkdownRenderAvailableEventArgs args)
     {
-        if (!_messagesById.TryGetValue(args.MessageId, out var message)
-            || !IsCurrentStreamingMarkdownOwner(message, args)
+        var message = GetMessage(args.MessageId);
+        if (message is null || !IsCurrentStreamingMarkdownOwner(message, args)
             || !_streamingMarkdownRenderCoordinator.TryAcceptCompletion(args.Completion))
         {
             return false;
         }
 
         CacheMarkdownParseResult(args.Markdown, args.Result);
-        RemoveMessageRenderCacheEntry(args.MessageId);
-        if (_messageRenderCacheNodes.Remove(args.MessageId, out var node))
+        // Update only this materialized row, not its entire Working/selected-history
+        // parent. Otherwise bounded parse-cache eviction can repeatedly restart siblings.
+        var owner = Messages.First(root => ReferenceEquals(root, message)
+            || EnumeratePresentedMessages(root.Blocks.SelectMany(EnumerateNestedMessages)).Contains(message));
+        RemoveMessageRenderCacheEntry(owner.Id);
+        if (_messageRenderCacheNodes.Remove(owner.Id, out var node))
         {
             _messageRenderCacheLru.Remove(node);
         }
 
-        message.InvalidateRenderState();
+        message.ApplyMarkdown(args.BlockOrdinal, args.Result);
         return true;
     }
 

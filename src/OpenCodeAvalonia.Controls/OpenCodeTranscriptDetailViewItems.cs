@@ -103,6 +103,8 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
     private OpenCodeCompactionRegionBodyStatus _recallStatus;
     private string? _recallErrorText;
     private readonly bool _canRecall;
+    private OpenCodeCompactionRegionBody? _appliedRange;
+    private string[] _appliedCurrentSummaryIds = [];
 
     public OpenCodeCompactionSummaryViewItem(
         string expansionKey,
@@ -183,6 +185,11 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
             return false;
         }
 
+        var currentSummaryIds = baseline.CurrentRows.Where(row => row.Message.Metadata.IsSummaryMessage)
+            .Select(row => row.Message.Id).ToArray();
+        if (ReferenceEquals(range, _appliedRange) && currentSummaryIds.SequenceEqual(_appliedCurrentSummaryIds)) return false;
+        _appliedRange = range;
+        _appliedCurrentSummaryIds = currentSummaryIds;
         _messages = Array.Empty<OpenCodeMessageViewItem>();
         _recallStatus = range.Status;
         RecallErrorText = range.Status == OpenCodeCompactionRegionBodyStatus.Error
@@ -220,6 +227,8 @@ internal sealed class OpenCodeCompactionSummaryViewItem : ViewModelBase, IOpenCo
     public void ResetVolatileState()
     {
         _messages = Array.Empty<OpenCodeMessageViewItem>();
+        _appliedRange = null;
+        _appliedCurrentSummaryIds = [];
         _recallStatus = OpenCodeCompactionRegionBodyStatus.None;
         RecallErrorText = null;
         RaiseRecallStateChanged();
