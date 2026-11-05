@@ -1,21 +1,313 @@
-# TUI / SampleHost Parity — Research And Discussion Record
+# TUI / SampleHost Parity — Phase One Plan
 
 Date: 2026-11-04
-Status: **Research draft (unversioned)** — investigation captured for discussion; not an approved implementation plan.
+Status: **Implementation-ready draft (unversioned)** — agreed phase-one behavior and source-backed design; executable validation is not run. Implementation still requires a separate explicit request.
 
-The initial `Bootstrap draft (unversioned)` was saved before consolidation. No `Plan vN` review barrier has been requested. Git retention of this document does not freeze a design or authorize implementation.
+## 1. Purpose, Baseline And Scope
 
-## Current Request And Boundaries
+This is the sole active plan. It turns the user's four selected discussion groups into one complete local implementation unit; the retained research below is evidence, not additional scope. No `Plan vN` review barrier or max-confidence review was requested.
 
-The user requested one durable parity document containing the preceding investigation's details, source evidence, limitations and discussion points. They explicitly do **not** want fixes planned for every finding or the research divided into implementation chunks yet. Individual planning and any extraction into later work will follow their direction.
+Planning workspace: `$HOME/source/repos/worktrees/OpenCodeAvalonia-tui-parity-research`, branch `ai/tui-parity-research`. Planning starts at parent `2a3f4d5e3a4578150763206cea8d401b4ca711fa`, retaining product source from commit `3e6e0d7e79a9045ea8749f9ae60cbe56bb9adc95`; selected upstream is `3b4ef7bf2473bf325b61b358322f6accf5604870` / `2.2.5-avalonia.dev`. Official full-TUI comparison is `9bbb8ce18c80f099e0e448775f59d965ead40a21`. Exact source references use the C/R/V/H/U/T prefixes defined in the retained evidence legend.
 
-- Preserve the user's intentional compaction behavior while investigating other TUI parity differences.
-- Keep this as the sole active artifact for this request; no work packages, phases, priorities, implementation assignments or approved fix designs are established here.
-- Earlier conversational repair suggestions are research candidates, not adopted product decisions or implementation authorization.
-- No product source, tests, configuration, existing documentation or historical plans are changed by this task.
-- The earlier response's suggested next step of `build` is superseded by this document-first request. The next step is user-led discussion and selection of the first subject, not implementation.
+| User discussion group | Included outcome | Research mapping |
+| --- | --- | --- |
+| 1. Transcript presentation/content | Typed short notices with complete disclosures; inspectable internal synthetics; move/selection notices; nonduplicated terminal errors; retained attachment/tool files opened as independent copies. | F01, F02, F25 |
+| 2. Target selection | Draft agent/model/effort choices committed with submission; complete text-only and structured submission fidelity. | F03, F04 |
+| 3. Prompt continuity | Typed prompt history, explicit skills, TUI undo/fork restoration, structured unfinished-draft recovery, truthful pending status and native manual Stop. | F14, F17; status/Stop subset of F15 |
+| 4. Approvals/directories | Native project Always, deny precedence and pending settlement; scoped one-time permission reset; truthful save-pattern UI and child-rejection feedback; correct filesystem home with private discovery preserved. | F05-F09 |
 
-The user's original questions were: why instruction files appear as large transcript blurbs; why reasoning-effort changes create repeated lines before the next submission; why directory approvals repeat across workspaces/subagents; what other TUI parity is missing; whether V2 enables less duplication; and how new upstream features can be assessed without repeatedly discovering gaps in ordinary use. The user wants the intentional compaction differences retained. This record preserves findings and uncertainty rather than treating existing policy as proof that a mismatch is desirable.
+**Not included:** user-facing Stash; queue/steer selector or pending-input edit/delete/promote UI; blank-Enter promotion; inline/enlarged previews; session browser/archive/rename/move UI; per-background-job controls; general Forms/global MCP elicitation repair; export/statistics/provider-management/editor/client-tool/notification features; connection recovery redesign; broad compaction/layout redesign; generated C# client/JavaScript bridge/WebView adoption. Existing native APIs may be exercised for proof without exposing these deferred features.
+
+Preserve custom compaction pause/continuation behavior, canonical retained history, Working/Final and retry semantics, exact child ownership, one presentation owner, one selected compacted region, body-free session snapshots, private profiles and exact sidecar identity. Workspace tabs remain organizational/default-directory surfaces, not permission scopes.
+
+**Important correction to the earlier discussion:** `compaction.keep:false` changes old **model-visible context**, not stored transcript history (`docs/reference/native-compaction.md:31-35`). It is not a reason to delete/hide historical attachments. Truly unavailable native media remains unavailable; no source-file substitution or extra archive is introduced.
+
+## 2. Decisions For Review
+
+This is the single primary-owned adopted-decision list. `planned` means selected for implementation, not implemented or proved. The user supplied the behavioral choices; narrowly necessary implementation defaults are called out explicitly.
+
+| ID / state | Adopted decision, rationale and follow-up |
+| --- | --- |
+| D1 / planned | Use native human descriptions and typed provenance for compact notices, with existing OCA disclosures/full copy. Unlike TUI hiding, otherwise-undescribed internal synthetics render as collapsed **System message**. Preserve model-facing bodies and current/selected identity. |
+| D2 / planned | Open attachment/result entries from **retained native contents**, through a fresh managed temporary copy and existing host/default-app routing. Ordinary repository links open actual targets. No preview engine, writeback, original-file reread or temporary-path reuse. Successfully handed-off copies have no automatic deletion deadline because document-close acknowledgment is absent. |
+| D3 / planned | Picker/Ctrl+T choices are draft UI state; submission captures the final target before awaiting. Keep native session-owned selection, null/default variant semantics and genuine native switch notices. Default: public imperative setters and `CurrentRunTarget` remain committed-state APIs, not silently redefined draft APIs. |
+| D4 / planned | One typed editable-prompt representation serves submission, recall, action restoration and host persistence. Native-message undo/fork restoration follows TUI provenance rules; recalling an already-editable draft preserves that draft's own URI/bytes. Include structured submitted-history persistence and structured SampleHost unfinished drafts; no Stash. |
+| D5 / planned | For phase-one features, selected compacted history uses the same rendering, disclosures, copies/opens and eligible source-message actions as current history. Only the existing compaction wrapper/single-open-region presentation differs. This supersedes blanket historical prohibitions only on the reached features, not native action eligibility. |
+| D6 / planned | Manual Stop uses native TUI interrupt with `resume:true`, without clearing the inbox. Eligible steering/control work may resume; queued next-turn input stays parked in that drain. Existing compaction pause remains authoritative and is not released by Stop, background results or a synthetic wake. Default steer stays; no new delivery UI. |
+| D7 / planned | Direct/routed Always sends native `always`, uses only proposed save patterns and the owning native project, and retains native configured-deny precedence. Remove session-rule emulation. Child Reject uses the TUI optional-feedback stage; blank feedback remains plain rejection and Cancel sends nothing. |
+| D8 / planned | **Explicit user choice: Reset private session overrides.** Once per upgraded OCA private database, clear **all stored session-level permission overrides**, including intentional allow/ask/deny overrides. Preserve conversations, global/project configuration, native project-saved grants and display history. Never reset nonprivate databases or clear again on attach. This resolves early unmarked-grant ambiguity without guessing ownership or retaining legacy behavior. |
+| D9 / planned | Explicit user filesystem paths use OS home; automatic private config/credential discovery and application state retain their private anchor. Trace every consumer rather than replacing one global value blindly. Preserve normal nonprivate behavior and process HOME/XDG/tool environments. |
+
+D8 is a deliberately reviewable data subtraction: it may remove restrictive overrides as well as allows. Thereafter configured/native project policy governs, so the visible effect is not necessarily only more approval prompts. It does not promote any old grant into project scope. Transaction rollback protects failed application; after a successful reset, removed overrides are not reconstructed by a compatibility layer.
+
+## 3. Ownership And Integration Shape
+
+| Owner | Responsibilities in this unit | Explicitly not its responsibility |
+| --- | --- | --- |
+| Native OpenCode | Canonical messages/bytes/provenance; project grants/evaluation; fork/revert/inbox/compaction; one-time private permission reset; filesystem/discovery home split. | Avalonia rendering, host shell-state policy, another session scheduler. |
+| Core | Minimal typed notice, retained-file, editable-prompt, approval and action/navigation facts. Evolve existing contracts; avoid raw native JSON in UI-facing contracts. | Storage engines, OS launching, parsing configuration or implementing permissions. |
+| Runtime | Live/HTTP normalization equivalence; catalogs including skills; canonical source lookup/restoration; native action/approval/Stop calls and existing identity/lifetime guards. | Reimplementing native grant matching, history mutation or queue scheduling. |
+| Controls | Draft editing/selection/history interaction, shared transcript templates, contextual action dispatch, temporary-copy preparation and existing external-open routing. | A separate persisted transcript, sample-only runtime recovery, global credentials. |
+| SampleHost | Existing pane navigation and single-writer shell persistence; typed draft/history payloads and failed-start/close preservation. | Native-message parsing or a shared sample orchestration engine. |
+
+Keep bindable state thin; put nontrivial conversion/projection/I/O logic in narrow owning functions/helpers. Retain real framework/lifecycle boundaries. No DI/manager/service hierarchy is justified merely by the number of features.
+
+Only two additional boundary needs are established: a typed draft handoff shared by real consumers, and a small retained-file copy preparation owner around filesystem/OS handoff. Native current/selected transcript endpoints already hydrate stored bytes. Native retained-row fork/revert already works across compaction boundaries. Neither a new media protocol nor a new upstream action subsystem is indicated.
+
+## 4. Implementation Design
+
+### 4.1 Shared native notice and transcript projection
+
+Carry native message kind, short description, previous/current target facts, skill identity/name and instruction-source metadata through one normalized semantic path. Keep complete notice text in its existing canonical message body. Fix live reduction to match `U/packages/core/src/session/message-updater.ts:94-194`, including instruction-update descriptions derived from `delta`, genuine skill messages and location-switch messages. HTTP hydration, live events and selected-region projection must produce equivalent semantic facts.
+
+- Use native short labels for instructions, skills, restart and selection/move facts. Group consecutive instruction **loads** by native file provenance/distinct files, preserving underlying message IDs and complete per-message bodies. Instruction updates/removals need not be falsely classified as loads.
+- Use existing disclosure behavior for body-bearing notices, including the deliberate **System message** fallback. Pure typed facts without a native text body stay compact; do not fabricate an empty expandable body or raw-JSON inspector.
+- Retain typed background-result handling, full copy and exact child navigation. Visible host context remains a different semantic kind. Do not infer kinds by parsing prose or broadly hiding all system/synthetic content.
+- Suppress only the repeated terminal failure display already represented by the matching last failed step/compaction in that native interval. Keep canonical idle/error/retry facts; no conversation-wide error-text deduplication. Existing successful empty-idle filtering stays.
+- Keep a single renderer/projection for current and selected content. Stable disclosure/source keys, scroll anchoring, off-thread body preparation, hidden-presentation deferral and stale-work retirement remain. Update affected fingerprints and size accounting for new semantic fields rather than serializing raw native payloads into UI keys.
+
+Primary repair entry points: `R/OpenCodeNativeSessionState.cs:230-340,508-605`; `V/OpenCodeMessageRenderState.cs:280-358`; existing disclosure types/templates. Do not patch only SampleHost or only reattached history.
+
+### 4.2 Retained file contents, provenance and default-app opening
+
+Represent retained content separately from original provenance and ordinary links. Preserve native MIME/name/description/source/mention facts for prompt files and ordered text/file tool results. User-file normalization currently loses provenance and tool normalization drops file items (`R/OpenCodeNativeSessionState.cs:562-563,654-690`). Keep tool files under the actual tool/message owner and in source order; do not append a guessed text link and discard the file.
+
+The three meanings must remain distinct:
+
+| Operation | Authority |
+| --- | --- |
+| Open retained attachment/tool result | Actual native retained bytes, potentially normalized image/range/listing contents. |
+| Restore native prompt for undo/fork | TUI source rules: original `source.uri` when URI-originated; retained inline contents otherwise. |
+| Open ordinary source-code/file link | Existing actual-target resolution and host mapping. |
+
+Current and selected transcript routes already hydrate native blob storage (`U/packages/core/src/session/history.ts:161-168,374-437`). Reuse those contents. Do not add opt-in media-reference negotiation/cache solely for this feature. A reference-only generic tool URI is not proof of a retained snapshot: preserve it as a reference, never fetch its present-day file/URL and call that historical content. Missing native media stays explicitly unavailable.
+
+On explicit attachment activation, the reusable Controls path captures the originating payload/source identity, prepares a **fresh** host-local copy off the UI thread, closes its writer, rechecks lifetime and then uses existing HostBridge → event subscriber → default OS launcher precedence (`V/OpenCodeControl.Transcript.cs:1421-1466`). Native bytes/provenance and temporary paths never overwrite one another. A later open starts again from native bytes, not an edited previous copy.
+
+- Use a unique application-prefixed directory under the host process's temporary root and generated file stems. Native display names cannot choose directories or become executable suffixes. Derive a document/media extension from retained MIME; text/listings use a text extension, unknown contents use a neutral extension with an honest association failure rather than a viewer fallback. No contents are executed by our own code.
+- Mark the prepared path as **host-local retained copy** in contextual opening facts. A Windows UI copy is local even when bytes came from managed WSL. Update DebugHost's reached managed-WSL suppression accordingly; ordinary Linux source targets still require host mapping.
+- Cancel/drain unfinished preparation on the originating owner’s retirement. Before handoff, delete only that operation's failed/cancelled partial copy. Once a host callback or OS dispatch begins, retain the copy: a callback can launch and then throw, and a returned process may be a broker.
+- Do not delete handed-off files on collapse/reset/shutdown, infer document closure from file locks/process exit, or invent a timer/janitor. Later host/operator/system temp cleanup owns removal; there is **no guaranteed deletion deadline**. Copies are not indexed for history, saved into session snapshots or treated as a backup.
+- Keep payload bytes/data URIs out of target strings, diagnostics, error text and DebugHost logs. Use safe display names; failures use the existing selectable error surface. OS association opening is not a sandbox or proof of native Windows behavior.
+
+### 4.3 Draft target selection and complete submission
+
+Use one control/session-owned next-submit selection with per-agent remembered choices during that UI lifetime. Picker/provider/model/agent/variant changes and Ctrl+T update this state synchronously; they must not POST native selection merely because a choice changed. Derive available variants from the draft model and preserve the semantic-null Default option.
+
+`SyncCapabilities` currently rewrites picker state from committed capabilities (`V/OpenCodeControlViewModel.cs:2118-2196`). Reconcile catalogs/native echoes without erasing a newer dirty selection. Seed from the existing host/native resolved target; when no draft override exists, follow committed state. Do not introduce a persistent global preferences system. Existing public imperative setters remain immediate native operations and update the draft baseline deliberately; `CurrentRunTarget`, exact-session target persistence and existing context diagnostics remain committed/native facts. Message footers remain per-message facts.
+
+Capture full text/parts/attachments plus agent/model/variant/delivery **before any await**, including automatic startup. Prepare the captured native selection in TUI order before normal prompt/command admission, avoiding redundant agent requests and letting native unchanged-model selection be a no-op. Existing shell/control-action special semantics stay explicit; do not commit drafts accidentally for `/new`, empty Enter or an action that does not submit that selection.
+
+Use the complete structured submission whenever options or structured content are present. Eliminate the text-only branch that discards Model/Agent/Variant/Delivery (`V/OpenCodeControl.axaml.cs:1010-1017`). Unsupported host-supplied session capabilities reject explicitly rather than silently dropping options. Ordinary UI sends still steer; already-existing programmatic delivery support is not removed.
+
+Success, failure, startup delay and native event echoes are owned by the captured session/lifecycle/draft revision. A completed old send cannot clear or restore over newer typed content or target edits. Do not fabricate an applied-switch transcript notice: actual native events own it, including separate agent/model changes. No blank-Enter behavior or per-queued-item model scheduler is added.
+
+### 4.4 Typed editable prompts, skills, history and persistence
+
+Evolve/reuse Core's prompt contracts so one editable payload preserves **complete editor text**, typed files with URI/bytes and source provenance, agent/skill IDs, descriptions and mention ranges. Keep native wire conversion in Runtime and editor-range conversion in Controls. Stop reconstructing selected identities from display names or concatenating only text parts into a different wire string. Append operations must shift ranges correctly for the actual editor/native encoding; prove Unicode and duplicate-name cases.
+
+Distinguish two conversions, following `T/prompt/codec.ts:14-60` and `T/component/prompt/local-attachment.ts:49-70`:
+
+- **Already-editable history/unfinished draft:** preserve its captured representation exactly. A draft may own captured inline bytes and also retain original source provenance.
+- **Native message restoration:** URI-originated files restore the original URI, including range parameters; inline hydrated attachments restore owned data bytes. Temporary open-copy paths are never used for resubmission. If a reached source supplies a media reference, resolve it before an action can release its blob; current transcript hydration normally avoids that extra read.
+
+Apply that distinction at attachment intake too: TUI local-file capture can retain bytes plus local provenance, whereas a file/reference mention remains a reference. Mirror the existing TUI local-server versus remote-server rule when sending provenance; a Windows-host path is not automatically a valid source URI for managed WSL or an external server. Clipboard/drop/picker data, stored native source metadata and ordinary file mentions must not be conflated merely because all have a display filename. No new path-mapping service or extra paste-size limit is required by this plan.
+
+Add explicit skill catalog/mention support using native `/api/skill`, `skill.updated` and prompt/command `skills`. Preserve captured-location/stale-result catalog discipline. Native preparation owns current skill loading and unavailable-ID rejection; do not inject skill text or immediately activate a skill just because the user selected a mention. Connect the same complete payload through ordinary sends, active follow-ups and existing server commands; unrelated TUI plugin commands remain deferred.
+
+Replace text-only recall slots/equality with structured live/edited/submitted drafts. Attachment-only and skill-only entries are real input; deduplicate consecutive history entries by the complete editable payload, not text alone. Match TUI structured prompt/shell/server-command history while excluding local navigation-only actions that are not prompt submissions. The existing 50-entry oldest-first eviction remains; no Stash is added.
+
+For persistence, reuse host-approved storage and the existing SampleHost single-writer shell-state save owner. Store per-pane unfinished drafts and a host-owned structured submitted-history collection shared by its interactive panes, rather than letting multiple controls independently write a common file. Controls exposes only the narrow typed import/export/notification connection needed by those current consumers; Runtime does not gain a history store. Without a host persistence choice, the reusable control retains an in-memory history. Respect SampleHost's no-state/reset/custom-path choices. Persisted data can include attachment contents, as explicitly discussed with the user.
+
+Keep existing shell layout/session bindings and load recovery; normalize previously saved text-only drafts into text-only instances of the structured value at the existing load boundary, then write the one current shape. This is narrowly for preserving current saved user drafts, not a parallel old editor, version bridge or permission compatibility path. Reuse revision/change tracking so unchanged base64 bodies are not repeatedly cloned/serialized on the UI thread merely to detect a change.
+
+Repair the reached lifecycle path end-to-end: preserve captured structured drafts on startup failure/cancellation, existing workspace reset, submission failure and partially failed close/shutdown. A lifecycle-cleared empty composer must not overwrite the pre-close draft if the window remains open after another pane or disposal fails. Keep the existing atomic write/temp/flush/replace owner and surface save failure; no silent attachment dropping or truncation. Ordinary stored session references remain schema-3/body-free.
+
+### 4.5 Undo/fork restoration and touched compacted-history parity
+
+Native fork/revert finds retained rows by session/message ID, not the latest compaction window (`U/packages/core/src/session/revert.ts:83-111`; `U/packages/core/src/session.ts:349-392`). Existing artifact source already stages an archived boundary via HTTP (`RT/NativeArtifactTests.cs:391-400`). Use that foundation.
+
+Replace the current-only/blanket-read-only chain coherently: Runtime source validation and advertised eligible IDs; selected-history action projection; nested view-item action rewriting; Controls source lookup/context dispatch; action result/navigation payload; SampleHost exact fork-pane seed. One source-identity/eligibility owner must recognize **retained, delivered user messages** from current or selected history. Pending inbox projections are not native fork/revert boundaries and must not acquire pending-management UI by accident. Retired/wrong-session/stale sources reject before mutation.
+
+- Undo first prepares the restored prompt, follows the TUI interrupt/wait/stage route, and only after successful staging appends to the originating session's **then-current** draft, preserving text, attachments and shifted mentions. No automatic resend or eager revert commit; native Redo/next admission keep their ownership.
+- Selected-message fork prepares its seed before native fork, returns the new exact identity plus typed seed through existing navigation, and initializes the destination composer without altering the source draft. Full-session fork has no excluded prompt to seed. Failed restoration/fork does not clear drafts or create a knowingly incomplete seeded fork.
+- Match TUI's missing-media distinction where the native representation identifies that condition: Undo may omit specifically unavailable stored media with a visible warning; selected fork fails instead. Other read failures fail the action. Do not turn arbitrary errors into missing-media success or reread the original as a snapshot fallback.
+- Permit phase-one disclosures/copy/file opening and eligible Undo/Fork on selected retained rows with the same templates and keyboard paths. Ordinary source links remain actual-target opens in both views. Do not globally enable every action by flipping a blanket flag: latest-failure Retry, busy/identity rules and unsupported actions remain governed by their real eligibility, not by where a row is displayed.
+- Preserve one selected region and its compaction bar, single Runtime presentation owner, canonical sequence/watermark checks, cancellation/drain and stale-work retirement. Revert/Redo/commit must reconcile both current and selected owners so removed content/actions cannot remain clickable.
+
+No compaction algorithm, transcript-body database, archive reader or historical execution emulator is added. `keep:false` leaves stored history available; custom auto-continue pause and summary semantics remain unchanged.
+
+### 4.6 Pending status and manual Stop
+
+Project native Starting/Steering/Queued/Stranded facts into the existing pending adornment/help instead of the hardcoded Queued label. Keep background-result pending consumption distinct from job completion; no new status-derived scheduler or queue panel is introduced. Default sends steer.
+
+Manual Stop calls native interrupt with `resume:true` and removes the blanket inbox-delete loop (`R/OpenCodeRuntimeSession.cs:605-617`). Native `U/packages/core/src/session/execution.ts:162-178` resumes eligible steering/control work but does not drain ordinary queued next-turn prompts. Do not change shutdown/disposal into this manual action or automatically retry an uncertain interrupt. Preserve the separate `SessionContinuation` gate: older queued input, synthetic/background results and forced resume cannot release a compaction pause; fresh explicitly admitted user input follows the existing native rules.
+
+### 4.7 Native project approvals, feedback and one-time clean cut
+
+Direct replies send the actual native decision without PATCHing session rules. Routed replies pass the decision to the **child's actual Location** permission service, retaining exact invocation/prompt/tool, pending-wire-fact, generation and session guards. Native project identity—not pane/tab identity—owns saved grants. Native configured-rule evaluation precedes saved grants; do not replace it with an invented “any deny anywhere wins” algorithm. Native Always saves only nonempty proposed patterns and reevaluates pending requests in that Location; do not promise immediate cross-Location settlement or add polling.
+
+Extend normalized request facts to include proposed saved patterns, explanation and enough owner/scope context to accurately display the grant. Offer Always only when native save patterns exist; remove the fallback from absent `save` to current resources. Guard against changed displayed request facts, including the new fields. Approval-manager rows must not manufacture an identity-only object and mistake it for the displayed immutable request.
+
+Use the TUI optional-feedback stage for a **child-owned** request, whether routed through the parent or directly attached. Top-level Reject remains immediate. Child Confirm permits blank text (plain rejection), nonblank feedback uses native correction semantics, and Cancel/Escape sends no reply. Capture the exact request/lifecycle; a replacement request cannot inherit old feedback. Manager Reject enters the same editor rather than a second sample dialog. Direct/routed APIs already accept `decision.Message`; populate confirmed selected-response display history without fabricating feedback/actor provenance for requests automatically settled by native batch behavior.
+
+**Data reset authorized during planning:** early native builds wrote unmarked allow rules, so matching them against display history cannot establish ownership. The user chose **Reset private session overrides**, not “identifiable grants only.” Implement one transaction using the existing native database upgrade owner, before recovery, schedule/admission or session execution can use old rules. In the trusted OCA private-profile context, reset the stored `session_v2.permission` overrides for all existing sessions; commit the completion marker atomically with the reset. Include marked/unmarked allow rules and intentional session ask/deny overrides, as authorized. Subsequent legitimate native session overrides must survive every later start/attach.
+
+Establish the private-mode/database boundary from the existing trusted isolation/boot context, never folder spelling, session title or client-supplied metadata. Normal/nonprivate native profiles must not be reset. Test both sides of that guard, including reopening the same database after completion. Preserve native project-saved permissions, all global/project configuration, session/message/part/inbox/compaction data and `ocaApprovalHistory`. A failed migration must roll back and block that profile's admission rather than run with a partial reset. Do not add attach-time compatibility filtering or a blanket migration affecting ordinary native databases.
+
+Remove both grant emulations, the custom inheritance-marker schema/generated surface and child/fork filters, and the “native once cannot downgrade local Always” exception. Retain ordinary native session-policy inheritance. Old display history remains historical evidence, not an effective grant or newly project-scoped permission; no history matching authorizes actions. This is a clean subtraction plus one-time authorized reset, not a retained legacy permission mode.
+
+### 4.8 Filesystem home versus private discovery/state
+
+Use two **semantic inputs**, with the smallest internal representation that fits current services: OS filesystem home (preserving existing test-home overrides) and the current private implicit-discovery/state anchor. Do not rewrite process HOME/XDG or ordinary child/provider environments. Outside private mode, preserve normal native behavior. Avoid creating a new public path API or accidentally exposing internal fields through CLI debug-path spreading.
+
+| Reached producer/consumer | Required classification |
+| --- | --- |
+| `U/packages/core/src/file-access.ts:68-77` and callers | Real filesystem home for read/write/edit/patch, search paths, shell directories, explicit OpenCode move targets, image paths and schedule directory checks; include edit lock-key/source/move-path consistency. |
+| `U/packages/core/src/config/plugin/agent.ts:83-85,121,140-160` | Real home for path-action `~`/`$HOME` rules. Do not rewrite raw shell command patterns. |
+| `U/packages/core/src/session/move.ts:80`; config plugins `worktree.ts:28`, `skill.ts:97`, `reference.ts:35` | Real home for explicit user-configured destinations/sources. |
+| `U/packages/core/src/config/plugin/instruction.ts:99` versus `:38-40` | Explicit instruction path/glob expansion uses real home; implicit ancestor discovery retains its intended private stop boundary. These are distinct consumers in one file. |
+| `U/packages/core/src/config/discovery.ts:69-104` | Keep private global `.agents`/`.claude` roots and intended project discovery. Prove alias/ancestor re-entry does not accidentally import real-home global configuration. |
+| `U/packages/core/src/plugin/plan.ts:31` | Keep private generated-plan storage and matching permission/reminder together. |
+| `U/packages/core/src/plugin/provider/amazon-bedrock.ts:28-29`; `google-vertex.ts:63-72` | Keep implicit credential/config probes at their existing boundary. Explicit user paths such as `CLOUDSDK_CONFIG=~/...` use filesystem-home semantics. Preserve other existing branches/explicit environment settings; a home change is not authority to redesign Windows APPDATA discovery. |
+| `U/packages/cli/src/services/updater.ts:190-195`; `U/packages/cli/src/commands/handlers/uninstall.ts:29,120-145` | Preserve existing private implicit installation/shell-profile discovery. Do not broaden private-mode mutation of real-home installations/profiles; no uninstall execution is part of this task. |
+| `U/packages/cli/src/server-process.ts:51-52,68,91` | Preserve private service-mode rejection and normal service working-directory/installed-image behavior. |
+| `U/packages/tui/src/app.tsx:347`; `U/packages/cli/src/commands/handlers/mini.ts:41` | Real filesystem/display home for completion, move expansion, path abbreviation and workspace/location presentation; state/log paths stay private. Trace downstream context consumers. |
+| `U/packages/cli/src/commands/handlers/debug/paths.ts:12-20` | Reconcile the meaning of the existing home output; do not accidentally expose new internal properties by spreading the Global service. |
+
+Already-OS-home consumers such as explicit `{file:~/...}` substitution, shell parsing, Git configuration and filesystem protection must not be redirected into the private profile. Use isolated fixtures with deliberately distinct roots; no trial-and-error against real credentials/configuration. A newly discovered consumer must be classified by its actual purpose before editing, not assigned by directory or name alone.
+
+## 5. Scoped Contract Changes And Terminal Subtraction
+
+The approved choices supersede only the reached current promises: session-local Always in `docs/reference/control-contract.md:120-126` and background B3; stop-and-clear at `:93`; no draft restoration at `:114`; volatile/text-only recall at `:155`; and selected-history blanket action/open restrictions in `docs/reference/transcript-projection.md:21,73`. They do not supersede exact child identity, private auth/profile, compaction pause, source body authority or native action eligibility.
+
+Before replacement code, confirm any required candidate-baseline integration, then remove these task-scoped obsolete mechanisms. Temporary source breakage is acceptable; do not stabilize them with shims first.
+
+- Session PATCH-plus-once grant owners, resource fallback, custom noninheritance marker/filtering, delayed-once emulation and assertions requiring old grant semantics.
+- Lossy notice/file normalization, file-payload-as-target/diagnostic treatment, and duplicate terminal display projection.
+- UI picker/Ctrl+T immediate-mutation paths and capability-refresh overwrites of draft choices; the text-only structured-send branch that drops options.
+- Text-only editor/history/draft mirrors and lossy mention reconstruction; disconnected undo/fork draft handoffs; blanket historical prohibitions on phase-one eligible actions.
+- Manual Stop's wholesale pending-inbox deletion.
+- Private discovery-home reused as a filesystem expansion value; fix all reached consumers rather than retaining an alternate accidental-home route.
+
+Retain native engines/stores, current event hub, canonical history readers, exact-sidecar launcher, shell-state atomic save owner, ordinary-link opener/host precedence, normal framework bindings/lifetimes and unrelated public optional capabilities. No general Share/Unshare deletion, sample orchestration project, extra body store, compatibility aliases or generated-client rewrite belongs to this subtraction.
+
+## 6. UI Affordance Precedent Brief
+
+**Reference and local basis:** matched full TUI notice/grouping, selection, prompt restoration and child-rejection flows; current OCA generated-context/background disclosures, filename/Open rows, wrapping tool targets, selector flyouts, approval card and question text entry. Relevant sources: `T/routes/session/group-view.tsx:234-262`, `T/routes/session/index.tsx:2060-2154,2436-2460`, `T/routes/session/permission.tsx:233-255,272-403`; `V/OpenCodeControl.axaml:320-345,673-710,882-923`.
+
+| Surface | Selected pattern and interaction |
+| --- | --- |
+| Native notices | Existing `ocaChrome toolDetailToggle`, +/- marker, collapsed short label, complete selectable expanded body and Copy. No new icon or always-visible body preview. Consecutive instruction grouping preserves individual full bodies/identities. Correct the generated-context wording rather than calling native system instructions ordinary visible history. |
+| Retained files | Existing filename/open-card vocabulary as one focusable activation surface, with concise **Open copy** wording and original display name. Tool files stay inside their tool disclosure. No nested interactive button, preview or extra toolbar. Filename ellipsis/full tooltip and wrapping use existing patterns, not a new length/count cap. |
+| Selection and skills | Existing selector flyouts and Ctrl+T; only draft/commit semantics change. Skills join current typed mention suggestions/chips. No queue selector, Stash, new global settings UI or delivery panel. |
+| Child rejection | Temporarily replace the existing approval card content with optional feedback text plus Confirm/Cancel. Reuse card resources and existing editor focus-return patterns; no permanent extra row, icon or modal. Approval-manager entry shares this editor. |
+| Pending status/history | Existing adornment with native-derived text/help; same phase-one row templates/actions inside the existing compaction bar, with one expanded region. |
+
+Preserve current density/resources: FontSize 12 for notice labels, disclosure spacing 2, toggle gap 6, marker width 8, detail padding `4,2`, transcript text padding `3,0,3,2` and inline-action margin `0,0,8,0` (`V/OpenCodeControl.Resources.axaml:131-154`; Avalonia layout values are DIP). These are reused styles, not new technical limits. Use existing semantic colors in touched file/feedback surfaces rather than extending hard-coded palettes.
+
+Accessibility is part of each path: Enter/Space activation, visible keyboard focus, accurate expanded/collapsed names, full-text copy, name/tooltip/help that distinguishes a retained copy from an original target, and feedback Enter/Confirm versus Escape/Cancel equivalence. Reject stale/disabled actions without changing session/region focus. Do not steal focus on incoming notices; preserve scroll anchors during expansion. Normal/narrow, light/dark, hover/focus/disabled states require executable/headless proof and direct snapshot inspection. Manual visual/assistive validation is **not run**; formal accessibility certification is not claimed.
+
+## 7. Limits, Lifetimes And Deliberate Defaults
+
+| Boundary / ownership | Trigger and behavior | Effect, reversibility and proof |
+| --- | --- | --- |
+| Submitted history: existing 50-entry count | Host-owned structured collection evicts oldest entries after admission to history, matching TUI count. | Old recall entries disappear, not native messages. No new per-body byte cap. Prove full-payload dedup, eviction and multi-pane use. |
+| Native attachment admission: existing 20 MiB decoded bytes per non-reference file | Native producer rejects oversize input; no truncation. | Unchanged native contract, not a UI/history/temporary-file retention cap. A 20 MiB binary is about 26.7 MiB base64 before JSON; exercise realistic payloads. Do not import TUI's separate 32-path/20 MiB-per-paste limits as new OCA restrictions. |
+| Host autosave: existing 1 s observation, 2 s idle, 12 s maximum observed unsaved age | Existing host owner schedules capture/save and forces it on export/close. | Scheduling cadence, not crash-proof durability. Preserve previous valid file on failure and captured drafts across failed lifecycle operations. No new polling loop. |
+| Session snapshots: existing schema 3 / 8 MiB envelope | Remain body-free exact-session references. | Do not use this as a draft budget or put attachments/history into snapshots. Shell draft data is separately host-owned. |
+| Temporary open copies: explicit user action | New unique copy; pre-handoff failure/cancellation cleans owned partials; post-handoff copies remain for host/operator/system temp cleanup. | Edits cannot update source/transcript; reopen is pristine. No TTL, aggregate cap, janitor or document-close claim. Verify continued file existence after control retirement using a recording launcher; real app association is operator proof. |
+| Private session override reset: one-time authorized upgrade | Trusted private context plus uncompleted migration; clear session overrides and record completion in one transaction before admission/recovery. | Intentional permission-state loss, including deny/ask overrides. No automatic reversal/promotion or recurring reset. Prove atomic rollback, reopen idempotence, private/nonprivate separation and survival of new post-upgrade overrides. |
+| Home separation | Consumer purpose selects filesystem home versus existing private discovery/state anchor. | No environment rewrite or new public profile. Reversible source change, but never silently move/copy/delete user config. Verify both private and nonprivate fixtures and all reached classes. |
+
+The data reset is the only newly authorized persistent native-data subtraction. Other new persistence is the explicitly requested editable history/drafts. No deployment or real-profile modification is performed as part of planning or fixture-based development; activation on a real profile must disclose the one-time reset before the operator starts the upgraded owner.
+
+## 8. Construction, Phase Ownership And Proof
+
+Default next primary: **`build`**, after an explicit implementation request. Reuse this retained task workspace, recheck current authority/tips/status, and perform any then-required local candidate integration with normal ancestry/provenance rules. No source integration was needed for this planning pass.
+
+Recommended construction order is dependency-based, not separate acceptance islands:
+
+1. Establish the normalized notice/file/editable-prompt/action/approval facts and identify the final subtraction against actual callers. On the executable-owning route, run the smallest representative falsifier before expanding the mechanism.
+2. Complete native private upgrade, home separation and native permission replies/feedback; preserve upstream generation/type checks when schema/HttpApi changes. In parallel only if ownership is genuinely separate, complete the shared C# draft/selection and transcript foundations against those contracts.
+3. Connect Controls and both affected hosts end-to-end: notices/files, selection capture, history/skills, undo/fork seed, structured persistence, selected-history eligibility and manual Stop. Keep tightly coupled contracts/consumers with one integration owner; directories alone do not justify parallel writers.
+4. QA/executable owner finishes cases, docs, visual proof and current-RID artifact validation. Commit clean upstream changes, align the parent gitlink/pins in a local candidate before SidecarEnsure, and finish the complete local upstream-plus-parent handoff without publication.
+
+**If a coordinated implementation/QA route is explicitly selected:** implementation must supply all substantial mechanisms and central connections in sections 4.1-4.8, including migration/profile gating, temporary-copy ownership, typed draft persistence/failure preservation, selected-history actions and host navigation. Stubs, interfaces without consumers or current-only happy paths are not a foundation. Ordinary defects, exact test migration, visual finishing, docs and unrun runtime proof become required QA Starting Issues; source readiness is not runtime acceptance. QA autonomously finishes those details, but a genuinely absent substantial system or necessary architectural departure requires the primary's human checkpoint. Do not bounce routine repairs back or disguise a missing mechanism with a fallback.
+
+### Flat Acceptance And Falsifier Matrix
+
+All executable rows are **not run** in planning. Use deterministic application fixtures/scripted providers, not LLM-based evaluation of prompts/agents.
+
+| ID | Required observable result / earliest representative falsifier |
+| --- | --- |
+| A1 | Feed equivalent instruction-load/update/removal, skill, described/undescribed synthetic, selection/move and paired-failure facts through live reduction and HTTP hydration; compare semantic rows, complete bodies and dedup behavior. Repeat in selected compacted history. No new empty-idle rail. |
+| A2 | Real headless controls show compact/disclosed notices, full-copy content, proper grouping/labels, keyboard/focus/scroll stability and matching current/selected presentation in normal/narrow light/dark captures. No preview, queue or stash chrome. |
+| A3 | Normalize retained prompt/tool PDF/image/text bytes; change/delete the original; activate the production open path with recording launcher and inspect the actual file. Edit it, reopen, and prove pristine new copy plus unchanged native/source content. Include unavailable/malformed content, unsafe names, cancellation, post-handoff lifetime, diagnostics exclusion and host/event/default precedence. |
+| A4 | Repeated picker/Ctrl+T changes cause no native writes until nonempty submission. Capture final target before held startup/HTTP; preserve null Default, per-agent choices and options on text-only sends. Delayed success/failure/echo cannot overwrite newer drafts. Committed target/context/footers remain accurate. |
+| A5 | Exact structured payloads preserve text/ranges, file provenance, inline data, agent and skill identities through ordinary/active/command admission, history recall and append. Include duplicate names, Unicode, attachment/skill-only input and source file changed/missing before resend. |
+| A6 | Invoke C# public Undo/Fork from a retained selected region, not only raw HTTP. Prove exact delivered source ID, structured result, Undo append, fork destination seed and untouched source draft, Redo/commit reconciliation, missing-media behavior and rejection of pending/stale/foreign/retired identities. |
+| A7 | Persistent structured history/drafts survive restart and multi-pane updates with complete-payload changes. Prove atomic save failure, startup failure/cancellation, workspace reset, and actual control clearing followed by disposal/other-pane failure without later autosave erasing the captured draft. Preserve existing layout/session bindings and body-free snapshots. |
+| A8 | Held native execution plus pending steer/queue/control input: manual Stop sends `resume:true`, performs no inbox deletion, resumes only native-eligible work and labels remaining pending input honestly. Separately prove automatic/manual compaction pause and background-result preservation under `auto_continue:false` and `keep:false`; Stop/old input does not release the pause. |
+| A9 | Direct and routed Always use actual `always`, no grant PATCH or invented resources. Verify proposed patterns, project reuse across new/sibling sessions, same-Location pending reevaluation, configured denies, moved child's owning project and unchanged exact request/invocation guards. No immediate cross-Location settlement promise. |
+| A10 | Synthetic private database contains marked/unmarked/intentional allow/ask/deny session rules, saved project grants and unrelated content. First startup resets only the authorized session column before recovery/admission; rollback is atomic, repeated startup is a no-op, new later overrides survive and nonprivate database remains unchanged. |
+| A11 | Direct-child, routed-child and manager rejection enter one captured feedback flow. Empty/nonempty Confirm yields native decline/correction and expected batch behavior; Cancel/Escape makes no call; replacement/lifecycle changes cannot receive old text. Top-level immediate Reject and truthful history attribution remain. |
+| A12 | Distinct fixture OS/private homes exercise every consumer class in 4.8, including explicit path expansion, source/move/lock consistency, global-discovery/ancestor re-entry negatives, private plan/credential/install defaults, CLI/TUI/Mini displays, nonprivate behavior and unchanged tool HOME/XDG. No real profiles/credentials are read. |
+
+Existing starting points include `NativeProjectionTests`, `NativeBackgroundResultTests`, `NativeCatalogActionTests`, `NativeDirectInteractionTests`, `NativeChildTests`, `NativeArtifactTests`, `NativeChildArtifactTests`, `NativeHistoryTests`, `NativeCompactionPolicyArtifactTests`, `NativeRestartArtifactTests`, Controls composer/projection/headless tests and Zellij shell-state tests. Existing assertions encoding deliberately replaced behavior must be updated, not suppressed or used to reinstate it. Native package tests include permission, migrations, file-access/config/global/private-environment and retained-history cases.
+
+Final executable route: appropriate solution build; `bash scripts/run-fast-tests.sh`; exact failing-test reruns after repairs; all matching slow groups through `bash scripts/run-slow-tests-with-sidecar.sh` (at least reached RuntimeSidecar, RuntimeLifecycle, TranscriptRendering/Scroll and ControlRichSurface paths, or full helper-driven all-slow). Do not report an empty filter as proof. Upstream public schema/HttpApi changes require `bun run generate` from `packages/client`; use package tests/typechecks and canonical root checks under upstream guidance. No dependency install, hook bypass, deadline expansion, provider call or interactive app launch is implicitly authorized by this plan.
+
+Runtime claims require the exact newly selected current-RID custom artifact, not only fake-server tests or the old pin. Windows/managed-WSL association opening, external-file usability after frontend closure and interactive desktop UX remain separate operator-owned checks; WSL must not invoke Windows interop. Missing operator proof blocks only those claims, not source foundation or already-proved local behavior.
+
+## 9. Required Documentation And Completion Record
+
+The implementation/QA owner updates current truth, control contract, transcript projection and affected sample documentation in the same substantive change. Record the intentional differences (inspectable internal notices, snapshot-copy opening, structured host draft persistence), native permission/Stop choices, private-only one-time reset/loss, the full home classification and temporary-copy retention limitation. Update API callers/examples and plan routing where needed; add a durable product decision for changed policy. Do not rewrite historical evidence or claim this plan changed the running product.
+
+A complete foundation includes all affected DebugHost/host bridge/diagnostic consumers, not only Zellij. Final local handoff must preserve upstream/parent history and exact pins, summarize changed preview APIs and recorded proof, and retain the task worktree. Internet publication, shared/protected integration and cleanup remain separately authorized operations.
+
+## 10. Flat Done Ledger
+
+| Item | State | Evidence / next owner |
+| --- | --- | --- |
+| Original full parity investigation and retained research | completed | Product baseline and F01-F26 evidence retained below; original docs-only commit `2a3f4d5e3`. |
+| User phase-one scope and behavior reconciliation | completed | D1-D9; removed features explicitly excluded. |
+| Permission reset ambiguity | completed | Explicit user choice **Reset private session overrides**; no live data changed. |
+| Mechanism consultation and primary synthesis | completed | Native reuse, historical eligibility, draft/byte lifetimes and home consumers resolved; source-only. |
+| Phase-one plan authoring | completed | Operative sections 1-9; no product edits. |
+| Final document checks and owner reconciliation | completed | Operative plan read back against user decisions and consultation evidence; whitespace/conflict/source-reference checks passed. The final task-branch commit supplies the durable plan handoff. |
+| Implementation foundation | pending | Later explicitly authorized `build`, or coordinated implementation owner. |
+| QA/tests/docs/artifact/visual finishing | pending | Executable-owning build/QA route; not preclaimed by planning. |
+| Windows/interactive association and deployment proof | pending | Separate authorized operator context. |
+
+## 11. Manual Blocker And Bypass Ledger
+
+| Item | Status | Effect / disposition |
+| --- | --- | --- |
+| Product-design or human choice blocker | none | Old unmarked-grant ambiguity resolved by the explicit private-session reset choice. |
+| Build/test/current-RID artifact availability | not run | Not probed or provisioned in planning; implementation must use the selected exact artifact and report actual tooling limitations. |
+| Real-profile reset/deployment | not run | No live data inspected or changed. Later activation must disclose the authorized reset; no standalone data deletion now. |
+| Windows/managed-WSL and interactive default-app behavior | not run | Operator-owned; no WSL interop. Required before related platform/UX claims. |
+| Automatic deletion of handed-off temporary files | not applicable | Not promised by this design; there is no reliable document-close acknowledgment. Host/operator/system cleanup remains an explicit limitation, not a hidden bypass. |
+| Bypasses / silent fallback | none | No queue, grant, media or history workaround replaces missing required proof. |
+
+## 12. Planning Evidence, Review And Next Action
+
+Additional source consultations, all terminal and non-mutating:
+
+- `review-69b930798e7d`: direct/routed permission reuse, historical unmarked writers, transactional reset owner, full reached home classification and child-feedback precedent. Primary adopted native reuse/home separation; the user's later all-private-session reset supersedes the narrower marked-only candidate.
+- `review-3682db626d12`: retained native action eligibility, typed restoration distinctions, C# action/host handoffs, persistence failure paths and limits. Primary adopted these; submitted-history persistence is included by the user's TUI-history direction rather than left unpromoted as suggested by the consultation.
+- `review-1f619fa98429`: hydrated attachment facts, source/snapshot distinction, default-open routing, host-local copies, realistic temp lifetime and bounded UI precedent. Primary adopted the narrow reusable route and explicit post-handoff retention limit.
+
+Source/Git inspection and primary scope reconciliation: **passed**. Plan-only whitespace/conflict/source-reference checks: **passed** (rerun on the final staged artifact before commit). Product builds/tests, runtime falsifiers, snapshots and manual checks: **not run**; product test execution is **not applicable** to this document-only mutation. These consultations are evidence contributions, not independent approval of this plan. The plan's exact handoff identity is its task-branch Git commit, not a self-embedded future hash.
+
+**Review: not run - ordinary planning mode.** No max-confidence/saturation or runtime-correctness claim is made. The request is product planning, not a mutation of agent workflow policy; do not manufacture a plan-review cycle from the presence of permission/data topics.
+
+**Next primary action:** after the user explicitly requests implementation, use **`build`** to implement and validate this complete local unit. If the user instead explicitly chooses coordinated implementation/QA, apply section 8's source/finishing boundary. Until then, only the plan artifact changes.
+
+## Retained Research Record
+
+The material below preserves the original broader research baseline and then-proposed alternatives. The operative scope/decisions above now control phase one; “unselected” or narrower baseline behavior below is not authority to undo later user choices. Deferred findings remain research, not implementation obligations. Original document-only checks validate that earlier capture, not the new product work.
 
 ## Evidence Baseline
 
@@ -75,7 +367,7 @@ Line references below refer to the exact baseline trees, not to whatever a futur
 
 ## Flat Research Inventory
 
-The identifiers below are stable discussion references only. They do not define chunks, priorities, implementation phases, ownership assignments or a dependency schedule. All findings are **captured, unplanned**.
+The identifiers below are stable research references. Section 1 maps the selected findings and the deliberately partial F15 scope; all other findings remain unplanned. The following alternatives and source observations describe the original audit, not a competing decision list.
 
 ### F01 — Instruction-file notices lose their display semantics
 
@@ -334,9 +626,9 @@ Startup recovery of native work, location idle-eviction continuity, event-stream
 
 - **Parent-routed child identity is not the demonstrated cause of repeated approvals.** Current routes resolve interactions in the child's actual Location and check exact invocation/prompt/tool ownership even across moves: `U/packages/server/src/handlers/session.ts:89-130`; `U/packages/core/src/session/history.ts:505-510,574-581`; `R/OpenCodeRuntimeSession.NativeChildren.cs:235-267`. Stricter exact-invocation routing differs from family-wide collection but is not automatically a defect.
 - **New/exact restore, native fork/undo/redo, command execution, catalog refresh, context/todo presentation and background observation are already present.** Missing follow-on interactions must not be rewritten as missing entire subsystems.
-- **Compaction remains an explicit user-retained difference.** Current native continuation pause and independent summary-only retention, compacted-child checkpoint outcomes, canonical current/selected read models, one presentation owner/expanded region, body-free snapshots, Working grouping and retry history are described in `docs/architecture/current-state.md:34-47`, `docs/reference/native-compaction.md` and `docs/reference/transcript-projection.md`. The audit supplies no reason to discard them for opaque stock compaction.
+- **Compaction remains an explicit user-retained difference.** Native continuation pause and independent summary-only model context, compacted-child checkpoint outcomes, canonical current/selected read models, one presentation owner/expanded region, body-free snapshots, Working grouping and retry history are described in `docs/architecture/current-state.md:34-47`, `docs/reference/native-compaction.md` and `docs/reference/transcript-projection.md`. Summary-only context does not erase stored transcript history. The audit supplies no reason to discard these behaviors for opaque stock compaction.
 - **Profile isolation, exact-sidecar identity and host/control separation are not themselves proven mistakes.** F08 identifies a reached filesystem-home coupling; it does not authorize merging credentials/databases or attaching to arbitrary services.
-- **No removal list is adopted.** General sharing surfaces illustrate why source presence on a non-native supported path must be checked before calling code dead. Research does not authorize source subtraction, migration, compatibility adapters or rebuilding V1 owners.
+- **The original audit did not adopt a removal list.** General sharing surfaces illustrate why source presence on a non-native supported path must be checked before calling code dead. Operative section 5 now owns phase-one subtraction; the wider research does not authorize additional migrations, compatibility adapters or rebuilding V1 owners.
 
 Additional existing test-source pointers retained by the consultations: `RT/NativeChildArtifactTests.cs:20,200-206,214` covers routed ownership/noninheritance and moved-parent Form scenarios; `RT/NativeBackgroundResultTests.cs:19-44` supplies a typed compact-result presentation precedent. These support the distinction between established mechanisms and missing fidelity. Neither suite was executed by this audit, and neither substitutes for the external/global Form or native-TUI behavior comparisons identified above.
 
@@ -432,54 +724,8 @@ Official V2 documentation fetched during the original investigation on 2026-11-0
 
 Public pages can change independently of the selected fork. Exact behavioral claims in the inventory rely on the recorded local source identities, not an assumption that the latest website describes every custom extension.
 
-## Decisions For Review
+## Historical Capture And Expansion Status
 
-Product decisions adopted: **none**. Authoring defaults used: one unversioned research/discussion draft, stable finding references without work packages, explicit evidence limits, and preservation of the user's compaction preference.
+The original research-only capture at `2a3f4d5e3` passed source/Git inspection, full owner readback and document checks, including 216 source/link path and line-range checks. Its first untracked-file command wrapper exited 1 on the normal `git diff --no-index` difference result; staged whitespace/reference checks then passed. No product/runtime/UI checks or live profile inspection were performed. Those receipts do not validate the phase-one implementation.
 
-Questions captured for later discussion are not current authoring blockers or a questionnaire the user must answer now. They include permission scope and precedence, Stop/inbox behavior, what constitutes exact versus intentionally different TUI presentation, structured draft retention, and which optional host surfaces belong in SampleHost. Their technical alternatives remain in the relevant findings rather than being repeated as an approved decision register.
-
-**Human decisions required to finish this document:** none. The user will choose the first subject to discuss; this record does not preselect or divide that work.
-
-**Expansion options:** the host/setup/editor/tool/notification surfaces recorded above are investigated differences, not silently promoted implementation obligations. Promotion would require the user's later selection and an agreed product/host boundary. No new capability or compatibility promise follows from inclusion in this document.
-
-## Flat Done Ledger
-
-| Item | State | Evidence / remaining action |
-| --- | --- | --- |
-| Original parity source investigation | completed | Prior turn; exact scope, consulted researchers and source limits retained above. |
-| Authorized artifact workspace | completed | Repository helper allocated the exact local baseline and initialized its unchanged gitlink offline. |
-| Bootstrap artifact | completed | This file. |
-| Detailed research consolidation | completed | Flat F01-F26 inventory plus no-findings, reuse/upgrade research, precedent, source references and uncertainty; no fix plan or work-package split. |
-| Document-only checks and owner reconciliation | completed | Entire record read back; 216 source/link references checked for path/line-range validity; staged whitespace and conflict checks passed. |
-| Work-package selection / fix planning / implementation | not requested | Await later user direction; do not create a chunk map now. |
-
-## Manual Blocker And Bypass Ledger
-
-| Item | Status | Effect / disposition |
-| --- | --- | --- |
-| Artifact authoring | none | Permitted workspace allocated; no current authoring blocker. |
-| Runtime/manual TUI versus SampleHost proof | not run | Findings remain source-backed, not deployed-symptom reproductions. |
-| Actual user configuration / same-directory repeat attribution | unknown | No real profile, credential or persistent-session inspection performed. |
-| Bypasses | none | No launch, approval-policy change, profile mutation or validation substitution. |
-
-Historical/current-state platform limits, including Windows/managed-WSL/operator proof, are not new blockers to saving this research. No credentials, provider account, sidecar artifact construction or runtime resource was required to author the document. No permission-scope or Stop decision was bypassed.
-
-## Validation And Review Status
-
-| Check / claim | Status | Scope |
-| --- | --- | --- |
-| Original Git/source comparison | passed | Recorded baseline inspection and scoped consultations; source evidence only. |
-| Artifact workspace identity | passed | Exact parent baseline, branch and unchanged initialized submodule verified. |
-| Research completeness / source-reference reconciliation | passed | Primary read the complete record and reconciled the three research returns, direct observations, qualifications and user constraints. No independent implementation verdict is implied. |
-| Documentation whitespace/conflict/reference checks | passed | Staged diff whitespace check and scoped conflict scan; 216 source/link references checked for path existence and cited line ranges. No subjective wording test suite was added. |
-| Product build/tests for this document-only capture | not applicable | Product, contracts, runtime behavior, test code and build inputs are unchanged. |
-| Candidate runtime falsifiers listed in findings | not run | Observations for possible later work, not execution performed here. |
-| Interactive TUI/SampleHost, Windows/managed-WSL and real-provider comparison | not run | No app launch, live profile inspection or symptom reproduction. |
-
-Documentation-check tooling note: the first untracked-file check wrapper exited with code 1 because `git diff --no-index` reports a new file as a difference, stopping that command sequence before its reference checker. The ordinary staged `git diff --cached --check` route and the reference checker then passed; this was a command-wrapper issue, not a product/test failure.
-
-**Review: not run - ordinary planning mode.** The three prior research consultations are evidence contributions, not an independent review/approval of this draft. This capture changes no workflow policy or product contract and does not invoke max-confidence or a new review barrier.
-
-## Next Planning Action
-
-Await the user's first selected subject for discussion and any subsequent request to extract related research. No `build`, `implementation` or `qa` dispatch is authorized by this research capture. No work chunks have been carved out. The required local documentation handoff is retained through this file's task-branch Git history; it does not freeze the draft or authorize protected-root integration, publication or cleanup.
+F10-F13/F16/F18-F24/F26 and the deferred parts of F15/F17 remain optional expansion subjects under the scope table, not unfinished phase-one obligations. A future user request would need to promote them and settle their owning boundary. The only current adopted decisions, done ledger, blockers and next action are in operative sections 2 and 10-12 above.
