@@ -245,7 +245,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
             generation = ++_generation;
             ClearChildTasks();
             RetireSelectedRegion();
-            _retiredTranscriptOwners.Clear();
+            Volatile.Write(ref _retiredTranscriptOwners, _retiredTranscriptOwners.Clear());
             _stagedRetiredOwners.Clear();
             _presentationRevertThrough = -1;
             SessionId = id; _native = new(); _baselineEvents = []; _streamFailure = null;
@@ -653,7 +653,7 @@ public sealed partial class OpenCodeRuntimeSession : IOpenCodeSession, IOpenCode
             ++_generation;
             ClearChildTasks();
             RetireSelectedRegion();
-            _retiredTranscriptOwners.Clear();
+            Volatile.Write(ref _retiredTranscriptOwners, _retiredTranscriptOwners.Clear());
             _stagedRetiredOwners.Clear();
             _presentationRevertThrough = -1;
             SessionId = ""; _native = new(); _baselineEvents = null;

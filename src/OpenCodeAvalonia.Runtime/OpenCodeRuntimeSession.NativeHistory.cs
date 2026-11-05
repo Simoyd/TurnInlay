@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using System.Collections.Immutable;
 using OpenCodeAvalonia.Core;
 using static OpenCodeAvalonia.Runtime.NativeJson;
 
@@ -10,7 +11,7 @@ public sealed partial class OpenCodeRuntimeSession
     private long _selection;
     private CancellationTokenSource? _selectionCancellation;
     private readonly HashSet<Task> _historyReads = [];
-    private readonly HashSet<string> _retiredTranscriptOwners = new(StringComparer.Ordinal);
+    private ImmutableHashSet<string> _retiredTranscriptOwners = ImmutableHashSet.Create<string>(StringComparer.Ordinal);
     private readonly HashSet<string> _stagedRetiredOwners = new(StringComparer.Ordinal);
     private long _presentationRevertThrough = -1;
     private OpenCodeNativeSessionState? _selectedNative;
@@ -18,7 +19,7 @@ public sealed partial class OpenCodeRuntimeSession
 
     public OpenCodeTranscriptBaseline TranscriptBaseline { get; private set; } = OpenCodeTranscriptBaseline.Empty;
     public OpenCodeCompactionRegionBody SelectedCompactionRegion { get; private set; } = OpenCodeCompactionRegionBody.Empty;
-    public IReadOnlySet<string> PhysicallyRetiredTranscriptOwnerIds { get { lock (_sync) return _retiredTranscriptOwners.ToHashSet(StringComparer.Ordinal); } }
+    public IReadOnlySet<string> PhysicallyRetiredTranscriptOwnerIds => Volatile.Read(ref _retiredTranscriptOwners);
 
     private string TranscriptPath(string? marker = null) => "/api/experimental/session/" + Uri.EscapeDataString(SessionId)
         + "/transcript" + (marker is null ? "" : "/" + Uri.EscapeDataString(marker));
@@ -76,7 +77,8 @@ public sealed partial class OpenCodeRuntimeSession
         }
         else
         {
-            if (String(envelope, "type") == "session.revert.committed") _retiredTranscriptOwners.UnionWith(_stagedRetiredOwners);
+            if (String(envelope, "type") == "session.revert.committed")
+                Volatile.Write(ref _retiredTranscriptOwners, _retiredTranscriptOwners.Union(_stagedRetiredOwners));
             _stagedRetiredOwners.Clear();
         }
         RetireSelectedRegion();

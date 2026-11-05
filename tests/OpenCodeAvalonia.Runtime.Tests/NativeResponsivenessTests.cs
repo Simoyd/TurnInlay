@@ -85,6 +85,27 @@ public sealed class NativeResponsivenessTests
         finally { release.TrySetResult(); await search; }
     }
 
+    [Fact]
+    public async Task RetirementSnapshotGetterDoesNotWaitForReducerGate()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var fixture = new NativeSessionFixture();
+        await using var session = fixture.Session(); await session.InitializeAsync(deadline.Token);
+        var snapshot = session.PhysicallyRetiredTranscriptOwnerIds;
+        var gate = typeof(OpenCodeRuntimeSession).GetField("_sync", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(session)!;
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reducer = Task.Run(() => { lock (gate) { entered.TrySetResult(); release.Task.Wait(deadline.Token); } });
+        await entered.Task.WaitAsync(deadline.Token);
+        try
+        {
+            var current = await Task.Run(() => session.PhysicallyRetiredTranscriptOwnerIds).WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.Same(snapshot, current);
+            Assert.Empty(current);
+        }
+        finally { release.TrySetResult(); await reducer; }
+    }
+
     [Theory]
     [InlineData(false, "deep")]
     [InlineData(true, "deep")]

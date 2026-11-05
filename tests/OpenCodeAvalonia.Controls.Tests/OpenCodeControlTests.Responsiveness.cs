@@ -2,8 +2,10 @@ using System.Collections;
 using System.Collections.Specialized;
 using System.Linq.Expressions;
 using System.Reflection;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using OpenCodeAvalonia.Core;
 
 namespace OpenCodeAvalonia.Controls.Tests;
@@ -21,7 +23,7 @@ public sealed partial class OpenCodeControlTests
             session.ReplacePendingApproval("held");
             var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             session.ApprovalReplyHandler = () => release.Task;
-            var control = new OpenCodeControl { Session = session };
+            var control = new OpenCodeControl { Session = session, Width = 360 };
             await using var mount = MountControlForPresentation(control, session);
             await WaitForInitialTranscriptFollowAsync();
             var button = control.FindControl<Button>("ApprovalOnceButton")!;
@@ -31,6 +33,8 @@ public sealed partial class OpenCodeControlTests
             Assert.True(viewModel.IsApprovalResponsePending);
             await WaitForLayoutAsync(2);
             Assert.False(button.IsEffectivelyEnabled);
+            Assert.True(control.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Text == "Sending approval response...").Bounds.Width > 0);
+            Assert.True(control.FindControl<Button>("ApprovalCopyDebugInfoButton")!.IsEnabled);
             await InvokeNonPublicTaskHandlerAsync(control, "RespondToApprovalAsync", OpenCodeApprovalReply.Once, request, false, null);
             Assert.Equal(1, session.ApprovalDecisionCount);
             if (fail) release.SetException(new IOException("Fixture reply failed"));
@@ -46,6 +50,25 @@ public sealed partial class OpenCodeControlTests
             Assert.False(viewModel.IsApprovalResponsePending);
             Assert.Equal(fail ? "held" : "replacement", viewModel.PendingApproval!.RequestId);
             if (fail) Assert.True(viewModel.HasError);
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(300, true)]
+    [InlineData(700, false)]
+    public async Task ApprovalSlotsWrapOnlyWhenTheirMeasuredWidthsDoNotFit(double width, bool stacked)
+    {
+        await _session.Dispatch(() =>
+        {
+            var text = new Border { Width = 220, Height = 60 };
+            var actions = new Border { Width = 240, Height = 30 };
+            var panel = new ApprovalResponsePanel { ColumnSpacing = 12, RowSpacing = 6, Children = { text, actions } };
+            panel.Measure(new Size(width, double.PositiveInfinity));
+            panel.Arrange(new Rect(0, 0, width, panel.DesiredSize.Height));
+            Assert.Equal(stacked, actions.Bounds.Y >= text.Bounds.Bottom);
+            Assert.Equal(width, actions.Bounds.Right);
+            Assert.True(text.Bounds.Width > 0);
             return true;
         }, CancellationToken.None);
     }

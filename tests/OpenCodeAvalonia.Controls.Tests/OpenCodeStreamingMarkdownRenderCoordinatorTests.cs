@@ -635,6 +635,22 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
             OpenCodeMessageRenderState.ComputeFingerprint(message, options, false, useStreamingMarkdown)])!;
     }
 
+    [Fact]
+    public async Task ColdMarkdownDoesNotInheritLiveStreamingTruncationLimit()
+    {
+        var completed = new TaskCompletionSource<OpenCodeStreamingMarkdownRenderCompletion>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var lifetime = new OpenCodeControlPresentationLifetime(null);
+        var coordinator = new OpenCodeStreamingMarkdownRenderCoordinator(completion => completed.TrySetResult(completion),
+            OpenCodeMarkdownRenderer.CreatePlainStreamingFallback);
+        var markdown = new string('x', 1_000_001);
+        Assert.Empty(coordinator.GetOrSchedule("cold", 0, markdown, lifetime, limitStreamingContent: false).Blocks);
+        var completion = await completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(markdown, Assert.Single(completion.Result.Blocks).Text);
+        Assert.True(coordinator.TryAcceptCompletion(completion));
+        completion.Complete(true);
+        await coordinator.ClearAsync();
+    }
+
     private static T[] Snapshot<T>(List<T> values)
     {
         lock (values)

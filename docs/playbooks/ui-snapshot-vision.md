@@ -58,6 +58,8 @@ The manifest and gallery must not contain absolute repo, home, temp, provider/ac
 
 Available first-pass targets:
 
+- `control-pending-reply-{light,dark}`: a held synthetic approval reply through the real Allow once handler; inspect truthful pending heading, disabled reply buttons, normal/narrow measured wrapping and host-theme contrast at `900x700,360x700`. No native request or provider is involved.
+
 - `control-normal-dropdown`: standalone Fluent ComboBox dropdown reference for popup pixel capture.
 - `control-agent-picker-open`: `OpenCodeControl` with the agent selector dropdown open.
 - `control-run-target-flyout`: `OpenCodeControl` with the run-target flyout open.

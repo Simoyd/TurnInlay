@@ -29,7 +29,9 @@ public partial class OpenCodeControl
         OpenCodeControlPresentationLifetime lifetime,
         Action action)
     {
-        Dispatcher.UIThread.Post(() =>
+        // Delayed work belongs to this control's dispatcher, even after its application
+        // retires. Resolving the global UI dispatcher here can claim a newer lifetime.
+        this.Dispatcher.Post(() =>
         {
             if (IsCurrentTranscriptPresentationLifetime(lifetime))
             {

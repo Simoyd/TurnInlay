@@ -892,7 +892,7 @@
 
               <Border x:Name="ApprovalCard" Padding="{DynamicResource OpenCodeControlComposerCardPadding}" Background="{DynamicResource OpenCodeControlComposerInputBrush}" BorderBrush="{DynamicResource OpenCodeControlStrokeBrush}" BorderThickness="1" CornerRadius="14" IsVisible="{Binding HasPendingApproval}" automation:AutomationProperties.Name="Pending approval prompt">
                 <Panel>
-                <Grid IsVisible="{Binding IsApprovalDecisionVisible}" ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource OpenCodeControlComposerCardColumnGap}">
+                <controls:ApprovalResponsePanel IsVisible="{Binding IsApprovalDecisionVisible}" ColumnSpacing="{DynamicResource OpenCodeControlComposerCardColumnGap}" RowSpacing="{DynamicResource OpenCodeControlComposerCardActionGap}">
                   <StackPanel Spacing="{DynamicResource OpenCodeControlDiagnosticsIndicatorGap}">
                     <TextBlock Classes="ocaChrome" FontSize="14" FontWeight="SemiBold" Text="{Binding ApprovalPromptTitle}" />
                     <TextBlock Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding PendingApproval.Permission}" TextWrapping="Wrap" />
@@ -900,13 +900,13 @@
                     <TextBlock FontSize="12" Foreground="{DynamicResource OpenCodeControlTextMutedBrush}" Text="{Binding PendingApproval.Explanation}" TextWrapping="Wrap" />
                     <TextBlock FontSize="12" Foreground="{DynamicResource OpenCodeControlTextFaintBrush}" Text="{Binding ApprovalSaveScopeText}" TextWrapping="Wrap" />
                   </StackPanel>
-                  <WrapPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" IsEnabled="{Binding !IsApprovalResponsePending}">
-                    <Button x:Name="ApprovalOnceButton" Classes="ocaChrome" Margin="{DynamicResource OpenCodeControlInlineActionMargin}" CommandParameter="{Binding PendingApproval}" Click="OnApprovalOnceClick" Content="Allow once" automation:AutomationProperties.Name="Allow approval once" />
-                    <Button x:Name="ApprovalAlwaysButton" Classes="ocaChrome primary" IsVisible="{Binding PendingApproval.CanAlwaysAllow}" Margin="{DynamicResource OpenCodeControlInlineActionMargin}" CommandParameter="{Binding PendingApproval}" Click="OnApprovalAlwaysClick" Content="Always allow" automation:AutomationProperties.Name="Always allow proposed patterns for this project" />
-                    <Button x:Name="ApprovalRejectButton" Classes="ocaChrome danger" Margin="{DynamicResource OpenCodeControlInlineActionMargin}" CommandParameter="{Binding PendingApproval}" Click="OnApprovalRejectClick" Content="Reject" automation:AutomationProperties.Name="Reject approval" />
+                  <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="ApprovalOnceButton" Classes="ocaChrome pendingReplyAction" IsEnabled="{Binding !IsApprovalResponsePending}" Margin="{DynamicResource OpenCodeControlInlineActionMargin}" CommandParameter="{Binding PendingApproval}" Click="OnApprovalOnceClick" Content="Allow once" automation:AutomationProperties.Name="Allow approval once" />
+                    <Button x:Name="ApprovalAlwaysButton" Classes="ocaChrome primary pendingReplyAction" IsEnabled="{Binding !IsApprovalResponsePending}" IsVisible="{Binding PendingApproval.CanAlwaysAllow}" Margin="{DynamicResource OpenCodeControlInlineActionMargin}" CommandParameter="{Binding PendingApproval}" Click="OnApprovalAlwaysClick" Content="Always allow" automation:AutomationProperties.Name="Always allow proposed patterns for this project" />
+                    <Button x:Name="ApprovalRejectButton" Classes="ocaChrome danger pendingReplyAction" IsEnabled="{Binding !IsApprovalResponsePending}" Margin="{DynamicResource OpenCodeControlInlineActionMargin}" CommandParameter="{Binding PendingApproval}" Click="OnApprovalRejectClick" Content="Reject" automation:AutomationProperties.Name="Reject approval" />
                     <Button x:Name="ApprovalCopyDebugInfoButton" Classes="ocaChrome ghost" CommandParameter="{Binding PendingApproval}" Click="OnApprovalCopyDebugInfoClick" Content="Copy debug info" IsVisible="{Binding ShowPendingApprovalDebugCopy}" ToolTip.Tip="Copy a redacted diagnostic snapshot for this exact permission request." automation:AutomationProperties.Name="Copy permission debug info" automation:AutomationProperties.HelpText="Copies redacted session and request identifiers for troubleshooting this permission prompt." />
                   </WrapPanel>
-                </Grid>
+                </controls:ApprovalResponsePanel>
                 <StackPanel IsVisible="{Binding IsApprovalFeedbackActive}" Spacing="{DynamicResource OpenCodeControlComposerCardGap}">
                   <TextBlock Classes="ocaChrome" Text="Reject child request — optional feedback" />
                   <TextBox x:Name="ApprovalFeedbackEditor" Classes="ocaChrome" Text="{Binding ApprovalFeedbackText, Mode=TwoWay}" AcceptsReturn="True" TextWrapping="Wrap" ScrollViewer.HorizontalScrollBarVisibility="Disabled" automation:AutomationProperties.Name="Optional rejection feedback" automation:AutomationProperties.HelpText="Enter confirms; Escape cancels without replying; Shift Enter inserts a newline." />
@@ -949,8 +949,8 @@
                     </ItemsControl.ItemTemplate>
                   </ItemsControl>
                   <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="{DynamicResource OpenCodeControlComposerCardActionGap}" IsEnabled="{Binding !IsResponsePending}">
-                    <Button x:Name="QuestionRejectButton" Classes="ocaChrome ghost" Click="OnQuestionRejectClick" CommandParameter="{Binding}" Content="Dismiss" automation:AutomationProperties.Name="Dismiss question" />
-                    <Button x:Name="QuestionSubmitButton" Classes="ocaChrome primary" Click="OnQuestionSubmitClick" Content="Submit answers" automation:AutomationProperties.Name="Submit question answers" />
+                    <Button x:Name="QuestionRejectButton" Classes="ocaChrome ghost pendingReplyAction" Click="OnQuestionRejectClick" CommandParameter="{Binding}" Content="Dismiss" automation:AutomationProperties.Name="Dismiss question" />
+                    <Button x:Name="QuestionSubmitButton" Classes="ocaChrome primary pendingReplyAction" Click="OnQuestionSubmitClick" Content="Submit answers" automation:AutomationProperties.Name="Submit question answers" />
                   </StackPanel>
                 </StackPanel>
               </Border>

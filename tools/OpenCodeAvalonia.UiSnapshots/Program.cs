@@ -379,6 +379,8 @@ internal static class SnapshotTargetCatalog
             new("control-phase-one-selected-dark", "Selected grouped notices with keyboard focus and retained-copy hover, dark host.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.PhaseOneSelectedDark)),
             new("control-phase-one-feedback-light", "Child feedback editor focus and unavailable retained file, light host.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.PhaseOneFeedbackLight)),
             new("control-phase-one-feedback-dark", "Child feedback editor focus and unavailable retained file, dark host.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.PhaseOneFeedbackDark)),
+            new("control-pending-reply-light", "Held approval response in the existing card, light host.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.PendingReplyLight)),
+            new("control-pending-reply-dark", "Held approval response in the existing card, dark host.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.PendingReplyDark)),
             new("control-reasoning-lines", "OpenCodeControl with sanitized collapsed, expanded, active, long, and title-free reasoning lines.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.ReasoningLines)),
             new("control-retry-failure", "Separate retry attempt rails with preserved partial content and stopped failure.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.RetryFailure)),
             new("control-retry-success", "Successful retry preserves the earlier failure without a stale pending notice.", true, () => ControlSnapshotScene.Create(ControlFixtureKind.RetrySuccess)),
@@ -431,6 +433,8 @@ internal enum ControlFixtureKind
     PhaseOneSelectedDark,
     PhaseOneFeedbackLight,
     PhaseOneFeedbackDark,
+    PendingReplyLight,
+    PendingReplyDark,
     BackgroundActiveLight,
     BackgroundActiveDark,
     BackgroundResultsLight,
@@ -465,6 +469,16 @@ internal sealed class ControlSnapshotScene : ISnapshotScene
 
     public async Task<PopupProof> PrepareAsync(Window window)
     {
+        if (_kind is ControlFixtureKind.PendingReplyLight or ControlFixtureKind.PendingReplyDark)
+        {
+            window.RequestedThemeVariant = _kind == ControlFixtureKind.PendingReplyDark ? Avalonia.Styling.ThemeVariant.Dark : Avalonia.Styling.ThemeVariant.Light;
+            var allow = _control.FindControl<Button>("ApprovalOnceButton")!;
+            allow.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Program.PumpRenderedFrameAsync(2);
+            if (allow.IsEffectivelyEnabled || !_control.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == "Sending approval response..."))
+                throw new InvalidOperationException("The held reply did not render pending feedback.");
+            return PopupProof.NotApplicable;
+        }
         if (_kind is ControlFixtureKind.PhaseOneSelectedLight or ControlFixtureKind.PhaseOneSelectedDark)
         {
             window.RequestedThemeVariant = _kind == ControlFixtureKind.PhaseOneSelectedDark ? Avalonia.Styling.ThemeVariant.Dark : Avalonia.Styling.ThemeVariant.Light;
@@ -757,6 +771,7 @@ internal sealed class ControlSnapshotScene : ISnapshotScene
 
     public async ValueTask DisposeAsync()
     {
+        _session.PendingReplyRelease?.TrySetResult();
         await _control.ResetAsync();
         await _session.DisposeAsync();
     }
@@ -971,6 +986,7 @@ internal sealed class SnapshotFakeSession : IOpenCodeSession, IOpenCodeAgentSess
     public IReadOnlyDictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary> ChildTaskActivitySummaries { get; private init; } = new Dictionary<OpenCodeSessionBoundTaskKey, OpenCodeTaskActivitySummary>();
 
     public OpenCodeApprovalRequest? PendingApproval { get; private set; }
+    internal TaskCompletionSource? PendingReplyRelease { get; private init; }
 
     private OpenCodeCompactionRegionDescriptor? _selectedFixtureRegion;
     private IReadOnlyList<OpenCodeMessage> _selectedFixtureMessages = [];
@@ -999,6 +1015,14 @@ internal sealed class SnapshotFakeSession : IOpenCodeSession, IOpenCodeAgentSess
 
     public static SnapshotFakeSession Create(ControlFixtureKind kind)
     {
+        if (kind is ControlFixtureKind.PendingReplyLight or ControlFixtureKind.PendingReplyDark)
+            return new SnapshotFakeSession
+            {
+                PendingApproval = new("fixture-pending", "vision-fixture-session", "read", ["src/**"], "fixture-call", "fixture-message", new Dictionary<string, string>())
+                { SavePatterns = ["src/**"], Explanation = "Read the requested fixture files." },
+                PendingReplyRelease = new(TaskCreationOptions.RunContinuationsAsynchronously),
+                Capabilities = RichCapabilities(kind) with { SupportsApprovalHandling = true },
+            };
         if (kind is ControlFixtureKind.PhaseOneSelectedLight or ControlFixtureKind.PhaseOneSelectedDark)
         {
             var messages = PhaseOneMessages().ToArray();
@@ -1170,7 +1194,7 @@ internal sealed class SnapshotFakeSession : IOpenCodeSession, IOpenCodeAgentSess
 
     public Task RespondToApprovalAsync(OpenCodeApprovalDecision decision, CancellationToken cancellationToken = default)
     {
-        return Task.CompletedTask;
+        return PendingReplyRelease?.Task ?? Task.CompletedTask;
     }
 
     public Task RespondToQuestionAsync(OpenCodeQuestionResponse response, CancellationToken cancellationToken = default)

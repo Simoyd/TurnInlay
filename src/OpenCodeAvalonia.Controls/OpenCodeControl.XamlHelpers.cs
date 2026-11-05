@@ -9,6 +9,50 @@ using OpenCodeAvalonia.Core;
 
 namespace OpenCodeAvalonia.Controls;
 
+// The approval's auto-sized action row must never consume its entire message column.
+// Keep the existing wide alignment; stack these same two slots when their measured
+// widths do not fit. This has no screen-width breakpoint or minimum text truncation.
+internal sealed class ApprovalResponsePanel : Panel
+{
+    public static readonly StyledProperty<double> ColumnSpacingProperty =
+        AvaloniaProperty.Register<ApprovalResponsePanel, double>(nameof(ColumnSpacing));
+    public static readonly StyledProperty<double> RowSpacingProperty =
+        AvaloniaProperty.Register<ApprovalResponsePanel, double>(nameof(RowSpacing));
+    static ApprovalResponsePanel() => AffectsMeasure<ApprovalResponsePanel>(ColumnSpacingProperty, RowSpacingProperty);
+    public double ColumnSpacing { get => GetValue(ColumnSpacingProperty); set => SetValue(ColumnSpacingProperty, value); }
+    public double RowSpacing { get => GetValue(RowSpacingProperty); set => SetValue(RowSpacingProperty, value); }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        if (Children.Count != 2) return default;
+        foreach (var child in Children) child.Measure(new Size(availableSize.Width, double.PositiveInfinity));
+        var text = Children[0].DesiredSize;
+        var actions = Children[1].DesiredSize;
+        var combined = text.Width + ColumnSpacing + actions.Width;
+        return combined <= availableSize.Width
+            ? new Size(combined, Math.Max(text.Height, actions.Height))
+            : new Size(Math.Max(text.Width, actions.Width), text.Height + RowSpacing + actions.Height);
+    }
+
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        if (Children.Count != 2) return finalSize;
+        var text = Children[0].DesiredSize;
+        var actions = Children[1].DesiredSize;
+        if (text.Width + ColumnSpacing + actions.Width <= finalSize.Width)
+        {
+            Children[0].Arrange(new Rect(0, 0, Math.Max(0, finalSize.Width - actions.Width - ColumnSpacing), finalSize.Height));
+            Children[1].Arrange(new Rect(Math.Max(0, finalSize.Width - actions.Width), (finalSize.Height - actions.Height) / 2, actions.Width, actions.Height));
+        }
+        else
+        {
+            Children[0].Arrange(new Rect(0, 0, finalSize.Width, text.Height));
+            Children[1].Arrange(new Rect(Math.Max(0, finalSize.Width - actions.Width), text.Height + RowSpacing, Math.Min(finalSize.Width, actions.Width), actions.Height));
+        }
+        return finalSize;
+    }
+}
+
 internal sealed class MessageSideActionPanel : Panel
 {
     public static readonly StyledProperty<double> ActionGapProperty =

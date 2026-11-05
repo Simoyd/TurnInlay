@@ -99,6 +99,11 @@
   <Style Selector="TextBox#ApprovalFeedbackEditor.ocaChrome /template/ Border#PART_BorderElement">
     <Setter Property="Background" Value="{DynamicResource OpenCodeControlComposerInputBrush}" />
   </Style>
+  <Style Selector="Button.ocaChrome.pendingReplyAction:disabled /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Foreground" Value="{DynamicResource OpenCodeControlTextMutedBrush}" />
+    <Setter Property="Background" Value="{DynamicResource OpenCodeControlPanelElevatedBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource OpenCodeControlStrokeBrush}" />
+  </Style>
 
   <Style Selector="Button.ocaChrome.ghost:pointerover">
     <Setter Property="Background" Value="{StaticResource OpenCodeControlGhostPointerOverBackgroundBrush}" />
