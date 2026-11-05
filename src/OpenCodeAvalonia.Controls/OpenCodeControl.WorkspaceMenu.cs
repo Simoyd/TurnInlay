@@ -199,7 +199,7 @@ public partial class OpenCodeControl
         {
             CancelAutomaticStartup();
             await ResetAsync().ConfigureAwait(false);
-            await Dispatcher.UIThread.InvokeAsync(() =>
+            await this.Dispatcher.InvokeAsync(() =>
             {
                 WorkspacePath = normalizedPath;
                 if (RuntimeConfiguration is not null)
@@ -220,7 +220,7 @@ public partial class OpenCodeControl
         }
         catch
         {
-            await Dispatcher.UIThread.InvokeAsync(() =>
+            await this.Dispatcher.InvokeAsync(() =>
             {
                 _workspaceOperationInProgress = false;
                 ApplyPropertyState();

@@ -45,7 +45,7 @@ public partial class OpenCodeControl
         catch when (!IsCurrentComposerImport(operation)) { }
         finally
         {
-            await Dispatcher.UIThread.InvokeAsync(() =>
+            await this.Dispatcher.InvokeAsync(() =>
             {
                 if (ReferenceEquals(_composerImportOperation, operation)) _composerImportOperation = null;
                 ApplyPropertyState();
@@ -83,7 +83,7 @@ public partial class OpenCodeControl
 
         var restoreSubmittedDraft = false;
         var restoreVersion = 0L;
-        await Dispatcher.UIThread.InvokeAsync(() =>
+        await this.Dispatcher.InvokeAsync(() =>
         {
             if (_composerDraftVersion != submittedDraftVersion || lifecycle != Interlocked.Read(ref _lifecycleVersion))
             {
@@ -110,7 +110,7 @@ public partial class OpenCodeControl
         {
             if (restoreSubmittedDraft)
             {
-                await Dispatcher.UIThread.InvokeAsync(() =>
+                await this.Dispatcher.InvokeAsync(() =>
                 {
                     if (lifecycle != Interlocked.Read(ref _lifecycleVersion)) return;
                     if (isExactCompactCommand)
@@ -126,7 +126,7 @@ public partial class OpenCodeControl
             throw;
         }
 
-        await Dispatcher.UIThread.InvokeAsync(() =>
+        await this.Dispatcher.InvokeAsync(() =>
         {
             if (lifecycle != Interlocked.Read(ref _lifecycleVersion)) return;
             if (historyEntry is not null) _viewModel.AcceptDraftTarget(targetRevision);
@@ -280,7 +280,7 @@ public partial class OpenCodeControl
 
         if (attachments.Count > 0)
         {
-            await Dispatcher.UIThread.InvokeAsync(() => { if (IsCurrentComposerImport(operation)) AddComposerAttachments(attachments); });
+            await this.Dispatcher.InvokeAsync(() => { if (IsCurrentComposerImport(operation)) AddComposerAttachments(attachments); });
         }
     }
 
@@ -343,7 +343,7 @@ public partial class OpenCodeControl
     private async Task EndPendingReplyAsync(PendingReply? reply)
     {
         if (reply is null) return;
-        await Dispatcher.UIThread.InvokeAsync(() =>
+        await this.Dispatcher.InvokeAsync(() =>
         {
             if (ReferenceEquals(_pendingReply, reply)) _pendingReply = null;
             UpdatePendingReplyPresentation();
@@ -390,7 +390,7 @@ public partial class OpenCodeControl
             if (reply == OpenCodeApprovalReply.Always && !request.CanAlwaysAllow) return;
             if (reply == OpenCodeApprovalReply.Reject && request.IsChildOwned && !feedbackConfirmed)
             {
-                await Dispatcher.UIThread.InvokeAsync(() =>
+                await this.Dispatcher.InvokeAsync(() =>
                 {
                     _approvalFeedbackLifecycle = lifecycleVersion;
                     _viewModel.ApprovalFeedbackRequest = request;
@@ -1305,7 +1305,7 @@ public partial class OpenCodeControl
         try
         {
             var files = await fileMentionSession.SearchFilesAsync(query, includeDirectories: true, limit: 8, cancellationToken).ConfigureAwait(false);
-            await Dispatcher.UIThread.InvokeAsync(() =>
+            await this.Dispatcher.InvokeAsync(() =>
             {
                 if (!IsCurrentSearch())
                 {
@@ -1338,7 +1338,7 @@ public partial class OpenCodeControl
         }
         catch (Exception ex)
         {
-            await Dispatcher.UIThread.InvokeAsync(() =>
+            await this.Dispatcher.InvokeAsync(() =>
             {
                 if (IsCurrentSearch())
                 {
@@ -1351,7 +1351,7 @@ public partial class OpenCodeControl
         }
         finally
         {
-            await Dispatcher.UIThread.InvokeAsync(() =>
+            await this.Dispatcher.InvokeAsync(() =>
             {
                 if (ReferenceEquals(_fileMentionSearchCts, cts))
                 {
@@ -1680,7 +1680,7 @@ public partial class OpenCodeControl
         }
         catch
         {
-            await Dispatcher.UIThread.InvokeAsync(() =>
+            await this.Dispatcher.InvokeAsync(() =>
             {
                 if (lifecycle != Interlocked.Read(ref _lifecycleVersion)) return;
                 if (IsCompactRuntimeAction(action))
@@ -1726,7 +1726,7 @@ public partial class OpenCodeControl
         }
         catch
         {
-            await Dispatcher.UIThread.InvokeAsync(() =>
+            await this.Dispatcher.InvokeAsync(() =>
             {
                 if (lifecycle != Interlocked.Read(ref _lifecycleVersion)) return;
                 RestoreSubmittedComposerDraftIfUnchanged(submittedDraft, restoreVersion);
@@ -1847,14 +1847,14 @@ public partial class OpenCodeControl
         var attachments = await ReadClipboardAttachmentsAsync(clipboard).ConfigureAwait(false);
         if (attachments.Count > 0)
         {
-            await Dispatcher.UIThread.InvokeAsync(() => { if (IsCurrentComposerImport(operation)) AddComposerAttachments(attachments); });
+            await this.Dispatcher.InvokeAsync(() => { if (IsCurrentComposerImport(operation)) AddComposerAttachments(attachments); });
             return;
         }
 
         var text = await clipboard.TryGetTextAsync().ConfigureAwait(false);
         if (!string.IsNullOrEmpty(text))
         {
-            await Dispatcher.UIThread.InvokeAsync(() => { if (IsCurrentComposerImport(operation)) ReplaceComposerSelection(text); });
+            await this.Dispatcher.InvokeAsync(() => { if (IsCurrentComposerImport(operation)) ReplaceComposerSelection(text); });
         }
     }
 
@@ -1881,7 +1881,7 @@ public partial class OpenCodeControl
 
         if (attachments.Count > 0)
         {
-            await Dispatcher.UIThread.InvokeAsync(() => { if (IsCurrentComposerImport(operation)) AddComposerAttachments(attachments); });
+            await this.Dispatcher.InvokeAsync(() => { if (IsCurrentComposerImport(operation)) AddComposerAttachments(attachments); });
         }
     }
 

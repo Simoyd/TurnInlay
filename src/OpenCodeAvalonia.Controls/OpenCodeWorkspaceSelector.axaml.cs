@@ -2,13 +2,14 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 
 namespace OpenCodeAvalonia.Controls;
 
 public sealed partial class OpenCodeWorkspaceSelector : UserControl
 {
-    private static readonly IBrush StatusTextDefaultBrush = SolidColorBrush.Parse("#6F7B89");
-    private static readonly IBrush StatusTextErrorBrush = SolidColorBrush.Parse("#FFB7C8");
+    private static readonly IBrush StatusTextDefaultBrush = new ImmutableSolidColorBrush(Color.Parse("#6F7B89"));
+    private static readonly IBrush StatusTextErrorBrush = new ImmutableSolidColorBrush(Color.Parse("#FFB7C8"));
 
     public static readonly StyledProperty<string> CurrentPathProperty =
         AvaloniaProperty.Register<OpenCodeWorkspaceSelector, string>(nameof(CurrentPath), string.Empty);

@@ -2260,7 +2260,7 @@ Safe paragraph.
         {
             var fakeSession = FakeSession.CreateMarkdownMessage();
             var viewModel = new OpenCodeControlViewModel();
-            await using var lifetime = new OpenCodeControlPresentationLifetime(fakeSession);
+            await using var lifetime = new OpenCodeControlPresentationLifetime(fakeSession, Dispatcher.CurrentDispatcher);
             try
             {
                 viewModel.SyncFromSession(
@@ -4218,7 +4218,7 @@ Safe paragraph.
         {
             var fakeSession = FakeSession.CreateLongMarkdownTranscript(320);
             var viewModel = new OpenCodeControlViewModel();
-            await using var lifetime = new OpenCodeControlPresentationLifetime(fakeSession);
+            await using var lifetime = new OpenCodeControlPresentationLifetime(fakeSession, Dispatcher.CurrentDispatcher);
             viewModel.StreamingMarkdownRenderAvailable += (_, args) => args.Complete(viewModel.ApplyStreamingMarkdownRenderAvailable(args));
             try
             {

@@ -3058,9 +3058,9 @@ public sealed class MainWindow : Window
 
     private ZellijSampleDiagnosticsSnapshot CaptureDiagnosticsSnapshot()
     {
-        if (!Dispatcher.UIThread.CheckAccess())
+        if (!this.Dispatcher.CheckAccess())
         {
-            return Dispatcher.UIThread.InvokeAsync(CaptureDiagnosticsSnapshot).GetAwaiter().GetResult();
+            return this.Dispatcher.InvokeAsync(CaptureDiagnosticsSnapshot).GetAwaiter().GetResult();
         }
 
         var captureStart = Stopwatch.GetTimestamp();
@@ -3443,9 +3443,9 @@ public sealed class MainWindow : Window
 
     private void RequestRender(string reason, FocusRestoreTarget? focusedTarget = null, bool preserveStatus = false)
     {
-        if (!Dispatcher.UIThread.CheckAccess())
+        if (!this.Dispatcher.CheckAccess())
         {
-            Dispatcher.UIThread.Post(() => RequestRender(reason, focusedTarget, preserveStatus));
+            this.Dispatcher.Post(() => RequestRender(reason, focusedTarget, preserveStatus));
             return;
         }
 
@@ -3805,7 +3805,7 @@ public sealed class MainWindow : Window
             }
 
             SelectTabById(tabId, new FocusRestoreTarget(FocusRestoreTargetKind.WorkspaceSelect, tabId, null));
-            Dispatcher.UIThread.Post(() => FocusWorkspaceSelectById(tabId));
+            this.Dispatcher.Post(() => FocusWorkspaceSelectById(tabId));
             e.Handled = true;
         };
         item.AddHandler(InputElement.ContextRequestedEvent, (_, e) =>
@@ -4777,7 +4777,7 @@ public sealed class MainWindow : Window
 #endif
         try
         {
-            await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
+            await this.Dispatcher.InvokeAsync(static () => { }, DispatcherPriority.Background);
             foreach (var item in items)
             {
                 if (!IsLatestRenderGeneration(generation, cancellationToken))
@@ -4809,7 +4809,7 @@ public sealed class MainWindow : Window
 
                 RestoreFocus(_lastRenderFocusRestoreTarget);
 
-                await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
+                await this.Dispatcher.InvokeAsync(static () => { }, DispatcherPriority.Background);
             }
 
             if (generation == _renderGeneration)
@@ -9897,9 +9897,9 @@ public sealed class MainWindow : Window
 
     private bool CapturePromptDraftSnapshots(bool force)
     {
-        if (!Dispatcher.UIThread.CheckAccess())
+        if (!this.Dispatcher.CheckAccess())
         {
-            return Dispatcher.UIThread.InvokeAsync(() => CapturePromptDraftSnapshots(force)).GetAwaiter().GetResult();
+            return this.Dispatcher.InvokeAsync(() => CapturePromptDraftSnapshots(force)).GetAwaiter().GetResult();
         }
 
 #if OPENCODE_AVALONIA_ZELLIJ_SAMPLEHOST_DIAGNOSTICS
@@ -10091,9 +10091,9 @@ public sealed class MainWindow : Window
 
     private async Task<bool> FlushPendingShellStateSaveAsync(bool showModalOnFailure)
     {
-        if (!Dispatcher.UIThread.CheckAccess())
+        if (!this.Dispatcher.CheckAccess())
         {
-            return await Dispatcher.UIThread.InvokeAsync(async () => await FlushPendingShellStateSaveAsync(showModalOnFailure).ConfigureAwait(true));
+            return await this.Dispatcher.InvokeAsync(async () => await FlushPendingShellStateSaveAsync(showModalOnFailure).ConfigureAwait(true));
         }
 
         _shellStateAutosaveTimer.Stop();
@@ -10119,9 +10119,9 @@ public sealed class MainWindow : Window
 
     private Task<bool> RequestShellStateSaveAsync(bool forceSnapshot, bool reportBackgroundFailure)
     {
-        if (!Dispatcher.UIThread.CheckAccess())
+        if (!this.Dispatcher.CheckAccess())
         {
-            return Dispatcher.UIThread.InvokeAsync(async () => await RequestShellStateSaveAsync(forceSnapshot, reportBackgroundFailure).ConfigureAwait(true));
+            return this.Dispatcher.InvokeAsync(async () => await RequestShellStateSaveAsync(forceSnapshot, reportBackgroundFailure).ConfigureAwait(true));
         }
 
         _shellStateAutosaveTimer.Stop();

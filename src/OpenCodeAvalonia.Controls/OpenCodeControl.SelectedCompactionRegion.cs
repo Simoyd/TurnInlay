@@ -46,7 +46,7 @@ public partial class OpenCodeControl
             var selection = history.SelectCompactionRegionAsync(
                 descriptor,
                 cancellationToken);
-            await Dispatcher.UIThread.InvokeAsync(() =>
+            await this.Dispatcher.InvokeAsync(() =>
             {
                 if (IsCurrentTranscriptPresentationLifetime(presentationLifetime))
                 {
@@ -54,7 +54,7 @@ public partial class OpenCodeControl
                 }
             }, DispatcherPriority.Background);
             await selection.ConfigureAwait(false);
-            await Dispatcher.UIThread.InvokeAsync(() =>
+            await this.Dispatcher.InvokeAsync(() =>
             {
                 if (IsCurrentTranscriptPresentationLifetime(presentationLifetime))
                 {
@@ -67,7 +67,7 @@ public partial class OpenCodeControl
         }
         catch (Exception ex)
         {
-            await Dispatcher.UIThread.InvokeAsync(() =>
+            await this.Dispatcher.InvokeAsync(() =>
             {
                 if (IsCurrentTranscriptPresentationLifetime(presentationLifetime))
                 {
@@ -154,7 +154,7 @@ public partial class OpenCodeControl
         }
         catch (Exception ex)
         {
-            await Dispatcher.UIThread.InvokeAsync(() =>
+            await this.Dispatcher.InvokeAsync(() =>
             {
                 if (IsCurrentTranscriptPresentationLifetime(lifetime))
                 {
@@ -181,7 +181,7 @@ public partial class OpenCodeControl
         }
 
         Task renderDrain = Task.CompletedTask;
-        await Dispatcher.UIThread.InvokeAsync(() =>
+        await this.Dispatcher.InvokeAsync(() =>
         {
             var summaries = EnumerateCompactionSummaries().ToArray();
             var selectedDrain = _viewModel.RetireMessageRenderStatesAsync(
@@ -196,7 +196,7 @@ public partial class OpenCodeControl
         await renderDrain.ConfigureAwait(false);
         // Parsing publishes at Background priority before its task settles. Drain those
         // queued callbacks too, so terminal callers do not leave retired publication behind.
-        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+        await this.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Background);
     }
 
     private IEnumerable<OpenCodeCompactionSummaryViewItem> EnumerateCompactionSummaries() =>

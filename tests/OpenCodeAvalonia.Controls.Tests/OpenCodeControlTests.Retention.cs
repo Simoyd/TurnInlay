@@ -284,7 +284,7 @@ public sealed partial class OpenCodeControlTests
             session.Messages = Enumerable.Range(0, 321).Select(index => CreateTestMessage(
                 $"row-{index}", OpenCodeMessageRole.Assistant,
                 [new OpenCodeTextMessagePart($"# Row {index}", OpenCodeTextFormat.Markdown)])).ToArray();
-            await using var lifetime = new OpenCodeControlPresentationLifetime(session);
+            await using var lifetime = new OpenCodeControlPresentationLifetime(session, Dispatcher.CurrentDispatcher);
             viewModel.StreamingMarkdownRenderAvailable += (_, args) => args.Complete(viewModel.ApplyStreamingMarkdownRenderAvailable(args));
             void Sync() => viewModel.SyncFromSession(session, OpenCodeControlSyncScope.All, true, lifetime,
                 Array.Empty<OpenCodeSessionBoundTask>(), new OpenCodeFeatureToggles(), false, true, true, false, null);

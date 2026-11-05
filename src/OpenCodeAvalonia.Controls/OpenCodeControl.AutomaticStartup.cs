@@ -121,7 +121,7 @@ public partial class OpenCodeControl
             return;
         }
 
-        Dispatcher.UIThread.Post(() =>
+        this.Dispatcher.Post(() =>
         {
             if (!CanUseAutomaticStartup() || !_isAttachedToVisualTree)
             {
@@ -141,13 +141,13 @@ public partial class OpenCodeControl
         }
 
         Task task;
-        if (Dispatcher.UIThread.CheckAccess())
+        if (this.Dispatcher.CheckAccess())
         {
             task = GetOrCreateAutomaticStartupTask();
         }
         else
         {
-            task = await Dispatcher.UIThread.InvokeAsync<Task>(GetOrCreateAutomaticStartupTask);
+            task = await this.Dispatcher.InvokeAsync<Task>(GetOrCreateAutomaticStartupTask);
         }
         await task.WaitAsync(cancellationToken).ConfigureAwait(false);
     }

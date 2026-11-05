@@ -483,7 +483,7 @@ public partial class OpenCodeControl : UserControl
         }
 
         QueueSyncFromSession(OpenCodeControlSyncScope.Transcript);
-        Dispatcher.UIThread.Post(
+        this.Dispatcher.Post(
             () => e.Complete(IsCurrentTranscriptPresentationLifetime(e.Lifetime)),
             DispatcherPriority.Background);
     }
@@ -851,14 +851,14 @@ public partial class OpenCodeControl : UserControl
             CancelAutomaticStartup();
             _shutdownCts.Cancel();
             Task renderDrain;
-            if (Dispatcher.UIThread.CheckAccess())
+            if (this.Dispatcher.CheckAccess())
             {
                 renderDrain = SuspendTranscriptPresentationForLifecycleReset();
             }
             else
             {
                 Task? dispatchedRenderDrain = null;
-                await Dispatcher.UIThread.InvokeAsync(() => dispatchedRenderDrain = SuspendTranscriptPresentationForLifecycleReset());
+                await this.Dispatcher.InvokeAsync(() => dispatchedRenderDrain = SuspendTranscriptPresentationForLifecycleReset());
                 renderDrain = dispatchedRenderDrain!;
             }
 
@@ -867,13 +867,13 @@ public partial class OpenCodeControl : UserControl
             timing.Mark("cancel-lifecycle");
 #endif
 
-            if (Dispatcher.UIThread.CheckAccess())
+            if (this.Dispatcher.CheckAccess())
             {
                 previous = ResetBoundSession();
             }
             else
             {
-                previous = await Dispatcher.UIThread.InvokeAsync(ResetBoundSession);
+                previous = await this.Dispatcher.InvokeAsync(ResetBoundSession);
             }
 #if DEBUG
             timing.Mark("reset-control-state");
@@ -922,30 +922,30 @@ public partial class OpenCodeControl : UserControl
         cancellationToken.ThrowIfCancellationRequested();
         CancelAutomaticStartup();
         Task renderDrain;
-        if (Dispatcher.UIThread.CheckAccess())
+        if (this.Dispatcher.CheckAccess())
         {
             renderDrain = SuspendTranscriptPresentationForLifecycleReset();
         }
         else
         {
             Task? dispatchedRenderDrain = null;
-            await Dispatcher.UIThread.InvokeAsync(() => dispatchedRenderDrain = SuspendTranscriptPresentationForLifecycleReset());
+            await this.Dispatcher.InvokeAsync(() => dispatchedRenderDrain = SuspendTranscriptPresentationForLifecycleReset());
             renderDrain = dispatchedRenderDrain!;
         }
 
         await Task.WhenAll(DrainPresentationAsync(), renderDrain).ConfigureAwait(false);
 
         (IOpenCodeSession? Session, bool OwnsSession) previous;
-        if (Dispatcher.UIThread.CheckAccess())
+        if (this.Dispatcher.CheckAccess())
         {
             previous = ResetBoundSession();
         }
         else
         {
-            previous = await Dispatcher.UIThread.InvokeAsync(ResetBoundSession);
+            previous = await this.Dispatcher.InvokeAsync(ResetBoundSession);
         }
 
-        await Dispatcher.UIThread.InvokeAsync(UpdateTranscriptPresentationAvailability);
+        await this.Dispatcher.InvokeAsync(UpdateTranscriptPresentationAvailability);
 
         if (previous is { OwnsSession: true, Session: not null })
         {
@@ -1186,7 +1186,7 @@ public partial class OpenCodeControl : UserControl
         var session = EnsureSession();
         var revision = _viewModel.DraftTargetRevision;
         await session.SetModelAsync(selection, cancellationToken).ConfigureAwait(false);
-        await Dispatcher.UIThread.InvokeAsync(() =>
+        await this.Dispatcher.InvokeAsync(() =>
         {
             if (!ReferenceEquals(session, _activeSession) || revision != _viewModel.DraftTargetRevision) return;
             ChangeDraftTarget(() => _viewModel.SelectDraftModel(selection));
@@ -1200,7 +1200,7 @@ public partial class OpenCodeControl : UserControl
         var session = EnsureSession();
         var revision = _viewModel.DraftTargetRevision;
         await session.SetVariantAsync(variant, cancellationToken).ConfigureAwait(false);
-        await Dispatcher.UIThread.InvokeAsync(() =>
+        await this.Dispatcher.InvokeAsync(() =>
         {
             if (!ReferenceEquals(session, _activeSession) || revision != _viewModel.DraftTargetRevision) return;
             if (session.Capabilities.CurrentModel is { } model) ChangeDraftTarget(() => _viewModel.SelectDraftModel(model with { Variant = variant }));
@@ -1219,7 +1219,7 @@ public partial class OpenCodeControl : UserControl
         }
 
         await agentSession.SetAgentAsync(agentName, cancellationToken).ConfigureAwait(false);
-        await Dispatcher.UIThread.InvokeAsync(() =>
+        await this.Dispatcher.InvokeAsync(() =>
         {
             if (!ReferenceEquals(session, _activeSession) || revision != _viewModel.DraftTargetRevision) return;
             var agent = session.Capabilities.AvailableAgents.FirstOrDefault(item => item.Name == agentName);
@@ -1326,7 +1326,7 @@ public partial class OpenCodeControl : UserControl
 
             if (!_shareConsentAccepted)
             {
-                await Dispatcher.UIThread.InvokeAsync(_viewModel.ShowShareConfirmationPrompt);
+                await this.Dispatcher.InvokeAsync(_viewModel.ShowShareConfirmationPrompt);
                 return;
             }
         }
@@ -1335,7 +1335,7 @@ public partial class OpenCodeControl : UserControl
         var originatingId = originatingSession.SessionId;
         var lifecycle = Interlocked.Read(ref _lifecycleVersion);
         var result = await actionSession.ExecuteRuntimeActionAsync(invocation with { SourceSessionId = invocation.SourceSessionId ?? originatingId }, cancellationToken).ConfigureAwait(false);
-        await Dispatcher.UIThread.InvokeAsync(() =>
+        await this.Dispatcher.InvokeAsync(() =>
         {
             if (lifecycle != Interlocked.Read(ref _lifecycleVersion) || !ReferenceEquals(originatingSession, _activeSession) || _activeSession?.SessionId != originatingId) return;
             if (action == OpenCodeRuntimeActionKind.Undo && result.RestoredPrompt is { } restored) AppendDraft(restored);
@@ -1369,7 +1369,7 @@ public partial class OpenCodeControl : UserControl
         IOpenCodeConversationLifecycleSession lifecycleSession = null!;
         IOpenCodeSession session = null!;
         TranscriptPresentationHandoff? presentationHandoff = null;
-        await Dispatcher.UIThread.InvokeAsync(() =>
+        await this.Dispatcher.InvokeAsync(() =>
         {
             if (!CanExecuteNewConversationCommand())
             {
@@ -1390,7 +1390,7 @@ public partial class OpenCodeControl : UserControl
             {
                 await DrainTranscriptPresentationHandoffAsync(drainingHandoff).ConfigureAwait(false);
             }
-            await Dispatcher.UIThread.InvokeAsync(() =>
+            await this.Dispatcher.InvokeAsync(() =>
             {
                 if (presentationHandoff is { } handoff)
                 {
@@ -1428,11 +1428,11 @@ public partial class OpenCodeControl : UserControl
         try
         {
             await CopyTextToClipboardAsync(shareUri.ToString(), cancellationToken).ConfigureAwait(false);
-            await Dispatcher.UIThread.InvokeAsync(() => _viewModel.SetShareNotice(successMessage, shareUri));
+            await this.Dispatcher.InvokeAsync(() => _viewModel.SetShareNotice(successMessage, shareUri));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            await Dispatcher.UIThread.InvokeAsync(() => _viewModel.SetShareNotice($"Share URL is ready, but clipboard copy failed. You can copy it manually. ({ex.Message})", shareUri));
+            await this.Dispatcher.InvokeAsync(() => _viewModel.SetShareNotice($"Share URL is ready, but clipboard copy failed. You can copy it manually. ({ex.Message})", shareUri));
         }
     }
 
@@ -1503,7 +1503,7 @@ public partial class OpenCodeControl : UserControl
         var snapshot = await snapshotSession.ExportSnapshotAsync(cancellationToken).ConfigureAwait(false);
         EnsureSnapshotLifecycleCurrent(session, lifecycleVersion, "exporting");
         var retiredOwnerIds = (session as IOpenCodeTranscriptHistorySession)?.PhysicallyRetiredTranscriptOwnerIds;
-        var presentationState = await Dispatcher.UIThread.InvokeAsync(() =>
+        var presentationState = await this.Dispatcher.InvokeAsync(() =>
         {
             EnsureSnapshotLifecycleCurrent(session, lifecycleVersion, "exporting");
             _viewModel.PrunePhysicallyRetiredPresentationOwners(retiredOwnerIds);
@@ -1534,7 +1534,7 @@ public partial class OpenCodeControl : UserControl
 
         var presentationState = OpenCodeControlViewModel.PrepareTranscriptPresentationStateImport(snapshot.TranscriptPresentationState);
         var preparedSnapshot = snapshot with { TranscriptPresentationState = presentationState };
-        var presentationHandoff = await Dispatcher.UIThread.InvokeAsync(() =>
+        var presentationHandoff = await this.Dispatcher.InvokeAsync(() =>
         {
             EnsureSnapshotLifecycleCurrent(session, lifecycleVersion, "importing");
             return BeginTranscriptPresentationHandoff(session);
@@ -1550,7 +1550,7 @@ public partial class OpenCodeControl : UserControl
             }
             EnsureSnapshotLifecycleCurrent(session, lifecycleVersion, "importing");
             var retiredOwnerIds = (session as IOpenCodeTranscriptHistorySession)?.PhysicallyRetiredTranscriptOwnerIds;
-            await Dispatcher.UIThread.InvokeAsync(() =>
+            await this.Dispatcher.InvokeAsync(() =>
             {
                 EnsureSnapshotLifecycleCurrent(session, lifecycleVersion, "importing");
                 if (presentationHandoff is { } handoff)

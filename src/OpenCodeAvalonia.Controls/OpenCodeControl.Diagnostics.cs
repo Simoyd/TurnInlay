@@ -13,7 +13,7 @@ public partial class OpenCodeControl
         CancellationToken cancellationToken = default)
     {
         options ??= new OpenCodeDiagnosticCaptureOptions();
-        return await Dispatcher.UIThread.InvokeAsync(() =>
+        return await this.Dispatcher.InvokeAsync(() =>
         {
             cancellationToken.ThrowIfCancellationRequested();
             var session = _activeSession ?? EmptySessionInstance;
@@ -38,7 +38,7 @@ public partial class OpenCodeControl
         OpenCodeTaskTruthDiagnosticCaptureContext context,
         CancellationToken cancellationToken = default)
     {
-        return await Dispatcher.UIThread.InvokeAsync(() =>
+        return await this.Dispatcher.InvokeAsync(() =>
         {
             cancellationToken.ThrowIfCancellationRequested();
             var session = _activeSession ?? EmptySessionInstance;
@@ -153,7 +153,7 @@ public partial class OpenCodeControl
                 now,
                 phase,
                 scope?.ToString(),
-                Dispatcher.UIThread.CheckAccess(),
+                this.Dispatcher.CheckAccess(),
                 _viewModel.Messages.Count,
                 tail?.Id,
                 tail?.Role,
@@ -212,7 +212,7 @@ public partial class OpenCodeControl
                 ++_transcriptScrollDiagnosticSequence,
                 DateTimeOffset.UtcNow,
                 phase,
-                Dispatcher.UIThread.CheckAccess(),
+                this.Dispatcher.CheckAccess(),
                 _transcriptBottomLocked,
                 _transcriptUserScrollActive,
                 _transcriptProgrammaticScroll,

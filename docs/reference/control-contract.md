@@ -58,6 +58,8 @@ Current `OpenCodeControl` inputs use `DirectProperty`, including startup/configu
 
 Public control events run on `Dispatcher.UIThread`. Background fire-and-forget notifications are posted; awaited public operations retain their delivery semantics. UI-affecting draft/focus methods marshal to that thread. `OpenCodeSessionChangeKind` is flags-based; consumers must not assume a single lane. Title, transcript, state, capabilities, interactions and activity have distinct lanes. Async interaction failures reach `ErrorRaised` rather than escaping as unhandled UI exceptions.
 
+UI handoffs retain the owning control's dispatcher. Late callbacks from retired controls/presentations do not resolve or initialize a later application's global UI dispatcher; presentation generation/lifetime guards still decide whether work may apply.
+
 ## Lifecycle Rules
 
 - Built-in startup is valid only with no bound session and no public `Session`. Same-control starts serialize; different controls may start concurrently and share compatible internal process leases.

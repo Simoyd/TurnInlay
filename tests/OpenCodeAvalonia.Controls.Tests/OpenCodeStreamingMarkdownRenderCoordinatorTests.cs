@@ -9,7 +9,7 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
     public async Task ClearAndDrainIncludePreviouslyRemovedParserWithoutBlockingFreshSlot()
     {
         using var renderer = new ControlledMarkdownRenderer();
-        await using var lifetime = new OpenCodeControlPresentationLifetime(null);
+        await using var lifetime = new OpenCodeControlPresentationLifetime(null, Avalonia.Threading.Dispatcher.CurrentDispatcher);
         var completions = new List<OpenCodeStreamingMarkdownRenderCompletion>();
         var coordinator = new OpenCodeStreamingMarkdownRenderCoordinator(completion =>
         {
@@ -47,7 +47,7 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
     {
         using var renderer = new ControlledMarkdownRenderer();
         var completedMessages = new List<string>();
-        await using var lifetime = new OpenCodeControlPresentationLifetime(null);
+        await using var lifetime = new OpenCodeControlPresentationLifetime(null, Avalonia.Threading.Dispatcher.CurrentDispatcher);
         var coordinator = new OpenCodeStreamingMarkdownRenderCoordinator(
             completion =>
             {
@@ -85,7 +85,7 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
     public async Task NotificationContinuationStartsLatestPendingTextObservedDuringCallback()
     {
         using var renderer = new ControlledMarkdownRenderer();
-        await using var lifetime = new OpenCodeControlPresentationLifetime(null);
+        await using var lifetime = new OpenCodeControlPresentationLifetime(null, Avalonia.Threading.Dispatcher.CurrentDispatcher);
         OpenCodeStreamingMarkdownRenderCoordinator? coordinator = null;
         var updatedDuringNotification = false;
         coordinator = new OpenCodeStreamingMarkdownRenderCoordinator(
@@ -121,7 +121,7 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
     public async Task StaleInFlightCompletionWaitsForEarlierPublicationBeforeStartingLatestText()
     {
         using var renderer = new ControlledMarkdownRenderer();
-        await using var lifetime = new OpenCodeControlPresentationLifetime(null);
+        await using var lifetime = new OpenCodeControlPresentationLifetime(null, Avalonia.Threading.Dispatcher.CurrentDispatcher);
         var completions = new List<OpenCodeStreamingMarkdownRenderCompletion>();
         var firstCallbackReturned = false;
         OpenCodeStreamingMarkdownRenderCoordinator? coordinator = null;
@@ -236,7 +236,7 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
     public async Task StaleIntermediateRenderIsNotReturnedWhileLatestPendingRenderFinishes()
     {
         using var renderer = new ControlledMarkdownRenderer();
-        await using var lifetime = new OpenCodeControlPresentationLifetime(null);
+        await using var lifetime = new OpenCodeControlPresentationLifetime(null, Avalonia.Threading.Dispatcher.CurrentDispatcher);
         var coordinator = new OpenCodeStreamingMarkdownRenderCoordinator(completion => completion.Complete(true), renderer.Render);
 
         coordinator.GetOrSchedule("msg", 0, "# first", lifetime);
@@ -260,7 +260,7 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
     {
         using var renderer = new ControlledMarkdownRenderer();
         var completions = new List<OpenCodeStreamingMarkdownRenderCompletion>();
-        await using var lifetime = new OpenCodeControlPresentationLifetime(null);
+        await using var lifetime = new OpenCodeControlPresentationLifetime(null, Avalonia.Threading.Dispatcher.CurrentDispatcher);
         var coordinator = new OpenCodeStreamingMarkdownRenderCoordinator(
             completion =>
             {
@@ -307,7 +307,7 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
     public async Task NotificationCompletionCanDelayTheLatestSuccessorWithoutPublishingStaleText()
     {
         using var renderer = new ControlledMarkdownRenderer();
-        await using var lifetime = new OpenCodeControlPresentationLifetime(null);
+        await using var lifetime = new OpenCodeControlPresentationLifetime(null, Avalonia.Threading.Dispatcher.CurrentDispatcher);
         OpenCodeStreamingMarkdownRenderCompletion? completion = null;
         var coordinator = new OpenCodeStreamingMarkdownRenderCoordinator(
             available => completion = available,
@@ -337,7 +337,7 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
     {
         using var renderer = new ControlledMarkdownRenderer();
         var completions = new List<OpenCodeStreamingMarkdownRenderCompletion>();
-        await using var lifetime = new OpenCodeControlPresentationLifetime(null);
+        await using var lifetime = new OpenCodeControlPresentationLifetime(null, Avalonia.Threading.Dispatcher.CurrentDispatcher);
         var coordinator = new OpenCodeStreamingMarkdownRenderCoordinator(
             completion =>
             {
@@ -380,7 +380,7 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
     {
         using var renderer = new ControlledMarkdownRenderer();
         var completedMessages = new List<string>();
-        await using var lifetime = new OpenCodeControlPresentationLifetime(null);
+        await using var lifetime = new OpenCodeControlPresentationLifetime(null, Avalonia.Threading.Dispatcher.CurrentDispatcher);
         var coordinator = new OpenCodeStreamingMarkdownRenderCoordinator(
             completion =>
             {
@@ -402,7 +402,7 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
         await drain;
 
         Assert.Empty(Snapshot(completedMessages));
-        await using var freshLifetime = new OpenCodeControlPresentationLifetime(null);
+        await using var freshLifetime = new OpenCodeControlPresentationLifetime(null, Avalonia.Threading.Dispatcher.CurrentDispatcher);
         var freshPending = coordinator.GetOrSchedule("msg", 0, "# fresh", freshLifetime);
         var fresh = await renderer.WaitForStartAsync("# fresh");
 
@@ -418,7 +418,7 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
     {
         using var renderer = new ControlledMarkdownRenderer();
         var completedMessages = new List<string>();
-        await using var lifetime = new OpenCodeControlPresentationLifetime(null);
+        await using var lifetime = new OpenCodeControlPresentationLifetime(null, Avalonia.Threading.Dispatcher.CurrentDispatcher);
         var coordinator = new OpenCodeStreamingMarkdownRenderCoordinator(
             completion =>
             {
@@ -438,7 +438,7 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
         Assert.False(drain.IsCompleted);
         stale.Complete();
         await drain;
-        await using var freshLifetime = new OpenCodeControlPresentationLifetime(null);
+        await using var freshLifetime = new OpenCodeControlPresentationLifetime(null, Avalonia.Threading.Dispatcher.CurrentDispatcher);
         coordinator.GetOrSchedule("msg", 0, "# same", freshLifetime);
         var fresh = await renderer.WaitForStartAsync("# same", occurrence: 2);
 
@@ -467,8 +467,8 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
                 completion.Complete(true);
             },
             renderer.Render);
-        await using var oldLifetime = new OpenCodeControlPresentationLifetime(null);
-        await using var freshLifetime = new OpenCodeControlPresentationLifetime(null);
+        await using var oldLifetime = new OpenCodeControlPresentationLifetime(null, Avalonia.Threading.Dispatcher.CurrentDispatcher);
+        await using var freshLifetime = new OpenCodeControlPresentationLifetime(null, Avalonia.Threading.Dispatcher.CurrentDispatcher);
 
         coordinator.GetOrSchedule("msg", 0, "# same", oldLifetime);
         var old = await renderer.WaitForStartAsync("# same", occurrence: 1);
@@ -494,7 +494,7 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
     {
         OpenCodeStreamingMarkdownRenderCompletion? protectedCompletion = null;
         var completedCount = 0;
-        await using var lifetime = new OpenCodeControlPresentationLifetime(null);
+        await using var lifetime = new OpenCodeControlPresentationLifetime(null, Avalonia.Threading.Dispatcher.CurrentDispatcher);
         OpenCodeStreamingMarkdownRenderCoordinator? coordinator = null;
         coordinator = new OpenCodeStreamingMarkdownRenderCoordinator(
             completion =>
@@ -547,7 +547,7 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
     {
         using var renderer = new ControlledMarkdownRenderer();
         var completions = new List<OpenCodeStreamingMarkdownRenderCompletion>();
-        await using var lifetime = new OpenCodeControlPresentationLifetime(null);
+        await using var lifetime = new OpenCodeControlPresentationLifetime(null, Avalonia.Threading.Dispatcher.CurrentDispatcher);
         var coordinator = new OpenCodeStreamingMarkdownRenderCoordinator(
             completion =>
             {
@@ -579,7 +579,7 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
     public async Task RendererFailurePublishesExactPlainFallbackAndDoesNotLoseLatestRequest()
     {
         var completions = new List<OpenCodeStreamingMarkdownRenderCompletion>();
-        await using var lifetime = new OpenCodeControlPresentationLifetime(null);
+        await using var lifetime = new OpenCodeControlPresentationLifetime(null, Avalonia.Threading.Dispatcher.CurrentDispatcher);
         var coordinator = new OpenCodeStreamingMarkdownRenderCoordinator(
             completion =>
             {
@@ -606,7 +606,7 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
     public async Task OversizeStreamingMarkdownKeepsExactTruncatedPlainFallbackWithoutStartingRenderer()
     {
         var rendererCalls = 0;
-        await using var lifetime = new OpenCodeControlPresentationLifetime(null);
+        await using var lifetime = new OpenCodeControlPresentationLifetime(null, Avalonia.Threading.Dispatcher.CurrentDispatcher);
         var coordinator = new OpenCodeStreamingMarkdownRenderCoordinator(
             completion => completion.Complete(true),
             markdown =>
@@ -639,7 +639,7 @@ public sealed class OpenCodeStreamingMarkdownRenderCoordinatorTests
     public async Task ColdMarkdownDoesNotInheritLiveStreamingTruncationLimit()
     {
         var completed = new TaskCompletionSource<OpenCodeStreamingMarkdownRenderCompletion>(TaskCreationOptions.RunContinuationsAsynchronously);
-        await using var lifetime = new OpenCodeControlPresentationLifetime(null);
+        await using var lifetime = new OpenCodeControlPresentationLifetime(null, Avalonia.Threading.Dispatcher.CurrentDispatcher);
         var coordinator = new OpenCodeStreamingMarkdownRenderCoordinator(completion => completed.TrySetResult(completion),
             OpenCodeMarkdownRenderer.CreatePlainStreamingFallback);
         var markdown = new string('x', 1_000_001);

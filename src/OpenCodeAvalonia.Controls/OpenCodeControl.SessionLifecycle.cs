@@ -177,7 +177,7 @@ public partial class OpenCodeControl
                 {
                     _foregroundSyncQueued = true;
                     shouldQueueForeground = true;
-                    canFlushForegroundInline = Dispatcher.UIThread.CheckAccess() && !_syncFlushInProgress;
+                    canFlushForegroundInline = this.Dispatcher.CheckAccess() && !_syncFlushInProgress;
                 }
             }
             else if (!_backgroundSyncQueued && !_foregroundSyncQueued)
@@ -362,7 +362,7 @@ public partial class OpenCodeControl
             return;
         }
 
-        _transcriptPresentationLifetime = new OpenCodeControlPresentationLifetime(_activeSession);
+        _transcriptPresentationLifetime = new OpenCodeControlPresentationLifetime(_activeSession, this.Dispatcher);
         UpdateThinkingAnimation();
         AttachTranscriptPresentationIfNeeded();
         QueueTranscriptPresentationCatchUpIfNeeded();
@@ -503,7 +503,7 @@ public partial class OpenCodeControl
         await Task.WhenAll(handoff.History.DrainPresentationAsync(), handoff.RenderDrain,
             DrainOwnedRenderOperationsAsync()).ConfigureAwait(false);
         Task renderDrain = Task.CompletedTask;
-        await Dispatcher.UIThread.InvokeAsync(() =>
+        await this.Dispatcher.InvokeAsync(() =>
         {
             if (_activeTranscriptPresentationHandoff is { } active
                 && active.Generation == handoff.Generation)
@@ -527,7 +527,7 @@ public partial class OpenCodeControl
     {
         var recoverable = false;
         var handoffStillOwned = false;
-        await Dispatcher.UIThread.InvokeAsync(() =>
+        await this.Dispatcher.InvokeAsync(() =>
         {
             handoffStillOwned = _activeTranscriptPresentationHandoff is { } active
                 && active.Generation == handoff.Generation;
@@ -558,7 +558,7 @@ public partial class OpenCodeControl
             }
         }
 
-        await Dispatcher.UIThread.InvokeAsync(() =>
+        await this.Dispatcher.InvokeAsync(() =>
         {
             if (!IsCurrentTranscriptPresentationHandoff(handoff))
             {
@@ -647,12 +647,12 @@ public partial class OpenCodeControl
     {
         if (foreground)
         {
-            Dispatcher.UIThread.Post(() => FlushQueuedSyncFromSession(foreground: true));
+            this.Dispatcher.Post(() => FlushQueuedSyncFromSession(foreground: true));
             return;
         }
 
         var postedLifetime = _transcriptPresentationLifetime;
-        Dispatcher.UIThread.Post(
+        this.Dispatcher.Post(
             () => FlushQueuedSyncFromSession(foreground: false, postedLifetime),
             DispatcherPriority.Background);
     }
@@ -858,7 +858,7 @@ public partial class OpenCodeControl
                 phase,
                 scope.ToString(),
                 changeKind,
-                Dispatcher.UIThread.CheckAccess(),
+                this.Dispatcher.CheckAccess(),
                 startedDispatcherQueue,
                 messageCount,
                 elapsedSinceSessionChanged,
@@ -1981,15 +1981,15 @@ public partial class OpenCodeControl
         PostOnUiThread(() => handler(this, args));
     }
 
-    private static void PostOnUiThread(Action action)
+    private void PostOnUiThread(Action action)
     {
-        if (Dispatcher.UIThread.CheckAccess())
+        if (this.Dispatcher.CheckAccess())
         {
             action();
             return;
         }
 
-        Dispatcher.UIThread.Post(action);
+        this.Dispatcher.Post(action);
     }
 
     private async Task RaiseOnUiThreadAsync(EventHandler? handler, EventArgs args)
@@ -2012,36 +2012,36 @@ public partial class OpenCodeControl
         await RunOnUiThreadAsync(() => handler(this, args)).ConfigureAwait(false);
     }
 
-    private static void RunOnUiThread(Action action)
+    private void RunOnUiThread(Action action)
     {
-        if (Dispatcher.UIThread.CheckAccess())
+        if (this.Dispatcher.CheckAccess())
         {
             action();
             return;
         }
 
-        Dispatcher.UIThread.InvokeAsync(action).GetAwaiter().GetResult();
+        this.Dispatcher.InvokeAsync(action).GetAwaiter().GetResult();
     }
 
-    private static T RunOnUiThread<T>(Func<T> action)
+    private T RunOnUiThread<T>(Func<T> action)
     {
-        if (Dispatcher.UIThread.CheckAccess())
+        if (this.Dispatcher.CheckAccess())
         {
             return action();
         }
 
-        return Dispatcher.UIThread.InvokeAsync(action).GetAwaiter().GetResult();
+        return this.Dispatcher.InvokeAsync(action).GetAwaiter().GetResult();
     }
 
-    private static async Task RunOnUiThreadAsync(Action action)
+    private async Task RunOnUiThreadAsync(Action action)
     {
-        if (Dispatcher.UIThread.CheckAccess())
+        if (this.Dispatcher.CheckAccess())
         {
             action();
             return;
         }
 
-        await Dispatcher.UIThread.InvokeAsync(action);
+        await this.Dispatcher.InvokeAsync(action);
     }
 
     private void RunUiAction(Func<Task> action)
@@ -2081,12 +2081,14 @@ internal sealed class OpenCodeControlPresentationLifetime : IAsyncDisposable
     private Task? _retirement;
     private bool _retired;
 
-    internal OpenCodeControlPresentationLifetime(IOpenCodeSession? session)
+    internal OpenCodeControlPresentationLifetime(IOpenCodeSession? session, Dispatcher dispatcher)
     {
         Session = session;
+        Dispatcher = dispatcher;
     }
 
     internal IOpenCodeSession? Session { get; }
+    internal Dispatcher Dispatcher { get; }
 
     internal Task RunSelectedCompactionOperationAsync(Func<CancellationToken, Task> operation)
     {

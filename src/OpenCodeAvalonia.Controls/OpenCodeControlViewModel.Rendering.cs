@@ -147,7 +147,7 @@ internal sealed partial class OpenCodeControlViewModel
 
     private void OnStreamingMarkdownRenderAvailable(OpenCodeStreamingMarkdownRenderCompletion completion)
     {
-        Dispatcher.UIThread.Post(() =>
+        completion.Lifetime.Dispatcher.Post(() =>
         {
             var handler = StreamingMarkdownRenderAvailable;
             if (handler is null)

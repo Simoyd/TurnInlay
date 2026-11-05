@@ -5474,8 +5474,8 @@ public sealed partial class OpenCodeControlTests
         var viewModel = new OpenCodeControlViewModel();
         var replacement = FakeSession.CreateReady("ses-owner-b");
         replacement.Messages = [ToolMessage("msg-replacement", "call-replacement", now.AddMinutes(1))];
-        await using var sessionLifetime = new OpenCodeControlPresentationLifetime(session);
-        await using var replacementLifetime = new OpenCodeControlPresentationLifetime(replacement);
+        await using var sessionLifetime = new OpenCodeControlPresentationLifetime(session, Dispatcher.CurrentDispatcher);
+        await using var replacementLifetime = new OpenCodeControlPresentationLifetime(replacement, Dispatcher.CurrentDispatcher);
         try
         {
             viewModel.ImportTranscriptPresentationState(new OpenCodeTranscriptPresentationState(

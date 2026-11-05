@@ -57,13 +57,13 @@ public partial class OpenCodeControl
         CloseSessionMenu();
         CloseCommandPalette();
         _viewModel.OpenApprovalsManager();
-        Dispatcher.UIThread.Post(() => _approvalsManagerOverlay.Focus(), DispatcherPriority.Background);
+        this.Dispatcher.Post(() => _approvalsManagerOverlay.Focus(), DispatcherPriority.Background);
     }
 
     private void CloseApprovalsManager()
     {
         _viewModel.CloseApprovalsManager();
-        Dispatcher.UIThread.Post(() => _sessionMenuButton.Focus(), DispatcherPriority.Background);
+        this.Dispatcher.Post(() => _sessionMenuButton.Focus(), DispatcherPriority.Background);
     }
 
     private long InvalidateApprovalHistoryLoads()
@@ -81,7 +81,7 @@ public partial class OpenCodeControl
     {
         if (session is null)
         {
-            await Dispatcher.UIThread.InvokeAsync(() =>
+            await this.Dispatcher.InvokeAsync(() =>
             {
                 if (IsCurrentApprovalHistoryLoad(session, loadVersion))
                 {
@@ -93,7 +93,7 @@ public partial class OpenCodeControl
 
         if (session is not IOpenCodeApprovalHistorySession historySession)
         {
-            await Dispatcher.UIThread.InvokeAsync(() =>
+            await this.Dispatcher.InvokeAsync(() =>
             {
                 if (IsCurrentApprovalHistoryLoad(session, loadVersion))
                 {
@@ -106,7 +106,7 @@ public partial class OpenCodeControl
         try
         {
             var records = await historySession.LoadApprovalHistoryAsync(_shutdownCts.Token).ConfigureAwait(false);
-            await Dispatcher.UIThread.InvokeAsync(() =>
+            await this.Dispatcher.InvokeAsync(() =>
             {
                 if (IsCurrentApprovalHistoryLoad(session, loadVersion))
                 {

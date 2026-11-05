@@ -8,23 +8,37 @@ namespace OpenCodeAvalonia.Controls.Tests;
 
 public sealed class PresentationDispatcherOwnershipTests
 {
-    [Fact]
-    public async Task RetiredControlPostCannotClaimTheNextApplicationsUiDispatcher()
+    [Theory]
+    [InlineData("PostTranscriptPresentation")]
+    [InlineData("PostOnUiThread")]
+    [InlineData("RunOnUiThreadAsync")]
+    [InlineData("QueueSyncFromSession")]
+    public async Task RetiredControlPostCannotClaimTheNextApplicationsUiDispatcher(string producer)
     {
         var session = new SharedHeadlessTestSession(typeof(DispatcherBoundaryTestApp));
-        await using var lifetime = new OpenCodeControlPresentationLifetime(null);
+        OpenCodeControlPresentationLifetime? lifetime = null;
         OpenCodeControl? retired = null;
         var invoked = false;
         var keptUiOwnership = false;
-        var post = typeof(OpenCodeControl).GetMethod("PostTranscriptPresentation", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var post = typeof(OpenCodeControl).GetMethod(producer, BindingFlags.Instance | BindingFlags.NonPublic)!;
         try
         {
-            await session.Dispatch(() => retired = new OpenCodeControl { StartupMode = OpenCodeControlStartupMode.HostManaged }, CancellationToken.None);
+            await session.Dispatch(() =>
+            {
+                retired = new OpenCodeControl { StartupMode = OpenCodeControlStartupMode.HostManaged };
+                lifetime = new OpenCodeControlPresentationLifetime(null, retired.Dispatcher);
+            }, CancellationToken.None);
             // Headless resets the global dispatcher before the next platform initializer.
             // Force a late worker callback into that exact interval, without sleeps/retries.
             DispatcherBoundaryTestApp.BeforePlatformInitialization = () =>
             {
-                Task.Run(() => post.Invoke(retired, [lifetime, (Action)(() => invoked = true)]))
+                object?[] arguments = producer switch
+                {
+                    "PostTranscriptPresentation" => [lifetime, (Action)(() => invoked = true)],
+                    "QueueSyncFromSession" => [OpenCodeControlSyncScope.Title],
+                    _ => [(Action)(() => invoked = true)],
+                };
+                Task.Run(() => post.Invoke(retired, arguments))
                     .WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
                 keptUiOwnership = Avalonia.Threading.Dispatcher.UIThread.CheckAccess();
                 if (!keptUiOwnership)
@@ -46,6 +60,7 @@ public sealed class PresentationDispatcherOwnershipTests
         finally
         {
             DispatcherBoundaryTestApp.BeforePlatformInitialization = null;
+            if (lifetime is not null) await lifetime.DisposeAsync();
             // Headless completion may inline our continuation on its own loop thread.
             // Never synchronously join that thread from the continuation being joined.
             await Task.Run(session.Dispose).ConfigureAwait(false);

@@ -43,7 +43,7 @@ public partial class OpenCodeControl
         try
         {
             path = await preparation.ConfigureAwait(false);
-            await Dispatcher.UIThread.InvokeAsync(async () =>
+            await this.Dispatcher.InvokeAsync(async () =>
             {
                 cancellation.Token.ThrowIfCancellationRequested();
                 if (!IsCurrentSource()) return;

@@ -4,6 +4,16 @@ namespace OpenCodeAvalonia.Controls.Tests;
 
 public sealed class RenderIdentityTests
 {
+    [Fact]
+    public void SharedWorkspaceStatusBrushesAreDispatcherIndependent()
+    {
+        foreach (var name in new[] { "StatusTextDefaultBrush", "StatusTextErrorBrush" })
+        {
+            var field = typeof(OpenCodeWorkspaceSelector).GetField(name, System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+            Assert.IsType<Avalonia.Media.Immutable.ImmutableSolidColorBrush>(field.GetValue(null));
+        }
+    }
+
     private static readonly OpenCodeMessageRenderOptions Options = new(
         false, true, true, true, false, true, true, true,
         new HashSet<string>(), OpenCodeTranscriptToolReplacementContext.Empty);

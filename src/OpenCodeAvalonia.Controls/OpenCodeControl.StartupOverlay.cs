@@ -68,7 +68,7 @@ public partial class OpenCodeControl
             _chromeRoot.IsHitTestVisible = !_viewModel.IsStarting;
             InputElement focusTarget = _viewModel.ShowStartupPowerIcon ? _startupOverlayButton : _startupOverlay;
             focusTarget.Focus();
-            Dispatcher.UIThread.Post(() =>
+            this.Dispatcher.Post(() =>
             {
                 InputElement currentFocusTarget = _viewModel.ShowStartupPowerIcon ? _startupOverlayButton : _startupOverlay;
                 if (_viewModel.ShowStartupOverlay && !currentFocusTarget.IsFocused)
@@ -139,7 +139,7 @@ public partial class OpenCodeControl
         }
 
         _startupBackdropRefreshQueued = true;
-        Dispatcher.UIThread.Post(() =>
+        this.Dispatcher.Post(() =>
         {
             _startupBackdropRefreshQueued = false;
             RefreshStartupBackdropSnapshot();
