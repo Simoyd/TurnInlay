@@ -304,7 +304,7 @@ internal sealed class OpenCodeMessageRenderState
                 rendered = rendered.Select(static block => block.WithoutGranularActions()).ToArray();
             }
             textBlocks.AddRange(rendered);
-            blocks.Add(OpenCodeTranscriptBlockViewItem.CreateText(message.Id, textBlockOrdinal++, rendered, text, options.AllowGranularActions));
+            blocks.Add(OpenCodeTranscriptBlockViewItem.CreateText(message.Id, textBlockOrdinal++, rendered, text, options.AllowGranularActions, formattedAsMarkdown));
         }
 
         foreach (var part in message.Parts)

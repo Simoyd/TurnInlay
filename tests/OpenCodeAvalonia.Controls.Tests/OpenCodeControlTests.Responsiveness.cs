@@ -12,6 +12,143 @@ namespace OpenCodeAvalonia.Controls.Tests;
 
 public sealed partial class OpenCodeControlTests
 {
+    [Fact]
+    public async Task MultilineMarkdownCompletionCannotReplacePlainViewModelState()
+    {
+        await _session.Dispatch(async () =>
+        {
+            const string source = "# Heading\n\n[Fixture](https://example.test)";
+            var renderer = new ControlledControlMarkdownRenderer();
+            var session = FakeSession.CreateReady();
+            session.Capabilities = session.Capabilities with { SupportsMarkdown = true };
+            session.Messages = [CreateTestMessage("multiline", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart(source, OpenCodeTextFormat.Markdown)])];
+            var viewModel = new OpenCodeControlViewModel(renderer.Render);
+            await using var lifetime = new OpenCodeControlPresentationLifetime(session, Dispatcher.CurrentDispatcher);
+            viewModel.StreamingMarkdownRenderAvailable += (_, args) => args.Complete(viewModel.ApplyStreamingMarkdownRenderAvailable(args));
+            void Sync(bool markdown) => viewModel.SyncFromSession(session, OpenCodeControlSyncScope.All, true, lifetime, [],
+                OpenCodeFeatureToggles.Default with { ShowMarkdown = markdown }, false, true, true, false, null);
+            try
+            {
+                Sync(true);
+                var call = await renderer.WaitForStartAsync(source);
+                Sync(false);
+                Assert.Equal(source, Assert.Single(viewModel.Messages[0].TextBlocks).Text);
+                call.Complete();
+                await renderer.WaitForActiveRenderCountAsync(0);
+                await viewModel.DrainRenderOperationsAsync();
+                await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
+                Assert.Equal(source, Assert.Single(viewModel.Messages[0].TextBlocks).Text);
+                Assert.Empty(viewModel.Messages[0].TextBlocks.SelectMany(block => block.Links));
+            }
+            finally { await renderer.ReleaseAllAndDrainAsync(); await viewModel.DetachAndRetireAllRenderStatesAsync(); }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PendingMarkdownSurvivesWorkingRegroupingButNotSourceRemoval(bool removeSource)
+    {
+        await _session.Dispatch(async () =>
+        {
+            var renderer = new ControlledControlMarkdownRenderer();
+            var session = FakeSession.CreateWithState(OpenCodeSessionState.Running, "Running");
+            session.Capabilities = session.Capabilities with { SupportsMarkdown = true };
+            var prompt = CreateTestMessage("prompt", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("Question")]);
+            var intermediate = CreateTestMessage("intermediate", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("# Intermediate body", OpenCodeTextFormat.Markdown)]);
+            session.Messages = [prompt, intermediate];
+            session.SetSemanticRows(("intermediate", OpenCodeTranscriptSemanticRowKind.Ordinary, null));
+            var control = new OpenCodeControl(renderer.Render) { Session = session };
+            await using var mount = MountControlForPresentation(control, session);
+            try
+            {
+                var call = await renderer.WaitForStartAsync("# Intermediate body");
+                var final = CreateTestMessage("final", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart("Final")]);
+                session.Messages = [prompt, intermediate, final];
+                session.SetSemanticRows(("intermediate", OpenCodeTranscriptSemanticRowKind.Working, "prompt"));
+                session.SetStateForTest(OpenCodeSessionState.Ready, "Ready");
+                session.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+                var viewModel = Assert.IsType<OpenCodeControlViewModel>(control.DataContext);
+                await WaitUntilAsync(() => viewModel.Messages.Any(message => message.Blocks.Any(block => block.IsWorking)), TimeSpan.FromSeconds(2));
+                var nested = viewModel.GetMessage("intermediate")!;
+                if (removeSource)
+                {
+                    session.Messages = [prompt];
+                    session.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+                    await WaitUntilAsync(() => viewModel.GetMessage("intermediate") is null, TimeSpan.FromSeconds(2));
+                }
+                call.Complete();
+                await renderer.WaitForActiveRenderCountAsync(0);
+                await viewModel.DrainRenderOperationsAsync();
+                await WaitForLayoutAsync(3);
+                if (removeSource) Assert.Null(viewModel.GetMessage("intermediate"));
+                else
+                {
+                    Assert.Equal("Intermediate body", Assert.Single(nested.TextBlocks).Text);
+                    session.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+                    await WaitForLayoutAsync(3);
+                    Assert.Same(nested, viewModel.GetMessage("intermediate"));
+                    Assert.Equal("Intermediate body", Assert.Single(nested.TextBlocks).Text);
+                }
+            }
+            finally { await renderer.ReleaseAllAndDrainAsync(); }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task PendingMarkdownCannotOverridePlainPresentationAfterToggleOrCapabilityWithdrawal(bool streaming, bool withdrawCapability)
+    {
+        await _session.Dispatch(async () =>
+        {
+            const string source = "**Heading** [Fixture](https://example.test)";
+            var renderer = new ControlledControlMarkdownRenderer();
+            var parses = 0;
+            OpenCodeMarkdownParseResult Render(string text) => Interlocked.Increment(ref parses) == 1
+                ? renderer.Render(text) : OpenCodeMarkdownRenderer.Render(text);
+            var session = FakeSession.CreateWithState(streaming ? OpenCodeSessionState.Running : OpenCodeSessionState.Ready, "Fixture");
+            session.Capabilities = session.Capabilities with { SupportsMarkdown = true };
+            session.Messages = [CreateTestMessage("markdown", OpenCodeMessageRole.Assistant, [new OpenCodeTextMessagePart(source, OpenCodeTextFormat.Markdown)])];
+            var control = new OpenCodeControl(Render) { Session = session };
+            await using var mount = MountControlForPresentation(control, session);
+            try
+            {
+                var call = await renderer.WaitForStartAsync(source);
+                var viewModel = Assert.IsType<OpenCodeControlViewModel>(control.DataContext);
+                if (withdrawCapability)
+                {
+                    session.Capabilities = session.Capabilities with { SupportsMarkdown = false };
+                    session.RaiseChanged(OpenCodeSessionChangeKind.Capabilities);
+                }
+                else control.FeatureToggles = OpenCodeFeatureToggles.Default with { ShowMarkdown = false };
+                await WaitUntilAsync(() => viewModel.GetMessage("markdown")!.TextBlocks.Any(block => block.Text == source), TimeSpan.FromSeconds(2));
+                call.Complete();
+                await renderer.WaitForActiveRenderCountAsync(0);
+                await viewModel.DrainRenderOperationsAsync();
+                await WaitForLayoutAsync(3);
+                Assert.Equal(source, Assert.Single(viewModel.GetMessage("markdown")!.TextBlocks).Text);
+                Assert.Empty(viewModel.GetMessage("markdown")!.TextBlocks.SelectMany(block => block.Links));
+                session.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+                await WaitForLayoutAsync(3);
+                Assert.Equal(source, Assert.Single(viewModel.GetMessage("markdown")!.TextBlocks).Text);
+                if (withdrawCapability)
+                {
+                    session.Capabilities = session.Capabilities with { SupportsMarkdown = true };
+                    session.RaiseChanged(OpenCodeSessionChangeKind.Capabilities);
+                }
+                else control.FeatureToggles = OpenCodeFeatureToggles.Default;
+                await WaitUntilAsync(() => viewModel.GetMessage("markdown")!.TextBlocks.SelectMany(block => block.Links).Any(), TimeSpan.FromSeconds(2));
+            }
+            finally { await renderer.ReleaseAllAndDrainAsync(); }
+            return true;
+        }, CancellationToken.None);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

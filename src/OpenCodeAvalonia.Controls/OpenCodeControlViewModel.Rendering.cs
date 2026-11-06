@@ -189,7 +189,7 @@ internal sealed partial class OpenCodeControlViewModel
         OpenCodeStreamingMarkdownRenderAvailableEventArgs args)
     {
         return message.Blocks.Any(block =>
-            block.IsText
+            block.IsText && block.UsesMarkdown
             && string.Equals(block.Key, OpenCodeTranscriptProjectionKeys.CreateTextBlockKey(block.MessageId, args.BlockOrdinal), StringComparison.Ordinal)
             && string.Equals(block.TextForCopy, args.Markdown, StringComparison.Ordinal));
     }
