@@ -11,7 +11,8 @@ For helper-script caveats and recovery notes, use `docs/playbooks/agent-workflow
 | Mode | Allowed | Forbidden |
 | --- | --- | --- |
 | Read-only investigation/review | File inspection and read-only Git status/diff style checks from an authorized checkout | Fetch, build, test, restore, submodule init, sidecar setup, worktree creation, docs edits, plan writes, staging, commit, push, merge, cleanup |
-| Normal write task | Use this thread's assigned WSL task worktree under `$HOME/source/repos/worktrees`, implement with a lightweight acceptance checklist, update docs/evidence, validate, commit locally | Editing protected root, sharing another task worktree, writing outside repo/worktree, pushing task branch by default, formal-plan writes contrary to the active role |
+| Normal write task | Use the assigned WSL task worktree under `$HOME/source/repos/worktrees`, implement with a lightweight acceptance checklist, update docs/evidence, validate, commit locally | Editing protected root, concurrent writers sharing a worktree, unrelated/external mutation, pushing task branch by default, formal-plan writes contrary to the active role |
+| Worker consolidation | Integrate terminal workers into the retained task, prove the candidate for its phase, and remove workers with guarded `--into-task` cleanup during the same prompt | Waiting for a push merely to clean workers, deleting unknown/uncontained state, removing the retained task, or advancing integration refs |
 | Upstream OpenCode write task | In the assigned parent task worktree, make local upstream and parent commits, finish parent integration/docs/tests/sidecar proof, and validate the complete local unit before publication | Stopping after the upstream commit, treating a local-only gitlink as a local commit blocker, or requiring push authority/credentials/reachability before local completion |
 | Local closeout | After explicit user authorization and validation, use the guarded WSL shell route to fast-forward local `dev_local`, including exact-filesystem `local` fetch/push when upstream integration requires it | Any Internet/network remote mutation, protected-root conflict resolution, cleanup before local containment/cleanliness checks, or scripts as expected-failure probes |
 | Remote publication/recovery | Separate operator-owned route only | Any implicit agent invocation or inference from ordinary task authority |
@@ -33,7 +34,7 @@ The old Windows checkout and `/mnt/c/...` view are not supported active dev work
 1. Read `AGENTS.md` in full and reread it after every compact, compaction, resume, or context loss.
 2. Load `worktree-flow` and apply this repo's WSL parameters.
 3. Read `docs/README.md`, `docs/architecture/current-state.md`, and area-specific authority docs.
-4. Use the existing thread task worktree, or create one only if the thread has none from local `dev_local`.
+4. Use the assigned task worktree, including explicit sequential ownership transfer after quiescence. Allocate from local `dev_local` only when no workspace is assigned; parallel writers need separate temporary allocations.
 5. Verify location inside the task worktree:
    `git rev-parse --show-toplevel`, `git branch --show-current`, and `git status --short`.
 6. Follow `AGENTS.md`'s planning/evidence rule: read a designated plan if any, otherwise use a lightweight acceptance checklist. Record actual blockers/proof in owning docs; do not create a formal-plan prerequisite or violate configured plan ownership.
@@ -61,6 +62,7 @@ For upstream work, repo-specific policy overrides generic unpublished-gitlink co
 ## Commit And Handoff
 
 - Completed direct-build/QA work is committed locally to the task branch without asking; the task branch is the durable handoff. Coordinated source may preserve provisional candidate commits and report `READY_FOR_QA` with required finishing issues/unrun proof, not final acceptance.
+- Parallelism remains available, but its coordinator merges and cleans its terminal workers during the same prompt under standing worker-only authority. Retain one primary task branch/worktree; report genuine cleanup blockers explicitly. This does not require or authorize `dev_local` integration.
 - A complete upstream local handoff may intentionally record a local-only gitlink in the retained assigned worktree. That is valid local completion, not permission to push the parent and not a reason to report `Blocked`/`Incomplete`.
 - Do not push task branches unless the user explicitly asks to push that specific branch.
 - A bare `push it` after this agent created a task commit means validated upstream-local integration first and parent-local integration second, followed by root alignment and dual-containment cleanup. It never means Internet publication.

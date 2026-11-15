@@ -6,9 +6,9 @@ Supersession note, updated 2026-08-24: reusable principles live in `worktree-flo
 
 ## Decision
 
-Normal write work uses one assigned exclusive task worktree per agent thread, and that thread keeps using the same task worktree until the user asks to merge, end, or explicitly switch. Current WSL task worktrees for this repo must be created under `$HOME/source/repos/worktrees`, and directory checks for task-worktree creation must target that exact worktree parent rather than the parent repository container.
+Normal write work has one exclusive writer per assigned task worktree. Ownership is task-scoped, not permanently tied to a thread: a fresh sequential worker may inherit it after terminal/quiescent transfer and preflight. Current WSL task worktrees belong under `$HOME/source/repos/worktrees`; directory checks target that exact parent, not the parent repository container.
 
-If the user wants another independent workspace, they will open a new context. That new context creates its own task worktree from fetched `origin/dev`; it does not share, borrow, or reuse another thread's task worktree.
+Independent user tasks receive distinct allocations from local `dev_local`. Parallel workers may use additional isolated task branches/worktrees, but the coordinator must consolidate and clean those workers during the same prompt under [the worker consolidation decision](2026-11-15-worker-worktree-consolidation.md). Do not allocate another primary worktree merely because the active thread or agent changes.
 
 The worktree directory is only the execution sandbox. The task branch commit is the durable authority and the handoff surface.
 
@@ -21,14 +21,14 @@ When the user says `merge to dev` or says `push it` with no other context after 
 For this repo's WSL workflow, the protected root checkout is `$HOME/source/repos/OpenCodeAvalonia`. Agents must use that exact checkout path, the current environment's exact workspace root folder, or a verified `git rev-parse --show-toplevel` result from an already-authorized checkout for post-merge root sync. Agents must not infer the root checkout by truncating a task worktree path, and must not target the parent repository container `$HOME/source/repos` for root status, branch, fetch, ancestry, or fast-forward checks.
 
 
-Worktree cleanup is only automatic for an authorized closeout against remote `origin/dev`, including equal/already-contained no-push results and the implied `origin/dev` target when the user says `dev`. For any other handoff or merge target, agents must not clean up the task worktree unless the user explicitly confirms cleanup, and must explicitly state that the task worktree has not been cleaned up.
+Current worker-only cleanup has standing user authority after integration into the retained task; it does not wait for `dev_local` closeout. The retained primary task remains until separately authorized closeout/cleanup. Historical remote-closeout recipes below do not override that distinction or authorize Internet mutation.
 
 Upstream OpenCode update requests do not create a second OpenCodeAvalonia task worktree. They use the assigned parent task worktree plus, when upstream inspection or edits are needed, the `upstream/opencode` submodule checkout initialized inside that same task worktree. The required durable handoff remains a commit on this repo's task branch that records the submodule gitlink and docs/plan notes; see `docs/decisions/2026-04-24-upstream-opencode-update-workspace-policy.md`.
 
 After any final response that reports branch, worktree, commit, push, merge, cleanup, blocked, incomplete, or handoff state, the very last line must be one single sentence that says the current quality/state and where the work lives now. Detailed status may appear earlier, but the last line must be enough for a client that only shows the last few lines.
 
 ## Rationale
-Using one exclusive worktree per thread avoids fragmented state, accidental movement into another task's workspace, and confusion over which sandbox owns follow-up changes.
+Exclusive active writers prevent collisions; one retained task handoff prevents completed parallel branches and worktrees from becoming the user's cleanup burden.
 
 Using one canonical parent directory makes task sandboxes predictable for OpenCode permissions, operator cleanup, and cross-agent wayfinding while keeping the protected root checkout separate.
 
@@ -39,13 +39,13 @@ Treating the branch as the authority keeps durable work in Git instead of leavin
 Explicit root-checkout path handling avoids accidental permission prompts or operations against the parent repository container when closing a task branch after a successful remote `dev` update.
 
 ## Rules
-- Do not create a second task worktree in the same thread because scope changes, a follow-up request arrives, or documentation needs updating.
+- Do not create a second primary task worktree because scope changes, a follow-up request arrives, an agent changes, or documentation needs updating.
 - Create task worktrees for this repo under `$HOME/source/repos/worktrees`.
 - For worktree creation, verify only `$HOME/source/repos/worktrees`; do not request, read, list, or otherwise probe `$HOME/source/repos` merely to create or verify a task worktree.
-- Do not share, borrow, or reuse another thread's task worktree for write work.
-- Do not create a new independent workspace inside an existing thread; separate workspace ownership requires a separate user-created context with its own worktree.
+- Never allow concurrent writers in one worktree. Sequential reuse requires explicit terminal/quiescent ownership transfer and location/branch/status preflight.
+- Parallel workers use separate assigned worktrees and branches; their coordinator integrates and cleans them before the prompt's final handoff, preserving the retained task.
 - Do not treat an initialized `upstream/opencode` submodule checkout inside the assigned task worktree as a second OpenCodeAvalonia task worktree; it is the upstream workspace for that same coordinated task.
-- Continue all reads, edits, patches, shell commands, tests, docs updates, and commits inside the thread's assigned task worktree.
+- Continue normal reads, edits, tests, docs and commits inside the assigned task worktree; use only guarded routes for allocation and worker lifecycle cleanup.
 - Do not move into the root checkout or another agent's worktree to switch branches, edit, resolve conflicts, merge, commit, or advance the task.
 - Commit completed work to the task branch after validation.
 - Treat the local task-branch commit as the required durable handoff for completed write work, not as an optional extra operation.
@@ -64,5 +64,5 @@ Explicit root-checkout path handling avoids accidental permission prompts or ope
 - After remote containment is proven and the root checkout review/sync decision is complete, remove the completed task worktree and prune stale worktree metadata.
 - Before removing the task worktree, verify it has no uncommitted changes, ignored/untracked artifacts have been classified so unknown artifacts block deletion, and its finalized branch tip is reachable from `origin/dev`; if not, leave the worktree in place and report the blocker.
 - Delete the local task branch only after the worktree is removed and the branch tip is confirmed reachable from `origin/dev`.
-- Do not clean up the task worktree for a non-`origin/dev` handoff or ambiguous merge request unless the user explicitly confirms cleanup; explicitly state that cleanup was not performed.
+- The current `--into-task` route owns same-prompt worker cleanup under standing user authority; it does not authorize deleting the retained primary task for an ambiguous handoff.
 - End every branch/worktree closeout response with a single-sentence final state line that names the current quality/state and location, such as committed local task branch plus worktree or commit, pushed `origin/dev` plus remote commit, or blocked/incomplete state plus where the partial work lives.

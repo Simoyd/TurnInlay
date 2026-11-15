@@ -692,12 +692,14 @@ oca_gitlink_at() {
 }
 
 oca_collect_changed_outgoing_gitlinks() {
-  local root="$1" base="$2" tip="$3" output_name="$4" baseline commit selected
+  local root="$1" base="$2" tip="$3" output_name="$4" baseline commit selected commits
   local -n output="$output_name"
   local -A seen=()
   output=()
   baseline="$(oca_gitlink_at "$root" "$base")"
   [ -n "$baseline" ] || oca_fail "Outgoing-history base does not select upstream/opencode."
+  commits="$(git -C "$root" rev-list --reverse "$base..$tip")" \
+    || oca_fail "Unable to enumerate complete outgoing parent history; partial output was rejected."
   while IFS= read -r commit; do
     [ -n "$commit" ] || continue
     selected="$(oca_gitlink_at "$root" "$commit")"
@@ -707,7 +709,7 @@ oca_collect_changed_outgoing_gitlinks() {
       seen[$selected]=yes
       output+=("$selected")
     fi
-  done < <(git -C "$root" rev-list --reverse "$base..$tip")
+  done <<< "$commits"
 }
 
 oca_preceding_gitlink_for_final_transition() {
@@ -1063,11 +1065,13 @@ oca_recover_post_ff_root_alignment() {
 }
 
 oca_assert_all_local_upstream_branches_contained() {
-  local submodule_root="$1" authority="$2" branch tip
+  local submodule_root="$1" authority="$2" branch tip branches
+  branches="$(git -C "$submodule_root" for-each-ref --format='%(refname:short)%09%(objectname)' refs/heads)" \
+    || oca_fail "Unable to enumerate all local upstream branches; partial output was rejected."
   while IFS=$'\t' read -r branch tip; do
     [ -n "$branch" ] || continue
     oca_assert_local_upstream_contains "$authority" "$tip"
-  done < <(git -C "$submodule_root" for-each-ref --format='%(refname:short)%09%(objectname)' refs/heads)
+  done <<< "$branches"
 }
 
 oca_is_known_disposable_artifact() {

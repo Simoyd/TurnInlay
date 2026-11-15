@@ -7,8 +7,9 @@ if [ "$#" -gt 1 ] || { [ "$#" -eq 1 ] \
   && [ "$1" != --repair-focused-only ] \
   && [ "$1" != --parent-retry-focused-only ] \
   && [ "$1" != --cleanup-observability-focused-only ] \
+  && [ "$1" != --worker-cleanup-focused-only ] \
   && [ "$1" != --cleanup-classification-focused-only ]; }; then
-  printf 'Usage: bash tests/AgentLocalWorkflow.Tests.sh [--early-falsifier-only|--repair-focused-only|--parent-retry-focused-only|--cleanup-observability-focused-only|--cleanup-classification-focused-only]\n' >&2
+  printf 'Usage: bash tests/AgentLocalWorkflow.Tests.sh [--early-falsifier-only|--repair-focused-only|--parent-retry-focused-only|--cleanup-observability-focused-only|--cleanup-classification-focused-only|--worker-cleanup-focused-only]\n' >&2
   exit 2
 fi
 
@@ -159,6 +160,7 @@ run_earliest_offline_lifecycle() {
 if [ "${1:-}" != --repair-focused-only ] \
   && [ "${1:-}" != --parent-retry-focused-only ] \
   && [ "${1:-}" != --cleanup-observability-focused-only ] \
+  && [ "${1:-}" != --worker-cleanup-focused-only ] \
   && [ "${1:-}" != --cleanup-classification-focused-only ]; then
   run_earliest_offline_lifecycle
   printf 'Earliest offline lifecycle falsifier passed (%d case).\n' "$tests_run"
@@ -2561,6 +2563,229 @@ test_cleanup_root_postcondition() {
   tests_run=$((tests_run + 2))
 }
 
+test_worker_cleanup_into_retained_task() {
+  local retained worker slug tip root_tip retained_tip authority_tip before_merge merge_tip
+  new_fixture worker-consolidation
+  git -C "$fixture_root/upstream/opencode" checkout --quiet --detach
+  root_tip="$(git -C "$fixture_root" rev-parse HEAD)"
+  authority_tip="$(git -C "$fixture_authority" rev-parse dev_local)"
+  start_fixture_task retained
+  retained="$task_root"
+  commit_parent_change "$retained" coordinator
+  mkdir -p "$retained/artifacts"
+  printf 'retain proof\n' > "$retained/artifacts/proof.log"
+  for slug in worker-one worker-two; do
+    start_fixture_task "$slug"
+    worker="$task_root"
+    commit_parent_change "$worker" "$slug"
+    tip="$(git -C "$worker" rev-parse HEAD)"
+    before_merge="$(git -C "$retained" rev-parse HEAD)"
+    git -C "$retained" merge --quiet --no-ff -m "integrate $slug" "ai/$slug"
+    merge_tip="$(git -C "$retained" rev-parse HEAD)"
+    test "$(git -C "$retained" rev-list --parents -n 1 HEAD)" = "$merge_tip $before_merge $tip" \
+      || fail 'worker integration lost exact two-parent provenance'
+    mkdir -p "$worker/artifacts"
+    printf 'disposable proof\n' > "$worker/artifacts/proof.log"
+    expect_failure 'default cleanup still needs dev_local containment' 'Task tip is not contained by local dev_local' \
+      run_in_fixture "$fixture_root" bash scripts/agent-cleanup-task-worktree.sh "$worker" "ai/$slug"
+    retained_tip="$(git -C "$retained" rev-parse HEAD)"
+    run_in_fixture "$retained" bash scripts/agent-cleanup-task-worktree.sh \
+      --into-task "$retained" ai/retained "$worker" "ai/$slug" >/dev/null
+    test ! -e "$worker" || fail 'contained worker directory remained'
+    if git -C "$retained" show-ref --verify --quiet "refs/heads/ai/$slug"; then fail 'contained worker branch remained'; fi
+    git -C "$retained" merge-base --is-ancestor "$tip" HEAD || fail 'worker history lost from retained task'
+    test "$(git -C "$retained" rev-parse HEAD)" = "$retained_tip" || fail 'cleanup advanced retained task'
+    test "$(git -C "$fixture_root" rev-parse HEAD)" = "$root_tip" || fail 'worker cleanup advanced dev_local'
+    test "$(git -C "$fixture_authority" rev-parse dev_local)" = "$authority_tip" || fail 'worker cleanup advanced upstream authority'
+    test "$(cat "$retained/artifacts/proof.log")" = 'retain proof' || fail 'retained artifacts were removed'
+    assert_fixture_root_upstream_ready 'worker cleanup'
+    case "$(git -C "$retained" submodule status upstream/opencode)" in ' '*) ;; *) fail 'retained submodule registration was lost' ;; esac
+    test -z "$(git -C "$retained" status --short)" || fail 'retained task was dirtied'
+    bash -c 'source "$1"; oca_assert_dev_local_provenance_absent "$2" "$3"' _ \
+      "$repo_root/scripts/agent-workflow-local.sh" "$retained" "ai/$slug"
+  done
+  tests_run=$((tests_run + 1))
+}
+
+prepare_worker_cleanup_fixture() {
+  new_fixture "$1"
+  git -C "$fixture_root/upstream/opencode" checkout --quiet --detach
+  start_fixture_task retained
+  worker_retained="$task_root"
+  commit_parent_change "$worker_retained" coordinator
+  start_fixture_task worker
+  worker_deleted="$task_root"
+  commit_parent_change "$worker_deleted" worker
+  git -C "$worker_retained" merge --quiet --no-ff -m integrate ai/worker
+  mkdir -p "$worker_deleted/artifacts" "$worker_retained/artifacts"
+  printf 'worker proof\n' > "$worker_deleted/artifacts/proof.log"
+  printf 'retained proof\n' > "$worker_retained/artifacts/proof.log"
+}
+
+assert_worker_cleanup_preserved() {
+  test -d "$worker_deleted" && test -d "$worker_retained" || fail 'cleanup rejection removed a task'
+  test -e "$worker_deleted/upstream/opencode/.git" || fail 'cleanup rejection deinitialized worker'
+  test -f "$worker_deleted/artifacts/proof.log" || fail 'cleanup rejection removed worker evidence'
+  test -f "$worker_retained/artifacts/proof.log" || fail 'cleanup rejection touched retained evidence'
+  git -C "$fixture_root" show-ref --verify --quiet refs/heads/ai/worker || fail 'cleanup rejection deleted worker branch'
+}
+
+test_worker_cleanup_admission() {
+  local mode cwd retained_arg retained_branch worker_arg worker_branch before_root before_authority old
+  for mode in caller branch self root authority foreign-repo other-parent alias alias-parent retained-dirty worker-dirty uncontained unknown operation provenance upstream-branch; do
+    prepare_worker_cleanup_fixture "worker-$mode"
+    cwd="$worker_retained"; retained_arg="$worker_retained"; retained_branch=ai/retained
+    worker_arg="$worker_deleted"; worker_branch=ai/worker
+    before_root="$(git -C "$fixture_root" rev-parse HEAD)"
+    before_authority="$(git -C "$fixture_authority" rev-parse dev_local)"
+    case "$mode" in
+      caller) cwd="$worker_deleted" ;;
+      branch) retained_branch=ai/wrong ;;
+      self) worker_arg="$worker_retained"; worker_branch=ai/retained ;;
+      root) worker_arg="$fixture_root"; worker_branch=dev_local ;;
+      authority) worker_arg="$fixture_authority"; worker_branch=ai/authority ;;
+      foreign-repo)
+        worker_arg="$test_root/foreign-worker"; mkdir "$worker_arg"
+        git init --quiet --initial-branch=ai/worker "$worker_arg"
+        configure_identity "$worker_arg"; commit_parent_change "$worker_arg" foreign ;;
+      other-parent)
+        mkdir "$test_root/other-parent"
+        worker_arg="$test_root/other-parent/OpenCodeAvalonia-elsewhere"; worker_branch=ai/elsewhere
+        git -C "$fixture_root" worktree add --quiet -b "$worker_branch" "$worker_arg" ;;
+      alias)
+        ln -s "$worker_deleted" "$fixture_worktrees/worker-alias"
+        worker_arg="$fixture_worktrees/worker-alias" ;;
+      alias-parent)
+        ln -s "$fixture_worktrees" "$test_root/alias-parent"
+        worker_arg="$test_root/alias-parent/OpenCodeAvalonia-worker" ;;
+      retained-dirty) printf 'dirty\n' >> "$worker_retained/coordinator.txt" ;;
+      worker-dirty) printf 'dirty\n' >> "$worker_deleted/worker.txt" ;;
+      uncontained) commit_parent_change "$worker_deleted" unmerged ;;
+      unknown) printf 'keep\n' > "$worker_deleted/unknown-evidence.txt" ;;
+      operation) printf '%s\n' "$before_root" > "$(git -C "$worker_deleted" rev-parse --git-path MERGE_HEAD)" ;;
+      provenance) git -C "$worker_deleted" config --unset-all branch.ai/worker.oca-dev-local-base ;;
+      upstream-branch)
+        old="$(git -C "$worker_deleted/upstream/opencode" rev-parse HEAD)"
+        git -C "$worker_deleted/upstream/opencode" switch --quiet -c uncontained
+        commit_parent_change "$worker_deleted/upstream/opencode" uncontained
+        git -C "$worker_deleted/upstream/opencode" checkout --quiet --detach "$old" ;;
+    esac
+    expect_failure "worker cleanup $mode" '[agent-workflow:blocked]' \
+      run_in_fixture "$cwd" bash "$worker_retained/scripts/agent-cleanup-task-worktree.sh" \
+      --into-task "$retained_arg" "$retained_branch" "$worker_arg" "$worker_branch"
+    assert_worker_cleanup_preserved
+    test "$(git -C "$fixture_root" rev-parse HEAD)" = "$before_root" || fail 'rejected cleanup moved dev_local'
+    test "$(git -C "$fixture_authority" rev-parse dev_local)" = "$before_authority" || fail 'rejected cleanup moved upstream authority'
+    tests_run=$((tests_run + 1))
+  done
+}
+
+test_worker_cleanup_enumeration_failures() {
+  local kind shape wrapper output base
+  for kind in history branches; do
+    for shape in empty partial; do
+      prepare_worker_cleanup_fixture "worker-enumeration-$kind-$shape"
+      wrapper="$test_root/enum-$kind-$shape"; mkdir "$wrapper"
+      cat > "$wrapper/git" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+if { [ "$OCA_ENUM_KIND" = history ] && [[ " $* " == *" -C $OCA_ENUM_WORKER rev-list --reverse "* ]]; } \
+  || { [ "$OCA_ENUM_KIND" = branches ] && [[ " $* " == *" -C $OCA_ENUM_WORKER/upstream/opencode for-each-ref "* ]] && [[ " $* " == *' refs/heads '* ]]; }; then
+  if [ "$OCA_ENUM_SHAPE" = partial ]; then "$OCA_REAL_GIT" "$@" | head -n 1; fi
+  exit 72
+fi
+exec "$OCA_ENUM_NEXT_GIT" "$@"
+EOF
+      chmod +x "$wrapper/git"
+      base="$(git -C "$worker_deleted" config --get branch.ai/worker.oca-dev-local-base)"
+      if output="$(cd "$worker_retained" && env PATH="$wrapper:$PATH" OCA_REAL_GIT="$(command -v git)" \
+        OCA_ENUM_NEXT_GIT="$fixture_guard/git" OCA_ENUM_KIND="$kind" OCA_ENUM_SHAPE="$shape" OCA_ENUM_WORKER="$worker_deleted" \
+        bash scripts/agent-cleanup-task-worktree.sh --into-task "$worker_retained" ai/retained "$worker_deleted" ai/worker 2>&1)"; then
+        fail "failed $kind/$shape enumeration authorized deletion"
+      fi
+      case "$output" in *'partial output was rejected'*) ;; *) fail "wrong enumeration failure: $output" ;; esac
+      assert_worker_cleanup_preserved
+      test "$(git -C "$worker_deleted" config --get branch.ai/worker.oca-dev-local-base)" = "$base" || fail 'failed enumeration cleared provenance'
+      tests_run=$((tests_run + 1))
+    done
+  done
+}
+
+test_worker_cleanup_ref_freshness() {
+  local which wrapper move_root output
+  for which in worker retained root authority; do
+    prepare_worker_cleanup_fixture "worker-freshness-$which"
+    case "$which" in worker) move_root="$worker_deleted" ;; retained) move_root="$worker_retained" ;; root) move_root="$fixture_root" ;; authority) move_root="$fixture_authority" ;; esac
+    wrapper="$test_root/freshness-$which"; mkdir "$wrapper"
+    cat > "$wrapper/timeout" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+"$OCA_REAL_TIMEOUT" "$@"
+if [[ " $* " == *' 900s '* ]]; then
+  old="$(git -C "$OCA_MOVE_ROOT" rev-parse HEAD)"
+  new="$(printf 'injected concurrent change\n' | git -C "$OCA_MOVE_ROOT" -c user.name=Fixture -c user.email=fixture@example.invalid commit-tree "$old^{tree}" -p "$old")"
+  git -C "$OCA_MOVE_ROOT" update-ref HEAD "$new" "$old"
+fi
+EOF
+    chmod +x "$wrapper/timeout"
+    if output="$(cd "$worker_retained" && env PATH="$wrapper:$fixture_guard:$PATH" OCA_REAL_GIT="$(command -v git)" \
+      OCA_REAL_TIMEOUT="$(command -v timeout)" OCA_MOVE_ROOT="$move_root" \
+      bash scripts/agent-cleanup-task-worktree.sh --into-task "$worker_retained" ai/retained "$worker_deleted" ai/worker 2>&1)"; then
+      fail "changed $which identity authorized lifecycle cleanup"
+    fi
+    case "$output" in *'changed during cleanup'*) ;; *) fail "wrong freshness failure: $output" ;; esac
+    test -e "$worker_deleted/upstream/opencode/.git" || fail 'freshness failure deinitialized worker'
+    git -C "$fixture_root" show-ref --verify --quiet refs/heads/ai/worker || fail 'freshness failure deleted worker branch'
+    test -f "$worker_retained/artifacts/proof.log" || fail 'freshness failure deleted retained evidence'
+    tests_run=$((tests_run + 1))
+  done
+}
+
+test_worker_cleanup_failure_lifecycle() {
+  local wrapper output calls base fake_timeout_call_log fake_timeout_argument_log
+  prepare_worker_cleanup_fixture worker-timeout
+  wrapper="$test_root/worker-timeout-wrapper"
+  install_fake_gnu_timeout "$wrapper"
+  fake_timeout_call_log="$test_root/worker-timeout.calls"
+  fake_timeout_argument_log="$test_root/worker-timeout.args"
+  if output="$(cd "$worker_retained" && env PATH="$wrapper:$fixture_guard:$PATH" OCA_REAL_GIT="$(command -v git)" \
+    OCA_FAKE_TIMEOUT_CALL_LOG="$fake_timeout_call_log" OCA_FAKE_TIMEOUT_ARGUMENT_LOG="$fake_timeout_argument_log" OCA_FAKE_TIMEOUT_STATUS=124 \
+    bash scripts/agent-cleanup-task-worktree.sh --into-task "$worker_retained" ai/retained "$worker_deleted" ai/worker 2>&1)"; then
+    fail 'worker artifact timeout authorized lifecycle cleanup'
+  fi
+  case "$output" in *'timed out after 900s; no retry is permitted'*) ;; *) fail "wrong worker timeout: $output" ;; esac
+  assert_fake_timeout_invocation 'worker artifact cleanup' 900
+  assert_worker_cleanup_preserved
+
+  prepare_worker_cleanup_fixture worker-remove-failure
+  wrapper="$test_root/worker-remove-wrapper"; calls="$test_root/worker-remove.calls"
+  install_cleanup_removal_failure_git_wrapper "$wrapper"
+  base="$(git -C "$worker_deleted" config --get branch.ai/worker.oca-dev-local-base)"
+  if output="$(cd "$worker_retained" && env PATH="$wrapper:$fixture_guard:$PATH" OCA_REAL_GIT="$(command -v git)" \
+    OCA_CLEANUP_REMOVE_CALL_LOG="$calls" OCA_CLEANUP_FORCE_FAILURE=yes \
+    bash scripts/agent-cleanup-task-worktree.sh --into-task "$worker_retained" ai/retained "$worker_deleted" ai/worker 2>&1)"; then
+    fail 'failed worker removal reported success'
+  fi
+  test "$(cat "$calls")" = $'normal\nforce' || fail 'worker removal did not use the one guarded force attempt'
+  test -d "$worker_deleted" || fail 'failed removal lost worker path'
+  git -C "$fixture_root" show-ref --verify --quiet refs/heads/ai/worker || fail 'failed removal deleted worker branch'
+  test "$(git -C "$worker_deleted" config --get branch.ai/worker.oca-dev-local-base)" = "$base" || fail 'failed removal cleared provenance'
+  assert_fixture_root_upstream_ready 'failed worker removal'
+  case "$(git -C "$worker_retained" submodule status upstream/opencode)" in ' '*) ;; *) fail 'failed removal broke retained registration' ;; esac
+  test -f "$worker_retained/artifacts/proof.log" || fail 'failed removal deleted retained proof'
+  tests_run=$((tests_run + 2))
+}
+
+if [ "${1:-}" = --worker-cleanup-focused-only ]; then
+  test_worker_cleanup_into_retained_task
+  test_worker_cleanup_admission
+  test_worker_cleanup_enumeration_failures
+  test_worker_cleanup_ref_freshness
+  test_worker_cleanup_failure_lifecycle
+  printf 'Focused worker cleanup checks passed (%d cases/groups).\n' "$tests_run"
+  exit 0
+fi
+
 if [ "$#" -eq 0 ] || [ "${1:-}" = --cleanup-classification-focused-only ]; then
   bash "$repo_root/tests/AgentCleanupReadiness.Tests.sh"
   tests_run=$((tests_run + 1))
@@ -2622,6 +2847,12 @@ test_operation_and_artifact_safety
 test_cleanup_artifact_parity
 test_cleanup_timeout_contract
 test_cleanup_root_postcondition
+
+test_worker_cleanup_into_retained_task
+test_worker_cleanup_admission
+test_worker_cleanup_enumeration_failures
+test_worker_cleanup_ref_freshness
+test_worker_cleanup_failure_lifecycle
 
 python3 - "$repo_root" <<'PY'
 import pathlib

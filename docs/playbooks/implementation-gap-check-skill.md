@@ -27,7 +27,7 @@ This is a prompting skill, not product authority. Repo docs, plans, code, tests,
 ## Required Repo Guardrails
 - Read `AGENTS.md` in full first and reread it after every compact, compaction, resume, or context loss.
 - In read-only review mode, do not mutate files and do not create a task worktree solely for the review.
-- In durable evidence/docs mode, load `worktree-flow` and use the thread's assigned exclusive WSL task worktree. If none exists, create one under `$HOME/source/repos/worktrees` from local `dev_local`.
+- In durable evidence/docs mode, load `worktree-flow` and use the assigned exclusive WSL task workspace, including terminal/quiescent sequential transfer. Allocate from local `dev_local` only if none is assigned; do not fork a new primary workspace because the thread changed.
 - Do not edit in the protected root checkout, another agent's worktree, or directly on `main`/`dev_local` when in durable evidence/docs mode.
 - Do not mutate files outside the repo or assigned worktree.
 - In read-only review mode, do not fetch; state the reviewed checkout/ref if known and call out freshness as a residual risk. In durable evidence/docs mode, compare with current local `dev_local` and prepare any required true divergence as a real two-parent task-branch merge before reviewing landed work, under existing integration authority. Ordinary reads/fetches may inform evidence, but they do not change that authority.
@@ -55,7 +55,7 @@ Use one lane per materially distinct risk/evidence seam, complete one initial wa
 This prompt is for authorized durable evidence/docs mode. For read-only review mode, remove worktree, artifact-write, docs-update, validation-for-commit, and commit instructions; require findings without mutation. Formal planning remains a separately selected mode under the configured role's ownership.
 
 ```text
-Inspect the appropriate current candidate in this thread's assigned task worktree if this is durable evidence/docs mode, then run an implementation gap check for:
+Inspect the appropriate current candidate in the assigned task worktree if this is durable evidence/docs mode, then run an implementation gap check for:
 
 - <plan-or-doc-1>
 - <plan-or-doc-2>

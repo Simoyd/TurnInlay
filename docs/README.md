@@ -13,6 +13,7 @@ Public evaluators should start with `README.md` and `docs/reference/alpha-status
 | Compact agent/contributor operating contract | `AGENTS.md` |
 | Reusable protected-root/task-worktree principles and current local integration | `worktree-flow` skill plus local-`dev_local` parameters in `AGENTS.md` and `docs/decisions/2026-08-22-dev-local-only-agent-workflow.md` |
 | Repo helper-script caveats and command side effects | `docs/playbooks/agent-workflow-scripts.md` |
+| Parallel workers and same-prompt consolidation/cleanup | `docs/decisions/2026-11-15-worker-worktree-consolidation.md`; worker-only `--into-task` route in the workflow-script playbook |
 | Build, test, and sample run path | `README.md` |
 | Test selection and timing | `docs/playbooks/test-selection.md` |
 | UI snapshot vision workflow | `docs/playbooks/ui-snapshot-vision.md` |
@@ -55,6 +56,7 @@ When docs disagree, use this order:
 | Normal write task | `AGENTS.md`, load `worktree-flow`, `docs/architecture/current-state.md` | Relevant architecture/reference docs, any designated plan as scope evidence, and `docs/playbooks/docs-maintenance.md` for docs edits; ordinary implementation uses a lightweight checklist | Only in the assigned WSL task worktree, respecting the active role's plan-writing limits |
 | Upstream OpenCode task | `AGENTS.md`, load `worktree-flow`, `docs/architecture/current-state.md` | `docs/decisions/2026-08-22-dev-local-only-agent-workflow.md`, upstream workspace policy, and runtime artifact intake gate; complete upstream plus parent work before authorized upstream-local then parent-local closeout | Only in the task worktree and initialized submodule; ordinary helpers mutate permanent filesystem `local`, never Internet `origin` |
 | Local agent closeout | `AGENTS.md` and `docs/decisions/2026-08-22-dev-local-only-agent-workflow.md` | `docs/playbooks/agent-workflow-scripts.md`, preflight policy, and applicable recorded task proof | Guarded upstream-filesystem then parent `dev_local` integration; no Internet mutation |
+| Finish parallel workers | `AGENTS.md` and the worker-consolidation decision | Workflow-script playbook and exact integration/ownership evidence | Guarded removal of terminal workers contained by the retained task; no `dev_local` advancement or publication |
 | Remote publication or recovery | `AGENTS.md` and the explicit operator request | Operator-owned PowerShell route and its current preflight evidence | Operator only; never implicit agent authority |
 | Product-boundary review | `docs/architecture/product-boundary.md` | `docs/reference/control-contract.md`, `docs/reference/transcript-projection.md`, and `docs/architecture/current-state.md` | No unless implementation was requested |
 | Historical plan lookup | `plans/README.md` | The dated plan only after checking current route and hazard notes | No unless implementation was requested |

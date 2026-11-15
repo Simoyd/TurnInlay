@@ -16,8 +16,8 @@ Dispatch prompts should point to durable files instead of copying detailed plans
 2. point the assignee to the current repo authority docs for the owned area
 3. say that the prompt is procedural only and does not replace repo authority
 4. for read-only investigation or review work, forbid file mutation and do not require a task worktree, plan file, docs update, or commit unless the user explicitly asks for implementation
-5. for write work, require the assignee to load `worktree-flow` and use the thread's exclusive WSL task worktree, creating one under `$HOME/source/repos/worktrees` from local `dev_local` when the thread does not already have one, prohibit edits in the protected root checkout, other workspaces, or directly on `main`/`dev_local`, and forbid all out-of-repo file mutations even when the user requests or authorizes them
-6. require the thread to keep using its assigned task worktree until the user asks to merge, end, or explicitly switch
+5. for write work, require `worktree-flow` and the coordinator-assigned exclusive task workspace; allocate from local `dev_local` only when no workspace is assigned, not merely because the worker is a new thread. Prohibit protected-root/product edits, concurrent writers in one workspace, and unrelated/external mutations
+6. retain task ownership across sequential terminal/quiescent transfers; identify one retained destination for parallel workers and require their coordinator-owned same-prompt integration/cleanup
 7. require one owned work unit with a clear boundary
 8. name the assigned execution phase: direct build/final QA completes the unit end to end with docs, validation, and a local commit; coordinated source delivers the substantial foundation and transfers ordinary finishing work/unrun proof as required QA starting issues, not final acceptance; upstream-only commits are not a complete foundation and publication is never a local-proof prerequisite
 9. require a flat done ledger or acceptance check for the owned unit before final reporting
@@ -35,19 +35,19 @@ Dispatch prompts should point to durable files instead of copying detailed plans
 - Do not make a prompt so self-contained that the assignee can skip the repo files.
 - Keep prompts short enough that file authority remains the working context.
 - Do not create a second task worktree in the same thread because a follow-up request changed scope or documentation needs updating.
-- Do not share, borrow, or reuse another thread's task worktree for write work; each thread owns its own workspace.
-- Do not create a new independent workspace inside an existing thread. If the user wants separate workspace ownership, they will open a new context and that context will create its own worktree.
+- Do not share a worktree between concurrent writers. Sequential reuse requires explicit ownership transfer after the previous writer is terminal/quiescent and fresh path/branch/status checks.
+- Do not fork a second primary workspace for an existing task. Useful parallel workers may receive isolated workspaces, but these are temporary and must be integrated and cleaned by the coordinator during the same prompt.
 - Do not leave completed work only in a worktree directory; the branch commit is the durable authority.
 - Do not treat a commit or directionally useful progress as completion when requested scope remains unfinished.
 - Do not hide missing credentials, missing sidecar artifacts, skipped manual validation, or fallback/bypass behavior in chat only; require durable evidence in owning docs, or an existing plan when the active role may maintain it.
 - Do not instruct agents to move into the root checkout or another agent's worktree to check out branches, switch branches, edit, resolve conflicts, merge, commit, or advance a task.
-- Do not instruct agents to mutate files outside this repo's authorized checkout or the assigned task worktree; user permission is not an override.
+- Keep normal edits inside the assigned task workspace. The coordinator's own terminal worker lifecycle uses the guarded consolidation route; it does not authorize mutation of unrelated workspaces or external data.
 - Do not instruct agents to clean up user-profile caches, sidecar caches, global tool config, sibling repos, temp handoff folders, or other out-of-repo paths from this repo context.
 - If external mutation is required, instruct the repo agent to report `Blocked` and provide a prompt for a separate outside-repo agent or operator.
 - Do not instruct agents to mutate an Internet remote. Bare `push it` means guarded upstream-filesystem then parent local closeout, not branch push or implicit publication.
 - For upstream work, route ordinary helpers through the permanent bare filesystem authority: short upstream task branch, every outgoing gitlink contained by upstream `dev_local`, then parent `dev_local`, with no Internet mutation. Protected-root bootstrap activation remains a later operator command, not a task/QA action.
 - Do not instruct agents to close into local `dev_local` unless the user explicitly requested closeout or gave the bare `push it` instruction after that agent created a task-branch commit.
-- Do not instruct agents to clean up or remove a task worktree before local `dev_local` containment, exact ownership, cleanliness, and artifact/submodule safety are proven; if cleanup is not authorized or safe, require the agent to state that it was not performed.
+- Do not defer integrated worker cleanup until `dev_local`: the standing worker-only authority uses `--into-task` containment in the retained task, with exact ownership, cleanliness and artifact/submodule guards. Retained primary-task cleanup still needs separate closeout authority. If a guard fails, require the exact retained-state blocker rather than silently leaving workers behind.
 - Do not let branch/worktree closeout responses end without a single-sentence final state line that a truncated client can show as the handoff state.
 - Do not let future-looking, deferred, maybe-someday, research-only, historical, external/upstream-owned, or transient conversational items silently become current scope; use `docs/playbooks/future-consideration-promotion-gate.md`, default to non-promotion, and continue unaffected work. Block only a required path with a genuine unresolved current decision.
 
@@ -115,7 +115,7 @@ Expected output:
 ## Write Dispatch Shape
 - State the implementation goal and `Mode: write work`.
 - Tell the assignee to read `AGENTS.md` in full, load `worktree-flow`, use current repo authority, and treat the prompt as procedural only.
-- Require the thread's assigned exclusive task worktree; create one under `$HOME/source/repos/worktrees` from local `dev_local` only if the thread has none.
+- Require the coordinator-assigned exclusive task worktree; create one under `$HOME/source/repos/worktrees` from local `dev_local` only if no workspace is assigned. Name terminal/quiescent transfer evidence for sequential owners and the retained integration destination for parallel workers.
 - Require root/branch/status verification before edits.
 - Prohibit protected-root edits, other workspaces, direct `main`/`dev` edits, and out-of-repo mutation.
 - Assign one owned work unit with clear file/product boundary.
@@ -127,6 +127,8 @@ When a designated plan exists, name it as scope evidence and respect its ownersh
 
 Commit completed direct-build/QA work to the local task branch after validation; preserve coordinated source candidates with their pending QA explicitly identified. For upstream work, use a short hyphenated upstream branch and a local parent candidate recording the clean gitlink. Connect the complete parent foundation; final build/QA must finish the parent unit and sidecar proof without waiting for publication. A separately authorized bare `push it` integrates upstream history into permanent filesystem `local/dev_local`, proves every outgoing gitlink, then integrates parent `dev_local`, aligns the root, and cleans only after dual containment. Agents never mutate Internet remotes; later human publication remains upstream first and parent second.
 
+Before ending the prompt that used parallel writers, their coordinator must preserve and integrate worker commits into the retained task, validate for its phase, preserve required evidence and remove its terminal worker branches/worktrees through `agent-cleanup-task-worktree.sh --into-task`. This standing worker-only cleanup does not authorize `dev_local` integration or publication; source/submodule/artifact blockers remain fail-closed.
+
 ### Write Template
 
 ```text
@@ -134,7 +136,7 @@ You own <work unit> for this pass.
 
 Before substantive work, read `AGENTS.md` in full, load `worktree-flow`, and then read the current repo docs, any designated plan, and code that govern this area. After every compact, compaction, resume, or context loss, reread `AGENTS.md` in full before continuing. This prompt is procedural only; it does not replace repo authority. Derive the exact implementation, sequencing, and validation details from the referenced files and current repo state.
 
-For write work, use the thread's assigned exclusive WSL task worktree. If the thread has no assigned task worktree yet, create one under `$HOME/source/repos/worktrees` from local `dev_local` using the repository's WSL helper. Do not switch to a new worktree in the same thread unless the user explicitly asks. Do not share, borrow, or reuse another thread's task worktree for write work. If the user wants a separate workspace, they will open a new context and that context will create its own worktree from local `dev_local`. Do not edit, patch, format, merge, resolve conflicts, commit, switch branches, or check out branches from the protected root checkout or another workspace. Do not edit directly on `main` or `dev_local`. Do not mutate files outside this repo's authorized checkout or assigned task worktree. Ordinary reads/fetches and guarded exact-filesystem-`local` operations are allowed, but no agent may mutate an Internet remote or invoke operator Internet publication/recovery. Treat the worktree as an execution sandbox and the task branch commit as durable authority.
+For write work, use the coordinator-assigned exclusive WSL task worktree. Allocate under `$HOME/source/repos/worktrees` from local `dev_local` only if no workspace is assigned. A new thread does not require a new primary worktree: sequential transfer requires a terminal/quiescent prior writer and fresh ownership preflight. Concurrent writers require separate worktrees/branches and stable scopes. The coordinator owns integration into one retained task and guarded same-prompt removal of its terminal workers under AGENTS.md's standing cleanup authority. Keep normal edits, conflicts and commits inside the assigned workspace; no protected-root or direct main/dev_local edits, unrelated workspace mutation or external cleanup. Guarded root registration maintenance is not ref integration. Internet mutation/publication remains operator-owned. The task branch commit is durable authority.
 
 Follow the assigned phase and the planning/evidence rule in AGENTS.md. Direct build owns end-to-end completion with a lightweight acceptance checklist, required docs/proof, and a local task commit. Do not create or maintain a formal plan contrary to the active role. In an explicitly coordinated source pass, supply every substantial capability and central connection, preserve the candidate, and transfer ordinary finishing issues/unrun proof as required QA Starting Issues. QA owns final acceptance and retains the major-gap human checkpoint. Do not mistake scaffolding for a foundation or source readiness for completed validation.
 

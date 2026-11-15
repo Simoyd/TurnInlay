@@ -19,7 +19,7 @@ The reusable prompt below is a direct-build, end-to-end template. Do not apply i
 ## Required Repo Guardrails
 - Tell the assignee to read `AGENTS.md` in full first and reread it after every compact, compaction, resume, or context loss.
 - Tell the assignee that the prompt is procedural only and does not replace repo authority.
-- For write work, require the assignee to load `worktree-flow` and use the thread's exclusive WSL task worktree under `$HOME/source/repos/worktrees`, created from local `dev_local` when needed.
+- For write work, require `worktree-flow` and the coordinator-assigned exclusive WSL task worktree. Sequential transfer follows quiescence/preflight; parallel workers use temporary isolated allocations. The coordinator consolidates and cleans them during the same prompt, retaining one primary task.
 - Forbid edits in the protected root checkout, another workspace, `main`, or `dev`.
 - Forbid out-of-repo mutations even if the user authorizes them.
 - Require docs updates in the same turn when repo truth changes.
@@ -57,7 +57,7 @@ Before substantive work, read AGENTS.md in full, load `worktree-flow`, then read
 
 This prompt is procedural only. It does not replace repo authority. Derive exact implementation details, sequencing, acceptance criteria, validation, docs updates, and deferrals from current repo state and the referenced files.
 
-Use the thread's assigned exclusive WSL task worktree. If this thread has no assigned task worktree yet, create one under $HOME/source/repos/worktrees from local dev_local using the repository's WSL helper. Do not edit in the protected root checkout, another agent's worktree, or directly on main/dev_local. Do not mutate files outside this repo's authorized checkout or the assigned task worktree, even if asked. Ordinary Internet remote reads/fetches and guarded exact-filesystem `local` fetch/push are allowed, but Internet/network remote mutation, publication, and recovery require a separate operator route.
+Use the coordinator-assigned exclusive WSL task worktree. Allocate from local dev_local under $HOME/source/repos/worktrees only when no workspace is assigned. Sequential reuse requires explicit terminal/quiescent transfer and preflight; concurrent writers require separate allocations. Normal edits stay in the assigned workspace, never the protected root, main/dev_local or unrelated workspaces. The coordinator's own terminal worker cleanup uses the guarded standing-authority route, not arbitrary external mutation. Internet publication/recovery remains operator-owned.
 
 Use AGENTS.md's planning/evidence rule, a lightweight acceptance checklist, and any already designated plan as scope evidence. Task categories or missing resources do not themselves require a new formal plan or design switch. Respect the active role's plan-writing limits. Record actual blockers, decisions, scoped manual acceptance, and proof limits in owning docs, or an existing plan when the role may maintain it, and summarize them in status/handoff text. Final completion still requires the Completion Integrity Gate against the user request, current authority, actual diff, docs, validation, and local commit.
 
@@ -141,7 +141,7 @@ Agent 4: Review public API and product-boundary risks.
 Agent 5: Review validation output and identify missing required proof.
 Agent 6: Review git state, generated files, secrets risk, unrelated changes, and safe commit readiness.
 
-Integrate the Phase 6 findings. Reconcile the manual blocker/bypass ledger. Run the Completion Integrity Gate. Commit the final completed state locally unless a safe blocker exists. Do not push the task branch or mutate an Internet remote. Do not close into parent/upstream local `dev_local` unless separately authorized or the user says bare `push it` after the task commit.
+Integrate the Phase 6 findings and worker histories into one retained task. Reconcile blockers, validate for the active phase and commit the candidate. Remove this prompt's terminal worker branches/worktrees via guarded `--into-task` cleanup before final handoff; preserve unknown/unsafe state with a named blocker. Do not wait for a push to clean workers. The retained primary task remains; parent/upstream `dev_local` closeout and Internet publication still require their separate authority.
 
 Final reporting must include the branch, worktree, commit hash if committed, validation status, completed scope, incomplete or blocked items if any, and the required one-sentence final state line naming the quality/state and where the work lives.
 ```

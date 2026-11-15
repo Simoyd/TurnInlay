@@ -47,7 +47,7 @@ Choose the role before choosing model or reasoning depth:
 | Answer one bounded evidence gap or perform a light review | `scout` |
 | Deep, comprehensive, root-cause, max-confidence, or hard-risk read-only work | `investigate` |
 
-Words such as `high`, `xhigh`, or a requested model describe reasoning intent; they do not select a role by themselves. Parallel writers still require separate worktrees/branches, stable disjoint seams, and one integration owner.
+Words such as `high`, `xhigh`, or a requested model describe reasoning intent; they do not select a role by themselves. Parallel writers require separate worktrees/branches, stable disjoint seams, and one integration owner. That owner also consolidates and cleans terminal workers during the same prompt under the [standing worker-cleanup direction](2026-11-15-worker-worktree-consolidation.md), without waiting for `dev_local` closeout. Sequential workspace transfer remains allowed after terminal/quiescent ownership preflight.
 
 ## Preserved Constraints
 
