@@ -1,6 +1,6 @@
 # Current State
 
-Last updated: 2026-11-05
+Last updated: 2026-11-15
 
 This is a contributor mechanism dashboard, not public product-readiness evidence. Source presence and passing tests do not establish security, usability, platform support or release fitness. See [alpha status](../reference/alpha-status-and-known-limitations.md).
 
@@ -21,7 +21,7 @@ This is a contributor mechanism dashboard, not public product-readiness evidence
 
 ## Product And Workflow
 
-- Parallel implementation remains available; its coordinator now owns same-prompt integration and guarded worker cleanup into one retained task, without waiting for `dev_local` closeout. The `--into-task` route preserves existing upstream/artifact/operation safeguards; [the worker-consolidation decision](../decisions/2026-11-15-worker-worktree-consolidation.md) owns scope, proof and rollout state. Protected-root integration and primary-task cleanup remain separately authorized.
+- Parallel implementation remains available; its coordinator owns same-prompt integration and guarded worker cleanup into one retained task, without waiting for `dev_local` closeout. The `--into-task` route preserves existing upstream/artifact/operation safeguards. Workflow validation passed 136 cases/groups, final safety review found no material issue, and both responsiveness worker branches/worktrees were removed with their history preserved in `ai/ui-responsive`. [The worker-consolidation decision](../decisions/2026-11-15-worker-worktree-consolidation.md) owns exact proof and rollout state. Protected-root integration and primary-task cleanup remain separately authorized.
 
 - The bounded local responsiveness repair removes parity-added tool-result cache invalidation, moves cold Markdown parsing off the UI thread, narrows runtime event work, removes redundant target writes and discovery/Stop contention, and reduces composer/shell churn. UI handoffs retain their owning dispatcher; pending replies/preparation have truthful local feedback. Build and canonical fast passed (2,472/four Windows skips); canonical all-slow passed 98/98 before two review finishing repairs, and all 21 affected UI slow cases passed again afterward with unchanged Runtime coverage. [The repair record](ui-responsiveness.md) preserves review, failures and the multiline-toggle layout observation; Windows/manual latency remains unmeasured.
 

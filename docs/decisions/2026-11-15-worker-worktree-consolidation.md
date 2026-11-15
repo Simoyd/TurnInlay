@@ -1,7 +1,7 @@
 # Same-Prompt Worker Consolidation
 
 Date: 2026-11-15
-Status: Accepted user-directed policy; helper validated and reviewed, operational cleanup pending
+Status: Accepted; helper validated/reviewed and the requested worker consolidation completed
 
 ## Decision And Authority
 
@@ -31,6 +31,8 @@ Current authority graph: `AGENTS.md`, `.github/copilot-instructions.md`, `docs/R
 - Logs remain under ignored `artifacts/worker-consolidation/` in the retained task. Product code/build/runtime/contracts are untouched; product application tests are **not applicable** to this workflow-only delta.
 - Full deterministic workflow suite: **passed**, 136 cases/groups, including the existing cleanup-readiness suite and the new worker cases. Bash syntax and generated web/SQLite whole-collection safety fixtures also **passed**. The first full run caught a changed default cleanup output contract; the old default receipt was restored, its exact two-case observability group passed, and the full suite passed afterward. An extra direct SQLite-fixture invocation initially omitted its required arguments; the corrected isolated invocation passed. No guard deadline, retry or artifact admission was relaxed.
 - Final read-only safety review `review-d519f6381abb` verified staged tree `2ee0d75675e1354761a05c09e28078e9e2c830e8` against `db3f5774e`, with no material finding in the bounded destructive/ownership/containment seam. The reviewer independently confirmed current worker containment/ordered merges, clean worktrees and upstream authority; worker quiescence remains coordinator-supplied evidence, and real artifact admission must run fresh in the helper. Only this review receipt was added after that candidate review.
-- Real worker cleanup remains pending until the retained candidate is committed and the guards run. No real task was removed during fixture testing. Blockers: none currently. Human decisions: none.
+- Real worker cleanup **passed** using committed helper/policy `2025ee0bceddac1706793bb928217aa26d66bf0d` from the retained task. Runtime worker `ai/responsive-runtime` at `2ea150a4a` and shell worker `ai/responsive-shell` at `7735553d6` were already preserved by ordered merges `2d23d2481` and `d979cc162`; no new integration or history substitution was needed. The artifact workers admitted/deleted 42 and 14 generated owners respectively, with zero unknown leaves and clean rescans. Each used the existing normal-removal refusal followed by its single guarded Git removal allowance; no guard was bypassed.
+- Independent postcondition checks **passed**: both worker directories, registrations, branches and provenance are absent; both source tips remain ancestors of the retained task; only `ai/ui-responsive` remains among task branches/worktrees. Protected-root `dev_local` remains `5b44bb758`, permanent upstream remains `1102e0fbb1`, and root/retained submodules are clean, registered and aligned. Parent/root/upstream refs did not advance during cleanup. Logs remain in the retained task at `artifacts/worker-consolidation/runtime-cleanup.log` and `shell-cleanup.log`.
+- No real task was removed during fixture testing. No product source or external/global agent configuration changed in this policy follow-up. Blockers: none. Human decisions: none.
 
 This policy is committed with the retained task; it becomes the default for new tasks from `dev_local` when the user normally integrates that task. No protected-root policy file is edited in place to bypass that integration boundary.
