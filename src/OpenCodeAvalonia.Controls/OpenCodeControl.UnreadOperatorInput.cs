@@ -43,6 +43,21 @@ public partial class OpenCodeControl
             return;
         }
 
+        if (completedTurnKey is not null
+            && session is IOpenCodeBackgroundActivitySession backgroundSession
+            && backgroundSession.BackgroundActivities.Any(activity => activity.CompletionMessageId is null
+                || !session.Messages.Any(message => message.Id == activity.CompletionMessageId
+                    && message.Metadata.BackgroundResult is not null && message.Metadata.PendingInput is null)))
+        {
+            // This Final predates an outstanding result, so it is an interim answer,
+            // not deferred completion attention. Consume its identity now: a background
+            // refresh can retire the job before the parent result event is reduced.
+            // A newer Final after delivered results remains eligible when a stale job
+            // snapshot is subsequently retired.
+            _lastObservedCompletedTurnOperatorInputKey = completedTurnKey;
+            _unreadCompletedTurnOperatorInputKey = null;
+        }
+
         _unreadPendingOperatorInputIdentities.RemoveWhere(identity => !presentPendingIdentities.Contains(identity));
         if (!IsInteractive)
         {
@@ -122,8 +137,7 @@ public partial class OpenCodeControl
         var nextVisibleCompletedTurn = nextVisiblePending.Count == 0
             && AllowsOperatorInput
             && string.Equals(_unreadCompletedTurnOperatorInputKey, ResolveLatestCompletedTurnKey(session), StringComparison.Ordinal)
-            && (IsSessionReadyForCompletedTurnAcknowledgement(session)
-                || string.Equals(_visibleUnreadCompletedTurnOperatorInputKey, _unreadCompletedTurnOperatorInputKey, StringComparison.Ordinal))
+            && IsSessionReadyForCompletedTurnAcknowledgement(session)
                 ? _unreadCompletedTurnOperatorInputKey
                 : null;
 
@@ -291,7 +305,12 @@ public partial class OpenCodeControl
     {
         return session.State == OpenCodeSessionState.Ready
             && session.PendingApproval is null
-            && session.PendingQuestion is null;
+            && session.PendingQuestion is null
+            // This is the outstanding notification set, not historical job history.
+            // Settled jobs can still be waiting to admit their result to the parent.
+            && session is not IOpenCodeBackgroundActivitySession { BackgroundActivities.Count: > 0 }
+            && session is not IOpenCodePendingInputSession { PendingInputs.Count: > 0 }
+            && !session.Messages.Any(message => message.Metadata.PendingInput is not null);
     }
 
     private OpenCodeActionablePendingSnapshot ResolveActionablePendingSnapshot(IOpenCodeSession session)
@@ -344,7 +363,10 @@ public partial class OpenCodeControl
                     continue;
                 }
 
-                if (row.Message.Parts.OfType<OpenCodeCompactionMessagePart>().Any()
+                // A result is a new work boundary, never permission to reuse the Final
+                // before it. A newer terminal summary retains its existing eligibility.
+                if (row.Message.Metadata.BackgroundResult is not null
+                    || row.Message.Parts.OfType<OpenCodeCompactionMessagePart>().Any()
                     || IsUserAuthoredPromptMessage(row.Message)
                     || (row.Message.Role == OpenCodeMessageRole.Assistant
                         && row.Kind is OpenCodeTranscriptSemanticRowKind.Ordinary
@@ -367,6 +389,10 @@ public partial class OpenCodeControl
         for (var index = messages.Count - 1; index > latestPromptIndex; index--)
         {
             var message = messages[index];
+            if (message.Metadata.BackgroundResult is not null)
+            {
+                return null;
+            }
             if (IsCompletedAssistantTurnMessage(message))
             {
                 return CreateCompletedTurnKey(messages[latestPromptIndex].Id, message.Id);

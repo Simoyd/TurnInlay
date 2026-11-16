@@ -7,6 +7,184 @@ namespace OpenCodeAvalonia.Controls.Tests;
 
 public sealed partial class OpenCodeControlTests
 {
+    [Theory]
+    [InlineData(OpenCodeBackgroundActivityKind.Shell, false, false)]
+    [InlineData(OpenCodeBackgroundActivityKind.Subagent, false, false)]
+    [InlineData(OpenCodeBackgroundActivityKind.Image, false, false)]
+    [InlineData(OpenCodeBackgroundActivityKind.Shell, true, false)]
+    [InlineData(OpenCodeBackgroundActivityKind.Subagent, true, false)]
+    [InlineData(OpenCodeBackgroundActivityKind.Image, true, false)]
+    [InlineData(OpenCodeBackgroundActivityKind.Shell, true, true)]
+    public async Task IdleCompletionWaitsForBackgroundResultAndFinal(OpenCodeBackgroundActivityKind kind, bool retireBeforeResult, bool summaryFinal)
+    {
+        await _session.Dispatch(async () =>
+        {
+            var user = CreateTestMessage("background-user", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("work")]);
+            var interim = CreateCompletedAssistantMessage("background-interim", "Waiting for background work");
+            var final = summaryFinal ? CreateCompletedSummaryMessage("background-final", "Terminal summary")
+                : CreateCompletedAssistantMessage("background-final", "Actual final answer");
+            var session = FakeSession.CreateReady();
+            session.Messages = [user];
+            var control = new OpenCodeControl { StartupMode = OpenCodeControlStartupMode.HostManaged, Session = session };
+            var events = new List<bool>();
+            control.UnreadOperatorInputStateChanged += (_, args) => events.Add(args.HasUnreadOperatorInput);
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            window.Show();
+            try
+            {
+                await WaitForLayoutAsync(2);
+                var activity = new OpenCodeBackgroundActivity("background-job", kind, "Background work", OpenCodeBackgroundActivityState.Running, null)
+                { CompletionMessageId = "background-result" };
+                session.BackgroundActivities = [activity];
+                session.Messages = [user, interim];
+                session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
+                await WaitForLayoutAsync(2);
+                Assert.False(control.HasUnreadOperatorInput);
+                Assert.False(control.FindControl<Border>("HeaderStatusDot")!.IsVisible);
+
+                // Settlement is not delivery, nor is delivery the parent's final response.
+                session.BackgroundActivities = [activity with { State = OpenCodeBackgroundActivityState.Settled, Outcome = OpenCodeBackgroundOutcome.Completed }];
+                session.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
+                await WaitForLayoutAsync(2);
+                Assert.False(control.HasUnreadOperatorInput);
+
+                if (retireBeforeResult)
+                {
+                    // The background HTTP read may see retirement before the parent SSE
+                    // lane has reduced the already-admitted result. Never flash the interim.
+                    session.BackgroundActivities = [];
+                    session.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
+                    await WaitForLayoutAsync(2);
+                    Assert.False(control.HasUnreadOperatorInput);
+                }
+
+                var result = CreateTestMessage("background-result", OpenCodeMessageRole.System, [new OpenCodeTextMessagePart("Result")]);
+                result = result with { Metadata = result.Metadata with
+                {
+                    BackgroundResult = new(kind, "Background work", OpenCodeBackgroundOutcome.Completed),
+                    PendingInput = new(result.Id, OpenCodePromptDelivery.Queue, OpenCodePendingInputStatus.Queued, "synthetic"),
+                } };
+                session.Messages = [user, interim, result];
+                session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
+                await WaitForLayoutAsync(2);
+                Assert.False(control.HasUnreadOperatorInput);
+
+                result = result with { Metadata = result.Metadata with { PendingInput = null } };
+                session.Messages = [user, interim, result];
+                session.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+                await WaitForLayoutAsync(2);
+                Assert.False(control.HasUnreadOperatorInput);
+                Assert.Empty(events);
+
+                session.SetStateForTest(OpenCodeSessionState.Running, "Finishing");
+                session.Messages = [user, interim, result, final];
+                session.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+                await WaitForLayoutAsync(2);
+                Assert.False(control.HasUnreadOperatorInput);
+                session.SetStateForTest(OpenCodeSessionState.Ready, "Ready");
+                if (!retireBeforeResult)
+                {
+                    // Conversely the final may already be reduced while the job snapshot
+                    // still contains its settled notification. Do not lose that real final.
+                    await WaitForLayoutAsync(2);
+                    Assert.False(control.HasUnreadOperatorInput);
+                    session.BackgroundActivities = [];
+                    session.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
+                }
+                await WaitUntilAsync(() => control.HasUnreadOperatorInput, TimeSpan.FromSeconds(2));
+                Assert.True(control.FindControl<Border>("HeaderStatusDot")!.IsVisible);
+                Assert.Equal([true], events);
+            }
+            finally { window.Close(); }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task IdleCompletionDotHidesWhenWorkResumes(bool background)
+    {
+        await _session.Dispatch(async () =>
+        {
+            var user = CreateTestMessage("resume-user", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("work")]);
+            var session = FakeSession.CreateReady();
+            session.Messages = [user];
+            var control = new OpenCodeControl { StartupMode = OpenCodeControlStartupMode.HostManaged, Session = session };
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            window.Show();
+            try
+            {
+                await WaitForLayoutAsync(2);
+                session.Messages = [user, CreateCompletedAssistantMessage("resume-final", "done")];
+                session.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+                await WaitUntilAsync(() => control.HasUnreadOperatorInput, TimeSpan.FromSeconds(2));
+                if (background)
+                {
+                    session.BackgroundActivities = [new("late-job", OpenCodeBackgroundActivityKind.Image, "Image", OpenCodeBackgroundActivityState.Running, null)];
+                    session.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
+                }
+                else session.SetStateForTest(OpenCodeSessionState.Running, "Working again");
+                await WaitForLayoutAsync(2);
+                Assert.False(control.HasUnreadOperatorInput);
+                Assert.False(control.FindControl<Border>("HeaderStatusDot")!.IsVisible);
+
+                // Actionable input must still alert the operator while work is pending.
+                if (background)
+                {
+                    session.ReplacePendingApproval("resume-approval");
+                    await WaitUntilAsync(() => control.HasUnreadOperatorInput, TimeSpan.FromSeconds(2));
+                    await session.RespondToApprovalAsync(new("resume-approval", OpenCodeApprovalReply.Once));
+                    await WaitForLayoutAsync(2);
+                    Assert.False(control.HasUnreadOperatorInput);
+                }
+            }
+            finally { window.Close(); }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task IdleCompletionWaitsForEveryBackgroundResult()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var user = CreateTestMessage("multi-user", OpenCodeMessageRole.User, [new OpenCodeTextMessagePart("work")]);
+            var session = FakeSession.CreateReady();
+            session.Messages = [user];
+            var control = new OpenCodeControl { StartupMode = OpenCodeControlStartupMode.HostManaged, Session = session };
+            var events = new List<bool>();
+            control.UnreadOperatorInputStateChanged += (_, args) => events.Add(args.HasUnreadOperatorInput);
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            window.Show();
+            try
+            {
+                await WaitForLayoutAsync(2);
+                var result = CreateTestMessage("first-result", OpenCodeMessageRole.System, [new OpenCodeTextMessagePart("Result")]);
+                result = result with { Metadata = result.Metadata with { BackgroundResult = new(OpenCodeBackgroundActivityKind.Subagent, "Review", OpenCodeBackgroundOutcome.Completed) } };
+                session.BackgroundActivities = [new("remaining-job", OpenCodeBackgroundActivityKind.Shell, "Build", OpenCodeBackgroundActivityState.Running, null)
+                    { CompletionMessageId = "second-result" }];
+                session.Messages = [user, result, CreateCompletedAssistantMessage("first-final", "Review complete; build pending")];
+                session.RaiseChanged(OpenCodeSessionChangeKind.Transcript | OpenCodeSessionChangeKind.ToolActivity);
+                await WaitForLayoutAsync(2);
+                Assert.False(control.HasUnreadOperatorInput);
+
+                session.BackgroundActivities = [];
+                session.RaiseChanged(OpenCodeSessionChangeKind.ToolActivity);
+                await WaitForLayoutAsync(2);
+                Assert.False(control.HasUnreadOperatorInput);
+                Assert.Empty(events);
+
+                session.Messages = [.. session.Messages, result with { Id = "second-result" }, CreateCompletedAssistantMessage("all-final", "All results handled")];
+                session.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+                await WaitUntilAsync(() => control.HasUnreadOperatorInput, TimeSpan.FromSeconds(2));
+                Assert.Equal([true], events);
+            }
+            finally { window.Close(); }
+            return true;
+        }, CancellationToken.None);
+    }
+
     [Fact]
     public async Task UnreadOperatorInputIgnoresInitialCompletedTranscriptAndIdleState()
     {
@@ -1183,12 +1361,13 @@ public sealed partial class OpenCodeControlTests
             Assert.True(composer.IsFocused);
             await Task.Delay(180);
             await WaitForLayoutAsync(1);
-            Assert.True(control.HasUnreadOperatorInput);
+            Assert.False(control.HasUnreadOperatorInput);
 
             session.SetStateForTest(OpenCodeSessionState.Ready, "Ready");
+            await WaitUntilAsync(() => control.HasUnreadOperatorInput, TimeSpan.FromSeconds(2));
             await WaitUntilAsync(() => !control.HasUnreadOperatorInput, TimeSpan.FromSeconds(2));
 
-            Assert.Equal([true, false], events);
+            Assert.Equal([true, false, true, false], events);
             Assert.False(control.FindControl<Border>("HeaderStatusDot")!.IsVisible);
             window.Close();
             return true;

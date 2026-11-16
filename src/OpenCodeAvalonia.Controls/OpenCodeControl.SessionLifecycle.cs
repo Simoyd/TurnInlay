@@ -943,6 +943,7 @@ public partial class OpenCodeControl
         _lastToolActivityPresentationFingerprint = CreateToolActivityPresentationFingerprint(activeSession);
         UpdateRecordedUserMessageState(activeSession.Messages);
         if (scope.HasFlag(OpenCodeControlSyncScope.Transcript)
+            || scope.HasFlag(OpenCodeControlSyncScope.ToolActivity)
             || scope.HasFlag(OpenCodeControlSyncScope.State)
             || scope.HasFlag(OpenCodeControlSyncScope.Capabilities)
             || scope.HasFlag(OpenCodeControlSyncScope.Approval)

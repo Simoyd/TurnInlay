@@ -37,6 +37,8 @@ public sealed record OpenCodeBackgroundShellOutputPage(ReadOnlyMemory<byte> Outp
 
 public interface IOpenCodeBackgroundActivitySession
 {
+    // Outstanding work/notifications, independent of the transcript window. A settled
+    // activity remains here until its result is admitted; this is not a history ledger.
     IReadOnlyList<OpenCodeBackgroundActivity> BackgroundActivities { get; }
 
     // Demand-driven only. Pass an activity from this session, retain its identity while

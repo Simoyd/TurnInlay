@@ -3054,8 +3054,6 @@ public sealed partial class OpenCodeControlTests
             var userTextHost = Assert.Single(userGroup.GetVisualDescendants().OfType<StackPanel>(), panel => panel.Name == "TranscriptTextBlockHost");
             Assert.Equal(HorizontalAlignment.Right, userTextHost.HorizontalAlignment);
 
-            var workingBlock = Assert.Single(ReadTranscriptBlocks(projected[3]));
-            var working = ReadProperty<object>(workingBlock, "Working");
             var workingToggle = Assert.Single(archiveRegion.GetVisualDescendants().OfType<Button>(), button =>
                 button.Name == "WorkingDetailToggleButton" && IsEffectivelyVisible(button));
             InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick", workingToggle, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
@@ -3063,6 +3061,10 @@ public sealed partial class OpenCodeControlTests
                 () => archiveRegion.GetVisualDescendants().OfType<Button>().Any(button => button.Name == "ToolDetailToggleButton" && IsEffectivelyVisible(button)),
                 TimeSpan.FromSeconds(2));
 
+            // Preparation can replace the projected row while expanding it. Assert the
+            // live binding, not a pre-expansion view item whose volatile state retired.
+            var working = Assert.Single(archiveRegion.GetVisualDescendants().OfType<Button>(), button =>
+                button.Name == "WorkingDetailToggleButton" && IsEffectivelyVisible(button)).CommandParameter!;
             var workingMessage = Assert.Single(ReadProperty<IEnumerable<object>>(working, "Messages"));
             var tool = ReadProperty<object>(Assert.Single(ReadTranscriptBlocks(workingMessage)), "Tool");
             var toolToggle = Assert.Single(archiveRegion.GetVisualDescendants().OfType<Button>(), button =>
