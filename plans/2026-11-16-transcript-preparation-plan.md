@@ -6,6 +6,8 @@ Status: **Implementation-ready draft (unversioned)**. Ordinary planning; no prod
 
 Investigate startup visual juggling and place transcript folding, preparation, and cache ownership at the earliest correct shared boundary. Produce one concrete plan, not another display-time workaround. Preserve responsive tab switching, Working/compaction semantics, selection/scroll/disclosure behavior, independent background activity, bounded memory, and reliable disposal.
 
+User clarification: **responsiveness is a hard constraint**. Show lightweight transient loading content within the affected pane while background preparation runs, then replace it with prepared transcript content. Do not block the UI, unrelated panes, tab switching or operator actions in order to achieve a stable first transcript frame.
+
 Current source baseline: `a2fdc72c7f1a89eebe88463b74b4252a46142227`; selected upstream: `1102e0fbb1f8a3fd6b69152f7d93ee23c45b49ea`.
 Workspace: `$HOME/source/repos/worktrees/OpenCodeAvalonia-transcript-preparation`, branch `ai/transcript-preparation`.
 Previous materialization work is completed evidence in `docs/architecture/transcript-materialization.md`, not an unfinished implementation assignment.
@@ -33,7 +35,7 @@ Read-only discovery consultations completed: Runtime/Core `review-fd7c4090c336`;
 
 ## Required outcome and preserved contracts
 
-**First-exposure invariant:** for a settled demanded transcript scope, the first exposed content already has its final folded topology, applicable disclosure state, prepared text, and bottom/message-anchor placement at the actual width. It must not show blank settled-message rails or default-expanded bodies and then correct them. This is not a promise of zero layout work, zero startup latency, or frozen live content.
+**First-exposure invariant:** for a settled demanded transcript scope, the first exposed transcript content already has its final folded topology, applicable disclosure state, prepared text, and bottom/message-anchor placement at the actual width. Lightweight pane-local loading content may appear immediately beforehand; it is not a partial transcript. Do not show blank settled-message rails or default-expanded bodies and then correct them. Stable exposure must not be achieved through a long synchronous UI operation. This is not a promise of zero layout work, zero startup latency, or frozen live content.
 
 - Preserve actual-user-message intervals, later Final supersession, hard compaction boundaries, native-completion eligibility, and closure of unfinished/failed/cancelled work without invented answers/errors.
 - Preserve pending results, independently running background jobs, approvals/Forms and Stop responsiveness. Runtime facts must not wait for UI preparation.
@@ -48,8 +50,8 @@ Read-only discovery consultations completed: Runtime/Core `review-fd7c4090c336`;
 | D1 — planned | One Controls-owned **capture → project → prepare → commit** path for current, Working and selected history. Runtime remains canonical/semantic authority; hosts remain mount owners. Extract domain-local pure logic rather than introduce a general service framework. Prove all entry points, not only startup. |
 | D2 — planned | Add the narrow coherent normalized input capture needed by that path through the existing Core session boundary, implemented under Runtime's existing writer lock. Include history/retirement and presentation-relevant execution/capability/task facts together; no UI types or native protocol revision. Update controlled implementations/callers/tests directly, with no legacy preparation adapter. Separate getters needed by other consumers may remain. Prove capture during baseline/selection/revert changes. |
 | D3 — planned | Cache reusable prepared data, not mutable disclosure-bearing row graphs. Explicit demand initiates preparation; getters only expose prepared state. Preserve present retention/renderer budgets and source-owner eviction. Test collection, cache pressure and no hidden work. |
-| D4 — planned | Give the existing presenter a real initial/remount/expanded-body commit: ready data, actual-width layout, current viewport intent, then exposure. Do not use control visibility as a prewarming flag, extend the startup fade, or add a splash. Prove first render frames before accepting the mechanism. |
-| D5 — planned | Preserve progressive live updates within the same pipeline. Settled data readiness is scoped; it never waits for session idle, all panes, background completion or a global parser drain. Source/generation/lifetime checks remain authoritative, and acceptance of a parse is independent of finding an already-mounted row. Prove continuous streaming plus retirement races. |
+| D4 — planned | Give the existing presenter a real initial/remount/expanded-body commit: ready data, cooperatively staged actual-width layout, current viewport intent, then exposure. Show lightweight pane-local loading while needed, not a modal or input-blocking overlay. Do not use control visibility as a prewarming flag, extend the startup fade, or add a splash. Prove first render frames and input interleaving during preparation/materialization. |
+| D5 — planned | Preserve responsive progressive live updates within the same pipeline. Expensive pure preparation runs off the UI thread; necessary UI work returns/reposts below input instead of becoming one large synchronous commit. Settled readiness never waits for session idle, all panes, background completion or a global parser drain. Source/generation/lifetime checks remain authoritative; parse acceptance does not require an already-mounted row. Prove continuous streaming plus retirement races. |
 
 ## Implementation design
 
@@ -65,7 +67,7 @@ Use canonical identity and actual presentation dependencies for reuse; a layout 
 
 ### 2. Explicitly prepare only demanded content
 
-Separate message/block description from binding. The preparer determines coalesced text and Markdown requests using the same part-order logic that the binder consumes; do not write a second Markdown-demand scanner with different grouping rules. Worker work returns plain immutable specs. Avalonia objects, bound collections and notifications remain dispatcher-owned.
+Separate message/block description from binding. The preparer determines coalesced text and Markdown requests using the same part-order logic that the binder consumes; do not write a second Markdown-demand scanner with different grouping rules. Expensive pure projection, hashing, text preparation and Markdown parsing run in background work over captured data and return immutable specs. Avalonia objects, bound collections and notifications remain dispatcher-owned. An `async` method or a single Background-priority dispatcher callback is not proof that CPU work is off the UI thread; no `.Wait()`, `.Result` or synchronous parser/drain wait is allowed on that thread.
 
 Refactor/reuse the existing single-flight renderer so a completion can satisfy a preparation request before a row exists. Cold settled rows are not completed by returning `EmptyResult`; their demanded result must settle, including existing safe renderer fallback, before their scope is committed. Live text can keep its last accepted structured result while a newer version is pending. Do not weaken the existing stale-result tests to publish obsolete completions.
 
@@ -81,7 +83,9 @@ On the UI thread, validate session identity, presentation lifetime, source membe
 
 For first mount/remount, keep the transcript presenter uncommitted until ready content is bound, measured at the actual width, and bottom-follow or message-anchor intent is applied before exposure. Use the existing presenter/scroller and normal layout/render lifecycle, not a second offscreen visual host. Any narrow exposure gate is subordinate to this real preparation contract; hiding the old eagerly built/raw path is not the repair. Do not toggle `OpenCodeControl.IsVisible`, which retires the preparation lifetime.
 
-Do not extend the whole-control startup overlay through rendering: it currently owns focus/input. Runtime readiness continues to release runtime startup; the transcript can remain empty/uncommitted briefly while composer, status, approvals and Stop work. New/disconnected sessions never retain a different session's old transcript. On a same-session update, retain only still-valid published content until replacement; revocation/physical retirement and selection removal take effect immediately.
+**Commit means one coherent exposure, not one giant UI callback.** Stage necessary bindable/visual work cooperatively through the existing below-input presentation pump and normal layout lifecycle, returning to the dispatcher between batches while the local loading content stays visible. Only the final ready-state/viewport handoff exposes the content. Do not synchronously build/measure the entire demanded history inside an uninterruptible dispatcher invocation or repeated forced-layout loop. No new timer, fixed delay or guessed batch-size threshold; establish input interleaving with representative large demanded content.
+
+Do not extend the whole-control startup overlay through rendering: it currently owns focus/input. Runtime readiness continues to release runtime startup; show a simple non-focus-stealing `Loading transcript...` status in the existing transcript area while preparation is pending. Composer, status, approvals, Stop, pane close and tab switching remain usable; each pane becomes ready independently. Replace the local status on completion, error or cancellation. A synchronous warm-cache hit need not flash loading, and no minimum display duration is imposed. New/disconnected sessions never retain a different session's old transcript. On a same-session update, retain only still-valid published content until replacement; revocation/physical retirement and selection removal take effect immediately.
 
 Use one scoped initial commit for settled history and separate incremental commits for genuinely live content. Continuous token/task activity must not repeatedly restart preparation of unchanged historical rows or wait for a globally stable session. Semantic/source changes that affect folding reconcile the affected scope; they do not authorize showing retired or superseded work. Selection/focus/scroll intent is rechecked at commit so user movement during preparation wins.
 
@@ -110,6 +114,8 @@ Default next route is end-to-end `build`. If explicitly routed through `implemen
 
 **First test:** cold-mount a HostManaged control with an injectable runtime factory and controlled Markdown renderer. Release a settled prompt → work → Final → native-idle baseline with compaction descriptors while holding demanded parses. Observe bound publications and actual headless render ticks, not only state after parser/layout drain. First populated settled scope must already be grouped, have prepared content and correct bottom/anchor geometry; zero closed-child parses/visuals and zero archive fetches. Input/urgent state must progress while held. Release results out of order and verify one coherent initial presentation. Existing tests should already pass the grouping subclaim and fail the premature-content/exposure subclaim; record actual results rather than assuming them.
 
+**Responsiveness proof is coequal:** assert pane-local loading while the worker is held, typing/tab switching/Stop/close and another pane's live updates still progress, and stale completion cannot re-expose a closed/switched pane. After releasing workers, use a representative large demanded transcript to assert Input-priority work runs between UI materialization batches before final exposure. A responsive held parser alone does not prove the later binding/layout handoff is responsive. Retain existing multi-control fairness tests and verify the warm path does not incur an artificial loading dwell.
+
 Then cover these finite sibling paths:
 
 - Restored disclosure; cold and warm Working expansion; selected region with nested Working/retry/predecessor/current-summary; error, collapse/re-expand and held A→B retirement.
@@ -125,15 +131,16 @@ Final `build`/QA: `dotnet build OpenCodeAvalonia.sln -m:1`; `bash scripts/run-fa
 
 ## UI Affordance Precedent Brief
 
-Reuse the current local brief in `docs/reference/transcript-projection.md:101` and the actual `TranscriptMessageTemplate`, `WorkingDetailToggleButton`, `CompactionSummaryToggleButton` and compacted-range loading/error slots (`Controls/OpenCodeControl.axaml:200-314,774-838`). No external icon research or new glyph/chrome/row is needed. Rails, margins, density, theme resources, one scroll host and host-owned pane layout stay unchanged.
+Reuse the current local brief in `docs/reference/transcript-projection.md:101` and the actual `TranscriptMessageTemplate`, `WorkingDetailToggleButton`, `CompactionSummaryToggleButton` and compacted-range loading/error slots (`Controls/OpenCodeControl.axaml:200-314,774-838`). The existing compacted-range `TextBlock` at line 785 is the precedent for user-authorized transient loading: plain muted text with `FontSize="12"` and `OpenCodeControlTextMutedBrush`, within the affected content area. Use `Loading transcript...` for initial/remount preparation and the existing detail-loading slot for selected history; no new glyph, animation, card, toolbar row or permanent chrome. Rails, margins, density, theme resources, one scroll host and host-owned pane layout stay unchanged.
 
-Pointer and Enter/Space continue through the same disclosure command; focus stays on the initiating control and is never restored over newer operator movement. Expanded/collapsed automation reflects actual presentation intent; uncommitted content must not be independently actionable or exposed as readable content. Reuse the compacted-range loading surface without changing Runtime success/error. No new whole-control input-blocking overlay, fade or delay. Validate focus, copy, errors and pending/cancelled expansion at normal/narrow widths and both themes; manual visual proof is **not run**.
+Pointer and Enter/Space continue through the same disclosure command; focus stays on the initiating control and is never restored over newer operator movement. Expanded/collapsed automation reflects actual presentation intent; uncommitted content must not be independently actionable or exposed as readable content. Loading text has a truthful automation name, is not a focus/tab stop, does not intercept input, and disappears when its owning operation settles/retires. Reuse the compacted-range loading surface without changing Runtime success/error. No new whole-control input-blocking overlay, fade or delay. Validate loading, focus, copy, errors and pending/cancelled expansion at normal/narrow widths and both themes; manual visual proof is **not run**.
 
 ## Flat done ledger
 
 - [x] Verify baseline, allocate permitted workspace and save Bootstrap draft before broad discovery.
 - [x] Trace native/Runtime/Core publication, shared projection/caches, host mounts, geometry and retirement.
 - [x] Reconcile discovery once, adopt D1-D5 and preserve original behavioral/memory requirements.
+- [x] Incorporate the user's nonblocking clarification: pane-local loading, background CPU work and cooperative UI staging, with responsiveness proof through final exposure.
 - [x] Specify subtraction, full foundation, earliest falsifier, QA proof and durable progress owner.
 - [x] Complete plan-only whitespace/conflict/stale-draft checks and inspect the entire plan-only change.
 - Local artifact durability: the retained task's Git tip and final handoff record the repository-required plan commit; no product implementation commit is claimed.
@@ -149,7 +156,7 @@ Pointer and Enter/Space continue through the same disclosure command; focus stay
 | Credentials/tools/artifacts | none identified as a planning blocker | Build owner verifies current-RID prerequisites; do not access real provider accounts/user session data for synthetic proof. |
 | Bypasses | none | No stale-body fallback, timer increase, cache-budget increase or operator proof substitution. |
 
-**Blockers:** none for planning. **Human Decisions:** none required now. Material default: prefer a slightly later coherent first settled transcript over immediately displaying empty rich bodies; keep the rest of the control responsive. No measured startup-duration or universal leak-free claim.
+**Blockers:** none for planning. **Human Decisions:** none required now. Material default: immediate pane-local loading followed by a coherent first settled transcript, never UI lockup to make the first frame stable; warm-ready content skips the transient state. No measured startup-duration or universal leak-free claim.
 
 ## Expansion Options
 
