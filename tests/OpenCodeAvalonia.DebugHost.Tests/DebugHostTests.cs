@@ -469,6 +469,7 @@ public sealed class DebugHostTests
         {
             SourceSurface = "MarkdownLink",
             DisplayContext = "docs/guide.md#L3-L10",
+            ExecutionDirectory = "/workspace/worktree",
         };
 
         await bridge.OpenExternalAsync(windowsFile);
@@ -476,7 +477,7 @@ public sealed class DebugHostTests
 
         Assert.Equal(2, opened.Count);
         Assert.Equal("C:\\Users\\operator\\source\\repos\\chat\\AGENTS.md", opened[0].Target);
-        Assert.Equal("/workspace/repo/docs/guide.md", opened[1].Target);
+        Assert.Equal("/workspace/worktree/docs/guide.md", opened[1].Target);
         Assert.Equal(windowsFile.DisplayContext, opened[0].DisplayContext);
         Assert.Contains(structuredLog, entry => entry.Message.Contains("bridge external open: File", StringComparison.Ordinal));
     }
@@ -1226,6 +1227,7 @@ public sealed class DebugHostTests
         }
 
         public string SessionId { get; } = "ses-visible-context-test";
+        public string? ExecutionDirectory => null;
 
         public string? Title => null;
 
@@ -1299,6 +1301,7 @@ public sealed class DebugHostTests
         private static readonly DateTimeOffset Now = DateTimeOffset.UtcNow;
 
         public string SessionId { get; } = "ses-remount-probe-test";
+        public string? ExecutionDirectory => null;
 
         public string? Title => "Remount probe";
 
@@ -1380,6 +1383,7 @@ public sealed class DebugHostTests
         private static readonly DateTimeOffset Now = DateTimeOffset.UtcNow;
 
         public string SessionId { get; } = "ses-diagnostic-test";
+        public string? ExecutionDirectory => null;
 
         public string? Title => "Diagnostics";
 

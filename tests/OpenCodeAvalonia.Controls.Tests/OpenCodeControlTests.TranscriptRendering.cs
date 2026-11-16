@@ -3425,6 +3425,8 @@ Safe paragraph.
             window.Show();
             await WaitForLayoutAsync(4);
 
+            await Assert.IsType<OpenCodeControlViewModel>(control.DataContext).DrainRenderOperationsAsync();
+            await WaitForLayoutAsync(2);
             var message = Assert.Single(ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages"));
             var openButton = new Button { CommandParameter = ReadProperty<object>(message, "PrimaryExternalTarget") };
             InvokeNonPublicHandler(control, "OnOpenExternalClick", openButton, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
@@ -3514,6 +3516,8 @@ Safe paragraph.
             window.Show();
             await WaitForLayoutAsync(4);
 
+            await Assert.IsType<OpenCodeControlViewModel>(control.DataContext).DrainRenderOperationsAsync();
+            await WaitForLayoutAsync(2);
             var message = Assert.Single(ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages"));
             var openButton = new Button { CommandParameter = ReadProperty<object>(message, "PrimaryExternalTarget") };
             InvokeNonPublicHandler(control, "OnOpenExternalClick", openButton, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
@@ -3859,6 +3863,8 @@ Safe paragraph.
             window.Show();
             await WaitForLayoutAsync(4);
 
+            await Assert.IsType<OpenCodeControlViewModel>(control.DataContext).DrainRenderOperationsAsync();
+            await WaitForLayoutAsync(2);
             var message = Assert.Single(ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages"));
             var openButton = new Button { CommandParameter = ReadProperty<object>(message, "PrimaryExternalTarget") };
             InvokeNonPublicHandler(control, "OnOpenExternalClick", openButton, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
@@ -3872,6 +3878,57 @@ Safe paragraph.
             window.Close();
             await control.ResetAsync();
             await fakeSession.DisposeAsync();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    [Trait("Risk", "ControlRichSurface")]
+    public async Task RichMarkdownFileLinkFollowsSessionMovesWithoutChangingPaneWorkspace()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var root = Path.Combine(Path.GetTempPath(), "file-link-root");
+            var first = Path.Combine(Path.GetTempPath(), "file-link-worktree-one");
+            var second = Path.Combine(Path.GetTempPath(), "file-link-worktree-two");
+            var fakeSession = FakeSession.CreateMarkdownMessage();
+            const string target = "Docs/Human/Authoring Playbook.md:1";
+            fakeSession.UpdateTailMarkdownText($"Open [playbook](<{target}>) in this session.");
+            var configuration = new OpenCodeRuntimeConfiguration { WorkspacePath = root };
+            var control = new OpenCodeControl { RuntimeConfiguration = configuration };
+            BindOwnedSession(control, fakeSession);
+            var window = new Window { Width = 900, Height = 700, Content = control };
+            var defaultOpens = CaptureDefaultExternalOpens(control);
+            try
+            {
+                window.Show();
+                await Assert.IsType<OpenCodeControlViewModel>(control.DataContext).DrainRenderOperationsAsync();
+                await WaitForLayoutAsync(6);
+                var richOwner = Assert.Single(window.GetVisualDescendants().OfType<SelectableRichProseText>()
+                    .Where(block => IsEffectivelyVisible(block)
+                        && ReadSelectableText(block)?.Contains("playbook", StringComparison.Ordinal) == true));
+                var text = ReadSelectableText(richOwner)!;
+                var point = await GetNativeTextPositionPointAsync(window, richOwner, text.IndexOf("playbook", StringComparison.Ordinal), "playbook".Length);
+                foreach (var directory in new[] { root, first, root, second })
+                {
+                    fakeSession.ExecutionDirectory = directory;
+                    var count = defaultOpens.Count;
+                    CtrlClick(window, point);
+                    await WaitUntilAsync(() => defaultOpens.Count == count + 1, TimeSpan.FromSeconds(2));
+                    var opened = defaultOpens[^1];
+                    Assert.Equal(Path.Combine(directory, "Docs", "Human", "Authoring Playbook.md"), opened.Target);
+                    Assert.Equal(directory, opened.ExecutionDirectory);
+                    Assert.Equal(target, opened.DisplayContext);
+                    Assert.Equal(fakeSession.SessionId, opened.SessionId);
+                    Assert.Equal(root, control.WorkspacePath);
+                    Assert.Same(configuration, control.RuntimeConfiguration);
+                }
+            }
+            finally
+            {
+                window.Close();
+                await control.ResetAsync();
+            }
             return true;
         }, CancellationToken.None);
     }
@@ -3973,6 +4030,48 @@ Safe paragraph.
     }
 
     [Fact]
+    public async Task DefaultFileOpenUsesOnlyCurrentlyBoundSessionDirectory()
+    {
+        await _session.Dispatch(async () =>
+        {
+            var root = Path.Combine(Path.GetTempPath(), "file-link-root");
+            var first = FakeSession.CreateReady("first-session");
+            first.ExecutionDirectory = Path.Combine(Path.GetTempPath(), "first-worktree");
+            var second = FakeSession.CreateReady("second-session");
+            var secondDirectory = Path.Combine(Path.GetTempPath(), "second-worktree");
+            second.ExecutionDirectory = secondDirectory;
+            var control = new OpenCodeControl
+            {
+                RuntimeConfiguration = new() { WorkspacePath = root },
+                Session = first,
+            };
+            var opens = CaptureDefaultExternalOpens(control);
+            var request = new OpenCodeExternalOpenRequest(OpenCodeExternalOpenKind.File, "./guide.md:2") { SourceSurface = "MarkdownLink" };
+            try
+            {
+                await InvokeNonPublicTaskHandlerAsync(control, "OpenExternalRequestAsync", request, null);
+                await control.ResetAsync();
+                await InvokeNonPublicTaskHandlerAsync(control, "OpenExternalRequestAsync", request, null);
+                control.Session = second;
+                await InvokeNonPublicTaskHandlerAsync(control, "OpenExternalRequestAsync", request, null);
+                second.ExecutionDirectory = null;
+                await InvokeNonPublicTaskHandlerAsync(control, "OpenExternalRequestAsync", request, null);
+                Assert.Equal(new[] { first.ExecutionDirectory, root, secondDirectory, root },
+                    opens.Select(open => open.ExecutionDirectory));
+                Assert.All(opens, open => Assert.Equal(Path.Combine(open.ExecutionDirectory!, "guide.md"), open.Target));
+                Assert.Equal(new string?[] { first.SessionId, null, second.SessionId, second.SessionId }, opens.Select(open => open.SessionId));
+            }
+            finally
+            {
+                await control.ResetAsync();
+                await first.DisposeAsync();
+                await second.DisposeAsync();
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task HostOpenRoutesReceiveRawMarkdownFileLineSuffixAndSuppressDefaultOpen()
     {
         await _session.Dispatch(async () =>
@@ -3984,30 +4083,41 @@ Safe paragraph.
                 DisplayContext = target,
             };
 
-            var eventControl = new OpenCodeControl { WorkspacePath = "/workspace/repo" };
+            var eventSession = FakeSession.CreateReady();
+            eventSession.ExecutionDirectory = "/workspace/worktree";
+            var eventControl = new OpenCodeControl { WorkspacePath = "/workspace/repo", Session = eventSession };
+            eventControl.MessageInvoked += (_, _) => eventSession.ExecutionDirectory = "/workspace/later-move";
             var eventDefaultOpens = CaptureDefaultExternalOpens(eventControl);
             var eventRequests = new List<OpenCodeExternalOpenRequest>();
             eventControl.ExternalOpenRequested += (_, args) => eventRequests.Add(args.Request);
             await InvokeNonPublicTaskHandlerAsync(eventControl, "OpenExternalRequestAsync", request, "msg-event");
 
             Assert.Equal(target, Assert.Single(eventRequests).Target);
+            Assert.Equal("/workspace/worktree", eventRequests[0].ExecutionDirectory);
             Assert.Empty(eventDefaultOpens);
 
             var hostBridge = new CountingPendingHostBridge();
+            var hostSession = FakeSession.CreateReady();
+            hostSession.ExecutionDirectory = "/workspace/worktree";
             var hostControl = new OpenCodeControl
             {
                 WorkspacePath = "/workspace/repo",
+                Session = hostSession,
                 HostBridge = hostBridge,
             };
+            hostControl.MessageInvoked += (_, _) => hostSession.ExecutionDirectory = "/workspace/later-move";
             var hostDefaultOpens = CaptureDefaultExternalOpens(hostControl);
             await InvokeNonPublicTaskHandlerAsync(hostControl, "OpenExternalRequestAsync", request, "msg-host");
 
             Assert.Equal(1, hostBridge.ExternalOpenRequestCount);
             Assert.Equal(target, hostBridge.LastExternalOpenRequest?.Target);
+            Assert.Equal("/workspace/worktree", hostBridge.LastExternalOpenRequest?.ExecutionDirectory);
             Assert.Empty(hostDefaultOpens);
 
             await eventControl.ResetAsync();
             await hostControl.ResetAsync();
+            await eventSession.DisposeAsync();
+            await hostSession.DisposeAsync();
             return true;
         }, CancellationToken.None);
     }
@@ -4036,6 +4146,8 @@ Safe paragraph.
             window.Show();
             await WaitForLayoutAsync(4);
 
+            await Assert.IsType<OpenCodeControlViewModel>(control.DataContext).DrainRenderOperationsAsync();
+            await WaitForLayoutAsync(2);
             var message = Assert.Single(ReadProperty<IEnumerable<object>>(control.DataContext!, "Messages"));
             var openButton = new Button { CommandParameter = ReadProperty<object>(message, "PrimaryExternalTarget") };
             InvokeNonPublicHandler(control, "OnOpenExternalClick", openButton, new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
@@ -4155,8 +4267,11 @@ Safe paragraph.
     {
         await _session.Dispatch(async () =>
         {
+            var session = FakeSession.CreateReady();
+            session.ExecutionDirectory = "/home/user/worktree";
             var control = new OpenCodeControl
             {
+                Session = session,
                 RuntimeConfiguration = new OpenCodeRuntimeConfiguration
                 {
                     WorkspacePath = "/home/user/repo",
@@ -4179,6 +4294,7 @@ Safe paragraph.
             };
 
             await InvokeNonPublicTaskHandlerAsync(control, "OpenExternalRequestAsync", linuxFileRequest, null);
+            await InvokeNonPublicTaskHandlerAsync(control, "OpenExternalRequestAsync", linuxFileRequest with { Target = "./README.md:1" }, null);
             await InvokeNonPublicTaskHandlerAsync(control, "OpenExternalRequestAsync", mountedWindowsFileRequest, null);
             await InvokeNonPublicTaskHandlerAsync(control, "OpenExternalRequestAsync", urlRequest, null);
 
@@ -4186,6 +4302,7 @@ Safe paragraph.
             Assert.Equal(OpenCodeExternalOpenKind.Url, defaultOpen.Kind);
             Assert.Equal("https://example.com/docs", defaultOpen.Target);
             await control.ResetAsync();
+            await session.DisposeAsync();
             return true;
         }, CancellationToken.None);
     }

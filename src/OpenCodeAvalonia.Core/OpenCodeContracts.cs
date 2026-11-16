@@ -819,6 +819,9 @@ public sealed record OpenCodeExternalOpenRequest(
     public bool IsHostLocalRetainedCopy { get; init; }
     public string? SessionId { get; init; }
 
+    /// <summary>Session execution directory captured at activation, or the configured workspace when unavailable. Host mapping may be required.</summary>
+    public string? ExecutionDirectory { get; init; }
+
     public string? MessageId { get; init; }
 
     public string? MessagePartId { get; init; }
@@ -1464,6 +1467,9 @@ public interface IOpenCodeHostBridge
 public interface IOpenCodeSession : IAsyncDisposable
 {
     string SessionId { get; }
+
+    /// <summary>Current absolute execution directory in the runtime's filesystem, independent of the host workspace; null when unavailable.</summary>
+    string? ExecutionDirectory { get; }
 
     string? Title { get; }
 

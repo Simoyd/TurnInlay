@@ -194,6 +194,8 @@ console.log("markdown");
 
         public string SessionId { get; private set; } = "ses-test";
 
+        public string? ExecutionDirectory { get; set; }
+
         public string? Title { get; private set; }
 
         public OpenCodeSessionState State { get; private set; } = OpenCodeSessionState.Ready;

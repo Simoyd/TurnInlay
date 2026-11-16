@@ -960,6 +960,7 @@ internal sealed class SnapshotFakeSession : IOpenCodeSession, IOpenCodeAgentSess
     }
 
     public string SessionId { get; private init; } = "vision-fixture-session";
+    public string? ExecutionDirectory => null;
 
     public string? Title { get; private init; } = "Vision fixture session";
 

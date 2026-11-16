@@ -306,6 +306,7 @@ public sealed class OpenCodeRuntimeSessionRunnerTests
     private sealed class FakeSession : IOpenCodeSession, IOpenCodeSessionCatalogSession
     {
         public string SessionId { get; } = "ses-runner";
+        public string? ExecutionDirectory => null;
 
         public string? Title => "Runner test";
 

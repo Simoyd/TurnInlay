@@ -61,6 +61,7 @@ public sealed class NativeSessionMoveTests
         using var fixture = new NativeSessionFixture();
         await using var session = fixture.Session();
         await session.InitializeAsync(deadline.Token);
+        Assert.Equal(NativeWire.Directory, ((IOpenCodeSession)session).ExecutionDirectory);
         long sequence = 0;
         foreach (var destination in new[] { "/native-worktree-one", NativeWire.Directory, "/native-worktree-two" })
         {
@@ -77,6 +78,7 @@ public sealed class NativeSessionMoveTests
                 return Task.CompletedTask;
             }, deadline.Token);
             Assert.Equal(NativeWire.Session, session.SessionId);
+            Assert.Equal(destination, ((IOpenCodeSession)session).ExecutionDirectory);
             Assert.Equal(OpenCodeSessionState.Ready, session.State);
             Assert.Null(session.LastError);
             Assert.Equal(NativeWire.Directory, (await session.ExportSnapshotAsync(deadline.Token)).WorkspacePath);
@@ -88,6 +90,7 @@ public sealed class NativeSessionMoveTests
         await session.StartNewConversationAsync(deadline.Token);
         await session.SearchFilesAsync("fresh root", cancellationToken: deadline.Token);
         Assert.Empty(session.SessionId);
+        Assert.Equal(NativeWire.Directory, session.ExecutionDirectory);
         Assert.Equal(NativeWire.Directory, System.Web.HttpUtility.ParseQueryString(fixture.Requests.Last(r => r.Path == "/api/fs/find").Query)["location[directory]"]);
         Assert.All(fixture.Requests, request => Assert.Null(request.Directory));
     }
@@ -113,6 +116,7 @@ public sealed class NativeSessionMoveTests
         await using var session = fixture.Session();
         await session.InitializeAsync(deadline.Token);
         await session.SearchFilesAsync("where", cancellationToken: deadline.Token);
+        Assert.Equal("/latest-worktree", session.ExecutionDirectory);
         Assert.Equal("/latest-worktree", System.Web.HttpUtility.ParseQueryString(fixture.Requests.Last(r => r.Path == "/api/fs/find").Query)["location[directory]"]);
         Assert.Equal(OpenCodeSessionState.Ready, session.State);
         var before = session.ExportDiagnosticSnapshot().Events.Last().Sequence;
@@ -161,6 +165,7 @@ public sealed class NativeSessionMoveTests
             await using var session = fixture.Session(storageRoot: root, persistence: new() { Enabled = true, AutosaveEnabled = true });
             await session.InitializeAsync();
             var snapshot = await session.ExportSnapshotAsync();
+            Assert.Equal("/moved-while-detached", session.ExecutionDirectory);
             Assert.Equal(NativeWire.Directory, snapshot.WorkspacePath);
             var reference = Assert.Single(Directory.GetFiles(root, "*.json", SearchOption.AllDirectories));
             Assert.DoesNotContain("/moved-while-detached", await File.ReadAllTextAsync(reference));
@@ -173,11 +178,14 @@ public sealed class NativeSessionMoveTests
             }, root, new() { Enabled = true, AutosaveEnabled = true });
             await restored.InitializeAsync();
             Assert.Equal(NativeWire.Session, restored.SessionId);
+            Assert.Equal("/moved-while-detached", restored.ExecutionDirectory);
             await restored.SearchFilesAsync("after reopen");
             Assert.Equal("/moved-while-detached", System.Web.HttpUtility.ParseQueryString(restoredFixture.Requests.Last(r => r.Path == "/api/fs/find").Query)["location[directory]"]);
             await restored.StartNewConversationAsync();
+            Assert.Equal(NativeWire.Directory, restored.ExecutionDirectory);
             Assert.False(File.Exists(reference));
             await restored.ImportSnapshotAsync(snapshot);
+            Assert.Equal("/moved-while-detached", restored.ExecutionDirectory);
             Assert.Equal(reference, Assert.Single(Directory.GetFiles(root, "*.json", SearchOption.AllDirectories)));
             await restored.SearchFilesAsync("after import");
             Assert.Equal("/moved-while-detached", System.Web.HttpUtility.ParseQueryString(restoredFixture.Requests.Last(r => r.Path == "/api/fs/find").Query)["location[directory]"]);

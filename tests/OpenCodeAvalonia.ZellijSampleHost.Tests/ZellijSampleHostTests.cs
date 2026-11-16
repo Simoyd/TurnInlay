@@ -14184,6 +14184,7 @@ public sealed partial class ZellijSampleHostTests
     private sealed class ZellijTestSession(string sessionId, OpenCodeSessionCapabilities? capabilities = null) : IOpenCodeSession, IOpenCodeChildTaskLifecycleSession, IOpenCodeConversationLifecycleSession, IOpenCodeBackgroundActivitySession, IOpenCodePromptSubmissionSession
     {
         public string SessionId { get; private set; } = sessionId;
+        public string? ExecutionDirectory => null;
 
         public Task StartNewConversationAsync(CancellationToken cancellationToken = default)
         {

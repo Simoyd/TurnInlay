@@ -56,6 +56,7 @@ public sealed partial class NativeArtifactTests
             var processCount = OpenCodeSharedSidecarLeaseManager.Shared.StartedProcessCount;
             await using var session = new OpenCodeRuntimeSession(Configuration(false), null, storage, new() { Enabled = true, AutosaveEnabled = true }, leases);
             await session.InitializeAsync(deadline.Token);
+            Assert.Equal(workspace, session.ExecutionDirectory);
             string? originalId = null;
             foreach (var (prompt, destination) in destinations)
             {
@@ -65,12 +66,14 @@ public sealed partial class NativeArtifactTests
                     () => session.SubmitAsync(prompt, deadline.Token), deadline.Token);
                 originalId ??= session.SessionId;
                 Assert.Equal(originalId, session.SessionId);
+                Assert.Equal(destination, ((IOpenCodeSession)session).ExecutionDirectory);
                 Assert.Equal(destination, (await session.GetSessionAsync(originalId, deadline.Token))!.WorkspacePath);
                 Assert.Contains(await session.SearchFilesAsync("-only.txt", cancellationToken: deadline.Token),
                     file => file.Path.EndsWith(Path.GetFileName(destination) + "-only.txt", StringComparison.Ordinal));
                 Assert.Equal(workspace, (await session.ExportSnapshotAsync(deadline.Token)).WorkspacePath);
                 Assert.Empty(sibling.Messages);
                 Assert.Empty(sibling.SessionId);
+                Assert.Equal(workspace, sibling.ExecutionDirectory);
                 if (destination == workspace) Directory.Delete(first, true); // Completed task can be removed after returning.
             }
             var referencePath = Assert.Single(Directory.GetFiles(storage, "*.json", SearchOption.AllDirectories));
@@ -80,6 +83,7 @@ public sealed partial class NativeArtifactTests
             await using var restored = new OpenCodeRuntimeSession(Configuration(true), null, storage, new() { Enabled = true, AutosaveEnabled = true }, leases);
             await restored.InitializeAsync(deadline.Token);
             Assert.Equal(originalId, restored.SessionId);
+            Assert.Equal(second, restored.ExecutionDirectory);
             Assert.Equal(second, (await restored.GetSessionAsync(originalId!, deadline.Token))!.WorkspacePath);
             var previousReplies = Texts(restored.Messages).Count(text => text == "native move fixture reply");
             await UntilAsync(restored, () => restored.State == OpenCodeSessionState.Ready
@@ -89,6 +93,7 @@ public sealed partial class NativeArtifactTests
             // This is the lifecycle operation invoked by the control's /new command.
             await restored.StartNewConversationAsync(deadline.Token);
             Assert.Empty(restored.SessionId);
+            Assert.Equal(workspace, restored.ExecutionDirectory);
             Assert.False(File.Exists(referencePath));
             Assert.Contains(await restored.SearchFilesAsync("workspace-only", cancellationToken: deadline.Token), file => file.Path.EndsWith("workspace-only.txt", StringComparison.Ordinal));
             await UntilAsync(restored, () => restored.State == OpenCodeSessionState.Ready && Texts(restored.Messages).Contains("native move fixture reply"),
