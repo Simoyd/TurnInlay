@@ -2,12 +2,12 @@
 
 ## Current checkpoint — 2026-11-15
 
-Implementation **in progress**. User authorized the [design](../../plans/2026-11-15-transcript-materialization-plan.md), with special care for memory/subscription leaks and durable progress recording. Design remains evidence; this document records actual outcomes, not a replacement plan.
+Implementation and bounded local acceptance **complete** at product candidate `26c3194df`; terminal-worker cleanup is the remaining operational step. User authorized the [design](../../plans/2026-11-15-transcript-materialization-plan.md), with special care for memory/subscription leaks and durable progress recording. Design remains evidence; this document records actual outcomes, not a replacement plan.
 
 - Retained task: `ai/transcript-materialization`, `$HOME/source/repos/worktrees/OpenCodeAvalonia-transcript-materialization`.
 - Base: `05c962a669a46bd55628080b6bfcf9643faae34e`; upstream unchanged `1102e0fbb1f8a3fd6b69152f7d93ee23c45b49ea`.
 - Preflight: parent tracked tree and submodule clean; inherited untracked design is task-owned and will be included in handoff.
-- Current action: both review findings repaired and new regressions passed; final cumulative proof passed. Preserve correction commit, obtain targeted verification, then guarded-clean the terminal worker.
+- Current action: both review findings repaired, final cumulative proof passed and targeted verification clean; guarded-clean the terminal worker before handoff.
 - Host writer `review-954a93790d7d` is terminal: commit `f321668a8bc4b71a1f34ff7821b30edecdb24a02`, exclusive `ai/materialization-host` at `$HOME/source/repos/worktrees/OpenCodeAvalonia-materialization-host`. Owns only SampleHost/matching tests, unchanged public Controls API. Primary must integrate and guarded-clean its allocation before handoff. Host 391/391 passed; worker full-suite Controls failures were not acceptance.
 
 ## Progress
@@ -18,13 +18,13 @@ Implementation **in progress**. User authorized the [design](../../plans/2026-11
 | Type-selected/deferred visual templates | implemented | Internal subscription-free DeferredTranscriptContent gates construction; inherited message scope preserves queued/alignment bindings |
 | Temporary suspension versus final retirement | implemented | Preserve budgeted accepted data; coordinator reports pending owners; clear bound rows/maps on hide; selected source IDs retire nested parse-cache owners |
 | Keyed transcript and stack-slot reconciliation | integrated | Transcript uses insert/remove/move; worker change preserves mounted siblings and releases outgoing slots/placeholders |
-| Memory/subscription proof and lifetime review | partially validated | GC/cache/subscription checks passed; independent review pending |
-| Final tests/docs/local commit | pending | No implementation acceptance yet |
+| Memory/subscription proof and lifetime review | passed for bounded scope | GC/cache/subscription and withheld-publication checks passed; targeted verification clean |
+| Final tests/docs/local commit | passed | Product candidate `26c3194df`, final proof below; worker cleanup pending |
 
 ## Memory/lifetime checklist
 
 - [x] Never-opened collapsed bodies create no child view models, parsers or visuals.
-- [x] Collapse releases body visuals; selected source IDs retire nested render dependencies. Independent selected-body lifetime coverage review pending.
+- [x] Collapse releases body visuals; selected source IDs retire nested render dependencies. Independent scoped lifetime review found no remaining material issue.
 - [x] Repeated tab switches keep bounded cache counts; hidden updates do no body work.
 - [x] Same-source warm remount reuses accepted data; old lifetime/held-parser regressions passed.
 - [x] Pane/session close/reset/shutdown clears caches/maps/subscriptions; weak references collect after drained work in tested paths.
@@ -62,7 +62,7 @@ Deferred templates use an inherited message scope for owner-dependent binding, n
 
 ## Validation / blockers
 
-Final build **passed**, zero warnings/errors; canonical fast **passed**, 2,505/four existing Windows skips; matching slow UI **passed** 21/21. Logs: `accepted-{build,fast,slow-ui}.log`. Independent initial review **failed**, repaired with targeted verification pending. Full all-slow, Windows/manual, desktop memory/latency measurement and real-provider execution: **not run**; no such claims. Blockers: none currently. Human Decisions: none.
+Final build **passed**, zero warnings/errors; canonical fast **passed**, 2,505/four existing Windows skips; matching slow UI **passed** 21/21. Logs: `accepted-{build,fast,slow-ui}.log`. Independent initial review **failed**, repaired; targeted verification **passed**. Full all-slow, Windows/manual, desktop memory/latency measurement and real-provider execution: **not run**; no such claims. Blockers: **none**. Human Decisions: **none**. This is bounded lifecycle/GC proof, not a universal leak-free or measured desktop-latency claim.
 
 ## Independent lifetime review / finishing
 
@@ -75,3 +75,5 @@ The new hidden-source GC check initially still observed live weak targets despit
 ### Final finishing — 2026-11-16
 
 Final build passed, but canonical fast failed 43 cases, predominantly cross-dispatcher access to shared Avalonia `TextDecorations` objects, plus a bound-body GC test needing the same composition barrier and an asynchronous code-token fixture. All 49 exact cases passed after those two fixture barriers, but the next full run reproduced 44 cross-dispatcher failures. The shared-decoration mechanism is repaired directly: rich text creates per-owner decorations and the Clear label declares its own collection instead of using the framework static converter. Avalonia 12.0.1's static decoration factory creates mutable dispatcher-owned TextDecoration instances; this preserves identical Location/default styling without a timer, retry or isolation override. The 51 exact cases, including a new distinct-decoration-identity regression, **passed**, followed by final build/fast/slow UI proof above. Logs preserve the original failures: `final-fast.log`, `final-failure-{exact,all-exact,all-repaired}.log`, `final-fast-recheck.log`; final exact result: `decoration-exact.log`.
+
+Targeted verification `review-5758e81e977d` is **clean** at `26c3194dffaeefc1a8dfd8787500282b9559ed01`, tree `18f9ed6386a7928e27c07c3abf8afcdc565d2a7b`. It verified the complete correction delta and immediate consumers, reviewed current proof logs and confirmed both original findings resolved; it was read-only/source verification, not independent execution or a new comprehensive review. Primary accepts the bounded local Controls/SampleHost outcome. Upstream/native source is unchanged. Next operator action is ordinary application use/manual Windows confirmation when desired; no real sessions, provider accounts or user storage were modified.
