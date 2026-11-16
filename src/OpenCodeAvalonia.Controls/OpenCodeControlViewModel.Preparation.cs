@@ -63,8 +63,8 @@ internal sealed partial class OpenCodeControlViewModel
                 Messages.Clear(); _messagesById.Clear(); _mountedNodes.Clear();
             }
         }
-        _latestTranscriptInput = input;
         RevokeRemovedTranscriptSources(input);
+        _latestTranscriptInput = input;
         var expansion = _detailExpansionOverrides.ToDictionary(pair => pair.Key, pair => pair.Value.IsExpanded, StringComparer.Ordinal);
         foreach (var detail in Messages.SelectMany(EnumerateExpandableTranscriptDetails))
             if (detail is not OpenCodeCompactionSummaryViewItem && detail.HasOperatorExpansionState)
@@ -89,6 +89,19 @@ internal sealed partial class OpenCodeControlViewModel
     private void RevokeRemovedTranscriptSources(OpenCodeTranscriptInput input)
     {
         var inventory = OpenCodeTranscriptPreparation.SourceInventory(input);
+        // Capture owns sources before projection, parsing or mounting starts. A
+        // removed cold source must retire its parser/cache even if it never reached
+        // the published owner inventory. Descriptor rows have synthetic cache keys.
+        var retired = _latestSourceInventory.Keys.Where(id => !inventory.ContainsKey(id)).ToHashSet(StringComparer.Ordinal);
+        foreach (var descriptor in _latestTranscriptInput?.Baseline?.Regions ?? [])
+            if (input.Baseline?.Regions.Contains(descriptor) != true)
+                retired.Add(OpenCodeTranscriptProjectionKeys.CreateCompactionSummaryMessageId(descriptor.MarkerId));
+        // Suspension drops captured input/maps, but intentionally keeps budgeted
+        // descriptions. On return their own dependencies remain the retirement
+        // authority, including a scope suspended before its first publication.
+        lock (_renderDataGate)
+            foreach (var (id, entry) in _messageRenderCache)
+                if (entry.Source is { } source && !SourceIsAvailable(source, input, inventory)) retired.Add(id);
         _latestSourceInventory = inventory;
         foreach (var id in _acceptedMarkdownSources.Keys.ToArray())
         {
@@ -118,8 +131,9 @@ internal sealed partial class OpenCodeControlViewModel
                     }
                 }
             foreach (var id in revoked) _mountedNodes.Remove(id);
-            _ = RetireMessageRenderStatesAsync(revoked);
         }
+        retired.UnionWith(revoked);
+        if (retired.Count > 0) _ = RetireMessageRenderStatesAsync(retired);
         PrunePhysicallyRetiredPresentationOwners(input.RetiredOwnerIds);
     }
 
@@ -272,7 +286,7 @@ internal sealed partial class OpenCodeControlViewModel
                     // batch must never overwrite its accepted rendering with an
                     // earlier snapshot of an empty/pending live parse.
                     if (node.Streaming) continue;
-                    if (!TryGetMarkdown(markdown, out var result))
+                    if (!TryGetMarkdown(markdown, captured.DataEpoch, out var result))
                     {
                         result = await _streamingMarkdownRenderCoordinator.PrepareAsync(markdown, captured.Lifetime, token).ConfigureAwait(false);
                         token.ThrowIfCancellationRequested();
@@ -600,7 +614,7 @@ internal sealed partial class OpenCodeControlViewModel
             }, DispatcherPriority.Background);
             if (!admitted) return;
             foreach (var markdown in node.Description.Markdown)
-                results[markdown] = TryGetMarkdown(markdown, out var cached) ? cached
+                results[markdown] = TryGetMarkdown(markdown, request.DataEpoch, out var cached) ? cached
                     : _streamingMarkdownRenderCoordinator.GetOrSchedule(markdown.MessageId, markdown.BlockOrdinal, markdown.Markdown, request.Lifetime);
             await request.Lifetime.Dispatcher.InvokeAsync(() =>
             {

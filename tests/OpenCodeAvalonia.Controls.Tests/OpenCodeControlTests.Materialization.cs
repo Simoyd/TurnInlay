@@ -269,6 +269,155 @@ public sealed partial class OpenCodeControlTests
         }, CancellationToken.None);
     }
 
+    [Theory]
+    [InlineData("current", false, false)]
+    [InlineData("current", true, false)]
+    [InlineData("working", false, false)]
+    [InlineData("working", true, false)]
+    [InlineData("history", false, false)]
+    [InlineData("history", true, false)]
+    [InlineData("current", false, true)]
+    [InlineData("current", true, true)]
+    [InlineData("working", false, true)]
+    [InlineData("working", true, true)]
+    [InlineData("history", false, true)]
+    [InlineData("history", true, true)]
+    public async Task UnpublishedPreparationRetirementReleasesSourcesAndCachesWithoutReset(string scope, bool physical, bool hidden)
+    {
+        await _session.Dispatch(async () =>
+        {
+            using var release = new ManualResetEventSlim();
+            var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var session = FakeSession.CreateReady();
+            session.Capabilities = session.Capabilities with { SupportsMarkdown = true, SupportsCompactionRecall = true };
+            var retired = PopulateUnpublishedRetirementFixture(session, scope);
+            var control = new OpenCodeControl(text =>
+            {
+                started.TrySetResult();
+                release.Wait();
+                return OpenCodeMarkdownRenderer.Render(text);
+            }) { Session = session };
+            await using var mount = MountControlForPresentation(control, session);
+            var vm = Assert.IsType<OpenCodeControlViewModel>(control.DataContext);
+            try
+            {
+                if (scope == "history")
+                {
+                    await WaitForTranscriptAsync(control);
+                    var summary = Assert.Single(vm.Messages).Blocks.Single().CompactionSummary!;
+                    InvokeNonPublicHandler(control, "OnTranscriptDetailToggleClick",
+                        new Button { CommandParameter = summary }, new RoutedEventArgs(Button.ClickEvent));
+                }
+                await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                if (scope != "history") Assert.Empty(vm.Messages);
+                Assert.Null(vm.GetMessage("unpublished-source"));
+
+                if (hidden) control.IsVisible = false;
+                if (physical) session.PhysicallyRetiredTranscriptOwnerIds = new HashSet<string>(StringComparer.Ordinal)
+                    { "unpublished-source", "unpublished-prompt", "unpublished-final", "unpublished-marker" };
+                session.Messages = [];
+                session.TranscriptBaseline = OpenCodeTranscriptBaseline.Empty;
+                session.CompactionRegionResult = null;
+                if (scope == "history") await session.SelectCompactionRegionAsync(null);
+                session.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+                await WaitForLayoutAsync(2);
+                release.Set();
+                if (hidden)
+                {
+                    await control.DrainPresentationAsync();
+                    control.IsVisible = true;
+                }
+                await WaitForTranscriptAsync(control);
+                PublishHeadlessInputState();
+                await WaitForLayoutAsync(2);
+                Assert.Empty(ReadNonPublicField<IDictionary>(vm, "_messageRenderCache"));
+                Assert.Empty(ReadNonPublicField<IDictionary>(vm, "_messageRenderCacheNodes"));
+                Assert.Empty(ReadNonPublicField<IEnumerable>(vm, "_messageRenderCacheLru"));
+                Assert.Empty(ReadNonPublicField<IDictionary>(vm, "_markdownRenderCache"));
+                GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
+                Assert.All(retired, reference => Assert.False(reference.IsAlive));
+                GC.KeepAlive(control); GC.KeepAlive(session);
+            }
+            finally { release.Set(); await vm.DrainRenderOperationsAsync(); }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task RetiredPreparationCannotReadmitMarkdownCacheOwnershipAfterAnEarlierBlockSettles()
+    {
+        await _session.Dispatch(async () =>
+        {
+            const string shared = "# Shared accepted content";
+            using var release = new ManualResetEventSlim();
+            var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var session = FakeSession.CreateReady();
+            session.Capabilities = session.Capabilities with { SupportsMarkdown = true };
+            OpenCodeMessage Message(string id, string text) => CreateTestMessage(id, OpenCodeMessageRole.Assistant,
+                [new OpenCodeTextMessagePart(text, OpenCodeTextFormat.Markdown)]);
+            session.Messages = [Message("accepted-owner", shared)];
+            var control = new OpenCodeControl(text =>
+            {
+                if (text == "# Held middle") { started.TrySetResult(); release.Wait(); }
+                return OpenCodeMarkdownRenderer.Render(text);
+            }) { Session = session };
+            await using var mount = MountControlForPresentation(control, session);
+            var vm = Assert.IsType<OpenCodeControlViewModel>(control.DataContext);
+            try
+            {
+                await WaitForTranscriptAsync(control);
+                session.Messages = [session.Messages[0], Message("held-middle", "# Held middle"), Message("retired-cache-owner", shared)];
+                session.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+                await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                session.Messages = session.Messages.Where(message => message.Id != "retired-cache-owner").ToArray();
+                session.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+                await WaitForLayoutAsync(2);
+                release.Set();
+                await WaitForTranscriptAsync(control);
+                var cache = ReadNonPublicField<Dictionary<string, OpenCodeMarkdownRenderCacheEntry>>(vm, "_markdownRenderCache");
+                Assert.DoesNotContain("retired-cache-owner", cache[shared].Owners);
+                Assert.Contains("accepted-owner", cache[shared].Owners);
+                session.Messages = session.Messages.Where(message => message.Id != "accepted-owner").ToArray();
+                session.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
+                await WaitForTranscriptAsync(control);
+                Assert.False(cache.ContainsKey(shared));
+                Assert.True(cache.ContainsKey("# Held middle"));
+            }
+            finally { release.Set(); await vm.DrainRenderOperationsAsync(); }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference[] PopulateUnpublishedRetirementFixture(FakeSession session, string scope)
+    {
+        var text = "# Unpublished source " + new string('x', 2_000);
+        var source = WorkingRow("unpublished-source", kind: OpenCodeTranscriptSemanticRowKind.Working);
+        source = source with { Message = source.Message with { Parts = [new OpenCodeTextMessagePart(text, OpenCodeTextFormat.Markdown)] } };
+        if (scope == "history")
+        {
+            var descriptor = CreateCompactionRegionDescriptor(source.StableId, "unpublished-marker", 1, 1, source.StableId, "Retained scope");
+            session.Messages = [];
+            session.TranscriptBaseline = new([descriptor]);
+            session.CompactionRegionResult = new(descriptor, OpenCodeCompactionRegionBodyStatus.Complete, [source.Message])
+                { Rows = [source with { Kind = OpenCodeTranscriptSemanticRowKind.Ordinary }] };
+        }
+        else if (scope == "working")
+        {
+            var prompt = WorkingRow("unpublished-prompt", OpenCodeMessageRole.User);
+            var final = WorkingRow("unpublished-final", kind: OpenCodeTranscriptSemanticRowKind.Final);
+            final = final with { Message = final.Message with { Parts = [new OpenCodeTextMessagePart("# Held final", OpenCodeTextFormat.Markdown)] } };
+            session.Messages = [prompt.Message, source.Message, final.Message];
+            session.TranscriptBaseline = new([]) { CurrentRows = [prompt, source, final] };
+        }
+        else
+        {
+            session.Messages = [source.Message];
+            session.TranscriptBaseline = new([]) { CurrentRows = [source] };
+        }
+        return [new(source.Message), new(text)];
+    }
+
     [Fact]
     public async Task HiddenSourceRetirementReleasesCachedWorkingBodyWithoutReset()
     {

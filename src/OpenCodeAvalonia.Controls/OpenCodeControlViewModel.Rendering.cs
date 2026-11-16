@@ -59,14 +59,19 @@ internal sealed partial class OpenCodeControlViewModel
         return description;
     }
 
-    private bool TryGetMarkdown(OpenCodeMarkdownRenderRequest request, out OpenCodeMarkdownParseResult result)
+    private bool TryGetMarkdown(OpenCodeMarkdownRenderRequest request, long expectedEpoch, out OpenCodeMarkdownParseResult result)
     {
         lock (_renderDataGate)
         {
             if (_markdownRenderCache.TryGetValue(request.Markdown, out var cached))
             {
-                cached.Owners.Add(request.MessageId);
-                Touch(_markdownRenderCacheLru, _markdownRenderCacheNodes, request.Markdown);
+                // Pure data may still serve a retiring batch, but that batch must
+                // not reacquire cache ownership after a newer capture retired it.
+                if (expectedEpoch == _renderDataEpoch)
+                {
+                    cached.Owners.Add(request.MessageId);
+                    Touch(_markdownRenderCacheLru, _markdownRenderCacheNodes, request.Markdown);
+                }
                 result = cached.Result;
                 return true;
             }
@@ -172,6 +177,18 @@ internal sealed partial class OpenCodeControlViewModel
         lock (_renderDataGate)
         {
             ++_renderDataEpoch;
+            // A cached synthetic/retry description owns its canonical dependencies
+            // even before its row is published. Expand retirement under the same
+            // gate as the epoch fence so an in-flight Describe cannot slip an old
+            // dependent entry between inventory inspection and removal.
+            foreach (var (id, entry) in _messageRenderCache)
+                if (entry.Source is { } source
+                    && (OpenCodeTranscriptProjection.EnumerateProjectedSourceIds(source).Any(retired.Contains)
+                        || source.Parts.FirstOrDefault() is OpenCodeWorkingSpanMessagePart
+                        && OpenCodeTranscriptProjectionKeys.TryGetPersistentOwnerMessageId(
+                            OpenCodeTranscriptProjectionKeys.CreateWorkingExpansionKey(source.Id), out var owner)
+                        && retired.Contains(owner)))
+                    retired.Add(id);
             foreach (var id in retired) RemoveMessageRenderCacheEntry(id);
             foreach (var (text, entry) in _markdownRenderCache.ToArray())
             {
