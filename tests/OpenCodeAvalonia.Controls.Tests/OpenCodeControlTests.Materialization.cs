@@ -343,14 +343,17 @@ public sealed partial class OpenCodeControlTests
         }, CancellationToken.None);
     }
 
-    [Fact]
-    public async Task RetiredPreparationCannotReadmitMarkdownCacheOwnershipAfterAnEarlierBlockSettles()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RetiredPreparationCannotReadmitMarkdownCacheOwnershipAfterAnEarlierBlockSettles(bool cacheHit)
     {
         await _session.Dispatch(async () =>
         {
             const string shared = "# Shared accepted content";
             using var release = new ManualResetEventSlim();
             var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var parses = 0;
             var session = FakeSession.CreateReady();
             session.Capabilities = session.Capabilities with { SupportsMarkdown = true };
             OpenCodeMessage Message(string id, string text) => CreateTestMessage(id, OpenCodeMessageRole.Assistant,
@@ -358,6 +361,7 @@ public sealed partial class OpenCodeControlTests
             session.Messages = [Message("accepted-owner", shared)];
             var control = new OpenCodeControl(text =>
             {
+                Interlocked.Increment(ref parses);
                 if (text == "# Held middle") { started.TrySetResult(); release.Wait(); }
                 return OpenCodeMarkdownRenderer.Render(text);
             }) { Session = session };
@@ -366,7 +370,7 @@ public sealed partial class OpenCodeControlTests
             try
             {
                 await WaitForTranscriptAsync(control);
-                session.Messages = [session.Messages[0], Message("held-middle", "# Held middle"), Message("retired-cache-owner", shared)];
+                var retired = PopulatePendingMarkdownRetirementFixture(session, cacheHit);
                 session.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
                 await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
                 session.Messages = session.Messages.Where(message => message.Id != "retired-cache-owner").ToArray();
@@ -374,18 +378,35 @@ public sealed partial class OpenCodeControlTests
                 await WaitForLayoutAsync(2);
                 release.Set();
                 await WaitForTranscriptAsync(control);
+                Assert.Equal(2, parses);
                 var cache = ReadNonPublicField<Dictionary<string, OpenCodeMarkdownRenderCacheEntry>>(vm, "_markdownRenderCache");
                 Assert.DoesNotContain("retired-cache-owner", cache[shared].Owners);
                 Assert.Contains("accepted-owner", cache[shared].Owners);
+                PublishHeadlessInputState();
+                await WaitForLayoutAsync(2);
+                GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
+                Assert.All(retired, reference => Assert.False(reference.IsAlive));
                 session.Messages = session.Messages.Where(message => message.Id != "accepted-owner").ToArray();
                 session.RaiseChanged(OpenCodeSessionChangeKind.Transcript);
                 await WaitForTranscriptAsync(control);
                 Assert.False(cache.ContainsKey(shared));
                 Assert.True(cache.ContainsKey("# Held middle"));
+                GC.KeepAlive(control); GC.KeepAlive(session);
             }
             finally { release.Set(); await vm.DrainRenderOperationsAsync(); }
             return true;
         }, CancellationToken.None);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference[] PopulatePendingMarkdownRetirementFixture(FakeSession session, bool cacheHit)
+    {
+        var text = cacheHit ? "# Shared accepted content" : "# Uncached retired content " + new string('z', 2_000);
+        var source = CreateTestMessage("retired-cache-owner", OpenCodeMessageRole.Assistant,
+            [new OpenCodeTextMessagePart(text, OpenCodeTextFormat.Markdown)]);
+        session.Messages = [session.Messages[0], CreateTestMessage("held-middle", OpenCodeMessageRole.Assistant,
+            [new OpenCodeTextMessagePart("# Held middle", OpenCodeTextFormat.Markdown)]), source];
+        return cacheHit ? [new(source)] : [new(source), new(text)];
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

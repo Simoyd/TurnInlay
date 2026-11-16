@@ -288,7 +288,20 @@ internal sealed partial class OpenCodeControlViewModel
                     if (node.Streaming) continue;
                     if (!TryGetMarkdown(markdown, captured.DataEpoch, out var result))
                     {
-                        result = await _streamingMarkdownRenderCoordinator.PrepareAsync(markdown, captured.Lifetime, token).ConfigureAwait(false);
+                        Task<OpenCodeMarkdownParseResult> parse = null!;
+                        // Parser admission and source retirement share the UI owner.
+                        // Checking only the batch token lets an older batch create a
+                        // removed later row's slot after an earlier held parse settles.
+                        // Only admission runs here; parsing itself stays off-thread.
+                        await captured.Lifetime.Dispatcher.InvokeAsync(() =>
+                        {
+                            token.ThrowIfCancellationRequested();
+                            if (!IsCurrentPreparation(captured)
+                                || !SourceIsAvailable(node.Description.Source, _latestTranscriptInput!, _latestSourceInventory, checkText: true))
+                                throw new OperationCanceledException();
+                            parse = _streamingMarkdownRenderCoordinator.PrepareAsync(markdown, captured.Lifetime, token);
+                        }, DispatcherPriority.Background);
+                        result = await parse.ConfigureAwait(false);
                         token.ThrowIfCancellationRequested();
                     }
                     PrepareText(result);
@@ -601,21 +614,25 @@ internal sealed partial class OpenCodeControlViewModel
             var results = new Dictionary<OpenCodeMarkdownRenderRequest, OpenCodeMarkdownParseResult>();
             var admitted = await request.Lifetime.Dispatcher.InvokeAsync(() =>
             {
-                if (!IsCurrentPreparation(request) || !ReferenceEquals(request, _latestPreparationRequest)) return false;
+                if (!IsCurrentPreparation(request) || !ReferenceEquals(request, _latestPreparationRequest)
+                    || !SourceIsAvailable(node.Description.Source, _latestTranscriptInput!, _latestSourceInventory, checkText: true)) return false;
                 var inventory = projection.Sources;
                 var source = node.Description.Source.Parts.FirstOrDefault() is OpenCodeRetrySegmentMessagePart retry ? retry.Source : node.Description.Source;
                 if (inventory.TryGetValue(source.Id, out var canonical)) _acceptedMarkdownSources[source.Id] = canonical;
+                long admissionEpoch;
+                lock (_renderDataGate) admissionEpoch = _renderDataEpoch;
                 foreach (var markdown in node.Description.Markdown)
                 {
                     _acceptedMarkdownDemand[(markdown.MessageId, markdown.BlockOrdinal)] = markdown.Markdown;
                     _markdownDemandOwners[(markdown.MessageId, markdown.BlockOrdinal)] = source.Id;
+                    // No retirement can interleave between authority registration
+                    // and slot creation. The coordinator still parses on its worker.
+                    results[markdown] = TryGetMarkdown(markdown, admissionEpoch, out var cached) ? cached
+                        : _streamingMarkdownRenderCoordinator.GetOrSchedule(markdown.MessageId, markdown.BlockOrdinal, markdown.Markdown, request.Lifetime);
                 }
                 return true;
             }, DispatcherPriority.Background);
             if (!admitted) return;
-            foreach (var markdown in node.Description.Markdown)
-                results[markdown] = TryGetMarkdown(markdown, request.DataEpoch, out var cached) ? cached
-                    : _streamingMarkdownRenderCoordinator.GetOrSchedule(markdown.MessageId, markdown.BlockOrdinal, markdown.Markdown, request.Lifetime);
             await request.Lifetime.Dispatcher.InvokeAsync(() =>
             {
                 if (!IsCurrentPreparation(request) || !ReferenceEquals(request, _latestPreparationRequest) || IsTranscriptPreparing) return;
