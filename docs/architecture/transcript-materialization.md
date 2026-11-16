@@ -2,7 +2,7 @@
 
 ## Transcript preparation follow-up — 2026-11-16
 
-**Final local proof revalidated; targeted retirement verification and primary acceptance pending.** The user authorized the [preparation design](../../plans/2026-11-16-transcript-preparation-plan.md), explicitly requiring background CPU work, pane-local loading, and responsive input through final binding/layout. This section records implementation outcomes; the formal plan remains unchanged design evidence. The retained task's additive handoff commit is identified by Git and the handoff, not by an acceptance claim here.
+**Complete and accepted for the bounded Linux/headless/current-RID outcome.** The user authorized the [preparation design](../../plans/2026-11-16-transcript-preparation-plan.md), explicitly requiring background CPU work, pane-local loading, and responsive input through final binding/layout. This section records implementation outcomes; the formal plan remains unchanged design evidence. Product acceptance is at `7ff8b083e9ede0fb15959611ce0268cfe29b0451`; the final documentation-only handoff commit is identified by Git. Windows/manual confirmation remains unclaimed.
 
 - Retained task: `ai/transcript-preparation`, `$HOME/source/repos/worktrees/OpenCodeAvalonia-transcript-preparation`; initial task tip `a198ec32d`, product baseline `a2fdc72c7`; upstream unchanged `1102e0fbb1`.
 - Preflight **passed**: clean inherited task/root ancestry; no incoming candidate integration required. Source, test/build output, docs and local commits stay in the retained task. No Windows launch, real-provider activity or publication requested.
@@ -109,6 +109,12 @@ Targeted verification `review-ce68625a5b09` at `2461b1b9258c5ef4ffffedfd3c5469c7
 The direct correction serializes parser admission with source retirement on the existing UI owner: current membership/generation is checked and the coordinator slot is created in the same below-Input callback, for both settled and progressive paths. Only admission runs there; CPU parsing remains on its owned worker. This preserves the capture/cache/epoch mechanism rather than adding a retry, another registry or another scheduler. The extended regression proves no retired cache-miss parse starts, source/body collection without reset, shared-cache ownership and unaffected work/drain completion. Affected exact selection **passed**, 28/28 (`retirement-parser-admission-after.log`).
 
 Final admission-corrected source reproof **passed** solution build with zero warnings/errors; canonical fast **2,534 passed / four existing Windows skips**; canonical all-slow **98/98** with native attach/context/recall and all 21 UI cases (`admission-final-{build,fast,slow}.log`). All 16 captures regenerated (`admission-final-snapshots.log`, `.ui-snapshots/transcript-preparation-admission/run-local/`); thirteen are byte-identical to inspected captures and three were directly reinspected with unchanged content/layout and **passed** visual review. Targeted verification of parser admission remains pending; this is not a new comprehensive review or a Windows/manual claim.
+
+### Primary acceptance
+
+Targeted verification `review-16deb9db95f8` is **passed / targeted-clean** at `7ff8b083e9ede0fb15959611ce0268cfe29b0451`, tree `77c38852bac25aa1b4717f801d7232e0fec34309`. It confirms the corrected settled/progressive admission ordering, source retirement, result/drain ownership and regression coverage; it was read-only source verification, not independent execution or another comprehensive review. No material finding remains in that scope.
+
+The primary accepts the requested local implementation with the final build/fast/all-slow/native/visual proof above. D1–D5 and their documented ownership refinements are **used**. **Blockers:** none locally. **Human Decisions:** none. Final documentation-only reconciliation does not change the proved product sources. All source/QA writers are terminal and used the retained task sequentially; no worker allocations require cleanup. Protected-root integration, publication and primary-task cleanup are not requested. Next operator action is optional normal Windows-native startup/tab/history confirmation; no WSL interop, real provider execution, universal leak-free or measured desktop-latency claim is made.
 
 ## Prior materialization checkpoint — 2026-11-16
 
